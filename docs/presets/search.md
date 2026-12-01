@@ -14,3 +14,7 @@
 - `search_agent.system_prompt` 写证据的范围、可信度和呈现方式。单角色强调它能接触的来源，群像强调角色视角和聊天边界，桌游强调规则、变体和场景资料的区别。
 - `world.summary`、`world.rules`、`canon` 和阶段策略用来记录世界设定。开启智能体搜索时，给聊天角色的自定义指令要从角色视角写。把幕后设定放在世界和搜索配置里。
 - 对话先确定体验，再确定初始角色、聊天和开场。PresetAgent 可以在最后简短复述，等用户确认后完成创建。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/presets/search.md) · [English](../i18n/en/presets/search.md) · [日本語](../i18n/ja/presets/search.md) · [한국어](../i18n/ko/presets/search.md) · [Español](../i18n/es/presets/search.md) · [Français](../i18n/fr/presets/search.md) · [Deutsch](../i18n/de/presets/search.md)
+<!-- /doc-languages -->

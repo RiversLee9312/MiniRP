@@ -1,5 +1,9 @@
 # 运行路径
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/project/runtime.md) · [English](../i18n/en/project/runtime.md) · [日本語](../i18n/ja/project/runtime.md) · [한국어](../i18n/ko/project/runtime.md) · [Español](../i18n/es/project/runtime.md) · [Français](../i18n/fr/project/runtime.md) · [Deutsch](../i18n/de/project/runtime.md)
+<!-- /doc-languages -->
+
 客户端负责界面、网络和系统 I/O。HarnessCore 维护会话与任务顺序，接收一个命令后会发出流式事件。模型响应分块和平台 I/O 回复可以在长任务中直接送达核心。Android 使用 JNI，桌面使用同一套 C ABI。
 
 普通聊天有一个直接面对用户的 ChatAgent。群像 Room 从预设的初始聊天和角色阵容开始。Room 内共享 EnvAgent 和世界状态，每位人物独占自己的 ChatAgent 和可选的 SearchAgent。打开 Room 时并发准备各角色的会话，由角色调用 `room_ready` 确认准备完成。有开场指令时，每位人物完成一次房间级开场，自行选择是否向已加入的聊天发言。中途退出可以重新打开并继续未完成的开场。房间开放后，角色独立接收已加入聊天的新消息，按自身视角选择发言的目的地或等待。EnvAgent 可以创建聊天、变更成员和归档退出剧情的聊天。选中 Chat 或回到房间概览只改变前台视图。离开 Room 时取消角色工作并释放运行资源。

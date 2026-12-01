@@ -61,3 +61,7 @@
 声明 `labels` 的卡片自动获得 `$labels`、`$title` 和 `$locale`，因此绑定卡片的状态需要避开这三个键。打开卡片或切换界面语言时，宿主按[清单本地化规则](runtime.md#本地化)重新解析文案，沿用已保存的状态以及同一份签名程序。用户输入、报告内容等状态字段仍以原文显示。[工具轨迹卡片](skills-settings.md#工具轨迹展示)也可使用此声明。
 
 处理器需要生成随语言变化的内容时，可使用 SDK 的 `defineI18n`。例如，工具可以在返回值中附加译文，再由结果卡片通过 `$data` 引用。每次回调应按当次语言计算文本。需要随界面语言即时变化的独立字段标签应放在 `cards[].labels` 中。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/state.md) · [English](../i18n/en/plugins/state.md) · [日本語](../i18n/ja/plugins/state.md) · [한국어](../i18n/ko/plugins/state.md) · [Español](../i18n/es/plugins/state.md) · [Français](../i18n/fr/plugins/state.md) · [Deutsch](../i18n/de/plugins/state.md)
+<!-- /doc-languages -->

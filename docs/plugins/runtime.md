@@ -168,3 +168,7 @@ globalThis.handlers = {
 附件处理、技能激活和动态资源通过各自的声明投递，名称分别为 `attachment.process`、`skill.activated`、`asset.requested`。
 
 可监听 Asset 的 `asset.changed` 通过 Actions 订阅路由投递。参见 [监听 Asset 变更](actions-assets.md#监听-asset-变更)。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/runtime.md) · [English](../i18n/en/plugins/runtime.md) · [日本語](../i18n/ja/plugins/runtime.md) · [한국어](../i18n/ko/plugins/runtime.md) · [Español](../i18n/es/plugins/runtime.md) · [Français](../i18n/fr/plugins/runtime.md) · [Deutsch](../i18n/de/plugins/runtime.md)
+<!-- /doc-languages -->

@@ -69,3 +69,7 @@ async function finishScene({ nextDate }, api) {
   return { date };
 }
 ```
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/harness.md) · [English](../i18n/en/plugins/harness.md) · [日本語](../i18n/ja/plugins/harness.md) · [한국어](../i18n/ko/plugins/harness.md) · [Español](../i18n/es/plugins/harness.md) · [Français](../i18n/fr/plugins/harness.md) · [Deutsch](../i18n/de/plugins/harness.md)
+<!-- /doc-languages -->

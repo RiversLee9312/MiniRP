@@ -1,6 +1,10 @@
 # 智能体容器
 
-Android 和 Windows x64 的安装包包含同一份 x86-64 Alpine 镜像和各平台的无界面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以激活 `container` 技能。PresetAgent 和所属的 PluginAgent 共用同一预设容器、`/workspace` 和 Asset URL。容器在第一次调用时启动，切换容器时按预设保存工作盘。插件项目可以使用各自的子目录。
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/project/agent-container.md) · [English](../i18n/en/project/agent-container.md) · [日本語](../i18n/ja/project/agent-container.md) · [한국어](../i18n/ko/project/agent-container.md) · [Español](../i18n/es/project/agent-container.md) · [Français](../i18n/fr/project/agent-container.md) · [Deutsch](../i18n/de/project/agent-container.md)
+<!-- /doc-languages -->
+
+Android 和 Windows x64 的安装包包含同一份 x86-64 Alpine 镜像和各平台的无界面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以激活 `container` 技能。PresetAgent 和所属的 PluginAgent 共用同一预设容器、`/workspace` 和 Asset URL。容器运行时可用时，选中房间会在后台启动该房间的虚拟机。工具调用会复用已就绪的虚拟机，或在需要时启动它。切换容器时按预设保存工作盘。插件项目可以使用各自的子目录。
 
 - `shell(command, seconds?, memory_mib?, async?)` 在 `/workspace` 执行 Bash，返回退出码和合并输出。超过 8192 个 Unicode 码点的输出使用临时 `asset_url`，可用 `assets` 查看。`async: true` 立即返回输出的 `asset_url` 和 `db_key`，完成后可用同一 URL 读取输出。通过 `db_watch` 订阅下一轮模型调用前的更新，用 `db_read` 读取 `running`、`failed` 或 `success`。非零退出码、超时、输出达到 128 MiB 上限以及执行中断都会标记为 `failed`，可读取已捕获的输出。
 
@@ -24,7 +28,7 @@ Android 和 Windows x64 的安装包包含同一份 x86-64 Alpine 镜像和各�
 - 转码时可先创建可写 Asset，再传入 `["-nostdin","-y","-i","<输入 Asset URL>","-ar","24000","-f","wav","<输出 Asset URL>"]`。Asset URL 没有扩展名，使用 `-f` 指定输出格式。
 - 编码 H.264 MP4 时可用 `-c:v libx264 -pix_fmt yuv420p -f mp4`。可用 `-preset` 和 `-crf` 调整速度和质量。两遍编码可用 `-passlogfile <日志 Asset URL> -x264-params mbtree=0`，在第一遍声明可写日志 Asset，第二遍将同一 URL 声明为输入。
 
-宿主在独立进程运行 FFmpeg CLI。CLI 使用共享库的 AVIO 回调读写二进制流。已声明的文件从 Asset 流分块暂存，供 CLI 和 x264 随机读写。随包的媒体运行时包含 `libx264`，采用 GPL 2.0 或更高版本。可用的格式、编解码器和滤镜以 `-formats`、`-encoders`、`-decoders`、`-filters` 为准。使用 `curl` 下载远程媒体。设备采集、网络协议和直接读写宿主路径的滤镜及分段格式不在随包构建中。
+宿主在独立进程运行 FFmpeg CLI。CLI 使用共享库的 AVIO 回调读写二进制流。已声明的文件从 Asset 流分块暂存，供 CLI 和 x264 随机读写。随包的 FFmpeg 运行时包含 `libx264`，整体采用 GPL 3.0 或更高版本。可用的格式、编解码器和滤镜以 `-formats`、`-encoders`、`-decoders`、`-filters` 为准。使用 `curl` 下载远程媒体。设备采集、网络协议和直接读写宿主路径的滤镜及分段格式不在随包构建中。
 
 系统盘是使用 XZ 压缩的只读 SquashFS，`/workspace` 是独立的 ext4 日志盘，也用作智能体的主目录。打开 Room 时异步引导虚拟机。后续调用复用来宾内核、进程和临时目录。后台进程的输出可重定向到 `/workspace`，供后续命令读取。离开 Room 后保存工作盘检查点并退出虚拟机。保存检查点期间短暂冻结 ext4，完成后恢复后台写入。
 

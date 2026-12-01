@@ -12,6 +12,18 @@ namespace MiniRP.Core.Tests;
 public sealed class ExtensionTests
 {
     [TestMethod]
+    public void BundledAgentManualOmitsRepositoryLanguageLinks()
+    {
+        foreach (var topic in new[] { "development", "api", "preset" })
+        {
+            var page = PluginDevelopmentDocs.Read(new() { ["topic"] = topic, ["query"] = "## " });
+            Assert.IsFalse(string.IsNullOrWhiteSpace(page["text"]?.GetValue<string>()));
+            var navigation = PluginDevelopmentDocs.Read(new() { ["topic"] = topic, ["query"] = "<!-- doc-languages -->" });
+            Assert.AreEqual(false, navigation["found"]?.GetValue<bool>());
+        }
+    }
+
+    [TestMethod]
     public async Task AnInstalledPluginUsesWebCryptoThroughTheDesktopIsolate()
     {
         var root = NewRoot();

@@ -1,10 +1,16 @@
 # MiniRP
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
+<!-- /doc-languages -->
+
 MiniRP 是一款角色扮演应用。你可以用自己的话描述一个世界，也可以发来已有的角色卡或设定文档。智能体会和你一起定下角色与开场，还能把你想玩的规则写成插件，让它们在对话里生效。
 
 [下载 Android、Windows 或 Linux 版](https://github.com/RiversLee9312/MiniRP/releases) · [预设指南](docs/presets/workflows.md) · [插件开发](docs/plugins/getting-started.md)
 
 ## 试玩《最后一班潮渡》
+
+_本次试玩中的智能体回复和插件由 DeepSeek V4.1 Flash 1017（Android 上的 OpenCode Go）使用简体中文生成。这里展示的是简体中文原版。_
 
 > 我是守灯人，今夜要把一艘迷航的小船引进港。
 
@@ -29,8 +35,6 @@ MiniRP 是一款角色扮演应用。你可以用自己的话描述一个世界�
 第二次灯号把阿澜引进了港。玩家把手机存档导入桌面 WebUI，翻开值班簿，第一趟航程还在：两次点灯，靠岸时剩一格油。
 
 ![桌面 WebUI 中的值班簿，记录了提前靠岸被拦、两次点灯、成功靠岸和下一局的初始状态。](docs/screenshots/tide-log.webp)
-
-这次试玩使用 Android 上的 DeepSeek V4.1 Flash 1017（OpenCode Go）。截图里的回复和插件都由模型在试玩过程中生成。
 
 ## 安装
 
@@ -121,7 +125,7 @@ Windows 安装后的开始菜单「MiniRP」和 `MiniRP.Web.exe` 直接打开独
 - `/presets`、`/chats`、`/new`：切换预设、加载对话或新建对话。切换预设后选择该预设下的对话。
 - `/save 对话名`：保存并可选重命名；对话也会自动保存。
 - `/models`：从配置的提供商读取模型列表。
-- `/web`：在当前回复结束后切换到随程序打包的 WebUI。
+- 生成期间请先等待回复完成或停止生成，再输入 `/web` 打开随程序提供的 WebUI。
 - `/cot on`、`/cot off`：设置新思考块的默认展开状态；已有块仍可单独点击展开或折叠。
 - `/memory 关键词`：检索当前智能体的记忆；省略关键词列出索引。
 - `/stop`、`/quit`：取消当前任务或退出。
@@ -150,7 +154,7 @@ ChatAgent 可按需激活 `interactive-ui` 技能，在 Markdown 中插入流式
 
 首次打开 Android 版时，引导会带你添加提供商、获取模型列表并选好默认模型。点「我不懂」可复制模型服务或搜索与网页抓取的求助提示词，请助手查找当地可用的服务、核对订阅和 API 的费用，再按官方文档指导接入。
 
-在「提供商」设置名称、协议、地址和 API 密钥；在「模型」自动获取可用模型、保存常用模型、为智能体和标题指定模型。对话输入框下也可切换该页相关的智能体模型。提供商配置存入 DataStore，密钥用 Android Keystore AES-GCM 加密。附件可选图片、音频、PDF 和视频，能否发送取决于当前协议及模型。对话抽屉使用 Paging 3 按预设分页，默认打开聊天列表，收起预设列表。
+在「提供商」设置名称、协议、地址和 API 密钥；在「模型」自动获取可用模型、保存常用模型、为智能体和标题指定模型。对话输入框下也可切换该页相关的智能体模型。提供商配置存入 DataStore，密钥用 Android Keystore AES-GCM 加密。文件选择器可附加任意类型的普通文件，智能体通过 Asset URL 访问。图片、音频、PDF 和视频能否作为原生媒体直接传给模型，取决于协议和模型。对话抽屉使用 Paging 3 按预设分页，默认打开聊天列表，收起预设列表。
 
 Android 界面使用字符串资源，语言列表由 AGP 自动生成。可以在系统中单独设置应用语言，旧版系统通过 AppCompat 适配。支持 RTL，方向图标会镜像。图标使用 Google Fonts Material Symbols 官方子集；应用图标由 GPT-image 生成，前景安全区和来源记录保存在 `assets/branding`。
 
@@ -162,7 +166,7 @@ Android 界面使用字符串资源，语言列表由 AGP 自动生成。可以�
 
 Android 的提供商设置和桌面的 `/config` 都可以选择 [Coding Plan、Agent Plan 和模型订阅模板](docs/project/provider-plans.md)。
 
-在 Android 或桌面 WebUI 的「设置 → 模型和供应商 → 模型」分别指定图像描述模型和音频描述模型。终端版可在 `/config` 的模型设置中配置。两个选项默认关闭。对话模型缺少相应输入能力时，MiniRP 会把附件发给所选描述模型，再把生成的文字与原附件链接一起交给对话模型。
+在 Android 或桌面 WebUI 的「设置 → 模型和供应商 → 模型」分别选择图像描述模型和音频描述模型，终端版可在 `/config` 中配置。MiniRP 根据对话模型已知的输入能力和协议，默认启用它不支持的媒体类型的描述功能。配置好对应的描述模型后，对话模型会收到文字描述和原附件链接。
 
 音频描述包含可辨认的语音和相关声音。音频描述模型使用 Gemini 或支持音频输入的 OpenAI Chat Completions 兼容接口。音频需要转换时，描述可能只涵盖开头最多 30 秒，模型会收到片段范围。
 

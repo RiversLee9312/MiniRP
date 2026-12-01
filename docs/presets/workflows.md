@@ -20,3 +20,7 @@
 角色可以触发插件技能，插件可以改变一项状态、发出事件，或请 EnvAgent 更新世界。EnvAgent 根据规则决定实际变化，再用系统消息告知受影响的角色。这样可以做值班交接、分组调查、资源调度、解谜、比赛复盘或共同维护一份任务清单。
 
 建议把规则、状态、事件和界面分开。规则判断可以交给 EnvAgent 或插件的明确逻辑，状态放在插件自己的持久化设施里，状态卡只读这一份数据。智能体要持续跟进某项状态时，可以订阅它的 DB 投影。完整示例见 [插件联动指南](../plugins/automation.md)。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/presets/workflows.md) · [English](../i18n/en/presets/workflows.md) · [日本語](../i18n/ja/presets/workflows.md) · [한국어](../i18n/ko/presets/workflows.md) · [Español](../i18n/es/presets/workflows.md) · [Français](../i18n/fr/presets/workflows.md) · [Deutsch](../i18n/de/presets/workflows.md)
+<!-- /doc-languages -->

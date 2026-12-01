@@ -1,5 +1,9 @@
 # 接入模型订阅
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/project/provider-plans.md) · [English](../i18n/en/project/provider-plans.md) · [日本語](../i18n/ja/project/provider-plans.md) · [한국어](../i18n/ko/project/provider-plans.md) · [Español](../i18n/es/project/provider-plans.md) · [Français](../i18n/fr/project/provider-plans.md) · [Deutsch](../i18n/de/project/provider-plans.md)
+<!-- /doc-languages -->
+
 MiniRP 是采用 编程智能体范式的原生 Agentic RP Harness。它的会话可以多轮调用工具，读写代码和文件，并委托子智能体完成任务。提供标准模型 API 的订阅可以从 MiniRP 直接接入。使用套餐前，按官方说明确认适用客户端、用途、地区、模型和计费规则。
 
 Android 在「设置 → 提供商 → 添加提供商」选模板，输入对应套餐的 API Key，再到「模型」启用并分配模型。接口未提供模型列表时，可以按 ID 添加模型。Windows 在 `/config` 选择模板并填写 API Key 和模型 ID。模板会填入协议和 Base URL。套餐控制台显示账户专属地址时，请使用控制台中的地址。

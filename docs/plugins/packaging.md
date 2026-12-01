@@ -58,3 +58,7 @@ PluginAgent 的会话提供内置插件技能。把部署结果和真实入口�
 先用打包工具抓清单和签名错误，再分别验证安装、Hook、资源读取和取消。给大资源优先使用 `assets.open`，逐块处理并在退出时取消 reader。通过 `api.db` 保存跨调用或进程的状态，通过模块变量保存可重建的缓存。测试两个插件共享资源时，要分别覆盖同证书、不同证书和私有 Asset。
 
 插件失败由宿主上报 `plugin_error`，错误包含插件短 ID 和失败消息。回调中应显式处理来自宿主 API 的 Promise 拒绝。同一个插件的 Hook 可以与本插件的资源生成交错执行，更新共享状态时要考虑 `await` 间的顺序。升级和复现版本问题时记录 SDK API 版本、包名、证书指纹和相关 Hook URL。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/packaging.md) · [English](../i18n/en/plugins/packaging.md) · [日本語](../i18n/ja/plugins/packaging.md) · [한국어](../i18n/ko/plugins/packaging.md) · [Español](../i18n/es/plugins/packaging.md) · [Français](../i18n/fr/plugins/packaging.md) · [Deutsch](../i18n/de/plugins/packaging.md)
+<!-- /doc-languages -->

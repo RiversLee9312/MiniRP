@@ -1,0 +1,50 @@
+<a id="topic-1"></a>
+
+# Modes de conversation et salles
+
+<!-- doc-languages -->
+[简体中文](../../../presets/modes.md) · [繁體中文](../../zh-TW/presets/modes.md) · [English](../../en/presets/modes.md) · [日本語](../../ja/presets/modes.md) · [한국어](../../ko/presets/modes.md) · [Español](../../es/presets/modes.md) · **Français** · [Deutsch](../../de/presets/modes.md)
+<!-- /doc-languages -->
+
+<a id="topic-2"></a>
+
+## Choisir un mode de conversation
+
+| Mode | Ce que vous voyez | Répartition des rôles |
+| --- | --- | --- |
+| Personnage unique et monde évolutif | Vous discutez avec un personnage tandis que le monde autour de lui évolue. | ChatAgent incarne le personnage ; EnvAgent gère les faits confirmés et leurs évolutions. Les recherches respectent les limites de ce que le personnage peut savoir. |
+| Distribution de personnages et monde évolutif | Ouvrez une salle et choisissez une conversation. Un personnage peut participer à plusieurs conversations d’une même salle. | Chaque personnage a sa session, sa mémoire et sa session de recherche. EnvAgent gère les conversations et leurs membres dans la salle. Les participants reçoivent chaque message sous forme de message système précisant sa provenance. |
+| Jeu de rôle sur table | Vous parlez avec le meneur de jeu. Il décrit les scènes, explique les règles et détermine les conséquences ; vous décidez comment agir. | ChatAgent mène la partie et EnvAgent gère le monde. Pour un jet de dés, le meneur peut appeler une extension de règles activée ou demander le résultat au joueur. La recherche privilégie les règles et les documents de contexte, en distinguant règles d’origine et variantes. |
+
+Les scénarios à plusieurs personnages ont une structure différente des scénarios ordinaires. Pour passer d’une structure à l’autre, créez un nouveau scénario. Le mode personnage unique et le jeu sur table utilisent tous deux la structure ordinaire.
+
+<a id="topic-3"></a>
+
+## Personnages et état d’un scénario à plusieurs personnages
+
+Une salle à plusieurs personnages exige au moins deux personnages et un Chat. PresetAgent définit pour chacun un `id` stable, un nom affiché, une motivation et un point de vue, puis affecte les identifiants des membres à chaque Chat. L’application attribue un UUID distinct au nouveau Room et à chacun de ses Chat. Par défaut, prévoyez quelques Chat partagés par scène. Un personnage peut apparaître dans plusieurs scènes : dans un restaurant de nuit, le patron peut participer à la cuisine et à la salle, les clients seulement à la salle.
+
+**Chaque personnage du Room possède son propre ChatAgent.** La salle prépare en parallèle les personnages et leurs SearchAgent facultatifs. Tant que l’utilisateur reste dans le Room, chacun reçoit les messages des scènes auxquelles il participe et décide quand agir, parler ou attendre. Les personnages continuent à travailler pendant les changements de scène et le retour à la vue générale de la salle. Ils prennent la parole dans les Chat rejoints via `chat_send`. EnvAgent gère le monde et les appartenances, et informe les intéressés par Chat ou message privé.
+
+La session, la mémoire et l’état des compétences d’un personnage sont identifiés par le **Room et l’identifiant du personnage**. À la réouverture d’un Room, chacun reprend sa session persistante. Un nouveau Room part des définitions initiales du scénario. Les messages conservent leur provenance et leur expéditeur et sont transmis aux personnages autorisés. Un personnage pourra raconter plus tard ce qu’il a vu ; le scénario doit préciser quand cela est permis et avec quelles conséquences.
+
+Un nouveau Room ouvre après la préparation et l’ouverture de tous les personnages. Chacun signale sa progression par `room_progress` et confirme par `room_ready` avoir assimilé son rôle et les règles. S’il existe des instructions d’ouverture, chacun effectue une ouverture au niveau de la salle, consulte ses conversations de groupe avec `my_chats`, puis utilise `chat_send` pour parler dans zéro, une ou plusieurs d’entre elles. Les messages suivants indiquent leur provenance ; chacun reste libre de choisir où parler. Le manifeste d’une extension peut déclarer une progression maximale pour chaque personnage. [Déclaration de progression](../plugins/runtime.md#topic-5)
+
+EnvAgent crée les conversations de groupe avec `create_ensemble_chat`, modifie les membres avec `set_chat_members` et archive avec `delete_ensemble_chat` celles qui sortent de l’intrigue. L’archive conserve les messages et les traces d’exécution. Le groupe quitte la liste active et les réponses en attente déclenchées par ce groupe sont arrêtées. Si l’utilisateur consultait cette conversation, il revient à la vue générale du Room. [Guider EnvAgent par une extension](../plugins/harness.md#topic-3)
+
+Dans la vue générale du Room sur WebUI ou Android, ouvrez « Plus → Conversations de groupe archivées » pour consulter l’historique en lecture seule. Revenez ensuite à la liste des archives.
+
+La scène affiche les interventions publiques et les personnages en train de réfléchir. Touchez « Messages privés » en bas à droite de la salle et choisissez un personnage pour parler en tête à tête ou consulter sa trace d’exécution détaillée.
+
+PresetAgent peut utiliser `configure_experience` pour régler `ensemble.direct_messages_in_story`. Avec `true`, les échanges privés font partie de l’histoire. Avec `false`, l’entrée affiche une indication hors personnage (OOC) et les messages privés n’acceptent que les messages système. Les anciens scénarios sans ce champ conservent le mode narratif.
+
+PresetAgent renseigne dans `configure_experience` le champ `ensemble.loading_messages` avec 3 à 6 phrases qui défilent. Écrivez dans la langue de l’utilisateur. Chaque phrase évoque une seule image brève, à partir de noms de lieux, de scènes ordinaires, de sons ou d’objets du monde. Évitez les secrets, les événements futurs et les progrès de chargement fictifs. Pour une station spatiale : « Une rangée de balises défile devant le hublot. » « À l’entrée de la soute, le tableau porte encore la feuille de quart d’hier soir. » L’interface affiche la progression réelle.
+
+Lors de la conception, PresetAgent précise d’abord à qui appartient chaque état, qui peut le modifier et le voir, et comment le synchroniser.
+
+- **État du Room.** Consignez les faits partagés, les étapes des missions et les événements publics. L’état `room` de l’extension du scénario fait autorité ; les personnages habilités le confirment et le modifient au moyen des outils métier de l’extension. Définissez les valeurs initiales des nouveaux Room et les conditions de progression de la scène.
+- **État et messages du Chat.** Ils portent les accords propres au Chat, les indices locaux et les échanges entre membres. Utilisez l’état `chat` de l’extension pour les données à lire sous forme structurée. Les personnages envoient leurs messages à leurs Chat avec `chat_send` ; EnvAgent cible les destinataires avec `notify_chat`. Distinguez les canaux homonymes par un identifiant de Chat stable.
+- **Informations privées des personnages.** Conservez-les dans leur session, leurs messages privés ou un état d’extension explicitement limité au personnage. Un secret de Chat reste dans le périmètre de ce Chat. La portée Preset convient aux règles et aux modèles de départ communs aux Room.
+- **Synchronisation.** L’extension valide et enregistre la nouvelle révision, puis publie un message de Chat indiquant sa provenance aux personnages concernés. Les destinataires peuvent lire l’état structuré ou s’y abonner via la Skill de l’extension et vérifier les faits importants sur la révision courante avant d’agir. Donnez un identifiant stable aux événements susceptibles d’être rejoués. Détectez les écritures concurrentes grâce aux révisions ; en cas de conflit, relisez avant de décider.
+
+Pour un état partagé, donnez au PluginAgent chargé du scénario les champs, portées, droits de lecture et d’écriture, événements et cas à vérifier. Avec au moins deux Chat dans le même Room, vérifiez qu’un membre commun retrouve l’état, qu’un non-membre ne voit pas l’information locale et qu’un événement répété n’est validé qu’une fois. Testez ensuite la restauration à la réouverture et l’isolation de deux Room. Voir le [guide d’intégration des extensions](../plugins/automation.md).

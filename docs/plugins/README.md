@@ -14,3 +14,7 @@
 - [技能与设置](skills-settings.md)涵盖智能体工具、Asset 返回值和设置声明。
 
 [SDK 类型](../../sdk/javascript/index.d.ts) · [清单 Schema](../../sdk/javascript/manifest.schema.json) · [预设设计](../presets/README.md)
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/README.md) · [English](../i18n/en/plugins/README.md) · [日本語](../i18n/ja/plugins/README.md) · [한국어](../i18n/ko/plugins/README.md) · [Español](../i18n/es/plugins/README.md) · [Français](../i18n/fr/plugins/README.md) · [Deutsch](../i18n/de/plugins/README.md)
+<!-- /doc-languages -->

@@ -1,0 +1,58 @@
+<a id="topic-1"></a>
+
+# Agent containers
+
+<!-- doc-languages -->
+[简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · **English** · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
+<!-- /doc-languages -->
+
+Android and Windows x64 ship the same x86-64 Alpine image with a platform-specific headless QEMU. ChatAgent, PresetAgent and PluginAgent can activate `container`. PresetAgent and its PluginAgent share the preset container, `/workspace` and Asset URLs. When the container runtime is available, selecting a room starts its virtual machine in the background. Tool calls reuse the running machine or start it on demand. Switching containers saves the work disk per preset. Each plugin project can use its own subdirectory.
+
+- `shell(command, seconds?, memory_mib?, async?)` runs Bash in `/workspace` and returns the exit code and combined output. Output over 8192 Unicode code points is available at a temporary `asset_url` via `assets`. With `async: true` the call immediately returns `asset_url` and `db_key`. Read the same URL when the command finishes. Subscribe with `db_watch` for updates before the next model call and read `running`, `failed` or `success` with `db_read`. A nonzero exit code, timeout, 128 MiB output limit or interruption sets `failed`. Captured output remains available.
+
+For `shell`, `curl`, `ffmpeg` and `ffprobe`, `seconds` sets an optional deadline. Omit it to run until completion or cancellation.
+- The image includes Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` and GNU diffutils. Both hosts expose the same user-mode networking and tool parameters.
+- `export_asset(url, path)` writes an Asset authorized for this session or its preset to a guest file.
+- `import_asset(url, path)` imports a regular guest file into an authorized, writable Asset using the existing Asset scope and atomic replacement on commit.
+- Agents can activate `curl` independently and call `curl(args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?)`. Supply native curl arguments in `args` without the executable name. Use Asset URLs for file arguments and declare them in `read_assets` or `write_assets`. Explicit destinations such as `-o` are committed only on success. `stdin_asset` supplies stdin. Stdout is saved as an Asset; use `asset_url` to select an existing writable file. Each Asset is limited to 128 MiB. The host ships a separately built curl and can run it without waiting for the Room VM.
+
+<a id="topic-2"></a>
+
+## Host media skills
+
+Activate `ffmpeg` and `ffprobe` separately. They use the same Asset authorization as `curl`. `args` takes native arguments without the program name. Declare inputs in `read_assets` and writable outputs in `write_assets`. Feed stdin with `stdin_asset` and `pipe:0`. Write stdout to `pipe:1` to receive its `asset_url`. Output files are committed only after success.
+
+When the host provides FFmpeg, ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent and plugin-created TemporaryAgents can activate both skills. A TemporaryAgent can use stdout to create a temporary Asset in its session.
+
+`image2` reads `minirp:frame-%d` starting at zero in the order given by `read_assets`. For a single JPEG, direct `image2` output to a declared writable Asset. `lavfi` generates test images and audio.
+
+Provide external filter resources as Assets. Whisper `model` takes a whisper.cpp model, `arnndn` `model` a denoising model, and OCR `datapath` one traineddata file matching `language`. Both `drawtext` `fontfile` and the subtitle filters’ `fontsdir` take font file Assets.
+
+- Probe media with `["-v","error","-show_streams","-show_format","-of","json","<输入 Asset URL>"]`. `ffprobe` returns a short text result and a stdout Asset.
+- For transcoding, create a writable Asset and pass `["-nostdin","-y","-i","<输入 Asset URL>","-ar","24000","-f","wav","<输出 Asset URL>"]`. Asset URLs have no extension, so specify the output format with `-f`.
+- Use `-c:v libx264 -pix_fmt yuv420p -f mp4` for H.264 MP4. Tune speed and quality with `-preset` and `-crf`. For two passes use `-passlogfile <日志 Asset URL> -x264-params mbtree=0`, declaring a writable log Asset on the first pass and the same URL as input on the second.
+
+The host runs the FFmpeg CLI in a separate process. Shared-library AVIO callbacks carry binary streams. Declared Assets are staged in chunks for random access by the CLI and x264. The bundled FFmpeg runtime includes `libx264`; the combined runtime is distributed under GPL 3.0 or later. Inspect `-formats`, `-encoders`, `-decoders` and `-filters` for supported features. Download remote media with `curl`. Device capture, network protocols and filters or segment formats that access host paths directly are excluded.
+
+The system disk is a read-only, XZ-compressed SquashFS image. `/workspace` is a separate journaled ext4 disk and the agent’s home. Opening a Room boots the VM asynchronously. Later calls reuse its kernel, processes and temporary directory. Redirect background output to `/workspace` to read it later. Leaving the Room checkpoints the work disk and shuts down the VM. Checkpointing briefly freezes ext4, then resumes background writes.
+
+Each Room has up to 2 GiB of guest memory, allocated on demand by QEMU. With a guest cgroup v2 memory controller, `memory_mib` can limit a command and its children further. The image rebuilds Alpine’s matching musl with an 8 MiB default pthread stack. Android ARM64 uses microVM and TCG. Windows x64 prefers WHPX when available and can use TCG.
+
+Linux user-mode reserves guest virtual addresses with `-R`. The high x86-64 vsyscall page lies outside `-R 4G`, so the Android ARM64 PRoot prototype fails at startup. [QEMU user-mode options](https://www.qemu.org/docs/master/user/main.html) · [x86-64 loader source](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.3/linux-user/x86_64/elfload.c)
+
+A checkpoint stores compressed disk blocks by content hash. Full archives include blocks referenced by preset sessions, chats and branches. Import checks sizes and SHA‑256. Export and import the preset archive to continue using a work directory across Android and Windows. Branching restores the disk checkpoint of the selected message.
+
+Revisions store raw session records and world snapshots. Restore rebuilds full-text indexes. The live index covers notes and recallable messages. An archive prefix queries the original text. Revisions are compressed locally without changing the export layout. Deleted sessions stay in compressed trash for 30 days. Cleanup preserves referenced revisions and expires abandoned VM workspaces and temporary Android import/export files.
+
+<a id="topic-3"></a>
+
+## Building
+
+1. Run `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image` as root on x86-64 Linux or WSL. Install curl, cpio, kmod, squashfs-tools, a C compiler, make, binutils and patch. Both platforms use the same image, checksum manifest and `ROOM_VM` marker from this build.
+2. For Android, extract headless QEMU and its dependencies from signed Termux aarch64 packages, or build a minimal runtime with `eng/container/build-qemu.sh android`. Apply the matching Termux patches and `eng/container/qemu-android-bionic.patch` to that QEMU release. Set up the NDK compiler and Termux dependency paths. Run `python3 eng/container/prepare-android.py <Termux前缀> artifacts/container-runtime/android` with readelf and patchelf available. Select a custom executable with `--executable`. Build with `eng/build-android.ps1`. Package release APKs from clean Gradle outputs to avoid gaps left by older images. The APK serves SquashFS directly as a read-only disk and caches the kernel and initrd in reclaimable storage.
+3. On Windows, install or extract QEMU from a Windows distribution listed by QEMU. Run `eng/container/prepare-windows.ps1 -Qemu <QEMU目录> -Destination artifacts/container-runtime/windows`, then `eng/build-desktop.ps1`. The desktop build copies the x86-64 target, dependencies and image. Extract into a new directory and launch to check that no QEMU installation on PATH is needed.
+4. Build host curl with `eng/curl/build.sh` using curl 8.23.0, Mbed TLS 3.6.7, libssh2 1.11.1, nghttp2 1.71.0, zlib 1.4 and the Mozilla CA bundle. Android also needs OpenLDAP 2.6.16 and the Linux-host NDK. Linux uses system OpenLDAP development libraries and may use `eng/curl/build.sh linux`. Place outputs under `artifacts/curl-runtime/android`, `artifacts/curl-runtime/windows` or `artifacts/curl-runtime/linux` for the target. Inspect supported protocols and features with `--version`.
+5. Linux hosts can use the distribution’s `qemu-system-x86_64` or bundle a compatible QEMU via `MINIRP_QEMU_RUNTIME`. Build the Linux TUI and WebUI with `eng/build-desktop.sh` and the same Alpine image.
+6. Verify and extract [FFmpeg 8.1.3](https://ffmpeg.org/download.html#releases) and use [x264](https://www.videolan.org/developers/x264.html) revision `31e19f92f00c7003fa115047ce50978bc98c3a0d`. Pin vcpkg to `ed403b337098c6dab8fbdf4dfdba9ec89612eb27`. Set `VCPKG_ROOT`, run `sh eng/ffmpeg/dependencies.sh <android|windows|linux> <依赖构建目录>` and set `MINIRP_FFMPEG_DEPS` to the resulting target prefix. Install Python 3.11+, CMake, Ninja, Autotools including autoconf-archive, pkg-config and the target C/C++ toolchain. Run `sh eng/ffmpeg/build.sh <android|windows|linux> <FFmpeg 源码目录> <构建目录> <运行时目录> <x264 源码目录>`. Linux requires zlib, libva and libdrm development packages. Windows uses MinGW-w64 and accepts `MINIRP_MINGW_LICENSE` for the runtime license text. Android uses the Linux-host NDK at `ANDROID_NDK_ROOT`. All targets package from `artifacts/ffmpeg-complete-runtime/<平台>` by default. Override with `-FfmpegRuntime` on Windows and Android or `MINIRP_FFMPEG_RUNTIME` on Linux. The runtime includes the GPL license and corresponding source archive.
+
+See [QEMU invocation](https://www.qemu.org/docs/master/system/invocation.html), [WHPX acceleration](https://www.qemu.org/docs/master/system/whpx.html), [Termux headless QEMU](https://github.com/termux/termux-packages/tree/master/packages/qemu-system-x86-64-headless) and the [ext4 journal](https://docs.kernel.org/filesystems/ext4/journal.html).

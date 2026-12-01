@@ -1,5 +1,9 @@
 # 项目结构
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/project/layout.md) · [English](../i18n/en/project/layout.md) · [日本語](../i18n/ja/project/layout.md) · [한국어](../i18n/ko/project/layout.md) · [Español](../i18n/es/project/layout.md) · [Français](../i18n/fr/project/layout.md) · [Deutsch](../i18n/de/project/layout.md)
+<!-- /doc-languages -->
+
 | 目录 | 内容 |
 | --- | --- |
 | `src/MiniRP.Core` | HarnessCore 的 C# NativeAOT 实现。负责智能体、模型协议、会话与版本化、SQLite 记忆、插件清单验证、Actions、Assets、事件队列。 |

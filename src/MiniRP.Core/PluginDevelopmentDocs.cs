@@ -42,6 +42,12 @@ internal static class PluginDevelopmentDocs
         using var stream = typeof(PluginDevelopmentDocs).Assembly.GetManifestResourceStream("MiniRP.PluginDocs." + page)
             ?? throw new InvalidOperationException("Bundled documentation page is missing: " + page);
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        var text = reader.ReadToEnd();
+        // The language switcher links to files in the repository, outside the bundled manual.
+        const string startMarker = "<!-- doc-languages -->";
+        const string endMarker = "<!-- /doc-languages -->";
+        var start = text.IndexOf(startMarker, StringComparison.Ordinal);
+        var end = start < 0 ? -1 : text.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+        return end < 0 ? text : text.Remove(start, end + endMarker.Length - start).TrimEnd() + "\n";
     }
 }

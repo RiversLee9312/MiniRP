@@ -1,5 +1,9 @@
 # Android 交互式回复
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/android/generated-ui.md) · [English](../i18n/en/android/generated-ui.md) · [日本語](../i18n/ja/android/generated-ui.md) · [한국어](../i18n/ko/android/generated-ui.md) · [Español](../i18n/es/android/generated-ui.md) · [Français](../i18n/fr/android/generated-ui.md) · [Deutsch](../i18n/de/android/generated-ui.md)
+<!-- /doc-languages -->
+
 ChatAgent 在 Android 上能按需激活 `interactive-ui` 技能。技能的说明由实际运行的 OpenUI 组件库生成。智能体可以主动用 OpenUI 排版，在同一条回复的任意段落之间插入多个独立界面。默认在正文直接显示并接受操作。仅当智能体在起始围栏写明 `openui-lang collapsed` 时，该界面才以预览显示，点开后面板占满可用高度，内容可在面板内滚动。应用随模型流更新对应的聊天条目。这个流程沿用已配置的模型和流式协议。
 
 PresetAgent 成功保存新预设后会显示「回到首页」卡片。该按钮返回当前预设的首页，方便开始新对话。预设智能体或插件智能体仍在工作时，按钮保留当前会话并提示用户等待。

@@ -108,3 +108,7 @@ Android 和桌面使用 HarnessCore 内置的同一份 `minirp.base` 设置声�
 Android 可用可选字段 `icon` 显示设置图标，例如 `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`。URL 指向本包 `assets` 声明的 PNG、JPEG 或 WebP 资源，允许使用私有 Asset。静态文件与动态 Asset 都通过宿主的 Asset 流和预设作用域校验，Android 最多读取 256 KiB。
 
 OpenUI 设置项沿用 Asset 的预设作用域和可见性。宿主向卡片提供字符串状态 `$appPlatform` 和 `$appVersion`，用于展示应用平台和版本。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/skills-settings.md) · [English](../i18n/en/plugins/skills-settings.md) · [日本語](../i18n/ja/plugins/skills-settings.md) · [한국어](../i18n/ko/plugins/skills-settings.md) · [Español](../i18n/es/plugins/skills-settings.md) · [Français](../i18n/fr/plugins/skills-settings.md) · [Deutsch](../i18n/de/plugins/skills-settings.md)
+<!-- /doc-languages -->

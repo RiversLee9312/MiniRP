@@ -1,5 +1,9 @@
 # 验证 Android 改动
 
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/android/testing.md) · [English](../i18n/en/android/testing.md) · [日本語](../i18n/ja/android/testing.md) · [한국어](../i18n/ko/android/testing.md) · [Español](../i18n/es/android/testing.md) · [Français](../i18n/fr/android/testing.md) · [Deutsch](../i18n/de/android/testing.md)
+<!-- /doc-languages -->
+
 先按照[项目构建说明](../../README.md)生成 Android arm64 的 HarnessCore NativeAOT 库，再用 Gradle 编译应用和 Instrumentation 测试。应用启动时通过 JNI 加载该库。只重打 APK 会继续使用上一次生成的核心库。
 
 Android 端用 Compose UI 测试验证导航、返回动画、Room 内切换 Chat和编辑行为。网络流程用 MockWebServer 提供确定的模型事件；测试可以挂起模型请求，确认界面仍能响应。插件和状态的端到端行为也由 HarnessCore 测试覆盖。

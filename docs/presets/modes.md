@@ -38,3 +38,7 @@ PresetAgent 设计群像时，应先列清每项状态的归属、修改者、�
 - **同步流程**先由插件校验并提交新修订，再向应知角色发布带来源的 Chat 消息。接收方可以通过插件 Skill 读取、订阅结构化状态，并在下一次行动前按当前修订核对关键事实。对会重试的事件定义稳定标识。用修订号检测并发修改，遇到冲突先重新读取再判断。
 
 需要实现共享状态时，向负责该预设的 PluginAgent 提供状态字段、作用域、读写权限、事件与验证情景。用一个 Room 内至少两条 Chat 验证共同成员能衔接状态、非成员拿不到局部信息、同一事件重复送达只提交一次。再核对重新打开 Room 后的恢复和不同 Room 的隔离。实现细节见[插件联动指南](../plugins/automation.md)。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/presets/modes.md) · [English](../i18n/en/presets/modes.md) · [日本語](../i18n/ja/presets/modes.md) · [한국어](../i18n/ko/presets/modes.md) · [Español](../i18n/es/presets/modes.md) · [Français](../i18n/fr/presets/modes.md) · [Deutsch](../i18n/de/presets/modes.md)
+<!-- /doc-languages -->

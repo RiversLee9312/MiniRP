@@ -135,3 +135,7 @@ PluginAgent 用 `create_asset` 创建这两个源码文件，选择 `text/javasc
 同一预设中的 PresetAgent 和 PluginAgent 可以传递 Asset URL，共用容器 `/workspace`。PresetAgent 可只读查看收到的草稿 Asset，按实际使用结果提出修改。由原 PluginAgent 更新项目关联的源文件并复测。PluginAgent 可用宿主 `curl` 技能将下载保存为 Asset，也可通过 `search` 技能调用 `search` 和 `open_url`，使用应用配置的搜索、抓取服务和本地浏览器回退。
 
 首次部署的作用域仅包含当前预设，更新会沿用已配置的作用域。委派要求卸载时，`plugin_uninstall` 移除安装的插件，项目草稿仍可编辑。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/getting-started.md) · [English](../i18n/en/plugins/getting-started.md) · [日本語](../i18n/ja/plugins/getting-started.md) · [한국어](../i18n/ko/plugins/getting-started.md) · [Español](../i18n/es/plugins/getting-started.md) · [Français](../i18n/fr/plugins/getting-started.md) · [Deutsch](../i18n/de/plugins/getting-started.md)
+<!-- /doc-languages -->

@@ -80,3 +80,7 @@ PluginAgent 激活 `plugin-dev` 后，可以在 Android 上独立完成下列循
 测试至少覆盖一次正常更新、重复输入、并发写入、无房间上下文、同一 Room 的两条 Chat 同名状态键、撤销插件作用域，以及已有聊天重新打开。验证实际状态和可见结果，避免把「已排队」当成「已执行」。涉及群像时，用同一 Room 下的两条 Chat 和至少一个只加入其中一条的角色检验边界。
 
 群像角色及其可选的 SearchAgent 并发准备。在 Room 开放期间，角色持续处理已加入场景中的消息，用户切换或退出场景视图时仍可触发相应工具。准备和开场需要的共享状态由清单声明，或由首次使用该状态的工具幂等初始化。`room.loaded` 在开场完成后异步投递，适合此时才应启动的操作。通过修订号处理共享状态的并发冲突，各角色的开始和结束事件可以按不同顺序抵达。
+
+<!-- doc-languages -->
+**简体中文** · [繁體中文](../i18n/zh-TW/plugins/automation.md) · [English](../i18n/en/plugins/automation.md) · [日本語](../i18n/ja/plugins/automation.md) · [한국어](../i18n/ko/plugins/automation.md) · [Español](../i18n/es/plugins/automation.md) · [Français](../i18n/fr/plugins/automation.md) · [Deutsch](../i18n/de/plugins/automation.md)
+<!-- /doc-languages -->
