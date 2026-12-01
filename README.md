@@ -6,12 +6,25 @@
 
 [下载 Android、Windows 和 Linux 版](https://github.com/RiversLee9312/MiniRP/releases) · [预设玩法](docs/presets/workflows.md) · [插件开发](docs/plugins/getting-started.md)
 
+## 实际画面
+
+雨夜的深夜食堂开门了。左图是 Android 群像房间里的吧台，客人会接住店主的话继续聊；右图是聊天智能体生成的 OpenUI 迎客卡，三个候选客人直接出现在回复中。
+
+<p>
+  <img src="docs/screenshots/android-ensemble.webp" width="38%" alt="Android 群像对话。店主把水推给大鹏，骑手一边等蛋炒饭，一边聊起雨夜送单。" />
+  <img src="docs/screenshots/android-openui.webp" width="38%" alt="Android 聊天中的 OpenUI 迎客卡，列出雨停后在深夜食堂门外等候的客人。" />
+</p>
+
+桌面 WebUI 可以同时看到聊天列表和正文。下图在浏览器中打开了同一段吧台对话。图中智能体的回复由 OpenCode Go（Responses）的 DeepSeek V4.1 Flash 1017 在 Android 真机上生成。
+
+![桌面端的深夜食堂，左侧选中了吧台会话，右侧展示店主与大鹏的完整一轮对话。](docs/screenshots/web-chat.webp)
+
 ## 从一句话开始
 
 - **把设定变成可玩的预设。**「把这张角色卡和我的设定文档导进去，开场让我在码头收到一封匿名信。」PresetAgent 读取附件，整理角色、世界规则和故事开场。
 - **让剧情有资料可依。**「查一下灯塔守夜人以前是怎么值班的，用查到的细节来写今晚的巡查。」ChatAgent 可以让 SearchAgent 查找来源，必要时由 BrowserAgent 打开网页读取正文。
 - **把剧情变化记进世界。**「港口停电了，把这条事实记下来，推进到下一班岗。」在世界面板发给 EnvAgent，它会更新当前世界的状态。
-- **当场做出能用的界面。**「做一张补给计算卡，改人数和天数时马上算出要带多少食物。」Android 对话里可以生成可直接操作的 OpenUI 卡片。
+- **当场做出能用的界面。**「做一张补给计算卡，改人数和天数时马上算出要带多少食物。」Android 和桌面 WebUI 都可以在回复中直接展示可操作的 OpenUI 组件。
 - **给预设加一项长期玩法。**「给这个预设做一个线索板，把找到的线索保存下来。」PresetAgent 可以委派 PluginAgent 开发和调试，并按你的要求为该预设部署。
 
 展开工具轨迹就能看到智能体查了哪些来源、用了哪些工具。你可以随时取消当前任务。想尝试另一条剧情时，可以从已有对话分支，带上当时的世界和智能体状态一起继续。
