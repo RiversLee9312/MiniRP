@@ -6,17 +6,17 @@ import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 import { Icon, Modal, Surface } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
-function Avatar({ name }) {
-  const first = new Intl.Segmenter().segment(name?.trim() || "").containing(0)?.segment;
-  return <span className="ensemble-avatar" aria-hidden="true">{first || <Icon name="chat_bubble" />}</span>;
-}
-
-export function PrivateMessagesFab({ disabled, buttonRef, open, t }) {
-  const label = t("ensemble_private_messages");
-  return <button className="room-private-fab" type="button" ref={buttonRef} disabled={disabled}
-    aria-haspopup="dialog" onClick={open}>
-    <Icon name="chat_bubble" />
-    <span>{label}</span>
+export function PrivateMessagesFab({ disabled, privateList, open, t }) {
+  const label = t(privateList ? "ensemble_group_chats" : "ensemble_private_messages");
+  return <button className="room-private-fab" type="button" disabled={disabled}
+    onClick={open} aria-label={label} data-private={privateList}>
+    {[false, true].map((groupAction) => (
+      <span key={String(groupAction)} className="room-private-fab-action"
+        data-visible={privateList === groupAction} aria-hidden="true">
+        <Icon name={groupAction ? "groups" : "chat_bubble"} />
+        <span>{t(groupAction ? "ensemble_group_chats" : "ensemble_private_messages")}</span>
+      </span>
+    ))}
   </button>;
 }
 
@@ -31,23 +31,43 @@ export function RoomThinking({ people, t }) {
   </div>;
 }
 
-export function EnsembleOverview({ scenes, activity, open, disabled, t }) {
-  return <section className="ensemble-overview" aria-label={t("conversations")}>
-    <ul className="ensemble-scene-list">
-      {scenes.map((scene) => <li key={scene.id}>
-        <button type="button" className="room-select ensemble-scene" disabled={disabled} onClick={() => open(scene.id)}>
-          <span className="ensemble-scene-icon"><Icon name="chat_bubble" /></span>
-          <span className="ensemble-scene-text">
-            <strong><bdi>{scene.name || t("chat")}</bdi></strong>
-            {scene.members?.length > 0 && <small>{scene.members.map((name, index) =>
-              <bdi key={index}>{index > 0 && <span aria-hidden="true"> · </span>}{name}</bdi>)}</small>}
-          </span>
-          <span className="directional"><Icon name="chevron_right" /></span>
-        </button>
-        <RoomThinking people={Object.values(activity[scene.id] || {})} t={t} />
-      </li>)}
-    </ul>
-  </section>;
+function RoomConversationItem({ name, members, icon, disabled, busy, open, children }) {
+  return <li>
+    <button type="button" className="room-select ensemble-scene" disabled={disabled} aria-busy={busy || undefined} onClick={open}>
+      <span className="ensemble-scene-icon"><Icon name={icon} /></span>
+      <span className="ensemble-scene-text">
+        <strong><bdi>{name}</bdi></strong>
+        {members?.length > 0 && <small>{members.map((member, index) =>
+          <bdi key={index}>{index > 0 && <span aria-hidden="true"> · </span>}{member}</bdi>)}</small>}
+      </span>
+      <span className="directional"><Icon name="chevron_right" /></span>
+    </button>
+    {children}
+  </li>;
+}
+
+export function EnsembleOverview({ scenes, activity, people, privateList, inStory, open, openPrivate, disabled, t }) {
+  const [opening, setOpening] = useState("");
+  async function choose(id) {
+    setOpening(id);
+    try { await openPrivate(id); } finally { setOpening(""); }
+  }
+  return <div className="ensemble-list-switch">
+    {[false, true].map((privatePanel) => <section key={String(privatePanel)}
+      className="ensemble-overview" data-private={privatePanel} inert={privateList !== privatePanel}
+      aria-label={t(privatePanel ? "ensemble_private_messages" : "conversations")}>
+      {privatePanel && !inStory && <OutOfStoryNotice t={t} />}
+      <ul className="ensemble-scene-list">
+        {privatePanel ? people.map(person => <RoomConversationItem key={person.id} icon="chat_bubble"
+          name={person.name || t("chat")} disabled={disabled || Boolean(opening)} busy={opening === person.id}
+          open={() => choose(person.id)} />)
+          : scenes.map(scene => <RoomConversationItem key={scene.id} icon="chat_bubble" name={scene.name || t("chat")}
+            members={scene.members} disabled={disabled} open={() => open(scene.id)}>
+            <RoomThinking people={Object.values(activity[scene.id] || {})} t={t} />
+          </RoomConversationItem>)}
+      </ul>
+    </section>)}
+  </div>;
 }
 
 function useArchivePage(scope, locale) {
@@ -115,32 +135,6 @@ export function OutOfStoryNotice({ t }) {
   return <p className="ensemble-ooc">
     <Icon name="info" /><span>{t("ensemble_out_of_story")}</span>
   </p>;
-}
-
-export function EnsembleRoster({ people, inStory, t, close, open }) {
-  const [opening, setOpening] = useState("");
-  async function choose(person) {
-    setOpening(person.id);
-    try {
-      if (await open(person.id)) close(false);
-    } finally {
-      setOpening("");
-    }
-  }
-  return <Modal title={t("ensemble_private_messages")} close={() => close(true)} closeDisabled={Boolean(opening)}
-    t={t} className="ensemble-roster-modal">
-    {!inStory && <OutOfStoryNotice t={t} />}
-    <ul className="ensemble-contact-list">
-      {people.map((person) => <li key={person.id}>
-        <button type="button" className="room-select ensemble-contact" disabled={Boolean(opening)}
-          aria-busy={opening === person.id || undefined} onClick={() => choose(person)}>
-          <Avatar name={person.name} />
-          <bdi className="choice-label">{person.name || t("chat")}</bdi>
-          <span className="directional"><Icon name="chevron_right" /></span>
-        </button>
-      </li>)}
-    </ul>
-  </Modal>;
 }
 
 export function EnsembleTraceDialog({ participant, active, scope, locale, dark, theme, expanded, t, close }) {

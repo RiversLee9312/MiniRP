@@ -2,16 +2,16 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createRoot } from "react-dom/client";
 import appIcon from "../../../assets/branding/launcher.png";
 import { assetUrl, download, request, send, upload } from "./api.js";
-import { resolveLocale, setDocumentLocale, translator } from "./i18n.js";
+import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
 import { applyEvents, initial, prependHistory } from "./workspace.js";
 import { Composer, Transcript } from "./Conversation.jsx";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
-import { EnsembleArchive, EnsembleOverview, EnsembleRoster, EnsembleTraceDialog, OutOfStoryNotice, PrivateMessagesFab, RoomThinking } from "./EnsembleRoom.jsx";
+import { EnsembleArchive, EnsembleOverview, EnsembleTraceDialog, OutOfStoryNotice, PrivateMessagesFab, RoomThinking } from "./EnsembleRoom.jsx";
 import { OpenUi } from "./OpenUi.jsx";
 import { ComposerModelPickers } from "./ModelSettings.jsx";
 import { Settings } from "./Settings.jsx";
-import { Memory, Plugins, pluginAttachmentTypes, pluginAvailableIn } from "./WorkspaceTools.jsx";
+import { Plugins, pluginAttachmentTypes, pluginAvailableIn } from "./WorkspaceTools.jsx";
 import { Confirm, FileChoice, Icon, IconButton, Modal, Notice, Select, SettingToggle, Surface, TextDialog } from "./ui.jsx";
 import { ActionMenu } from "./ActionMenu.jsx";
 import { RoomLoading } from "./RoomLoading.jsx";
@@ -278,6 +278,19 @@ function WorkspaceInteraction({ item, t, run, theme, dark }) {
   </Modal>;
 }
 
+function measureComposer(region) {
+  if (!region) return;
+  const body = region.parentElement;
+  const measure = () => body.style.setProperty("--composer-height", region.offsetHeight + "px");
+  const observer = new ResizeObserver(measure);
+  measure();
+  observer.observe(region);
+  return () => {
+    observer.disconnect();
+    body.style.removeProperty("--composer-height");
+  };
+}
+
 function App() {
   const [preferences, setPreferences] = useState(loadPreferences);
   const [systemDark, setSystemDark] = useState(systemTheme.matches);
@@ -299,24 +312,38 @@ function App() {
   const seenOpened = useRef(0);
   const currentAction = useRef(null);
   const menuButton = useRef(null);
-  const privateFab = useRef(null);
+  const [privateRoom, setPrivateRoom] = useState(null);
   const moreButton = useRef(null);
   const workspacePane = useRef(null);
   const sceneStrip = useRef(null);
   useLayoutEffect(() => {
     const pane = workspacePane.current;
     if (!pane) return;
+    let timer;
+    let requested = "";
     function measure() {
       const { width, height } = pane.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
-      setBackgroundFrame(width * 10 >= height * 11 ? "landscape" : height * 10 >= width * 11 ? "portrait" : "square");
+      const frame = width * 10 >= height * 11 ? "landscape" : height * 10 >= width * 11 ? "portrait" : "square";
+      if (frame === requested) return;
+      clearTimeout(timer);
+      if (!requested) setBackgroundFrame(frame);
+      else timer = setTimeout(() => setBackgroundFrame(frame), 140);
+      requested = frame;
     }
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     measure();
-    return () => observer.disconnect();
+    return () => { clearTimeout(timer); observer.disconnect(); };
   }, []);
-  const locale = resolveLocale(preferences.locale ? [preferences.locale] : navigator.languages);
+  const wantedLocale = resolveLocale(preferences.locale ? [preferences.locale] : navigator.languages);
+  const [locale, setLocale] = useState(wantedLocale);
+  useEffect(() => {
+    let active = true;
+    loadLanguage(wantedLocale).then(() => { if (active) setLocale(wantedLocale); },
+      () => { if (active) setLocale("en"); });
+    return () => { active = false; };
+  }, [wantedLocale]);
   const t = useMemo(() => translator(locale), [locale]);
   const onError = useCallback((message) => setNotice(message), []);
   const onLink = useCallback((url) => { if (/^https?:\/\//i.test(url || "")) setLink(url); }, []);
@@ -337,7 +364,7 @@ function App() {
   const background = backgroundOwner ? backgroundUrl : "";
   const explicitAccent = config.appearance?.theme_color;
   const seed = explicitAccent || (sampledAccent && sampledAccent.background === background && sampledAccent.preset === preset &&
-    sampledAccent.frame === backgroundFrame && sampledAccent.generation === backgroundOwner?.generation
+    sampledAccent.generation === backgroundOwner?.generation
     ? sampledAccent.color : "");
   const pane = role === "chat" && workspace.ensemble !== null ? "ensemble" : role;
   const ensembleRoom = pane === "ensemble" && Boolean(chat);
@@ -345,7 +372,9 @@ function App() {
   useLayoutEffect(() => {
     const strip = sceneStrip.current;
     if (!strip) return;
+    const pane = strip.closest(".main");
     const reveal = () => {
+      pane.style.setProperty("--scene-strip-height", strip.offsetHeight + "px");
       const selected = strip.querySelector('[aria-pressed="true"]');
       if (!selected) return;
       const bounds = strip.getBoundingClientRect();
@@ -357,8 +386,8 @@ function App() {
     reveal();
     const observer = new ResizeObserver(reveal);
     observer.observe(strip);
-    return () => observer.disconnect();
-  }, [ensembleRoom, conversation, privateChat]);
+    return () => { observer.disconnect(); pane.style.removeProperty("--scene-strip-height"); };
+  }, [ensembleRoom, conversation, privateChat, privateParticipant]);
   const systemOnly = privateChat && !privateInStory;
   const privatePerson = privateChat && workspace.participants.find((person) => person.id === privateParticipant);
   const history = workspace.history[pane];
@@ -369,6 +398,19 @@ function App() {
     conversation: role === "chat" ? conversation : "", agent: role }), [preset, chat, conversation, role]);
   const context = (extra) => ({ preset, chat, conversation: role === "chat" ? conversation : "", ...extra });
   const draftKey = JSON.stringify([role, preset, role === "preset" ? "" : chat, role === "chat" ? conversation : ""]);
+  const chatBody = useRef(null);
+  const previousRoute = useRef(null);
+  useLayoutEffect(() => {
+    const previous = previousRoute.current;
+    previousRoute.current = draftKey;
+    if (!previous || previous === draftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const content = chatBody.current?.querySelector(".transcript, .preset-home, .ensemble-overview, .agent-empty");
+    if (!content) return;
+    const animation = content.animate([
+      { opacity: .58, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" },
+    ], { duration: 190, easing: "cubic-bezier(.2,.8,.2,1)" });
+    return () => animation.cancel();
+  }, [draftKey]);
   const transcriptKey = draftKey + ":" + (history?.version ?? "");
   const draft = drafts[draftKey] || { text: "", files: [], action: null };
   const changeDraft = (data) => setDrafts((current) => ({ ...current, [draftKey]: data }));
@@ -477,6 +519,7 @@ function App() {
     await send(op, { locale, ...args });
   });
   const openScene = (id) => select("select_ensemble_chat", { preset, chat, conversation: id });
+  const showingPrivate = privateRoom === chat && workspace.participants.length > 0;
   const openPrivateChat = (participant) => run(async () => {
     await send("open_ensemble_dm", { preset, chat, participant, locale });
     return true;
@@ -493,8 +536,8 @@ function App() {
     });
   }
   const openPreset = () => run(() => send("open_preset", context({ locale })));
-  const branch = useCallback((block, mode) => run(() => send("branch", { preset, chat, block, mode, agent: role, locale })),
-    [chat, preset, role, locale, run]);
+  const branch = useCallback((block, mode) => run(() => send("branch", { preset, chat, conversation: role === "chat" ? conversation : "", block, mode, agent: role, locale })),
+    [chat, preset, conversation, role, locale, run]);
   const exportType = (type, extra = {}) => run(() => download({
     type, preset, room: chat, chat, conversation: role === "chat" ? conversation : "",
     agent: role, name: workspace.title || config.name || "MiniRP", ...extra,
@@ -554,7 +597,8 @@ function App() {
         setNotice(t(setupPending ? "preset_return_home_setup_pending" : "preset_return_home_working"));
         return;
       }
-      select("home", { preset });
+      if (chat) select("home", { preset });
+      else setRole("chat");
       return;
     }
     if (busy || sending || systemOnly) return;
@@ -599,7 +643,6 @@ function App() {
     [
       role === "chat" && chat && action("world", "auto_awesome", () => setRole("env"), { next: true }),
       role !== "preset" && !home && action("edit_preset", "edit", openPreset, { next: true, disabled: navigationBusy }),
-      chat && action("memory", "visibility", () => show("memory"), { next: true, disabled: busy }),
       ensembleRoom && !conversation && action("ensemble_archived_chats", "archive",
         () => setDialog({ type: "ensembleArchive", preset, chat }), { next: true }),
     ].filter(Boolean),
@@ -633,9 +676,9 @@ function App() {
       disabled={!connected || sending || (busy && generating !== role)}
       delivery={systemOnly ? "system" : privateChat ? "user" : "both"}
       submit={submit} stop={() => run(() => send("cancel", { agent: role }))}
-      inlineModels={Boolean(background)}
+      inlineModels
       modelPicker={settings && <ComposerModelPickers key={role} role={role} settings={settings} t={t} disabled={busy || assigningModel}
-        inline={Boolean(background)} agenticSearch={config.agentic_search !== false}
+        inline
         manage={() => setDialog({ type: "settings", page: settings.providers?.length ? "models" : "providers" })}
         select={(agent, model) => run(async () => {
           const agents = { ...(settings.agents || {}) };
@@ -682,32 +725,36 @@ function App() {
           {preset && <ActionMenu label={t("more_options")} groups={conversationActions} buttonRef={moreButton} />}
         </div>
       </header>
-      {ensembleRoom && conversation && !privateChat && <nav ref={sceneStrip} className="ensemble-bar" aria-label={t("conversations")}>
-        {workspace.ensemble.map((room) => <button type="button" className="chip" key={room.id} disabled={busy}
-          aria-pressed={conversation === room.id} onClick={() => openScene(room.id)}>
-          <bdi className="choice-label">{room.name || t("chat")}</bdi>
-        </button>)}
+      {systemOnly && <div className="ensemble-ooc-inset"><OutOfStoryNotice t={t} /></div>}
+      {ensembleRoom && conversation && <nav ref={sceneStrip} className="ensemble-bar"
+        aria-label={t(privateChat ? "ensemble_private_messages" : "conversations")}>
+        {(privateChat ? workspace.participants : workspace.ensemble).map((item) => {
+          const selected = item.id === (privateChat ? privateParticipant : conversation);
+          return <button type="button" className="chip" key={item.id} disabled={navigationBusy}
+            aria-pressed={selected} onClick={() => {
+              if (!selected) (privateChat ? openPrivateChat : openScene)(item.id);
+            }}><bdi className="choice-label">{item.name || t("chat")}</bdi></button>;
+        })}
       </nav>}
       {background && backgroundFrame && <>
-        <WorkspaceBackdrop key={[preset, background, backgroundFrame, backgroundOwner.generation].join(":")}
+        <WorkspaceBackdrop key={[preset, background, backgroundOwner.generation].join(":")}
           src={assetUrl(background, { preset }, { mode: "background", inline: "1", frame: backgroundFrame })}
-          readAnimation={home}
           onReady={(media) => {
-            if (!explicitAccent) setSampledAccent({ background, preset, frame: backgroundFrame,
+            if (!explicitAccent) setSampledAccent({ background, preset,
               generation: backgroundOwner.generation, color: backgroundAccent(media) });
           }} />
-        {!home && config.appearance.background_blur !== false &&
+        {role === "chat" && !home && config.appearance.background_blur !== false &&
           <div className="frosted-glass workspace-glass" aria-hidden="true" />}
       </>}
-      <div className="chat-body">
-        {systemOnly && <div className="ensemble-ooc-inset"><OutOfStoryNotice t={t} /></div>}
+      <div ref={chatBody} className="chat-body">
         {!connected || !workspace.ready ? <p className="empty" role="status">{t(connected ? "running" : "connection_failed")}</p>
           : home ? <PresetHome key={preset} name={preset ? config.name || t("preset") : ""}
             startLabel={requiresStart ? t(roomPreset ? "new_room" : "new_chat") : undefined}
             wallpaper={background && backgroundFrame ? [background, backgroundFrame, backgroundOwner.generation].join(":") : ""}
             dark={dark}
             busy={navigationBusy} {...{ t, createPreset, openPreset, startConversation }} />
-          : ensembleRoom && !conversation ? <EnsembleOverview scenes={workspace.ensemble} activity={workspace.ensembleActivity}
+          : ensembleRoom && !conversation ? <EnsembleOverview key={chat} scenes={workspace.ensemble} activity={workspace.ensembleActivity}
+            people={workspace.participants} privateList={showingPrivate} inStory={privateInStory} openPrivate={openPrivateChat}
             open={openScene} disabled={navigationBusy} t={t} />
           : preset && (emptyAgent ? <section className="agent-empty">
             {!presetWorking && <><span className="welcome-emblem"><Icon name={role === "env" ? "auto_awesome" : "edit"} /></span>
@@ -717,8 +764,8 @@ function App() {
             expanded: preferences.thoughts, busy, t, branch, openAction, runExport }} />)}
         {ensembleRoom && !conversation ? <footer className="ensemble-footer">
           <PrivateMessagesFab disabled={!connected || navigationBusy || !workspace.participants.length}
-            open={() => setDialog({ type: "ensembleRoster", chat })} buttonRef={privateFab} t={t} />
-        </footer> : composer && <div className="composer-region">
+            privateList={showingPrivate} open={() => setPrivateRoom(showingPrivate ? null : chat)} t={t} />
+        </footer> : composer && <div ref={measureComposer} className="composer-region">
           {ensembleRoom && !privateChat && connected &&
             <RoomThinking people={Object.values(workspace.ensembleActivity[conversation] || {})} t={t} />}
           {composer}
@@ -742,11 +789,6 @@ function App() {
             closeDialog();
             requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
           }} />}
-      {dialog?.type === "ensembleRoster" && dialog.chat === chat && <EnsembleRoster people={workspace.participants} inStory={privateInStory}
-        open={openPrivateChat} t={t} close={(restoreFocus) => {
-          closeDialog();
-          if (restoreFocus) requestAnimationFrame(() => privateFab.current?.focus({ preventScroll: true }));
-        }} />}
       {dialog?.type === "ensembleTrace" && dialog.chat === chat && dialog.participant === privateParticipant &&
         <EnsembleTraceDialog participant={privateParticipant} active={workspace.ensemble.some((scene) =>
           Object.hasOwn(workspace.ensembleActivity[scene.id] || {}, privateParticipant))}
@@ -754,7 +796,6 @@ function App() {
       {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t }}
         initialPage={dialog.page} setPreferences={savePreferences} close={closeDialog} update={saveSettings}
         renderPlugins={(close) => <Plugins {...{ workspace, locale, t, close }} />} />}
-      {dialog?.type === "memory" && <Memory {...{ workspace, role, t, run }} close={closeDialog} />}
       {dialog?.type === "text" && <TextDialog key={dialog.title} {...{ dialog, t, run }}
         close={dialog.returnTo ? () => show(dialog.returnTo) : closeDialog} />}
       {dialog?.type === "confirm" && <Confirm {...{ dialog, t, run }} close={closeDialog} />}
@@ -790,4 +831,6 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("app")).render(<App />);
+const preferred = loadPreferences().locale;
+loadLanguage(resolveLocale(preferred ? [preferred] : navigator.languages)).finally(() =>
+  createRoot(document.getElementById("app")).render(<App />)).catch(() => {});

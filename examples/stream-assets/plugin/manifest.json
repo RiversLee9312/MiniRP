@@ -17,6 +17,7 @@
     "plugin.command": "minirp://actions/example.minichat.stream/hooks/announce"
   },
   "assets": [
+    { "id": "overview", "type": "file", "path": "overview.openui", "mimeType": "text/plain", "accessibility": "public" },
     { "id": "about", "type": "file", "path": "about.md", "mimeType": "text/markdown", "accessibility": "public" },
     { "id": "about-utf16", "type": "dynamic", "handler": "minirp://actions/example.minichat.stream/hooks/encode-about", "mimeType": "text/plain", "accessibility": "private" },
     {
@@ -32,7 +33,7 @@
   "settings": [
     {
       "key": "stream-example", "type": "page", "title": "Stream assets example",
-      "items": [{ "key": "about", "type": "markdown", "content": "about" }]
+      "items": [{ "key": "overview", "type": "openui", "title": "Stream assets", "assetUrl": "minirp://assets/example.minichat.stream/overview" }, { "key": "about", "type": "markdown", "content": "about" }]
     }
   ],
   "skills": [{

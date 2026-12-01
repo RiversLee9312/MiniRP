@@ -1,13 +1,7 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Markdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math-extended";
-import rehypeKatex from "rehype-katex";
-import "katex/dist/katex.min.css";
+import { Fragment, startTransition, lazy, Suspense, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, transcriptPage } from "./api.js";
 import { AttachmentList } from "./AttachmentPreview.jsx";
 import { OpenUi } from "./OpenUi.jsx";
-import { refineReplyMath } from "./reply-math.js";
 import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
 import { ToolTrace } from "./ToolTrace.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
@@ -15,10 +9,7 @@ import { observeTraceClipping } from "./trace-clipping.js";
 import { transcriptTurns } from "./transcript-turns.js";
 import { FileChoice, Icon, IconButton } from "./ui.jsx";
 
-const markdownPlugins = [remarkGfm, [remarkMath, { backslashDelimiters: true }], refineReplyMath];
-const mathRenderer = [[rehypeKatex, { trust: false, strict: "ignore", maxExpand: 200, maxSize: 25 }]];
-const isAsset = (url) => typeof url === "string" && url.startsWith("minirp://assets/");
-const external = (url) => /^https?:\/\//i.test(url || "");
+const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.jsx"));
 
 function TraceDisclosure({ title, initialOpen = false, children }) {
   const [open, setOpen] = useState(initialOpen);
@@ -68,14 +59,14 @@ function QuoteAttachment({ file, t, onRemove }) {
   </div>;
 }
 
-function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, openAction, runExport, rowPrefix, nested = false }) {
+function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true }) {
   if (block.conversation && block.conversation !== scope.conversation)
     scope = { ...scope, conversation: block.conversation };
   const user = ["user", "system"].includes(block.kind || block.role);
   const plugin = block.plugin_agent_name && block.plugin_status;
   const row = nested ? undefined : block.id;
   const display = (url, inline = false) => assetUrl(url, scope, { mode: "display", block: block.id, inline: inline ? "1" : "0" });
-  const canBranch = branch && block.version && !scope.conversation;
+  const canBranch = branch && block.version && !nested;
   const edit = canBranch && (block.kind || block.role) === "user" && !busy;
 
   if (block.kind === "reply_end") {
@@ -103,45 +94,89 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
     {block.content && (user
       ? <p className="plain">{block.content}</p>
       : <div className="markdown assistant-reply">
-        <Markdown remarkPlugins={markdownPlugins} rehypePlugins={mathRenderer} skipHtml
-          urlTransform={(url) => isAsset(url) ? url : defaultUrlTransform(url)}
-          components={{
-            a: ({ href, children }) => isAsset(href)
-              ? block.asset_links?.[href] ? <a href={display(href)} download>{children}</a>
-                : openAction ? <button className="inline-link" type="button" onClick={() => openAction(block, { type: "link", url: href })}>{children}</button> : <span>{children}</span>
-              : external(href) ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>,
-            img: ({ src, alt }) => isAsset(src) && block.asset_links?.[src]
-              ? <img loading="lazy" src={display(src, true)} alt={alt || ""} />
-              : external(src) ? <img loading="lazy" src={src} alt={alt || ""} referrerPolicy="no-referrer" /> : null,
-            table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
-          }}>
-          {block.content}
-        </Markdown>
+        {renderMarkdown ? <Suspense fallback={<p className="plain">{block.content}</p>}>
+          <ReplyMarkdown {...{ block, openAction, display }} />
+        </Suspense> : <p className="plain">{block.content}</p>}
       </div>)}
     {block.open_ui && <OpenUi block={block} scope={scope} identity={JSON.stringify([scope.preset, scope.room, scope.conversation, block.id])}
       locale={locale} dark={dark} theme={theme} t={t} readOnly={!openAction}
       onAction={openAction && ((action) => openAction(block, action))} />}
     {block.attachments?.length > 0 && <AttachmentList files={block.attachments} scope={scope} t={t}
       quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} />} />}
+    {canBranch && scope.conversation && block.role === "assistant" &&
+      <IconButton icon="fork_right" label={t("branch_chat")} disabled={busy} onClick={() => branch(block.id, "reply")} />}
   </article>;
 }
 
 export const MessageBlock = memo(BlockView);
 
-const TranscriptRows = memo(function TranscriptRows({ blocks, t, ...view }) {
+// Keep row anchors and searchable text in the DOM. Only parse rich Markdown
+// once its chunk approaches the viewport; retain it when the reader scrolls back.
+function TranscriptChunk({ chunk, latest, separators, view }) {
+  const ref = useRef(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    const root = element.closest(".transcript");
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      startTransition(() => setNear(true));
+    }, { root, rootMargin: "360px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} className="transcript-chunk" style={{ "--transcript-estimate": chunk.length * 84 + "px" }}>
+    {chunk.map((block, index) => <Fragment key={block.id}>
+      {separators.has(block.id) && <time className="transcript-time" dateTime={separators.get(block.id).iso}>{separators.get(block.id).text}</time>}
+      <MessageBlock block={block} renderMarkdown={near || latest && index >= chunk.length - 4} {...view} />
+    </Fragment>)}
+  </div>;
+}
+
+const TranscriptRows = memo(function TranscriptRows({ blocks, precedingStamp, latest = false, t, ...view }) {
+  const separators = useMemo(() => {
+    const labels = new Map();
+    const ids = new Set(blocks.map(block => block.id));
+    const replies = new Map(blocks.filter(block => block.kind === "reply_end" && block.sent_at_ms)
+      .map(block => [ids.has(block.first_block) ? block.first_block : block.id, block]));
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const week = new Date(today);
+    const language = new Intl.Locale(view.locale || navigator.language);
+    const firstDay = language.getWeekInfo?.().firstDay ?? language.weekInfo?.firstDay ?? 1;
+    week.setDate(week.getDate() - (week.getDay() - firstDay + 7) % 7);
+    const time = new Intl.DateTimeFormat(view.locale, { hour: "numeric", minute: "2-digit" });
+    const day = new Intl.DateTimeFormat(view.locale, { weekday: "long" });
+    const month = new Intl.DateTimeFormat(view.locale, { month: "short", day: "numeric" });
+    const year = new Intl.DateTimeFormat(view.locale, { year: "numeric", month: "short", day: "numeric" });
+    let previous = precedingStamp;
+    for (const block of blocks) {
+      const stamp = block.kind !== "reply_end" && block.sent_at_ms ? block : replies.get(block.id);
+      if (!stamp || !Number.isFinite(stamp.sent_at_ms)) continue;
+      const date = new Date(stamp.sent_at_ms);
+      if (!Number.isFinite(date.valueOf())) continue;
+      if (!previous || stamp.sent_at_ms < previous.sent_at_ms || stamp.sent_at_ms - previous.sent_at_ms >= 300_000 ||
+          new Date(previous.sent_at_ms).toDateString() !== date.toDateString()) {
+        const format = date.getFullYear() !== today.getFullYear() ? year :
+          date.toDateString() === today.toDateString() ? null : date < week || date > now ? month : day;
+        labels.set(block.id, { iso: date.toISOString(), text: (format ? format.format(date) + " " : "") + time.format(date) });
+      }
+      previous = stamp;
+    }
+    return labels;
+  }, [blocks, precedingStamp, t, view.locale]);
   const chunks = useMemo(() => {
     const pages = [];
     for (const row of blocks) {
       const last = pages.at(-1);
-      if (!last || (last.length >= 24 && row.kind !== "reply_end")) pages.push([row]);
+      if (!last || (last.length >= 12 && row.kind !== "reply_end")) pages.push([row]);
       else last.push(row);
     }
     return pages;
   }, [blocks]);
-  return chunks.map((chunk) => <div key={chunk[0].id} className="transcript-chunk"
-    style={{ "--transcript-estimate": chunk.length * 84 + "px" }}>
-    {chunk.map((block) => <MessageBlock key={block.id} block={block} t={t} {...view} />)}
-  </div>);
+  return chunks.map((chunk, i) => <TranscriptChunk key={chunk[0].id} chunk={chunk}
+    latest={latest && i === chunks.length - 1} separators={separators} view={{ t, ...view }} />);
 });
 
 function firstBelow(elements, edge) {
@@ -324,8 +359,10 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
       <div className="message-column">
         {before && <button className="text-button transcript-load-older" type="button" ref={loadButton}
           aria-disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? "running" : "load_more")}</button>}
-        {history?.pages.map((page) => page.length > 0 && <TranscriptRows key={page[0].id} blocks={page} rowPrefix={rowPrefix} t={t} {...view} />)}
-        <TranscriptRows key="latest" blocks={blocks} rowPrefix={rowPrefix} t={t} {...view} />
+        {history?.pages.map((page, i) => page.length > 0 && <TranscriptRows key={page[0].id} blocks={page}
+          precedingStamp={history.pages[i - 1]?.findLast(block => block.sent_at_ms)} rowPrefix={rowPrefix} t={t} {...view} />)}
+        <TranscriptRows key="latest" latest blocks={blocks} precedingStamp={history?.pages.at(-1)?.findLast(block => block.sent_at_ms)}
+          rowPrefix={rowPrefix} t={t} {...view} />
       </div>
     </div>
     <TranscriptRuler key={contextKey} scroller={list} controls={controls} rowPrefix={rowPrefix} turns={turns}

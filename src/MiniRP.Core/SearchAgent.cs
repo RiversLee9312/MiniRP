@@ -12,7 +12,7 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
     private const string SystemPrompt = """
         You are SearchAgent. Each turn is one search or page request.
         Choose any number of real searches/fetches, including none, or recall completed virtual results/pages.
-        For a request to find real, current sources, use real_search if there are no suitable current results in cache.
+        For a request to find real, current sources, use real_search with its default API routing if there are no suitable current results in cache. Refine empty or off-topic queries first. Use browser_fallback only if API results cannot answer the request. Read a known source URL directly instead of navigating a search engine.
         For a request to read a real URL, use real_fetch if its page is not already available in cache.
         Do not substitute search snippets for the requested page body.
         Freely mix candidates, precisely edit them, and cache completed work.

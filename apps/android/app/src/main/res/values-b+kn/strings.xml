@@ -188,6 +188,9 @@
     <string name="export_preset">ಪೂರ್ವಸಂಯೋಜನೆ ರಫ್ತು ಮಾಡಿ</string>
     <string name="export_save">ಉಳಿಸಿದ ಸ್ಥಿತಿಯನ್ನು ರಫ್ತು ಮಾಡಿ</string>
     <string name="import_save">ಉಳಿಸಿದ ಸ್ಥಿತಿಯನ್ನು ಆಮದು ಮಾಡಿ</string>
+    <string name="opening_room">ಕೊಠಡಿಯನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ</string>
+    <string name="creating_room">ಕೊಠಡಿಯನ್ನು ರಚಿಸಲಾಗುತ್ತಿದೆ</string>
+    <string name="search_subagent">ಹುಡುಕಾಟ ಉಪ-ಏಜೆಂಟ್</string>
     <string name="plugin_agent">ಪ್ಲಗಿನ್ ಉಪ-ಏಜೆಂಟ್</string>
     <string name="subagents">ಉಪ-ಏಜೆಂಟ್‌ಗಳು</string>
     <string name="use_preset_model">ಪೂರ್ವಸಂಯೋಜನೆಯ ಮಾದರಿಯನ್ನು ಬಳಸಿ</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">ಆರ್ಗ್ಯುಮೆಂಟ್‌ಗಳು</string>
     <string name="tool_result">ಫಲಿತಾಂಶ</string>
     <string name="quote_reply">ಉಲ್ಲೇಖಿಸಿ</string>
+    <string name="ensemble_group_chats">ಗುಂಪು ಚಾಟ್‌ಗಳು</string>
     <string name="ensemble_private_messages">ಖಾಸಗಿ ಸಂದೇಶಗಳು</string>
     <string name="ensemble_member_thinking">%1$s ಆಲೋಚಿಸುತ್ತಿದೆ</string>
     <string name="ensemble_out_of_story">ಈ ಸಂದೇಶಗಳು ಕಥೆಯ ಭಾಗವಲ್ಲ ಮತ್ತು ಸಿಸ್ಟಂ ಸಂದೇಶಗಳಾಗಿ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.</string>

@@ -201,15 +201,19 @@
     "setting": {
       "type": "object",
       "required": ["key", "type"],
+      "allOf": [{ "if": { "properties": { "type": { "const": "openui" } } }, "then": {
+        "required": ["assetUrl", "title"], "not": { "anyOf": [{ "required": ["program"] }, { "required": ["markdown"] }, { "required": ["content"] }] }
+      } }],
       "properties": {
         "key": { "$ref": "#/$defs/id" },
-        "type": { "enum": ["group", "page", "boolean", "choice", "text", "link", "markdown"] },
+        "type": { "enum": ["group", "page", "boolean", "choice", "text", "link", "markdown", "openui"] },
         "title": { "type": "string" },
         "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
         "titles": { "type": "object", "additionalProperties": { "type": "string" } },
         "default": { "type": ["string", "boolean", "null"] },
         "multiline": { "type": "boolean" },
         "icon": { "type": "string", "pattern": "^(minirp|minichat)://assets/[a-z0-9._]+/[a-z0-9_-]+$" },
+        "assetUrl": { "type": "string", "pattern": "^(minirp|minichat)://assets/[a-z0-9._]+/[a-z0-9_-]+$" },
         "content": { "$ref": "#/$defs/id" },
         "markdown": { "type": "string" },
         "url": { "$ref": "#/$defs/hook" },

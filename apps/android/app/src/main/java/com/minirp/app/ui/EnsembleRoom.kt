@@ -1,6 +1,14 @@
 package com.minirp.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,7 +53,6 @@ internal fun EnsembleRoom(
     participants: List<Choice>,
     activity: List<EnsembleActivity>,
     privateInStory: Boolean,
-    privatePickerActive: Boolean,
     background: PresetBackground?,
     blurBackground: Boolean,
     openChat: (String) -> Unit,
@@ -60,38 +69,62 @@ internal fun EnsembleRoom(
         val sceneColors = ListItemDefaults.colors(
             containerColor = if (background == null) MaterialTheme.colorScheme.surface else Color.Transparent,
         )
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = if (participants.isEmpty()) 8.dp else 92.dp),
-        ) {
-            item {
-                Text(
-                    stringResource(R.string.conversations),
-                    modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            items(chats, key = { it.id }, contentType = { "conversation" }) { chat ->
-                ListItem(
-                    content = { Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = {
+        val privateList = choosePrivate && participants.isNotEmpty()
+        val groupScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+        val privateScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+        val listOffset = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
+        AnimatedContent(privateList, modifier = Modifier.fillMaxSize(), transitionSpec = {
+            val direction = if (targetState) 1 else -1
+            val offset = listOffset * direction
+            (fadeIn(tween(200)) + slideInVertically(tween(200)) { offset }) togetherWith
+                (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -offset })
+        }, label = "Room conversation list") { showPrivate ->
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = if (showPrivate) privateScroll else groupScroll,
+                contentPadding = PaddingValues(top = 8.dp, bottom = if (participants.isEmpty()) 8.dp else 92.dp),
+            ) {
+                item {
+                    Text(
+                        stringResource(if (showPrivate) R.string.ensemble_private_messages else R.string.conversations),
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (showPrivate) {
+                    if (!privateInStory) item { PrivateMessageNotice(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                    items(participants, key = { "member:" + it.id }, contentType = { "member" }) { member ->
+                        RoomConversationItem(member.name, sceneColors, { if (privateList) openPrivate(member.id) },
+                            modifier = Modifier.testTag("ensemble-private-member:${member.id}"))
+                    }
+                } else items(chats, key = { it.id }, contentType = { "conversation" }) { chat ->
+                    RoomConversationItem(chat.name, sceneColors, { if (!privateList) openChat(chat.id) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(chat.members.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             EnsembleThinking(membersByScene[chat.id].orEmpty())
                         }
-                    },
-                    trailingContent = { Symbol("chevron_right") },
-                    colors = sceneColors,
-                    modifier = Modifier.clickable(role = Role.Button) { openChat(chat.id) },
-                )
+                    }
+                }
+                item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing)) }
             }
-            item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing)) }
         }
         if (participants.isNotEmpty()) {
+            val label = stringResource(if (privateList) R.string.ensemble_group_chats else R.string.ensemble_private_messages)
+            val corner by animateDpAsState(if (privateList) 28.dp else 16.dp, tween(200), label = "Room switch shape")
             ExtendedFloatingActionButton(
-                onClick = { choosePrivate = true },
-                icon = { Symbol("reply") },
-                text = { Text(stringResource(R.string.ensemble_private_messages)) },
+                shape = RoundedCornerShape(corner),
+                onClick = { choosePrivate = !privateList },
+                icon = {
+                    Crossfade(privateList, animationSpec = tween(180), label = "Room switch icon") {
+                        Symbol(if (it) "groups" else "reply")
+                    }
+                },
+                text = {
+                    Crossfade(privateList, modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+                        animationSpec = tween(180), label = "Room switch label") {
+                        Text(stringResource(if (it) R.string.ensemble_group_chats else R.string.ensemble_private_messages))
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .padding(16.dp)
@@ -99,22 +132,24 @@ internal fun EnsembleRoom(
             )
         }
     }
-    if (choosePrivate && privatePickerActive && participants.isNotEmpty()) {
-        FullSheet(stringResource(R.string.ensemble_private_messages), { choosePrivate = false }) {
-            if (!privateInStory) PrivateMessageNotice(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(participants, key = { it.id }, contentType = { "member" }) { member ->
-                    ListItem(
-                        content = { Text(member.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { Symbol("smart_toy") },
-                        trailingContent = { Symbol("chevron_right") },
-                        modifier = Modifier.testTag("ensemble-private-member:${member.id}")
-                            .clickable(role = Role.Button) { openPrivate(member.id) },
-                    )
-                }
-            }
-        }
-    }
+
+}
+
+@Composable
+private fun RoomConversationItem(
+    name: String,
+    colors: ListItemColors,
+    open: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: (@Composable () -> Unit)? = null,
+) {
+    ListItem(
+        content = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = supporting,
+        trailingContent = { Symbol("chevron_right") },
+        colors = colors,
+        modifier = modifier.heightIn(min = 72.dp).clickable(role = Role.Button, onClick = open),
+    )
 }
 
 internal fun orderedThinkingMembers(activity: List<EnsembleActivity>, participants: List<Choice>): List<EnsembleActivity> {
@@ -267,7 +302,7 @@ internal fun EnsembleMemberTrace(
     PageScaffold(topBar = {
         EnsembleMemberToolbar(stringResource(R.string.ensemble_member_trace), back, subtitle = subtitle,
             onSubagents = { showSubagents = true }, subagents = count, hideSubagentsWhenEmpty = true)
-    }, snackbarHost = snackbarHost) {
+    }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
     when {
         failed && snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,6 +341,7 @@ internal fun EnsembleMemberTrace(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         displayAssets = displayAssets(scene.id),
                         expandActivity = true,
+                        bottomOverlay = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding(),
                     )
                 }
             }

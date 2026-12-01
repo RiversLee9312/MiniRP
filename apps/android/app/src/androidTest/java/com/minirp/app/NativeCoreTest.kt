@@ -500,11 +500,11 @@ class NativeCoreTest {
                         JSONObject()
                             .put("op", "plugin_page")
                             .put("id", "base")
-                            .put("key", "notices")
+                            .put("key", "license-minirp")
                     )
                     .getJSONObject("item")
             val licenseUrl =
-                licensePage.getJSONArray("items").getJSONObject(1).getString("assetUrl")
+                licensePage.getJSONArray("items").getJSONObject(0).getString("assetUrl")
             assertEquals("minirp://assets/minirp.base/project-license", licenseUrl)
             assertTrue(
                 core.readAsset(licenseUrl, 64 * 1024).decodeToString().contains("MIT License")

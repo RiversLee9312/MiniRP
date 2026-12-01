@@ -14,9 +14,12 @@ internal sealed class EnsembleConversation
     public JsonArray Agents => data.GetArray("agents");
     public bool DirectMessagesInStory => world.Config.GetObject("ensemble").GetBoolean("direct_messages_in_story", true);
 
-    public EnsembleConversation(Workspace world)
+    private readonly Func<string>? captureVersion;
+
+    public EnsembleConversation(Workspace world, Func<string>? captureVersion = null)
     {
         this.world = world;
+        this.captureVersion = captureVersion;
         if (world.Chat["ensemble"] is not JsonObject saved)
         {
             saved = PresetDesign.EnsembleDefinition(world.Config.GetObject("ensemble"));
@@ -194,6 +197,7 @@ internal sealed class EnsembleConversation
         var chat = Chat(chatId);
         if (participant.Length > 0 && !chat.GetObject("members").ContainsKey(participant))
             throw new UnauthorizedAccessException("This character is not a member of the chat.");
+        var before = role == "user" || role == "system" ? captureVersion?.Invoke() : null;
         var sequence = data.GetInt32("sequence") + 1;
         data["sequence"] = sequence;
         var item = new JsonObject
@@ -205,10 +209,23 @@ internal sealed class EnsembleConversation
         };
         if (attachments is { Count: > 0 }) item["attachments"] = attachments.DeepClone();
         publish?.Invoke(item, text);
+        Workspace.StampMessage(item);
         chat.GetArray("messages").AddNode(item);
-        chat.GetArray("blocks").AddNode(item.DeepClone());
+
         if (chat.GetString("private_participant").Length == 0)
             world.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = role, ["agent"] = "chat", ["content"] = text });
+        var stored = (JsonObject)item.DeepClone();
+        chat.GetArray("blocks").AddNode(stored);
+        var version = before ?? (role == "assistant" ? captureVersion?.Invoke() : null);
+        if (version != null) {
+            foreach (var block in new[] { item, stored })
+            {
+                block["version"] = version;
+                block["room_block_index"] = world.Chat.GetArray("blocks").Count;
+                block["message_index"] = world.Chat.GetArray("messages").Count -
+                    (before != null && chat.GetString("private_participant").Length == 0 ? 1 : 0);
+            }
+        }
         world.Save();
         return item;
     }

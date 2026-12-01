@@ -10,6 +10,7 @@
     <Property Id="ARPPRODUCTICON" Value="MiniRPIcon" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="MiniRP">
+        <Component Id="GraphicalHost"><File Id="WebHostExe" Source="$(Payload)/MiniRP.Web.exe" /></Component>
         <Component Id="Host">
           <File Id="HostExe" Source="$(Payload)/minirp.exe" />
         </Component>
@@ -18,7 +19,7 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcuts" Guid="0D9B024D-A753-4D27-B857-427A831D64DE">
         <Shortcut Id="WebUIShortcut" Name="MiniRP" Description="Open the MiniRP WebUI"
-                  Target="[#HostExe]" Arguments="--web-window --user-workspace" Icon="MiniRPIcon" WorkingDirectory="INSTALLFOLDER" />
+                  Target="[#WebHostExe]" Icon="MiniRPIcon" WorkingDirectory="INSTALLFOLDER" />
         <Shortcut Id="TerminalShortcut" Name="MiniRP Terminal" Description="Open the MiniRP terminal"
                   Target="[#HostExe]" Arguments="--user-workspace" Icon="MiniRPIcon" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKLM" Key="Software\MiniRP" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
@@ -26,6 +27,7 @@
     </StandardDirectory>
     <Feature Id="Complete">
       <ComponentRef Id="Host" />
+      <ComponentRef Id="GraphicalHost" />
       <ComponentRef Id="StartMenuShortcuts" />
       <ComponentGroupRef Id="PayloadFiles" />
     </Feature>
@@ -34,6 +36,7 @@
     <ComponentGroup Id="PayloadFiles" Directory="INSTALLFOLDER">
       <Files Include="$(Payload)/**/*">
         <Exclude Files="$(Payload)/minirp.exe" />
+        <Exclude Files="$(Payload)/MiniRP.Web.exe" />
         <Exclude Files="$(Payload)/**/*.pdb" />
         <Exclude Files="$(Payload)/node_modules/.bin/**/*" />
       </Files>

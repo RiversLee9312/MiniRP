@@ -179,6 +179,9 @@
     <string name="export_preset">Eksportér preset</string>
     <string name="export_save">Eksportér gemte data</string>
     <string name="import_save">Importér gemte data</string>
+    <string name="opening_room">Åbner rum</string>
+    <string name="creating_room">Opretter rum</string>
+    <string name="search_subagent">Søgeunderagent</string>
     <string name="plugin_agent">Underagent til plugins</string>
     <string name="subagents">Underagenter</string>
     <string name="use_preset_model">Brug forudindstillingens model</string>
@@ -220,6 +223,7 @@
     <string name="tool_arguments">Argumenter</string>
     <string name="tool_result">Resultat</string>
     <string name="quote_reply">Citér</string>
+    <string name="ensemble_group_chats">Gruppechats</string>
     <string name="ensemble_private_messages">Private beskeder</string>
     <string name="ensemble_member_thinking">%1$s tænker</string>
     <string name="ensemble_out_of_story">Disse beskeder er uden for historien og sendes som systembeskeder.</string>

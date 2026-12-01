@@ -188,6 +188,9 @@
     <string name="export_preset">پیش سیٹ برآمد کریں</string>
     <string name="export_save">محفوظ حالت برآمد کریں</string>
     <string name="import_save">محفوظ حالت درآمد کریں</string>
+    <string name="opening_room">کمرہ کھولا جا رہا ہے</string>
+    <string name="creating_room">کمرہ بنایا جا رہا ہے</string>
+    <string name="search_subagent">تلاش کا ذیلی ایجنٹ</string>
     <string name="plugin_agent">پلگ اِن کا ذیلی ایجنٹ</string>
     <string name="subagents">ذیلی ایجنٹس</string>
     <string name="use_preset_model">پیش سیٹ کا ماڈل استعمال کریں</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">آرگومنٹس</string>
     <string name="tool_result">نتیجہ</string>
     <string name="quote_reply">اقتباس</string>
+    <string name="ensemble_group_chats">گروپ چیٹس</string>
     <string name="ensemble_private_messages">نجی پیغامات</string>
     <string name="ensemble_member_thinking">%1$s غور کر رہا ہے</string>
     <string name="ensemble_out_of_story">یہ پیغامات کہانی سے باہر ہیں اور سسٹم پیغامات کے طور پر بھیجے جاتے ہیں۔</string>

@@ -61,6 +61,30 @@ const server = createServer(async (request, response) => {
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
+// Sample rendered heights in both directions; checking only the open attribute
+// misses a body that disappears on the first frame of a closing transition.
+async function checkToggleMotion(control, target = null) {
+  for (let direction = 0; direction < 2; direction++) {
+    const samples = await control.evaluate(async (button, selector) => {
+      const details = button.parentElement;
+      const box = selector ? button.closest(".open-ui-card").querySelector(selector) : details;
+      const height = () => selector ? box.getBoundingClientRect().height :
+        parseFloat(getComputedStyle(box, "::details-content").blockSize);
+      const sizes = [height()];
+      button.click();
+      const start = performance.now();
+      do {
+        await new Promise(requestAnimationFrame);
+        sizes.push(height());
+      } while (performance.now() - start < 650);
+      return sizes;
+    }, target);
+    const low = Math.min(samples[0], samples.at(-1)), high = Math.max(samples[0], samples.at(-1));
+    assert.ok(samples.some(h => h > low + 1 && h < high - 1),
+      "Expected intermediate trace heights: " + JSON.stringify(samples));
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
@@ -81,8 +105,25 @@ try {
   assert.equal(await trace.locator(".trace-reasoning").evaluate((text) =>
     getComputedStyle(text).fontFamily === getComputedStyle(document.body).fontFamily), true);
 
+  await checkToggleMotion(trace.locator(":scope > summary"));
+
   const fallback = page.locator(".trace").filter({ hasText: "tool_json" });
   await fallback.locator(":scope > summary").click();
+  await page.locator(".transcript").evaluate(node => { node.scrollTop = 0; });
+  // Put the tool heading under the floating button and exercise the actual hit target.
+  await page.waitForFunction(() => {
+    const jump = document.querySelector(".jump");
+    const heading = document.querySelector('[data-transcript-row="fallback"] summary');
+    if (!jump || !heading) return false;
+    const button = jump.getBoundingClientRect();
+    const x = button.left + button.width / 4, y = button.top + button.height / 2;
+    const rect = heading.getBoundingClientRect();
+    heading.closest(".transcript").scrollTop += rect.top + rect.height / 2 - y;
+    const stack = document.elementsFromPoint(x, y);
+    return jump.contains(stack[0]) && stack.includes(heading);
+  });
+  await page.locator(".jump").click();
+  await page.locator(".jump").waitFor({ state: "hidden" });
   const tool = fallback.getByRole("region", { name: "Arguments" });
   assert.equal(await tool.locator(".trace-json").evaluate((element) => getComputedStyle(element).userSelect), "text");
   await tool.getByText("1234567890123456789012345", { exact: true }).waitFor();
@@ -90,6 +131,7 @@ try {
   await tool.getByText('"Nearby"', { exact: true }).waitFor();
   const long = tool.locator(".trace-json-field");
   assert.equal(await long.getAttribute("open"), null);
+  await checkToggleMotion(long.locator("summary"));
   await long.locator("summary").click();
   await long.locator(".trace-json-token").filter({ hasText: phrase.trim() }).waitFor();
   await tool.getByRole("button", { name: "Copy" }).click();
@@ -103,6 +145,7 @@ try {
   await formatted.frameLocator('iframe[src="/openui/tool.html"]').getByText("Data from the tool", { exact: true }).waitFor();
   const raw = formatted.locator(".trace-json-source");
   assert.equal(await raw.getAttribute("open"), null);
+  await checkToggleMotion(raw.locator(":scope > summary"));
   await raw.locator(":scope > summary").click();
   await raw.getByText('"Nearby"', { exact: true }).waitFor();
   if (process.env.MINIRP_TRACE_SCREENSHOT) await page.screenshot({ path: process.env.MINIRP_TRACE_SCREENSHOT });
@@ -127,6 +170,7 @@ try {
   assert.equal(await fact.getAttribute("open"), null);
   assert.equal(await entireValue.isVisible(), false);
   assert.match(await fact.locator(".tool-fact-preview").textContent(), /…$/);
+  await checkToggleMotion(fact.locator("summary"));
   await fact.locator("summary").click();
   await entireValue.getByText(detail, { exact: true }).waitFor();
   assert.equal(await entireValue.evaluate((node) => {
@@ -145,7 +189,12 @@ try {
     return getComputedStyle(node).userSelect === "text" && selection.toString() === node.textContent;
   }), true);
   await fact.locator("summary").click();
-  assert.equal(await entireValue.isVisible(), false);
+  await entireValue.waitFor({ state: "hidden" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const disclosure of [trace, long, raw, fact]) {
+    assert.equal(await disclosure.evaluate(el => getComputedStyle(el, "::details-content").transitionDuration), "0s");
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await formatted.getByRole("button", { name: "Copy", exact: true }).click();
   await page.waitForFunction(async (original) => await navigator.clipboard.readText() === original, json);
   publish([{ kind: "tool_trace_update", preset, chat: preset, agent: "ChatAgent", block: "presented",
@@ -154,6 +203,17 @@ try {
     } } }]);
   await toolFrame.getByText("由宿主管理", { exact: true }).waitFor();
   assert.equal(await toolFrame.getByText("由插件管理", { exact: true }).count(), 0);
+  publish([{ kind: "tool_trace_update", preset, chat: preset, agent: "ChatAgent", block: "presented",
+    tool_result_ui: { ...toolFacts, state: { ...toolFacts.state,
+      rows: Array.from({ length: 28 }, (_, i) => ({ label: "Field " + i, value: "Value " + i })),
+    } } }]);
+  const cardToggle = formatted.locator(".open-ui-toggle");
+  await cardToggle.waitFor();
+  await checkToggleMotion(cardToggle, "iframe");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await formatted.locator("iframe").evaluate(el => getComputedStyle(el).transitionDuration), "0s");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
   publish([{ kind: "tool_trace_update", preset, chat: preset, agent: "ChatAgent", block: "presented",
     tool_title: null, skill_title: null, tool_result_ui: null }]);
   await formatted.locator(".trace-title").getByText("configure_date", { exact: true }).waitFor();

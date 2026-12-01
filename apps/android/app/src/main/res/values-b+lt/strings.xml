@@ -188,6 +188,9 @@
     <string name="export_preset">Eksportuoti išankstinę nuostatą</string>
     <string name="export_save">Eksportuoti įrašytą būseną</string>
     <string name="import_save">Importuoti įrašytą būseną</string>
+    <string name="opening_room">Atidaromas kambarys</string>
+    <string name="creating_room">Kuriamas kambarys</string>
+    <string name="search_subagent">Paieškos pagalbinis agentas</string>
     <string name="plugin_agent">Papildinio pagalbinis agentas</string>
     <string name="subagents">Pagalbiniai agentai</string>
     <string name="use_preset_model">Naudoti nuostatos modelį</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Argumentai</string>
     <string name="tool_result">Rezultatas</string>
     <string name="quote_reply">Cituoti</string>
+    <string name="ensemble_group_chats">Grupės pokalbiai</string>
     <string name="ensemble_private_messages">Privačios žinutės</string>
     <string name="ensemble_member_thinking">„%1$s“ samprotauja</string>
     <string name="ensemble_out_of_story">Šios žinutės nėra pasakojimo dalis ir siunčiamos kaip sistemos žinutės.</string>

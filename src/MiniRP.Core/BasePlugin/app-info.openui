@@ -1,0 +1,3 @@
+root = Card([Title("MiniRP", "lg"), Text($appPlatform + " · " + $appVersion), Link("GitHub ↗", "https://github.com/RiversLee9312/MiniRP")], "soft")
+$appPlatform = ""
+$appVersion = ""

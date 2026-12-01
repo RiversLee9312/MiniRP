@@ -1,6 +1,7 @@
 package com.minirp.app.core
 
 import android.annotation.SuppressLint
+import com.minirp.app.MiniRPWebViews
 import android.content.Context
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
@@ -52,14 +53,8 @@ internal class PluginWebCrypto(private val context: Context, private val provide
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun open(): WebView {
-        val view = WebView(context).also { page = it }
+        val view = MiniRPWebViews.crypto(context).also { page = it }
         try {
-            view.settings.apply {
-                javaScriptEnabled = true
-                blockNetworkLoads = true
-                allowFileAccess = false
-                allowContentAccess = false
-            }
             suspendCancellableCoroutine { ready ->
                 view.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {

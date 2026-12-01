@@ -93,8 +93,12 @@ internal fun decodeModel(value: JSONObject) =
             backgroundThreshold = value.optInt("background_compact_at_percent", DEFAULT_BACKGROUND_COMPACTION_PERCENT).coerceIn(1, 99),
         ),
         reasoningEffort = value.optString("reasoning_effort"),
-        mediaInput = MediaInputSettings(value.optBoolean("describe_images"), value.optBoolean("describe_audio")),
+        mediaInput = MediaInputSettings(value.descriptionOverride("describe_images"), value.descriptionOverride("describe_audio")),
     )
+
+// Older saves wrote false even when the user had never changed the switch.
+private fun JSONObject.descriptionOverride(key: String): Boolean? =
+    (opt(key) as? Boolean)?.takeIf { it || optBoolean("media_input_overrides") }
 
 internal fun encodeModel(value: SavedModel) =
     JSONObject()
@@ -106,6 +110,7 @@ internal fun encodeModel(value: SavedModel) =
         .put("input_modalities", value.choice.inputModalities?.let(::JSONArray))
         .put("effort_levels", JSONArray(value.choice.effortLevels))
         .put("reasoning_effort", value.reasoningEffort)
+        .put("media_input_overrides", true)
         .putMediaInput(value.mediaInput)
         .putCompaction(value.compaction)
 
@@ -151,6 +156,7 @@ internal fun decodeBlock(value: JSONObject) =
         value.optString("arguments"),
         value.optString("result"),
         version = value.optString("version"),
+        sentAtMs = value.optLong("sent_at_ms"),
         attachments = value.messageAttachments(),
         system = value.optString("kind", value.optString("role")) == "system",
         openUi = value.optString("open_ui").takeIf(String::isNotBlank),
@@ -159,6 +165,7 @@ internal fun decodeBlock(value: JSONObject) =
                 ReplyEnd(value.optString("reply"), value.optString("first_block"))
             else null,
         speaker = value.optString("speaker").takeUnless { value.isNull("speaker") }.orEmpty(),
+        openUiCollapsed = value.optBoolean("open_ui_collapsed"),
         openUiTitle = value.optString("open_ui_title"),
         openUiState = value.optJSONObject("open_ui_state")?.toString(),
         openUiRevision = value.optInt("open_ui_revision"),

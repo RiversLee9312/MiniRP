@@ -1,5 +1,6 @@
 package com.minirp.app.ui
 
+import com.minirp.app.MiniRPWebViews
 import android.content.Context
 import android.content.Intent
 import android.graphics.RectF
@@ -22,6 +23,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -54,11 +58,25 @@ data class OpenUiInteractions(
 )
 
 internal const val PresetHomeAction = "preset-home"
-internal enum class PresetHomeResult { Returned, SetupPending, Working, Unavailable }
+internal enum class PresetHomeResult { Available, SetupPending, Working, Unavailable }
+
+@Composable
+private fun OpenUiLoadingSurface(modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "OpenUI loading")
+    val phase = transition.animateFloat(-1f, 1.5f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "Highlight")
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(modifier.drawBehind {
+        val x = phase.value * size.width
+        if (size.width > 0f) drawRoundRect(Brush.linearGradient(
+            listOf(color.copy(alpha = .05f), color.copy(alpha = .14f), color.copy(alpha = .05f)),
+            androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x + size.width * .65f, size.height * .15f)
+        ), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
+    })
+}
 
 private const val openUiInlineLimit = 420
 private const val openUiPreviewHeight = 144
-private const val openUiSheetHeightLimit = 560
+private const val openUiOverflowViewportHeight = 560
 
 @Composable
 internal fun OpenUiReply(
@@ -73,7 +91,8 @@ internal fun OpenUiReply(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var measuredHeight by rememberSaveable { mutableIntStateOf(120) }
-    val hasPreview = measuredHeight > openUiInlineLimit
+    val hasPreview = if (toolPresentation) measuredHeight > openUiInlineLimit else block.openUiCollapsed
+    val inlineOverflow = !hasPreview && measuredHeight > 4096
     val toolRevision = block.openUiRevision.takeIf { toolPresentation }
     var loaded by remember(viewKey, toolRevision) { mutableStateOf(false) }
     var failed by remember(viewKey, toolRevision) { mutableStateOf(false) }
@@ -95,8 +114,8 @@ internal fun OpenUiReply(
         fallback()
         return
     }
-    LaunchedEffect(viewKey, toolRevision, loaded, failed) {
-        if (toolPresentation && !loaded && !failed) {
+    LaunchedEffect(viewKey, toolRevision, loaded, failed, block.streaming) {
+        if (!block.streaming && !loaded && !failed) {
             delay(10_000)
             failed = true
         }
@@ -104,14 +123,13 @@ internal fun OpenUiReply(
 
     fun closeExpanded() {
         if (!expanded) return
-        // Reopen the preview with any form changes made in the sheet.
-        pages.discard(openUiCacheKey(viewKey, toolPresentation))
+        pages.park(openUiCacheKey(viewKey, toolPresentation))
         expanded = false
     }
 
     fun handleMessage(message: JSONObject) {
         when (message.optString("type")) {
-            "height" -> measuredHeight = message.optInt("height", 120).coerceIn(72, 4096)
+            "height" -> measuredHeight = message.optInt("height", 120).coerceAtLeast(1)
             "rendered" -> {
                 loaded = true
                 failed = false
@@ -158,14 +176,14 @@ internal fun OpenUiReply(
 
     toolHeader?.invoke()
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
+        color = if (toolPresentation) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
+        shape = if (toolPresentation) MaterialTheme.shapes.large else androidx.compose.ui.graphics.RectangleShape,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
             Box(
                 Modifier.fillMaxWidth()
-                    .height((if (hasPreview) openUiPreviewHeight else measuredHeight).dp)
+                    .height((if (hasPreview) minOf(openUiPreviewHeight, measuredHeight) else if (inlineOverflow) openUiOverflowViewportHeight else measuredHeight).dp)
                     .testTag("open-ui-preview:$viewKey"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -173,8 +191,8 @@ internal fun OpenUiReply(
                     OpenUiWebView(
                         renderedBlock,
                         interactions,
-                        Modifier.matchParentSize(),
-                        false,
+                        Modifier.matchParentSize().graphicsLayer { alpha = if (loaded) 1f else 0f },
+                        inlineOverflow,
                         pages,
                         displayAssets,
                         viewKey,
@@ -182,6 +200,7 @@ internal fun OpenUiReply(
                         previewOnly = hasPreview,
                         onMessage = ::handleMessage,
                     )
+                    if (!loaded) OpenUiLoadingSurface(Modifier.matchParentSize())
                     if (hasPreview && loaded) {
                         Box(
                             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp)
@@ -193,8 +212,6 @@ internal fun OpenUiReply(
                         )
                     }
                 }
-                if (!loaded && !failed)
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 if (failed && !loaded)
                     Text(
                         stringResource(R.string.interactive_reply_unavailable),
@@ -204,7 +221,7 @@ internal fun OpenUiReply(
             }
             if (hasPreview && !failed)
                 TextButton(
-                    onClick = { expanded = true },
+                    onClick = { pages.park(openUiCacheKey(viewKey, toolPresentation)); expanded = true },
                     modifier = Modifier.align(Alignment.End).padding(horizontal = 6.dp),
                 ) {
                     Text(stringResource(R.string.expand))
@@ -212,13 +229,13 @@ internal fun OpenUiReply(
         }
     }
     if (expanded && !failed)
-        FullSheet(title, onDismiss = ::closeExpanded, heightLimit = openUiSheetHeightLimit.dp) {
+        FullSheet(title, onDismiss = ::closeExpanded) {
             OpenUiWebView(
                 renderedBlock,
                 interactions,
                 Modifier.weight(1f).fillMaxWidth().testTag("open-ui-expanded:$viewKey"),
                 true,
-                null,
+                pages,
                 displayAssets,
                 viewKey,
                 toolPresentation,
@@ -264,12 +281,14 @@ private fun OpenUiWebView(
                 .put("expanded", expanded)
                 .toString()
         }
+    val warmPool = LocalOpenUiWarmPool.current
     AndroidView(
         factory = ::OpenUiSlot,
         modifier = modifier,
         update = { slot ->
             slot.setPreviewOnly(previewOnly)
-            val page = slot.bind(viewKey, expanded, pages, toolPresentation, onMessage)
+            val page = slot.bind(viewKey, expanded, pages, toolPresentation, warmPool, onMessage)
+            page.ownsVerticalScroll = expanded
             page.openMedia = if (toolPresentation) null
                 else displayAssets?.let { assets -> { url -> assets.openMedia(block.id, url) } }
             page.render(payload) {
@@ -339,15 +358,21 @@ internal class OpenUiPageCache {
     }
 
     fun release(id: String, page: OpenUiPage) {
+        visible.remove(id, page)
         if (closed || page.failed) page.destroy() else idle.put(id, page)
     }
 
-    fun discard(id: String) {
-        idle.remove(id)?.destroy()
+    private val visible = mutableMapOf<String, OpenUiPage>()
+
+    fun showing(id: String, page: OpenUiPage) { visible[id] = page }
+
+    fun park(id: String) {
+        (visible[id]?.parent as? OpenUiSlot)?.unbind()
     }
 
     fun close() {
         closed = true
+        visible.clear()
         idle.evictAll()
     }
 }
@@ -403,6 +428,7 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
         expanded: Boolean,
         pages: OpenUiPageCache?,
         toolPresentation: Boolean,
+        warmPool: OpenUiWarmPool?,
         onMessage: (JSONObject) -> Unit,
     ): OpenUiPage {
         val cacheKey = openUiCacheKey(id, toolPresentation)
@@ -412,7 +438,10 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
             return existing.page
         }
         unbind()
-        val page = pages?.take(cacheKey) ?: OpenUiPage(context, expanded, toolPresentation = toolPresentation)
+        val page = pages?.take(cacheKey) ?: warmPool?.take(toolPresentation) ?: MiniRPWebViews.openUi(
+            context, if (toolPresentation) MiniRPWebViews.Surface.Tool else MiniRPWebViews.Surface.Reply)
+        pages?.showing(cacheKey, page)
+        page.isVerticalScrollBarEnabled = expanded
         page.tag = id
         val binding = Binding(cacheKey, pages, page, onMessage)
         bound = binding
@@ -456,9 +485,10 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
 
 internal class OpenUiPage(
     context: Context,
-    private val ownsVerticalScroll: Boolean,
+    var ownsVerticalScroll: Boolean,
     private val offline: Boolean = false,
     private val toolPresentation: Boolean = false,
+    private val prepare: Boolean = false,
 ) : WebView(context) {
     private var ready = false
     private var latest = ""
@@ -480,11 +510,8 @@ internal class OpenUiPage(
             .build()
 
     init {
-        settings.javaScriptEnabled = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.setSupportMultipleWindows(false)
+        MiniRPWebViews.configure(this)
+        settings.useWideViewPort = true
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isVerticalScrollBarEnabled = ownsVerticalScroll
         webViewClient =
@@ -547,9 +574,12 @@ internal class OpenUiPage(
             when (event.optString("type")) {
                 "ready" -> {
                     ready = true
-                    sendLatest()
+                    if (prepare && latest.isEmpty()) {
+                        evaluateJavascript("""window.renderOpenUi({prepare:true, program:'root = Text("")', theme:{}})""", null)
+                    } else sendLatest()
                 }
-                "height", "rendered", "error" -> receive(event)
+                "height" -> if (latest.isNotEmpty()) receive(event)
+                "rendered", "error" -> receive(event)
                 else -> if (!toolPresentation) receive(event)
             }
         }

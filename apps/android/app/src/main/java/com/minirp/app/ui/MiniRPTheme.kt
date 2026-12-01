@@ -40,7 +40,11 @@ internal fun MiniRPTheme(
     seedColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (seedColor == null) minirpColors(LocalContext.current, darkTheme)
+    val context = LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val colors = if (seedColor == null) androidx.compose.runtime.remember(context, configuration, darkTheme) {
+        minirpColors(context, darkTheme)
+    }
         else rememberDynamicColorScheme(seedColor = seedColor, isDark = darkTheme)
     CompositionLocalProvider(LocalMiniRPDarkTheme provides darkTheme) {
         MaterialExpressiveTheme(colorScheme = colors, motionScheme = MiniRPMotionScheme, content = content)

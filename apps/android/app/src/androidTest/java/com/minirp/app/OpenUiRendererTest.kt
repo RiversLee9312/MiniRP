@@ -64,6 +64,53 @@ class OpenUiRendererTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun preparedReplyDocumentRendersItsFirstCard() {
+        val pool = com.minirp.app.ui.OpenUiWarmPool(compose.activity)
+        val root = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+        fun measure(page: com.minirp.app.ui.OpenUiPage, start: Long): Long {
+            val painted = CountDownLatch(1)
+            compose.activityRule.scenario.onActivity {
+                page.tag = "startup-card"
+                root.addView(page, 600, 320)
+                page.attach { event ->
+                    if (event.optString("type") == "rendered") page.postVisualStateCallback(1,
+                        object : WebView.VisualStateCallback() {
+                            override fun onComplete(id: Long) { painted.countDown() }
+                        })
+                }
+                page.render(JSONObject().put("program", "root = Text(\"Startup fixture\")").put("theme", JSONObject()).toString()) { null }
+            }
+            assertTrue(painted.await(15, TimeUnit.SECONDS))
+            val elapsed = SystemClock.elapsedRealtime() - start
+            compose.waitUntil(5_000) {
+                js("Math.abs(visualViewport.scale - 1) < .02 && Math.abs(visualViewport.width * devicePixelRatio - 600) < 2",
+                    cardId = "startup-card") == "true"
+            }
+            compose.activityRule.scenario.onActivity { root.removeView(page); page.destroy() }
+            return elapsed
+        }
+        val freshStart = SystemClock.elapsedRealtime()
+        lateinit var cold: com.minirp.app.ui.OpenUiPage
+        compose.activityRule.scenario.onActivity { cold = com.minirp.app.ui.OpenUiPage(it, false) }
+        val coldMs = measure(cold, freshStart)
+        try {
+            compose.activityRule.scenario.onActivity { pool.start() }
+            // Wait for the offscreen renderer to commit a priming component before timing user demand.
+            compose.waitUntil(15_000) {
+                js("Boolean(document.querySelector('[data-openui-intelligent-mode]'))") == "true"
+            }
+            var warm: com.minirp.app.ui.OpenUiPage? = null
+            compose.waitUntil(15_000) {
+                compose.activityRule.scenario.onActivity { if (warm == null) warm = pool.take(false) }
+                warm != null
+            }
+            val page = requireNotNull(warm)
+            val warmMs = measure(page, SystemClock.elapsedRealtime())
+            android.util.Log.i("MiniRP.CardTiming", "fresh_ms=$coldMs prepared_ms=$warmMs")
+        } finally { compose.activityRule.scenario.onActivity { pool.stop() } }
+    }
+
+    @Test
     fun openCardFollowsPresetPaletteAndThemeWithoutReloading() {
         val seed = mutableStateOf(Color(0xFFB93554))
         val dark = mutableStateOf(false)
@@ -428,17 +475,11 @@ class OpenUiRendererTest {
             }
         }
         compose.waitUntil(15000) { textContains("Basic monthly") }
-        val expanded = js("Math.ceil(document.getElementById('surface').getBoundingClientRect().height) > 420") == "true"
-        if (expanded) {
-            val expand = compose.onNodeWithText(compose.activity.getString(R.string.expand))
-            compose.waitUntil(5_000) { expand.isDisplayed() }
-            expand.performClick()
-            compose.waitUntil(10_000) { js("document.body.innerText.includes('Basic monthly')", expanded = true) == "true" }
-        }
-        click("Plus", expanded = expanded)
-        compose.waitUntil(10000) { js("document.body.innerText.includes('Plus monthly')", expanded = expanded) == "true" }
+        compose.onNodeWithText(compose.activity.getString(R.string.expand)).assertDoesNotExist()
+        click("Plus")
+        compose.waitUntil(10000) { textContains("Plus monthly") }
         assertNull(answer.get())
-        click("Compare this plan", expanded = expanded)
+        click("Compare this plan")
         compose.waitUntil(10000) { answer.get() != null }
         val context = answer.get()!!.getJSONObject("context")
         assertEquals("Plus", context.getString("plan"))
@@ -475,14 +516,17 @@ class OpenUiRendererTest {
                 val webView = checkNotNull(findWebView(activity.window.decorView, inline))
                 assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, (webView.parent as View).importantForAccessibility)
             }
+            js("window.minirpTransferProbe = true", cardId = inline)
             expand.performClick()
             compose.waitUntil(8_000) {
                 js("document.body.innerText.includes('Fixture row 15')", expanded = true) == "true"
             }
+            assertEquals("true", js("window.minirpTransferProbe === true", expanded = true))
             val body = compose.onNodeWithTag("open-ui-expanded:$inline").fetchSemanticsNode().boundsInRoot
-            assertTrue(body.height <= 560 * density + 1)
+            assertTrue(body.height > preview.height)
             close.performClick()
             compose.waitUntil(8_000) { !close.isDisplayed() && textContains("Fixture row 0", cardId = inline) }
+            assertEquals("true", js("window.minirpTransferProbe === true", cardId = inline))
         }
         disclosure.performClick()
         compose.waitUntil(5_000) { js("true", cardId = inline) == null }
@@ -545,7 +589,7 @@ class OpenUiRendererTest {
         val program = "root = Col([$rows])"
         compose.setContent {
             MaterialExpressiveTheme {
-                TraceLog(listOf(TraceBlock("long", openUi = program)), false)
+                TraceLog(listOf(TraceBlock("long", openUi = program, openUiCollapsed = true)), false)
             }
         }
         val expand = compose.onNodeWithText(compose.activity.getString(R.string.expand))
@@ -554,6 +598,13 @@ class OpenUiRendererTest {
         expand.performClick()
         compose.waitUntil(15_000) {
             js("document.scrollingElement.scrollHeight > innerHeight", expanded = true) == "true"
+        }
+        compose.activityRule.scenario.onActivity { activity ->
+            val view = checkNotNull(expandedWebView(activity))
+            val visible = android.graphics.Rect()
+            activity.window.decorView.getWindowVisibleDisplayFrame(visible)
+            // Allow for the sheet drag handle, header and their padding.
+            assertTrue(view.height >= visible.height() - 160 * view.resources.displayMetrics.density)
         }
         swipeExpanded(from = 0.75f, to = 0.25f)
         compose.waitUntil(5_000) { js("scrollY > 40", expanded = true) == "true" }

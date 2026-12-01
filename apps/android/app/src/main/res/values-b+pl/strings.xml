@@ -183,6 +183,9 @@
     <string name="export_preset">Eksportuj ustawienie</string>
     <string name="export_save">Eksportuj zapis</string>
     <string name="import_save">Importuj zapis</string>
+    <string name="opening_room">Otwieranie pokoju</string>
+    <string name="creating_room">Tworzenie pokoju</string>
+    <string name="search_subagent">Subagent wyszukiwania</string>
     <string name="plugin_agent">Subagent wtyczek</string>
     <string name="subagents">Podagenci</string>
     <string name="use_preset_model">Użyj modelu ustawienia wstępnego</string>
@@ -224,6 +227,7 @@
     <string name="tool_arguments">Argumenty</string>
     <string name="tool_result">Wynik</string>
     <string name="quote_reply">Cytuj</string>
+    <string name="ensemble_group_chats">Czaty grupowe</string>
     <string name="ensemble_private_messages">Prywatne wiadomości</string>
     <string name="ensemble_member_thinking">%1$s myśli</string>
     <string name="ensemble_out_of_story">Te wiadomości są poza fabułą i są wysyłane jako wiadomości systemowe.</string>

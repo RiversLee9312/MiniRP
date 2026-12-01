@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -58,25 +59,34 @@ internal fun ConversationDrawer(
     onArchiveImport: (ArchiveType) -> Unit,
     presetsFirst: Boolean = false,
 ) {
-    val library by model.chatLibrary.collectAsStateWithLifecycle()
-    val preset = library.preset
-    val presets = model.presets.collectAsLazyPagingItems()
-    val chats = library.pages.collectAsLazyPagingItems()
-    val presetScroll = rememberLazyListState()
-    val chatScroll = key(preset) { rememberLazyListState() }
-    var presetName by rememberSaveable { mutableStateOf("") }
-    var selectedEnsemble by rememberSaveable { mutableStateOf(false) }
-    val ensemble = if (preset == state.preset) state.chatMode == "ensemble" else selectedEnsemble
-    var picking by rememberSaveable { mutableStateOf(false) }
-    var deletion by remember { mutableStateOf<Pair<Choice, Boolean>?>(null) }
-    val workLocked = presetsFirst && state.presetWorking
-    LaunchedEffect(open) {
-        picking = open && presetsFirst
+    var sheetWidth by remember { mutableIntStateOf(0) }
+    var activated by remember { mutableStateOf(false) }
+    val revealing by remember(drawer) {
+        derivedStateOf {
+            drawer.targetValue == DrawerValue.Open || (sheetWidth > 0 && drawer.currentOffset > -sheetWidth + 0.5f)
+        }
     }
-    LaunchedEffect(workLocked) {
-        if (workLocked) deletion = null
-    }
-    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.widthIn(max = 360.dp)) {
+    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.widthIn(max = 360.dp).onSizeChanged { sheetWidth = it.width }) {
+        if (!activated && !open && !revealing) return@ModalDrawerSheet
+        SideEffect { activated = true }
+        val library by model.chatLibrary.collectAsStateWithLifecycle()
+        val preset = library.preset
+        val presets = model.presets.collectAsLazyPagingItems()
+        val chats = library.pages.collectAsLazyPagingItems()
+        val presetScroll = rememberLazyListState()
+        val chatScroll = key(preset) { rememberLazyListState() }
+        var presetName by rememberSaveable { mutableStateOf("") }
+        var selectedEnsemble by rememberSaveable { mutableStateOf(false) }
+        val ensemble = if (preset == state.preset) state.chatMode == "ensemble" else selectedEnsemble
+        var picking by rememberSaveable { mutableStateOf(false) }
+        var deletion by remember { mutableStateOf<Pair<Choice, Boolean>?>(null) }
+        val workLocked = presetsFirst && state.presetWorking
+        LaunchedEffect(open) {
+            picking = open && presetsFirst
+        }
+        LaunchedEffect(workLocked) {
+            if (workLocked) deletion = null
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -143,21 +153,21 @@ internal fun ConversationDrawer(
                 }
             }
         }
-    }
-    deletion?.let { (item, isPreset) ->
-        DeleteLibraryChoice(
-            item,
-            isPreset,
-            onDismiss = { deletion = null },
-            isRoom = !isPreset && ensemble,
-        ) {
-            if (!presetsFirst || !model.state.value.presetWorking)
-                model.deleteChoice(if (isPreset) item.id else preset, item.id, isPreset)
-            if (isPreset) {
-                presetName = ""
-                picking = false
+        deletion?.let { (item, isPreset) ->
+            DeleteLibraryChoice(
+                item,
+                isPreset,
+                onDismiss = { deletion = null },
+                isRoom = !isPreset && ensemble,
+            ) {
+                if (!presetsFirst || !model.state.value.presetWorking)
+                    model.deleteChoice(if (isPreset) item.id else preset, item.id, isPreset)
+                if (isPreset) {
+                    presetName = ""
+                    picking = false
+                }
+                deletion = null
             }
-            deletion = null
         }
     }
 }
@@ -440,11 +450,13 @@ internal fun LibraryChoiceRow(
             actions.forEach { (title, run) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(title)) },
+                    leadingIcon = { Symbol("share") },
                     onClick = { menu = false; run() },
                 )
             }
             DropdownMenuItem(
                 text = { Text(delete) },
+                leadingIcon = { Symbol("delete") },
                 onClick = {
                     menu = false
                     onDelete()

@@ -44,7 +44,7 @@ if [ -f "$curl_runtime/minirp-curl" ]; then
     install -D -m 755 "$curl_runtime/minirp-curl" "$output/curl/minirp-curl"
     find "$curl_runtime" -maxdepth 1 -name '*-license.txt' -exec cp '{}' "$output/curl/" ';'
 fi
-ffmpeg_runtime=${MINIRP_FFMPEG_RUNTIME:-"$workspace/artifacts/ffmpeg-x264-runtime/linux"}
+ffmpeg_runtime=${MINIRP_FFMPEG_RUNTIME:-"$workspace/artifacts/ffmpeg-complete-runtime/linux"}
 if [ -d "$ffmpeg_runtime" ]; then
     test -x "$ffmpeg_runtime/ffmpeg"
     test -x "$ffmpeg_runtime/ffprobe"

@@ -199,3 +199,18 @@ html[data-host="desktop"] ::selection {
 @media (forced-colors: active) {
     html[data-host="desktop"] ::selection { background: Highlight; color: HighlightText; }
 }
+
+/* Keep the full fact in layout while the native disclosure animates closed. */
+@supports (interpolate-size: allow-keywords) {
+    html[data-host="desktop"] .tool-fact-details { interpolate-size: allow-keywords; }
+    html[data-host="desktop"] .tool-fact-details::details-content {
+        block-size: 0;
+        overflow: clip;
+        transition: block-size 200ms ease, content-visibility 200ms allow-discrete;
+    }
+    html[data-host="desktop"] .tool-fact-details[open]::details-content { block-size: auto; }
+    html[data-host="desktop"] .tool-fact-details:not([open]) .tool-fact-full { display: block; }
+    @media (prefers-reduced-motion: reduce) {
+        html[data-host="desktop"] .tool-fact-details::details-content { transition: none; }
+    }
+}

@@ -179,6 +179,9 @@
     <string name="export_preset">Εξαγωγή προεπιλογής</string>
     <string name="export_save">Εξαγωγή αποθήκευσης</string>
     <string name="import_save">Εισαγωγή αποθήκευσης</string>
+    <string name="opening_room">Άνοιγμα δωματίου</string>
+    <string name="creating_room">Δημιουργία δωματίου</string>
+    <string name="search_subagent">Βοηθητικός πράκτορας αναζήτησης</string>
     <string name="plugin_agent">Βοηθητικός πράκτορας προσθέτων</string>
     <string name="subagents">Υποπράκτορες</string>
     <string name="use_preset_model">Χρήση μοντέλου προρύθμισης</string>
@@ -220,6 +223,7 @@
     <string name="tool_arguments">Ορίσματα</string>
     <string name="tool_result">Αποτέλεσμα</string>
     <string name="quote_reply">Παράθεση</string>
+    <string name="ensemble_group_chats">Ομαδικές συνομιλίες</string>
     <string name="ensemble_private_messages">Ιδιωτικά μηνύματα</string>
     <string name="ensemble_member_thinking">Ο/Η %1$s σκέφτεται</string>
     <string name="ensemble_out_of_story">Αυτά τα μηνύματα είναι εκτός ιστορίας και αποστέλλονται ως μηνύματα συστήματος.</string>

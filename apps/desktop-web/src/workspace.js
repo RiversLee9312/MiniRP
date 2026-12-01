@@ -134,13 +134,14 @@ function updateTrace(state, event, editing) {
       case "user":
       case "system":
         return { ...next, kind: event.kind, content: event.text, version: event.version, attachments: event.attachments,
+          sent_at_ms: event.sent_at_ms ?? block.sent_at_ms,
           interjection: event.interjection ?? block.interjection };
       case "delta": {
         const key = event.type === "reasoning" ? "reasoning" : "content";
         return { ...next, [key]: (block[key] || "") + event.text, streaming: true };
       }
       case "open_ui_delta":
-        return { ...next, open_ui: (block.open_ui || "") + event.text, streaming: true };
+        return { ...next, open_ui_collapsed: event.open_ui_collapsed ?? block.open_ui_collapsed, open_ui: (block.open_ui || "") + event.text, streaming: true };
       case "open_ui_card":
       case "open_ui_card_update":
         return { ...next, open_ui: event.open_ui || block.open_ui, open_ui_state: event.open_ui_state,

@@ -1,17 +1,16 @@
 package com.minirp.app
 
 import android.view.KeyEvent
-import android.view.View
+import android.view.WindowManager
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,7 +35,7 @@ import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatToolbar
-import com.minirp.app.ui.FullSheet
+import com.minirp.app.ui.AgentPanel
 import com.minirp.app.ui.RoomLoading
 import com.minirp.app.ui.RoomLoadingScreen
 import org.junit.Assert.assertEquals
@@ -94,22 +93,17 @@ class ChatChromeTest {
     @Test
     fun worldAndPresetComposersRecoverTheirBottomSpaceAfterImeCloses() {
         val role = mutableStateOf(AgentRole.World)
-        lateinit var sheetView: View
+        compose.activityRule.scenario.onActivity {
+            it.enableEdgeToEdge()
+            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        val decor = compose.activity.window.decorView
         compose.setContent {
             MaterialExpressiveTheme {
-                FullSheet("Agent conversation", {}) {
-                    val view = LocalView.current
-                    SideEffect { sheetView = view }
-                    androidx.compose.runtime.key(role.value) {
-                        AgentConversation(
-                            ChatState(chatId = "fixture"),
-                            role.value,
-                            Modifier.weight(1f),
-                            {},
-                            { false },
-                            {},
-                        )
-                    }
+                androidx.compose.runtime.key(role.value) {
+                    AgentPanel(role.value, emptyList(), null, {}, conversation = { modifier ->
+                        AgentConversation(ChatState(chatId = "fixture"), role.value, modifier, {}, { false }, {})
+                    })
                 }
             }
         }
@@ -121,7 +115,7 @@ class ChatChromeTest {
             val baseline = input.fetchSemanticsNode().boundsInWindow.bottom
             input.performTouchInput { click() }
             compose.waitUntil(8_000) {
-                ViewCompat.getRootWindowInsets(sheetView)?.isVisible(ime) == true
+                ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == true
             }
             compose.waitUntil(8_000) {
                 input.fetchSemanticsNode().boundsInWindow.bottom < baseline - 80
@@ -132,16 +126,11 @@ class ChatChromeTest {
                     .sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             } else {
                 compose.runOnIdle {
-                    WindowInsetsControllerCompat(
-                            (sheetView.parent as androidx.compose.ui.window.DialogWindowProvider)
-                                .window,
-                            sheetView,
-                        )
-                        .hide(ime)
+                    WindowInsetsControllerCompat(compose.activity.window, decor).hide(ime)
                 }
             }
             compose.waitUntil(8_000) {
-                ViewCompat.getRootWindowInsets(sheetView)?.isVisible(ime) == false &&
+                ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == false &&
                     kotlin.math.abs(input.fetchSemanticsNode().boundsInWindow.bottom - baseline) <=
                         2f
             }
@@ -154,7 +143,7 @@ class ChatChromeTest {
         val firstGrapheme = "👩🏽‍🚀"
         val first = "$firstGrapheme Navigation lights drift past the window."
         val second = "The next shift checks the gate."
-        val loading = mutableStateOf(RoomLoading("fixture", ready = 0, total = 2, progress = 0.25f, messages = listOf(first, second)))
+        val loading = mutableStateOf(RoomLoading("fixture", ready = 0, total = 2, progress = 0.25f, messages = listOf(first, second), creating = true))
         var cancellations = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -163,6 +152,7 @@ class ChatChromeTest {
             }
         }
         compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(compose.activity.getString(R.string.creating_room)).assertIsDisplayed()
         compose.onNodeWithContentDescription(first).assertIsDisplayed()
         assertEquals(firstGrapheme.length, hiddenCaptionStart(first))
         compose.onNodeWithText("0/2").assertDoesNotExist()

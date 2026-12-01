@@ -168,6 +168,9 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         }, ct), "content") is { } free)
             return free;
 
+        // An empty API response is actionable: the agent can refine its query without
+        // starting a browser. Transport failures still fall through automatically.
+        if (received && !body.GetBoolean("browser_fallback")) return new() { ["results"] = new JsonArray() };
         if (browser is not null)
         {
             string[] engines = config.GetString("search_region").Equals("CN", StringComparison.OrdinalIgnoreCase)

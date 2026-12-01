@@ -188,6 +188,9 @@
     <string name="export_preset">ప్రీసెట్‌ను ఎగుమతి చేయండి</string>
     <string name="export_save">సేవ్ చేసిన స్థితిని ఎగుమతి చేయండి</string>
     <string name="import_save">సేవ్ చేసిన స్థితిని దిగుమతి చేయండి</string>
+    <string name="opening_room">గదిని తెరుస్తోంది</string>
+    <string name="creating_room">గదిని సృష్టిస్తోంది</string>
+    <string name="search_subagent">శోధన ఉప ఏజెంట్</string>
     <string name="plugin_agent">ప్లగిన్ ఉప ఏజెంట్</string>
     <string name="subagents">ఉప ఏజెంట్లు</string>
     <string name="use_preset_model">ప్రీసెట్ మోడల్‌ను వాడండి</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">ఆర్గ్యుమెంట్‌లు</string>
     <string name="tool_result">ఫలితం</string>
     <string name="quote_reply">ఉటంకించండి</string>
+    <string name="ensemble_group_chats">గ్రూప్ చాట్‌లు</string>
     <string name="ensemble_private_messages">ప్రైవేట్ సందేశాలు</string>
     <string name="ensemble_member_thinking">%1$s ఆలోచిస్తోంది</string>
     <string name="ensemble_out_of_story">ఈ సందేశాలు కథలో భాగం కావు. ఇవి సిస్టమ్ సందేశాలుగా పంపబడతాయి.</string>

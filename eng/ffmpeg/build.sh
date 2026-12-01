@@ -19,9 +19,14 @@ case "$platform" in
         ar=llvm-ar
         ranlib=llvm-ranlib
         strip=llvm-strip
+        # Static dependency metadata includes explicit -lc++. Resolve it to the same
+        # NDK runtime selected by clang++ -static-libstdc++, including libc++abi.
+        mkdir -p "$work/cxx-runtime"
+        cp "$tools/../sysroot/usr/lib/aarch64-linux-android/26/libc++.a" "$work/cxx-runtime/"
+        ln -sf "$("$cc" -print-file-name=libomp.a)" "$work/cxx-runtime/libomp.a"
         set -- --enable-cross-compile --arch=aarch64 --target-os=android \
-            --cc="$cc" --ar="$ar" --nm=llvm-nm --ranlib="$ranlib" --strip="$strip" \
-            --extra-ldflags=-Wl,-z,max-page-size=16384 --enable-zlib
+            --cc="$cc" --ld=aarch64-linux-android26-clang++ --extra-ldflags="-L$work/cxx-runtime -static-libstdc++" --ar="$ar" --nm=llvm-nm --ranlib="$ranlib" --strip="$strip" \
+            --extra-ldflags=-Wl,-z,max-page-size=16384 --enable-zlib --enable-jni --enable-mediacodec
         ;;
     windows)
         cross=${CROSS_PREFIX:-x86_64-w64-mingw32-}
@@ -33,7 +38,7 @@ case "$platform" in
         mingw_notice=${MINIRP_MINGW_LICENSE:-/usr/share/doc/mingw-w64-x86-64-dev/copyright}
         test -f "$mingw_notice" || { echo "Set MINIRP_MINGW_LICENSE to the toolchain's runtime license notices." >&2; exit 2; }
         set -- --enable-cross-compile --arch=x86_64 --target-os=mingw32 --cross-prefix="$cross" \
-            --extra-ldflags=-static
+            --ld="${cross}g++" --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs=-lws2_32 --enable-d3d11va --enable-dxva2 --enable-mediafoundation
         ;;
     linux)
         x264_host="$(uname -m)-linux-gnu"
@@ -41,7 +46,7 @@ case "$platform" in
         ar=${AR:-ar}
         ranlib=${RANLIB:-ranlib}
         strip=${STRIP:-strip}
-        set -- --enable-zlib --cc="$cc" --ar="$ar" --ranlib="$ranlib" --strip="$strip"
+        set -- --enable-zlib --enable-vaapi --ld="${CXX:-c++}" --cc="$cc" --ar="$ar" --ranlib="$ranlib" --strip="$strip"
         ;;
     *) echo "Unknown FFmpeg host platform: $platform" >&2; exit 2 ;;
 esac
@@ -56,6 +61,11 @@ if [ ! -d "$work/source" ]; then cp -R "$source" "$work/source"; fi
 if [ ! -d "$work/x264-source" ]; then cp -R "$x264" "$work/x264-source"; fi
 cp -R "$source/fftools/." "$work/source/fftools/"
 cp "$x264/common/osdep.h" "$work/x264-source/common/osdep.h"
+for file in Makefile af_loudnorm.c vf_paletteuse.c vf_deshake.c af_arnndn.c vf_curves.c vf_selectivecolor.c vf_lut3d.c vf_psnr.c vf_ssim.c vf_drawtext.c vf_subtitles.c af_whisper.c vf_ocr.c textutils.c; do
+    cp "$source/libavfilter/$file" "$work/source/libavfilter/$file"
+done
+cp "$source/libavformat/img2dec.c" "$work/source/libavformat/img2dec.c"
+cp "$source/libavcodec/mediacodecdec_common.c" "$work/source/libavcodec/mediacodecdec_common.c"
 python3 "$scripts/prepare.py" "$work/source" "$work/x264-source"
 (
     cd "$work/x264-build"
@@ -68,14 +78,28 @@ cd "$work/build"
 
 # The upstream libraries have no path-based protocols. Disable components that
 # bypass AVIO and access host paths or devices directly.
-filters=arnndn,firequalizer,loudnorm,asendcmd,sendcmd,curves,deshake,fieldhint,lut3d,haldclut,haldclutsrc,nnedi,paletteuse,psnr,selectivecolor,signature,ssim,ssim360,vmafmotion,xpsnr,cellauto,life
-PKG_CONFIG_LIBDIR="$work/x264/lib/pkgconfig" PKG_CONFIG_PATH="" "$work/source/configure" "$@" \
-    --pkg-config=pkg-config --pkg-config-flags=--static --enable-gpl --enable-libx264 --enable-shared --disable-static --enable-pic \
+filters=firequalizer,asendcmd,sendcmd,fieldhint,haldclut,haldclutsrc,nnedi,signature,ssim360,vmafmotion,xpsnr,cellauto,life
+required_filters=loudnorm,paletteuse,drawtext,subtitles,ass,quirc,qrencode,qrencodesrc,deshake,arnndn,rubberband,whisper,ocr,curves,selectivecolor,lut3d,psnr,ssim
+deps=${MINIRP_FFMPEG_DEPS:?set to the target prefix containing filter dependencies}
+pkgdirs="$work/x264/lib/pkgconfig:$deps/lib/pkgconfig:$deps/share/pkgconfig"
+if [ "$platform" = linux ]; then pkgdirs="$pkgdirs:$(pkg-config --variable pc_path pkg-config)"; fi
+PKG_CONFIG_LIBDIR="$pkgdirs" PKG_CONFIG_PATH="" "$work/source/configure" "$@" \
+    --pkg-config=pkg-config --pkg-config-flags=--static --enable-version3 --enable-gpl --enable-libx264 --enable-shared --disable-static --enable-pic \
     --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-network \
-    --disable-devices --disable-hwaccels --disable-protocols --enable-protocol=pipe \
-    --disable-demuxer=image2 --disable-muxer=hds,hls,smoothstreaming \
+    --enable-libass --enable-libfribidi --enable-libfreetype --enable-libharfbuzz --enable-libquirc --enable-libqrencode \
+    --enable-librubberband --enable-whisper --enable-libtesseract --enable-filter="$required_filters" \
+    --extra-cflags="-I$deps/include" --extra-ldflags="-L$deps/lib" \
+    --enable-demuxer=image2 --enable-muxer=image2 --disable-devices --enable-indev=lavfi --disable-protocols --enable-protocol=pipe \
+    --disable-muxer=hds,hls,smoothstreaming \
     --disable-decoder=dvdsub --disable-filter="$filters"
 grep -qx 'CONFIG_LIBX264_ENCODER=yes' ffbuild/config.mak
+for filter in $(echo "$required_filters" | tr ',' ' '); do
+    symbol=$(echo "$filter" | tr 'a-z' 'A-Z')
+    grep -qx "CONFIG_${symbol}_FILTER=yes" ffbuild/config.mak || { echo "Missing filter: $filter" >&2; exit 1; }
+done
+for symbol in IMAGE2_DEMUXER IMAGE2_MUXER LAVFI_INDEV; do
+    grep -qx "CONFIG_$symbol=yes" ffbuild/config.mak || { echo "Missing component: $symbol" >&2; exit 1; }
+done
 if [ "$platform" = android ]; then
     make -j "$jobs" SLIBNAME_WITH_MAJOR='$(SLIBNAME)' SLIB_INSTALL_NAME='$(SLIBNAME)' SLIB_INSTALL_LINKS= all
     destination="$out/jniLibs/arm64-v8a"
@@ -98,9 +122,15 @@ else
         done
     fi
 fi
-cp "$source/COPYING.GPLv2" "$out/ffmpeg-license.txt"
-tar -cJf "$out/.ffmpeg-source.tar.xz.tmp" --exclude-vcs \
+cp "$source/COPYING.GPLv3" "$out/ffmpeg-license.txt"
+registry=${VCPKG_ROOT:?set VCPKG_ROOT to the registry used for the filter dependencies}
+bundle=$(mktemp -d "$work/filter-sources.XXXXXX")
+trap 'rm -rf "$bundle"' EXIT
+python3 "$scripts/collect-dependencies.py" "$deps" "$registry" "${VCPKG_DOWNLOADS:-$registry/downloads}" "$bundle/filters"
+cat "$bundle/filters/notices.txt" >> "$out/ffmpeg-license.txt"
+XZ_OPT="-1 -T2" tar -cJf "$out/.ffmpeg-source.tar.xz.tmp" --exclude-vcs \
     -C "$(dirname "$source")" "$(basename "$source")" -C "$(dirname "$x264")" "$(basename "$x264")" \
-    -C "$scripts" build.sh prepare.py asset_io.c asset_io.h asset_paths.h x264_asset_io.h
+    -C "$scripts" build.sh dependencies.sh collect-dependencies.py prepare.py asset_io.c asset_io.h asset_paths.h x264_asset_io.h \
+    -C "$bundle" filters
 mv -f "$out/.ffmpeg-source.tar.xz.tmp" "$out/ffmpeg-source.tar.xz"
 touch "$out/LIBX264"

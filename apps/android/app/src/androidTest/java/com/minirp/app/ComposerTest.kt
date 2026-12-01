@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -40,7 +39,6 @@ import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.Choice
 import com.minirp.app.ui.Composer
 import com.minirp.app.ui.DeleteLibraryChoice
-import com.minirp.app.ui.FullSheet
 import com.minirp.app.ui.LibraryChoiceRow
 import com.minirp.app.ui.SavedModel
 import com.minirp.app.ui.TraceBlock
@@ -67,7 +65,7 @@ class ComposerTest {
                         AgentConversation(
                             state = ChatState(
                                 chatId = "chat",
-                                agenticSearch = true,
+                                agenticSearch = false,
                                 assignments = mapOf(
                                     AgentRole.Chat to SavedModel("provider", chat),
                                     AgentRole.Search to SavedModel("provider", search),
@@ -82,8 +80,8 @@ class ComposerTest {
                 }
             }
         }
-        val chatChip = compose.onNodeWithText("${context.getString(AgentRole.Chat.label)} · ${chat.name}")
-        val searchChip = compose.onNodeWithText("${context.getString(AgentRole.Search.label)} · ${search.name}")
+        val chatChip = compose.onNodeWithTag("agent-model:chat")
+        val searchChip = compose.onNodeWithTag("agent-model:search")
         chatChip.assertIsDisplayed()
         searchChip.assertIsNotDisplayed()
         val rowTop = chatChip.fetchSemanticsNode().boundsInRoot.top
@@ -91,6 +89,8 @@ class ComposerTest {
         compose.onNodeWithTag("agent-models").performTouchInput { swipeLeft() }
         searchChip.assertIsDisplayed()
         assertEquals(rowTop, searchChip.fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNodeWithText(context.getString(R.string.search_subagent)).assertIsDisplayed()
+        compose.onNodeWithText(search.name).assertIsDisplayed()
         searchChip.performTouchInput { click() }
         compose.runOnIdle { assertEquals(AgentRole.Search, opened) }
     }
@@ -181,38 +181,19 @@ class ComposerTest {
     }
 
     @Test
-    fun agentSheetOpensExpandedAndBranchUsesThePressedMessage() {
+    fun branchUsesThePressedMessage() {
         var branched = ""
         val label =
             ApplicationProvider.getApplicationContext<Context>().getString(R.string.branch_edit_message)
         compose.setContent {
             MaterialExpressiveTheme {
-                FullSheet("Conversation", {}) {
-                    TraceLog(
-                        listOf(
-                            TraceBlock(
-                                "selected",
-                                content = "Checkpoint message",
-                                user = true,
-                                version = "v1",
-                            )
-                        ),
-                        false,
-                        modifier = androidx.compose.ui.Modifier.weight(1f),
-                        onBranch = { branched = it },
-                    )
-                    Text("End of conversation")
-                }
+                TraceLog(
+                    listOf(TraceBlock("selected", content = "Checkpoint message", user = true, version = "v1")),
+                    false,
+                    onBranch = { branched = it },
+                )
             }
         }
-        val title = compose.onNodeWithText("Conversation").fetchSemanticsNode().boundsInRoot
-        val end = compose.onNodeWithText("End of conversation").fetchSemanticsNode().boundsInRoot
-        val windowHeight =
-            ApplicationProvider.getApplicationContext<Context>()
-                .resources
-                .displayMetrics
-                .heightPixels
-        assertTrue(end.bottom - title.top > windowHeight * 0.75f)
         compose.onNodeWithText("Checkpoint message").performTouchInput { longClick() }
         compose.onNodeWithText(label).performClick()
         compose.runOnIdle { assertEquals("selected", branched) }

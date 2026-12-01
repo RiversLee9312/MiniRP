@@ -38,6 +38,7 @@ internal class AssetCommandHost(context: Context, private val workspace: File) {
                 repeat(files.length()) { index ->
                     val file = files.getJSONObject(index)
                     env["${prefix}_URL_$index"] = file.getString("url")
+                    if (media) env["MINIRP_MEDIA_SEQUENCE_$index"] = file.optString("sequence")
                     env["${prefix}_FILE_$index"] = file.getString("name")
                     env["${prefix}_WRITE_$index"] = if (file.getBoolean("write")) "1" else "0"
                 }

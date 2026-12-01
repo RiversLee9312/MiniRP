@@ -97,7 +97,6 @@ internal fun Composer(
     steering: Boolean = busy,
     pluginTypes: List<PluginAttachmentType> = emptyList(),
     draft: BranchDraft? = null,
-    documentTypes: Array<String> = com.minirp.app.data.AttachmentStore.documentTypes,
     textState: MutableState<String> = rememberSaveable { mutableStateOf(draft?.text.orEmpty()) },
     systemMessageMode: Boolean? = null,
     filesState: MutableState<ArrayList<String>> = rememberDraftFiles(draft),
@@ -233,7 +232,7 @@ internal fun Composer(
                         onClick = {
                             mediaMenu = false
                             pendingType = ""
-                            picker.launch(documentTypes)
+                            picker.launch(arrayOf("*/*"))
                         },
                     )
                     pluginTypes.forEach { type ->

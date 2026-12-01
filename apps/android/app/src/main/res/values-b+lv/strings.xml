@@ -188,6 +188,9 @@
     <string name="export_preset">Eksportēt priekšiestatījumu</string>
     <string name="export_save">Eksportēt saglabāto stāvokli</string>
     <string name="import_save">Importēt saglabāto stāvokli</string>
+    <string name="opening_room">Tiek atvērta istaba</string>
+    <string name="creating_room">Tiek veidota istaba</string>
+    <string name="search_subagent">Meklēšanas apakšaģents</string>
     <string name="plugin_agent">Spraudņa apakšaģents</string>
     <string name="subagents">Apakšaģenti</string>
     <string name="use_preset_model">Izmantot priekšiestatījuma modeli</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Argumenti</string>
     <string name="tool_result">Rezultāts</string>
     <string name="quote_reply">Citēt</string>
+    <string name="ensemble_group_chats">Grupu tērzēšanas</string>
     <string name="ensemble_private_messages">Privāti ziņojumi</string>
     <string name="ensemble_member_thinking">%1$s spriež</string>
     <string name="ensemble_out_of_story">Šie ziņojumi nav daļa no stāsta, un tie tiek sūtīti kā sistēmas ziņojumi.</string>

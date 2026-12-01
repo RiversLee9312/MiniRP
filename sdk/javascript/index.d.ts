@@ -54,7 +54,8 @@ export type I18nArgument = string | number | boolean | null | undefined;
 export type Translate = (locale: string | null | undefined, key: string, ...values: I18nArgument[]) => string;
 export interface SettingDeclaration {
     key: string;
-    type: "group" | "page" | "boolean" | "choice" | "text" | "link" | "markdown";
+    type: "group" | "page" | "boolean" | "choice" | "text" | "link" | "markdown" | "openui";
+    assetUrl?: AssetUrl;
     title?: string;
     description?: string;
     titles?: Readonly<Record<string, string>>;

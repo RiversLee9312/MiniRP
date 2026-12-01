@@ -25,6 +25,17 @@ FILE *minirp_asset_fopen(const char *url, const char *mode)
     return path ? fopen(path, mode) : NULL;
 }
 
+const char *minirp_asset_read_path(const char *url)
+{
+    return url ? minirp_asset_path(url, strlen(url), 0) : NULL;
+}
+
+int minirp_asset_map(const char *url, uint8_t **buffer, size_t *size, int offset, void *log)
+{
+    const char *path = minirp_asset_read_path(url);
+    return path ? av_file_map(path, buffer, size, offset, log) : AVERROR(EACCES);
+}
+
 static int read_asset(void *handle, uint8_t *buffer, int size)
 {
     FILE *file = handle;

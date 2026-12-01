@@ -46,7 +46,6 @@ import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.Choice
 import com.minirp.app.ui.FullSheet
-import com.minirp.app.ui.MemoryScreen
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.ProviderConfig
 import com.minirp.app.ui.SavedModel
@@ -237,6 +236,12 @@ class NavigationTest {
         settingRow(R.string.about).performClick()
         noticesLink.performClick()
         compose.onNodeWithText(noticesTitle).assertIsDisplayed()
+        val component = compose.onNode(hasText(".NET") and hasClickAction())
+        compose.waitUntil(10_000) { component.isDisplayed() }
+        component.performClick()
+        compose.waitUntil(10_000) { compose.onNodeWithText("Permission is hereby granted", substring = true).isDisplayed() }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { component.isDisplayed() }
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(10_000) { noticesLink.isDisplayed() }
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -566,6 +571,58 @@ class NavigationTest {
     }
 
     @Test
+    fun homePresetContainerFollowsBackAndRestoresOnCancel() {
+        val heading = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasClickAction())
+        val page = compose.onNodeWithTag("agent-page")
+        val source = heading.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        try {
+            heading.performClick()
+            compose.waitUntil(5_000) {
+                compose.mainClock.advanceTimeByFrame()
+                page.isDisplayed()
+            }
+            val start = page.fetchSemanticsNode().boundsInRoot
+            assertTrue("The surface should expand from the title: $source -> $start",
+                kotlin.math.abs(start.left - source.left) < source.width / 4 &&
+                    kotlin.math.abs(start.top - source.top) < source.height)
+            compose.mainClock.advanceTimeBy(96)
+            val early = page.fetchSemanticsNode().boundsInRoot
+            compose.mainClock.advanceTimeBy(96)
+            val late = page.fetchSemanticsNode().boundsInRoot
+            assertTrue("Expected intermediate expansion: $start -> $early -> $late",
+                start.width < early.width && early.width < late.width && early.top > late.top)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        val full = page.fetchSemanticsNode().boundsInRoot
+        val input = DirectNavigationEventInput()
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
+        fun drag(progress: Float, start: Boolean = false) = compose.runOnIdle {
+            val event = NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT)
+            if (start) input.backStarted(event)
+            input.backProgressed(event)
+        }
+        try {
+            drag(0.25f, start = true)
+            compose.waitUntil(5_000) { heading.isDisplayed() && page.fetchSemanticsNode().boundsInRoot.width < full.width }
+            val quarter = page.fetchSemanticsNode().boundsInRoot.width
+            drag(0.65f)
+            compose.waitUntil(5_000) { page.fetchSemanticsNode().boundsInRoot.width < quarter }
+            compose.runOnIdle { input.backCancelled() }
+            compose.waitUntil(5_000) { page.fetchSemanticsNode().boundsInRoot == full }
+            assertTrue(model.state.value.presetEditorOpen)
+            drag(0.45f, start = true)
+            compose.waitUntil(5_000) { heading.isDisplayed() }
+            compose.runOnIdle { input.backCompleted() }
+            compose.waitUntil(5_000) { !model.state.value.presetEditorOpen && !page.isDisplayed() && heading.isDisplayed() }
+        } finally {
+            compose.runOnIdle { compose.activity.navigationEventDispatcher.removeInput(input) }
+        }
+    }
+
+    @Test
     fun homePresetTitleOpensItsAgentAndReturnsToHome() {
         val heading =
             compose.onNode(
@@ -583,48 +640,17 @@ class NavigationTest {
         compose
             .onNodeWithText(compose.activity.getString(R.string.agentic_search))
             .assertDoesNotExist()
+        compose.onNodeWithTag("composer").performTextInput("Unsaved preset draft")
         chatMenu.assertDoesNotExist()
         compose
-            .onNodeWithContentDescription(compose.activity.getString(R.string.close))
+            .onNodeWithContentDescription(compose.activity.getString(R.string.back))
             .performClick()
         compose.waitUntil(5_000) { !presetTitle.isDisplayed() }
         heading.assertIsDisplayed()
+        heading.performClick()
+        compose.waitUntil(5_000) { model.state.value.presetEditorOpen && presetTitle.isDisplayed() }
+        compose.onNodeWithTag("composer").assertTextContains("Unsaved preset draft")
         chatMenu.assertDoesNotExist()
-    }
-}
-
-class MemoryNavigationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun backFromTheEditorReturnsToNotesBeforeClosingTheSheet() {
-        val model = ViewModelProvider(compose.activity)[ChatViewModel::class.java]
-        compose.setContent {
-            MaterialExpressiveTheme {
-                var open by remember { mutableStateOf(true) }
-                if (open) {
-                    FullSheet("Memory test", { open = false }) {
-                        MemoryScreen("", model, Modifier.weight(1f).fillMaxWidth())
-                    }
-                }
-            }
-        }
-        val newNote = compose.onNodeWithText(compose.activity.getString(R.string.new_note))
-        val noteKey = compose.onNodeWithText(compose.activity.getString(R.string.entry_key))
-        val sheet = compose.onNodeWithText("Memory test")
-        compose.waitUntil(10_000) {
-            newNote.isDisplayed() &&
-                !newNote.fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
-        }
-        newNote.performClick()
-        compose.waitUntil(5_000) { noteKey.isDisplayed() }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(5_000) { newNote.isDisplayed() }
-        noteKey.assertDoesNotExist()
-        sheet.assertIsDisplayed()
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(5_000) { !sheet.isDisplayed() }
     }
 }
 

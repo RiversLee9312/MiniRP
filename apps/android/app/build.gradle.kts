@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import javax.inject.Inject
 import java.io.DataInputStream
 import java.util.zip.GZIPInputStream
@@ -17,7 +18,7 @@ val containerImage = providers.gradleProperty("minirp.containerImage").orNull?.l
 val curlRuntime = providers.gradleProperty("minirp.curlRuntime").orNull?.let(::file)
     ?: file("../../../artifacts/curl-runtime/android").takeIf { it.isDirectory }
 val ffmpegRuntime = providers.gradleProperty("minirp.ffmpegRuntime").orNull?.let(::file)
-    ?: file("../../../artifacts/ffmpeg-x264-runtime/android").takeIf { it.isDirectory }
+    ?: file("../../../artifacts/ffmpeg-complete-runtime/android").takeIf { it.isDirectory }
 abstract class StageContainerImage : Sync() {
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInit: RegularFileProperty
@@ -129,9 +130,11 @@ android {
         applicationId = "com.minichat.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.3.5"
+        versionCode = 25
+        versionName = "1.3.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
+        testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
     }

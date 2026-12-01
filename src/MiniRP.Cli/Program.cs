@@ -3,9 +3,10 @@ using MiniRP.Cli;
 using MiniRP.Protocol;
 using Terminal.Gui.App;
 
-var windowed = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && args.Contains("--web-window", StringComparer.Ordinal);
+var graphicalHost = OperatingSystem.IsWindows() && string.Equals(Path.GetFileName(Environment.ProcessPath), "MiniRP.Web.exe", StringComparison.OrdinalIgnoreCase);
+var windowed = graphicalHost || (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && args.Contains("--web-window", StringComparer.Ordinal);
 var root = Path.GetFullPath(args.FirstOrDefault(value => !value.StartsWith("--", StringComparison.Ordinal)) ??
-    (args.Contains("--user-workspace", StringComparer.Ordinal) ? UserWorkspace() : Directory.GetCurrentDirectory()));
+    (graphicalHost || args.Contains("--user-workspace", StringComparer.Ordinal) ? UserWorkspace() : Directory.GetCurrentDirectory()));
 var web = windowed || args.Contains("--web", StringComparer.Ordinal);
 var noOpen = args.Contains("--no-open", StringComparer.Ordinal);
 using var core = new NativeCore(root, seedDefaultPreset: false);

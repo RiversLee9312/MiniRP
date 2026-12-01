@@ -3,7 +3,7 @@ Version: %{minirp_version}
 Release: 1
 Summary: MiniRP chat workspace
 License: MIT
-Requires: glibc >= 2.34, libgcc, libstdc++, libicu, openssl-libs, zlib
+Requires: glibc >= 2.38, libgcc, libstdc++ >= 13.2, libgomp, libva, libicu, openssl-libs, zlib
 Recommends: xdg-utils, zenity, gtk3, nss, nspr, cups-libs, mesa-libgbm, alsa-lib, ffmpeg, poppler-utils
 AutoReqProv: no
 %global __os_install_post %{nil}

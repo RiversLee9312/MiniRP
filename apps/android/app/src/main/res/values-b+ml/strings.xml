@@ -188,6 +188,9 @@
     <string name="export_preset">പ്രീസെറ്റ് കയറ്റുമതി ചെയ്യുക</string>
     <string name="export_save">സേവ് കയറ്റുമതി ചെയ്യുക</string>
     <string name="import_save">സേവ് ഇറക്കുമതി ചെയ്യുക</string>
+    <string name="opening_room">മുറി തുറക്കുന്നു</string>
+    <string name="creating_room">മുറി സൃഷ്ടിക്കുന്നു</string>
+    <string name="search_subagent">തിരയൽ സബ്‌ഏജന്റ്</string>
     <string name="plugin_agent">പ്ലഗിൻ സബ്‌ഏജന്റ്</string>
     <string name="subagents">സബ്‌ഏജന്റുകൾ</string>
     <string name="use_preset_model">പ്രീസെറ്റ് മോഡൽ ഉപയോഗിക്കുക</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">ആർഗ്യുമെന്റുകൾ</string>
     <string name="tool_result">ഫലം</string>
     <string name="quote_reply">ഉദ്ധരിക്കുക</string>
+    <string name="ensemble_group_chats">ഗ്രൂപ്പ് ചാറ്റുകൾ</string>
     <string name="ensemble_private_messages">സ്വകാര്യ സന്ദേശങ്ങൾ</string>
     <string name="ensemble_member_thinking">%1$s ചിന്തിക്കുന്നു</string>
     <string name="ensemble_out_of_story">ഈ സന്ദേശങ്ങൾ കഥയ്ക്ക് പുറത്തുള്ളവയാണ്. സിസ്റ്റം സന്ദേശങ്ങളായാണ് ഇവ അയയ്ക്കുന്നത്.</string>

@@ -1,5 +1,6 @@
 package com.minirp.app.ui
 
+import com.minirp.app.MiniRPWebViews
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -72,7 +73,7 @@ internal class OpenUiPreview(private val context: Context, private val window: (
             configuration.locales[0].toLanguageTag(), colors.openUiTheme(),
         ).put("previewSteps", request.optJSONArray("steps") ?: JSONArray())
         val output = CompletableDeferred<JSONObject>()
-        val page = OpenUiPage(context, ownsVerticalScroll = false, offline = true)
+        val page = MiniRPWebViews.openUi(context, MiniRPWebViews.Surface.OfflinePreview)
         val wantsImage = request.optBoolean("capture_image")
         val parent = if (wantsImage) window()?.takeIf { it.isAttachedToWindow } else null
         try {

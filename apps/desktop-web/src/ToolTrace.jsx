@@ -8,10 +8,10 @@ const fieldCountLimit = 16;
 const nodeText = (source, node) => source.slice(node.offset, node.offset + node.length);
 
 function FoldedField({ prefix, suffix, preview, render }) {
-  const [expanded, setExpanded] = useState(false);
-  return <details className="trace-json-field" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-    <summary><Icon name="expand_more" /><span>{prefix}<span className="trace-json-preview">{preview}</span>{suffix}</span></summary>
-    {expanded && <div className="trace-json-children">{render()}</div>}
+  const [visited, setVisited] = useState(false);
+  return <details className="trace-json-field" onToggle={(event) => { if (event.target === event.currentTarget && event.currentTarget.open) setVisited(true); }}>
+    <summary onClick={() => setVisited(true)}><Icon name="expand_more" /><span>{prefix}<span className="trace-json-preview">{preview}</span>{suffix}</span></summary>
+    {visited && <div className="trace-json-children">{render()}</div>}
   </details>;
 }
 

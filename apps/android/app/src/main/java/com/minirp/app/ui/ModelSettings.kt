@@ -43,12 +43,12 @@ internal fun ModelsScreen(
                 .distinctBy { it.id }
                 .filter { it.name.contains(query, true) || it.id.contains(query, true) }
         }
-    LazyColumn(modifier.testTag("models-list"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    LazyColumn(modifier.testTag("models-list"), contentPadding = settingsListPadding(16.dp, 8.dp)) {
         item { SectionLabel(R.string.agent_models) }
         items(AgentRole.entries.filterNot { it == AgentRole.Plugin }, key = { "assignment:${it.id}" }) { role ->
             val selection = state.assigned(role)
             ListItem(
-                content = { Text(stringResource(role.label)) },
+                content = { Text(stringResource(role.modelLabel)) },
                 leadingContent = { Symbol("smart_toy") },
                 supportingContent = {
                     Text(
@@ -227,11 +227,11 @@ private fun ModelSettingsDialog(
                 ThinkingEffortField(effortLevels, effort, loadFailed) { requestedEffort = it }
                 ListItem(
                     content = { Text(stringResource(R.string.describe_images_for_model)) },
-                    trailingContent = { Switch(describeImages, { describeImages = it }) },
+                    trailingContent = { Switch(describeImages ?: model.choice.needsDescription("image", provider.protocol), { describeImages = it }) },
                 )
                 ListItem(
                     content = { Text(stringResource(R.string.describe_audio_for_model)) },
-                    trailingContent = { Switch(describeAudio, { describeAudio = it }) },
+                    trailingContent = { Switch(describeAudio ?: model.choice.needsDescription("audio", provider.protocol), { describeAudio = it }) },
                 )
                 Text(stringResource(R.string.compaction_threshold), style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -403,7 +403,7 @@ internal fun AssignmentSheet(
                 } != false)
         }
         Text(
-            stringResource(role.label),
+            stringResource(role.modelLabel),
             Modifier.padding(start = 20.dp, bottom = 12.dp),
             style = MaterialTheme.typography.headlineSmall,
         )

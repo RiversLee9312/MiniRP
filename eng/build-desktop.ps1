@@ -60,7 +60,7 @@ if ($Runtime -eq 'win-x64') {
     $curlOutput = Join-Path $output 'curl'
     New-Item -ItemType Directory -Force $curlOutput | Out-Null
     Get-ChildItem -LiteralPath $CurlRuntime | Copy-Item -Destination $curlOutput -Force
-    if (!$FfmpegRuntime) { $FfmpegRuntime = Join-Path $workspace 'artifacts/ffmpeg-x264-runtime/windows' }
+    if (!$FfmpegRuntime) { $FfmpegRuntime = Join-Path $workspace 'artifacts/ffmpeg-complete-runtime/windows' }
     foreach ($name in @('ffmpeg.exe', 'ffprobe.exe', 'ffmpeg-source.tar.xz', 'ffmpeg-license.txt', 'mingw-runtime-license.txt', 'LIBX264')) {
         if (!(Test-Path -LiteralPath (Join-Path $FfmpegRuntime $name) -PathType Leaf)) {
             throw 'Build the shared FFmpeg runtime first. See docs/project/agent-container.md.'

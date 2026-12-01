@@ -13,6 +13,8 @@ const parser = new XMLParser({
   isArray: (name) => name === "string",
 });
 
+let languages;
+
 function loadLanguages() {
   const directories = readdirSync(android).filter((name) => name === "values" || name.startsWith("values-b+"));
   return Object.fromEntries(directories.map((name) => {
@@ -29,6 +31,8 @@ function loadLanguages() {
 }
 
 export default defineConfig({
+  define: { __MINIRP_VERSION__: JSON.stringify([parser.parse(readFileSync(
+    new URL("../../src/MiniRP.Cli/MiniRP.Cli.csproj", import.meta.url), "utf8")).Project.PropertyGroup].flat().find(group => group.Version).Version) },
   esbuild: { jsx: "automatic" },
   build: {
     emptyOutDir: true,
@@ -45,14 +49,20 @@ export default defineConfig({
     },
   }, {
     name: "minirp-shared-resources",
-    resolveId(id) { return id === "virtual:minirp-languages" ? "\0" + id : null; },
+    resolveId(id) { return id.startsWith("virtual:minirp-languages") ? "\0" + id : null; },
+    buildStart() { languages = loadLanguages(); },
     load(id) {
-      if (id !== "\0virtual:minirp-languages") return null;
-      const languages = loadLanguages();
-      if (Object.keys(languages).length < 50 || !languages["zh-Hans"] || !languages.ur) {
+      const prefix = "\0virtual:minirp-languages";
+      if (id.startsWith(prefix + "/")) return "export default " + JSON.stringify(languages[id.slice(prefix.length + 1)]);
+      if (id !== prefix) return null;
+      const locales = Object.keys(languages);
+      if (locales.length < 50 || !locales.includes("zh-Hans") || !locales.includes("ur"))
         throw new Error("Desktop WebUI requires the Android language catalog.");
-      }
-      return "export default " + JSON.stringify(languages);
+      const names = Object.fromEntries(locales.map(locale =>
+        [locale, new Intl.DisplayNames([locale], { type: "language" }).of(locale)]));
+      return "export const names = " + JSON.stringify(names) + "; export const english = " + JSON.stringify(languages.en) + "; export const loaders = {" +
+        locales.filter(name => name !== "en").map(name => JSON.stringify(name) +
+          ": () => import(" + JSON.stringify("virtual:minirp-languages/" + name) + ")").join(",") + "};";
     },
   }],
 });

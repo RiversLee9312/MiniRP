@@ -1,6 +1,10 @@
-import messages from "virtual:minirp-languages";
+import { english, loaders, names } from "virtual:minirp-languages";
 
-export const locales = Object.keys(messages).sort((a, b) => a.localeCompare(b));
+const messages = { en: english };
+export async function loadLanguage(locale) {
+  if (!messages[locale]) messages[locale] = (await loaders[locale]()).default;
+}
+export const locales = ["en", ...Object.keys(loaders)].sort((a, b) => a.localeCompare(b));
 const rightToLeft = new Set(["ar", "fa", "he", "ur"]);
 export function resolveLocale(requested = []) {
   for (const value of requested) {
@@ -32,5 +36,5 @@ export function translator(locale) {
 }
 
 export function languageName(locale) {
-  return new Intl.DisplayNames([locale], { type: "language" }).of(locale);
+  return names[locale] ?? locale;
 }

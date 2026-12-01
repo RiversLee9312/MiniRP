@@ -188,6 +188,9 @@
     <string name="export_preset">முன்னமைவை ஏற்றுமதி செய்</string>
     <string name="export_save">சேமித்த நிலையை ஏற்றுமதி செய்</string>
     <string name="import_save">சேமித்த நிலையை இறக்குமதி செய்</string>
+    <string name="opening_room">அறை திறக்கப்படுகிறது</string>
+    <string name="creating_room">அறை உருவாக்கப்படுகிறது</string>
+    <string name="search_subagent">தேடல் துணை முகவர்</string>
     <string name="plugin_agent">செருகுநிரல் துணை முகவர்</string>
     <string name="subagents">துணை முகவர்கள்</string>
     <string name="use_preset_model">முன்னமைவு மாதிரியைப் பயன்படுத்து</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">உள்ளீட்டு மதிப்புகள்</string>
     <string name="tool_result">முடிவு</string>
     <string name="quote_reply">மேற்கோள் காட்டு</string>
+    <string name="ensemble_group_chats">குழு அரட்டைகள்</string>
     <string name="ensemble_private_messages">தனிப்பட்ட செய்திகள்</string>
     <string name="ensemble_member_thinking">%1$s சிந்திக்கிறது</string>
     <string name="ensemble_out_of_story">இந்தச் செய்திகள் கதைக்கு வெளியானவை. இவை சிஸ்டம் செய்திகளாக அனுப்பப்படும்.</string>

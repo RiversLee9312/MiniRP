@@ -1,3 +1,22 @@
+.ensemble-list-switch {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+.ensemble-list-switch > .ensemble-overview {
+  grid-area: 1 / 1;
+  transition: opacity 180ms ease-in-out, transform 200ms ease-in-out, visibility 0s;
+}
+.ensemble-list-switch > [inert] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-12px);
+  transition-delay: 0s, 0s, 200ms;
+}
+.ensemble-list-switch > [inert][data-private="true"] { transform: translateY(12px); }
+
 .ensemble-overview {
   flex: 1;
   min-block-size: 0;
@@ -81,8 +100,7 @@
   overflow-wrap: anywhere;
 }
 
-.ensemble-scene-icon,
-.ensemble-avatar {
+.ensemble-scene-icon {
   display: grid;
   flex: none;
   place-items: center;
@@ -93,14 +111,7 @@
   color: var(--on-secondary-container);
 }
 
-.ensemble-avatar {
-  font-size: 1rem;
-  font-weight: 680;
-  border-radius: var(--radius-full);
-}
-
-.ensemble-scene-icon .symbol,
-.ensemble-avatar .symbol {
+.ensemble-scene-icon .symbol {
   color: inherit;
   font-size: 18px;
 }
@@ -112,7 +123,7 @@
 }
 
 .room-private-fab {
-  display: inline-flex;
+  display: inline-grid;
   align-items: center;
   justify-content: center;
   gap: 9px;
@@ -126,7 +137,29 @@
   font-size: var(--label);
   font-weight: 650;
   box-shadow: var(--shadow-2);
-  transition: background-color var(--effect), box-shadow var(--effect), transform var(--effect-fast);
+  transition: border-radius 200ms ease-in-out, background-color var(--effect), box-shadow var(--effect), transform var(--effect-fast);
+}
+
+.room-private-fab[data-private="true"] { border-radius: 28px; }
+
+.room-private-fab-action {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 180ms ease-in-out, transform 180ms ease-in-out;
+}
+
+.room-private-fab-action[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-private-fab, .room-private-fab-action, .ensemble-list-switch > .ensemble-overview { transition: none; }
 }
 
 .room-private-fab span:not(.symbol) {

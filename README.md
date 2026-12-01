@@ -86,7 +86,7 @@ WebUI 窗口与 BrowserAgent 共用经过验证的浏览器二进制，每个窗
 
 找不到合适的运行时时，MiniRP 会先查找本地兼容的 CEF。首次下载会显示用途和大小，确认后显示进度，可随时取消。校验成功后保存到用户目录的版本化缓存，并继续刚才的操作。选「稍后」可以在下一次需要时再确认。Linux 图形化安装提示使用 Zenity。`MINIRP_BROWSER` 可设置首选项，`MINIRP_BROWSER=cef` 直接使用 CEF。便携环境可用绝对路径环境变量 `MINIRP_BROWSER_DATA_DIR` 指定缓存根目录。
 
-`minirp --web-window` 直接打开独立窗口。`minirp --web` 使用系统默认浏览器，`--no-open` 只启动本机服务并打印访问地址。在没有桌面环境或从 WSL 使用 Windows 浏览器时，可沿用普通 WebUI 入口。
+Windows 安装后的开始菜单「MiniRP」和 `MiniRP.Web.exe` 直接打开独立窗口。「MiniRP Terminal」和 `minirp.exe` 提供终端入口。其他桌面入口也可用 `minirp --web-window` 打开独立窗口。`minirp --web` 使用系统默认浏览器，`--no-open` 只启动本机服务并打印访问地址。在没有桌面环境或从 WSL 使用 Windows 浏览器时，可沿用普通 WebUI 入口。
 
 首次运行时创建或导入一个预设。WebUI 在设置中管理模型和提供商，保存到工作区的 `.minirp-desktop.json`。终端的 `/config` 编辑环境提供商，保存在 `.env`。两个入口都会读取这些配置，旧的 `.env` 可参照 `.env.example`。API Key 字段会遮盖显示。
 

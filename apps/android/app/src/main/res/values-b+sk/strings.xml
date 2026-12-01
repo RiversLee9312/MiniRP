@@ -188,6 +188,9 @@
     <string name="export_preset">Exportovať predvoľbu</string>
     <string name="export_save">Exportovať uložený stav</string>
     <string name="import_save">Importovať uložený stav</string>
+    <string name="opening_room">Otvára sa miestnosť</string>
+    <string name="creating_room">Vytvára sa miestnosť</string>
+    <string name="search_subagent">Podagent vyhľadávania</string>
     <string name="plugin_agent">Podagent doplnku</string>
     <string name="subagents">Podagenti</string>
     <string name="use_preset_model">Použiť model predvoľby</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Argumenty</string>
     <string name="tool_result">Výsledok</string>
     <string name="quote_reply">Citovať</string>
+    <string name="ensemble_group_chats">Skupinové čety</string>
     <string name="ensemble_private_messages">Súkromné správy</string>
     <string name="ensemble_member_thinking">%1$s premýšľa</string>
     <string name="ensemble_out_of_story">Tieto správy sú mimo príbehu a odosielajú sa ako systémové správy.</string>

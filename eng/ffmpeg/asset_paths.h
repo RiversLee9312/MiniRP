@@ -15,8 +15,14 @@ static inline const char *minirp_asset_path(const char *url, size_t length, int 
         const char *binding = getenv(key);
         if (!binding)
             break;
-        if (strlen(binding) != length || memcmp(url, binding, length))
-            continue;
+        if (strlen(binding) != length || memcmp(url, binding, length)) {
+            if (write || !length)
+                continue;
+            snprintf(key, sizeof(key), "MINIRP_MEDIA_SEQUENCE_%d", i);
+            const char *sequence = getenv(key);
+            if (!sequence || strlen(sequence) != length || memcmp(url, sequence, length))
+                continue;
+        }
         snprintf(key, sizeof(key), "MINIRP_MEDIA_WRITE_%d", i);
         const char *writable = getenv(key);
         if (write && (!writable || strcmp(writable, "1")))

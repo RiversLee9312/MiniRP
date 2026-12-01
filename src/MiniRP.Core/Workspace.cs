@@ -203,6 +203,11 @@ public sealed class Workspace
 
     internal string WorldDate => WorldCalendar.Render(WorldCalendar.Date(Config, State, WorldCalendar.Today));
 
+    internal static void StampMessage(JsonObject block)
+    {
+        block["sent_at_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    }
+
     public string WorldText => JsonValues.Serialize(new JsonObject
     {
         ["preset"] = Config.GetString("name"),

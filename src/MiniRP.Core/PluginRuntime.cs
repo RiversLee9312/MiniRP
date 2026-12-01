@@ -22,11 +22,56 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         ValidateToolPresentations(manifest, signed: true);
         var resources = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["app-info.openui"] = "MiniRP.BasePlugin.appinfo",
             ["notices.md"] = "MiniRP.BasePlugin.notices.md",
             ["LICENSE"] = "MiniRP.BasePlugin.license"
         };
         return new(manifest.GetString("id"), manifest.GetString("name"), Resource("MiniRP.BasePlugin.index.js"), manifest, BuiltIn: true,
             Assets: PluginPackage.ReadAssets(manifest, resources.ContainsKey), Resources: resources);
+    });
+
+    private sealed record LicenseProject(string Key, string Title, string Entry)
+    {
+        public JsonObject Row() => new() { ["key"] = Key, ["type"] = "page", ["title"] = Title, ["plugin"] = "base" };
+
+        public JsonObject Page()
+        {
+            using var archive = OpenLicenseArchive();
+            using var reader = new StreamReader(archive.GetEntry(Entry)!.Open());
+            var rows = new JsonArray();
+            var chunk = new System.Text.StringBuilder();
+            void AddChunk()
+            {
+                rows.AddNode(new JsonObject { ["key"] = Key + "-" + rows.Count, ["plugin"] = "base",
+                    ["type"] = "license-text", ["markdown"] = chunk.ToString() });
+                chunk.Clear();
+            }
+            while (reader.ReadLine() is { } line)
+            {
+                chunk.AppendLine(line);
+                if (chunk.Length >= 3000 && line.Length == 0 || chunk.Length >= 6000) AddChunk();
+            }
+            if (chunk.Length > 0) AddChunk();
+            var page = Row();
+            page["items"] = rows;
+            return page;
+        }
+    }
+
+    private static System.IO.Compression.ZipArchive OpenLicenseArchive() => new(
+        typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.licenses")!);
+
+    private static readonly Lazy<Dictionary<string, LicenseProject>> LicensePages = new(() =>
+    {
+        using var archive = OpenLicenseArchive();
+        using var reader = new StreamReader(archive.GetEntry("index.json")!.Open());
+        var pages = new Dictionary<string, LicenseProject>(StringComparer.Ordinal);
+        foreach (var (name, entry) in JsonValues.ParseObject(reader.ReadToEnd()))
+        {
+            var key = "license-" + string.Concat(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-'));
+            pages.Add(key, new(key, name, JsonValues.GetText(entry)));
+        }
+        return pages;
     });
 
     private readonly string root;
@@ -334,9 +379,19 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         if (id == "licenses" && key == "notices") id = "base";
         var package = Installed(id);
         RequireScope(package, preset);
+        if (package.BuiltIn && key.StartsWith("license-", StringComparison.Ordinal) && LicensePages.Value.TryGetValue(key, out var notice))
+            return notice.Page();
         var setting = Setting(package.LocalizedManifest(locale), key);
         if (setting.GetString("type") != "page") throw new ArgumentException("This setting is not a page.");
-        return RenderSetting(package, setting, locale, expandPage: true);
+        var page = RenderSetting(package, setting, locale, expandPage: true);
+        if (package.BuiltIn && key == "notices")
+        {
+            var rows = page.GetArray("items").OfType<JsonObject>()
+                .Concat(LicensePages.Value.Values.Select(detail => detail.Row()));
+            page["items"] = new JsonArray(rows.OrderBy(row => row.GetString("title"), StringComparer.OrdinalIgnoreCase)
+                .Select(row => row.DeepClone()).ToArray());
+        }
+        return page;
     }
 
     private JsonObject RenderSetting(PluginPackage package, JsonObject setting, string? locale, bool expandPage = false)

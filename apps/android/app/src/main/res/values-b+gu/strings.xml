@@ -188,6 +188,9 @@
     <string name="export_preset">પ્રીસેટ નિકાસ કરો</string>
     <string name="export_save">સાચવેલી સ્થિતિ નિકાસ કરો</string>
     <string name="import_save">સાચવેલી સ્થિતિ આયાત કરો</string>
+    <string name="opening_room">રૂમ ખુલી રહ્યો છે</string>
+    <string name="creating_room">રૂમ બની રહ્યો છે</string>
+    <string name="search_subagent">શોધ ઉપ-એજન્ટ</string>
     <string name="plugin_agent">પ્લગઇન ઉપ-એજન્ટ</string>
     <string name="subagents">ઉપ-એજન્ટ</string>
     <string name="use_preset_model">પ્રીસેટનું મૉડલ વાપરો</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">આર્ગ્યુમેન્ટ</string>
     <string name="tool_result">પરિણામ</string>
     <string name="quote_reply">અવતરણ</string>
+    <string name="ensemble_group_chats">ગ્રુપ ચેટ</string>
     <string name="ensemble_private_messages">ખાનગી સંદેશા</string>
     <string name="ensemble_member_thinking">%1$s વિચારી રહ્યું છે</string>
     <string name="ensemble_out_of_story">આ સંદેશા વાર્તાનો ભાગ નથી અને સિસ્ટમ સંદેશા તરીકે મોકલાય છે.</string>

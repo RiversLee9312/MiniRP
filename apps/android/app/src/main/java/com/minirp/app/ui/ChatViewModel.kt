@@ -60,6 +60,7 @@ internal constructor(
     private val openUiDrafts = android.util.LruCache<Pair<String, String>, String>(40)
     internal val actions =
         kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    internal val branchPages = kotlinx.coroutines.channels.Channel<AppRoute.EnsembleChat>(kotlinx.coroutines.channels.Channel.BUFFERED)
     private val engine = CompletableDeferred<CoreClient>()
     @Volatile private var core: CoreClient? = null
     private var saveJob: Job? = null
@@ -187,7 +188,7 @@ internal constructor(
                             if (event.optBoolean("selected")) {
                                 presetEditorToRestore = null
                                 val blocks = withContext(Dispatchers.Default) {
-                                    event.getJSONArray("blocks").objects().map { decodeBlock(it).finishMarkdown() }
+                                    event.getJSONArray("blocks").objects().map(::decodeBlock).prepareTranscriptTail()
                                 }
                                 showHome(event.getString("preset"), event.getJSONObject("config"), blocks, editPreset = true,
                                     presetDraft = event.optJSONObject("draft")?.branchDraft())
@@ -202,7 +203,7 @@ internal constructor(
                                         .getJSONObject("chat")
                                         .optJSONArray("blocks")
                                         ?.objects()
-                                        ?.map { decodeBlock(it).finishMarkdown() }
+                                        ?.map(::decodeBlock)?.prepareTranscriptTail()
                                         .orEmpty()
                                         .withLegacyReplyActions()
                                 }
@@ -213,8 +214,7 @@ internal constructor(
                                 val private = event.optString("private_participant").takeUnless { event.isNull("private_participant") }
                                 event.getJSONArray("blocks").objects().asSequence()
                                     .filter { !private.isNullOrBlank() || it.isEnsembleMessage() }
-                                    .map { decodeBlock(it).finishMarkdown() }
-                                    .toList()
+                                    .map(::decodeBlock).toList().prepareTranscriptTail()
                             }
                             receive(event, decoded)
                         }
@@ -355,6 +355,7 @@ internal constructor(
                     event.getDouble("progress").toFloat(),
                     messages,
                     declaredProgress = event.optBoolean("declared_progress"),
+                    creating = event.optBoolean("creating"),
                 ) else null
                 mutableState.update { it.copy(roomLoading = loading) }
             }
@@ -450,6 +451,7 @@ internal constructor(
                         it.copy(replyError = ReplyError(agent, message, event.optBoolean("preset_interview")))
                     else it.copy(error = message)
                 }
+            "ensemble_branch_opened" -> branchPages.trySend(AppRoute.EnsembleChat(event.getString("chat"), event.getString("conversation"), event.optString("private_participant")))
             "models",
             "models_loading",
             "models_error" -> receiveModels(event)
@@ -521,6 +523,7 @@ internal constructor(
                                     event.getString("agent"),
                                     user = true,
                                     content = event.optString("text"),
+                                    sentAtMs = event.optLong("sent_at_ms"),
                                     version = event.optString("version"),
                                     attachments = event.messageAttachments(),
                                     system = event.optString("kind") == "system",
@@ -595,6 +598,7 @@ internal constructor(
                     "turn_end" -> finished ?: old.copy(streaming = false)
                     "open_ui_delta" ->
                         old.copy(
+                            openUiCollapsed = event.optBoolean("open_ui_collapsed", old.openUiCollapsed),
                             openUi = old.openUi.orEmpty() + event.optString("text"),
                             streaming = true,
                         )
@@ -659,11 +663,6 @@ internal constructor(
             if (inRoom) current.copy(ensembleBlocks = settled) else current.copy(blocks = settled)
         }
 
-    private fun TraceBlock.finishMarkdown() =
-        if (!user && content.isNotBlank())
-            copy(streaming = false, markdown = parseMarkdown(content, flavour = ChatMathFlavour) as? MarkdownState.Success)
-        else if (streaming) copy(streaming = false) else this
-
     private fun receiveModels(event: JSONObject) {
         val id = event.optString("provider")
         val before = state.value.savedModels
@@ -708,7 +707,7 @@ internal constructor(
                 assignments = current.assignments.mapValues { refresh(it.value) },
             )
         }
-        if (state.value.savedModels != before) persist()
+        if (state.value.savedModels != before) persistConfiguration()
     }
 
     suspend fun send(
@@ -943,7 +942,7 @@ internal constructor(
             response.optJSONArray("blocks")?.objects().orEmpty()
                 .groupBy { it.optString("conversation") }
                 .map { (id, blocks) ->
-                    EnsembleTraceScene(id, blocks.first().optString("scene_name"), blocks.map { decodeBlock(it).finishMarkdown() })
+                    EnsembleTraceScene(id, blocks.first().optString("scene_name"), blocks.map(::decodeBlock).prepareTranscriptTail())
                 }
         }
     }
@@ -1049,7 +1048,7 @@ internal constructor(
         val config = event.getJSONObject("config")
         val draft = event.optJSONObject("draft")?.branchDraft()
         val blocks = withContext(Dispatchers.Default) {
-            event.getJSONArray("blocks").objects().map { decodeBlock(it).finishMarkdown() }
+            event.getJSONArray("blocks").objects().map(::decodeBlock).prepareTranscriptTail()
         }
         if (event.optBoolean("created")) {
             showHome(preset, config, blocks, editPreset = state.value.presetEditor == PresetEditorPhase.Opening, presetDraft = draft)
@@ -1091,16 +1090,15 @@ internal constructor(
         put("locale", workspace.resources.configuration.locales[0].toLanguageTag())
     }
 
-    internal fun returnHomeFromPresetCard(preset: String, blockId: String): PresetHomeResult {
+    internal fun presetCardReturnStatus(preset: String, blockId: String): PresetHomeResult {
         val current = state.value
         if (current.preset != preset || !current.presetEditorOpen ||
             current.blocks.none { it.id == blockId && it.openUiHostAction == PresetHomeAction }) {
             return PresetHomeResult.Unavailable
         }
         if (current.presetSetupPending) return PresetHomeResult.SetupPending
-        if (!closePresetEditor()) return PresetHomeResult.Working
-        chooseChat(preset)
-        return PresetHomeResult.Returned
+        if (current.presetExitLocked) return PresetHomeResult.Working
+        return PresetHomeResult.Available
     }
 
     fun markPresetHintSeen(inChat: Boolean) {
@@ -1161,13 +1159,14 @@ internal constructor(
                 .getJSONObject("item")
         )
 
-    internal suspend fun pluginPage(id: String, key: String): PluginSetting =
+    internal suspend fun pluginPage(id: String, key: String): PluginSetting = withContext(Dispatchers.Default) {
         decodePluginSetting(
             engine
                 .await()
                 .query(JSONObject().put("op", "plugin_page").put("id", id).put("key", key).put("locale", appLocale()))
                 .getJSONObject("item")
         )
+    }
 
     internal suspend fun installPlugin(file: java.io.File) {
         engine.await().query(JSONObject().put("op", "plugin_install").put("path", file.path).put("locale", appLocale()))
@@ -1301,8 +1300,9 @@ internal constructor(
 
     internal fun pluginFailure(failure: Exception) = report(failure)
 
-    fun branch(id: String, afterReply: Boolean = false, agent: AgentRole = AgentRole.Chat) =
+    fun branch(id: String, afterReply: Boolean = false, agent: AgentRole = AgentRole.Chat, conversation: String = "") =
         command("branch") {
+            put("conversation", conversation)
             put("block", id)
             put("chat", state.value.chatId)
             put("preset", state.value.preset)
@@ -1363,7 +1363,7 @@ internal constructor(
         mutableState.update {
             it.copy(providers = it.providers.filterNot { p -> p.id == config.id } + config)
         }
-        persist()
+        persistConfiguration()
         refreshModels(config)
     }
 
@@ -1378,7 +1378,7 @@ internal constructor(
                 )
             }
         }
-        persist()
+        persistConfiguration()
     }
 
     fun deleteProvider(id: String) {
@@ -1390,12 +1390,12 @@ internal constructor(
                 modelCatalogs = it.modelCatalogs - id,
             )
         }
-        persist()
+        persistConfiguration()
     }
 
     fun enableModel(model: SavedModel, enabled: Boolean) {
         mutableState.update { it.withSavedModel(model, enabled) }
-        persist()
+        persistConfiguration()
         val provider = state.value.providers.find { it.id == model.provider }
         if (enabled && provider?.protocol == "ollama" && model.choice.effortLevels.isEmpty()) {
             viewModelScope.launch {
@@ -1445,7 +1445,7 @@ internal constructor(
                 assignments = it.assignments.mapValues { update(it.value) },
             )
         }
-        persist()
+        persistConfiguration()
     }
 
     fun assign(role: AgentRole, model: SavedModel?) {
@@ -1455,7 +1455,7 @@ internal constructor(
                     if (model == null) it.assignments - role else it.assignments + (role to model)
             )
         }
-        persist()
+        persistConfiguration()
         if (model != null && role == AgentRole.Chat) greetActiveChat()
         if (
             model != null &&
@@ -1471,7 +1471,7 @@ internal constructor(
 
     fun fetchMode(mode: String) {
         mutableState.update { it.copy(fetchMode = mode) }
-        persist()
+        persistConfiguration()
     }
 
     fun researchSettings(settings: ResearchSettings) {
@@ -1479,7 +1479,7 @@ internal constructor(
             try {
                 withContext(Dispatchers.IO) { preferences.saveResearchKeys(settings.encodeKeys()) }
                 mutableState.update { it.copy(research = settings) }
-                persist()
+                persistConfiguration()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1533,8 +1533,12 @@ internal constructor(
         }
     }
 
-    private fun persist() {
+    private fun persistConfiguration() {
         configure()
+        persist()
+    }
+
+    private fun persist() {
         val current = state.value
         val reopenEditor = current.presetEditorOpen || current.preset == presetEditorToRestore
         saveJob?.cancel()
@@ -1589,3 +1593,21 @@ internal constructor(
 
 private fun JSONObject?.hasChatGreeting(): Boolean =
     this?.optJSONObject("chat_agent")?.optString("greeting_system_message")?.isNotBlank() == true
+
+internal const val TranscriptWindowSize = 64
+
+private fun List<TraceBlock>.prepareTranscriptTail(): List<TraceBlock> {
+    val start = (size - TranscriptWindowSize).coerceAtLeast(0)
+    return mapIndexed { index, block ->
+        when {
+            index >= start -> block.finishMarkdown()
+            !block.user && block.content.isNotBlank() -> block.copy(deferredMarkdown = true)
+            else -> block
+        }
+    }
+}
+
+internal fun TraceBlock.finishMarkdown() =
+    if (!user && content.isNotBlank())
+        copy(streaming = false, markdown = parseMarkdown(content, flavour = ChatMathFlavour) as? MarkdownState.Success)
+    else if (streaming) copy(streaming = false) else this

@@ -1,6 +1,14 @@
 package com.minirp.app
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import com.minirp.app.ui.PinnedTraceHeader
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,6 +41,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -63,6 +72,44 @@ import org.junit.Rule
 import org.junit.Test
 
 class TraceInteractionTest {
+    @Test
+    fun longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader() {
+        val blocks = List(240) {
+            if (it == 0) TraceBlock("turn-0", content = "**History turn 0**", deferredMarkdown = true)
+            else TraceBlock("turn-$it", user = true, content = "History turn $it")
+        }
+        lateinit var list: LazyListState
+        compose.setContent {
+            list = rememberLazyListState(initialFirstVisibleItemIndex = Int.MAX_VALUE)
+            MaterialExpressiveTheme { TraceLog(blocks, expandThoughts = false, list = list) }
+        }
+        compose.onNodeWithText("History turn 239").assertIsDisplayed()
+        compose.waitUntil(5000) { list.layoutInfo.totalItemsCount == com.minirp.app.ui.TranscriptWindowSize + 1 }
+        repeat(3) {
+            val before = list.layoutInfo.totalItemsCount
+            val anchor = "message:turn-${blocks.size - (before - 1) + 3}"
+            compose.runOnIdle { list.requestScrollToItem(3) }
+            compose.waitUntil(5000) { list.layoutInfo.totalItemsCount > before }
+            // The previous leading row now has more history above it.
+            compose.runOnIdle {
+                assertTrue(list.firstVisibleItemIndex > 3)
+                assertEquals(anchor, list.layoutInfo.visibleItemsInfo.first { it.index == list.firstVisibleItemIndex }.key)
+            }
+        }
+        compose.runOnIdle { list.requestScrollToItem(0) }
+        compose.onNodeWithText("History turn 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun timestampGroupsRespectGapsAndUndatedHistory() {
+        val start = 1_700_000_000_000L
+        fun message(id: String, time: Long) =
+            TraceBlock(id, user = true, content = id, sentAtMs = time)
+        val blocks = listOf(message("old", 0), message("first", start),
+            message("same", start + 1000), message("next", start + 301_000))
+        compose.setContent { MaterialExpressiveTheme { TraceLog(blocks, expandThoughts = false) } }
+        compose.onAllNodesWithTag("transcript-time").assertCountEquals(2)
+    }
     @get:Rule val compose = createComposeRule()
 
     private fun label(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
@@ -71,6 +118,91 @@ class TraceInteractionTest {
     private fun StandaloneStep(step: TraceBlock) {
         var expanded by remember { mutableStateOf(false) }
         TraceStep(step, 0, expanded, { expanded = !expanded })
+    }
+
+    @Test
+    fun unpinKeepsColorUntilTheFadeFinishesAndRepinningReversesIt() {
+        var pinned by mutableStateOf(true)
+        var exits = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PinnedTraceHeader(Modifier.size(100.dp, 40.dp),
+                pinned = pinned, onExit = { exits++ }) {}
+        }
+        compose.mainClock.advanceTimeBy(240)
+        compose.runOnIdle { pinned = false }
+        compose.mainClock.advanceTimeBy(80)
+        compose.runOnIdle { assertEquals(0, exits); pinned = true }
+        compose.mainClock.advanceTimeBy(240)
+        compose.runOnIdle { assertEquals(0, exits); pinned = false }
+        compose.mainClock.advanceTimeBy(80)
+        compose.runOnIdle { assertEquals(0, exits) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.runOnIdle { assertEquals(1, exits) }
+    }
+
+    @Test
+    fun pinnedTraceTracksTitleBarColorsWithAndWithoutWallpaper() {
+        var wallpaper by mutableStateOf(false)
+        var dark by mutableStateOf(false)
+        var expected = Color.Unspecified
+        var expectedText = Color.Unspecified
+        var headerText = Color.Unspecified
+        compose.setContent {
+            MiniRPTheme(darkTheme = dark) {
+                val toolbar = com.minirp.app.ui.chatToolbarColors(wallpaper)
+                expected = toolbar.containerColor
+                expectedText = toolbar.titleContentColor
+                com.minirp.app.ui.PageScaffold(topBar = {}, snackbarHost = {}, toolbarOnBackground = wallpaper) {
+                    Column {
+                        Box(Modifier.size(100.dp, 40.dp).background(expected).testTag("toolbar-reference"))
+                        PinnedTraceHeader(Modifier.size(100.dp, 40.dp).testTag("plate"), true, {}) {
+                            headerText = androidx.compose.material3.LocalContentColor.current
+                        }
+                    }
+                }
+            }
+        }
+        fun verify() {
+            compose.waitForIdle()
+            val pixels = compose.onNodeWithTag("plate").captureToImage().toPixelMap()
+            val reference = compose.onNodeWithTag("toolbar-reference").captureToImage().toPixelMap()
+            assertEquals("Pinned background", reference[reference.width / 2, reference.height / 2].toArgb(),
+                pixels[pixels.width / 2, pixels.height / 2].toArgb())
+            assertEquals("Pinned text", expectedText, headerText)
+        }
+        verify()
+        compose.runOnIdle { wallpaper = true }
+        verify()
+        compose.runOnIdle { dark = true }
+        verify()
+    }
+
+    @Test
+    fun toolDetailsGrowAndShrinkAcrossFrames() {
+        compose.setContent {
+            MaterialExpressiveTheme {
+                Column(Modifier.testTag("step")) {
+                    StandaloneStep(TraceBlock("motion", tool = "fixture_tool", result = "detail\n".repeat(15)))
+                }
+            }
+        }
+        val heading = compose.onNodeWithText("fixture tool")
+        fun height() = compose.onNodeWithTag("step").fetchSemanticsNode().boundsInRoot.height
+        val closed = height()
+        compose.mainClock.autoAdvance = false
+        heading.performClick()
+        compose.mainClock.advanceTimeBy(80)
+        val opening = height()
+        compose.mainClock.advanceTimeBy(1200)
+        val open = height()
+        heading.performClick()
+        compose.mainClock.advanceTimeBy(80)
+        val closing = height()
+        assertTrue(closed < opening && opening < open)
+        assertTrue(closed < closing && closing < open)
+        compose.mainClock.advanceTimeBy(1200)
+        assertEquals(closed, height())
     }
 
     @Test
@@ -357,6 +489,46 @@ class TraceInteractionTest {
         heading.assertDoesNotExist()
         compose.onNodeWithTag("trace-payload-body:result").assertDoesNotExist()
         compose.onNodeWithText("fixture tool").assertIsDisplayed()
+    }
+
+    @Test
+    fun tracePlateFadesOnReturnOrCollapseAndLeavesImmediatelyAtTheSectionEnd() {
+        val blocks = List(40) { TraceBlock("motion-$it", reasoning = "Thought $it") } +
+            List(60) { TraceBlock("after-$it", content = "Reply $it") }
+        val list = LazyListState()
+        compose.setContent {
+            MaterialExpressiveTheme { TraceLog(blocks, expandThoughts = true, list = list) }
+        }
+        val pinned = compose.onNodeWithTag("pinned:activity:motion-0")
+        val fading = compose.onNodeWithTag("unpinning:activity:motion-0")
+        compose.mainClock.autoAdvance = false
+        fun scroll(index: Int, ms: Long) {
+            compose.runOnIdle { list.requestScrollToItem(index) }
+            // LazyColumn applies the request during a platform layout pass before the
+            // pinned overlay sees it. Advance animation time only after that pass.
+            compose.waitUntil(5_000) {
+                compose.mainClock.advanceTimeByFrame()
+                list.layoutInfo.visibleItemsInfo.any { it.index == index && it.offset == 0 }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(ms)
+        }
+        scroll(5, 260)
+        pinned.assertIsDisplayed()
+        scroll(0, 48)
+        fading.assertExists()
+        compose.mainClock.advanceTimeBy(240)
+        fading.assertDoesNotExist()
+        scroll(5, 260)
+        scroll(45, 48)
+        fading.assertDoesNotExist()
+        scroll(5, 260)
+        pinned.performClick()
+        compose.mainClock.advanceTimeBy(48)
+        fading.assertExists()
+        compose.mainClock.advanceTimeBy(240)
+        fading.assertDoesNotExist()
     }
 
     @Test

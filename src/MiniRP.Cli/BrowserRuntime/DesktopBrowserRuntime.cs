@@ -15,17 +15,25 @@ internal sealed class DesktopBrowserRuntime(string workspace, string userData, s
     private readonly CefRuntimeInstaller cef = new(Path.Combine(userData, "browser-runtimes"), BrowserSelection.Helper("minirp-cef"));
     private BrowserSelection? selected;
 
+    // The Evergreen window host checks its installed version and navigation itself.
+    // BrowserAgent performs its separate Playwright capability probe on first use.
+    internal BrowserSelection? DirectWindow => OperatingSystem.IsWindows() &&
+        (string.IsNullOrEmpty(preference) || preference == "webview2") &&
+        File.Exists(BrowserSelection.Helper("minirp-webview2"))
+            ? new(BrowserFamily.WebView2, BrowserSelection.Helper("minirp-webview2")) : null;
+
     public async Task<BrowserSelection> Select(Func<BrowserSelection, CancellationToken, Task> verifyAgent,
-        BrowserSetup? setup, CancellationToken token)
+        BrowserSetup? setup, CancellationToken token, BrowserFamily? skip = null)
     {
         await gate.WaitAsync(token);
         try
         {
-            if (selected is not null) return selected;
+            if (selected is not null && selected.Family != skip) return selected;
 
             var candidates = preference == "cef" ? [] : await BrowserSelection.Discover(workspace, preference, token);
             foreach (var browser in candidates)
             {
+                if (browser.Family == skip) continue;
                 try
                 {
                     return selected = await Verify(browser, verifyAgent, token);

@@ -188,6 +188,9 @@
     <string name="export_preset">Eksport pratetap</string>
     <string name="export_save">Eksport simpanan</string>
     <string name="import_save">Import simpanan</string>
+    <string name="opening_room">Membuka bilik</string>
+    <string name="creating_room">Mencipta bilik</string>
+    <string name="search_subagent">Subejen carian</string>
     <string name="plugin_agent">Subejen pemalam</string>
     <string name="subagents">Subejen</string>
     <string name="use_preset_model">Gunakan model pratetap</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Argumen</string>
     <string name="tool_result">Hasil</string>
     <string name="quote_reply">Petik</string>
+    <string name="ensemble_group_chats">Sembang kumpulan</string>
     <string name="ensemble_private_messages">Mesej peribadi</string>
     <string name="ensemble_member_thinking">%1$s sedang berfikir</string>
     <string name="ensemble_out_of_story">Mesej ini berada di luar cerita dan dihantar sebagai mesej sistem.</string>

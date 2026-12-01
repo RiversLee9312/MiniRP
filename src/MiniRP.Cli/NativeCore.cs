@@ -50,6 +50,12 @@ internal sealed partial class NativeCore : IDisposable
         finally { Release(buffer); }
     }
 
+    internal void DiscardBinary(string id)
+    {
+        var buffer = TakeBinaryNative(handle, id, out _);
+        if (buffer != 0) Release(buffer);
+    }
+
     internal unsafe void WriteBinary(string id, byte[] bytes)
     {
         fixed (byte* buffer = bytes)

@@ -30,7 +30,7 @@ async function fetchResearch({ url, backend = "auto" }, api) {
 
 async function searchResearch(args, api) {
     const count = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 8;
-    const response = await api.research.request({ operation: "search", input: { query: args.query, count } });
+    const response = await api.research.request({ operation: "search", input: { query: args.query, count, browser_fallback: args.browser_fallback === true } });
     const documents = (response.results || []).filter(document => typeof document?.url === "string" && document.url.length > 0);
     return { results: await api.research.registerAll({ documents }) };
 }
@@ -47,7 +47,10 @@ globalThis.handlers = {
                 "On later turns follow the preset interview instructions. Take one decision at a time and respect answers already given. " +
                 "When discussing search for tabletop mode (a GM-led, non-ensemble preset), recommend leaving agentic search off. " +
                 "Explain that the GM can look up rules and setting details directly, so a separate SearchAgent is usually unnecessary. " +
-                "Honor the user's choice.",
+                "Honor the user's choice. During setup, briefly offer to help set a background for this preset. " +
+                "Let the user know they can come back to you whenever something feels wrong, for example if a character " +
+                "sounds robotic. You can adjust the way characters speak or help create a plugin for a new game mechanic. " +
+                "Use the user's language and keep these invitations optional.",
         };
     },
     develop(event, api) {

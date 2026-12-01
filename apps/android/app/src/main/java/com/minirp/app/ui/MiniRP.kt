@@ -10,15 +10,11 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -52,10 +48,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.minirp.app.R
 import com.minirp.app.core.TurnProtection
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 internal sealed interface AppRoute {
+    @Serializable data class AgentChat(val role: String) : AppRoute
+    @Serializable data class HomePreset(val x: Float, val y: Float, val width: Float, val height: Float) : AppRoute
     @Serializable data object Chat : AppRoute
 
     @Serializable data class EnsembleChat(val room: String, val id: String, val privateParticipant: String = "") : AppRoute
@@ -120,6 +119,14 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             BackgroundTurnsPrompt(protection.prompt, authorizeBackgroundTurns)
         }
         val navigation = rememberNavController()
+        LaunchedEffect(navigation, model) {
+            for (page in model.branchPages) navigation.navigate(page) {
+                popUpTo<AppRoute.Chat>()
+            }
+        }
+        val settingPages = remember(appLocale, state.preset, state.installedPlugins, state.pluginSettings) {
+            android.util.LruCache<Pair<String, String>, PluginSetting>(8)
+        }
         val destination by navigation.currentBackStackEntryAsState()
         val active = destination?.destination
         val isChat = active?.hasRoute<AppRoute.Chat>() != false
@@ -127,11 +134,18 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         var showSubagents by rememberSaveable(state.preset, state.chatId, state.ensembleChatId) { mutableStateOf(false) }
         val isConversation = isChat || active.hasRoute<AppRoute.EnsembleChat>()
         val activePanel = if (state.presetEditorOpen && isConversation) "preset" else panel
-        fun closePanel(): Boolean {
+        var homeLaunch by remember { mutableStateOf<AppRoute.HomePreset?>(null) }
+        fun exitAgentPage(toHome: Boolean): Boolean {
             if (model.state.value.presetEditorOpen && !model.closePresetEditor()) return false
             panel = ""
+            val current = navigation.currentDestination
+            if (current?.hasRoute<AppRoute.AgentChat>() == true || current?.hasRoute<AppRoute.HomePreset>() == true) {
+                if (toHome) navigation.popBackStack<AppRoute.Chat>(inclusive = false)
+                else navigation.popBackStack()
+            }
             return true
         }
+        fun closePanel(): Boolean = exitAgentPage(false)
         var editTitle by rememberSaveable { mutableStateOf(false) }
         var modelPicker by rememberSaveable { mutableStateOf<AgentRole?>(null) }
         var language by rememberSaveable { mutableStateOf(false) }
@@ -179,7 +193,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 state.ensembleChats?.none { it.id == id }
             } == true
             if (state.ready && room != null && (room != state.chatId || missingScene)) {
-                navigation.popBackStack<AppRoute.Chat>(inclusive = false)
+                if (navigation.currentBackStackEntry == entry) navigation.popBackStack<AppRoute.Chat>(inclusive = false)
             }
         }
         PluginPickerHost(model.picker)
@@ -236,6 +250,107 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 },
                 presetsFirst = presetsFirst,
             )
+        }
+        LaunchedEffect(state.presetEditor, state.ready, destination) {
+            if (!state.ready || destination == null) return@LaunchedEffect
+            val launchingHome = homeLaunch != null && state.presetEditor == PresetEditorPhase.Opening &&
+                state.preset.isNotBlank()
+            if ((state.presetEditorOpen || launchingHome) && isConversation) {
+                // Reuse the session state only after a departing instance has left composition.
+                destination?.lifecycle?.currentStateFlow?.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                val route = homeLaunch ?: AppRoute.AgentChat("preset")
+                homeLaunch = null
+                open(route)
+            } else if (state.presetEditor == PresetEditorPhase.Closed && (active?.hasRoute<AppRoute.HomePreset>() == true ||
+                destination?.takeIf { it.destination.hasRoute<AppRoute.AgentChat>() }?.toRoute<AppRoute.AgentChat>()?.role == "preset")) {
+                navigation.popBackStack()
+            }
+        }
+        val agentPage: @Composable (AgentRole, Boolean) -> Unit = { role, homePreset ->
+            val session = if (role == AgentRole.Preset) state.preset else state.chatId
+            val assets = remember(model, assetDownloader, state.preset, state.chatId, role) {
+                DisplayAssets(model, assetDownloader, state.preset, if (role == AgentRole.Preset) "" else state.chatId)
+            }
+            val presetActions = if (role == AgentRole.Preset) remember(model, context, session) {
+                OpenUiInteractions(
+                    reply = { _, _, _ -> false },
+                    restore = { id -> model.openUiDraft(session, id) },
+                    save = { id, value -> model.saveOpenUiDraft(session, id, value) },
+                    hostAction = { id, _ ->
+                        val result = model.presetCardReturnStatus(session, id)
+                        val message = when (result) {
+                            PresetHomeResult.SetupPending -> R.string.preset_return_home_setup_pending
+                            PresetHomeResult.Working -> R.string.preset_return_home_working
+                            else -> null
+                        }
+                        if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        if (result == PresetHomeResult.Available && exitAgentPage(toHome = true)) {
+                            // The toolbar and the card pop the same navigation entry.
+                            // Reloading an already visible home would replace the
+                            // conversation while the container is still shrinking.
+                            if (model.state.value.chatId.isNotBlank()) {
+                                model.chooseChat(session)
+                            }
+                            true
+                        } else false
+                    },
+                )
+            } else null
+            val renderConversation: @Composable (Modifier) -> Unit = { modifier ->
+                AgentConversation(
+                    state,
+                    role,
+                    modifier,
+                    model::cancel,
+                    { draft ->
+                        if (!draft.system && draft.text.trim() == "/close" &&
+                            draft.files.isEmpty() && draft.quotes.isEmpty()
+                        ) {
+                            closePanel()
+                        } else model.sendFromPanel(role, draft)
+                    },
+                    { modelPicker = it },
+                    onBranch = { model.branch(it, agent = role) },
+                    onBranchReply = { model.branch(it, afterReply = true, agent = role) },
+                    loadThumbnail = { model.thumbnail(role, it) },
+                    displayAssets = assets,
+                    openUi = presetActions,
+                    onRetryPresetInterview = model::retryPresetInterview,
+                )
+            }
+            val currentConversation by rememberUpdatedState(renderConversation)
+            // Keep saveable field keys independent of each navigation entry's positional key.
+            val conversation = remember(role, session) {
+                movableContentOf<Modifier> { modifier ->
+                    screens.SaveableStateProvider("${role.id}:$session") { currentConversation(modifier) }
+                }
+            }
+            key(role, session) {
+                AgentPanel(
+                    role,
+                    state.blocks,
+                    assets,
+                    ::closePanel,
+                    navigationHandlesBack = homePreset,
+                    locked = role == AgentRole.Preset && state.presetExitLocked,
+                    canSwitchPreset = role != AgentRole.Preset || !state.presetWorking,
+                    canExportTranscript = state.canExportTranscript && session.isNotBlank(),
+                    onExportTranscript = { name, run ->
+                        if (role == AgentRole.Preset) {
+                            val targetRole = if (run.isEmpty()) AgentRole.Preset else AgentRole.Plugin
+                            archives.exportTranscript(name.ifBlank { state.presetName },
+                                TranscriptTarget(state.preset, targetRole, run = run))
+                        } else {
+                            archives.exportTranscript(state.chatName,
+                                TranscriptTarget(state.preset, AgentRole.World, state.chatId))
+                        }
+                    },
+                    onSettings = { open(AppRoute.Settings) },
+                    library = { library(it, true) },
+                    snackbarHost = { SnackbarHost(snackbars) },
+                    conversation = conversation,
+                )
+            }
         }
         ModalNavigationDrawer(
             drawerState = drawer,
@@ -317,17 +432,20 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                     }
                     page<AppRoute.PluginPage> { entry ->
-                        val (plugin, key) = entry.toRoute<AppRoute.PluginPage>()
+                        val (plugin, key) = remember(entry) { entry.toRoute<AppRoute.PluginPage>() }
+                        val pageKey = plugin to key
+                        val initial = remember(settingPages, pageKey) {
+                            settingPages.get(pageKey) ?: state.pluginSettings.findSetting(plugin, key)
+                        }
                         val setting by
                             produceState(
-                                state.pluginSettings.findSetting(plugin, key),
-                                plugin,
-                                key,
-                                appLocale,
-                                state.pluginSettings,
+                                initial, pageKey, settingPages,
                             ) {
                                 try {
-                                    value = model.pluginPage(plugin, key)
+                                    value = settingPages.get(pageKey)?.takeIf { plugin == "base" && (key == "notices" || key.startsWith("license-")) }
+                                        ?: model.pluginPage(plugin, key).also {
+                                        settingPages.put(pageKey, it)
+                                    }
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
                                 } catch (failure: Exception) {
@@ -345,6 +463,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                         ) + content.children,
                                     state,
                                     model,
+                                    licenseIndex = plugin == "base" && key == "notices",
                                     onPage = {
                                         if (navigation.currentBackStackEntry == entry) open(it)
                                     },
@@ -366,13 +485,20 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             )
                         }
                     }
-                    page<AppRoute.Chat> { entry ->
+                    page<AppRoute.AgentChat> { entry ->
+                        agentPage(if (entry.toRoute<AppRoute.AgentChat>().role == "env") AgentRole.World else AgentRole.Preset, false)
+                    }
+                    homePresetPage(navigation, { if (model.state.value.presetEditorOpen) model.closePresetEditor() }) {
+                        if (state.presetEditor != PresetEditorPhase.Opening) agentPage(AgentRole.Preset, true)
+                    }
+                    chatHomePage({ homeLaunch = it }) { entry ->
                         val focus = LocalFocusManager.current
                         val roomLifecycle by entry.lifecycle.currentStateAsState()
                         var archiveOpen by rememberSaveable(state.chatId) { mutableStateOf(false) }
                         val archiveScroll = key(state.chatId) { rememberLazyListState() }
                         PageScaffold(
                             drawBehindNavigation = true,
+                            toolbarOnBackground = background != null,
                             topBar = {
                                 ChatToolbar(
                                     state,
@@ -383,7 +509,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     },
                                     onRename = { editTitle = true },
                                     onPanel = {
-                                        if (it == "preset") model.openPresetEditor() else panel = it
+                                        when (it) { "preset" -> model.openPresetEditor(); "env" -> open(AppRoute.AgentChat("env")); else -> panel = it }
                                     },
                                     onExportTranscript = {
                                         archives.exportTranscript(state.chatName, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId))
@@ -406,7 +532,6 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     state.participants,
                                     state.ensembleActivity,
                                     state.ensemblePrivateInStory,
-                                    privatePickerActive = roomLifecycle == Lifecycle.State.RESUMED,
                                     background = background,
                                     blurBackground = state.appearance.blurBackground,
                                     openChat = { open(AppRoute.EnsembleChat(state.chatId, it)) },
@@ -514,6 +639,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                     page<AppRoute.ArchivedChat> { entry ->
                         val route = entry.toRoute<AppRoute.ArchivedChat>()
                         PageScaffold(
+                            drawBehindNavigation = true,
                             topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.chat) }, back) },
                             snackbarHost = { SnackbarHost(snackbars) },
                         ) {
@@ -546,6 +672,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         val focus = LocalFocusManager.current
                         PageScaffold(
                             drawBehindNavigation = true,
+                            toolbarOnBackground = background != null,
                             topBar = {
                                 if (privateChat) EnsembleMemberToolbar(
                                     member?.name ?: stringResource(R.string.ensemble_private_messages),
@@ -565,7 +692,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     },
                                     onRename = {},
                                     onPanel = {
-                                        if (it == "preset") model.openPresetEditor() else panel = it
+                                        when (it) { "preset" -> model.openPresetEditor(); "env" -> open(AppRoute.AgentChat("env")); else -> panel = it }
                                     },
                                     onExportTranscript = {
                                         archives.exportTranscript(info?.name.orEmpty(),
@@ -587,6 +714,8 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                         { draft -> model.send(draft, AgentRole.Chat) },
                                         { modelPicker = it },
                                         loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
+                                        onBranch = { model.branch(it, conversation = sceneId) },
+                                        onBranchReply = { model.branch(it, afterReply = true, conversation = sceneId) },
                                         background = background,
                                         displayAssets = remember(model, assetDownloader, state.preset, room, sceneId) {
                                             DisplayAssets(model, assetDownloader, state.preset, room, sceneId)
@@ -653,90 +782,6 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             )
         }
         state.roomLoading?.let { RoomLoadingScreen(it, model::cancel) }
-        if (activePanel == "memory") {
-            FullSheet(stringResource(R.string.memory), { panel = "" }) {
-                MemoryScreen(
-                    state.chatId,
-                    model,
-                    Modifier.weight(1f).fillMaxWidth(),
-                    state.participants,
-                    state.agenticSearch,
-                )
-            }
-        } else if (activePanel.isNotEmpty()) {
-            val role = if (activePanel == "env") AgentRole.World else AgentRole.Preset
-            val session = if (role == AgentRole.Preset) state.preset else state.chatId
-            val assets = remember(model, assetDownloader, state.preset, state.chatId, role) {
-                DisplayAssets(model, assetDownloader, state.preset, if (role == AgentRole.Preset) "" else state.chatId)
-            }
-            val presetActions = if (role == AgentRole.Preset) remember(model, context, session) {
-                OpenUiInteractions(
-                    reply = { _, _, _ -> false },
-                    restore = { id -> model.openUiDraft(session, id) },
-                    save = { id, value -> model.saveOpenUiDraft(session, id, value) },
-                    hostAction = { id, _ ->
-                        val result = model.returnHomeFromPresetCard(session, id)
-                        val message = when (result) {
-                            PresetHomeResult.SetupPending -> R.string.preset_return_home_setup_pending
-                            PresetHomeResult.Working -> R.string.preset_return_home_working
-                            else -> null
-                        }
-                        if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        result == PresetHomeResult.Returned
-                    },
-                )
-            } else null
-            val conversation: @Composable (Modifier) -> Unit = { modifier ->
-                screens.SaveableStateProvider("${role.id}:$session") {
-                    AgentConversation(
-                        state,
-                        role,
-                        modifier,
-                        model::cancel,
-                        { draft ->
-                            if (!draft.system && draft.text.trim() == "/close" &&
-                                draft.files.isEmpty() && draft.quotes.isEmpty()
-                            ) {
-                                closePanel()
-                            } else model.sendFromPanel(role, draft)
-                        },
-                        { modelPicker = it },
-                        onBranch = { model.branch(it, agent = role) },
-                        onBranchReply = { model.branch(it, afterReply = true, agent = role) },
-                        loadThumbnail = { model.thumbnail(role, it) },
-                        displayAssets = assets,
-                        openUi = presetActions,
-                        onRetryPresetInterview = model::retryPresetInterview,
-                        background = background.takeIf { role == AgentRole.Preset },
-                    )
-                }
-            }
-            key(role, session) {
-                AgentPanel(
-                    role,
-                    state.blocks,
-                    assets,
-                    ::closePanel,
-                    locked = role == AgentRole.Preset && state.presetExitLocked,
-                    canSwitchPreset = role != AgentRole.Preset || !state.presetWorking,
-                    canExportTranscript = state.canExportTranscript && session.isNotBlank(),
-                    onExportTranscript = { name, run ->
-                        if (role == AgentRole.Preset) {
-                            val targetRole = if (run.isEmpty()) AgentRole.Preset else AgentRole.Plugin
-                            archives.exportTranscript(name.ifBlank { state.presetName },
-                                TranscriptTarget(state.preset, targetRole, run = run))
-                        } else {
-                            archives.exportTranscript(state.chatName,
-                                TranscriptTarget(state.preset, AgentRole.World, state.chatId))
-                        }
-                    },
-                    onSettings = { open(AppRoute.Settings) },
-                    library = { library(it, true) },
-                    snackbarHost = { SnackbarHost(snackbars) },
-                    conversation = conversation,
-                )
-            }
-        }
         if (showSubagents && isConversation && activePanel.isBlank()) {
             val scene = state.ensembleChatId.takeUnless { state.ensembleChats == null }.orEmpty()
             val assets = remember(model, assetDownloader, state.preset, state.chatId, scene) {
@@ -852,6 +897,14 @@ internal fun chatToolbarColors(onBackground: Boolean): TopAppBarColors {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private val LocalSettingsList = staticCompositionLocalOf { false }
+
+@Composable
+internal fun settingsListPadding(horizontal: androidx.compose.ui.unit.Dp, vertical: androidx.compose.ui.unit.Dp): PaddingValues {
+    val bottom = if (LocalSettingsList.current) WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 0.dp
+    return PaddingValues(start = horizontal, end = horizontal, top = vertical, bottom = vertical + bottom)
+}
+
 @Composable
 private fun SettingsPage(
     title: String,
@@ -871,7 +924,12 @@ private fun SettingsPage(
             )
         },
         snackbarHost = { SnackbarHost(snackbars) },
-        content = content,
+        drawBehindNavigation = true,
+        content = {
+            CompositionLocalProvider(LocalSettingsList provides true) {
+                Box(Modifier.fillMaxSize().imePadding()) { content() }
+            }
+        },
     )
 }
 
@@ -880,6 +938,7 @@ internal fun PageScaffold(
     topBar: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
     drawBehindNavigation: Boolean = false,
+    toolbarOnBackground: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val insets = ScaffoldDefaults.contentWindowInsets
@@ -896,7 +955,8 @@ internal fun PageScaffold(
     ) { padding ->
         val contentInsets = if (drawBehindNavigation) Modifier else Modifier.imePadding()
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).then(contentInsets)) {
-            content()
+            val bar = chatToolbarColors(toolbarOnBackground)
+            CompositionLocalProvider(LocalTraceBarColors provides TraceBarColors(bar.containerColor, bar.titleContentColor)) { content() }
         }
     }
 }
@@ -934,10 +994,11 @@ private fun ConversationActions(
         }
     }
     DropdownMenu(menu && enabled, { menu = false }) {
-        listOf("env" to R.string.world, "preset" to R.string.preset, "memory" to R.string.memory)
+        listOf("env" to R.string.world, "preset" to R.string.preset)
             .forEach { (panel, label) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },
+                    leadingIcon = { Symbol(if (panel == "env") "auto_awesome" else "smart_toy") },
                     onClick = {
                         menu = false
                         open(panel)
@@ -1019,12 +1080,10 @@ internal fun FullSheet(
     title: String,
     onDismiss: () -> Unit,
     onBack: (() -> Unit)? = null,
-    draftControls: DraftPresetControls? = null,
     actions: @Composable () -> Unit = {},
     heightLimit: Dp = Dp.Unspecified,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val locked = draftControls?.locked == true
     val state =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -1032,51 +1091,22 @@ internal fun FullSheet(
         )
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
-    val currentLock by rememberUpdatedState(locked)
     ModalBottomSheet(
-        onDismissRequest = {
-            if (currentLock) scope.launch { state.show() } else dismiss()
-        },
+        onDismissRequest = onDismiss,
         sheetState = state,
-        sheetGesturesEnabled = !locked,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !locked && onBack == null,
-            shouldDismissOnClickOutside = !locked,
-        ),
-        dragHandle = if (draftControls == null) ({ BottomSheetDefaults.DragHandle() }) else null,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null),
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
-        val body: @Composable () -> Unit = {
-            BackHandler(locked && onBack == null && draftControls.drawer.isClosed) {}
-            if (onBack != null) SheetPageBackHandler(onBack)
-            Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
-                if (draftControls != null) {
-                    AnimatedVisibility(
-                        visible = !locked,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            BottomSheetDefaults.DragHandle(Modifier.testTag("sheet-drag-handle"))
-                        }
-                    }
+        if (onBack != null) SheetPageBackHandler(onBack)
+        Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
+            SheetHeading(title, onBack, actions) {
+                scope.launch {
+                    state.hide()
+                    dismiss()
                 }
-                SheetHeading(title, onBack, draftControls, actions) {
-                    scope.launch {
-                        state.hide()
-                        if (currentLock) state.show() else dismiss()
-                    }
-                }
-                content()
             }
+            CompositionLocalProvider(LocalTraceBarColors provides TraceBarColors(BottomSheetDefaults.ContainerColor, LocalContentColor.current)) { content() }
         }
-        if (draftControls == null) body()
-        else ModalNavigationDrawer(
-            drawerState = draftControls.drawer,
-            gesturesEnabled = locked && draftControls.canSwitchPreset,
-            drawerContent = draftControls.library,
-            content = body,
-        )
     }
 }
 
@@ -1097,25 +1127,13 @@ private fun SheetPageBackHandler(onBack: () -> Unit) {
     }
 }
 
-internal data class DraftPresetControls(
-    val locked: Boolean,
-    val canSwitchPreset: Boolean,
-    val drawer: DrawerState,
-    val library: @Composable () -> Unit,
-    val openDrawer: () -> Unit,
-    val settings: () -> Unit,
-)
-
 @Composable
 private fun SheetHeading(
     title: String,
     onBack: (() -> Unit)?,
-    draftControls: DraftPresetControls?,
     actions: @Composable () -> Unit,
     close: () -> Unit,
 ) {
-    val locked = draftControls?.locked == true
-    val motion = MaterialTheme.motionScheme
     Row(
         Modifier.fillMaxWidth().padding(start = if (onBack == null) 12.dp else 4.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1123,16 +1141,6 @@ private fun SheetHeading(
         if (onBack != null) {
             IconButton(onClick = onBack) {
                 Symbol("arrow_back", stringResource(R.string.back))
-            }
-        } else {
-            AnimatedVisibility(
-                visible = locked && draftControls.canSwitchPreset,
-                enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-            ) {
-                IconButton(onClick = { draftControls?.openDrawer?.invoke() }) {
-                    Symbol("menu", stringResource(R.string.open_menu))
-                }
             }
         }
         Text(
@@ -1144,15 +1152,8 @@ private fun SheetHeading(
         )
         actions()
         if (onBack == null) {
-            IconButton(onClick = if (locked) checkNotNull(draftControls).settings else close) {
-                AnimatedContent(
-                    locked,
-                    transitionSpec = { fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                    label = "Preset editor action",
-                ) { showSettings ->
-                    if (showSettings) Symbol("settings", stringResource(R.string.settings))
-                    else Symbol("close", stringResource(R.string.close))
-                }
+            IconButton(onClick = close) {
+                Symbol("close", stringResource(R.string.close))
             }
         }
     }

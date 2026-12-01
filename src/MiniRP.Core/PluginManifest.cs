@@ -146,7 +146,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         {
             var key = Identifier(setting.GetString("key"));
             var kind = setting.GetString("type");
-            if (!settings.Add(key) || kind is not ("boolean" or "choice" or "text" or "page" or "group" or "link" or "markdown") ||
+            if (!settings.Add(key) || kind is not ("boolean" or "choice" or "text" or "page" or "group" or "link" or "markdown" or "openui") ||
                 (kind != "markdown" && setting.GetString("title").Trim().Length == 0))
                 throw new InvalidDataException("A setting needs a unique key, supported type and title.");
             if (setting.GetString("binding").Length > 0)
@@ -157,6 +157,14 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                 if (owner != manifest.GetString("packageName") || !assets.TryGetValue(icon, out var image) ||
                     image.MimeType is not ("image/png" or "image/jpeg" or "image/webp"))
                     throw new InvalidDataException("A setting icon must reference a PNG, JPEG or WebP Asset from the same plugin.");
+            }
+            if (kind == "openui")
+            {
+                var (owner, card) = PluginRuntime.ParseAssetUrl(setting.GetString("assetUrl"));
+                if (!signed || owner != manifest.GetString("packageName") || !assets.TryGetValue(card, out var declaration) ||
+                    declaration.MimeType != "text/plain" ||
+                    setting.ContainsKey("program") || setting.ContainsKey("content") || setting.ContainsKey("markdown"))
+                    throw new InvalidDataException("OpenUI settings require a text/plain Asset URL from the same signed plugin.");
             }
             if (kind == "markdown" && setting.GetString("content").Length == 0 && setting.GetString("markdown").Length == 0)
                 throw new InvalidDataException("Markdown needs inline text or a bundled resource.");

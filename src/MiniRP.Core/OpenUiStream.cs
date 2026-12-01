@@ -7,14 +7,13 @@ namespace MiniRP.Core;
 internal sealed class OpenUiStream(string agent, string firstTextId, Action<JsonObject> emit)
 {
     private const int MaxProgramLength = 64 * 1024;
-    private const int MaxSurfaces = 6;
     private readonly StringBuilder probe = new();
     private string? textId = firstTextId;
     private string? surfaceId;
     private bool readingBody;
     private string markdownFence = "";
     private int programLength;
-    private int surfaces;
+    private bool collapsed;
     private const string Syntax = "```openui-lang";
 
     public void Append(string chunk)
@@ -70,12 +69,12 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
             else Write(raw);
             return;
         }
-        if (markdownFence.Length == 0 && line == Syntax && surfaces < MaxSurfaces)
+        if (markdownFence.Length == 0 && (line == Syntax || line == Syntax + " collapsed"))
         {
             EndText(interrupted: false);
             surfaceId = JsonValues.NewId();
             programLength = 0;
-            surfaces++;
+            collapsed = line != Syntax;
             return;
         }
         if (fence.Length > 0)
@@ -95,7 +94,9 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
             var count = Math.Min(text.Length, MaxProgramLength - programLength);
             if (count == 0) return;
             programLength += count;
-            emit(new() { ["kind"] = "open_ui_delta", ["agent"] = agent, ["block"] = surfaceId, ["text"] = text[..count].ToString() });
+            var delta = new JsonObject { ["kind"] = "open_ui_delta", ["agent"] = agent, ["block"] = surfaceId, ["text"] = text[..count].ToString() };
+            if (collapsed && programLength == count) delta["open_ui_collapsed"] = true;
+            emit(delta);
         }
         else
         {

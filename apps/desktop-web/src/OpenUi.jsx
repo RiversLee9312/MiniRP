@@ -37,12 +37,13 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
   const [ready, setReady] = useState(0);
   const [failed, setFailed] = useState(false);
   const [expandedCard, setExpandedCard] = useState(null);
+  const [painted, setPainted] = useState(null);
   const presetHome = !preview && block.open_ui_host_action === "preset-home";
   const title = presetHome ? t("preset_return_home") : block.open_ui_title || t("interactive_reply");
   const program = presetHome
     ? `root = Col([Text(${JSON.stringify(t("preset_return_home_detail"))}), Button(${JSON.stringify(title)}, @ToAssistant("preset-home"))])`
     : block.open_ui;
-  const long = !preview && !failed && height > foldHeight;
+  const long = !preview && !failed && (toolPresentation ? height > foldHeight : block.open_ui_collapsed);
   const expanded = long && expandedCard === identity;
   const collapsed = long && !expanded;
   const callbacks = useRef({ onAction, onPreview, onRenderStatus });
@@ -54,8 +55,8 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       switch (message.type) {
         case "ready": setReady((seen) => seen + 1); break;
         case "height": {
-          const measured = Math.max(40, Math.min(1800, Number(message.height) || 48));
-          if (!preview && measured > foldHeight && document.activeElement === iframe.current)
+          const measured = Math.max(40, Math.min(toolPresentation || preview ? 1800 : 1000000, Number(message.height) || 48));
+          if (toolPresentation && measured > foldHeight && document.activeElement === iframe.current)
             setExpandedCard(identity);
           setHeight(measured);
           break;
@@ -64,7 +65,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
           savedState.set(identity, message.value);
           if (savedState.size > 96) savedState.delete(savedState.keys().next().value);
           break;
-        case "rendered": setFailed(false); callbacks.current.onRenderStatus?.(true); break;
+        case "rendered": setPainted(identity); setFailed(false); callbacks.current.onRenderStatus?.(true); break;
         case "error": setFailed(true); callbacks.current.onRenderStatus?.(false); break;
         case "preview_result": {
           const data = message.result;
@@ -80,7 +81,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [identity, preview]);
+  }, [identity, preview, toolPresentation]);
   const { preset, room, conversation, agent } = scope;
   useEffect(() => {
     if (!ready) return;
@@ -105,7 +106,9 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
         {t(expanded ? "collapse" : "expand")}
       </button>
     </div>}
-    <div className="open-ui-viewport" data-collapse-preview={collapsed || undefined}>
+    <div className="open-ui-viewport" aria-busy={!failed && painted !== identity}
+      data-loading={!failed && painted !== identity || undefined}
+      data-inline-reply={!toolPresentation && !preview || undefined} data-collapse-preview={collapsed || undefined}>
       <iframe ref={iframe} id={frameId} className="open-ui" src={toolPresentation ? "/openui/tool.html" : preview ? "/openui/preview.html" : "/openui/index.html"}
         title={title} inert={collapsed || readOnly} aria-hidden={collapsed || undefined}
         style={{ "--open-ui-height": `${height}px` }} data-expanded={expanded || undefined}

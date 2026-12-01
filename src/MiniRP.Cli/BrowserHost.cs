@@ -116,12 +116,24 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
     public async Task RunWindow(string url, BrowserSetup setup, CancellationToken token)
     {
         if (!BrowserSelection.HasDisplay) throw new IOException("Open MiniRP with --web or --web --no-open without a graphical desktop.");
-        var selection = await runtime.Select(VerifyAgent, setup, token);
+        var direct = runtime.DirectWindow;
+        if (direct is not null)
+        {
+            try { if (await ShowWindow(direct, url, token) == 0) return; }
+            catch (System.ComponentModel.Win32Exception) when (!token.IsCancellationRequested) { }
+        }
+        var selection = await runtime.Select(VerifyAgent, setup, token, direct?.Family);
+        if (await ShowWindow(selection, url, token) != 0)
+            throw new IOException("The " + selection.Name + " window exited unexpectedly.");
+    }
+
+    private static async Task<int> ShowWindow(BrowserSelection selection, string url, CancellationToken token)
+    {
         var profile = selection.NewProfile();
         try
         {
             await using var process = selection.StartWindow(profile.FullName, url);
-            if (await process.Exit(token) != 0) throw new IOException("The " + selection.Name + " window exited unexpectedly.");
+            return await process.Exit(token);
         }
         finally { BrowserProcess.Delete(profile); }
     }

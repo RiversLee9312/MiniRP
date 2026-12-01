@@ -67,7 +67,8 @@ function sendAction(type, data) {
 }
 
 window.renderOpenUi = (state) => {
-    initialState ??= state.initialState ?? {};
+    const preparing = state.prepare === true;
+    if (!preparing) initialState ??= state.initialState ?? {};
     if (state.previewSteps) {
         preview = createPreview(container, state.previewSteps, (result) => post("preview_result", { result }));
     }
@@ -91,9 +92,10 @@ window.renderOpenUi = (state) => {
                     library={toolPresentation ? toolLibrary : library}
                     response={state.program}
                     isStreaming={state.streaming}
-                    key={state.managedState ? `managed-${state.managedRevision}` : "reply"}
+                    key={preparing ? "prepare" : state.managedState ? `managed-${state.managedRevision}` : "reply"}
                     initialState={managedState ?? initialState}
                     onParseResult={(result) => {
+                        if (preparing) return;
                         if (result?.root) post("rendered");
                         else if (!state.streaming) post("error");
                         preview?.parsed(result);
@@ -102,7 +104,7 @@ window.renderOpenUi = (state) => {
                         if (errors.some((error) => error.severity !== "warning")) post("error");
                     } : preview?.errors}
                     onAction={toolPresentation ? undefined : action}
-                    onStateUpdate={toolPresentation ? undefined : preview?.state ?? ((value) => post("state", { value }))}
+                    onStateUpdate={preparing || toolPresentation ? undefined : preview?.state ?? ((value) => post("state", { value }))}
                     publishObservability={false}
                 />
                 </AssetMedia.Provider>

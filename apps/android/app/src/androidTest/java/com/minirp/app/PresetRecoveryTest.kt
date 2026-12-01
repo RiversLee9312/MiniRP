@@ -76,7 +76,7 @@ class PresetRecoveryTest {
             try {
                 compose.waitUntil(12_000) { model.value.state.value.presetEditorOpen && previous.isDisplayed() }
                 assertEquals(preset, model.value.state.value.preset)
-                compose.onNodeWithContentDescription(compose.activity.getString(R.string.close)).performClick()
+                compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
                 compose.waitUntil(8_000) { !model.value.state.value.presetEditorOpen && !fixture.editorWasSaved() }
             } finally {
                 compose.runOnIdle { store.clear() }
@@ -250,7 +250,7 @@ class PresetRecoveryTest {
                         .map { it.getString("content") }
                     assertEquals(listOf(input, partial, followUp), conversation)
 
-                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.close)).performClick()
+                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
                     compose.waitUntil(12_000) { !model.state.value.presetEditorOpen && home.isDisplayed() }
                     home.performClick()
                     compose.waitUntil(12_000) { model.state.value.presetEditorOpen && prefix.isDisplayed() }

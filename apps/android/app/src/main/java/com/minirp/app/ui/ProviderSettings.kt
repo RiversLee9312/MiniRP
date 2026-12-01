@@ -21,7 +21,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal fun ProvidersScreen(state: ChatState, model: ChatViewModel, modifier: Modifier) {
     var editor by remember { mutableStateOf<ProviderConfig?>(null) }
     var help by remember { mutableStateOf(false) }
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp)) {
+    LazyColumn(modifier, contentPadding = settingsListPadding(16.dp, 0.dp)) {
         items(state.providers, key = { it.id }) { provider ->
             ListItem(
                 content = { Text(provider.name) },
@@ -89,7 +89,7 @@ internal fun ProviderEditor(
     ) {
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = settingsListPadding(16.dp, 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

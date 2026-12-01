@@ -263,7 +263,11 @@ const service = createServer(async (request, response) => {
       chunk({ tool_calls: [{ index: 0, id: "fixture_activate", type: "function",
         function: { name: "activate_skill", arguments: '{"name":"interactive-ui"}' } }] }, "tool_calls");
     } else {
-      chunk({ content: "```openui-lang\nroot = Col([title])\ntitle = Title(\"Fixture card\")\n```" }, "stop");
+      const rows = Array.from({ length: 24 }, (_, i) => `Text("Row ${i}")`).join(", ");
+      chunk({ content: [
+        "```openui-lang", `root = Col([Title("Fixture card", "lg"), ${rows}])`, "```",
+        "Additional detail follows.", "```openui-lang collapsed", 'root = Col([Text("Fixture detail")])', "```",
+      ].join("\n") }, "stop");
     }
     response.end("data: [DONE]\n\n");
     return;
@@ -321,14 +325,14 @@ try {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const preferences = page.getByRole("dialog", { name: "Settings", exact: true });
   await verifyTravel(preferences, "transform", "top");
-  assert.equal(await page.evaluate(async () => {
+  const { web: symbolFont } = JSON.parse(await readFile(new URL("../assets/branding/material-symbols-source.json", import.meta.url)));
+  assert.deepEqual(await page.evaluate(async (icons) => {
     const font = '20px "Material Symbols Rounded"';
-    const icons = ["add", "check", "cloud", "info", "license", "smart_toy"];
     await document.fonts.load(font, icons.join(" "));
     const context = document.createElement("canvas").getContext("2d");
     context.font = font;
-    return icons.every((icon) => Math.abs(context.measureText(icon).width - 20) < 1);
-  }), true);
+    return icons.filter((icon) => Math.abs(context.measureText(icon).width - 20) >= 1);
+  }, symbolFont.icons), [], "Missing Material Symbols in the installed WebUI");
   assert.equal(await preferences.getByLabel("Language").count(), 0);
   await preferences.getByRole("button", { name: "Appearance and behavior" }).click();
   const behavior = page.getByRole("dialog", { name: "Appearance and behavior", exact: true });
@@ -548,9 +552,22 @@ try {
   await plugins.getByRole("button", { name: "Back", exact: true }).click();
   await preferences.getByRole("button", { name: "About", exact: true }).click();
   const about = page.getByRole("dialog", { name: "About", exact: true });
+  await about.locator("iframe").contentFrame().getByText("MiniRP", { exact: true }).waitFor();
+  await about.locator("iframe").contentFrame().getByText(/WebUI · \d+\./).waitFor();
+  const repository = "https://github.com/RiversLee9312/MiniRP";
+  await page.context().route(repository, route => route.fulfill({ body: "Repository fixture" }));
+  const repositoryTab = page.context().waitForEvent("page");
+  await about.locator("iframe").contentFrame().getByText("GitHub ↗", { exact: true }).click();
+  const opened = await repositoryTab;
+  await opened.waitForURL(repository);
+  await opened.close();
+  await page.context().unroute(repository);
   await about.getByRole("button", { name: "Open source licenses" }).click();
   const licenses = page.getByRole("dialog", { name: "Open source licenses", exact: true });
-  await licenses.locator(".workspace-plugin-markdown").first().waitFor();
+  await licenses.getByRole("button", { name: "MiniRP", exact: true }).click();
+  const projectLicense = page.getByRole("dialog", { name: "MiniRP", exact: true });
+  await projectLicense.getByText("MIT License", { exact: false }).first().waitFor();
+  await projectLicense.getByRole("button", { name: "Back", exact: true }).click();
   const licenseBody = licenses.locator(".dialog-content");
   assert.equal(await licenseBody.evaluate((body) => {
     const dialog = body.closest("dialog");
@@ -689,8 +706,32 @@ try {
   await homeTitle.waitFor();
   await page.setViewportSize({ width: 400, height: 720 });
   const chatModel = composerModels.getByRole("button", { name: /^Chat · / });
-  assert.equal(await chatModel.locator(".composer-model-label > small").count(), 0);
-  await composerModels.getByRole("button", { name: /^Search · / }).waitFor();
+  assert.equal(await chatModel.locator(".composer-model-label > small").count(), 1);
+  for (const direction of ["ltr", "rtl"]) {
+    await composerModels.evaluate((row, dir) => {
+      row.dir = dir;
+      row.style.maxWidth = "116px";
+      row.scrollLeft = 0;
+    }, direction);
+    const handle = await composerModels.elementHandle();
+    await page.waitForFunction(([row, rtl]) => {
+      const style = getComputedStyle(row);
+      return ["left", "right"].every((side, i) =>
+        (parseFloat(style.getPropertyValue("--fade-" + side)) > 0) === (rtl === (i === 0)));
+    }, [handle, direction === "rtl"]);
+    await composerModels.evaluate(row => { row.scrollLeft = row.dir === "rtl" ? -row.scrollWidth : row.scrollWidth; });
+    await page.waitForFunction(([row, rtl]) => {
+      const style = getComputedStyle(row);
+      return ["left", "right"].every((side, i) =>
+        (parseFloat(style.getPropertyValue("--fade-" + side)) > 0) === (rtl !== (i === 0)));
+    }, [handle, direction === "rtl"]);
+  }
+  await composerModels.evaluate(row => { row.removeAttribute("dir"); row.style.removeProperty("max-width"); row.scrollLeft = 0; });
+  const searchModel = composerModels.getByRole("button", { name: /^Search subagent · / });
+  await searchModel.click();
+  const searchPicker = page.getByRole("dialog", { name: "Search subagent", exact: true });
+  await searchPicker.getByRole("radio").filter({ has: page.getByText("fixture-model", { exact: true }) }).first().click();
+  await searchModel.getByText("fixture-model", { exact: true }).waitFor();
   await chatModel.click();
   const chatPicker = page.getByRole("dialog", { name: "Chat", exact: true });
   await verifyTravel(chatPicker, "transform", "bottom", page.viewportSize().height);
@@ -729,7 +770,7 @@ try {
   await page.setViewportSize({ width: 1200, height: 800 });
   const staged = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/attachments");
   await page.locator(".composer input[type=file]").setInputFiles([
-    { name: "fixture.txt", mimeType: "text/plain", buffer: Buffer.from("Fixture attachment") },
+    { name: "fixture.custom", mimeType: "application/octet-stream", buffer: Buffer.from([0, 255, 42]) },
     { name: "fixture.png", mimeType: "image/png",
       buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ3sAAAAASUVORK5CYII=", "base64") },
     { name: "fixture.wav", mimeType: "audio/wav",
@@ -737,7 +778,7 @@ try {
   ]);
   const stagedResponse = await staged;
   assert.ok(stagedResponse.ok(), await stagedResponse.text());
-  await page.locator(".composer .attachment").filter({ hasText: "fixture.txt" }).waitFor();
+  await page.locator(".composer .attachment").filter({ hasText: "fixture.custom" }).waitFor();
   await page.locator(".composer .attachment").filter({ hasText: "fixture.wav" }).waitFor();
   await message.fill("Hello from the desktop test.");
   await message.press("Enter");
@@ -819,7 +860,27 @@ try {
     .locator(".quote-attachment");
   await sentQuote.waitFor();
   assert.equal(await sentQuote.locator(".quote-preview").textContent(), reply);
-  await page.frameLocator('iframe.open-ui[src="/openui/index.html"]').getByText("Fixture card", { exact: true }).waitFor();
+  const surfaces = page.locator('.transcript iframe[src="/openui/index.html"]');
+  await surfaces.first().contentFrame().getByText("Row 23", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.transcript iframe[src="/openui/index.html"]').clientHeight > 360);
+  assert.equal(await surfaces.first().evaluate((frame) => frame.inert), false);
+  const detail = page.locator(".open-ui-card").filter({ has: page.locator('[data-collapse-preview]') });
+  await detail.getByRole("button", { name: "Expand", exact: true }).click();
+  await surfaces.nth(1).contentFrame().getByText("Fixture detail", { exact: true }).waitFor();
+  const underlay = () => {
+    const transcript = document.querySelector(".chat-body .transcript");
+    const card = document.querySelector(".composer");
+    const viewport = transcript.getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    const x = Math.max(viewport.left + 1, bounds.left - 3);
+    return viewport.bottom >= bounds.bottom && transcript.contains(document.elementFromPoint(x, bounds.top + 4));
+  };
+  const originalSize = page.viewportSize();
+  for (const width of [originalSize.width, 412]) {
+    await page.setViewportSize({ width, height: originalSize.height });
+    await page.waitForFunction(underlay);
+  }
+  await page.setViewportSize(originalSize);
   const more = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
   await more.press("ArrowDown");
   const actions = page.getByRole("menu", { name: "More options", exact: true });
@@ -890,26 +951,13 @@ try {
   await worldSettings.getByRole("button", { name: "Close" }).click();
   await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
   await more.click();
-  await actions.getByRole("menuitem", { name: "Memory", exact: true }).click();
-  const memory = page.getByRole("dialog", { name: "Memory", exact: true });
-  await memory.getByRole("button", { name: "New note" }).click();
-  const note = page.getByRole("dialog", { name: "New note", exact: true });
-  await note.getByRole("textbox", { name: "Key", exact: true }).fill("fixture-note");
-  await note.getByRole("textbox", { name: "Content", exact: true }).fill("Fixture memory content.");
-  await note.getByRole("button", { name: "Save", exact: true }).click();
-  await memory.getByRole("button", { name: /^fixture-note/ }).click();
-  const editNote = page.getByRole("dialog", { name: "Edit entry" });
-  assert.equal(await editNote.getByRole("textbox", { name: "Content", exact: true }).inputValue(), "Fixture memory content.");
-  await editNote.getByRole("button", { name: "Close", exact: true }).click();
-  await memory.getByRole("button", { name: "Close", exact: true }).click();
-  await more.click();
   const downloaded = page.waitForEvent("download");
   await actions.getByRole("menuitem", { name: "Export transcript" }).click();
   const file = await downloaded;
   assert.match(file.suggestedFilename(), /\.jsonl$/);
   const lines = (await readFile(await file.path(), "utf8")).trim().split(/\r?\n/).map(JSON.parse);
   assert.ok(lines.some((record) => record.content?.includes(reply)));
-  assert.ok(lines.some((record) => record.attachments?.some((file) => file.name === "fixture.txt")));
+  assert.ok(lines.some((record) => record.attachments?.some((file) => file.name === "fixture.custom")));
   const exportedQuote = lines.find((record) => record.content === quotedMessage)?.attachments;
   assert.deepEqual(exportedQuote, [quote]);
   await page.locator(".toolbar-rename").click();
@@ -1048,8 +1096,8 @@ try {
   assert.equal(await page.locator("main").getByRole("button", { name: "Choose preset", exact: true }).count(), 0);
   await home.getByRole("heading", { name: "Fixture ensemble", exact: true }).waitFor();
   await home.getByRole("button", { name: "New room" }).click();
-  const loading = page.getByRole("dialog", { name: "Working" });
-  const scenes = page.locator(".ensemble-overview");
+  const loading = page.getByRole("dialog", { name: "Creating room" });
+  const scenes = page.locator(".ensemble-overview[data-private=false]");
   const bridge = scenes.getByRole("button", { name: /^Bridge\b/ });
   await page.waitForFunction(() => document.querySelector(".loading-text[data-typing=true]")?.textContent.length > 0);
   await loading.locator(".loading-text[data-typing=false]").filter({ hasText: "Navigation lights flicker beyond the glass." }).waitFor();
@@ -1110,6 +1158,14 @@ try {
   await page.locator(".transcript").getByText("Bryn carried the report to the lab.", { exact: true }).waitFor();
   assert.equal(await page.locator(".transcript").getByText("Ada reported from the bridge.", { exact: true }).count(), 0);
   assert.equal(await page.locator(".transcript").getByText("Private fixture response.", { exact: true }).count(), 0);
+  // Empty strip padding belongs to the scrolling transcript; the chips still receive clicks.
+  await page.waitForFunction(() => {
+    const strip = document.querySelector(".ensemble-bar");
+    const log = document.querySelector(".chat-body .transcript");
+    const rect = strip.getBoundingClientRect();
+    return log.getBoundingClientRect().top <= rect.top + 1 &&
+      log.contains(document.elementFromPoint(rect.left + 3, rect.top + 3));
+  });
   await page.locator(".ensemble-bar").getByRole("button", { name: "Bridge", exact: true }).click();
   await page.locator(".transcript").getByText("Ada reported from the bridge.", { exact: true }).waitFor();
   assert.equal(await page.locator(".transcript").getByText("Bryn carried the report to the lab.", { exact: true }).count(), 0);
@@ -1125,15 +1181,6 @@ try {
   const archiveMenu = page.locator("main").getByRole("button", { name: "More options", exact: true });
   await archiveMenu.click();
   const archiveAction = page.getByRole("menuitem", { name: "Archived chats" });
-  const archiveGlyph = await archiveAction.locator(".symbol").first().evaluate(async (icon) => {
-    const size = parseFloat(getComputedStyle(icon).fontSize);
-    const font = `${size}px "Material Symbols Rounded"`;
-    await document.fonts.load(font, icon.textContent);
-    const context = document.createElement("canvas").getContext("2d");
-    context.font = font;
-    return context.measureText(icon.textContent).width / size;
-  });
-  assert.ok(Math.abs(archiveGlyph - 1) < 0.01, "Archive should render as one Material Symbol");
   await archiveAction.click();
   const archives = page.getByRole("dialog", { name: "Archived chats", exact: true });
   const archivedBridge = archives.getByRole("button", { name: "Bridge", exact: true });
@@ -1163,7 +1210,34 @@ try {
   };
   await page.route("**/api/command", stubMemberTrace);
   await privateMessages.click();
-  await page.getByRole("dialog", { name: "Private messages" }).getByRole("button", { name: "Ada", exact: true }).click();
+  const roster = page.getByRole("region", { name: "Private messages" });
+  await roster.waitFor();
+  assert(await roster.getByRole("button").first().evaluate(button => button.matches(".room-select.ensemble-scene")));
+  await page.getByRole("button", { name: "Group chats", exact: true }).click();
+  await roster.waitFor({ state: "hidden" });
+  await privateMessages.click();
+  await roster.getByRole("button", { name: "Ada", exact: true }).click();
+  const dmStrip = page.getByRole("navigation", { name: "Private messages" });
+  await dmStrip.getByRole("button", { name: "Ada", pressed: true }).waitFor();
+  const roomViewport = page.viewportSize();
+  await page.setViewportSize({ ...roomViewport, width: 412 });
+  await page.waitForFunction(() => {
+    const strip = document.querySelector(".ensemble-bar");
+    const selected = strip?.querySelector('[aria-pressed="true"]');
+    if (!selected) return false;
+    const chip = selected.getBoundingClientRect();
+    const bounds = strip.getBoundingClientRect();
+    return chip.left >= bounds.left && chip.right <= bounds.right;
+  });
+  await message.fill("Draft for Ada");
+  await dmStrip.getByRole("button", { name: "Bryn", exact: true }).click();
+  await dmStrip.getByRole("button", { name: "Bryn", pressed: true }).waitFor();
+  assert.equal(await message.inputValue(), "");
+  await dmStrip.getByRole("button", { name: "Ada", exact: true }).click();
+  await dmStrip.getByRole("button", { name: "Ada", pressed: true }).waitFor();
+  assert.equal(await message.inputValue(), "Draft for Ada");
+  await page.setViewportSize(roomViewport);
+
   await page.getByRole("button", { name: "Activity trace", exact: true }).click();
   const memberTrace = page.getByRole("dialog", { name: "Activity trace", exact: true });
   for (const title of ["Thoughts", "Fixture tool"]) {
@@ -1430,7 +1504,7 @@ try {
   const rulerBlocks = Array.from({ length: rulerCount }, (_, index) => [
     { id: "prompt-" + index, kind: "user", agent: "chat", content: "Ruler question " + (index + 1) + "." },
     { id: "answer-" + index, agent: "ChatAgent",
-      content: index === rulerCount - 1 ? mathReply : "Ruler answer " + (index + 1) + "." },
+      content: index === rulerCount - 1 ? mathReply : index === 0 ? "**First paged answer**" : "Ruler answer " + (index + 1) + "." },
   ]).flat();
   await writeFile(join(rulerDirectory, rulerChat + ".json"), JSON.stringify({
     id: rulerChat, preset: greetingPreset, name: "Paged ruler", updated_at: new Date().toISOString(),
@@ -1447,6 +1521,7 @@ try {
     getComputedStyle(tick).transitionTimingFunction), "ease-in-out, ease-in-out, ease-in-out");
   await ruler.press("Home");
   await firstQuestion.waitFor();
+  await scrolling.locator("strong").filter({ hasText: /^First paged answer$/ }).waitFor();
   await page.waitForFunction(() => document.querySelector(".transcript-ruler").getAttribute("aria-valuenow") === "1" &&
     document.querySelector(".transcript").scrollTop === 0 &&
     document.querySelectorAll(".transcript-ruler [data-active=true]").length > 1);

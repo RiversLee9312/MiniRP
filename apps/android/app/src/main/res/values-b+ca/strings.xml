@@ -188,6 +188,9 @@
     <string name="export_preset">Exporta la preconfiguració</string>
     <string name="export_save">Exporta la partida desada</string>
     <string name="import_save">Importa una partida desada</string>
+    <string name="opening_room">S’està obrint la sala</string>
+    <string name="creating_room">S’està creant la sala</string>
+    <string name="search_subagent">Subagent de cerca</string>
     <string name="plugin_agent">Subagent del connector</string>
     <string name="subagents">Subagents</string>
     <string name="use_preset_model">Fes servir el model de la preconfiguració</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Arguments</string>
     <string name="tool_result">Resultat</string>
     <string name="quote_reply">Cita</string>
+    <string name="ensemble_group_chats">Xats de grup</string>
     <string name="ensemble_private_messages">Missatges privats</string>
     <string name="ensemble_member_thinking">%1$s està raonant</string>
     <string name="ensemble_out_of_story">Aquests missatges queden fora de la història i s’envien com a missatges del sistema.</string>

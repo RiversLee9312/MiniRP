@@ -2,6 +2,18 @@ package com.minirp.app.ui
 
 import android.content.ClipData
 import android.util.JsonToken
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,6 +60,49 @@ internal data class TraceHeader(
     val expanded: Boolean,
     val hasReasoning: Boolean = false,
 )
+
+internal data class TraceBarColors(val background: Color, val foreground: Color)
+internal val LocalTraceBarColors = compositionLocalOf<TraceBarColors?> { null }
+private val LocalPinnedHeading = compositionLocalOf { false }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun PinnedTraceHeader(
+    modifier: Modifier,
+    pinned: Boolean,
+    onExit: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalTraceBarColors.current ?: chatToolbarColors(false).let { TraceBarColors(it.containerColor, it.titleContentColor) }
+    val opacity = remember { Animatable(0f) }
+    val finished by rememberUpdatedState(onExit)
+    LaunchedEffect(pinned) {
+        opacity.animateTo(if (pinned) 1f else 0f, tween(180))
+        if (!pinned) finished()
+    }
+    Box(modifier) {
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = opacity.value }
+            .background(colors.background))
+        CompositionLocalProvider(LocalPinnedHeading provides true,
+            LocalContentColor provides colors.foreground) { content() }
+    }
+}
+
+@Composable
+private fun TraceExpansion(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(expanded, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun TraceChevron(expanded: Boolean) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val angle by animateFloatAsState(if (expanded) (if (rtl) -90f else 90f) else 0f,
+        tween(180), label = "trace chevron")
+    Box(Modifier.graphicsLayer { rotationZ = angle }) { Symbol("chevron_right", size = 18) }
+}
 
 @Composable
 internal fun TraceHeading(
@@ -109,7 +164,7 @@ internal fun TraceStep(
             val headerModifier = if (obscureHeading) Modifier.alpha(0f).clearAndSetSemantics {}
                 else Modifier
             TraceStepHeading(step, details, headingModifier.then(headerModifier), toggleDetails)
-            if (details) {
+            TraceExpansion(details) {
                 if (step.compaction) {
                     SelectionContainer {
                         Text(
@@ -226,9 +281,6 @@ private fun TracePayload(raw: String, label: String, tag: String, expanded: Bool
         }
     }
     val collapsed = collapsible && !expanded
-    val display = remember(payload.value, collapsed) {
-        if (collapsed) tracePreview(payload.value) else payload.value
-    }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (collapsible) {
@@ -240,28 +292,30 @@ private fun TracePayload(raw: String, label: String, tag: String, expanded: Bool
         }
         val json = payload.json
         val shape = MaterialTheme.shapes.medium
-        Column(
-            Modifier.fillMaxWidth()
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(vertical = 6.dp, horizontal = 8.dp)
-                .heightIn(max = tracePayloadMaxHeight)
-                .verticalScroll(rememberScrollState())
-                .testTag("trace-payload-body:$tag"),
-        ) {
-            if (json != null && !collapsed) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Column(Modifier.testTag("trace-json:$tag")) {
-                        TraceJsonBody(payload.value, 0, payload.value.length, json)
+        AnimatedContent(collapsed, label = "trace payload") { preview ->
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(vertical = 6.dp, horizontal = 8.dp)
+                    .heightIn(max = tracePayloadMaxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("trace-payload-body:$tag"),
+            ) {
+                if (json != null && !preview) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(Modifier.testTag("trace-json:$tag")) {
+                            TraceJsonBody(payload.value, 0, payload.value.length, json)
+                        }
                     }
-                }
-            } else {
-                SelectionContainer {
-                    TraceCode(
-                        display,
-                        modifier = Modifier.testTag("trace-payload:$tag"),
-                        maxLines = if (collapsed) tracePreviewLines else Int.MAX_VALUE,
-                    )
+                } else {
+                    SelectionContainer {
+                        TraceCode(
+                            if (preview) tracePreview(payload.value) else payload.value,
+                            modifier = Modifier.testTag("trace-payload:$tag"),
+                            maxLines = if (preview) tracePreviewLines else Int.MAX_VALUE,
+                        )
+                    }
                 }
             }
         }
@@ -328,10 +382,10 @@ private fun TraceJsonDisclosure(source: String, field: TraceJsonField) {
             .heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Symbol(if (expanded) "expand_more" else "chevron_right", size = 18)
+        TraceChevron(expanded)
         TraceCode(summary, Modifier.weight(1f), json = true, maxLines = 1)
     }
-    if (expanded) {
+    TraceExpansion(expanded) {
         if (opensCollection) {
             TraceJsonBody(source, field.valueStart + 1, field.end, field.children)
         } else {
@@ -402,19 +456,19 @@ private fun TraceDisclosure(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Symbol(if (expanded) "expand_more" else "chevron_right", size = 18)
+        TraceChevron(expanded)
         Column(Modifier.weight(1f)) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (LocalPinnedHeading.current) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail != null) Text(
                 detail,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (LocalPinnedHeading.current) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

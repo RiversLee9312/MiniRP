@@ -293,6 +293,7 @@ public sealed partial class Engine : IAsyncDisposable
         }
         else if (kind == "open_ui_delta")
         {
+            if (item.GetBoolean("open_ui_collapsed")) block["open_ui_collapsed"] = true;
             block["open_ui"] = block.GetString("open_ui") + item.GetString("text");
         }
         else if (kind == "delta")
@@ -530,10 +531,11 @@ public sealed partial class Engine : IAsyncDisposable
         if (string.IsNullOrEmpty(id) && nextWorkspace.Mode != "ensemble" && nextWorkspace.ChatGreeting.Length > 0)
             nextWorkspace.Chat[GreetingPending] = true;
         nextWorkspace.Chat["mode"] ??= nextWorkspace.Mode;
-        var nextEnsemble = nextWorkspace.Mode == "ensemble" ? new EnsembleConversation(nextWorkspace) : null;
         ConversationTitle.ClearLegacyTitle(nextWorkspace.Chat);
         var nextPreset = LoadPresetConversation(nextWorkspace);
         var nextSessions = new Dictionary<string, AgentSession>(StringComparer.Ordinal);
+        var nextEnsemble = nextWorkspace.Mode == "ensemble" ? new EnsembleConversation(nextWorkspace,
+            () => ConversationVersions.Capture(nextWorkspace, nextSessions)) : null;
         var nextCharacters = new Dictionary<string, RoomCharacter>(StringComparer.Ordinal);
         var nextWeb = CreatePageSource(nextWorkspace, nextWorkspace.ChatRoot);
         try
@@ -937,10 +939,23 @@ public sealed partial class Engine : IAsyncDisposable
                     OpenPresetEditor(command.GetString("request"), created: true, selected: true);
                     break;
                 }
+                var sceneId = command.GetString("conversation");
+                var sceneBlocks = sceneId.Length == 0 ? null : (ensemble ?? throw new InvalidOperationException("Choose an ensemble room.")).Blocks(sceneId);
                 var branch = ConversationVersions.Fork(Workspace, command.GetString("block"),
-                    sessions.Keys.Where(role => role != "preset"), afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent);
+                    sessions.Keys.Where(role => role != "preset"), afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks);
                 await SelectConversation(Workspace.PresetId, branch.Id, token);
-                if (mode == "replay")
+                if (sceneId.Length > 0)
+                {
+                    SelectEnsembleChat(new() { ["chat"] = branch.Id, ["conversation"] = sceneId });
+                    Emit(new() { ["kind"] = "ensemble_branch_opened", ["chat"] = branch.Id,
+                        ["conversation"] = sceneId, ["private_participant"] = ensemble!.PrivateParticipant(sceneId) });
+                    if (mode == "replay")
+                        await SubmitEnsembleMessage(new() { ["chat"] = branch.Id, ["conversation"] = sceneId,
+                            ["role"] = sceneBlocks!.First(b => b.GetString("id") == command.GetString("block")).GetString("role"),
+                            ["text"] = branch.Input, ["attachments"] = branch.Attachments.DeepClone(),
+                            ["open_ui_action"] = branch.OpenUiAction?.DeepClone() }, token);
+                }
+                else if (mode == "replay")
                     await RunMessage("chat", branch.Input, false, branch.Attachments, token, openUiAction: branch.OpenUiAction);
                 break;
             case "generate_title":
@@ -1179,6 +1194,7 @@ public sealed partial class Engine : IAsyncDisposable
             ["version"] = role == "preset" ? PresetConversation.Capture(Workspace, sessions[role]) :
                 ConversationVersions.Capture(Workspace, sessions)
         };
+        Workspace.StampMessage(end);
         blocks.AddNode(end);
         Emit((JsonObject)end.DeepClone());
     }
@@ -1242,6 +1258,7 @@ public sealed partial class Engine : IAsyncDisposable
                 ConversationVersions.Capture(Workspace, sessions);
             block["message_index"] = messages.Count;
         }
+        Workspace.StampMessage(block);
         var message = new JsonObject { ["role"] = role, ["agent"] = agent, ["content"] = input };
         if (interjection)
         {
@@ -1272,6 +1289,7 @@ public sealed partial class Engine : IAsyncDisposable
         }
         var item = new JsonObject { ["kind"] = role, ["agent"] = agent, ["text"] = input, ["block"] = block.GetString("id"),
             ["version"] = block.GetString("version"), ["attachments"] = attachments.DeepClone() };
+        item["sent_at_ms"] = block["sent_at_ms"]!.DeepClone();
         if (interjection) item["interjection"] = true;
         Emit(item);
     }

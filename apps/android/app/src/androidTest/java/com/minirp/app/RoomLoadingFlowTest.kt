@@ -4,6 +4,8 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.view.View
+import android.view.WindowManager
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
@@ -262,6 +264,10 @@ class RoomLoadingFlowTest {
                         initializer { ChatViewModel(application, workspace, preferences) }
                     })[ChatViewModel::class.java]
                 }
+                compose.activityRule.scenario.onActivity {
+                    it.enableEdgeToEdge()
+                    it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                }
                 compose.setContent { MiniRP(model) }
                 fun waitFor(condition: () -> Boolean) = compose.waitUntil(12_000) {
                     failure.get()?.let { throw AssertionError("Room model fixture failed", it) }
@@ -297,7 +303,17 @@ class RoomLoadingFlowTest {
                     compose.onNodeWithText("Bryn opened the Lab.").isDisplayed() &&
                         compose.onNodeWithTag("composer").isDisplayed()
                 }
-                if (usePluginProgress) waitFor { backdrop.isDisplayed() }
+                if (usePluginProgress) {
+                    waitFor { backdrop.isDisplayed() }
+                    for (agent in listOf(R.string.world, R.string.preset)) {
+                        compose.onNodeWithContentDescription(compose.activity.getString(R.string.more_options)).performClick()
+                        compose.onNodeWithText(compose.activity.getString(agent)).performClick()
+                        waitFor { compose.onNodeWithTag("agent-page").isDisplayed() && !backdrop.isDisplayed() }
+                        compose.onNodeWithTag("composer").assertIsDisplayed()
+                        compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
+                        waitFor { backdrop.isDisplayed() && compose.onNodeWithText("Bryn opened the Lab.").isDisplayed() }
+                    }
+                }
                 assertEquals(2, openingCount.get())
                 val composer = compose.onNodeWithTag("composer")
                 val send = compose.onNodeWithTag("send")
@@ -352,13 +368,13 @@ class RoomLoadingFlowTest {
                     }
                     try {
                         startBackGesture()
-                        waitFor { bridge.isDisplayed() }
-                        member.assertDoesNotExist()
+                        waitFor { member.isDisplayed() }
+                        bridge.assertDoesNotExist()
                         compose.runOnIdle { input.backCancelled() }
-                        waitFor { privateReply.isDisplayed() && !bridge.isDisplayed() }
+                        waitFor { privateReply.isDisplayed() && !member.isDisplayed() }
                         member.assertDoesNotExist()
                         startBackGesture()
-                        waitFor { bridge.isDisplayed() }
+                        waitFor { member.isDisplayed() }
                         compose.runOnIdle { input.backCompleted() }
                         waitFor { member.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
                     } finally {
@@ -368,7 +384,7 @@ class RoomLoadingFlowTest {
                     compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                     waitFor { member.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
                 }
-                compose.onNodeWithContentDescription(compose.activity.getString(R.string.close)).performClick()
+                fab.performClick()
                 waitFor { !member.isDisplayed() && bridge.isDisplayed() }
                 if (usePluginProgress) {
                     val lab = compose.onNodeWithText("Lab")
@@ -378,10 +394,14 @@ class RoomLoadingFlowTest {
                     waitFor { !composer.isDisplayed() && bridge.isDisplayed() && !lab.isDisplayed() }
                     compose.onNodeWithContentDescription(compose.activity.getString(R.string.more_options)).performClick()
                     val archiveTitle = compose.onNodeWithText(compose.activity.getString(R.string.ensemble_archived_chats))
-                    val archiveSymbol = Paint().apply {
+                    val symbols = Paint().apply {
                         typeface = ResourcesCompat.getFont(compose.activity, R.font.material_symbols_rounded)
                     }
-                    assertTrue(archiveSymbol.hasGlyph("archive"))
+                    val names = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+                        .getString("materialSymbols").orEmpty().split(',').filter(String::isNotBlank)
+                    for (name in names.ifEmpty { listOf("archive", "groups", "reply") }) {
+                        assertTrue("Missing Material Symbol: $name", symbols.hasGlyph(name))
+                    }
                     archiveTitle.performClick()
                     waitFor { lab.isDisplayed() }
                     lab.performClick()

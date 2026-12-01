@@ -53,13 +53,16 @@ internal sealed partial class WebSession : IAsyncDisposable
     public async Task<JsonObject> Query(JsonObject command, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N");
+        if (command.GetString("op") is "asset_open" or "display_asset_open" or "preset_background_open" or "asset_pull")
+            id = "asset:" + id;
         var completion = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         queries[id] = completion;
         command["request"] = id;
         try
         {
             Send(command);
-            var result = await completion.Task.WaitAsync(ct);
+            using var cancellation = ct.Register(() => completion.TrySetCanceled(ct));
+            var result = await completion.Task;
             if (result.GetString("kind") is "error" or "models_error" || result.GetString("error").Length > 0)
                 throw new InvalidOperationException(result.GetString("message", result.GetString("error")));
             return result;
@@ -252,6 +255,19 @@ internal sealed partial class WebSession : IAsyncDisposable
                 if (platform.Handle(item)) continue;
                 var kind = item.GetString("kind");
                 var request = item.GetString("request");
+                // An HTTP reader can disconnect between dispatch and the native reply.
+                // Keep that private result out of the event stream and release its payload.
+                if (request.StartsWith("asset:", StringComparison.Ordinal))
+                {
+                    if (queries.TryGetValue(request, out var reader) && reader.TrySetResult(item)) continue;
+                    if (item["result"] is JsonObject asset)
+                    {
+                        if (asset.GetString("handle") is { Length: > 0 } handle)
+                            Send(new() { ["op"] = "asset_close", ["handle"] = handle });
+                        if (asset.GetString("transfer") is { Length: > 0 } transfer) core.DiscardBinary(transfer);
+                    }
+                    continue;
+                }
                 if (request.Length > 0 && queries.TryGetValue(request, out var completion))
                 {
                     if (kind is not ("models_loading" or "busy")) completion.TrySetResult(item);

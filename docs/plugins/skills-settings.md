@@ -101,7 +101,10 @@ Android 和桌面使用 HarnessCore 内置的同一份 `minirp.base` 设置声�
 | `text` | `default` 为字符串，`multiline:true` 启用多行，最大 16000 字符。 |
 | `link` | `url` 为 Actions Hook URL，点击投递对应 Action。 |
 | `markdown` | `content` 指向 MIME 为 `text/markdown` 的 Asset ID，也可用 `markdown` 填写内联文本。Android 页面加载上限 256 KiB。 |
+| `openui` | `assetUrl` 指向本包声明的 `text/plain` Asset。宿主读取静态或动态资源，在列表原位渲染 OpenUI。清单只保存资源地址。 |
 
 节点使用全包唯一的 `key`，除 Markdown 外均填 `title`。通过 [清单本地化](runtime.md#本地化) 翻译标题、描述、内联 Markdown 和选项标题。现有 `titles` 语言映射继续可用。每组最多 50 项，嵌套最多 5 层。宿主内部设置绑定仅开放给内置插件。
 
 Android 可用可选字段 `icon` 显示设置图标，例如 `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`。URL 指向本包 `assets` 声明的 PNG、JPEG 或 WebP 资源，允许使用私有 Asset。静态文件与动态 Asset 都通过宿主的 Asset 流和预设作用域校验，Android 最多读取 256 KiB。
+
+OpenUI 设置项沿用 Asset 的预设作用域和可见性。宿主向卡片提供字符串状态 `$appPlatform` 和 `$appVersion`，用于展示应用平台和版本。

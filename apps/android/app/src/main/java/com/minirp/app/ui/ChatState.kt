@@ -42,6 +42,7 @@ data class TraceBlock(
     val openUi: String? = null,
     val replyEnd: ReplyEnd? = null,
     val speaker: String = "",
+    val openUiCollapsed: Boolean = false,
     val openUiTitle: String = "",
     val openUiState: String? = null,
     val openUiRevision: Int = 0,
@@ -58,6 +59,8 @@ data class TraceBlock(
     val skillTitle: String = "",
     val quotes: List<QuoteAttachment> = emptyList(),
     val parentAgent: String = "",
+    val sentAtMs: Long = 0,
+    val deferredMarkdown: Boolean = false,
 ) {
     val attachmentNames: List<String> get() = attachments.map { it.name }
 
@@ -91,6 +94,9 @@ data class ProviderConfig(
     val contextWindow: Int = 128000,
     val maxOutput: Int = 8192,
 )
+
+internal val AgentRole.modelLabel: Int
+    get() = if (this == AgentRole.Search) com.minirp.app.R.string.search_subagent else label
 
 enum class AgentRole(val id: String, val agentName: String, val label: Int) {
     Chat("chat", "ChatAgent", com.minirp.app.R.string.chat),
@@ -128,7 +134,11 @@ data class SavedModel(
     val mediaInput: MediaInputSettings = MediaInputSettings(),
 )
 
-data class MediaInputSettings(val describeImages: Boolean = false, val describeAudio: Boolean = false)
+data class MediaInputSettings(val describeImages: Boolean? = null, val describeAudio: Boolean? = null)
+
+internal fun Choice.needsDescription(kind: String, protocol: String): Boolean =
+    (kind == "audio" && protocol !in setOf("openai", "gemini")) ||
+        inputModalities?.none { it.equals(kind, true) || it.startsWith("$kind/", true) } == true
 
 data class ModelCatalog(
     val choices: List<Choice> = emptyList(),
@@ -152,6 +162,7 @@ data class RoomLoading(
     val progress: Float,
     val messages: List<String>,
     val declaredProgress: Boolean = false,
+    val creating: Boolean = false,
 )
 
 enum class PresetEditorPhase {

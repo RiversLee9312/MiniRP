@@ -41,7 +41,7 @@ public sealed partial class Engine
         void EmitLoading(bool loading) => Emit(new()
         {
             ["kind"] = "room_loading", ["preset"] = workspace.PresetId, ["room"] = workspace.ChatId,
-            ["value"] = loading, ["ready"] = ready, ["total"] = participants.Length,
+            ["value"] = loading, ["creating"] = newRoom, ["ready"] = ready, ["total"] = participants.Length,
             ["declared_progress"] = declaredProgress,
             ["progress"] = totalProgress == 0 ? 1d :
                 (progress.Values.Sum() + (declaredProgress ? 0 : 100L * opened)) / (double)totalProgress,

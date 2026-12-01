@@ -5,6 +5,8 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.WindowManager
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -14,7 +16,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +104,10 @@ class PresetImportDeviceTest {
                         dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
                     }
                 }
+                compose.activityRule.scenario.onActivity {
+                    it.enableEdgeToEdge()
+                    it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                }
                 compose.setContent {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) { MiniRP(model) }
                 }
@@ -122,7 +127,7 @@ class PresetImportDeviceTest {
                         model.state.value.blocks.any { it.content == Welcome }
                 }
                 val preset = directory.resolve("workspace/presets/${model.state.value.preset}.json")
-                val inEditor = hasAnyAncestor(isDialog())
+                val inEditor = hasAnyAncestor(hasTestTag("agent-page"))
                 fun send(file: File, instruction: String) {
                     selected.set(file)
                     compose.onNode(hasContentDescription(label(R.string.add_attachment)) and inEditor).performClick()
@@ -148,7 +153,7 @@ class PresetImportDeviceTest {
                 assertEquals(3, fixture.fetchRounds.get())
 
                 val presetId = model.state.value.preset
-                val close = compose.onNode(hasContentDescription(label(R.string.close)) and inEditor)
+                val close = compose.onNode(hasContentDescription(label(R.string.back)) and inEditor)
                 close.assertDoesNotExist()
                 compose.runOnIdle { model.openPresetEditor(create = true) }
                 waitFor {

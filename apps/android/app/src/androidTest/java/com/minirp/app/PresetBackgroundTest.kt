@@ -112,6 +112,7 @@ class PresetBackgroundTest {
             assertTrue(seed.blue > 0.9f && seed.red < 0.1f)
             val dark = mutableStateOf(false)
             val override = mutableStateOf<Color?>(null)
+            val role = mutableStateOf(AgentRole.Chat)
             val state = mutableStateOf(ChatState(preset = "image", presetName = "LLLL RRRR", ready = true))
             lateinit var theme: ColorScheme
             compose.setContent {
@@ -119,7 +120,7 @@ class PresetBackgroundTest {
                     val colors = MaterialTheme.colorScheme
                     SideEffect { theme = colors }
                     Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}, {}) }) { padding ->
-                        AgentConversation(state.value, AgentRole.Chat, Modifier.fillMaxSize().padding(padding),
+                        AgentConversation(state.value, role.value, Modifier.fillMaxSize().padding(padding),
                             {}, { false }, {}, background = media)
                     }
                 }
@@ -250,6 +251,12 @@ class PresetBackgroundTest {
                 assertTrue("Expected a light scrim. With blur: $lightBlurred, without blur: $lightSharp",
                     lightBlurred.red > 0.15f && lightSharp.red > 0.15f)
             }
+            for (panel in listOf(AgentRole.Preset, AgentRole.World)) {
+                compose.runOnIdle { role.value = panel }
+                backdrop.assertDoesNotExist()
+            }
+            compose.runOnIdle { role.value = AgentRole.Chat }
+            backdrop.assertIsDisplayed()
         } finally { file.delete() }
     }
 
@@ -387,6 +394,9 @@ class PresetBackgroundTest {
                 compose.waitUntil(15_000) { model.state.value.chatGreeting && heading.isDisplayed() }
                 compose.runOnIdle { model.createChat(preset) }
                 compose.waitUntil(15_000) { model.state.value.chatId.isNotEmpty() && backdrop.isDisplayed() && !heading.isDisplayed() }
+                val transcriptBounds = compose.onNodeWithTag("transcript").fetchSemanticsNode().boundsInRoot
+                val cardBounds = compose.onNodeWithTag("composer-card").fetchSemanticsNode().boundsInRoot
+                assertTrue(transcriptBounds.bottom >= cardBounds.bottom && transcriptBounds.left < cardBounds.left)
                 capture("conversation-light")
                 compose.runOnIdle { dark.value = true }
                 capture("conversation-dark")
@@ -431,6 +441,7 @@ class PresetBackgroundTest {
                 setBackground("")
                 compose.runOnIdle { dark.value = false; model.chooseChat(preset) }
                 compose.waitUntil(15_000) { model.state.value.appearance.backgroundUrl.isEmpty() && !backdrop.isDisplayed() }
+                compose.waitUntil(10_000) { composerCard.isDisplayed() }
                 capture("no-background-light")
             }
         } finally { scope.cancel() }

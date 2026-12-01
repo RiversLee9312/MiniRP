@@ -188,6 +188,9 @@
     <string name="export_preset">Izvezi predložak</string>
     <string name="export_save">Izvezi spremljeno stanje</string>
     <string name="import_save">Uvezi spremljeno stanje</string>
+    <string name="opening_room">Otvaranje sobe</string>
+    <string name="creating_room">Stvaranje sobe</string>
+    <string name="search_subagent">Podagent za pretraživanje</string>
     <string name="plugin_agent">Podagent dodatka</string>
     <string name="subagents">Podagenti</string>
     <string name="use_preset_model">Koristi model predloška</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Argumenti</string>
     <string name="tool_result">Rezultat</string>
     <string name="quote_reply">Citiraj</string>
+    <string name="ensemble_group_chats">Grupni razgovori</string>
     <string name="ensemble_private_messages">Privatne poruke</string>
     <string name="ensemble_member_thinking">%1$s razmišlja</string>
     <string name="ensemble_out_of_story">Ove su poruke izvan priče i šalju se kao sistemske poruke.</string>

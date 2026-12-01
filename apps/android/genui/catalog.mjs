@@ -152,24 +152,21 @@ const promptOptions = {
     toolCalls: false,
 };
 
-export const prompt = library.prompt({
+const replySpec = library.prompt({
     ...promptOptions,
-    preamble: "You can compose a native chat reply with Markdown and optional interactive OpenUI Lang surfaces.",
+    inlineMode: false,
+    preamble: "Actively use OpenUI Lang as part of the answer, including for visual layout alone. Choose the structure freely. Use multiple independent surfaces wherever they help the reader, with or without surrounding prose.",
     additionalRules: [
-        "Put each OpenUI program in a separate unindented fenced block starting with three backticks and openui-lang, and ending with three backticks. Start the program on the next line. Put ordinary prose outside the fences.",
-        "Use the user's language and build the smallest useful interactive response. Choose charts and tables for data, drawings for spatial explanations, and forms or local controls for decisions.",
-        "For calculators, checklists and configurable dashboards, bind controls to $variables and compute or filter the view locally. Always provide an explicit action for each button. Use @ToAssistant only when the user needs another agent response. Label any button that sends a message accordingly.",
-        "For a Form that uses $variables, pass the fields the user is submitting explicitly in @ToAssistant's context, for example @ToAssistant(\"Compare my plan\", {plan: $plan}). Do not include other forms or unrelated interface state.",
-        "Use a Map only with coordinates you have verified or received from the user. The optional line is an overview, not turn-by-turn directions. Only use real image URLs supplied by the user or verified by a tool.",
-        "Keep each program self-contained. Rank or summarize large datasets before embedding them. Do not repeat an entire generated surface as Markdown.",
-    ],
-    examples: [
-        'root = Col([Title("Trip budget", "lg"), Slider($days, 1, 14, 1, "Days"), Text("Estimated cost: " + @Format($days * 125, "currency", 0, "USD"))])\n$days = 3',
-        'root = Col([Title("Compare options", "lg"), Chart("bar", data, "item", ["value"]), Table(["Option", "Value"], @Each(data, "row", [row.item, row.value + ""]))])\ndata = [{item: "A", value: 15}, {item: "B", value: 23}]',
-        'root = Col([Title("Choose a plan", "lg"), details])\ndetails = Form([SegmentedControl($plan, ["Basic", "Plus"]), Button("Compare this plan", @ToAssistant("Compare my plan", {plan: $plan}))])\n$plan = "Basic"',
-        'root = Col([Title("Route overview", "lg"), Map([{label: "Golden Gate Bridge", lat: 37.8199, lng: -122.4783}, {label: "Ferry Building", lat: 37.7955, lng: -122.3937}], true, $stop), Text($stop)])\n$stop = "Golden Gate Bridge"',
+        "Put each self-contained program in an unindented fenced block labeled openui-lang. Start the program on the next line and close with three backticks on their own line. Markdown outside the fences appears in order alongside the surfaces.",
+        "Surfaces appear in full by default. Add the optional collapsed flag after openui-lang on the opening fence only when the reader should explicitly open supplementary detail.",
+        "Use the user's language. Bind local state with $variables. Give each button an explicit action. Label message-sending buttons clearly and use @ToAssistant only when another agent response is needed.",
+        "Pass only the submitted fields and intended context in @ToAssistant. Supply verified or user-provided map coordinates and image URLs. Map lines indicate order only.",
     ],
 });
+
+// lang-core also emits fenced action examples independently of its examples option.
+// The reply agent needs the action signatures and rules without the sample programs.
+export const prompt = replySpec.replace(/^Example — [^\n]+:\n```[^\n]*\n[\s\S]*?^```\n\n/gm, "");
 
 export const cardPrompt = library.prompt({
     ...promptOptions,

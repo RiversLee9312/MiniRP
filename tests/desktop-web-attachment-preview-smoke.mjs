@@ -126,7 +126,7 @@ try {
   await page.getByRole("button", { name: "Open source licenses", exact: true }).click();
   const license = page.getByRole("dialog", { name: "Open source licenses" });
   const licenseBody = license.locator(".dialog-content");
-  await licenseBody.locator(".workspace-plugin-markdown").first().waitFor();
+  await licenseBody.getByRole("button", { name: "MiniRP", exact: true }).waitFor();
   await scrollbar(licenseBody);
   await shot("settings-scrollbar.png", license);
   const licenseBounds = await licenseBody.boundingBox();

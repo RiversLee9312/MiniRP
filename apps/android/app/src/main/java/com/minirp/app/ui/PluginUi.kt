@@ -311,7 +311,7 @@ internal fun PluginsScreen(
                     }
                 }
         }
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier, contentPadding = settingsListPadding(16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "install", contentType = "action") {
             FilledTonalButton(onClick = { installer.launch(arrayOf("*/*")) }) {
                 Symbol("add", size = 18)
@@ -404,7 +404,7 @@ internal fun PluginDetailsScreen(
     val canRun = plugin.command && plugin.availableIn(state.preset)
     LazyColumn(
         Modifier.fillMaxSize().testTag("plugin-details:${plugin.id}"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = settingsListPadding(16.dp, 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "identity") {

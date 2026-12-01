@@ -1,0 +1,2 @@
+root = Card([Title("Stream assets", "md"), Text($appPlatform)], "soft")
+$appPlatform = ""

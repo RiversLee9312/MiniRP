@@ -3,6 +3,11 @@ package com.minirp.app.ui
 import android.content.ClipData
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -24,8 +29,18 @@ import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -43,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.MarkdownElement
@@ -55,7 +71,9 @@ import com.minirp.app.R
 import com.minirp.app.data.AttachmentFile
 import com.minirp.app.data.AttachmentStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,79 +141,70 @@ internal fun AgentConversation(
             blocks.none { it.running || it.streaming } -> R.string.running
         else -> null
     }
-    val wallpaperCard = background != null
-    PresetBackdropLayout(background, modifier, home = home, blur = state.appearance.blurBackground) { contrast ->
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (home) {
-                    HomeGreeting(
-                        state.presetName,
-                        Modifier.fillMaxSize(),
-                        onOpenPreset,
-                        enabled = state.ready && !state.busy && !state.preparing,
-                        contrast = contrast,
-                        onHintSeen = onPresetHintSeen,
-                    )
-                } else {
-                    TraceLog(
-                        blocks,
-                        state.expandThoughts,
-                        Modifier.fillMaxSize(),
-                        onBranch = onBranch.takeUnless { state.busy || state.preparing },
-                        onBranchReply = onBranchReply.takeUnless { state.busy || state.preparing },
-                        status = transcriptStatus,
-                        replyError = state.replyError?.takeIf { it.agent == agent }?.message,
-                        onRetry = onRetryPresetInterview.takeIf {
-                            agent == AgentRole.Preset && state.presetSetupPending && !state.presetWorking &&
-                                state.replyError?.presetInterview == true
-                        },
-                        loadThumbnail = loadThumbnail,
-                        openUi = openUi,
-                        displayAssets = displayAssets,
-                        onQuote = addQuote,
-                    )
-                }
+    var composerHeight by remember { mutableIntStateOf(0) }
+    val composerInset = with(LocalDensity.current) { composerHeight.toDp() }
+    PresetBackdropLayout(background.takeIf { agent == AgentRole.Chat }, modifier, home = home, blur = state.appearance.blurBackground) { contrast ->
+        Box(Modifier.fillMaxSize()) {
+            if (home) {
+                HomeGreeting(
+                    state.presetName,
+                    Modifier.fillMaxSize().padding(bottom = composerInset),
+                    onOpenPreset,
+                    enabled = state.ready && !state.busy && !state.preparing,
+                    contrast = contrast,
+                    onHintSeen = onPresetHintSeen,
+                )
+            } else {
+                TraceLog(
+                    blocks,
+                    state.expandThoughts,
+                    Modifier.fillMaxSize(),
+                    onBranch = onBranch.takeUnless { state.busy || state.preparing },
+                    onBranchReply = onBranchReply.takeUnless { state.busy || state.preparing },
+                    status = transcriptStatus,
+                    replyError = state.replyError?.takeIf { it.agent == agent }?.message,
+                    onRetry = onRetryPresetInterview.takeIf {
+                        agent == AgentRole.Preset && state.presetSetupPending && !state.presetWorking &&
+                            state.replyError?.presetInterview == true
+                    },
+                    loadThumbnail = loadThumbnail,
+                    openUi = openUi,
+                    displayAssets = displayAssets,
+                    onQuote = addQuote,
+                    bottomOverlay = composerInset,
+                )
             }
-            val scheme = MaterialTheme.colorScheme
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = if (!wallpaperCard && agent == AgentRole.Chat) scheme.surfaceContainer else Color.Transparent,
-                contentColor = scheme.onSurface,
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .onSizeChanged { composerHeight = it.height }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             ) {
-                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
-                    if (home && sending)
-                        ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
-                    composerStatus?.invoke()
-                    ComposerCard(wallpaperCard) { fieldInteraction ->
-                        Column {
-                            Composer(
-                                state.busy,
-                                state.preparing,
-                                onCancel,
-                                onSend,
-                                steering = state.generating == agent,
-                                allowAttachments = systemMessageMode != true,
-                                pluginTypes =
-                                    state.installedPlugins
-                                        .filter { it.availableIn(state.preset) }
-                                        .flatMap { it.attachments },
-                                draft = draft,
-                                textState = draftText,
-                                documentTypes = if (agent == AgentRole.Preset) arrayOf("*/*")
-                                    else com.minirp.app.data.AttachmentStore.documentTypes,
-                                systemMessageMode = systemMessageMode,
-                                filesState = draftFiles,
-                                quotesState = draftQuotes,
-                                cardInputInteraction = fieldInteraction,
-                                wallpaperActions = if (fieldInteraction == null) null else { actionsModifier ->
-                                    AgentModelPickers(state, agent, onModels, actionsModifier, besideActions = true)
-                                },
-                            )
-                            if (fieldInteraction == null) {
-                                AgentModelPickers(state, agent, onModels,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                            }
-                        }
+                if (home && sending)
+                    ConversationStatus(R.string.sending, Modifier.padding(horizontal = 16.dp))
+                composerStatus?.invoke()
+                ComposerCard { fieldInteraction ->
+                    Column {
+                        Composer(
+                            state.busy,
+                            state.preparing,
+                            onCancel,
+                            onSend,
+                            steering = state.generating == agent,
+                            allowAttachments = systemMessageMode != true,
+                            pluginTypes =
+                                state.installedPlugins
+                                    .filter { it.availableIn(state.preset) }
+                                    .flatMap { it.attachments },
+                            draft = draft,
+                            textState = draftText,
+                            systemMessageMode = systemMessageMode,
+                            filesState = draftFiles,
+                            quotesState = draftQuotes,
+                            cardInputInteraction = fieldInteraction,
+                            wallpaperActions = { actionsModifier ->
+                                AgentModelPickers(state, agent, onModels, actionsModifier)
+                            },
+                        )
                     }
                 }
             }
@@ -209,24 +218,35 @@ private fun AgentModelPickers(
     agent: AgentRole,
     onModels: (AgentRole) -> Unit,
     modifier: Modifier,
-    besideActions: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val presetModels = agent == AgentRole.Preset
-    val modelsLayout =
-        if (presetModels && !besideActions) Modifier else Modifier.horizontalScroll(rememberScrollState())
+    val scroll = rememberScrollState()
     Row(
-        modifier.testTag("agent-models").then(modelsLayout),
+        modifier.testTag("agent-models")
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue == 0 || size.width <= 0f) return@drawWithContent
+                val reach = minOf(16.dp.toPx(), size.width / 2)
+                val before = minOf(reach, scroll.value.toFloat()) / size.width
+                val after = minOf(reach, (scroll.maxValue - scroll.value).coerceAtLeast(0).toFloat()) / size.width
+                val left = if (layoutDirection == LayoutDirection.Ltr) before else after
+                val right = if (layoutDirection == LayoutDirection.Ltr) after else before
+                drawRect(Brush.horizontalGradient(
+                    0f to (if (left > 0f) Color.Transparent else Color.Black), left to Color.Black,
+                    (1f - right) to Color.Black, 1f to (if (right > 0f) Color.Transparent else Color.Black),
+                ), blendMode = BlendMode.DstIn)
+            }.horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val roles =
             when {
-                presetModels -> listOf(agent, AgentRole.Plugin)
-                agent == AgentRole.Chat && state.agenticSearch -> listOf(agent, AgentRole.Search)
+                agent == AgentRole.Preset -> listOf(agent, AgentRole.Plugin)
+                agent == AgentRole.Chat -> listOf(agent, AgentRole.Search)
                 else -> listOf(agent)
             }
         roles.forEach { role ->
-            val label = stringResource(role.label)
+            val label = stringResource(role.modelLabel)
             val name =
                 state.assigned(role)?.choice?.name ?: stringResource(R.string.select_model)
             AssistChip(
@@ -237,24 +257,19 @@ private fun AgentModelPickers(
                     borderColor = scheme.outline,
                 ),
                 label = {
-                    if (presetModels) {
-                        Column(Modifier.padding(vertical = 4.dp)) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    } else {
-                        Text("$label · $name", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 },
                 trailingIcon = { Symbol("expand_more", size = 16) },
-                modifier = (if (presetModels && !besideActions) Modifier.weight(1f)
-                    else Modifier.widthIn(max = if (besideActions) 164.dp else 290.dp)).testTag("agent-model:${role.id}"),
+                modifier = Modifier.widthIn(max = 164.dp).testTag("agent-model:${role.id}"),
             )
         }
     }
@@ -262,13 +277,8 @@ private fun AgentModelPickers(
 
 @Composable
 private fun ComposerCard(
-    wallpaper: Boolean,
-    content: @Composable (MutableInteractionSource?) -> Unit,
+    content: @Composable (MutableInteractionSource) -> Unit,
 ) {
-    if (!wallpaper) {
-        content(null)
-        return
-    }
     val scheme = MaterialTheme.colorScheme
     val field = remember { MutableInteractionSource() }
     val focused by field.collectIsFocusedAsState()
@@ -293,6 +303,8 @@ internal fun HomeGreeting(
     onHintSeen: (() -> Unit)? = null,
 ) {
     val hasPreset = presetName.isNotBlank()
+    val recordLaunch = LocalHomePresetLaunch.current
+    var titleCoordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     Box(modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.testTag("preset-home-heading"), horizontalAlignment = Alignment.CenterHorizontally) {
             HomeWallpaperText(
@@ -320,10 +332,18 @@ internal fun HomeGreeting(
                                             role = Role.Button,
                                         ) {
                                             onHintSeen?.invoke()
+                                            titleCoordinates?.takeIf { it.isAttached }?.let { coordinates ->
+                                                val bounds = coordinates.boundsInRoot()
+                                                val root = coordinates.findRootCoordinates().size
+                                                if (!bounds.isEmpty && root.width > 0 && root.height > 0)
+                                                    recordLaunch(AppRoute.HomePreset(bounds.center.x / root.width, bounds.center.y / root.height,
+                                                        bounds.width / root.width, bounds.height / root.height))
+                                            }
                                             onPresetAction()
                                         }
                                         .heightIn(min = 48.dp)
                                         .wrapContentHeight(Alignment.CenterVertically)
+                                        .onGloballyPositioned { titleCoordinates = it }
                             ),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
@@ -339,6 +359,11 @@ internal fun HomeGreeting(
 private sealed interface TimelineItem {
     val id: String
     val type: String
+
+    data class Timestamp(val block: TraceBlock) : TimelineItem {
+        override val id get() = "time:${block.id}"
+        override val type get() = "timestamp"
+    }
 
     data class Message(val block: TraceBlock) : TimelineItem {
         override val id: String
@@ -411,8 +436,12 @@ private fun timeline(
     defaultExpanded: Boolean,
     expansion: Map<String, Boolean>,
     expandActivity: Boolean,
+    closingRows: Set<Any> = emptySet(),
 ): List<TimelineItem> = buildList {
     val activity = mutableListOf<TraceBlock>()
+    var previousStamp: TraceBlock? = null
+    val zone = java.time.ZoneId.systemDefault()
+    val replyTimes = blocks.filter { it.replyEnd != null && it.sentAtMs > 0 }.associateBy { it.replyEnd!!.firstBlock }
     fun flush() {
         if (activity.isEmpty()) return
         val id = "activity:${activity.first().id}"
@@ -426,10 +455,26 @@ private fun timeline(
                 hasReasoning = hasReasoning,
             )
         add(TimelineItem.ActivityHeader(group))
-        if (group.expanded) activity.forEach { add(TimelineItem.ActivityStep(it, group)) }
+        if (group.expanded || closingRows.isNotEmpty()) {
+            activity.forEach {
+                val row = TimelineItem.ActivityStep(it, group)
+                if (group.expanded || row.id in closingRows) add(row)
+            }
+        }
         activity.clear()
     }
     blocks.forEach { block ->
+        val stamp = block.takeIf { it.sentAtMs > 0 && it.replyEnd == null } ?: replyTimes[block.id]
+        if (stamp != null) {
+            val previous = previousStamp
+            if (previous == null || stamp.sentAtMs - previous.sentAtMs !in 0L until 300_000L ||
+                java.time.Instant.ofEpochMilli(stamp.sentAtMs).atZone(zone).toLocalDate() !=
+                java.time.Instant.ofEpochMilli(previous.sentAtMs).atZone(zone).toLocalDate()) {
+                flush()
+                add(TimelineItem.Timestamp(stamp))
+            }
+            previousStamp = stamp
+        }
         block.replyEnd?.let {
             flush()
             add(TimelineItem.ReplyActions(block, it.text))
@@ -460,12 +505,33 @@ private fun timeline(
             } else if (!block.streaming) {
                 add(TimelineItem.Message(block))
             }
+            if (!block.user && block.speaker.isNotBlank() && block.version.isNotBlank())
+                add(TimelineItem.ReplyActions(block, block.content))
         }
     }
     flush()
 }
 
 private data class PinnedTrace(val item: TimelineItem, val offset: Int, val height: Int)
+
+private fun previousTranscriptPage(blocks: List<TraceBlock>, end: Int): Int {
+    var start = (end - TranscriptWindowSize).coerceAtLeast(0)
+    // An activity heading is keyed by the first step. Keep it stable across prepends.
+    fun activity(block: TraceBlock) = block.compaction || block.tool.isNotBlank() || block.reasoning.isNotBlank()
+    while (start > 0 && activity(blocks[start])) {
+        val prior = blocks[start - 1]
+        if (!activity(prior) || prior.user || prior.content.isNotBlank() || !prior.openUi.isNullOrBlank()) break
+        start--
+    }
+    return start
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun rememberTranscriptListState(): LazyListState {
+    val window = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 240.dp, behind = 120.dp) }
+    return rememberLazyListState(cacheWindow = window, initialFirstVisibleItemIndex = Int.MAX_VALUE)
+}
 
 @Composable
 internal fun TraceLog(
@@ -475,7 +541,7 @@ internal fun TraceLog(
     onBranch: ((String) -> Unit)? = null,
     @StringRes status: Int? = null,
     replyError: String? = null,
-    list: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = Int.MAX_VALUE),
+    list: LazyListState = rememberTranscriptListState(),
     loadThumbnail: (suspend (AttachmentThumbnail) -> ByteArray)? = null,
     openUi: OpenUiInteractions? = null,
     displayAssets: DisplayAssets? = null,
@@ -483,13 +549,31 @@ internal fun TraceLog(
     expandActivity: Boolean = false,
     onQuote: ((String) -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
+    bottomOverlay: Dp = 0.dp,
 ) {
+    // Keep heavy paragraph trees out of the opening frame. Prepend fully prepared
+    // history before the reader reaches the edge so stable row keys retain their position.
+    val firstId = blocks.firstOrNull()?.id
+    var start by rememberSaveable(firstId) {
+        mutableIntStateOf(if (blocks.size > TranscriptWindowSize * 2) previousTranscriptPage(blocks, blocks.size) else 0)
+    }
+    val head = start.coerceAtMost(blocks.size)
+    val window = remember(blocks, head) { blocks.subList(head, blocks.size) }
+    val prepared = remember(firstId) { mutableStateMapOf<String, TraceBlock>() }
+    val visibleBlocks = remember(window, prepared.toMap()) {
+        window.map { block ->
+            prepared[block.id]?.takeIf { !block.streaming && block.markdown == null && it.content == block.content }
+                ?.let { block.copy(markdown = it.markdown) } ?: block
+        }
+    }
+    var openingRows by remember(list, firstId) {
+        mutableIntStateOf(if (head > 0 && list.firstVisibleItemIndex == Int.MAX_VALUE) 3 else Int.MAX_VALUE)
+    }
+    val latestBlocks by rememberUpdatedState(blocks)
+    val streamingBlocks = remember(visibleBlocks) { visibleBlocks.filter { it.streaming && it.content.isNotBlank() } }
     val streamed = buildMap {
-        blocks.forEach { block ->
-            if (block.streaming && block.content.isNotBlank())
-                key(block.id) {
-                    rememberStreamingParagraphs(block.content)?.let { put(block.id, it) }
-                }
+        streamingBlocks.forEach { block ->
+            key(block.id) { rememberStreamingParagraphs(block.content)?.let { put(block.id, it) } }
         }
     }
     val expansion =
@@ -506,11 +590,66 @@ internal fun TraceLog(
         ) {
             mutableStateMapOf<String, Boolean>()
         }
+    val scope = rememberCoroutineScope()
+    val groupMotion = remember(list) { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
+    val leaving = remember(list) { mutableStateMapOf<String, Set<Any>>() }
+    val closingRows = leaving.values.flatten().toSet()
     val expanded = expansion.toMap()
-    val entries =
-        remember(blocks, streamed, expandThoughts, expanded, expandActivity) {
-            timeline(blocks, streamed, expandThoughts, expanded, expandActivity)
+    val timelineEntries =
+        remember(visibleBlocks, streamed, expandThoughts, expanded, expandActivity, closingRows) {
+            timeline(visibleBlocks, streamed, expandThoughts, expanded, expandActivity, closingRows)
         }
+    // Materialize the bottom of a newly opened history first. On a cold rich
+    // transcript, measuring every table in the first viewport in a single
+    // traversal can monopolize the UI thread. Existing items stay at the bottom.
+    val entries = if (openingRows < timelineEntries.size)
+        timelineEntries.subList(timelineEntries.size - openingRows, timelineEntries.size) else timelineEntries
+    LaunchedEffect(list, firstId) {
+        while (openingRows < timelineEntries.size) {
+            withFrameNanos { }
+            val layout = list.layoutInfo
+            if (layout.visibleItemsInfo.isEmpty()) continue
+            openingRows = if (list.isScrollInProgress || list.canScrollBackward) Int.MAX_VALUE else openingRows + 2
+        }
+        openingRows = Int.MAX_VALUE
+    }
+    val fullRowCount by rememberUpdatedState(timelineEntries.size + 1)
+    var restoredWindow by remember(list, firstId) { mutableStateOf(false) }
+    LaunchedEffect(list, firstId, head) {
+        suspend fun prepare(rows: List<TraceBlock>) {
+            val known = prepared.toMap()
+            val parsed = withContext(Dispatchers.Default) {
+                buildMap {
+                    for (block in rows) {
+                        ensureActive()
+                        if (!block.deferredMarkdown || block.streaming || block.markdown != null ||
+                            known[block.id]?.content == block.content) continue
+                        val ready = block.finishMarkdown()
+                        if (ready.markdown != null) put(block.id, ready)
+                    }
+                }
+            }
+            prepared.putAll(parsed)
+        }
+        // Restore older pages and panes whose tail differs from the decoder's.
+        if (!restoredWindow) {
+            prepare(window)
+            restoredWindow = true
+        }
+        if (head > 0) {
+            snapshotFlow {
+                val layout = list.layoutInfo
+                openingRows == Int.MAX_VALUE && layout.totalItemsCount == fullRowCount &&
+                    layout.visibleItemsInfo.isNotEmpty() && list.firstVisibleItemIndex < 16
+            }.first { it }
+            val history = latestBlocks
+            if (head <= history.size) {
+                val next = previousTranscriptPage(history, head)
+                prepare(history.subList(next, head))
+                start = next
+            }
+        }
+    }
     // Keep the visible row anchored at its top as it grows. Pin to the end only
     // when the reader was already there before the content changed.
     val content = Triple(entries, status, replyError)
@@ -568,7 +707,7 @@ internal fun TraceLog(
                     ?: return@derivedStateOf emptyList()
                 val entry = itemsByKey[top.key]
                 val group = when (entry) {
-                    is TimelineItem.ActivityStep -> entry.group
+                    is TimelineItem.ActivityStep -> entry.group.takeIf { it.expanded }
                     is TimelineItem.ActivityHeader -> entry.header.takeIf { it.expanded && top.offset < edge }
                     else -> null
                 }
@@ -601,11 +740,24 @@ internal fun TraceLog(
     fun toggleTrace(header: TraceHeader, pinnedHeader: Boolean = false) {
         if (pinnedHeader && list.canScrollForward) {
             val remaining =
-                timeline(blocks, streamed, expandThoughts, expanded + (header.id to false), expandActivity)
+                timeline(visibleBlocks, streamed, expandThoughts, expanded + (header.id to false), expandActivity)
             val index = remaining.indexOfFirst { it.id == header.id }
             if (index >= 0) list.requestScrollToItem((index - 1).coerceAtLeast(0))
         }
-        expansion[header.id] = !header.expanded
+        val opening = !header.expanded
+        val progress = groupMotion.getOrPut(header.id) { Animatable(if (opening) 0f else 1f) }
+        if (opening) leaving.remove(header.id)
+        else leaving[header.id] = list.layoutInfo.visibleItemsInfo.map { it.key }.filter {
+            (itemsByKey[it] as? TimelineItem.ActivityStep)?.group?.id == header.id
+        }.toSet()
+        expansion[header.id] = opening
+        scope.launch {
+            progress.animateTo(if (opening) 1f else 0f, tween(200))
+            if (expansion[header.id] == opening) {
+                leaving.remove(header.id)
+                groupMotion.remove(header.id)
+            }
+        }
     }
     fun toggleStep(item: TimelineItem.ActivityStep) {
         val open = expansion[item.id] == true
@@ -618,16 +770,46 @@ internal fun TraceLog(
     val canReturn by remember {
         derivedStateOf { list.canScrollForward && list.layoutInfo.totalItemsCount > 1 }
     }
-    val scope = rememberCoroutineScope()
     val openUiPages = remember(openUi) { OpenUiPageCache() }
     DisposableEffect(openUiPages) { onDispose(openUiPages::close) }
+    // Keep just the departing background alive until its exit completes. The real row
+    // regains its label, semantics and gestures as soon as it leaves the pinned stack.
+    val retained = remember(list) { mutableStateMapOf<String, PinnedTrace>() }
+    val departed = retained.values.filter { old -> pinned.none { it.item.id == old.item.id } }
+    val departing = departed.mapNotNull { old ->
+        val layout = list.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.key == old.item.id }
+        val inlineOffset = row?.let { it.offset - layout.viewportStartOffset }
+        val groupId = when (val item = old.item) {
+            is TimelineItem.ActivityHeader -> item.id
+            is TimelineItem.ActivityStep -> item.group.id
+            else -> return@mapNotNull null
+        }
+        val group = itemsByKey[groupId] as? TimelineItem.ActivityHeader ?: return@mapNotNull null
+        val tool = old.item is TimelineItem.ActivityStep
+        val collapsed = !group.header.expanded || (tool && expanded[old.item.id] != true)
+        val anchor = if (tool && pinned.any { it.item.id == groupId }) headingHeights[groupId] ?: headingHeight else 0
+        // An outgoing section pushes the heading above its anchor. Only an inline
+        // heading returning below that anchor, or a collapse, gets a fading plate.
+        if (!collapsed && (inlineOffset == null || inlineOffset < anchor)) return@mapNotNull null
+        old.copy(offset = inlineOffset ?: old.offset)
+    }
+    SideEffect {
+        pinned.forEach { retained[it.item.id] = it }
+        departed.filter { old -> departing.none { it.item.id == old.item.id } }
+            .forEach { retained.remove(it.item.id) }
+    }
     Box(modifier) {
         // Share a selection across prose rows while retaining the lazy timeline and its stable keys.
+        val hasMath = remember(visibleBlocks) {
+            visibleBlocks.any { !it.user && ('$' in it.content || "\\" in it.content) }
+        }
+        val formulas = if (hasMath) rememberTranscriptFormulas() else null
         ReplySelection(onQuote) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("transcript"),
                 state = list,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomOverlay),
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 items(entries, key = { it.id }, contentType = { it.type }) { item ->
@@ -641,9 +823,38 @@ internal fun TraceLog(
                         is TimelineItem.Paragraph -> item.block
                         else -> null
                     }
+                    val progress = (item as? TimelineItem.ActivityStep)?.let { groupMotion[it.group.id] }
+                    val rowMotion = if (progress == null) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
+                        val row = measurable.measure(constraints)
+                        layout(row.width, (row.height * progress.value).roundToInt().coerceAtLeast(1)) {
+                            row.placeRelativeWithLayer(0, 0) { alpha = progress.value }
+                        }
+                    }
                     val row: @Composable () -> Unit = {
-                        Box(Modifier.fillMaxWidth().padding(bottom = spacing)) {
+                        Box(rowMotion.fillMaxWidth().padding(bottom = spacing)) {
                             when (item) {
+                                is TimelineItem.Timestamp -> {
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    val locale = context.resources.configuration.locales[0]
+                                    val date = java.time.Instant.ofEpochMilli(item.block.sentAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                                    val today = java.time.LocalDate.now()
+                                    val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(
+                                        java.time.temporal.WeekFields.of(locale).firstDayOfWeek))
+                                    val skeleton = when {
+                                        date.year != today.year -> "yMMMd"
+                                        date == today -> ""
+                                        date.isBefore(weekStart) || date.isAfter(today) -> "MMMd"
+                                        else -> "EEEE"
+                                    }
+                                    val prefix = if (skeleton.isEmpty()) "" else {
+                                        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
+                                        date.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale)) + " "
+                                    }
+                                    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(item.block.sentAtMs))
+                                    Text(prefix + time,
+                                        Modifier.fillMaxWidth().testTag("transcript-time").padding(vertical = 6.dp), textAlign = TextAlign.Center,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                }
                                 is TimelineItem.ActivityHeader -> TraceHeading(
                                     item.header,
                                     obscured = pinned.any { it.item.id == item.id },
@@ -676,7 +887,7 @@ internal fun TraceLog(
                                 } else {
                                     Text(item.block.content, style = MaterialTheme.typography.bodyMedium)
                                 }
-                                is TimelineItem.Paragraph -> ReplyParagraph(item, displayAssets)
+                                is TimelineItem.Paragraph -> ReplyParagraph(item, displayAssets, formulas)
                             }
                         }
                     }
@@ -700,18 +911,22 @@ internal fun TraceLog(
                 }
             }
         }
-        if (pinned.isNotEmpty()) {
-            Box(Modifier.matchParentSize().clipToBounds()) {
-                // Draw ancestors above departing descendants as each reaches its own region boundary.
-                pinned.asReversed().forEach { header ->
-                    key(header.item.id) {
-                        Surface(
+        if (pinned.isNotEmpty() || departing.isNotEmpty()) {
+            // Keep the fading plate below the real row so text and taps follow the list.
+            (departing + pinned.asReversed()).forEach { header ->
+                val active = pinned.any { it.item.id == header.item.id }
+                key(header.item.id) {
+                    Box(Modifier.matchParentSize().zIndex(if (active) 0f else -1f).clipToBounds()) {
+                        PinnedTraceHeader(
                             modifier = Modifier.offset { IntOffset(0, header.offset) }
                                 .fillMaxWidth()
-                                .scrollable(list, Orientation.Vertical, reverseDirection = true),
-                            color = MaterialTheme.colorScheme.surface,
+                                .then(if (active) Modifier.scrollable(list, Orientation.Vertical, reverseDirection = true)
+                                    else Modifier.height(with(LocalDensity.current) { header.height.toDp() })
+                                        .testTag("unpinning:${header.item.id}")),
+                            pinned = active,
+                            onExit = { retained.remove(header.item.id) },
                         ) {
-                            Box(Modifier.padding(horizontal = 16.dp)) {
+                            if (active) Box(Modifier.padding(horizontal = 16.dp)) {
                                 when (val item = header.item) {
                                     is TimelineItem.ActivityHeader -> TraceHeading(item.header, pinned = true) {
                                         toggleTrace(item.header, pinnedHeader = true)
@@ -740,7 +955,7 @@ internal fun TraceLog(
                         list.requestScrollToItem(latestIndex)
                     }
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOverlay + 8.dp),
             ) {
                 Symbol("arrow_downward", stringResource(R.string.latest_message))
             }
@@ -748,7 +963,7 @@ internal fun TraceLog(
 }
 
 @Composable
-private fun ReplyParagraph(item: TimelineItem.Paragraph, displayAssets: DisplayAssets?) {
+private fun ReplyParagraph(item: TimelineItem.Paragraph, displayAssets: DisplayAssets?, formulas: TranscriptFormulas?) {
     val external = LocalUriHandler.current
     val links = remember(external, displayAssets, item.block.id) {
         object : UriHandler {
@@ -765,7 +980,7 @@ private fun ReplyParagraph(item: TimelineItem.Paragraph, displayAssets: DisplayA
             typography = chatMarkdownTypography(),
             animations = stillMarkdown,
             annotator = chatMathAnnotator,
-            inlineContent = chatMathInlineContent(item.document.content, item.node),
+            inlineContent = chatMathInlineContent(item.document.content, item.node, formulas),
             components = replyMarkdownComponents,
             success = { state, components, _ -> MarkdownElement(item.node, components, state.content) },
         )

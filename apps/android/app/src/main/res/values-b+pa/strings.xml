@@ -188,6 +188,9 @@
     <string name="export_preset">ਪ੍ਰੀਸੈੱਟ ਨਿਰਯਾਤ ਕਰੋ</string>
     <string name="export_save">ਸੇਵ ਨਿਰਯਾਤ ਕਰੋ</string>
     <string name="import_save">ਸੇਵ ਆਯਾਤ ਕਰੋ</string>
+    <string name="opening_room">ਕਮਰਾ ਖੋਲ੍ਹਿਆ ਜਾ ਰਿਹਾ ਹੈ</string>
+    <string name="creating_room">ਕਮਰਾ ਬਣਾਇਆ ਜਾ ਰਿਹਾ ਹੈ</string>
+    <string name="search_subagent">ਖੋਜ ਉਪ-ਏਜੰਟ</string>
     <string name="plugin_agent">ਪਲੱਗਇਨ ਉਪ-ਏਜੰਟ</string>
     <string name="subagents">ਉਪ-ਏਜੰਟ</string>
     <string name="use_preset_model">ਪ੍ਰੀਸੈੱਟ ਮਾਡਲ ਵਰਤੋ</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">ਆਰਗੂਮੈਂਟ</string>
     <string name="tool_result">ਨਤੀਜਾ</string>
     <string name="quote_reply">ਹਵਾਲਾ ਦਿਓ</string>
+    <string name="ensemble_group_chats">ਗਰੁੱਪ ਚੈਟ</string>
     <string name="ensemble_private_messages">ਨਿੱਜੀ ਸੁਨੇਹੇ</string>
     <string name="ensemble_member_thinking">%1$s ਸੋਚ ਰਿਹਾ ਹੈ</string>
     <string name="ensemble_out_of_story">ਇਹ ਸੁਨੇਹੇ ਕਹਾਣੀ ਤੋਂ ਬਾਹਰ ਹਨ ਅਤੇ ਸਿਸਟਮ ਸੁਨੇਹਿਆਂ ਵਜੋਂ ਭੇਜੇ ਜਾਂਦੇ ਹਨ।</string>

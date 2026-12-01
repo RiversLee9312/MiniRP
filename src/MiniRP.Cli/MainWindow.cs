@@ -282,7 +282,8 @@ internal sealed partial class MainWindow : Runnable
         if (roomLoading is not { } loading) return;
         var messages = loading.GetArray("messages");
         var index = messages.Count == 0 ? 0 : (int)((Environment.TickCount64 - roomLoadingStarted) / 3000 % messages.Count);
-        var text = messages.Count == 0 ? "正在准备房间" : JsonValues.GetText(messages[index]);
+        var status = loading.GetBoolean("creating") ? "房间创建中" : "正在打开房间";
+        var text = messages.Count == 0 ? status : $"{status} · {JsonValues.GetText(messages[index])}";
         var percent = loading["progress"]?.GetValue<double>() ?? 0;
         footer.Text = $"[{loading.GetInt32("ready")}/{loading.GetInt32("total")} · {percent:P0}] /stop  {text}";
     }

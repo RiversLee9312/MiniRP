@@ -41,6 +41,7 @@ internal sealed class AssetCommandHost(string workspace)
             info.Environment[$"{prefix}_URL_{index}"] = file.GetString("url");
             info.Environment[$"{prefix}_FILE_{index}"] = file.GetString("name");
             info.Environment[$"{prefix}_WRITE_{index}"] = file.GetBoolean("write") ? "1" : "0";
+            if (media) info.Environment[$"MINIRP_MEDIA_SEQUENCE_{index}"] = file.GetString("sequence");
             index++;
         }
         info.Environment.Remove($"{prefix}_URL_{index}");

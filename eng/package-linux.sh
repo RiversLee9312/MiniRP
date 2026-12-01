@@ -54,7 +54,7 @@ Section: utils
 Priority: optional
 Architecture: $deb_arch
 Maintainer: MiniRP
-Depends: libc6 (>= 2.34), libgcc-s1, libstdc++6, zlib1g, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70
+Depends: libc6 (>= 2.38), libgcc-s1, libstdc++6 (>= 13.2), libgomp1, libva2, libva-drm2, zlib1g, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70
 Recommends: xdg-utils, zenity, libgtk-3-0t64 | libgtk-3-0, libnss3, libnspr4, libcups2t64 | libcups2, libgbm1, libasound2t64 | libasound2, ffmpeg, poppler-utils, img2pdf
 Description: MiniRP chat workspace
  Local terminal and browser interfaces for MiniRP.

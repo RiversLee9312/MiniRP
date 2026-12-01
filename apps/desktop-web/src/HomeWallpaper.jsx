@@ -84,7 +84,7 @@ export function useWallpaperContrast(heading, wallpaper, theme, caption, title) 
     let disposed = false;
     const sample = () => {
       frame = 0;
-      const media = pane.querySelector(".workspace-background");
+      const media = pane.querySelector(".workspace-background:not([hidden])");
       if (!media) return;
       try { paintContrast(context, pane, media, node); }
       catch { /* Keep the current text color until a valid frame is available. */ }
@@ -120,7 +120,7 @@ export function useWallpaperContrast(heading, wallpaper, theme, caption, title) 
   }, [heading, wallpaper, theme, caption, title]);
 }
 
-function AnimatedWallpaper({ animation, onReady, onFailure }) {
+function AnimatedWallpaper({ animation, onReady, onFailure, hidden }) {
   const canvas = useRef(null);
   useEffect(() => {
     const target = canvas.current;
@@ -155,13 +155,13 @@ function AnimatedWallpaper({ animation, onReady, onFailure }) {
     draw();
     return () => { stopped = true; clearTimeout(timer); };
   }, [animation]);
-  return <canvas ref={canvas} className="workspace-background" aria-hidden="true" />;
+  return <canvas hidden={hidden} ref={canvas} className="workspace-background" aria-hidden="true" />;
 }
 
-export function WorkspaceBackdrop({ src, onReady, readAnimation }) {
+function WallpaperMedia({ src, onReady, hidden }) {
   const [video, setVideo] = useState(false);
   const [decoded, setDecoded] = useState(null);
-  const useDecoder = readAnimation && typeof ImageDecoder === "function";
+  const useDecoder = typeof ImageDecoder === "function";
   useEffect(() => {
     if (!useDecoder) {
       setDecoded(null);
@@ -207,11 +207,26 @@ export function WorkspaceBackdrop({ src, onReady, readAnimation }) {
   }, [src, useDecoder]);
   const resource = useDecoder ? decoded : null;
   if (useDecoder && resource?.src !== src) return null;
-  if (resource?.animation) return <AnimatedWallpaper animation={resource.animation} onReady={onReady}
+  if (resource?.animation) return <AnimatedWallpaper hidden={hidden} animation={resource.animation} onReady={onReady}
     onFailure={() => setDecoded({ src, url: resource.url })} />;
   return video || resource?.video
-    ? <video className="workspace-background" aria-hidden="true" src={resource?.url ?? src} autoPlay muted loop playsInline
+    ? <video hidden={hidden} className="workspace-background" aria-hidden="true" src={resource?.url ?? src} autoPlay muted loop playsInline
         onLoadedData={(event) => onReady(event.currentTarget)} />
-    : <img className="workspace-background" aria-hidden="true" alt="" src={resource?.url ?? src}
+    : <img hidden={hidden} className="workspace-background" aria-hidden="true" alt="" src={resource?.url ?? src}
         onLoad={(event) => onReady(event.currentTarget)} onError={() => setVideo(true)} />;
+}
+
+// Keep the painted media mounted while the next aspect-ratio variant decodes.
+// The parent keys this component by preset, asset and plugin generation.
+export function WorkspaceBackdrop({ src, onReady }) {
+  const [painted, setPainted] = useState(null);
+  const sources = painted && painted !== src ? [painted, src] : [src];
+  return sources.map(source => <WallpaperMedia key={source} src={source}
+    hidden={Boolean(painted && painted !== source)}
+    onReady={media => {
+      if (source === src) {
+        setPainted(source);
+        onReady(media);
+      }
+    }} />);
 }

@@ -12,6 +12,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import android.view.WindowManager
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -33,6 +36,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -148,9 +153,15 @@ class PlatformToolFlowTest {
                             if (selected.extension == "jsonl") assertEquals("application/x-ndjson", chooser.type)
                         } else {
                             assertEquals(Intent.ACTION_OPEN_DOCUMENT, chooser.action)
+                            assertEquals("*/*", chooser.type)
+                            assertTrue(chooser.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.all { it == "*/*" } != false)
                         }
                         dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.fromFile(selected)))
                     }
+                }
+                compose.activityRule.scenario.onActivity {
+                    it.enableEdgeToEdge()
+                    it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 }
                 compose.setContent {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) { MiniRP(model) }
@@ -171,11 +182,15 @@ class PlatformToolFlowTest {
                         assertEquals(scope, it.first().getString("scope"))
                     }
                 }
-                fun send(message: String, inPresetEditor: Boolean = false) {
-                    val composer = hasTestTag("composer")
-                    val field = compose.onNode(
-                        if (inPresetEditor) composer and hasAnyAncestor(isDialog()) else composer
-                    )
+                fun hideKeyboard() {
+                    val decor = compose.activity.window.decorView
+                    compose.runOnIdle {
+                        WindowCompat.getInsetsController(compose.activity.window, decor).hide(WindowInsetsCompat.Type.ime())
+                    }
+                    waitFor { ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == false }
+                }
+                fun send(message: String) {
+                    val field = compose.onNodeWithTag("composer")
                     field.performTextInput(message)
                     field.performImeAction()
                 }
@@ -191,25 +206,24 @@ class PlatformToolFlowTest {
                 val savedPreset = directory.resolve("workspace/presets/${model.state.value.preset}.json")
                 assertEquals("real", JSONObject(savedPreset.readText()).getString("date_mode"))
                 fun pressedBack() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                fun sheetIcon(id: Int) = compose.onNode(hasContentDescription(label(id)) and hasAnyAncestor(isDialog()))
-                val sheetHandle = compose.onNodeWithTag("sheet-drag-handle", useUnmergedTree = true)
+                val inAgentPage = hasAnyAncestor(hasTestTag("agent-page"))
+                fun pageIcon(id: Int) = compose.onNode(hasContentDescription(label(id)) and inAgentPage)
                 if (!steer) {
-                    sheetIcon(R.string.close).assertDoesNotExist()
-                    sheetHandle.assertDoesNotExist()
-                    compose.onNode(hasTestTag("transcript") and hasAnyAncestor(isDialog()))
+                    pageIcon(R.string.back).assertDoesNotExist()
+                    compose.onNode(hasTestTag("transcript"))
                         .performTouchInput { swipeDown() }
                     assertTrue(model.state.value.presetEditorOpen)
                     pressedBack()
-                    waitFor { sheetIcon(R.string.settings).isDisplayed() }
+                    waitFor { pageIcon(R.string.settings).isDisplayed() }
                     assertTrue(model.state.value.presetEditorOpen)
-                    sheetIcon(R.string.settings).performClick()
+                    pageIcon(R.string.settings).performClick()
                     val settingsTitle = compose.onNodeWithText(label(R.string.settings))
                     waitFor { settingsTitle.isDisplayed() }
                     assertTrue(model.state.value.presetSetupPending && model.state.value.presetEditorOpen)
                     compose.onNodeWithContentDescription(label(R.string.back)).performClick()
-                    waitFor { sheetIcon(R.string.open_menu).isDisplayed() }
-                    sheetIcon(R.string.open_menu).performClick()
-                    val presetLibrary = compose.onNode(hasTestTag("library-presets") and hasAnyAncestor(isDialog()))
+                    waitFor { pageIcon(R.string.open_menu).isDisplayed() }
+                    pageIcon(R.string.open_menu).performClick()
+                    val presetLibrary = compose.onNode(hasTestTag("library-presets") and inAgentPage)
                     waitFor { presetLibrary.isDisplayed() }
                     pressedBack()
                     waitFor { !presetLibrary.isDisplayed() }
@@ -222,7 +236,8 @@ class PlatformToolFlowTest {
                 compose.onNodeWithText("Worker model").performClick()
                 waitFor { pluginModels.isDisplayed() }
                 pluginModels.assertTextContains("Worker model")
-                send(SetupRequest, inPresetEditor = true)
+                send(SetupRequest)
+                hideKeyboard()
                 waitFor { activity.isDisplayed() }
                 activity.performClick()
                 val running = model.state.value.blocks.single { it.pluginStatus == "running" }
@@ -273,13 +288,13 @@ class PlatformToolFlowTest {
                     )
                 }
                 workerRow.assertTextContains(label(R.string.plugin_run_finished))
-                sheetIcon(R.string.back).performClick()
+                pageIcon(R.string.back).performClick()
                 try {
                     compose.waitUntil(5_000) { activity.isDisplayed() }
                 } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
                     throw AssertionError(
                         "Back from the worker list. Editor open=${model.state.value.presetEditorOpen}, " +
-                            "list visible=${workerRow.isDisplayed()}, close visible=${sheetIcon(R.string.close).isDisplayed()}",
+                            "list visible=${workerRow.isDisplayed()}, close visible=${pageIcon(R.string.back).isDisplayed()}",
                         failure,
                     )
                 }
@@ -289,10 +304,9 @@ class PlatformToolFlowTest {
                 val worker = model.state.value.blocks.single { it.pluginStatus == "finished" }
                 assertEquals(ProjectName, worker.pluginAgentName)
                 assertTrue(model.state.value.blocks.any { it.pluginRun == worker.pluginRun && it.content == "Plugin published." })
-                waitFor { sheetIcon(R.string.close).isDisplayed() }
-                sheetHandle.assertIsDisplayed()
-                sheetIcon(R.string.open_menu).assertDoesNotExist()
-                sheetIcon(R.string.settings).assertDoesNotExist()
+                waitFor { pageIcon(R.string.back).isDisplayed() }
+                pageIcon(R.string.open_menu).assertDoesNotExist()
+                pageIcon(R.string.settings).assertDoesNotExist()
                 if (!steer) {
                     val card = model.state.value.blocks.single { it.openUiHostAction == "preset-home" }
                     fun findCard(view: View): WebView? = when (view) {
@@ -315,12 +329,12 @@ class PlatformToolFlowTest {
                         }
                         return complete.await(3, TimeUnit.SECONDS) && result.get() == "true"
                     }
-                    val transcript = compose.onNode(hasTestTag("transcript") and hasAnyAncestor(isDialog()))
+                    val transcript = compose.onNode(hasTestTag("transcript"))
                     transcript.performScrollToKey("open-ui:${card.id}")
                     waitFor { cardButton(click = false) }
-                    send(PresetLockRequest, inPresetEditor = true)
+                    send(PresetLockRequest)
                     waitFor { fixture.presetLockStarted.count == 0L && model.state.value.generating?.id == "preset" }
-                    sheetIcon(R.string.close).assertDoesNotExist()
+                    pageIcon(R.string.back).assertDoesNotExist()
                     pressedBack()
                     transcript.performScrollToKey("open-ui:${card.id}")
                     waitFor { cardButton(click = true) }
@@ -330,8 +344,7 @@ class PlatformToolFlowTest {
 
                     waitFor { !model.state.value.busy && model.state.value.generating == null &&
                         model.state.value.blocks.any { it.pluginStatus == "running" } }
-                    sheetIcon(R.string.close).assertDoesNotExist()
-                    sheetHandle.assertDoesNotExist()
+                    pageIcon(R.string.back).assertDoesNotExist()
                     pressedBack()
                     transcript.performScrollToKey("open-ui:${card.id}")
                     waitFor { cardButton(click = true) }
@@ -341,8 +354,19 @@ class PlatformToolFlowTest {
                     waitFor { model.state.value.blocks.any { it.content == PresetLockReply } &&
                         !model.state.value.presetExitLocked }
                     transcript.performScrollToKey("open-ui:${card.id}")
-                    waitFor { cardButton(click = true) }
-                } else sheetIcon(R.string.close).performClick()
+                    compose.mainClock.autoAdvance = false
+                    try {
+                        waitFor { cardButton(click = true) }
+                        waitFor { !model.state.value.presetEditorOpen }
+                        compose.mainClock.advanceTimeBy(80)
+                        // The real OpenUI action must leave both destinations composed
+                        // while the preset page returns to its home entry.
+                        transcript.assertExists()
+                        compose.onNodeWithTag("preset-home-heading").assertExists()
+                    } finally {
+                        compose.mainClock.autoAdvance = true
+                    }
+                } else pageIcon(R.string.back).performClick()
                 waitFor { !model.state.value.presetEditorOpen }
                 if (!steer) {
                     waitFor { compose.onNodeWithText(label(R.string.preset_home_hint)).isDisplayed() }
@@ -350,8 +374,8 @@ class PlatformToolFlowTest {
                         hasText(model.state.value.presetName) and hasClickAction() and
                             SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
                     ).performClick()
-                    waitFor { sheetIcon(R.string.close).isDisplayed() }
-                    sheetIcon(R.string.close).performClick()
+                    waitFor { pageIcon(R.string.back).isDisplayed() }
+                    pageIcon(R.string.back).performClick()
                     waitFor { !model.state.value.presetEditorOpen }
                     assertTrue(model.state.value.presetHomeHintSeen)
 
@@ -367,9 +391,9 @@ class PlatformToolFlowTest {
                         model.state.value.preset != finishedPreset && model.state.value.presetSetupPending &&
                             model.state.value.presetEditorOpen && !model.state.value.busy
                     }
-                    sheetIcon(R.string.open_menu).performClick()
+                    pageIcon(R.string.open_menu).performClick()
                     val previousPreset = compose.onNode(
-                        hasText(FinishedPresetName) and hasAnyAncestor(isDialog()) and hasClickAction()
+                        hasText(FinishedPresetName) and inAgentPage and hasClickAction()
                     )
                     waitFor { previousPreset.isDisplayed() }
                     previousPreset.performClick()
@@ -383,32 +407,32 @@ class PlatformToolFlowTest {
                     waitFor { compose.onNodeWithText(label(R.string.preset_chat_hint)).isDisplayed() }
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.preset)).performClick()
-                    waitFor { sheetIcon(R.string.close).isDisplayed() }
-                    val presetTranscript = exportTranscript("preset", sheetIcon(R.string.export_transcript))
+                    waitFor { pageIcon(R.string.back).isDisplayed() }
+                    val presetTranscript = exportTranscript("preset", pageIcon(R.string.export_transcript))
                     assertTrue(presetTranscript.any { it.optString("content") == SetupReply })
                     assertFalse(presetTranscript.any { it.optString("content") == DiceReply })
-                    sheetIcon(R.string.close).performClick()
+                    pageIcon(R.string.back).performClick()
                     waitFor { !model.state.value.presetEditorOpen }
                     assertTrue(model.state.value.presetChatHintSeen)
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.world)).performClick()
-                    waitFor { sheetIcon(R.string.close).isDisplayed() }
-                    send(EnvLockRequest, inPresetEditor = true)
+                    waitFor { pageIcon(R.string.back).isDisplayed() }
+                    send(EnvLockRequest)
                     waitFor { fixture.envStarted.count == 0L && model.state.value.generating?.id == "env" }
-                    sheetIcon(R.string.export_transcript).assertIsNotEnabled()
-                    sheetIcon(R.string.close).performClick()
-                    waitFor { !sheetIcon(R.string.close).isDisplayed() }
+                    pageIcon(R.string.export_transcript).assertIsNotEnabled()
+                    pageIcon(R.string.back).performClick()
+                    waitFor { !pageIcon(R.string.back).isDisplayed() }
                     assertEquals("env", model.state.value.generating?.id)
                     fixture.releaseEnv.countDown()
                     waitFor { !model.state.value.busy && model.state.value.blocks.any { it.content == EnvLockReply } }
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.world)).performClick()
-                    waitFor { sheetIcon(R.string.close).isDisplayed() }
-                    val worldTranscript = exportTranscript("env", sheetIcon(R.string.export_transcript))
+                    waitFor { pageIcon(R.string.back).isDisplayed() }
+                    val worldTranscript = exportTranscript("env", pageIcon(R.string.export_transcript))
                     assertTrue(worldTranscript.any { it.optString("content") == EnvLockReply })
                     assertFalse(worldTranscript.any { it.optString("content") == DiceReply })
-                    sheetIcon(R.string.close).performClick()
-                    waitFor { !sheetIcon(R.string.close).isDisplayed() }
+                    pageIcon(R.string.back).performClick()
+                    waitFor { !pageIcon(R.string.back).isDisplayed() }
                 }
                 val pdf = directory.resolve("asset-probe.pdf")
                 val fixturePdf = PdfDocument()
@@ -419,8 +443,11 @@ class PlatformToolFlowTest {
                     pdf.outputStream().use(fixturePdf::writeTo)
                 } finally { fixturePdf.close() }
                 document.set(pdf)
-                compose.onNodeWithContentDescription(label(R.string.add_attachment)).performClick()
-                compose.onNodeWithText(label(R.string.choose_files)).performClick()
+                val addAttachment = compose.onNodeWithContentDescription(label(R.string.add_attachment))
+                addAttachment.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                val chooseFiles = compose.onNodeWithText(label(R.string.choose_files))
+                waitFor { chooseFiles.isDisplayed() }
+                chooseFiles.performClick()
                 waitFor { compose.onNodeWithText(pdf.name).isDisplayed() }
                 send(AssetRequest)
                 waitFor {

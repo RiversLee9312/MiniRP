@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
 import { assetUrl, download, request, send, upload } from "./api.js";
 import { Confirm, FileChoice, Icon, IconButton, Modal, Select, SettingToggle, Surface } from "./ui.jsx";
@@ -50,9 +51,10 @@ export function settingTitle(item, locale, t) {
   return item.titles?.[locale] || item.titles?.[language] || item.title || item.key || item.value;
 }
 
-export function PluginMarkdown({ item, preset }) {
+export function PluginMarkdown({ item, preset, settings }) {
   const [loaded, setLoaded] = useState(null);
-  const source = item.localizedMarkdown || !item.assetUrl ? null : assetUrl(item.assetUrl, { preset });
+  const inline = item.type === "openui" ? "" : item.localizedMarkdown;
+  const source = inline || !item.assetUrl ? null : assetUrl(item.assetUrl, { preset });
   useEffect(() => {
     if (!source) return;
     const abort = new AbortController();
@@ -62,7 +64,17 @@ export function PluginMarkdown({ item, preset }) {
       .catch(() => {});
     return () => abort.abort();
   }, [source]);
-  const text = item.localizedMarkdown || (loaded?.source === source ? loaded.text : "") || item.markdown;
+  const text = inline || (loaded?.source === source ? loaded.text : "") || (item.type === "openui" ? "" : item.markdown);
+  if (item.type === "openui") {
+    const id = JSON.stringify([preset, item.plugin, item.key]);
+    return text && <OpenUi key={id} identity={id} scope={{ preset }} locale={settings.locale} t={settings.t}
+      dark={document.documentElement.dataset.theme === "dark"} eager
+      onAction={action => {
+        if (action.type === "link" && /^https:\/\//i.test(action.url)) window.open(action.url, "_blank", "noopener,noreferrer");
+      }}
+      block={{ id, open_ui: text, open_ui_title: settingTitle(item, settings.locale, settings.t),
+        open_ui_state: { appPlatform: "WebUI", appVersion: __MINIRP_VERSION__ } }} />;
+  }
   return text && <div className="markdown workspace-plugin-markdown">
     <Markdown skipHtml components={{
       a: ({ node: _, ...link }) => <a {...link} target="_blank" rel="noreferrer" />,
@@ -86,6 +98,21 @@ function PluginTextSetting({ title, item, current, disabled, save, t }) {
 
 const hostActionPrefix = "minirp://actions/minirp.app/hooks/";
 
+// Start the page transition as soon as its declared row is tapped. A late
+// response belongs only to that page instance, including during a quick back.
+export function useSettingPageRequest(page, locale, preset, accept, fail) {
+  const onResult = useEffectEvent(accept);
+  const onError = useEffectEvent(fail);
+  useEffect(() => {
+    if (!page?.loadingPage) return;
+    const abort = new AbortController();
+    send("plugin_page", { id: page.plugin, key: page.key, locale }, abort.signal)
+      .then(({ item }) => { if (!abort.signal.aborted) onResult(item); })
+      .catch((error) => { if (!abort.signal.aborted) onError(error.message); });
+    return () => abort.abort();
+  }, [page, locale, preset]);
+}
+
 export function PluginSetting({ item, settings }) {
   const { t, locale, preset, openPage, work, disabled, bindings, hostActions, update } = settings;
   const title = settingTitle(item, locale, t);
@@ -103,7 +130,7 @@ export function PluginSetting({ item, settings }) {
       </fieldset>;
     case "page":
       return <ToolEntry title={title} {...settingIcon(item, preset)} route={item.key} navigate disabled={disabled}
-        onClick={() => openPage(keys)} />;
+        onClick={() => openPage(item)} />;
     case "link": {
       if (item.plugin === "base" && item.url?.startsWith(hostActionPrefix)) {
         const action = item.url.slice(hostActionPrefix.length);
@@ -113,8 +140,11 @@ export function PluginSetting({ item, settings }) {
       return <ToolEntry title={title} {...settingIcon(item, preset, "arrow_forward")} disabled={disabled}
         onClick={() => work(() => send("plugin_action", keys))} />;
     }
+    case "license-text":
+      return <div className="license-text" dir="auto">{item.markdown}</div>;
+    case "openui":
     case "markdown":
-      return <PluginMarkdown item={item} preset={preset} />;
+      return <PluginMarkdown item={item} preset={preset} settings={settings} />;
     case "boolean":
       return <SettingToggle label={title} checked={Boolean(current)} onChange={save} disabled={disabled} />;
     case "choice":
@@ -237,6 +267,10 @@ export function Plugins({ workspace, locale, t, close }) {
   }, [locale]);
   const plugin = workspace.plugins.find((item) => item.id === route.id);
   const page = plugin && route.pages.at(-1);
+  useSettingPageRequest(page, locale, workspace.preset, (loaded) => {
+    setRoute((current) => current.pages.at(-1) === page
+      ? { ...current, pages: [...current.pages.slice(0, -1), loaded] } : current);
+  }, setProblem);
   const editingScope = plugin && route.scope;
   const title = editingScope ? t("plugin_scope") : page ? settingTitle(page, locale, t) : plugin ? pluginTitle(plugin) : t("plugins");
   const pane = editingScope ? route.id + "/scope" : page ? route.id + "/" + page.key : plugin?.id || "plugins";
@@ -278,11 +312,7 @@ export function Plugins({ workspace, locale, t, close }) {
   }
   const settings = {
     t, locale, preset: workspace.preset, work, disabled,
-    openPage: (keys) => work(async () => {
-      const result = (await send("plugin_page", { ...keys, locale })).item;
-      setDirection("forward");
-      setRoute((current) => current === route ? { ...route, pages: [...route.pages, result] } : current);
-    }),
+    openPage: (item) => navigate({ ...route, pages: [...route.pages, { ...item, loadingPage: true }] }),
     update: (keys, value) => work(async () => {
       await send("plugin_setting", { ...keys, value });
       if (!page) return;
@@ -301,7 +331,7 @@ export function Plugins({ workspace, locale, t, close }) {
           setRoute((current) => current === route ? { ...route, scope: false } : current);
         })} /> : page ? <>
         <PluginMarkdown item={page} preset={workspace.preset} />
-        <div className="setting-group">
+        <div className="setting-group" data-license-index={page.plugin === "base" && page.key === "notices" || undefined}>
           {page.items?.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}
         </div>
       </> : plugin ? <PluginDetail {...{ plugin, workspace, settings }} openScope={() => navigate({ ...route, scope: true })}
@@ -328,197 +358,6 @@ export function Plugins({ workspace, locale, t, close }) {
       setConfirm(null);
       setProblem("");
     }} run={work} t={t} />}</Surface>
-  </Modal>;
-}
-
-function MemoryEditor({ draft, setDraft, t, close, call, mutate }) {
-  const [deleting, setDeleting] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState("");
-  const keyId = useId();
-  const existing = draft.revision !== undefined;
-  const readOnly = existing && draft.key.startsWith("_");
-  const title = t(readOnly ? "entry_content" : existing ? "edit_entry" : "new_note");
-  const changed = !existing || draft.original !== draft.content;
-  async function work(action) {
-    if (pending) return;
-    setPending(true);
-    setProblem("");
-    try { await action(); }
-    catch (error) { setProblem(error.message); }
-    finally { setPending(false); }
-  }
-  const closeEditor = () => { if (!pending) close(); };
-  return <Modal title={title} close={closeEditor} back={closeEditor} t={t} className="settings-modal workspace-tools">
-    <ToolPane title={title}>
-      {problem && !deleting && <p className="setting-error" role="alert">{problem}</p>}
-      <form className="workspace-tool-pane" onSubmit={(event) => {
-        event.preventDefault();
-        if (pending || readOnly || !changed) return;
-        work(async () => {
-          await call("db_write", { key: draft.key, content: draft.content, expected_revision: draft.revision ?? 0 });
-          mutate();
-        });
-      }}>
-        <div className="workspace-memory-key">
-          <label htmlFor={keyId}>{t("entry_key")}</label>
-          <span className="workspace-key-row">
-            <input id={keyId} required maxLength={500} readOnly={existing} disabled={pending} value={draft.key} dir="auto"
-              onChange={(event) => setDraft({ ...draft, key: event.target.value })} />
-            {existing && <CopyValue value={draft.key} t={t} run={work} />}
-          </span>
-        </div>
-        <label>{t("entry_content")}
-          <textarea rows="12" readOnly={readOnly} disabled={pending} value={draft.content} dir="auto"
-            onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
-        </label>
-        {readOnly ? <div className="workspace-tool-actions">
-          <CopyValue value={draft.content} t={t} run={work} />
-        </div> : <div className="workspace-memory-actions">
-          {existing && <button type="button" className="text-button destructive" disabled={pending} onClick={() => {
-            setProblem("");
-            setDeleting(true);
-          }}>{t("delete")}</button>}
-          <button type="submit" className="filled" disabled={pending || !changed || !draft.key.trim() || draft.key.startsWith("_")}>
-            {t("save")}
-          </button>
-        </div>}
-      </form>
-    </ToolPane>
-    <Surface>{deleting && <Confirm t={t} run={work} close={() => setDeleting(false)} dialog={{
-      title: t("delete_note_question"), label: t("delete"), message: problem || draft.key,
-      submit: async () => {
-        await call("db_delete", { key: draft.key, expected_revision: draft.revision });
-        mutate();
-      },
-    }} />}</Surface>
-  </Modal>;
-}
-
-const memoryRoles = { chat: "chat", env: "world", preset: "preset", search: "search_agent" };
-
-export function Memory({ workspace, role, t, close }) {
-  const [agent, setAgent] = useState(role);
-  const [participant, setParticipant] = useState("");
-  const [query, setQuery] = useState("");
-  const [entries, setEntries] = useState([]);
-  const [cursor, setCursor] = useState(null);
-  const [draft, setDraft] = useState(null);
-  const [internal, setInternal] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const version = useRef(0);
-  const { preset, chat, conversation, participants } = workspace;
-  const actor = agent === "chat" || agent === "search"
-    ? participants.find((item) => item.id === participant) || participants[0] : null;
-  const call = useCallback(async (tool, args) => (await send("memory", {
-    tool, arguments: args, agent, participant: actor?.id || "", preset, chat, conversation,
-  })).result, [actor?.id, agent, preset, chat, conversation]);
-  const search = query.trim();
-
-  const load = useCallback(async (id, after) => {
-    try {
-      const value = await call(search ? "db_search" : "db_list", {
-        query: search, notes_only: !internal, limit: 40, ...(after || {}),
-      });
-      if (id !== version.current) return;
-      setEntries((previous) => {
-        const page = value.entries || value.matches || [];
-        return after ? [...new Map([...previous, ...page].map((entry) => [entry.key, entry])).values()] : page;
-      });
-      setCursor(value.next_after ? { after: value.next_after } : value.next_offset ? { offset: value.next_offset } : null);
-    } catch (error) {
-      if (id === version.current) setProblem(error.message);
-    } finally {
-      if (id === version.current) setLoading(false);
-    }
-  }, [call, search, internal]);
-
-  useEffect(() => {
-    const id = ++version.current;
-    setEntries([]);
-    setCursor(null);
-    setProblem("");
-    setLoading(true);
-    const timer = setTimeout(() => load(id, null), search ? 200 : 0);
-    return () => {
-      clearTimeout(timer);
-      version.current++;
-    };
-  }, [load, refresh, search]);
-
-  async function openEntry(key) {
-    const id = version.current;
-    setReading(true);
-    setProblem("");
-    try {
-      const parts = [];
-      let start = 0;
-      let revision;
-      do {
-        const value = await call("db_read", { key, start, length: 64000 });
-        if (id !== version.current) return;
-        if (revision !== undefined && revision !== value.revision) {
-          setProblem(t("retry"));
-          return;
-        }
-        parts.push(value.content);
-        revision = value.revision;
-        start = value.next_offset;
-      } while (start);
-      const content = parts.join("");
-      setDraft({ key, content, revision, original: content });
-    } catch (error) {
-      if (id === version.current) setProblem(error.message);
-    } finally { setReading(false); }
-  }
-
-  return <Modal title={t("memory")} close={close} t={t} className="settings-modal workspace-tools">
-    <ToolPane title={t("memory")}>
-      <div className="setting-group">
-        <label className="settings-row settings-control"><span>{t("notes")}</span>
-          <Select value={agent} disabled={reading} onChange={(event) => setAgent(event.target.value)}>
-            {Object.entries(memoryRoles).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-          </Select>
-        </label>
-        {actor && <label className="settings-row settings-control"><span>{t(memoryRoles[agent])}</span>
-          <Select value={actor.id} disabled={reading} onChange={(event) => setParticipant(event.target.value)}>
-            {participants.map((item) => <option value={item.id} key={item.id}>{item.name || item.id}</option>)}
-          </Select>
-        </label>}
-        <SettingToggle label={t("internal_memory")} checked={internal} onChange={setInternal} disabled={reading} />
-      </div>
-      <div className="workspace-memory-search">
-        <input type="search" aria-label={t("search_entries")} placeholder={t("search_entries")} value={query}
-          disabled={reading} onChange={(event) => setQuery(event.target.value)} />
-        <button className="tonal" type="button" disabled={reading} onClick={() => setDraft({ key: "", content: "" })}>
-          <Icon name="add" />{t("new_note")}
-        </button>
-      </div>
-      {problem && <p className="setting-error" role="alert">{problem}</p>}
-      {(loading || reading || !entries.length && !problem) && <p className="settings-caption" role="status">
-        {t(loading || reading ? "running" : "database_empty")}
-      </p>}
-      {entries.length > 0 && <ul className="workspace-memory-list setting-group" aria-busy={loading || reading}>
-        {entries.map((entry) => <li key={entry.key}>
-          <ToolEntry title={entry.key} detail={entry.snippet} navigate disabled={loading || reading}
-            onClick={() => openEntry(entry.key)} />
-        </li>)}
-      </ul>}
-      {cursor && <div className="workspace-tool-actions">
-        <button type="button" className="text-button" disabled={loading || reading} onClick={() => {
-          setLoading(true);
-          setProblem("");
-          load(++version.current, cursor);
-        }}>{t("load_more")}</button>
-      </div>}
-    </ToolPane>
-    <Surface>{draft && <MemoryEditor {...{ draft, setDraft, t, call }} close={() => setDraft(null)} mutate={() => {
-      setDraft(null);
-      setRefresh((value) => value + 1);
-    }} />}</Surface>
   </Modal>;
 }
 

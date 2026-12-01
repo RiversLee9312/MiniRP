@@ -1,6 +1,6 @@
 {
   "family": "Material Symbols Rounded",
-  "source": "https://fonts.gstatic.com/l/font?kit=syl0-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvDmUSVOK7BDB_Qb9vUSzq3wzLK-P0J-V_Zs-QtQth3-jOcbTCVpeRL2w5rwZu2rIelXxKRNccDe81u7DANSS1DH1lE6hjYcjkbXcFSQLJL7F4wWJAVsay9kJmM6YXgkdaHRskHWV6iMlm-tNIqW0xkozWDWC_NQBPtWNsUGPc&skey=70ddea8fe54d532e&v=v388",
+  "source": "https://fonts.gstatic.com/l/font?kit=syl0-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvDmUSVOK7BDB_Qb9vUSzq3wzLK-P0J-V_Zs-QtQth3-jOcbTCVpeRL2w5rwZu2rIelXxeRNscDe81u7DANSS1DH1lE6hjbcz4aXsBdQbFbqErZjzBjCVvHAO4cdBCpI9ZdJpOdg_LC_j5oHrDcVtZp41Ug9O-FfXOxG85EmW-2qhtVdAhg0w&skey=70ddea8fe54d532e&v=v388",
   "version": "v388",
   "axes": {
     "opsz": 24,
@@ -15,8 +15,10 @@
     "arrow_downward",
     "arrow_forward",
     "arrow_upward",
+    "auto_awesome",
     "battery_saver",
     "browse",
+    "chat_bubble",
     "check",
     "chevron_left",
     "chevron_right",
@@ -30,6 +32,8 @@
     "expand_more",
     "extension",
     "fork_right",
+    "format_quote",
+    "groups",
     "info",
     "language",
     "license",
@@ -49,9 +53,9 @@
     "visibility",
     "visibility_off"
   ],
-  "sha256": "78b5f0d4cba05c6474205f4f8b51228038a7be2cc6593b1eb25add5a149eddd1",
+  "sha256": "194fcba7d263ccf4cfa4ee5ca5c6aa24ad7d6b159aa9de3c2c3cbaef94eadc60",
   "web": {
-    "source": "https://fonts.gstatic.com/l/font?kit=syl7-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvLgyidOK7BDB_Qb9vUdV6_gjDK-P3JuF_Zs-obHph2-jOcZTKPq96lVPKyperTyiiOFnnPQfYNad94-iIfVzNQCk5Aq0liFjJ3ADCry6050_6pZK4Xw8qH_ESgFYPpOnEejQptmcTE8q0mFbZwsmVtkHY&skey=70ddea8fe54d532e&v=v388",
+    "source": "https://fonts.gstatic.com/l/font?kit=syl7-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvLgyidOK7BDB_Qb9vUdV6_gjDK-P3JuF_Zs-obHph2-jOcZTKPq96lVPKyperTyiiOFnnPQfYNad94-iIfVzNQCk5AsEliHrLnntQyETCk1GfJxn6_mFadPOLMs4gzVrOJhw5HmVdux_TCvuAa94UsCFYlaOgeQUUk&skey=70ddea8fe54d532e&v=v388",
     "version": "v388",
     "axes": {
       "opsz": 24,
@@ -70,6 +74,7 @@
       "arrow_forward",
       "arrow_upward",
       "auto_awesome",
+      "battery_saver",
       "browse",
       "chat_bubble",
       "check",
@@ -86,13 +91,16 @@
       "extension",
       "fork_right",
       "format_quote",
+      "groups",
       "info",
       "language",
       "license",
       "menu",
       "more_horiz",
+      "notifications",
       "palette",
       "play_arrow",
+      "reply",
       "schedule",
       "search",
       "settings",
@@ -103,6 +111,6 @@
       "visibility",
       "visibility_off"
     ],
-    "sha256": "1bbe70a548c998e7bf0176e06417efb2a4695dcf69d055870749923493648549"
+    "sha256": "3e6afa1a6ae92bc3459dc7a003fd4ac896255aa1151ee75ca69b7f94e9614e7c"
   }
 }

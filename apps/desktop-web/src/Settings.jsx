@@ -3,7 +3,7 @@ import { languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
 import { Confirm, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
 import { modelMetadata, Models } from "./ModelSettings.jsx";
-import { PluginMarkdown, PluginSetting, settingTitle } from "./WorkspaceTools.jsx";
+import { PluginMarkdown, PluginSetting, settingTitle, useSettingPageRequest } from "./WorkspaceTools.jsx";
 
 const protocols = {
   openai: "OpenAI Chat Completions", responses: "OpenAI Responses", anthropic: "Anthropic Messages",
@@ -177,6 +177,10 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
   const scrollPositions = useRef(new Map());
   const { kind, key, item } = route.at(-1);
   const { templates, preset } = workspace;
+  useSettingPageRequest(item, locale, preset, (loaded) => {
+    setRoute((current) => current.at(-1).item === item
+      ? [...current.slice(0, -1), { kind, key, item: loaded }] : current);
+  }, setProblem);
   const providers = settings.providers || [];
   const agents = settings.agents || empty;
   const research = settings.research || empty;
@@ -189,7 +193,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
   useLayoutEffect(() => {
     if (key === "home" && returnFocus.current === null) return;
     const root = pane.current;
-    const origin = Array.from(root.querySelectorAll("[data-route]")).find((element) => element.dataset.route === returnFocus.current);
+    const origin = returnFocus.current && root.querySelector(`[data-route="${CSS.escape(returnFocus.current)}"]`);
     (origin || root).focus({ preventScroll: true });
     root.closest(".dialog-content").scrollTop = returnFocus.current === null
       ? 0 : scrollPositions.current.get(key) || 0;
@@ -244,7 +248,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   const declaredSettings = {
     t, locale, preset, work, disabled: saving,
-    openPage: (keys) => work(async () => enter("declared", (await send("plugin_page", { ...keys, locale })).item)),
+    openPage: (node) => enter("declared", { ...node, loadingPage: true }),
     update: (keys, value) => work(async () => {
       await send("plugin_setting", { ...keys, value });
       if (kind !== "declared") return;
@@ -271,8 +275,12 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
       {problem && <p className="setting-error" role="alert">{problem}</p>}
       {kind === "declared" && <PluginMarkdown item={item} preset={preset} />}
-      {nodes?.length > 0 && <div className="setting-group">
-        {nodes.map((node) => <PluginSetting key={node.key} item={node} settings={declaredSettings} />)}
+      {nodes?.length > 0 && <div className="setting-group" data-license-index={item?.plugin === "base" && key === "notices" || undefined}>
+        {item?.plugin === "base" && key === "notices" ? nodes.map((node) =>
+          <button type="button" key={node.key} data-route={node.key} className="settings-row settings-link"
+            onClick={() => declaredSettings.openPage(node)} disabled={saving}>
+            <span dir="auto">{settingTitle(node, locale, t)}</span>
+          </button>) : nodes.map((node) => <PluginSetting key={node.key} item={node} settings={declaredSettings} />)}
       </div>}
       {kind === "home" && !nodes.length && <p role="status" className="settings-caption">{t("running")}</p>}
       {kind === "language" && <Language {...{ t, preferences }} change={setPreferences} />}

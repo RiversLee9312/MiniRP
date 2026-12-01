@@ -71,7 +71,7 @@ internal fun RoomLoadingScreen(loading: RoomLoading, stop: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    stringResource(R.string.running),
+                    stringResource(if (loading.creating) R.string.creating_room else R.string.opening_room),
                     modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
                 )

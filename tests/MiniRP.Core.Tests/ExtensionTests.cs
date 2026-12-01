@@ -1170,6 +1170,7 @@ public sealed class ExtensionTests
         var bryn = requests.Single(request => request != ada);
         var loading = events.Last(item => item.GetString("kind") == "room_loading");
         var room = loading.GetString("room");
+        Assert.IsTrue(loading.GetBoolean("creating"));
         Assert.AreEqual(0, loading.GetInt32("ready"));
         Assert.AreEqual(2, loading.GetInt32("total"));
         CollectionAssert.AreEqual(new[] { "Watch the navigation lights.", "Read the watch roster." },
@@ -1270,6 +1271,33 @@ public sealed class ExtensionTests
         ReplyTool(engine, brynReady, "room_ready", new());
         await Until(engine, "loaded", scripts, Observe);
         Assert.AreEqual(1d, loading.Last()["progress"]!.GetValue<double>());
+    }
+
+    [TestMethod]
+    public void EnsembleBranchesRestoreTheRoomAtTheSelectedPublicOrPrivateMessage()
+    {
+        var root = NewRoot();
+        var preset = WriteEnsemblePreset(root);
+        var world = new Workspace(root, seedDefaultPreset: false);
+        world.Select(preset, null);
+        var room = new EnsembleConversation(world, () => ConversationVersions.Capture(world, new Dictionary<string, AgentSession>()));
+        foreach (var scene in new[] { room.List()[0].GetString("id"), room.OpenDirectChat("ada") })
+        {
+            var input = room.Post(scene, "", "user", "A branching point");
+            var reply = room.Post(scene, "ada", "assistant", "An answer");
+            room.Post(scene, "", "user", "A later message");
+            foreach (var after in new[] { false, true })
+            {
+                var fork = ConversationVersions.Fork(world, (after ? reply : input).GetString("id"), [],
+                    afterReply: after, seedDraft: !after, sceneBlocks: room.Blocks(scene));
+                var copy = new Workspace(root, seedDefaultPreset: false);
+                copy.Select(preset, fork.Id);
+                var history = new EnsembleConversation(copy).Blocks(scene);
+                Assert.AreEqual(after, history.Any(block => block.GetString("id") == reply.GetString("id")));
+                Assert.IsFalse(history.Any(block => block.GetString("content") == "A later message"));
+                Assert.AreEqual(after ? "" : "A branching point", copy.Chat.GetObject("draft").GetString("text"));
+            }
+        }
     }
 
     [TestMethod]
@@ -2617,6 +2645,7 @@ public sealed class ExtensionTests
     [TestMethod]
     [DataRow("deepseek")]
     [DataRow("mwmbl")]
+    [DataRow("empty-api")]
     [DataRow("browser-cn")]
     [DataRow("browser-us")]
     public async Task BaseSearchCachesTheEditedResultAsset(string source)
@@ -2640,7 +2669,7 @@ public sealed class ExtensionTests
         Assert.IsTrue(Offers(first, "search"));
         Assert.IsFalse(Offers(first, "real_search"));
         ReplyTool(engine, first, "search", new() { ["query"] = "fixture terms" });
-        ReplyTool(engine, await NextModel(engine, scripts), "real_search", new() { ["query"] = "fixture terms", ["limit"] = 55 });
+        ReplyTool(engine, await NextModel(engine, scripts), "real_search", new() { ["query"] = "fixture terms", ["limit"] = 55, ["browser_fallback"] = browserFallback });
         var request = await NextModel(engine, scripts);
         if (configuredSearch)
         {
@@ -2662,7 +2691,14 @@ public sealed class ExtensionTests
             { ["url"] = url, ["title"] = "Fixture result", [snippetField] = "Original snippet" }) };
 
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
-            ["data"] = browserFallback ? """{"results":[]}""" : JsonValues.Serialize(Result(configuredSearch ? "snippet" : "content")) });
+            ["data"] = browserFallback || source == "empty-api" ? """{"results":[]}""" : JsonValues.Serialize(Result(configuredSearch ? "snippet" : "content")) });
+        if (source == "empty-api")
+        {
+            var refinement = await NextModel(engine, scripts, item => Assert.AreNotEqual("browser_request", item.GetString("kind")));
+            Assert.IsTrue(Offers(refinement, "submit_search_results"));
+            Assert.AreEqual(0, LastResult(refinement).GetArray("results").Count);
+            return;
+        }
         var browserUrls = new List<string>();
         var closedJobs = new HashSet<string>();
         void ObserveBrowser(JsonObject item)
@@ -3789,15 +3825,19 @@ public sealed class ExtensionTests
         StringAssert.Contains(second.GetString("body"), "OpenUI test catalog");
 
         ReplyDelta(second, new() { ["content"] = "Before\n````markdown\n```openui-lang\nliteral\n```\n````\n``" });
-        ReplyDelta(second, new() { ["content"] = "`openui-lang\nroot = Col([title])\n" });
+        ReplyDelta(second, new() { ["content"] = "`openui-lang collapsed\nroot = Col([title])\n" });
         var fragment = await Until(engine, "open_ui_delta");
         Assert.AreEqual("root = Col([title])\n", fragment.GetString("text"));
         ReplyDelta(second, new() { ["content"] = "title = Title(\"Estimate\")\n``" });
-        ReplyDelta(second, new() { ["content"] = "`\nAfter" }, done: true);
+        ReplyDelta(second, new() { ["content"] = "`\nBetween\n```openui-lang\nroot = Col([])\n```\nAfter" }, done: true);
         await Until(engine, "completed");
 
         var blocks = engine.Workspace.Chat.GetArray("blocks");
-        var surface = blocks.Single(block => block.GetString("open_ui").Length > 0);
+        var surfaces = blocks.Where(block => block.GetString("open_ui").Length > 0).ToArray();
+        Assert.AreEqual(2, surfaces.Length);
+        var surface = surfaces[0];
+        Assert.IsFalse(surfaces[1].GetBoolean("open_ui_collapsed"));
+        Assert.IsTrue(surface.GetBoolean("open_ui_collapsed"));
         Assert.AreEqual("root = Col([title])\ntitle = Title(\"Estimate\")\n", surface.GetString("open_ui"));
         StringAssert.Contains(blocks.First(block => block.GetString("content").StartsWith("Before")).GetString("content"),
             "```openui-lang\nliteral");

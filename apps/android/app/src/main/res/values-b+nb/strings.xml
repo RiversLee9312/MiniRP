@@ -179,6 +179,9 @@
     <string name="export_preset">Eksporter forhåndsinnstilling</string>
     <string name="export_save">Eksporter lagring</string>
     <string name="import_save">Importer lagring</string>
+    <string name="opening_room">Åpner rom</string>
+    <string name="creating_room">Oppretter rom</string>
+    <string name="search_subagent">Underagent for søk</string>
     <string name="plugin_agent">Underordnet agent for programtillegg</string>
     <string name="subagents">Underagenter</string>
     <string name="use_preset_model">Bruk forhåndsinnstillingens modell</string>
@@ -220,6 +223,7 @@
     <string name="tool_arguments">Argumenter</string>
     <string name="tool_result">Resultat</string>
     <string name="quote_reply">Siter</string>
+    <string name="ensemble_group_chats">Gruppechatter</string>
     <string name="ensemble_private_messages">Private meldinger</string>
     <string name="ensemble_member_thinking">%1$s tenker</string>
     <string name="ensemble_out_of_story">Disse meldingene er utenfor historien og sendes som systemmeldinger.</string>

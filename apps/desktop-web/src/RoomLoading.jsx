@@ -29,7 +29,7 @@ function LoadingCaption({ text, reducedMotion }) {
   </p>;
 }
 
-function LoadingProgress({ progress, ready, total, declared, reducedMotion, t }) {
+function LoadingProgress({ progress, ready, total, declared, reducedMotion, status }) {
   const track = useRef(null);
   const target = useRef(null);
   useLayoutEffect(() => {
@@ -56,7 +56,7 @@ function LoadingProgress({ progress, ready, total, declared, reducedMotion, t })
     return () => cancelAnimationFrame(frame);
   }, [reducedMotion]);
   return <div className="loading-progress" ref={track}>
-    <progress className="sr-only" max={1} value={progress} aria-label={t("running")} />
+    <progress className="sr-only" max={1} value={progress} aria-label={status} />
     <div className="progress-track" aria-hidden="true"><span /><span /></div>
   </div>;
 }
@@ -65,6 +65,7 @@ export function RoomLoading({ loading, title, stop, t }) {
   const [index, setIndex] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(motionPreference.matches);
   const { ready, total, messages, progress } = loading;
+  const status = t(loading.creating ? "creating_room" : "opening_room");
   useEffect(() => {
     const change = (event) => setReducedMotion(event.matches);
     motionPreference.addEventListener("change", change);
@@ -76,15 +77,15 @@ export function RoomLoading({ loading, title, stop, t }) {
     return () => clearInterval(timer);
   }, [messages.length]);
 
-  return <Modal title={t("running")} close={stop} heading={false} className="room-loading-modal" t={t}>
+  return <Modal title={status} close={stop} heading={false} className="room-loading-modal" t={t}>
     <section className="room-loading">
       <span className="loading-emblem" aria-hidden="true"><Icon name="auto_awesome" /></span>
       <div className="loading-heading">
-        <h2 dir="auto">{title || t("running")}</h2>
-        {title && <span>{t("running")}</span>}
+        <h2 dir="auto">{title || status}</h2>
+        {title && <span>{status}</span>}
       </div>
       {messages[index] && <LoadingCaption text={messages[index]} reducedMotion={reducedMotion} key={index} />}
-      <LoadingProgress {...{ progress, ready, total, reducedMotion, t }} declared={loading.declared_progress} />
+      <LoadingProgress {...{ progress, ready, total, reducedMotion, status }} declared={loading.declared_progress} />
       <button className="text-button" type="button" onClick={stop}>{t("stop")}</button>
     </section>
   </Modal>;

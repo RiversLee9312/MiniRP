@@ -28,7 +28,6 @@ internal class AttachmentFileProvider : FileProvider()
 
 internal class AttachmentStore(private val context: Context) {
     companion object {
-        val documentTypes = arrayOf("audio/*", "application/pdf", "text/*", "application/json", "application/xml")
         private val storedId = Regex("(?:[0-9a-f]{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", RegexOption.IGNORE_CASE)
     }
 

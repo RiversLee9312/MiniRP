@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -138,6 +140,7 @@ internal fun AgentPanel(
     blocks: List<TraceBlock>,
     displayAssets: DisplayAssets?,
     onClose: () -> Unit,
+    navigationHandlesBack: Boolean = false,
     locked: Boolean = false,
     canSwitchPreset: Boolean = true,
     canExportTranscript: Boolean = false,
@@ -181,30 +184,26 @@ internal fun AgentPanel(
     LaunchedEffect(locked, canSwitchPreset) {
         if ((!locked || !canSwitchPreset) && drawer.isOpen) drawer.close()
     }
-    FullSheet(
-        title,
-        onClose,
-        onBack = back.takeIf { trace != null || activity != null && (conversation != null || activity.owner.isNotBlank()) },
-        actions = {
-            if (selected != null) {
-                val run = selectedRun(selected, trace)
-                SubagentAction(run.children.size, hideWhenEmpty = true) {
-                    openSubagents(listOf(trace.owner, selected.id, run.id).filter(String::isNotBlank).joinToString("/"))
-                }
-            } else if (conversation != null && activity == null && trace == null) {
-                SubagentAction(workers.size, hideWhenEmpty = true) { openSubagents() }
-                ExportTranscriptButton({ onExportTranscript("", "") }, canExportTranscript && canSwitchPreset)
+    val innerBack = back.takeIf { trace != null || activity != null && (conversation != null || activity.owner.isNotBlank()) }
+    val actions: @Composable () -> Unit = {
+        if (selected != null) {
+            val run = selectedRun(selected, trace)
+            SubagentAction(run.children.size, hideWhenEmpty = true) {
+                openSubagents(listOf(trace.owner, selected.id, run.id).filter(String::isNotBlank).joinToString("/"))
             }
-        },
-        draftControls = if (parent == AgentRole.Preset && conversation != null) DraftPresetControls(
-            locked,
-            canSwitchPreset,
-            drawer,
-            { library(drawer) },
-            { scope.launch { drawer.open() } },
-            onSettings,
-        ) else null,
-    ) {
+        } else if (conversation != null && activity == null && trace == null) {
+            SubagentAction(workers.size, hideWhenEmpty = true) { openSubagents() }
+            ExportTranscriptButton({ onExportTranscript("", "") }, canExportTranscript && canSwitchPreset)
+        }
+    }
+    var hasWorkerNavigation by rememberSaveable { mutableStateOf(false) }
+    val workerNavigation = conversation == null || workers.isNotEmpty() || hasWorkerNavigation
+    if (workerNavigation && !hasWorkerNavigation) SideEffect { hasWorkerNavigation = true }
+    val body: @Composable ColumnScope.() -> Unit = body@{
+        if (!workerNavigation) {
+            currentConversation?.invoke(Modifier.weight(1f).fillMaxWidth())
+            return@body
+        }
         val start = if (conversation == null) AgentPanelRoute.Subagents() else AgentPanelRoute.Conversation
         PageNavHost(navigation, start, Modifier.weight(1f).fillMaxWidth()) {
             composable<AgentPanelRoute.Conversation> {
@@ -251,8 +250,34 @@ internal fun AgentPanel(
                 }
             }
         }
-        snackbarHost()
+        if (conversation == null) snackbarHost()
     }
+    if (conversation == null) {
+        FullSheet(title, onClose, onBack = innerBack, actions = actions, content = body)
+        return
+    }
+    val leave = innerBack ?: { if (!locked) onClose() }
+    androidx.activity.compose.BackHandler(enabled = innerBack == null && drawer.isClosed && (locked || !navigationHandlesBack)) { leave() }
+    val page: @Composable () -> Unit = {
+        PageScaffold(topBar = {
+            TopAppBar(title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (locked && innerBack == null) {
+                        if (canSwitchPreset) IconButton(onClick = { scope.launch { drawer.open() } }) { Symbol("menu", stringResource(R.string.open_menu)) }
+                    } else IconButton(onClick = leave) { Symbol("arrow_back", stringResource(R.string.back)) }
+                },
+                actions = {
+                    actions()
+                    if (locked && innerBack == null) IconButton(onClick = onSettings) { Symbol("settings", stringResource(R.string.settings)) }
+                })
+        }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
+            Column(Modifier.fillMaxSize(), content = body)
+        }
+    }
+    if (locked && canSwitchPreset) {
+        ModalNavigationDrawer(modifier = Modifier.testTag("agent-page"), drawerState = drawer,
+            drawerContent = { library(drawer) }, content = page)
+    } else Box(Modifier.fillMaxSize().testTag("agent-page")) { page() }
 }
 
 @Composable

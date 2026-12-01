@@ -16,6 +16,10 @@ Android 和 Windows x64 的安装包包含同一份 x86-64 Alpine 镜像和各�
 
 宿主提供 FFmpeg 运行时时，ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent 和插件创建的 TemporaryAgent 均可激活这两个技能。TemporaryAgent 可通过标准输出在本会话内生成临时 Asset。
 
+`image2` 输入通过 `minirp:frame-%d` 按 `read_assets` 的声明顺序读取图片，从 0 开始计数。导出单张 JPEG 时，将 `image2` 输出指向一个已声明的可写 Asset。`lavfi` 可直接生成测试画面和测试音。
+
+外部滤镜资源同样通过 Asset 提供。Whisper 的 `model` 需要 whisper.cpp 模型，`arnndn` 的 `model` 需要降噪模型，OCR 的 `datapath` 接收与 `language` 匹配的单个 traineddata 文件。`drawtext` 的 `fontfile` 和字幕滤镜的 `fontsdir` 都接收字体文件 Asset。
+
 - 探测媒体时可以传入 `["-v","error","-show_streams","-show_format","-of","json","<输入 Asset URL>"]`。`ffprobe` 同时返回短文本结果和标准输出 Asset。
 - 转码时可先创建可写 Asset，再传入 `["-nostdin","-y","-i","<输入 Asset URL>","-ar","24000","-f","wav","<输出 Asset URL>"]`。Asset URL 没有扩展名，使用 `-f` 指定输出格式。
 - 编码 H.264 MP4 时可用 `-c:v libx264 -pix_fmt yuv420p -f mp4`。可用 `-preset` 和 `-crf` 调整速度和质量。两遍编码可用 `-passlogfile <日志 Asset URL> -x264-params mbtree=0`，在第一遍声明可写日志 Asset，第二遍将同一 URL 声明为输入。
@@ -39,6 +43,6 @@ Linux user-mode 的 `-R` 参数预留来宾虚拟地址区间。x86-64 的高地
 3. Windows 从 QEMU 项目列出的 Windows 分发源安装或解包 QEMU。运行 `eng/container/prepare-windows.ps1 -Qemu <QEMU目录> -Destination artifacts/container-runtime/windows`，再运行 `eng/build-desktop.ps1`。构建把 QEMU 的 x86-64 目标、依赖和镜像复制到桌面产物。检查软件包时用新目录解压启动，确认无需系统 PATH 中的 QEMU。
 4. 用 `eng/curl/build.sh` 构建宿主 curl。准备 curl 8.23.0、Mbed TLS 3.6.7、libssh2 1.11.1、nghttp2 1.71.0、zlib 1.4 和 Mozilla CA bundle。Android 还使用 OpenLDAP 2.6.16 和 Linux 主机版 NDK。Linux 目标使用系统 OpenLDAP 开发库，可选 `eng/curl/build.sh linux`。构建输出放入对应的 `artifacts/curl-runtime/android`、`artifacts/curl-runtime/windows` 或 `artifacts/curl-runtime/linux`。协议和可选特性可通过对应产物的 `--version` 查看。
 5. Linux 宿主可使用发行版的 `qemu-system-x86_64`，或通过 `MINIRP_QEMU_RUNTIME` 随包放入兼容的 QEMU。用 `eng/build-desktop.sh` 和相同的 Alpine 镜像构建带 TUI 与 WebUI 的 Linux 产物。
-6. 验证并解包 [FFmpeg 8.1.3 源码](https://ffmpeg.org/download.html#releases)，准备 [x264 源码](https://www.videolan.org/developers/x264.html)的修订 `31e19f92f00c7003fa115047ce50978bc98c3a0d`。运行 `sh eng/ffmpeg/build.sh <android|windows|linux> <FFmpeg 源码目录> <构建目录> <运行时目录> <x264 源码目录>`。Linux 构建使用 zlib 开发包。Windows 使用 MinGW-w64，可通过 `MINIRP_MINGW_LICENSE` 指定工具链的运行时许可文本。Android 用 Linux 主机版 NDK，路径通过 `ANDROID_NDK_ROOT` 指定。三端默认从 `artifacts/ffmpeg-x264-runtime/<平台>` 打包，可通过 Windows 和 Android 的 `-FfmpegRuntime` 参数或 Linux 的 `MINIRP_FFMPEG_RUNTIME` 指定位置。运行时目录包含 GPL 许可文本与对应源码归档。
+6. 验证并解包 [FFmpeg 8.1.3 源码](https://ffmpeg.org/download.html#releases)，准备 [x264 源码](https://www.videolan.org/developers/x264.html)的修订 `31e19f92f00c7003fa115047ce50978bc98c3a0d`。滤镜依赖使用固定的 vcpkg 修订 `ed403b337098c6dab8fbdf4dfdba9ec89612eb27`。设置 `VCPKG_ROOT`，运行 `sh eng/ffmpeg/dependencies.sh <android|windows|linux> <依赖构建目录>`，将输出的目标前缀设为 `MINIRP_FFMPEG_DEPS`。构建环境需要 Python 3.11+、CMake、Ninja、Autotools（含 autoconf-archive）、pkg-config 和对应的 C/C++ 工具链。运行 `sh eng/ffmpeg/build.sh <android|windows|linux> <FFmpeg 源码目录> <构建目录> <运行时目录> <x264 源码目录>`。Linux 构建使用 zlib、libva 和 libdrm 开发包。Windows 使用 MinGW-w64，可通过 `MINIRP_MINGW_LICENSE` 指定工具链的运行时许可文本。Android 用 Linux 主机版 NDK，路径通过 `ANDROID_NDK_ROOT` 指定。三端默认从 `artifacts/ffmpeg-complete-runtime/<平台>` 打包，可通过 Windows 和 Android 的 `-FfmpegRuntime` 参数或 Linux 的 `MINIRP_FFMPEG_RUNTIME` 指定位置。运行时目录包含 GPL 许可文本与对应源码归档。
 
 相关实现见 [QEMU 启动参数](https://www.qemu.org/docs/master/system/invocation.html)、[WHPX 加速](https://www.qemu.org/docs/master/system/whpx.html)、[Termux 无界面 QEMU](https://github.com/termux/termux-packages/tree/master/packages/qemu-system-x86-64-headless)和 [ext4 日志](https://docs.kernel.org/filesystems/ext4/journal.html)。

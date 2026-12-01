@@ -179,6 +179,9 @@
     <string name="export_preset">Exportar predefinição</string>
     <string name="export_save">Exportar dados salvos</string>
     <string name="import_save">Importar dados salvos</string>
+    <string name="opening_room">Abrindo sala</string>
+    <string name="creating_room">Criando sala</string>
+    <string name="search_subagent">Subagente de pesquisa</string>
     <string name="plugin_agent">Subagente de plugins</string>
     <string name="subagents">Subagentes</string>
     <string name="use_preset_model">Usar o modelo da predefinição</string>
@@ -220,6 +223,7 @@
     <string name="tool_arguments">Argumentos</string>
     <string name="tool_result">Resultado</string>
     <string name="quote_reply">Citar</string>
+    <string name="ensemble_group_chats">Conversas em grupo</string>
     <string name="ensemble_private_messages">Mensagens privadas</string>
     <string name="ensemble_member_thinking">%1$s está pensando</string>
     <string name="ensemble_out_of_story">Estas mensagens estão fora da história e são enviadas como mensagens do sistema.</string>

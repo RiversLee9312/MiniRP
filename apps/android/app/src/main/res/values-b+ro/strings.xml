@@ -181,6 +181,9 @@
     <string name="export_preset">Exportă presetarea</string>
     <string name="export_save">Exportă salvarea</string>
     <string name="import_save">Importă salvarea</string>
+    <string name="opening_room">Se deschide camera</string>
+    <string name="creating_room">Se creează camera</string>
+    <string name="search_subagent">Subagent de căutare</string>
     <string name="plugin_agent">Subagent pentru extensii</string>
     <string name="subagents">Subagenți</string>
     <string name="use_preset_model">Folosește modelul presetării</string>
@@ -222,6 +225,7 @@
     <string name="tool_arguments">Argumente</string>
     <string name="tool_result">Rezultat</string>
     <string name="quote_reply">Citează</string>
+    <string name="ensemble_group_chats">Conversații de grup</string>
     <string name="ensemble_private_messages">Mesaje private</string>
     <string name="ensemble_member_thinking">%1$s se gândește</string>
     <string name="ensemble_out_of_story">Aceste mesaje sunt în afara poveștii și sunt trimise ca mesaje de sistem.</string>

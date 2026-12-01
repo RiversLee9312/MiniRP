@@ -179,6 +179,9 @@
     <string name="export_preset">صادر کردن پیش‌تنظیم</string>
     <string name="export_save">صادر کردن ذخیره</string>
     <string name="import_save">وارد کردن ذخیره</string>
+    <string name="opening_room">در حال باز کردن اتاق</string>
+    <string name="creating_room">در حال ساخت اتاق</string>
+    <string name="search_subagent">عامل فرعی جستجو</string>
     <string name="plugin_agent">عامل فرعی افزونه</string>
     <string name="subagents">عامل‌های فرعی</string>
     <string name="use_preset_model">استفاده از مدل پیش‌تنظیم</string>
@@ -220,6 +223,7 @@
     <string name="tool_arguments">آرگومان‌ها</string>
     <string name="tool_result">نتیجه</string>
     <string name="quote_reply">نقل‌قول</string>
+    <string name="ensemble_group_chats">گفتگوهای گروهی</string>
     <string name="ensemble_private_messages">پیام‌های خصوصی</string>
     <string name="ensemble_member_thinking">%1$s در حال فکر کردن است</string>
     <string name="ensemble_out_of_story">این پیام‌ها خارج از داستان هستند و به‌صورت پیام سیستمی فرستاده می‌شوند.</string>

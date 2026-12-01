@@ -7,7 +7,7 @@ const empty = Object.freeze({});
 const primaryRoles = { default: "system_default", chat: "chat", title: "title_model",
   image_description: "image_description_model", audio_description: "audio_description_model" };
 const descriptionKinds = { image_description: "image", audio_description: "audio" };
-const agentRoles = { env: "world", preset: "preset", search: "search_agent", fetch: "fetch_agent", plugin: "plugin_agent" };
+const agentRoles = { env: "world", preset: "preset", search: "search_subagent", fetch: "fetch_agent", plugin: "plugin_agent" };
 const choiceKey = (item) => item ? JSON.stringify([item.provider, item.model]) : "";
 const inheritedModel = (role) => descriptionKinds[role] ? "media_description_off" : role === "plugin" ? "use_preset_model"
   : role === "chat" || role === "default" ? "system_default" : "use_chat_model";
@@ -37,15 +37,33 @@ function includesQuery(query, ...values) {
   return terms.every((term) => haystack.includes(term));
 }
 
-export function ComposerModelPickers({ role, settings, select, manage, t, disabled, inline, agenticSearch }) {
+export function ComposerModelPickers({ role, settings, select, manage, t, disabled, inline }) {
   const [active, setActive] = useState("");
+  const strip = useRef(null);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    function measure() {
+      const bounds = row.getBoundingClientRect();
+      const chips = Array.from(row.children, chip => chip.getBoundingClientRect());
+      const left = Math.max(0, bounds.left - Math.min(...chips.map(chip => chip.left)));
+      const right = Math.max(0, Math.max(...chips.map(chip => chip.right)) - bounds.right);
+      row.style.setProperty("--fade-left", Math.min(16, left) + "px");
+      row.style.setProperty("--fade-right", Math.min(16, right) + "px");
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    for (const chip of row.children) observer.observe(chip);
+    row.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => { observer.disconnect(); row.removeEventListener("scroll", measure); };
+  }, [role, t]);
   const preset = role === "preset";
-  const roles = preset ? [role, "plugin"] : role === "chat" && agenticSearch ? [role, "search"] : [role];
+  const roles = preset ? [role, "plugin"] : role === "chat" ? [role, "search"] : [role];
   const choices = modelChoices(settings);
   const label = (agent) => t(primaryRoles[agent] || agentRoles[agent]);
   const current = settings.agents?.[active];
   return <>
-    <div className="composer-models" data-preset={preset} data-inline={inline}>
+    <div ref={strip} className="composer-models" data-inline={inline}>
       {roles.map((agent) => {
         const assigned = settings.agents?.[agent];
         const name = choices.find((item) => choiceKey(item) === choiceKey(assigned))?.name || assigned?.model || t("select_model");
@@ -53,7 +71,7 @@ export function ComposerModelPickers({ role, settings, select, manage, t, disabl
         return <button key={agent} type="button" className="outlined composer-model-chip" disabled={disabled}
           aria-label={`${title} · ${name}`} title={name} aria-haspopup="dialog" onClick={() => setActive(agent)}>
           <span className="composer-model-label">
-            {preset ? <><span>{title}</span><small dir="auto">{name}</small></> : <span>{title} · <bdi>{name}</bdi></span>}
+            <span>{title}</span><small dir="auto">{name}</small>
           </span>
           <Icon name="expand_more" />
         </button>;
@@ -168,6 +186,10 @@ function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, c
   const start = options.background_compact_at_percent ?? defaultBackgroundCompaction;
   const background = options.background_compaction !== false;
   const chosen = efforts?.includes(options.reasoning_effort);
+  const needsDescription = (kind) =>
+    (kind === "audio" && options.protocol && !["openai", "gemini"].includes(options.protocol)) ||
+    (Array.isArray(options.input_modalities) && !options.input_modalities.some((item) =>
+      item.toLowerCase() === kind || item.toLowerCase().startsWith(kind + "/")));
   const contextHelp = useId();
   const backgroundHelp = useId();
   return <>
@@ -180,9 +202,9 @@ function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, c
       {efforts?.length > 0 && !chosen && <small className="muted">{t("thinking_effort_default")}</small>}
     </label>
     <div className="setting-group">
-      <SettingToggle label={t("describe_images_for_model")} checked={Boolean(options.describe_images)}
+      <SettingToggle label={t("describe_images_for_model")} checked={options.describe_images ?? needsDescription("image")}
         onChange={(value) => patch("describe_images", value)} />
-      <SettingToggle label={t("describe_audio_for_model")} checked={Boolean(options.describe_audio)}
+      <SettingToggle label={t("describe_audio_for_model")} checked={options.describe_audio ?? needsDescription("audio")}
         onChange={(value) => patch("describe_audio", value)} />
     </div>
     <section className="stack">
@@ -234,7 +256,7 @@ function ModelOptionsDialog({ model, initial, t, close, save, provider, metadata
   const fetchDetails = provider.protocol === "ollama" && !advertised.length;
   const efforts = fetchDetails ? fetchedEfforts : advertised;
   const defaultsChanged = efforts?.length > 0 && JSON.stringify(efforts) !== JSON.stringify(initial.effort_levels);
-  const effectiveOptions = { ...provider, ...options };
+  const effectiveOptions = { ...provider, ...modelMetadata(metadata), ...options };
   const validThresholds = validCompaction(effectiveOptions);
   const canSave = validThresholds || !changedCompaction(effectiveOptions, { ...provider, ...initial });
   useEffect(() => {

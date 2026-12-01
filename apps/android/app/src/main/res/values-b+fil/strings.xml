@@ -188,6 +188,9 @@
     <string name="export_preset">I-export ang preset</string>
     <string name="export_save">I-export ang naka-save na laro</string>
     <string name="import_save">I-import ang naka-save na laro</string>
+    <string name="opening_room">Binubuksan ang kuwarto</string>
+    <string name="creating_room">Ginagawa ang kuwarto</string>
+    <string name="search_subagent">Subahente ng paghahanap</string>
     <string name="plugin_agent">Subahente ng plugin</string>
     <string name="subagents">Mga subahente</string>
     <string name="use_preset_model">Gamitin ang modelo ng preset</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">Mga argument</string>
     <string name="tool_result">Resulta</string>
     <string name="quote_reply">Sipiin</string>
+    <string name="ensemble_group_chats">Mga panggrupong chat</string>
     <string name="ensemble_private_messages">Mga pribadong mensahe</string>
     <string name="ensemble_member_thinking">Nag-iisip si %1$s</string>
     <string name="ensemble_out_of_story">Wala sa kuwento ang mga mensaheng ito at ipinapadala ang mga ito bilang mensahe ng system.</string>

@@ -46,10 +46,27 @@ internal fun DeclaredSettingsScreen(
     state: ChatState,
     model: ChatViewModel,
     modifier: Modifier = Modifier,
+    licenseIndex: Boolean = false,
     onPage: (AppRoute.PluginPage) -> Unit,
     onLink: (PluginSetting) -> Unit,
 ) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+    if (licenseIndex) {
+        LazyColumn(modifier.fillMaxSize(), contentPadding = settingsListPadding(0.dp, 0.dp)) {
+            items(items, key = { it.listKey }, contentType = { it.type }) { setting ->
+                Column {
+                    ListItem(
+                        content = { Text(SettingTitle(setting)) },
+                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                            onPage(AppRoute.PluginPage(setting.plugin, setting.key))
+                        },
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+        return
+    }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = settingsListPadding(16.dp, 16.dp)) {
         declaredSettingsRows(items, state, model, onPage, onLink)
     }
 }
@@ -97,7 +114,7 @@ internal fun BackgroundTurnsSettingsScreen(
         notificationsEnabled = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         onPauseOrDispose { }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = settingsListPadding(16.dp, 16.dp)) {
         item("background-turns") {
             ListItem(
                 content = { Text(stringResource(R.string.background_turns)) },
@@ -233,11 +250,15 @@ private fun SettingItem(
             else -> setting.value
         }
     when (setting.type) {
-        "markdown" -> {
-            val inline = setting.localizedMarkdown.ifBlank { setting.markdown }
-            val asset = setting.assetUrl.takeIf { setting.localizedMarkdown.isBlank() }.orEmpty()
+        "license-text" -> androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(setting.markdown, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+        "markdown", "openui" -> {
+            val isCard = setting.type == "openui"
+            val inline = if (isCard) "" else setting.localizedMarkdown.ifBlank { setting.markdown }
+            val asset = setting.assetUrl.takeIf { isCard || setting.localizedMarkdown.isBlank() }.orEmpty()
             val content by
-                produceState(inline, asset, inline) {
+                produceState(inline, asset, inline, state.preset) {
                     if (asset.isNotBlank()) {
                         try {
                             this.value = model.settingMarkdown(asset)
@@ -248,7 +269,14 @@ private fun SettingItem(
                         }
                     }
                 }
-            if (content.isNotEmpty()) Row(
+            if (isCard && content.isNotBlank()) {
+                val pages = remember { OpenUiPageCache() }
+                DisposableEffect(pages) { onDispose { pages.close() } }
+                val info = remember { org.json.JSONObject().put("appPlatform", "Android")
+                    .put("appVersion", com.minirp.app.BuildConfig.VERSION_NAME).toString() }
+                OpenUiReply(TraceBlock(setting.listKey, openUi = content, openUiTitle = title, openUiState = info),
+                    interactions = null, pages = pages)
+            } else if (content.isNotEmpty()) Row(
                 Modifier.padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {

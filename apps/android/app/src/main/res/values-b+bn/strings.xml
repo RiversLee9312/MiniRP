@@ -188,6 +188,9 @@
     <string name="export_preset">প্রিসেট রপ্তানি করুন</string>
     <string name="export_save">সংরক্ষিত অবস্থা রপ্তানি করুন</string>
     <string name="import_save">সংরক্ষিত অবস্থা আমদানি করুন</string>
+    <string name="opening_room">ঘর খোলা হচ্ছে</string>
+    <string name="creating_room">ঘর তৈরি হচ্ছে</string>
+    <string name="search_subagent">অনুসন্ধানের উপ-এজেন্ট</string>
     <string name="plugin_agent">প্লাগইনের উপ-এজেন্ট</string>
     <string name="subagents">উপ-এজেন্ট</string>
     <string name="use_preset_model">প্রিসেটের মডেল ব্যবহার করুন</string>
@@ -212,6 +215,7 @@
     <string name="tool_arguments">আর্গুমেন্ট</string>
     <string name="tool_result">ফলাফল</string>
     <string name="quote_reply">উদ্ধৃত করুন</string>
+    <string name="ensemble_group_chats">গ্রুপ চ্যাট</string>
     <string name="ensemble_private_messages">ব্যক্তিগত বার্তা</string>
     <string name="ensemble_member_thinking">%1$s ভাবছে</string>
     <string name="ensemble_out_of_story">এই বার্তাগুলো গল্পের অংশ নয় এবং সিস্টেম বার্তা হিসেবে পাঠানো হয়।</string>

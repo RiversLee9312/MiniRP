@@ -39,10 +39,12 @@ internal static class ConversationVersions
     }
 
     public static (string Id, string Input, JsonArray Attachments, JsonObject? OpenUiAction) Fork(
-        Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat")
+        Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat", JsonArray? sceneBlocks = null)
     {
         var blocks = workspace.Chat.GetArray("blocks");
-        var (position, version) = Find(blocks, blockId, afterReply, agent);
+        var source = sceneBlocks ?? blocks;
+        var (position, version) = Find(source, blockId, afterReply, agent, sceneBlocks is not null);
+        var marker = source[position]!;
 
         var root = VersionRoot(workspace, version);
         var id = WorkspaceIds.New();
@@ -53,7 +55,7 @@ internal static class ConversationVersions
 
         var prefix = new JsonArray();
         var sourceMessages = workspace.Chat.GetArray("messages");
-        foreach (var block in blocks.Take(afterReply ? position + 1 : position).Where(block => !PresetConversation.IsPreset(block)))
+        foreach (var block in blocks.Take(sceneBlocks is null ? (afterReply ? position + 1 : position) : marker.GetInt32("room_block_index")).Where(block => !PresetConversation.IsPreset(block)))
         {
             var copy = (JsonObject)block!.DeepClone();
             if (copy.ContainsKey("message_index"))
@@ -63,7 +65,7 @@ internal static class ConversationVersions
             prefix.AddNode(copy);
         }
         var messages = new JsonArray();
-        foreach (var message in sourceMessages.Take(blocks[position].GetInt32("message_index")).Where(message => !PresetConversation.IsPreset(message)))
+        foreach (var message in sourceMessages.Take(marker.GetInt32("message_index")).Where(message => !PresetConversation.IsPreset(message)))
         {
             messages.AddNode(JsonValues.Clone(message));
         }
@@ -92,22 +94,22 @@ internal static class ConversationVersions
                     Restore(snapshot, SessionFiles.Ensemble(Path.Combine(parent, id), participant, role));
             }
         }
-        var input = blocks[position].GetString("content");
-        var attachments = (JsonArray)blocks[position].GetArray("attachments").DeepClone();
-        var action = JsonValues.Clone(blocks[position]?["open_ui_action"]) as JsonObject;
+        var input = marker.GetString("content");
+        var attachments = (JsonArray)marker.GetArray("attachments").DeepClone();
+        var action = JsonValues.Clone(marker["open_ui_action"]) as JsonObject;
         if (seedDraft)
         {
-            branch["draft"] = Draft(blocks[position], agent);
+            branch["draft"] = Draft(marker, agent);
         }
         AtomicFile.Write(Path.Combine(parent, id + ".json"), JsonValues.Serialize(branch));
         return (id, input, attachments, action);
     }
 
-    public static (int Position, string Version) Find(JsonArray blocks, string blockId, bool reply, string agent)
+    public static (int Position, string Version) Find(JsonArray blocks, string blockId, bool reply, string agent, bool scene = false)
     {
         var position = blocks.ToList().FindIndex(block => block.GetString("id") == blockId);
         if (position >= 0 && blocks[position] is JsonObject marker && marker.GetString("agent", "chat") == agent &&
-            marker.GetString("kind", marker.GetString("role")) == (reply ? "reply_end" : "user") &&
+            (marker.GetString("kind", marker.GetString("role")) == (reply ? (scene ? "assistant" : "reply_end") : "user") || scene && !reply && marker.GetString("role") == "system") &&
             marker.GetString("version") is { Length: > 0 } version)
             return (position, version);
         throw new InvalidOperationException("This message has no saved version for this agent.");

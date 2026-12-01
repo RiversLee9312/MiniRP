@@ -409,7 +409,7 @@ public sealed partial class AgentSession : IDisposable
                 yield return extra;
             if (bindings.OpenUi() is { Length: > 0 and <= 60000 } openUi)
                 yield return new("interactive-ui",
-                    "Build a rich interactive answer if a dashboard, calculator, editable itinerary, visual explanation, or working tool helps the user.",
+                    "Actively use OpenUI to compose visually clear, well-laid-out replies. Use as many inline surfaces as the answer benefits from, wherever they belong, without waiting for a request for UI.",
                     new(), (_, _, _) => throw new InvalidOperationException("This skill renders OpenUI from the response."),
                     Instructions: openUi);
         }

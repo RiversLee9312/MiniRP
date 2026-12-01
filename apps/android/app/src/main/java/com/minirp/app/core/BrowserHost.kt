@@ -1,9 +1,9 @@
 package com.minirp.app.core
 
 import android.annotation.SuppressLint
+import com.minirp.app.MiniRPWebViews
 import android.content.Context
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlin.coroutines.resume
@@ -26,15 +26,7 @@ class BrowserHost(private val context: Context) : AutoCloseable {
     @SuppressLint("SetJavaScriptEnabled")
     private fun page(job: String): WebView =
         pages.getOrPut(job) {
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.setSupportMultipleWindows(false)
-                settings.setGeolocationEnabled(false)
-                settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            MiniRPWebViews.browser(context).apply {
                 layout(0, 0, 1280, 900)
                 webViewClient =
                     object : WebViewClient() {

@@ -29,6 +29,9 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
                 "Use an authorized Asset for media downloaded from the web. " +
                 (probe ? "For metadata use -v error -show_streams -show_format -of json followed by the input Asset URL. "
                         : "For H.264 MP4 use -c:v libx264 -pix_fmt yuv420p -f mp4. Choose the output format explicitly with -f. " +
+                          "For image2 input, minirp:frame-%d reads the images in read_assets order, starting at zero. " +
+                          "For filter files, bind each font, subtitle, LUT or model URL in read_assets. " +
+                          "For OCR, datapath is the traineddata Asset. For subtitles and ass, fontsdir accepts a font Asset. " +
                           "Use -nostdin and -y for unattended runs. ") +
                 "Run -version or -formats to inspect the runtime. Successful outputs are saved as Assets.");
     }
@@ -72,6 +75,13 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
                 await Stage(url, name);
                 files.AddNode(new JsonObject { ["url"] = url, ["name"] = name, ["write"] = false });
             }
+
+            if (media)
+                foreach (var file in files.OfType<JsonObject>())
+                {
+                    var index = Array.IndexOf(reads, file.GetString("url"));
+                    if (index >= 0) file["sequence"] = "minirp:frame-" + index;
+                }
 
             var reply = await port.CallHost(media ? "ffmpeg_run" : "curl_download", new()
             {

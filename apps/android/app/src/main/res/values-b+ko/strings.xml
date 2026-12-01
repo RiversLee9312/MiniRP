@@ -177,6 +177,9 @@
     <string name="export_preset">프리셋 내보내기</string>
     <string name="export_save">저장 데이터 내보내기</string>
     <string name="import_save">저장 데이터 가져오기</string>
+    <string name="opening_room">방 여는 중</string>
+    <string name="creating_room">방 만드는 중</string>
+    <string name="search_subagent">검색 하위 에이전트</string>
     <string name="plugin_agent">플러그인 하위 에이전트</string>
     <string name="subagents">하위 에이전트</string>
     <string name="use_preset_model">프리셋 모델 사용</string>
@@ -218,6 +221,7 @@
     <string name="tool_arguments">인수</string>
     <string name="tool_result">결과</string>
     <string name="quote_reply">인용</string>
+    <string name="ensemble_group_chats">그룹 채팅</string>
     <string name="ensemble_private_messages">개인 메시지</string>
     <string name="ensemble_member_thinking">%1$s 님이 생각 중</string>
     <string name="ensemble_out_of_story">이 메시지는 이야기 밖에서 시스템 메시지로 전송됩니다.</string>

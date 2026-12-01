@@ -91,11 +91,16 @@ public sealed class PluginUrlCompatibilityTests
             Assert.AreEqual("page", aboutLink.GetString("type"));
             Assert.AreEqual("base", aboutLink.GetString("plugin"));
             var about = runtime.Page("base", "about", "");
+            Assert.AreEqual("minirp://assets/minirp.base/app-info", about.GetArray("items")[0].GetString("assetUrl"));
             var notices = about.GetArray("items").Single(item => item.GetString("key") == "notices");
             Assert.AreEqual("base", notices.GetString("plugin"));
             var page = runtime.Page("base", "notices", "");
             Assert.IsTrue(JsonNode.DeepEquals(page, runtime.Page("licenses", "notices", "")));
-            var link = page.GetArray("items").Single(item => item.GetString("key") == "project-license").GetString("assetUrl");
+            Assert.IsTrue(page.GetArray("items").All(row => row.GetString("type") == "page"));
+            var component = runtime.Page("base", "license-sqlite", "");
+            StringAssert.Contains(component.GetArray("items")[0].GetString("markdown"), "SQLite Is Public Domain");
+            var project = runtime.Page("base", "license-minirp", "");
+            var link = project.GetArray("items").Single(item => item.GetString("key") == "project-license").GetString("assetUrl");
             Assert.AreEqual("minirp://assets/minirp.base/project-license", link);
 
             async Task<string> ReadLicense(string url)
@@ -111,6 +116,10 @@ public sealed class PluginUrlCompatibilityTests
                 finally { await runtime.CloseHostAsset(handle); }
             }
 
+            StringAssert.Contains(await ReadLicense(about.GetArray("items")[0].GetString("assetUrl")), "$appVersion");
+            var fullText = string.Concat(runtime.Page("base", "license-telephoto", "").GetArray("items")
+                .Select(row => row.GetString("markdown")));
+            StringAssert.Contains(fullText, "END OF TERMS AND CONDITIONS");
             var license = await ReadLicense(link);
             StringAssert.Contains(license, "MIT License");
             Assert.AreEqual(license, await ReadLicense("minichat://assets/minichat.licenses/project-license"));

@@ -62,8 +62,10 @@ if (process.argv.includes("--desktop")) {
         .replace("connect-src 'self' https://tiles.openfreemap.org", "connect-src 'none'"));
     await copyFile(join(here, "desktop-bridge.js"), join(output, "desktop-bridge.js"));
 } else {
-    await writeFile(join(output, "index.html"), index);
-    await writeFile(join(output, "tool.html"), toolPage(index));
+    // Embedded Android surfaces follow the native layout width when a warm view is reparented.
+    const android = index.replace("initial-scale=1", "initial-scale=1, minimum-scale=1");
+    await writeFile(join(output, "index.html"), android);
+    await writeFile(join(output, "tool.html"), toolPage(android));
 }
 await writeFile(join(output, "prompt.txt"), prompt);
 await writeFile(join(output, "card-prompt.txt"), cardPrompt);

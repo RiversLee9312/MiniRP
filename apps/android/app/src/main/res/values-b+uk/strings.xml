@@ -183,6 +183,9 @@
     <string name="export_preset">Експортувати пресет</string>
     <string name="export_save">Експортувати збереження</string>
     <string name="import_save">Імпортувати збереження</string>
+    <string name="opening_room">Відкриття кімнати</string>
+    <string name="creating_room">Створення кімнати</string>
+    <string name="search_subagent">Субагент пошуку</string>
     <string name="plugin_agent">Субагент для плагінів</string>
     <string name="subagents">Субагенти</string>
     <string name="use_preset_model">Використати модель пресета</string>
@@ -224,6 +227,7 @@
     <string name="tool_arguments">Аргументи</string>
     <string name="tool_result">Результат</string>
     <string name="quote_reply">Цитувати</string>
+    <string name="ensemble_group_chats">Групові чати</string>
     <string name="ensemble_private_messages">Приватні повідомлення</string>
     <string name="ensemble_member_thinking">%1$s думає</string>
     <string name="ensemble_out_of_story">Ці повідомлення поза сюжетом і надсилаються як системні.</string>

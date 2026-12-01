@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hrm.latex.renderer.Latex
+import com.hrm.latex.renderer.measure.LatexMeasurerState
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
@@ -39,7 +40,6 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownInlineContent
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -90,12 +90,35 @@ internal val chatMathAnnotator = markdownAnnotator { source, child ->
 }
 
 @Composable
-internal fun chatMathInlineContent(source: String, node: ASTNode) = markdownInlineContent(
-    rememberInlineFormulas(source, node),
+internal fun chatMathInlineContent(source: String, node: ASTNode, cache: TranscriptFormulas?) = markdownInlineContent(
+    if (cache == null) emptyMap() else rememberInlineFormulas(source, node, cache),
 )
 
+internal class TranscriptFormulas(
+    private val measurer: LatexMeasurerState,
+    private val config: LatexConfig,
+    private val dark: Boolean,
+) {
+    private val entries = android.util.LruCache<String, InlineTextContent>(64)
+    private val lock = Mutex()
+
+    fun cached(formula: String) = entries.get(formula)
+
+    suspend fun resolve(formula: String): InlineTextContent? = lock.withLock {
+        cached(formula) ?: measurer.inlineContent(formula, config, dark)?.also { entries.put(formula, it) }
+    }
+}
+
 @Composable
-private fun rememberInlineFormulas(source: String, node: ASTNode): Map<String, InlineTextContent> {
+internal fun rememberTranscriptFormulas(): TranscriptFormulas {
+    val dark = miniRPDarkTheme()
+    val config = latexConfig()
+    val measurer = rememberLatexMeasurer(config)
+    return remember(measurer, config, dark) { TranscriptFormulas(measurer, config, dark) }
+}
+
+@Composable
+private fun rememberInlineFormulas(source: String, node: ASTNode, cache: TranscriptFormulas): Map<String, InlineTextContent> {
     val formulas = remember(source, node) {
         buildMap {
             fun collect(child: ASTNode) {
@@ -106,20 +129,13 @@ private fun rememberInlineFormulas(source: String, node: ASTNode): Map<String, I
         }
     }
     if (formulas.isEmpty()) return emptyMap()
-    val dark = miniRPDarkTheme()
-    val config = latexConfig()
-    val measurer = rememberLatexMeasurer(config)
-    val lock = remember(measurer) { Mutex() }
-    val inline by produceState(emptyMap<String, InlineTextContent>(), formulas, measurer, dark) {
+    val initial = remember(formulas, cache) {
+        buildMap { for ((id, formula) in formulas) cache.cached(formula)?.let { put(id, it) } }
+    }
+    if (initial.size == formulas.size) return initial
+    val inline by produceState(initial, formulas, cache) {
         value = withContext(Dispatchers.Default) {
-            lock.withLock {
-                buildMap {
-                    for ((id, formula) in formulas) {
-                        ensureActive()
-                        measurer.inlineContent(formula, config, dark)?.let { put(id, it) }
-                    }
-                }
-            }
+            buildMap { for ((id, formula) in formulas) cache.resolve(formula)?.let { put(id, it) } }
         }
     }
     return inline
