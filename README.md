@@ -6,18 +6,27 @@
 
 [下载 Android、Windows 和 Linux 版](https://github.com/RiversLee9312/MiniRP/releases) · [预设玩法](docs/presets/workflows.md) · [插件开发](docs/plugins/getting-started.md)
 
-## 实际画面
+## 从一句设定到一局游戏：《最后一班潮渡》
 
-雨夜的深夜食堂开门了。左图是 Android 群像房间里的吧台，客人会接住店主的话继续聊；右图是聊天智能体生成的 OpenUI 迎客卡，三个候选客人直接出现在回复中。
+**建预设。** 玩家说：「我是守灯人，今夜要把一艘迷航的小船引进港。」摆渡人阿澜只能通过无线电联系。预设智能体把雾港、角色和开场写进预设，还给阿澜定了一条规则：她听得见守灯人，却看不见灯屋里发生了什么。
+
+**用大白话加玩法。** 玩家接着说：「每局开始有三格灯油，小船离港两段。跟阿澜说“点灯”就花一格油、靠近一段；到了港口才可以“靠岸”，提前靠岸要拦住。」玩家还想保留上一趟的记录。预设智能体把这项工作交给插件子智能体「潮渡灯油」，由它编写并调试插件。草稿里试了一次提前靠岸，插件返回拒绝；再读状态，三格油、两段水，一样没少。插件随后装进了这个预设。
 
 <p>
-  <img src="docs/screenshots/android-ensemble.webp" width="38%" alt="Android 群像对话。店主把水推给大鹏，骑手一边等蛋炒饭，一边聊起雨夜送单。" />
-  <img src="docs/screenshots/android-openui.webp" width="38%" alt="Android 聊天中的 OpenUI 迎客卡，列出雨停后在深夜食堂门外等候的客人。" />
+  <img src="docs/screenshots/tide-preset.webp" width="32%" alt="Android 创建预设：智能体列出已保存的角色、无线电规则和故事开场。" />
+  <img src="docs/screenshots/tide-request.webp" width="32%" alt="玩家在同一段对话里说明灯油、航程、靠岸和保存进度的要求。" />
+  <img src="docs/screenshots/tide-plugin.webp" width="32%" alt="预设智能体报告插件测试：提前靠岸被拦住，回读灯油、距离和局数均未改变。" />
 </p>
 
-桌面 WebUI 可以同时看到聊天列表和正文。下图在浏览器中打开了同一段吧台对话。图中智能体的回复由 OpenCode Go（Responses）的 DeepSeek V4.1 Flash 1017 在 Android 真机上生成。
+**进房间试一次。** 玩家先让阿澜提前靠岸。她试过后回话：「……试了。靠不上。」玩家这才第一次点灯。插件留下了两格油、还差一段水；阿澜从无线电里报出灯光的方位。问她刚才那一下算没算，她翻出同一张状态卡，没有再扣一次油。
 
-![桌面端的深夜食堂，左侧选中了吧台会话，右侧展示店主与大鹏的完整一轮对话。](docs/screenshots/web-chat.webp)
+<img src="docs/screenshots/tide-light.webp" width="340" alt="Android 聊天里的灯油状态卡显示剩余两格油、距岸一段，阿澜在卡片下方确认第一次点灯已算数。" />
+
+**靠岸后再翻值班簿。** 第二次点灯照完最后一段，阿澜系好缆绳。第一局记下了靠岸时还剩一格油，下一局重新补满三格。下面是在桌面 Edge 中导入这份手机存档后打开的原对话，可以沿着「上一局查询」的工具记录读到整趟航程。
+
+![桌面 WebUI 中的值班簿，记录了提前靠岸被拦、两次点灯、成功靠岸和下一局的初始状态。](docs/screenshots/tide-log.webp)
+
+以上智能体回复和插件都由 Android 真机上 OpenCode Go（Responses）的 DeepSeek V4.1 Flash 1017 在本次试玩中生成。
 
 ## 从一句话开始
 
