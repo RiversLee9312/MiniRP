@@ -1,16 +1,20 @@
 # MiniRP
 
-**原生 Agentic 角色扮演。用一句话交代你想玩什么。**
+MiniRP 是一款角色扮演应用。你可以用自己的话描述一个世界，也可以发来已有的角色卡或设定文档。智能体会和你一起定下角色与开场，还能把你想玩的规则写成插件，让它们在对话里生效。
 
-在 MiniRP 里，你可以把设定文档或角色卡发进对话，也可以直接描述脑海里的世界。智能体会读取资料、搭建预设、操作工具并保存结果。遇到需要你决定的玩法，它会在对话里问你。
+[下载 Android、Windows 或 Linux 版](https://github.com/RiversLee9312/MiniRP/releases) · [预设指南](docs/presets/workflows.md) · [插件开发](docs/plugins/getting-started.md)
 
-[下载 Android、Windows 和 Linux 版](https://github.com/RiversLee9312/MiniRP/releases) · [预设玩法](docs/presets/workflows.md) · [插件开发](docs/plugins/getting-started.md)
+## 试玩《最后一班潮渡》
 
-## 从一句设定到一局游戏：《最后一班潮渡》
+> 我是守灯人，今夜要把一艘迷航的小船引进港。
 
-**建预设。** 玩家说：「我是守灯人，今夜要把一艘迷航的小船引进港。」摆渡人阿澜只能通过无线电联系。预设智能体把雾港、角色和开场写进预设，还给阿澜定了一条规则：她听得见守灯人，却看不见灯屋里发生了什么。
+玩家希望摆渡人阿澜隔着雾，用无线电跟自己说话。预设智能体据此写好了角色和开场，也把无线电的限制写进了设定：阿澜听得见守灯人的话，看不见灯屋里的动作。
 
-**用大白话加玩法。** 玩家接着说：「每局开始有三格灯油，小船离港两段。跟阿澜说“点灯”就花一格油、靠近一段；到了港口才可以“靠岸”，提前靠岸要拦住。」玩家还想保留上一趟的记录。预设智能体把这项工作交给插件子智能体「潮渡灯油」，由它编写并调试插件。草稿里试了一次提前靠岸，插件返回拒绝；再读状态，三格油、两段水，一样没少。插件随后装进了这个预设。
+玩家又想给这趟夜航加一点难度：
+
+> 每局开始有三格灯油，小船离港两段。跟阿澜说“点灯”就花一格油、靠近一段；到了港口才可以“靠岸”，提前靠岸要拦住。
+
+玩家还希望下次能翻到上一趟的记录。预设智能体把这些要求交给插件子智能体。它写出「潮渡灯油」，试了一次提前靠岸：插件拦住了船，再查仍是三格油、两段航程。测试过的插件随后装进了这个预设。
 
 <p>
   <img src="docs/screenshots/tide-preset.webp" width="32%" alt="Android 创建预设：智能体列出已保存的角色、无线电规则和故事开场。" />
@@ -18,29 +22,30 @@
   <img src="docs/screenshots/tide-plugin.webp" width="32%" alt="预设智能体报告插件测试：提前靠岸被拦住，回读灯油、距离和局数均未改变。" />
 </p>
 
-**进房间试一次。** 玩家先让阿澜提前靠岸。她试过后回话：「……试了。靠不上。」玩家这才第一次点灯。插件留下了两格油、还差一段水；阿澜从无线电里报出灯光的方位。问她刚才那一下算没算，她翻出同一张状态卡，没有再扣一次油。
+进了房间，玩家故意让阿澜提前靠岸。无线电里传来一句：「……试了。靠不上。」等守灯人第一次点灯，阿澜才看见右舷的光。此时问她还剩多少油，对话里就能看到灯塔的状态：两格油，离岸一段。
 
 <img src="docs/screenshots/tide-light.webp" width="340" alt="Android 聊天里的灯油状态卡显示剩余两格油、距岸一段，阿澜在卡片下方确认第一次点灯已算数。" />
 
-**靠岸后再翻值班簿。** 第二次点灯照完最后一段，阿澜系好缆绳。第一局记下了靠岸时还剩一格油，下一局重新补满三格。下面是在桌面 Edge 中导入这份手机存档后打开的原对话，可以沿着「上一局查询」的工具记录读到整趟航程。
+第二次灯号把阿澜引进了港。玩家把手机存档导入桌面 WebUI，翻开值班簿，第一趟航程还在：两次点灯，靠岸时剩一格油。
 
 ![桌面 WebUI 中的值班簿，记录了提前靠岸被拦、两次点灯、成功靠岸和下一局的初始状态。](docs/screenshots/tide-log.webp)
 
-以上智能体回复和插件都由 Android 真机上 OpenCode Go（Responses）的 DeepSeek V4.1 Flash 1017 在本次试玩中生成。
-
-## 从一句话开始
-
-- **把设定变成可玩的预设。**「把这张角色卡和我的设定文档导进去，开场让我在码头收到一封匿名信。」PresetAgent 读取附件，整理角色、世界规则和故事开场。
-- **让剧情有资料可依。**「查一下灯塔守夜人以前是怎么值班的，用查到的细节来写今晚的巡查。」ChatAgent 可以让 SearchAgent 查找来源，必要时由 BrowserAgent 打开网页读取正文。
-- **把剧情变化记进世界。**「港口停电了，把这条事实记下来，推进到下一班岗。」在世界面板发给 EnvAgent，它会更新当前世界的状态。
-- **当场做出能用的界面。**「做一张补给计算卡，改人数和天数时马上算出要带多少食物。」Android 和桌面 WebUI 都可以在回复中直接展示可操作的 OpenUI 组件。
-- **给预设加一项长期玩法。**「给这个预设做一个线索板，把找到的线索保存下来。」PresetAgent 可以委派 PluginAgent 开发和调试，并按你的要求为该预设部署。
-
-展开工具轨迹就能看到智能体查了哪些来源、用了哪些工具。你可以随时取消当前任务。想尝试另一条剧情时，可以从已有对话分支，带上当时的世界和智能体状态一起继续。
+这次试玩使用 Android 上的 DeepSeek V4.1 Flash 1017（OpenCode Go）。截图里的回复和插件都由模型在试玩过程中生成。
 
 ## 安装
 
-Android ARM64 下载 `MiniRP.apk`，可直接覆盖升级。Windows x64 使用 MSI，Linux 使用 DEB 或 RPM。旧版 ZIP 和 TAR.GZ 仍可解压后运行。桌面端可传入旧工作区路径，继续使用已有对话、预设和模型配置。旧的 `MINICHAT_*` 配置键仍可读取，新配置建议使用 `MINIRP_*`。
+- **Android ARM64** 下载 `MiniRP.apk`。首次打开时按引导添加模型提供商并选择默认模型。已有版本可覆盖升级。
+- **Windows x64** 使用 MSI 安装。从开始菜单打开「MiniRP」进入独立窗口，或打开「MiniRP Terminal」使用终端。两个入口共用 `%LOCALAPPDATA%\MiniRP`。
+- **Linux x86-64** 在 Debian 或 Ubuntu 上运行 `sudo apt install ./minirp_<版本>_amd64.deb`，在 RPM 系发行版上运行 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`。应用菜单和终端共用 `$XDG_DATA_HOME/minirp`，默认是 `~/.local/share/minirp`。
+
+桌面版可传入已有工作区路径，继续使用原来的对话、预设和模型配置。旧版 ZIP 和 TAR.GZ 可解压运行。已有的 `MINICHAT_*` 配置键仍可读取，新配置使用 `MINIRP_*`。
+
+## 对话与玩法
+
+- **查资料。** 聊天中的角色可以委托搜索智能体查找来源。展开工具轨迹，就能看到它搜索或读过哪些网页。
+- **改变世界。** 在世界面板告诉智能体「港口停电了，推进到下一班岗」，它会根据预设规则更新事实和剧情进度。
+- **操作界面。** Android 和桌面 WebUI 都支持在回复中直接显示 OpenUI 组件，用来查状态、填表或调整数值。
+- **尝试另一条剧情。** 从有快照的消息创建分支，可以带上当时的世界和智能体状态继续玩。正在生成的回复也可以随时停止。
 
 ## 智能体如何分工
 
@@ -63,10 +68,7 @@ ChatAgent、PresetAgent 和 PluginAgent 可激活 `container` 技能运行 x86-6
 
 构建需要 .NET SDK 10.0.400、Node.js 24、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 开发包和标准 C/C++ 链接工具。构建脚本使用固定版本的 CEF SDK 编译薄宿主，安装包包含宿主程序。使用 API 或缓存时无须启动抓取浏览器。
 
-### 安装包
-
-- Windows x64 双击 MSI 安装或覆盖升级。开始菜单的「MiniRP」打开独立的 WebUI 窗口，关闭窗口会停止该次启动的本机服务。「MiniRP Terminal」打开终端。MSI 自带 Node.js 和抓取代码。两个入口共用 `%LOCALAPPDATA%\MiniRP`，可在命令行传入现有工作区路径。
-- Debian 和 Ubuntu 可用 `sudo apt install ./minirp_<版本>_amd64.deb` 安装。RPM 系发行版可用 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`。ARM64 使用对应架构的包。运行 `minirp` 进入终端，或从应用菜单打开 MiniRP WebUI。两个入口共用 `$XDG_DATA_HOME/minirp`，默认是 `~/.local/share/minirp`。升级和卸载保留工作区。
+### 构建桌面安装包
 
 Windows 用 WiX Toolset 6 构建 MSI。脚本从当前 Node.js x64 发行包复制运行时和许可证，可用 `-NodeRuntime` 指定发行包目录。
 
@@ -140,7 +142,7 @@ pwsh -File eng/build-android.ps1 -Install
 
 输出 `artifacts/MiniRP.apk`。也可用 Android Studio 打开 `apps/android`；先运行 `eng/build-native.ps1 -Runtime linux-bionic-arm64` 生成本地库。
 
-Android 的世界、预设和记忆面板打开即全屏。对话页支持流式 Markdown、可折叠的工具轨迹和附件；搜索轨迹缩进展示。长按支持分支的用户消息可从发送前的世界与智能体状态创建新对话。旧消息没有历史快照，不能分支。标题只根据主聊天生成，点击标题可编辑或重新生成。
+Android 的世界和预设对话使用全屏页面。对话页支持流式 Markdown、可折叠的工具轨迹和附件；搜索轨迹缩进展示。长按支持分支的用户消息可从发送前的世界与智能体状态创建新对话。旧消息没有历史快照，不能分支。标题只根据主聊天生成，点击标题可编辑或重新生成。
 
 预设可以给 ChatAgent 配置一条隐藏的开场系统消息。有开场的预设在首页使用「新建对话」按钮，创建后由 ChatAgent 生成欢迎语。详见 [为新对话设置开场](docs/presets/workflows.md#为新对话设置开场)。
 
@@ -150,7 +152,7 @@ ChatAgent 可按需激活 `interactive-ui` 技能，在 Markdown 中插入流式
 
 在「提供商」设置名称、协议、地址和 API 密钥；在「模型」自动获取可用模型、保存常用模型、为智能体和标题指定模型。对话输入框下也可切换该页相关的智能体模型。提供商配置存入 DataStore，密钥用 Android Keystore AES-GCM 加密。附件可选图片、音频、PDF 和视频，能否发送取决于当前协议及模型。对话抽屉使用 Paging 3 按预设分页，默认打开聊天列表，收起预设列表。
 
-UI 文案使用 Android 字符串资源，支持英文及另外 29 种语言；语言列表由 AGP 自动生成，使用系统按应用语言设置，低版本通过 AppCompat 适配。支持 RTL，方向图标会镜像。图标使用 Google Fonts Material Symbols 官方子集；应用图标由 GPT-image 生成，前景安全区和来源记录保存在 `assets/branding`。
+Android 界面使用字符串资源，语言列表由 AGP 自动生成。可以在系统中单独设置应用语言，旧版系统通过 AppCompat 适配。支持 RTL，方向图标会镜像。图标使用 Google Fonts Material Symbols 官方子集；应用图标由 GPT-image 生成，前景安全区和来源记录保存在 `assets/branding`。
 
 .NET 的 Android/bionic NativeAOT 目前仍是实验支持。Android 与桌面的网络和浏览器请求由各平台适配层执行，智能体编排、协议转换和存储由 C# 核心处理。项目已验证 Windows x64、WSL Linux x64 和 Android ARM64 的产物。Linux 和 macOS 核心使用各自的 NativeAOT 工具链。
 
@@ -193,13 +195,13 @@ BrowserAgent 使用 `browser` 操作和采集当前网页。抓取任务通过 `
 
 智能体可用 `assets` 创建和管理会话文件，并在回答中提供 Markdown 下载链接。Android 的 OpenUI 卡片也支持 Asset 图片和下载链接。
 
-调研后采用语义工具和稳定元素引用：`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`，再用 `capture_page` / `finish_fetch` 提交。桌面复用官方 Playwright MCP 和 C# MCP SDK；Android 用 WebView 实现相同平台接口。页面 JavaScript 仅由固定采集代码执行，模型没有宿主代码执行工具。
+浏览器工具通过快照中的元素引用定位页面内容：`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`，再用 `capture_page` / `finish_fetch` 提交。桌面复用官方 Playwright MCP 和 C# MCP SDK；Android 用 WebView 实现相同平台接口。页面 JavaScript 仅由固定采集代码执行，模型没有宿主代码执行工具。
 
-相关设计来源：[Playwright MCP](https://playwright.dev/mcp/introduction)、[快照和引用](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use 驱动](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。采用现有浏览器工具链，未另外维护 CEF 嵌入和分发层。
+相关设计来源：[Playwright MCP](https://playwright.dev/mcp/introduction)、[快照和引用](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use 驱动](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。
 
 ## 上下文与存储
 
-ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。临时 BrowserAgent 的 DB 保存在该对话的 `fetch` 目录。Android 记忆面板按智能体显示、搜索和编辑普通笔记。
+ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。临时 BrowserAgent 的 DB 保存在该对话的 `fetch` 目录。终端可用 `/memory` 检索当前智能体的笔记。
 
 工具包括 `db_list`、`db_read`、`db_write`、`db_patch`、`db_delete`、`db_search`。索引是字符串；写入/删除校验 revision，修改使用精确文本替换。搜索采用 FTS5 trigram；短查询使用文本扫描，不使用向量和 RAG。分页以 UTF-16 偏移计数，并保留完整 Unicode 字符。
 
