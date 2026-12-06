@@ -30,7 +30,7 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 | `harness.createRoom` | `harness.write` | `{preset?}` → 群像劇プリセットに Room を作成し、定義に従って人物と Chat を初期化します。EnvAgent が Room 内のグループを作成、変更、アーカイブできます。 |
 | `harness.createPreset` | `harness.write` | `{name?}` → プリセット草稿を作成します。名前の省略時は既定名を使います。開いた後、PresetAgent が設定を完成させます。 |
 | `harness.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → メッセージを送信しモデルの応答を要求します。エージェントは `chat`、`env`、`preset` から選べます。EnvAgent は要求とルールに基づき進行の要否を判断します。旧プラグインは `stage:true` で EnvAgent に進行の検討を促せます。群像劇で `chat` に送る場合は Room を指定します。イベントの Room を引き継ぐこともできます。添付は現在の呼び出しに許可されている必要があります。 |
-| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。対象 Chat の生成に割り込み、現在のモデルストリームを中断します。実行済みのツールは完了まで処理を続けられます。 |
+| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。現在のルームの Agent の受信箱にメッセージを入れます。群像モードでは、指定した Chat に参加中の有効なキャラクターが受信します。モデルが生成中ならストリームを中断し、実行中のツールは完了まで処理を続けられます。PresetAgent は生成中である必要があります。 |
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 通常のエージェントの生成中にシステムメッセージを挿入でき、`{accepted:true}` を返します。待機中は履歴に書き込むためにキューに入ります。群像劇で `chat` に送る際は `participant` で一人の人物を選ぶか、`room` でルームに通知します。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 通常の Chat または群像劇の Room 内で指定した Chat のタイトルを手動更新します。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room のタイトルを手動更新します。 |

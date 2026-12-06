@@ -1,6 +1,10 @@
 package com.minirp.app
 
 import android.content.Context
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -16,8 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,12 +40,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,14 +55,20 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentPanel
 import com.minirp.app.ui.AgentRole
@@ -63,15 +77,132 @@ import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.TraceBlock
 import com.minirp.app.ui.TraceLog
 import com.minirp.app.ui.TraceStep
+import com.minirp.app.ui.finishMarkdown
 import com.minirp.app.ui.SubagentAction
 import com.minirp.app.ui.subagentCount
 import com.minirp.app.ui.formatTracePayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
 class TraceInteractionTest {
+    @Test
+    fun longPressCopiesUserMessageWithoutABranchVersion() {
+        val text = "The balcony is open.\nI’ll meet you there."
+        val copy = ApplicationProvider.getApplicationContext<Context>().getString(R.string.copy)
+        var copied = ""
+        compose.setContent {
+            val clipboard = LocalClipboard.current
+            val testClipboard = remember(clipboard) {
+                object : Clipboard by clipboard {
+                    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                        copied = clipEntry?.clipData?.getItemAt(0)?.text?.toString().orEmpty()
+                    }
+                }
+            }
+            MiniRPTheme {
+                CompositionLocalProvider(LocalClipboard provides testClipboard) {
+                    TraceLog(listOf(TraceBlock("player", user = true, content = text)), expandThoughts = false)
+                }
+            }
+        }
+
+        compose.onNodeWithText(text).performTouchInput { longClick() }
+        compose.onNodeWithText(copy).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(text, copied) }
+        compose.onNodeWithText(copy).assertDoesNotExist()
+    }
+
+    @Test
+    fun pacedMarkdownKeepsHeadingAndParagraphTypography() {
+        val message = TraceBlock("formatted", content = "# Scene heading\n\nA **formatted** paragraph.").finishMarkdown()
+        val start = SystemClock.elapsedRealtime()
+        var playback by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                MiniRPTheme {
+                    TraceLog(listOf(message.copy(revealMs = if (playback) 4000 else 0, revealedFrom = start)),
+                        expandThoughts = false, list = rememberLazyListState())
+                }
+            }
+            compose.mainClock.advanceTimeBy(1600)
+            fun layout(label: String): TextLayoutResult {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                return layouts.single()
+            }
+            val heading = layout("Scene heading").layoutInput.style
+            val body = layout("A formatted paragraph.").layoutInput.style
+            assertTrue(heading.fontSize.value > body.fontSize.value)
+            compose.runOnIdle { playback = false }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(heading, layout("Scene heading").layoutInput.style)
+            assertEquals(body, layout("A formatted paragraph.").layoutInput.style)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun presetEditorKeepsItsFocusedDraftWhenTheDrawerLocksAndTheFirstWorkerAppears() {
+        assertEditorStaysMounted(AgentRole.Preset)
+    }
+
+    @Test
+    fun worldEditorKeepsItsFocusedDraftWhenTheFirstWorkerAppears() {
+        assertEditorStaysMounted(AgentRole.World)
+    }
+
+    private fun assertEditorStaysMounted(role: AgentRole) {
+        var mounted = 0
+        var disposed = 0
+        var canSwitchPreset by mutableStateOf(true)
+        var locked by mutableStateOf(role == AgentRole.Preset)
+        var blocks by mutableStateOf(emptyList<TraceBlock>())
+        val testTag = "persistent-agent-editor"
+        val draft = "Unsent editor draft"
+        compose.setContent {
+            MaterialExpressiveTheme {
+                AgentPanel(role, blocks, null, onClose = {}, locked = locked, canSwitchPreset = canSwitchPreset,
+                    conversation = { modifier ->
+                        DisposableEffect(Unit) {
+                            mounted++
+                            onDispose { disposed++ }
+                        }
+                        var value by remember { mutableStateOf("") }
+                        Box(modifier) {
+                            OutlinedTextField(value, { value = it }, Modifier.testTag(testTag))
+                        }
+                    })
+            }
+        }
+        val editor = compose.onNodeWithTag(testTag)
+        editor.performTextInput(draft)
+        editor.assertIsFocused()
+        compose.runOnIdle { canSwitchPreset = false }
+        editor.assertTextContains(draft).assertIsFocused()
+        compose.runOnIdle {
+            val worker = if (role == AgentRole.Preset)
+                TraceBlock("first-worker", "PluginAgent", content = "Worker reply", pluginRun = "fixture", pluginAgentName = "Worker")
+            else TraceBlock("first-worker", "BrowserAgent", content = "Worker reply", parentAgent = role.id)
+            blocks = listOf(worker)
+        }
+        compose.onNodeWithTag("subagents-action").assertIsDisplayed()
+        editor.assertTextContains(draft).assertIsFocused()
+        compose.runOnIdle {
+            locked = false
+            canSwitchPreset = true
+        }
+        editor.assertTextContains(draft).assertIsFocused()
+        compose.runOnIdle {
+            assertEquals(1, mounted)
+            assertEquals(0, disposed)
+        }
+    }
+
     @Test
     fun longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader() {
         val blocks = List(240) {
@@ -422,6 +553,85 @@ class TraceInteractionTest {
     }
 
     @Test
+    fun presetSubagentListAndConversationFollowTheBackGesture() = subagentBackGesture(inSheet = false)
+
+    @Test
+    fun chatSubagentTraceAndItsListFollowTheBackGestureInTheSheetWindow() = subagentBackGesture(inSheet = true)
+
+    @Test
+    fun systemEdgeSwipeReturnsFromThePresetSubagentList() = subagentBackGesture(inSheet = false, systemGesture = true)
+
+    @Test
+    fun systemEdgeSwipeReturnsFromTheChatSubagentTrace() = subagentBackGesture(inSheet = true, systemGesture = true)
+
+    private fun subagentBackGesture(inSheet: Boolean, systemGesture: Boolean = false) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (systemGesture) {
+            assumeTrue(Build.VERSION.SDK_INT >= 34 && Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0) == 2)
+        }
+        val role = if (inSheet) AgentRole.Chat else AgentRole.Preset
+        val block = if (inSheet) TraceBlock("search", "SearchAgent", content = "Worker detail") else
+            TraceBlock("plugin", "PluginAgent", content = "Worker detail", pluginRun = "fixture", pluginAgentName = "Writer")
+        var panelVisible by mutableStateOf(true)
+        lateinit var dispatcher: NavigationEventDispatcher
+        compose.setContent {
+            MaterialExpressiveTheme {
+                if (panelVisible) AgentPanel(role, listOf(block), null, onClose = { panelVisible = false }, snackbarHost = {
+                    val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+                    SideEffect { dispatcher = owner.navigationEventDispatcher }
+                }, conversation = if (inSheet) null else { modifier ->
+                    androidx.compose.material3.Text("Preset conversation", modifier)
+                })
+            }
+        }
+        if (inSheet) compose.onNodeWithTag("plugin-agent:search").performClick()
+        else compose.onNodeWithTag("subagents-action").performClick()
+        val incoming = if (inSheet) compose.onNodeWithTag("plugin-agent:search") else compose.onNodeWithText("Preset conversation")
+        val outgoing = if (inSheet) compose.onNodeWithText("Worker detail") else compose.onNodeWithText("Writer")
+        if (systemGesture) {
+            outgoing.assertIsDisplayed()
+            val screen = context.resources.displayMetrics
+            val y = screen.heightPixels / 2
+            val motion = instrumentation.uiAutomation.executeShellCommand("input swipe 1 $y ${screen.widthPixels / 2} $y 350")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(motion).use { it.readBytes() }
+            compose.waitUntil(5_000) { incoming.isDisplayed() && !outgoing.isDisplayed() }
+            if (inSheet) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                compose.waitUntil(5_000) { !panelVisible }
+            }
+            return
+        }
+        val outgoingX = outgoing.fetchSemanticsNode().positionInRoot.x
+        val input = DirectNavigationEventInput()
+        val target = compose.runOnIdle { dispatcher.also { it.addInput(input) } }
+        fun start() = compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(NavigationEvent(progress = 0.35f, swipeEdge = NavigationEvent.EDGE_LEFT))
+        }
+        try {
+            repeat(2) {
+                start()
+                incoming.assertIsDisplayed()
+                assertTrue(outgoing.fetchSemanticsNode().positionInRoot.x > outgoingX)
+                compose.runOnIdle { input.backCancelled() }
+                incoming.assertDoesNotExist()
+                assertEquals(outgoingX, outgoing.fetchSemanticsNode().positionInRoot.x, 1f)
+            }
+            start()
+            compose.runOnIdle { input.backCompleted() }
+            incoming.assertIsDisplayed()
+            outgoing.assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { target.removeInput(input) }
+        }
+        if (inSheet) {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { !panelVisible }
+        }
+    }
+
+    @Test
     fun expandedTraceKeepsItsReadingPositionWhileStreaming() {
         val blocks =
             mutableStateOf(
@@ -584,6 +794,34 @@ class TraceInteractionTest {
         compose.runOnIdle { state.value = state.value.copy(submitting = null) }
         compose.onNodeWithText(label(R.string.sending)).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.running)).assertIsDisplayed()
+    }
+
+    @Test
+    fun expandingTraceAtLatestKeepsTheJumpButtonStableAcrossFrames() {
+        val blocks = listOf(TraceBlock("bottom", reasoning = "An explanation.\n".repeat(60)))
+        val list = LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
+        compose.setContent {
+            MaterialExpressiveTheme {
+                TraceLog(blocks, expandThoughts = false, list = list, modifier = Modifier.size(320.dp, 300.dp))
+            }
+        }
+        val latest = compose.onNodeWithContentDescription(label(R.string.latest_message))
+        latest.assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(label(R.string.reasoning)).performClick()
+            val visible = List(30) {
+                compose.mainClock.advanceTimeByFrame()
+                latest.isDisplayed()
+            }
+            assertTrue(visible.last())
+            assertTrue(visible.dropWhile { !it }.all { it })
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        latest.performClick()
+        compose.waitUntil(5_000) { !list.canScrollForward }
+        latest.assertDoesNotExist()
     }
 
     @Test

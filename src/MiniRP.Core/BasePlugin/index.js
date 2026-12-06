@@ -38,19 +38,9 @@ async function searchResearch(args, api) {
 globalThis.handlers = {
     presetCreated(event) {
         return {
-            text: "Start the preset setup interview now. Reply in the user's language or the app language (" +
-                String(event.locale || "en") + ") if the user hasn't written yet. In the first reply, tell the user " +
-                "they can also send their own setting documents or a character card from SillyTavern or a similar app, " +
-                "and you can automatically import that material into a MiniRP preset for them. Ask only the first question: " +
-                "what kind of world, situation, or experience do they want to create? Offer a couple of short examples " +
-                "only if useful. Wait for their answer. Keep the setup instructions private. " +
-                "On later turns follow the preset interview instructions. Take one decision at a time and respect answers already given. " +
-                "When discussing search for tabletop mode (a GM-led, non-ensemble preset), recommend leaving agentic search off. " +
-                "Explain that the GM can look up rules and setting details directly, so a separate SearchAgent is usually unnecessary. " +
-                "Honor the user's choice. During setup, briefly offer to help set a background for this preset. " +
-                "Let the user know they can come back to you whenever something feels wrong, for example if a character " +
-                "sounds robotic. You can adjust the way characters speak or help create a plugin for a new game mechanic. " +
-                "Use the user's language and keep these invitations optional.",
+            text: "Activate the library skill and read preset_docs topics preset-creation and roleplay-dialogue to help the user create their preset. " +
+                "Speak plainly and naturally in the user's language, or the app language (" + String(event.locale || "en") +
+                ") before they write. Ask one question at a time.",
         };
     },
     develop(event, api) {

@@ -198,8 +198,8 @@ public sealed class TranscriptPagingTests
             Assert.AreEqual("Bridge-0", old.GetArray("blocks")[0].GetString("content"));
             var traces = (await Request(engine, new JsonObject { ["op"] = "ensemble_member_trace", ["preset"] = preset,
                 ["chat"] = room, ["participant"] = "ada" })).GetArray("blocks");
-            Assert.HasCount(30, traces);
-            Assert.IsTrue(traces.All(block => block.GetString("scene_name") == "Bridge" && block.GetString("conversation") == bridge &&
+            Assert.HasCount(95, traces);
+            Assert.IsTrue(traces.All(block => !block!.AsObject().ContainsKey("conversation") &&
                 block.GetString("reasoning") == "Hidden trace."));
             Assert.IsTrue((await Read(lab)).ContainsKey("error"));
             var labLoaded = await Select(lab);

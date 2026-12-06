@@ -38,6 +38,8 @@ import com.minirp.app.ui.ChatToolbar
 import com.minirp.app.ui.AgentPanel
 import com.minirp.app.ui.RoomLoading
 import com.minirp.app.ui.RoomLoadingScreen
+import com.minirp.app.ui.ToolbarAction
+import com.minirp.app.ui.ToolbarActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,6 +50,34 @@ class ChatChromeTest {
         override var scaleFactor = 1f
     }
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(effectContext = motionScale)
+
+    @Test
+    fun overflowCountsAsTheThirdToolbarButton() {
+        val showShare = mutableStateOf(false)
+        var opened = false
+        compose.setContent {
+            MaterialExpressiveTheme {
+                ToolbarActions(listOf(
+                    ToolbarAction(R.string.copilot_history, "schedule", {}, primary = true),
+                    ToolbarAction(R.string.copilot_trace, "visibility", { opened = true }),
+                ), overflow = if (showShare.value) listOf(ToolbarAction(R.string.share_room, "share", {})) else emptyList())
+            }
+        }
+        fun label(id: Int) = compose.activity.getString(id)
+        val history = compose.onNodeWithContentDescription(label(R.string.copilot_history))
+        val trace = compose.onNodeWithContentDescription(label(R.string.copilot_trace))
+        val more = compose.onNodeWithContentDescription(label(R.string.more_options))
+        history.assertIsDisplayed()
+        trace.assertIsDisplayed()
+        more.assertDoesNotExist()
+        compose.runOnIdle { showShare.value = true }
+        history.assertIsDisplayed()
+        trace.assertDoesNotExist()
+        more.performClick()
+        compose.onNodeWithText(label(R.string.share_room)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.copilot_trace)).performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
 
     @Test
     fun greetingAndChatTitleFitOneLineAndTheGearPrecedesTheChatMenu() {
@@ -159,21 +189,19 @@ class ChatChromeTest {
         assertRoomProgressForTalkBack(0.25f)
         val initial = displayedRoomProgress()
         compose.mainClock.advanceTimeBy(1_600)
-        val firstAdvance = displayedRoomProgress()
-        assertTrue(firstAdvance > initial)
+        assertEquals(initial, displayedRoomProgress(), 0.0001f)
         assertEquals(null, hiddenCaptionStart(first))
         compose.mainClock.advanceTimeBy(1_600)
-        val secondAdvance = displayedRoomProgress()
-        assertTrue(secondAdvance > firstAdvance && secondAdvance - firstAdvance < firstAdvance - initial)
+        assertEquals(initial, displayedRoomProgress(), 0.0001f)
         compose.onNodeWithContentDescription(first).assertDoesNotExist()
         compose.onNodeWithContentDescription(second).assertIsDisplayed()
         assertRoomProgressForTalkBack(0.25f)
-        compose.runOnIdle { loading.value = loading.value.copy(ready = 1, progress = 1f) }
+        compose.runOnIdle { loading.value = loading.value.copy(ready = 1, progress = 0.98f) }
         compose.mainClock.advanceTimeBy(350)
         assertRoomProgressForTalkBack(0.98f)
         assertEquals(0.98f, displayedRoomProgress(), 0.0001f)
         compose.onNodeWithText("1/2").assertDoesNotExist()
-        compose.runOnIdle { loading.value = loading.value.copy(ready = 2) }
+        compose.runOnIdle { loading.value = loading.value.copy(ready = 2, progress = 1f) }
         compose.mainClock.advanceTimeBy(350)
         assertRoomProgressForTalkBack(1f)
         assertEquals(1f, displayedRoomProgress(), 0.0001f)

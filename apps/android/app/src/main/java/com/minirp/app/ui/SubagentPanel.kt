@@ -1,5 +1,6 @@
 package com.minirp.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,8 +20,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
@@ -35,6 +34,9 @@ private sealed interface AgentPanelRoute {
 
     @Serializable data class Trace(val owner: String, val workerId: String) : AgentPanelRoute
 }
+
+private typealias AgentPanelPage =
+    @Composable (String, Boolean, () -> Unit, @Composable () -> Unit, @Composable ColumnScope.() -> Unit) -> Unit
 
 internal val TraceBlock.subagentRole: AgentRole?
     get() = when {
@@ -140,10 +142,11 @@ internal fun AgentPanel(
     blocks: List<TraceBlock>,
     displayAssets: DisplayAssets?,
     onClose: () -> Unit,
-    navigationHandlesBack: Boolean = false,
+    active: Boolean = true,
     locked: Boolean = false,
     canSwitchPreset: Boolean = true,
     canExportTranscript: Boolean = false,
+    showExportTranscript: Boolean = true,
     onExportTranscript: (String, String) -> Unit = { _, _ -> },
     onSettings: () -> Unit = {},
     library: @Composable (DrawerState) -> Unit = {},
@@ -157,15 +160,11 @@ internal fun AgentPanel(
     val exportEnabled by rememberUpdatedState(canExportTranscript)
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
-    val activity = entry?.takeIf { it.destination.hasRoute<AgentPanelRoute.Subagents>() }
-        ?.toRoute<AgentPanelRoute.Subagents>()
-    val trace = entry?.takeIf { it.destination.hasRoute<AgentPanelRoute.Trace>() }
-        ?.toRoute<AgentPanelRoute.Trace>()
+    val root = entry == null || navigation.previousBackStackEntry == null
     var runSelections by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     fun selectionKey(route: AgentPanelRoute.Trace) = route.owner + "/" + route.workerId
     fun selectedRun(worker: Subagent, route: AgentPanelRoute.Trace) =
         worker.runs.find { it.id == runSelections[selectionKey(route)] } ?: worker.latest
-    val selected = trace?.let { item -> workers.at(item.owner).find { it.id == item.workerId } }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     fun openSubagents(owner: String = "") {
@@ -173,110 +172,132 @@ internal fun AgentPanel(
         keyboard?.hide()
         navigation.navigate(AgentPanelRoute.Subagents(owner)) { launchSingleTop = true }
     }
-    val title = when {
-        selected != null -> selected.name.ifBlank { stringResource(selected.role.label) }
-        activity != null || conversation == null -> stringResource(R.string.subagents)
-        else -> stringResource(parent.label)
-    }
-    val back: () -> Unit = { navigation.popBackStack() }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val drawerShowing = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
     LaunchedEffect(locked, canSwitchPreset) {
-        if ((!locked || !canSwitchPreset) && drawer.isOpen) drawer.close()
+        if ((!locked || !canSwitchPreset) && drawerShowing) drawer.close()
     }
-    val innerBack = back.takeIf { trace != null || activity != null && (conversation != null || activity.owner.isNotBlank()) }
-    val actions: @Composable () -> Unit = {
-        if (selected != null) {
-            val run = selectedRun(selected, trace)
-            SubagentAction(run.children.size, hideWhenEmpty = true) {
-                openSubagents(listOf(trace.owner, selected.id, run.id).filter(String::isNotBlank).joinToString("/"))
+    val fullScreen = conversation != null
+    val frame by rememberUpdatedState<AgentPanelPage>(
+        { title, atRoot, back, actions, content ->
+            PageScaffold(topBar = {
+                TopAppBar(title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        if (locked && atRoot) {
+                            if (canSwitchPreset) IconButton(onClick = { scope.launch { drawer.open() } }) {
+                                Symbol("menu", stringResource(R.string.open_menu))
+                            }
+                        } else IconButton(onClick = if (atRoot) onClose else back) {
+                            Symbol("arrow_back", stringResource(R.string.back))
+                        }
+                    },
+                    actions = {
+                        actions()
+                    })
+            }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
+                Column(Modifier.fillMaxSize(), content = content)
             }
-        } else if (conversation != null && activity == null && trace == null) {
-            SubagentAction(workers.size, hideWhenEmpty = true) { openSubagents() }
-            ExportTranscriptButton({ onExportTranscript("", "") }, canExportTranscript && canSwitchPreset)
+        }
+    )
+    val conversationPage: @Composable () -> Unit = {
+        frame(stringResource(parent.label), true, onClose, {
+            ToolbarActions(buildList {
+                if (workers.isNotEmpty()) add(ToolbarAction(R.string.subagents, "smart_toy", { openSubagents() }, primary = true,
+                    button = { SubagentAction(workers.size) { openSubagents() } }))
+                if (showExportTranscript) add(ToolbarAction(R.string.export_transcript, "share", { exportTranscript("", "") },
+                    enabled = exportEnabled && canSwitchPreset))
+                if (locked) add(ToolbarAction(R.string.settings, "settings", onSettings, primary = true))
+            })
+        }) {
+            currentConversation?.invoke(Modifier.weight(1f).fillMaxWidth())
         }
     }
-    var hasWorkerNavigation by rememberSaveable { mutableStateOf(false) }
-    val workerNavigation = conversation == null || workers.isNotEmpty() || hasWorkerNavigation
-    if (workerNavigation && !hasWorkerNavigation) SideEffect { hasWorkerNavigation = true }
-    val body: @Composable ColumnScope.() -> Unit = body@{
-        if (!workerNavigation) {
-            currentConversation?.invoke(Modifier.weight(1f).fillMaxWidth())
-            return@body
-        }
-        val start = if (conversation == null) AgentPanelRoute.Subagents() else AgentPanelRoute.Conversation
-        PageNavHost(navigation, start, Modifier.weight(1f).fillMaxWidth()) {
-            composable<AgentPanelRoute.Conversation> {
-                Column(Modifier.fillMaxSize()) {
-                    currentConversation?.invoke(Modifier.weight(1f).fillMaxWidth())
+    val currentConversationPage by rememberUpdatedState(conversationPage)
+    // Keep the active editor in one navigation destination when the first worker appears.
+    val body: @Composable (closeSheet: () -> Unit) -> Unit = { closeSheet ->
+        val start = if (fullScreen) AgentPanelRoute.Conversation else AgentPanelRoute.Subagents()
+        val panelPage: AgentPanelPage =
+            { title, atRoot, back, actions, content ->
+                if (fullScreen) frame(title, atRoot, back, actions, content)
+                else Column(Modifier.fillMaxSize().background(BottomSheetDefaults.ContainerColor)) {
+                    SheetHeading(title, back.takeUnless { atRoot }, actions, closeSheet)
+                    content()
+                    snackbarHost()
                 }
             }
-            composable<AgentPanelRoute.Subagents> { page ->
+        val currentPanelPage by rememberUpdatedState(panelPage)
+        PageNavHost(navigation, start, Modifier.fillMaxSize(), backEnabled = active && !drawerShowing) {
+            page<AgentPanelRoute.Conversation> {
+                currentConversationPage()
+            }
+            page<AgentPanelRoute.Subagents> { page ->
                 val owner = page.toRoute<AgentPanelRoute.Subagents>().owner
                 val children = workers.at(owner)
-                LazyColumn(Modifier.fillMaxSize()) {
-                    if (children.isEmpty()) item {
-                        Text(stringResource(R.string.ensemble_no_trace), Modifier.padding(16.dp))
-                    }
-                    items(children, key = { it.id }, contentType = { it.role }) { worker ->
-                        ListItem(
-                            content = {
-                                Text(
-                                    worker.name.ifBlank { stringResource(worker.role.label) },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            supportingContent = if (worker.latest.status.isNotBlank()) {
-                                { Text(pluginRunStatus(worker.latest.status)) }
-                            } else null,
-                            leadingContent = { Symbol(worker.icon) },
-                            trailingContent = { Symbol("chevron_right") },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.testTag("plugin-agent:${worker.id}").clickable {
-                                navigation.navigate(AgentPanelRoute.Trace(owner, worker.id)) { launchSingleTop = true }
-                            },
-                        )
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                currentPanelPage(stringResource(R.string.subagents), !fullScreen && owner.isEmpty(), { navigation.popPage(page) }, {}) {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        if (children.isEmpty()) item {
+                            Text(stringResource(R.string.ensemble_no_trace), Modifier.padding(16.dp))
+                        }
+                        items(children, key = { it.id }, contentType = { it.role }) { worker ->
+                            ListItem(
+                                content = {
+                                    Text(
+                                        worker.name.ifBlank { stringResource(worker.role.label) },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                supportingContent = if (worker.latest.status.isNotBlank()) {
+                                    { Text(pluginRunStatus(worker.latest.status)) }
+                                } else null,
+                                leadingContent = { Symbol(worker.icon) },
+                                trailingContent = { Symbol("chevron_right") },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.testTag("plugin-agent:${worker.id}").clickable {
+                                    navigation.navigate(AgentPanelRoute.Trace(owner, worker.id)) { launchSingleTop = true }
+                                },
+                            )
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                 }
             }
-            composable<AgentPanelRoute.Trace> { page ->
+            page<AgentPanelRoute.Trace> { page ->
                 val route = page.toRoute<AgentPanelRoute.Trace>()
-                workers.at(route.owner).find { it.id == route.workerId }?.let { worker ->
-                    SubagentTrace(worker, selectedRun(worker, route), { run ->
-                        runSelections = HashMap(runSelections).apply { put(selectionKey(route), run) }
-                    }, currentAssets, exportEnabled, exportTranscript)
+                val worker = workers.at(route.owner).find { it.id == route.workerId }
+                val run = worker?.let { selectedRun(it, route) }
+                val title = worker?.let { it.name.ifBlank { stringResource(it.role.label) } } ?: stringResource(R.string.subagents)
+                currentPanelPage(title, false, { navigation.popPage(page) }, {
+                    if (worker != null && run != null) {
+                        SubagentAction(run.children.size, hideWhenEmpty = true) {
+                            openSubagents(listOf(route.owner, worker.id, run.id).filter(String::isNotBlank).joinToString("/"))
+                        }
+                    }
+                }) {
+                    if (worker != null && run != null) {
+                        SubagentTrace(worker, run, { selected ->
+                            runSelections = HashMap(runSelections).apply { put(selectionKey(route), selected) }
+                        }, currentAssets, showExportTranscript, exportEnabled, exportTranscript)
+                    }
                 }
             }
         }
-        if (conversation == null) snackbarHost()
     }
-    if (conversation == null) {
-        FullSheet(title, onClose, onBack = innerBack, actions = actions, content = body)
+    if (!fullScreen) {
+        FullSheetFrame(onClose, dismissOnBack = root) { close -> body(close) }
         return
     }
-    val leave = innerBack ?: { if (!locked) onClose() }
-    androidx.activity.compose.BackHandler(enabled = innerBack == null && drawer.isClosed && (locked || !navigationHandlesBack)) { leave() }
-    val page: @Composable () -> Unit = {
-        PageScaffold(topBar = {
-            TopAppBar(title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    if (locked && innerBack == null) {
-                        if (canSwitchPreset) IconButton(onClick = { scope.launch { drawer.open() } }) { Symbol("menu", stringResource(R.string.open_menu)) }
-                    } else IconButton(onClick = leave) { Symbol("arrow_back", stringResource(R.string.back)) }
-                },
-                actions = {
-                    actions()
-                    if (locked && innerBack == null) IconButton(onClick = onSettings) { Symbol("settings", stringResource(R.string.settings)) }
-                })
-        }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
-            Column(Modifier.fillMaxSize(), content = body)
-        }
-    }
-    if (locked && canSwitchPreset) {
-        ModalNavigationDrawer(modifier = Modifier.testTag("agent-page"), drawerState = drawer,
-            drawerContent = { library(drawer) }, content = page)
+    androidx.activity.compose.BackHandler(enabled = active && root && locked && !drawerShowing) {}
+    val page: @Composable () -> Unit = { body(onClose) }
+    if (parent == AgentRole.Preset) {
+        // Submitting disables the drawer without reparenting the focused text field.
+        MiniRPDrawer(
+            modifier = Modifier.testTag("agent-page"), drawerState = drawer,
+            gesturesEnabled = active && root && drawerShowing,
+            drawerContent = { library(drawer) },
+            content = page,
+        )
     } else Box(Modifier.fillMaxSize().testTag("agent-page")) { page() }
 }
 
@@ -286,6 +307,7 @@ private fun SubagentTrace(
     run: SubagentRun,
     onSelectRun: (String) -> Unit,
     displayAssets: DisplayAssets?,
+    showExportTranscript: Boolean,
     canExportTranscript: Boolean,
     onExportTranscript: (String, String) -> Unit,
 ) {
@@ -304,7 +326,7 @@ private fun SubagentTrace(
                 val currentNumber = worker.runs.indexOf(run) + 1
                 OutlinedButton(onClick = { choosingRun = true }) {
                     Text(stringResource(R.string.plugin_run, currentNumber))
-                    Symbol("expand_more", size = 18)
+                    DisclosureChevron(choosingRun, size = 18)
                 }
                 DropdownMenu(choosingRun, { choosingRun = false }) {
                     worker.runs.indices.reversed().forEach { index ->
@@ -323,7 +345,7 @@ private fun SubagentTrace(
         }
         if (worker.role == AgentRole.Plugin) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(status, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            ExportTranscriptButton(
+            if (showExportTranscript) ExportTranscriptButton(
                 onClick = { onExportTranscript(worker.name, run.id) },
                 enabled = canExportTranscript && run.status != "running",
             )

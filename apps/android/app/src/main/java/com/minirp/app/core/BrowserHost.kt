@@ -39,32 +39,31 @@ class BrowserHost(private val context: Context) : AutoCloseable {
         }
 
     private suspend fun evaluate(view: WebView, source: String): String =
-        suspendCancellableCoroutine { continuation ->
-            view.evaluateJavascript(source) { result ->
-                if (continuation.isActive)
-                    continuation.resume((JSONTokener(result).nextValue() as? String) ?: result)
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
+                view.evaluateJavascript(source) { result -> continuation.resume(result) }
             }
-        }
+        }.let { result -> (JSONTokener(result).nextValue() as? String) ?: result }
 
     suspend fun execute(event: JSONObject): JSONObject =
-        withContext(Dispatchers.Main) {
+        withContext(Dispatchers.IO) {
             withTimeout(120_000) {
                 val job = event.getString("job")
                 val tool = event.getString("tool")
                 if (tool == "browser_close") {
-                    pages.remove(job)?.destroy()
+                    withContext(Dispatchers.Main.immediate) { pages.remove(job)?.destroy() }
                     return@withTimeout JSONObject().put("closed", true)
                 }
-                val view = page(job)
+                val view = withContext(Dispatchers.Main.immediate) { page(job) }
                 val args = event.optJSONObject("arguments") ?: JSONObject()
                 when (tool) {
                     "browser_navigate" -> {
                         val url = args.getString("url")
                         require(android.net.Uri.parse(url).scheme in setOf("http", "https"))
-                        view.loadUrl(url)
+                        withContext(Dispatchers.Main.immediate) { view.loadUrl(url) }
                         delay(500)
-                        repeat(80) {
-                            if (evaluate(view, "document.readyState") == "complete") return@repeat
+                        for (attempt in 0 until 80) {
+                            if (evaluate(view, "document.readyState") == "complete") break
                             delay(100)
                         }
                     }

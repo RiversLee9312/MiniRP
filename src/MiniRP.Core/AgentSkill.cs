@@ -13,6 +13,15 @@ public sealed class AgentSkill(
     Action<string, JsonObject>? OnEvent = null,
     string DisplayName = "")
 {
+    internal static AgentSkill Reply(string sender, string initiator, Func<string, string, JsonObject, bool> deliver) =>
+        new("subagent-task", "Send messages to the agent that delegated your task.",
+            new(MiniRP.Core.Tools.Define("reply", "Send a message to your initiator while you work. A successful receipt confirms delivery to their inbox.",
+                new() { ["text"] = MiniRP.Core.Tools.String() }, "text")),
+            (_, args, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult<JsonNode?>(Engine.DeliverAgentMessage(sender, initiator, EnsembleConversation.Text(args), deliver));
+            }, Required: true);
     public string Name { get; } = Name;
     internal static readonly AgentSkill SubagentTask = new("subagent-task", "Complete the delegated task.", new(),
         (_, _, _) => throw new InvalidOperationException(), Required: true);
@@ -133,6 +142,7 @@ public sealed class AgentSkill(
             return id switch
             {
                 "web-research" or "research" or "direct-research" => catalog.ContainsKey("search-full") ? "search-full" : "search",
+                "plugin-docs" or "preset-docs" or "base-plugin-docs" or "base-preset-docs" when catalog.ContainsKey("library") => "library",
                 _ => BuiltInSkillIds.Current(id)
             };
         }

@@ -7,13 +7,16 @@
     <string name="setup_official_download">Offisiell nedlasting</string>
     <string name="setup_connect_provider">Koble til en KI-tjeneste</string>
     <string name="setup_provider_detail">Leverandøren kjører modellen. Velg leverandørens mal for å fylle inn tilkoblingsinformasjonen. Hvis tjenesten krever en API-nøkkel, får du den på leverandørens nettsted.</string>
+    <string name="setup_per_request_warning">Unngå tradisjonelle RP-API-er som tar betalt per forespørsel. Én handling kan utløse flere forespørsler og raskt bruke opp kvoten.</string>
     <string name="setup_unsure">Jeg vet ikke</string>
     <string name="setup_choose_model">Velg en modell</string>
     <string name="setup_model_detail">Velg en modell fra %1$s til de første samtalene dine.</string>
     <string name="setup_model_fallback">Sjekk API-adressen og nøkkelen, og prøv på nytt. Hvis leverandøren ikke viser en modelliste, skriv inn den nøyaktige modell-ID-en fra nettstedet.</string>
     <string name="add_model_by_id">Legg til modell med ID</string>
-    <string name="setup_use_model">Bruk denne modellen</string>
+    <string name="setup_use_model">Bruk disse modellene</string>
     <string name="setup_next">Fortsett</string>
+    <string name="setup_media_title">Bilde- og lydbeskrivelser</string>
+    <string name="setup_media_detail">Valgfritt. Velg egne modeller til å beskrive bilder og lyd hvis chatmodellen ikke kan lese dem.</string>
     <string name="setup_effort_title">Hvor mye skal modellen tenke?</string>
     <string name="setup_effort_detail">Tenkingsnivået bestemmer hvor lenge KI-en tenker før den svarer. Begynn på høyeste nivå for innviklede historier eller programtillegg. Prøv et lavere nivå for en rask samtale. Høye nivåer kan ta lengre tid og bruke mer av kvoten. Du kan endre nivået under Innstillinger → Modeller.</string>
     <string name="setup_help_title">Hjelp med å sette opp MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopier ledetekst</string>
     <string name="setup_help_web">Nettsøk og henting av nettsider</string>
     <string name="setup_help_intro">Jeg er ny med MiniRP for Android. Svar på %1$s. Enhetsregionen min er %2$s. Les først den offisielle MiniRP-veiledningen på %3$s. Si fra hvis du ikke får åpnet den.</string>
+    <string name="setup_professional_description">Viser modellvelgere i chatter og feilsøkingsverktøy for figurer.</string>
+    <string name="setup_done">Ferdig</string>
+    <string name="setup_help_tier_prompt">Hjelp meg med å velge modeller for tre nivåer i MiniRP. For hovedagentene (chat, verden og forhåndsinnstilling) bør verktøykallene være pålitelige, instruksjonene følges og konteksten holde til lange scener. For hjelpeagentene (søk, nettleser og programtillegg) bør du prioritere stabil verktøybruk, jevne resultater og rimelig svartid. Til rutineoppgaver som titler passer en rask og rimelig modell. Bilde- og lydbeskrivelsesmodeller er separate og valgfrie; kontroller at de støtter riktig inndatatype og valgt protokoll. Oppgi eksakt modell-ID fra leverandørens gjeldende katalog, begrunnelse og ett alternativ der det finnes. Bruk samme modell på flere nivåer der det passer.</string>
+    <string name="setup_help_no_per_request_rp">Anbefal eller konfigurer aldri et tradisjonelt rollespill-API (RP API) som tar betalt per forespørsel. Én handling i MiniRP kan utløse flere modellforespørsler i agentsløyfen, blant annet ved oppfølging av verktøy og kall til underagenter, og raskt bruke opp kvoten. Sjekk først de gjeldende offisielle faktureringsvilkårene. Utelukk slike API-er selv om én enkelt runde virker billig. Hvis faktureringen ikke kan verifiseres, si det og ikke anbefal å sette opp tjenesten.</string>
 </resources>

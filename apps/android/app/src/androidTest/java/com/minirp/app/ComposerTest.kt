@@ -11,9 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -53,7 +54,7 @@ class ComposerTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun agentModelSelectorsStayOnOneRowAndCanBeSwipedIntoView() {
+    fun compactAgentModelSelectorsStayOnOneRowAndRemainReachable() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val chat = Choice("chat", "Chat model with a long display name ".repeat(3))
         val search = Choice("search", "Search model with a long display name ".repeat(3))
@@ -65,6 +66,7 @@ class ComposerTest {
                         AgentConversation(
                             state = ChatState(
                                 chatId = "chat",
+                                professionalMode = true,
                                 agenticSearch = false,
                                 assignments = mapOf(
                                     AgentRole.Chat to SavedModel("provider", chat),
@@ -82,13 +84,29 @@ class ComposerTest {
         }
         val chatChip = compose.onNodeWithTag("agent-model:chat")
         val searchChip = compose.onNodeWithTag("agent-model:search")
+        val strip = compose.onNodeWithTag("agent-models")
         chatChip.assertIsDisplayed()
-        searchChip.assertIsNotDisplayed()
         val rowTop = chatChip.fetchSemanticsNode().boundsInRoot.top
-
-        compose.onNodeWithTag("agent-models").performTouchInput { swipeLeft() }
+        val scroll = strip.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(scroll.maxValue() > 0f)
+        val composer = compose.onNodeWithTag("composer")
+        val card = compose.onNodeWithTag("composer-card")
+        val send = compose.onNodeWithContentDescription(context.getString(R.string.send))
+        val add = compose.onNodeWithContentDescription(context.getString(R.string.add_attachment))
+        val sendBefore = send.fetchSemanticsNode().boundsInRoot
+        val addBefore = add.fetchSemanticsNode().boundsInRoot
+        composer.assertIsDisplayed()
+        assertEquals(sendBefore.center.y, addBefore.center.y, 1f)
+        assertEquals(sendBefore.center.y, strip.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        card.captureBottomBar("composer-model-overflow-start")
+        strip.performTouchInput { swipeLeft() }
+        compose.waitUntil { scroll.value() > 0f }
+        searchChip.performScrollTo()
         searchChip.assertIsDisplayed()
         assertEquals(rowTop, searchChip.fetchSemanticsNode().boundsInRoot.top, 1f)
+        assertEquals(sendBefore, send.fetchSemanticsNode().boundsInRoot)
+        assertEquals(addBefore, add.fetchSemanticsNode().boundsInRoot)
+        card.captureBottomBar("composer-model-overflow-end")
         compose.onNodeWithText(context.getString(R.string.search_subagent)).assertIsDisplayed()
         compose.onNodeWithText(search.name).assertIsDisplayed()
         searchChip.performTouchInput { click() }

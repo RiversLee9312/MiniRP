@@ -14,9 +14,17 @@ public sealed class Workspace
     internal bool SetupPending => Config.GetString("setup_status") == "draft";
     public JsonObject State { get; private set; } = new();
     internal object RoomGate { get; } = new();
+    private RoomPacing? pacing;
+    internal RoomPacing Pacing => LazyInitializer.EnsureInitialized(ref pacing, () => new(this));
     public JsonObject Chat { get; private set; } = new();
     public bool AgenticSearch => Config.GetBoolean("agentic_search", true);
+    internal bool CopilotEnabled => Config.GetObject("copilot").GetBoolean("enabled");
     public string Mode => Chat.GetString("mode", Config.GetString("chat_mode", "character"));
+    internal string EnvironmentChatIdentity =>
+        Config.GetObject("env_agent")["chat_identity"] is JsonValue value && value.TryGetValue<string>(out var identity) &&
+        identity.Trim() is { Length: > 0 and <= 120 } name && !name.Any(char.IsControl) ? name : "";
+    internal string RequireEnvironmentChatIdentity() => EnvironmentChatIdentity is { Length: > 0 } identity
+        ? identity : throw new UnauthorizedAccessException("The preset has not enabled EnvAgent chat posts.");
     public string AgentPrompt(string role) => Config.GetObject(role + "_agent").GetString("system_prompt");
     internal string ChatGreeting => Config.GetObject("chat_agent").GetString("greeting_system_message").Trim();
     public string ChatRoot => Path.Combine(Root, "conversations", PresetId, ChatId);
@@ -50,9 +58,10 @@ public sealed class Workspace
             JsonObject? config = null;
             try
             {
-                config = JsonValues.ParseObject(File.ReadAllText(file));
+                config = JsonValues.ParseObject(AtomicFile.Read(file));
             }
             catch (System.Text.Json.JsonException) { }
+            catch (FileNotFoundException) { }
             if (config is not null)
             {
                 yield return new JsonObject { ["id"] = id, ["name"] = config.GetString("name", id) };
@@ -77,9 +86,11 @@ public sealed class Workspace
             JsonObject? chat = null;
             try
             {
-                chat = JsonValues.ParseObject(File.ReadAllText(file));
+                chat = JsonValues.ParseObject(AtomicFile.Read(file));
             }
             catch (System.Text.Json.JsonException) { }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
             if (chat is not null)
             {
                 ConversationTitle.ClearLegacyTitle(chat);
@@ -104,12 +115,13 @@ public sealed class Workspace
         {
             throw new FileNotFoundException("The requested conversation no longer exists.");
         }
-        Chat = File.Exists(file) ? JsonValues.ParseObject(File.ReadAllText(file)) : new JsonObject { ["id"] = ChatId, ["name"] = "", ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
+        var source = File.Exists(file) ? AtomicFile.Read(file) : null;
+        Chat = source is not null ? JsonValues.ParseObject(source) : new JsonObject { ["id"] = ChatId, ["name"] = "", ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
         var legacy = Chat["chat"] is JsonObject && Chat["blocks"] is not JsonArray;
         if (legacy)
         {
             var backup = Path.Combine(ChatRoot, "migration", "python-v1.json");
-            if (!File.Exists(backup)) AtomicFile.Write(backup, File.ReadAllText(file));
+            if (!File.Exists(backup)) AtomicFile.Write(backup, source!);
             LegacyImporter.ImportChat(Chat);
         }
         if (Chat["messages"] is not JsonArray) Chat["messages"] = new JsonArray();
@@ -132,7 +144,7 @@ public sealed class Workspace
         (preset == PresetId ? SetupPending : ReadPreset(preset).GetString("setup_status") == "draft");
 
     private JsonObject ReadPreset(string preset) =>
-        JsonValues.ParseObject(File.ReadAllText(Path.Combine(Root, "presets", WorkspaceIds.Require(preset) + ".json")));
+        JsonValues.ParseObject(AtomicFile.Read(Path.Combine(Root, "presets", WorkspaceIds.Require(preset) + ".json")));
 
     internal void Trash(string preset, string? chat)
     {
@@ -212,13 +224,13 @@ public sealed class Workspace
     {
         ["preset"] = Config.GetString("name"),
         ["world"] = JsonValues.Clone(Config["world"]),
-        ["instruction"] = "Current state overrides initial preset phase and canon. Cached documents are historical material.",
+        ["instruction"] = "The timeline and phase describe the current room. Look up established facts with the library skill. Cached web documents are historical material.",
         ["current_state"] = new JsonObject
         {
             ["sim_date"] = WorldDate,
             ["date_mode"] = WorldCalendar.Mode(Config),
             ["phase"] = State.GetString("phase"),
-            ["canon"] = JsonValues.Clone(State["canon"])
+            ["facts_library"] = RoomFacts.Library
         }
     });
     public string Conversation

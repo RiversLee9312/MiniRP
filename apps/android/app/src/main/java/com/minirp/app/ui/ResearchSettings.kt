@@ -51,7 +51,7 @@ internal fun ResearchSettingsScreen(settings: ResearchSettings, save: (ResearchS
     val keys = remember { mutableStateMapOf<ResearchService, String>().apply { putAll(settings.keys) } }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = settingsListPadding(16.dp, 16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -95,7 +95,7 @@ private fun ResearchServicePicker(
             content = { Text(stringResource(title)) },
             leadingContent = { Symbol(icon) },
             supportingContent = { Text(active.displayName) },
-            trailingContent = { Symbol("expand_more") },
+            trailingContent = { DisclosureChevron(expanded) },
             modifier = Modifier.clickable { expanded = true },
         )
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {

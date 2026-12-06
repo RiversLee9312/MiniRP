@@ -10,11 +10,13 @@ const preset = "eaf5583b-7ae4-4c66-b72a-04b3f411969c";
 const room = "ad2b4f9b-b70b-48ab-8fca-42c4d76a7db5";
 const shortRoom = "7376f472-16f4-4d16-9941-fbd75dbdf029";
 const fitRoom = "04cfb96d-2a24-431e-9faf-65810339fad2";
+const denseRoom = "b2424e8e-b93a-49bd-a95a-ca73ad1ad709";
 const pageSize = 80;
 const newest = 960;
 const firstRecent = newest - pageSize + 1;
 const rooms = Array.from({ length: 70 }, (_, index) => ({ id: `fixture-${index}`, name: `Room ${index + 1}` }));
-rooms.splice(0, 3, { id: room, name: "Fixture room" }, { id: shortRoom, name: "Short room" }, { id: fitRoom, name: "Fitting room" });
+rooms.splice(0, 4, { id: room, name: "Fixture room" }, { id: shortRoom, name: "Short room" },
+  { id: fitRoom, name: "Fitting room" }, { id: denseRoom, name: "Dense cards" });
 const range = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => {
   const number = first + index;
   return {
@@ -38,6 +40,10 @@ const short = [
   { id: "short-next", kind: "user", content: "Second question." },
   { id: "short-reply", content: "Second answer." },
 ];
+const dense = Array.from({ length: 16 }, (_, index) => [
+  { id: `dense-${index}`, open_ui: "fixture", open_ui_title: `Dense card ${index}` },
+  { id: `dense-gap-${index}`, content: "A message between cards.\n\n".repeat(10) },
+]).flat();
 const snapshot = (id, name, blocks, before = null) => ({ kind: "loaded", preset, config: { name: "Fixture preset" },
   chat: { id, name, blocks }, ensemble_chats: null, history: { chat: before, env: null, preset: null } });
 
@@ -89,12 +95,26 @@ const vite = await createServer({
           if (command.op === "select_chat") {
             if (command.id === shortRoom) publish([snapshot(shortRoom, "Short room", short)]);
             if (command.id === fitRoom) publish([snapshot(fitRoom, "Fitting room", fitting)]);
+            if (command.id === denseRoom) publish([snapshot(denseRoom, "Dense cards", dense)]);
             if (command.id === room) publish([initial[1]]);
           }
           json(res, { ok: true });
         } else if (url.pathname === "/openui/index.html") {
           res.writeHead(200, { "Content-Type": "text/html" });
-          res.end('<!doctype html><label>Card value <input aria-label="Card value"></label>');
+          res.end(`<!doctype html><label>Card value <input aria-label="Card value"></label>
+            <script>
+              const input = document.querySelector("input");
+              const post = (type, data) => parent.postMessage({ minirp: { type, ...data } }, location.origin);
+              window.addEventListener("message", ({ data }) => {
+                const state = data?.minirpRender?.state;
+                if (!state) return;
+                input.value = state.initialState?.value || "";
+                post("height", { height: 48 });
+                post("rendered");
+              });
+              input.oninput = () => post("state", { value: { value: input.value } });
+              post("ready");
+            </script>`);
         } else next();
       });
     },
@@ -327,6 +347,11 @@ try {
   assert.equal(await ruler.locator("[data-turn]").count(), 2);
   await transcript.getByRole("button", { name: "Branch from here", exact: true }).focus();
   await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.transcriptRow), "short-next");
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role") || document.activeElement.getAttribute("aria-label")), "scrollbar");
   await noRailOutline();
   assert.equal(await ruler.locator('[data-current="true"]').evaluate((element) => getComputedStyle(element).outlineWidth), "2px");
@@ -340,7 +365,6 @@ try {
   assert.equal(await ruler.getAttribute("aria-valuenow"), "2");
   assert.equal(await preview.count(), 0);
   assert.deepEqual(errors, []);
-  await page.close();
 
   displayLocale = "ar";
   const touch = await browser.newPage({ viewport: { width: 420, height: 680 }, hasTouch: true, reducedMotion: "reduce" });
@@ -406,7 +430,47 @@ try {
   await chinesePreview.getByText("请补充这个细节。", { exact: true }).waitFor();
   assert.equal(await chinesePreview.locator("strong").count(), 1);
   await chinese.close();
-  console.log("Desktop transcript paging, selection and scroll passed, including turn previews, independently scrolling rail, fade, focus, RTL touch and older rooms.");
+  displayLocale = "en";
+  const playback = await browser.newPage({ viewport: { width: 1020, height: 650 } });
+  await playback.goto(url);
+  await playback.locator(".transcript [data-transcript-row]").first().waitFor({ state: "attached" });
+  publish([{ kind: "ensemble_message", preset, chat: room, conversation: "",
+    item: { id: "paced-format", agent: "chat", role: "assistant", reveal_ms: 2600,
+      content: "# Scene heading\n\nA **formatted** paragraph.\n\n> An example quote." } }]);
+  const message = playback.locator("[data-transcript-row=paced-format] .assistant-reply");
+  await message.getByRole("heading", { name: "Scene heading" }).waitFor({ state: "attached" });
+  const measure = element => ["h1", "p", "blockquote"].map(selector => {
+    const style = getComputedStyle(element.querySelector(selector));
+    return [style.fontSize, style.lineHeight];
+  });
+  assert.ok(await message.evaluate(element => element.getAnimations().some(animation => animation.playState === "running")));
+  const during = await message.evaluate(measure);
+  await message.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+  assert.deepEqual(await message.evaluate(measure), during);
+  await playback.close();
+
+  await openRoom("Dense cards");
+  const denseCard = id => transcript.locator(`[data-transcript-row="dense-${id}"]`);
+  const denseInput = id => denseCard(id).frameLocator("iframe").getByRole("textbox", { name: "Card value" });
+  const revealDense = async id => {
+    await denseCard(id).evaluate(element => element.scrollIntoView({ block: "center" }));
+    await denseInput(id).waitFor();
+    await denseCard(id).locator('.open-ui-viewport[aria-busy="false"]').waitFor();
+  };
+  await revealDense(0);
+  await denseInput(0).fill("Keep this after eviction");
+  for (let index = 1; index < 16; index++) await revealDense(index);
+  await denseCard(0).locator("iframe").waitFor({ state: "detached" });
+  assert.ok(await transcript.locator(".open-ui-viewport iframe").count() <= 14);
+  await revealDense(0);
+  assert.equal(await denseInput(0).inputValue(), "Keep this after eviction");
+  await openRoom("Short room");
+  await openRoom("Dense cards");
+  await revealDense(0);
+  assert.equal(await denseInput(0).inputValue(), "Keep this after eviction");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Desktop transcript paging, selection, focus, RTL touch and a 16-card conversation with bounded offscreen frames and restored state passed.");
 } finally {
   firstPage.resolve();
   await browser?.close();

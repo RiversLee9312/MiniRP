@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
@@ -34,6 +36,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import com.minirp.app.ui.ArchiveType
 import com.minirp.app.ui.DrawerLibrary
@@ -99,6 +105,7 @@ class DrawerLibraryTest {
         assertTrue(
             initial.top > chat.fetchSemanticsNode().boundsInRoot.bottom
         )
+        compose.onRoot().captureBottomBar("drawer-chats")
         newChat.performClick()
         compose.runOnIdle { picking.value = true }
         preset.assertIsDisplayed()
@@ -107,6 +114,7 @@ class DrawerLibraryTest {
         val create = newPreset.fetchSemanticsNode().boundsInRoot
         assertEquals(initial.right, create.right, 1f)
         assertEquals(initial.bottom, create.bottom, 1f)
+        compose.onRoot().captureBottomBar("drawer-presets")
         newPreset.performClick()
         compose.runOnIdle { picking.value = false }
         chat.assertIsDisplayed()
@@ -142,6 +150,7 @@ class DrawerLibraryTest {
         val importPreset = compose.onNodeWithText(context.getString(R.string.import_preset))
         val stable = newRoom.fetchSemanticsNode().boundsInRoot
         anchor.assertDoesNotExist()
+        compose.onRoot().captureBottomBar("drawer-rooms")
 
         compose.runOnIdle { picking.value = true }
         compose.mainClock.advanceTimeBy(48)
@@ -152,6 +161,7 @@ class DrawerLibraryTest {
         compose.mainClock.advanceTimeBy(1_000)
         val settled = menu.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(enteringTop > settled.top)
+        compose.onRoot().captureBottomBar("drawer-import")
         menu.performClick()
         compose.mainClock.advanceTimeBy(1_000)
         importPreset.assertIsDisplayed()
@@ -213,6 +223,40 @@ class DrawerLibraryTest {
             picking.value = false
         }
         menu.assertDoesNotExist()
+    }
+
+    @Test
+    fun archiveImportMenuStaysOpenOnCancelledBackAndClosesOnRelease() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        lateinit var dispatcher: NavigationEventDispatcher
+        compose.setContent {
+            val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+            SideEffect { dispatcher = owner.navigationEventDispatcher }
+            MaterialExpressiveTheme {
+                DrawerLibrary(picking = true, enabled = true, onNewChat = {}, onCreatePreset = {}, onArchiveImport = {}) { _, _ -> }
+            }
+        }
+        val menu = compose.onNodeWithContentDescription(context.getString(R.string.import_menu))
+        val preset = compose.onNodeWithText(context.getString(R.string.import_preset))
+        menu.performClick()
+        preset.assertIsDisplayed()
+        val input = DirectNavigationEventInput()
+        compose.runOnIdle { dispatcher.addInput(input) }
+        fun start() = compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(NavigationEvent(progress = 0.45f, swipeEdge = NavigationEvent.EDGE_LEFT))
+        }
+        try {
+            start()
+            compose.runOnIdle { input.backCancelled() }
+            preset.assertIsDisplayed()
+            start()
+            compose.runOnIdle { input.backCompleted() }
+            menu.assertIsDisplayed()
+            preset.assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { dispatcher.removeInput(input) }
+        }
     }
 
     @Test

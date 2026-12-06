@@ -7,6 +7,9 @@ import android.view.View
 import android.view.WindowManager
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -32,6 +35,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +80,9 @@ class RoomLoadingFlowTest {
         val stopInput = "Ask Bryn to stop."
         val startInput = "Ask Bryn to start."
         val inspectInput = "Inspect the availability of the crew."
+        val coordinateInput = "Ask Bryn about the equipment."
+        val agentRequest = "EnvAgent asks Bryn to check the equipment."
+        val agentReply = "Bryn reports that the equipment is ready."
         val resumedInput = "Check the bridge instruments after returning."
         val activationNote = "The new shift is now on watch."
         val traceReason = "Checking the station readings."
@@ -102,6 +109,8 @@ class RoomLoadingFlowTest {
         val labScene = AtomicReference<String>()
         val brynAvailability = AtomicReference<String>()
         val confirmations = AtomicInteger()
+        val receivedAgentReply = AtomicBoolean()
+        val lastFixtureRequest = AtomicReference("")
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
@@ -114,17 +123,24 @@ class RoomLoadingFlowTest {
                     val messages = body.getJSONArray("messages")
                     val prompt = messages.toString()
                     val last = messages.getJSONObject(messages.length() - 1)
-                    val ready = """{"name":"room_ready","arguments":"{}"}"""
                     val scene = Regex("The triggering chat is (Bridge|Lab) \\(([0-9a-f-]+)\\)")
-                    val direct = Regex("only permitted recipient is this private chat \\(([0-9a-f-]+)\\)")
+                    val direct = Regex("The triggering chat is Bryn \\(([0-9a-f-]+)\\)")
+                    val entries = (0 until messages.length()).map(messages::getJSONObject)
+                    val inbox = entries.drop(entries.indexOfLast { it.optString("content").startsWith("Process the messages in your inbox.") } + 1)
+                        .joinToString("\n") { it.optString("content") }
                     fun post(chat: String, text: String): String = JSONObject()
                         .put("name", "chat_send").put("arguments", JSONObject()
                             .put("chat", chat).put("text", text).toString()).toString()
                     fun tool(name: String, args: JSONObject = JSONObject()) = JSONObject()
                         .put("name", name).put("arguments", args.toString()).toString()
+                    fun progress(points: Int) = tool("room_progress", JSONObject().put(if (usePluginProgress) "progress" else "percent", points))
                     var reasoning = ""
                     val call = when {
                         names.isEmpty() -> null // Optional room title generation.
+                        "inspect_world" in names && agentReply in last.optString("content") -> {
+                            receivedAgentReply.set(true)
+                            null
+                        }
                         "disable_chat_agent" in names && last.getString("role") == "tool" -> {
                             val result = JSONObject(last.getString("content"))
                             when (last.getString("tool_call_id").substringBefore(':')) {
@@ -143,6 +159,8 @@ class RoomLoadingFlowTest {
                         "enable_chat_agent" in names && startInput in last.optString("content") ->
                             tool("enable_chat_agent", JSONObject().put("participant", "bryn").put("message", activationNote))
                         "inspect_chats" in names && inspectInput in last.optString("content") -> tool("inspect_chats")
+                        "inspect_world" in names && coordinateInput in last.optString("content") ->
+                            tool("send_message", JSONObject().put("to", "bryn").put("text", agentRequest))
                         "delete_ensemble_chat" in names && archiveInput in prompt -> {
                             if (last.getString("role") == "tool") null
                             else JSONObject().put("name", "delete_ensemble_chat")
@@ -160,7 +178,7 @@ class RoomLoadingFlowTest {
                             confirmations.incrementAndGet()
                             tool("confirm_chat_agent_enabled")
                         }
-                        resumedInput in prompt -> {
+                        resumedInput in inbox -> {
                             if (last.getString("role") == "tool" || "Your character is Bryn" !in prompt) null
                             else {
                                 assertTrue(activationNote in prompt)
@@ -168,18 +186,20 @@ class RoomLoadingFlowTest {
                                 post(conversation.groupValues[2], "Bryn confirmed the new shift.")
                             }
                         }
-                        "my_chats" in names && "This is your room opening." in prompt &&
-                            !scene.containsMatchIn(prompt) && !direct.containsMatchIn(prompt) -> {
-                            val name = if (prompt.contains("Your character is Ada")) "Ada" else "Bryn"
+                        "room_progress" in names -> {
+                            assertTrue("This is your room opening." in prompt)
+                            assertTrue("Report full progress only after you finish the opening." in prompt)
+                            assertTrue("room_ready" !in names)
+                            val name = if ("Your character is Ada" in prompt) "Ada" else "Bryn"
                             val desired = if (name == "Ada") "Bridge" else "Lab"
-                            val result = last.optString("content")
-                            when {
-                                last.getString("role") != "tool" -> {
-                                    openingCount.incrementAndGet()
-                                    """{"name":"my_chats","arguments":"{}"}"""
-                                }
-                                result.startsWith("[") -> {
-                                    val chats = JSONArray(result)
+                            val maximum = if (!usePluginProgress) 100 else if (name == "Ada") 7 else 10
+                            val range = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function") }
+                                .single { it.getString("name") == "room_progress" }
+                                .getJSONObject("parameters").getJSONObject("properties")
+                            assertEquals(maximum, range.getJSONObject(if (usePluginProgress) "progress" else "percent").getInt("maximum"))
+                            when (last.optString("tool_call_id").substringBefore(':')) {
+                                "my_chats" -> {
+                                    val chats = JSONArray(last.getString("content"))
                                     val chat = (0 until chats.length()).map(chats::getJSONObject)
                                         .single { it.getString("name") == desired }
                                     if (desired == "Lab") {
@@ -188,46 +208,43 @@ class RoomLoadingFlowTest {
                                     }
                                     post(chat.getString("id"), "$name opened the $desired.")
                                 }
-                                else -> null
+                                "chat_send" -> progress(maximum)
+                                else -> {
+                                    if (name == "Ada" && last.getString("role") != "tool") {
+                                        assertTrue(brynStarted.await(10, TimeUnit.SECONDS))
+                                        progress(if (usePluginProgress) 3 else 50)
+                                    } else {
+                                        if (name == "Ada") assertTrue(adaReady.await(15, TimeUnit.SECONDS))
+                                        else {
+                                            brynStarted.countDown()
+                                            assertTrue(brynReady.await(15, TimeUnit.SECONDS))
+                                        }
+                                        openingCount.incrementAndGet()
+                                        tool("my_chats")
+                                    }
+                                }
                             }
                         }
-                        "room_ready" !in names && last.getString("role") == "tool" -> null
-                        privateInput in prompt -> {
+                        last.getString("role") == "tool" -> null
+                        privateInput in inbox -> {
                             val notice = (0 until messages.length()).map { messages.getJSONObject(it) }
                                 .single { privateInput in it.optString("content") }
                             assertEquals("system", notice.getString("role"))
-                            assertTrue(notice.getString("content").contains("\"role\":\"system\""))
-                            assertTrue(publicInput !in prompt)
+                            assertTrue(notice.getString("content").contains("\"group\":\"private:messages\""))
+                            assertTrue(notice.getString("content").contains("\"visibility\":\"out_of_character\""))
+                            assertTrue(publicInput in prompt)
                             val conversation = checkNotNull(direct.findAll(prompt).lastOrNull())
                             post(conversation.groupValues[1], "Private confirmation.")
                         }
-                        publicInput in prompt -> {
+                        publicInput in inbox -> {
                             assertTrue(publicReply.await(15, TimeUnit.SECONDS))
                             reasoning = traceReason
                             val conversation = checkNotNull(scene.findAll(prompt).lastOrNull())
                             post(conversation.groupValues[2], "Public confirmation.")
                         }
-                        prompt.contains("Your character is Bryn") -> {
-                            assertEquals(setOf("room_progress", "room_ready"), names)
-                            brynStarted.countDown()
-                            assertTrue(brynReady.await(15, TimeUnit.SECONDS))
-                            ready
-                        }
-                        prompt.contains("Your character is Ada") && last.getString("role") == "tool" -> {
-                            assertTrue(adaReady.await(15, TimeUnit.SECONDS))
-                            ready
-                        }
-                        prompt.contains("Your character is Ada") -> {
-                            assertTrue(brynStarted.await(10, TimeUnit.SECONDS))
-                            val range = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function") }
-                                .single { it.getString("name") == "room_progress" }
-                                .getJSONObject("parameters").getJSONObject("properties")
-                            val field = if (usePluginProgress) "progress" else "percent"
-                            assertEquals(if (usePluginProgress) 7 else 100, range.getJSONObject(field).getInt("maximum"))
-                            JSONObject().put("name", "room_progress")
-                                .put("arguments", JSONObject().put(field, if (usePluginProgress) 3 else 50).toString()).toString()
-                        }
-                        else -> error("Unexpected room preparation request")
+                        agentRequest in inbox ->
+                            tool("send_message", JSONObject().put("to", "EnvAgent").put("text", agentReply))
+                        else -> null
                     }
                     val delta = when {
                         call != null -> {
@@ -240,6 +257,8 @@ class RoomLoadingFlowTest {
                         names.isEmpty() -> """{"content":"Station watch"}"""
                         else -> "{}"
                     }
+                    lastFixtureRequest.set("request $order, tool=${call?.let(::JSONObject)?.optString("name")}, " +
+                        "private=${privateInput in inbox}, agentRequest=${agentRequest in inbox}, agentReply=${agentReply in prompt}")
                     MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("""data: {"choices":[{"delta":$delta}]}""" + "\n\ndata: [DONE]\n\n").build()
                 } catch (error: Throwable) {
@@ -256,7 +275,7 @@ class RoomLoadingFlowTest {
                     preferences.save(
                         JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
                             .put("protocol", "openai").put("url", server.url("/v1").toString())),
-                        JSONObject().put("preset", preset).put("preset_home_hint_seen", true),
+                        JSONObject().put("preset", preset).put("preset_home_hint_seen", true).put("professional_mode", true),
                     )
                 }
                 val model = compose.runOnIdle {
@@ -269,16 +288,22 @@ class RoomLoadingFlowTest {
                     it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 }
                 compose.setContent { MiniRP(model) }
-                fun waitFor(condition: () -> Boolean) = compose.waitUntil(12_000) {
-                    failure.get()?.let { throw AssertionError("Room model fixture failed", it) }
-                    condition()
+                fun waitFor(condition: () -> Boolean) {
+                    try {
+                        compose.waitUntil(12_000) {
+                            failure.get()?.let { throw AssertionError("Room model fixture failed", it) }
+                            condition()
+                        }
+                    } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                        throw AssertionError("${lastFixtureRequest.get()}; error=${model.state.value.error}; reply=${model.state.value.replyError}", timeout)
+                    }
                 }
                 val newRoom = compose.onNodeWithText(compose.activity.getString(R.string.new_room))
                 waitFor { model.state.value.preset == preset && newRoom.isDisplayed() }
                 newRoom.performClick()
                 waitFor {
                     model.state.value.roomLoading?.let {
-                        it.declaredProgress == usePluginProgress && it.progress == (if (usePluginProgress) 3f / 17f else 0.125f)
+                        it.declaredProgress == usePluginProgress && it.progress == (if (usePluginProgress) 3f / 17f else 0.25f)
                     } == true
                 }
                 val bridge = compose.onNodeWithText("Bridge")
@@ -290,9 +315,12 @@ class RoomLoadingFlowTest {
                 bridge.assertDoesNotExist()
                 compose.onNodeWithText("1/2").assertDoesNotExist()
                 brynReady.countDown()
+                val openingProgress = if (usePluginProgress) 7f / 17f else 0.5f
                 waitFor {
-                    model.state.value.roomLoading?.progress == (if (usePluginProgress) 1f else 0.75f) && openingCount.get() == 2
+                    model.state.value.roomLoading?.progress == openingProgress && openingCount.get() == 2
                 }
+                compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+                    ProgressBarRangeInfo(openingProgress, 0f..1f))).assertIsDisplayed()
                 bridge.assertDoesNotExist()
                 labOpening.countDown()
                 waitFor { model.state.value.roomLoading == null && bridge.isDisplayed() }
@@ -328,21 +356,18 @@ class RoomLoadingFlowTest {
 
                 val back = compose.onNodeWithContentDescription(compose.activity.getString(R.string.back))
                 back.performClick()
-                val fab = compose.onNodeWithTag("ensemble-private-fab")
-                waitFor { fab.isDisplayed() }
-                val location = fab.fetchSemanticsNode().boundsInRoot.center
+                val roster = compose.onNodeWithTag("ensemble-thinking")
+                waitFor { roster.isDisplayed() }
+                val location = roster.fetchSemanticsNode().boundsInRoot.center
                 val center = compose.onRoot().fetchSemanticsNode().boundsInRoot.center
-                val rtl = compose.activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                assertTrue(location.y > center.y && ((location.x > center.x) != rtl))
-                fab.performClick()
-                val warning = compose.onNodeWithText(compose.activity.getString(R.string.ensemble_out_of_story))
-                val member = compose.onNodeWithTag("ensemble-private-member:bryn")
-                waitFor { warning.isDisplayed() }
+                assertTrue(location.y > center.y && kotlin.math.abs(location.x - center.x) <= 1f)
+                roster.performClick()
+                val member = compose.onNodeWithTag("room-debug:bryn")
+                waitFor { member.isDisplayed() }
                 member.performClick()
                 waitFor { model.state.value.ensemblePrivateParticipant == "bryn" && composer.isDisplayed() }
                 member.assertDoesNotExist()
-                warning.assertIsDisplayed()
-                compose.onNodeWithContentDescription(compose.activity.getString(R.string.add_attachment)).assertDoesNotExist()
+                waitFor { compose.onNodeWithContentDescription(compose.activity.getString(R.string.add_attachment)).isDisplayed() }
                 compose.onNodeWithText("Public confirmation.").assertDoesNotExist()
                 composer.performTextInput(privateInput)
                 send.performClick()
@@ -356,7 +381,8 @@ class RoomLoadingFlowTest {
                 member.assertDoesNotExist()
 
                 back.performClick()
-                waitFor { member.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
+                waitFor { roster.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
+                roster.performClick()
                 member.performClick()
                 waitFor { privateReply.isDisplayed() && model.state.value.ensemblePrivateParticipant == "bryn" }
                 if (usePluginProgress) {
@@ -368,25 +394,25 @@ class RoomLoadingFlowTest {
                     }
                     try {
                         startBackGesture()
-                        waitFor { member.isDisplayed() }
-                        bridge.assertDoesNotExist()
+                        waitFor { bridge.isDisplayed() }
                         compose.runOnIdle { input.backCancelled() }
-                        waitFor { privateReply.isDisplayed() && !member.isDisplayed() }
+                        waitFor { privateReply.isDisplayed() && !bridge.isDisplayed() }
                         member.assertDoesNotExist()
                         startBackGesture()
-                        waitFor { member.isDisplayed() }
+                        waitFor { bridge.isDisplayed() }
                         compose.runOnIdle { input.backCompleted() }
-                        waitFor { member.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
+                        waitFor { roster.isDisplayed() && bridge.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
                     } finally {
                         compose.runOnIdle { compose.activity.navigationEventDispatcher.removeInput(input) }
                     }
                 } else {
                     compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-                    waitFor { member.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
+                    waitFor { roster.isDisplayed() && bridge.isDisplayed() && model.state.value.ensemblePrivateParticipant.isBlank() }
                 }
-                fab.performClick()
-                waitFor { !member.isDisplayed() && bridge.isDisplayed() }
+                member.assertDoesNotExist()
                 if (usePluginProgress) {
+                    assertTrue(runBlocking { model.send(coordinateInput, emptyList(), AgentRole.World) })
+                    waitFor { receivedAgentReply.get() && !model.state.value.busy }
                     val lab = compose.onNodeWithText("Lab")
                     lab.performClick()
                     waitFor { composer.isDisplayed() }

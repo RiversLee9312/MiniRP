@@ -178,3 +178,7 @@ Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저�
 Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `files`가 비어 있습니다. CLI stdio 모드는 대화형 선택기를 제공하지 않습니다. 파일 ID는 호스트 참조이며 해당 권한을 받은 호출에서만 열 수 있습니다.
 
 첨부 유형은 `{id,name,mimeTypes,handler,thumbnail?}`를 선언합니다. 핸들러는 `event.attachment`에서 파일을 받고 모델에 최대 64000자의 `{text}`를 반환합니다. 변환된 첨부는 모델 요청에서 텍스트로 표현하며 원본은 대화에 저장합니다. `thumbnail`는 MIME이 PNG, JPEG 또는 WebP인 비공개 이미지 Asset ID입니다. 호스트가 동적 리소스에 첨부 참조를 연결하고 UI는 필요할 때 Asset URL로 가져와 독립적으로 표시합니다.
+
+## 지식 라이브러리
+
+서명된 플러그인은 `libraries`에서 라이브러리를 선언합니다. `asset`과 `entries`는 공개 Asset을 가리킵니다. `access.read`와 `access.write`에 Agent 역할을 지정합니다. `"*"`는 모든 역할이고, 빈 목록은 모든 역할을 제외합니다. 읽기 목록을 생략하면 모두 읽을 수 있고, 쓰기를 생략하면 읽기 전용입니다. 편집하려면 읽기 권한, 현재 프리셋에 대해 활성화된 플러그인, Asset의 `"writable": true` 설정이 필요합니다. `search_library`는 편집 가능 여부를 보여 줍니다. `read_library_entry`로 읽고 `write_library_entry`로 수정하며, 긴 글은 `assets`의 `grep`으로 읽을 수 있습니다. `cache_library_research`는 페이지와 검색 결과를 기존 범위에 저장합니다. 세계의 사실은 Room이나 분기에 보존되며 EnvAgent가 프리셋 지식과 함께 편집할 수 있습니다. `send_message`와 `reply`로 URL을 공유해도 소유자의 권한 규칙이 적용됩니다.

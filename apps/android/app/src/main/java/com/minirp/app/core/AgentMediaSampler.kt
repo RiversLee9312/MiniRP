@@ -286,7 +286,8 @@ internal object AgentMediaSampler {
                 retriever
                     .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()
-            require(duration == null || start < duration) { "Timestamp is outside the video" }
+            // Some fragmented MP4 files have no duration in their initial metadata.
+            require(duration == null || duration <= 0 || start < duration) { "Timestamp is outside the video" }
             val width =
                 retriever
                     .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)

@@ -178,3 +178,7 @@ globalThis.handlers = {
 Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。CLI stdio 模式沒有互動選擇器。檔案 ID 是宿主引用，只能在拿到相應授權的呼叫裡開啟。
 
 附件型別宣告 `{id,name,mimeTypes,handler,thumbnail?}`。處理器從 `event.attachment` 得到檔案，返回 `{text}` 給模型，最多 64000 字元。轉換附件在模型請求中以文字表示，原檔案隨對話儲存。 `thumbnail` 是私有影像 Asset ID，MIME 必須為 PNG、JPEG 或 WebP。宿主給動態資源繫結附件引用，在 UI 需要時按 Asset URL 拉取並獨立顯示。
+
+## 知識庫
+
+簽名外掛可用 `libraries` 宣告知識庫，`asset` 與 `entries` 引用公開 Asset。用 `access.read` 和 `access.write` 設定 Agent 角色。 `"*"` 允許所有角色，空清單拒絕所有角色。省略讀取清單即開放讀取，省略寫入清單即唯讀。編輯還需有讀取權限、外掛已啟用並涵蓋目前預設，且 Asset 宣告 `"writable": true`。 `search_library` 顯示條目是否可編輯，`read_library_entry` 和 `write_library_entry` 可讀寫正文。長文可在 `assets` 用 `grep` 讀取。 `cache_library_research` 在原作用域儲存網頁及搜尋結果。世界事實由 Room 或分支保存，EnvAgent 可更新世界事實與預設知識。用 `send_message` 或 `reply` 傳送 Asset URL 仍須遵守擁有者的規則。

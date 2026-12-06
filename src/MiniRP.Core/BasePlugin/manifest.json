@@ -4,6 +4,11 @@
   "apiVersion": 2,
   "packageName": "minirp.base",
   "entry": "index.js",
+  "libraryAccess": {
+    "preset": { "read": ["*"], "write": ["preset", "env"] },
+    "world-facts": { "read": ["*"], "write": ["env"] },
+    "research": { "read": ["*"], "write": ["chat", "copilot", "env", "preset", "search", "fetch", "plugin"] }
+  },
   "permissions": ["settings", "http"],
   "network": ["https://api.deepseek.com"],
   "assets": [
@@ -3640,6 +3645,7 @@
         {"key":"models","type":"link","title":"Models","label":"models","icon":"smart_toy","url":"minirp://actions/minirp.app/hooks/models"}
       ]
     },
+    {"key":"agents","type":"link","title":"Agents","label":"agents_settings","icon":"smart_toy","url":"minirp://actions/minirp.app/hooks/agents"},
     {
       "key":"behavior", "type":"page", "title":"Appearance and behavior", "label":"behavior_settings", "icon":"tune",
       "items":[
@@ -3650,6 +3656,7 @@
         ]},
         {"key":"language","type":"link","title":"Language","label":"language","icon":"language","url":"minirp://actions/minirp.app/hooks/language"},
         {"key":"thoughts","type":"boolean","title":"Expand reasoning","label":"expand_thoughts","icon":"visibility","binding":"thoughts"},
+        {"key":"professional-mode","type":"boolean","title":"Professional mode","label":"professional_mode","icon":"tune","binding":"professional_mode"},
         {"key":"background-turns","type":"link","title":"Background replies","label":"background_turns","icon":"schedule","url":"minirp://actions/minirp.app/hooks/background-turns"}
       ]
     },

@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+
+const program = resolve(process.argv[2] ?? "artifacts/desktop/win-x64/minirp.exe");
+const [preset, room, scene, working, missing, replacement] = Array.from({ length: 6 }, randomUUID);
+const participants = [{ id: "ada", name: "向导" }, { id: "bryn", name: "测试员" }, { id: "cedar", name: "记录员" }];
+const sceneName = "中央测试大厅";
+const prompt = "Update the lookout's avatar.";
+const chatPrompt = "Check the equipment.";
+const assetUrl = id => "minirp://assets/minirp.attachments/" + id;
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAb0lEQVR42mMUyUxhoAZgYqASoJpBLHjkDlj/QRNxOMpCmkGYRiCLYzWOiXhT8CtgItUUXMqYyDAFq2IaRD9JzsHUMvgS5IgwCE8+wgWQtdDGayQ5Ck0xE/EFBX5lTMQoIkYBCx6lVCjYyAiywZcgAaKYJiJb2LsjAAAAAElFTkSuQmCC",
+  "base64",
+);
+const workspace = await mkdtemp(join(tmpdir(), "minirp-avatars-"));
+let writeCalls = 0;
+let modelError;
+let finishChat;
+const holdChat = new Promise(resolve => { finishChat = resolve; });
+const model = createServer(async (request, response) => {
+  try {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks));
+    const latest = body.messages.at(-1);
+    const tools = (body.tools || []).map(tool => tool.function.name);
+    let delta = { content: "" };
+    if (tools.includes("room_progress")) {
+      delta = { tool_calls: [{ index: 0, id: "avatar-demo-ready", type: "function",
+        function: { name: "room_progress", arguments: '{"percent":100}' } }] };
+    } else if (tools.includes("set_character_avatar")) {
+      if (latest.role === "tool") delta = { content: "Avatar updated." };
+      else {
+        assert.match(JSON.stringify(latest), /Update the lookout/);
+        writeCalls++;
+        delta = { tool_calls: [{ index: 0, id: "update-avatar", type: "function", function: {
+          name: "set_character_avatar", arguments: JSON.stringify({ character: "bryn", avatar_url: assetUrl(replacement) }),
+        } }] };
+      }
+    } else if (JSON.stringify(latest).includes(chatPrompt)) {
+      await holdChat;
+    }
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end("data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\ndata: [DONE]\n\n");
+  } catch (error) {
+    modelError = error;
+    response.writeHead(500).end();
+  }
+});
+
+let host, closed, browser, page;
+try {
+  model.listen(0, "127.0.0.1");
+  await once(model, "listening");
+  await mkdir(join(workspace, "presets"), { recursive: true });
+  await mkdir(join(workspace, "conversations", preset), { recursive: true });
+  await mkdir(join(workspace, "attachments"), { recursive: true });
+  for (const id of [working, replacement]) await writeFile(join(workspace, "attachments", id), png);
+  const groups = [{ id: "places", name: "Locations", singleThreaded: false }];
+  const chats = [{ id: scene, name: sceneName, group: "places", members: participants.map(person => person.id) }];
+  await writeFile(join(workspace, "presets", preset + ".json"), JSON.stringify({
+    id: preset, name: "Avatar fixture", chat_mode: "ensemble", ensemble: { agents: participants, groups, chats },
+    appearance: { character_avatars: {
+      ada: { id: working, mime: "image/png" }, bryn: { id: missing, mime: "image/png" },
+    } },
+  }));
+  await writeFile(join(workspace, "conversations", preset, room + ".json"), JSON.stringify({
+    id: room, name: "Avatar fixture room", mode: "ensemble", messages: [], blocks: [],
+    ensemble: {
+      agents: participants, groups, opened_characters: participants.map(person => person.id),
+      chats: chats.map(chat => ({ ...chat, members: Object.fromEntries(chat.members.map(id => [id, {}])),
+        messages: [], blocks: [] })),
+    },
+  }));
+  await writeFile(join(workspace, ".env"), [
+    "DEEPSEEK_BASE_URL=http://127.0.0.1:" + model.address().port,
+    "DEEPSEEK_API_KEY=fixture", "DEEPSEEK_MODEL=fixture",
+  ].join("\n"));
+  host = spawn(program, ["--web", "--no-open", workspace], {
+    env: { ...process.env, MINIRP_CONTAINER_IMAGE: join(workspace, "container-unavailable") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  closed = once(host, "exit");
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Desktop host startup timed out.")), 20000);
+    let stdout = "";
+    host.stdout.on("data", chunk => {
+      stdout += chunk;
+      const match = stdout.match(/MiniRP WebUI: (\S+)/);
+      if (match) { clearTimeout(timer); resolve(match[1]); }
+    });
+    host.stderr.resume();
+    host.once("error", error => { clearTimeout(timer); reject(error); });
+    host.once("exit", code => { clearTimeout(timer); reject(new Error("Desktop host exited with code " + code)); });
+  });
+  browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
+  page = await browser.newPage({ baseURL: new URL(url).origin, locale: "en-US", colorScheme: "dark",
+    viewport: { width: 920, height: 700 } });
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  const send = async (op, args) => {
+    const result = await page.request.post("/api/command", { data: { op, ...args } });
+    assert.ok(result.ok(), op);
+  };
+  await page.getByRole("button", { name: "Avatar fixture", exact: true }).first().waitFor();
+  if (await page.getByRole("heading", { name: "Avatar fixture room", exact: true }).count() === 0)
+    await page.getByRole("button", { name: "Avatar fixture room", exact: true }).click();
+  const scenes = page.locator(".ensemble-overview");
+  const bubble = page.locator(".ensemble-footer .room-thinking-bubble");
+  const tiles = scenes.locator(".room-thinking-avatar");
+  const sceneTile = scenes.getByRole("button", { name: new RegExp(sceneName) });
+  await sceneTile.waitFor();
+  await scenes.getByText("测", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".ensemble-overview .room-thinking-avatar img")?.naturalWidth === 24);
+  assert.equal(await tiles.nth(1).textContent(), "测");
+  assert.equal(await tiles.nth(2).textContent(), "记");
+  assert.equal(await tiles.nth(2).evaluate(tile => getComputedStyle(tile).fontSize), "11px");
+  if (process.env.MINIRP_AVATAR_SCREENSHOT)
+    await sceneTile.screenshot({ path: process.env.MINIRP_AVATAR_SCREENSHOT, animations: "disabled" });
+  await bubble.click();
+  const roster = page.locator(".room-activity-dialog");
+  const row = roster.locator(".room-activity-person").filter({ hasText: "测试员" });
+  const placeholder = row.locator(".room-thinking-avatar");
+  await roster.getByText("测", { exact: true }).waitFor();
+  assert.equal(await placeholder.evaluate(tile => getComputedStyle(tile).fontSize), "14px");
+  await send("message", { agent: "preset", preset, text: prompt,
+    attachments: [{ id: replacement, name: "avatar.png", mime: "image/png" }] });
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll(".room-activity-person")]
+      .some(row => row.textContent.includes("测试员") && row.querySelector("img")?.naturalWidth === 24),
+    undefined, { timeout: 12000 });
+  assert.equal(writeCalls, 1);
+  const image = row.locator("img");
+  const src = new URL(await image.getAttribute("src"), url);
+  const requested = await page.request.get(src.pathname + src.search);
+  assert.equal(requested.headers()["content-type"], "image/png");
+  assert.deepEqual(await requested.body(), png);
+  await roster.getByRole("button", { name: "Close", exact: true }).click();
+  await sceneTile.click();
+  const composer = page.locator(".composer textarea");
+  await composer.fill(chatPrompt);
+  await composer.press("Enter");
+  await page.waitForFunction(() => [...document.querySelectorAll(".composer-region .room-thinking-avatar img")]
+    .some(image => image.naturalWidth === 24));
+  finishChat();
+  console.log("Room tiles, active chat, roster, scoped image delivery and replacement after a failed load passed.");
+} catch (error) {
+  if (modelError) throw modelError;
+  if (page) console.error(await page.locator(".main").innerText({ timeout: 500 }).catch(() => ""));
+  throw error;
+} finally {
+  finishChat();
+  await browser?.close();
+  if (host) { host.kill(); await closed; }
+  if (model.listening) model.close();
+  await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+}

@@ -7,13 +7,16 @@
     <string name="setup_official_download">Baixada oficial</string>
     <string name="setup_connect_provider">Connecta un servei d’IA</string>
     <string name="setup_provider_detail">El proveïdor executa el model. Tria la seva plantilla per emplenar les dades de connexió. Si el servei demana una clau d’API, obtén-la al web del proveïdor.</string>
+    <string name="setup_per_request_warning">Evita les API de RP tradicionals que cobren per petició. Una acció pot generar diverses peticions i exhaurir ràpidament la quota.</string>
     <string name="setup_unsure">No ho sé</string>
     <string name="setup_choose_model">Tria un model</string>
     <string name="setup_model_detail">Tria un model de %1$s per a les primeres converses.</string>
     <string name="setup_model_fallback">Comprova l’adreça i la clau de l’API i torna-ho a provar. Si el proveïdor no mostra models, introdueix l’identificador exacte que figura al seu web.</string>
     <string name="add_model_by_id">Afegeix un model per ID</string>
-    <string name="setup_use_model">Fes servir aquest model</string>
+    <string name="setup_use_model">Fes servir aquests models</string>
     <string name="setup_next">Continua</string>
+    <string name="setup_media_title">Descripcions d’imatges i àudio</string>
+    <string name="setup_media_detail">Opcional. Tria models separats per descriure imatges i àudio si el model de xat no els pot llegir.</string>
     <string name="setup_effort_title">Quant ha de raonar el model?</string>
     <string name="setup_effort_detail">El nivell determina quant temps dedica la IA a raonar abans de respondre. Per a una història complexa o un complement, comença pel nivell més alt. Per a un xat ràpid, prova’n un de més baix. Els nivells alts poden trigar més i consumir més quota. Pots canviar-ho a Configuració → Models.</string>
     <string name="setup_help_title">Ajuda per configurar MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Copia la indicació</string>
     <string name="setup_help_web">Cerca i recuperació de pàgines web</string>
     <string name="setup_help_intro">Acabo de començar a fer servir MiniRP per a Android. Respon en %1$s. La regió del meu dispositiu és %2$s. Llegeix primer la guia oficial de MiniRP a %3$s. Avisa’m si no la pots obrir.</string>
+    <string name="setup_professional_description">Mostra selectors de models al xat i eines de depuració de personatges.</string>
+    <string name="setup_done">Fet</string>
+    <string name="setup_help_tier_prompt">Ajuda’m a triar models per als tres nivells de MiniRP. Per als agents principals (xat, món i predefinició), prioritza crides fiables a eines, el seguiment d’instruccions i prou context per a escenes llargues. Per als auxiliars (cerca, navegador i connectors), prioritza un ús estable d’eines, resultats coherents i una latència raonable. Per a tasques rutinàries com generar títols, tria un model ràpid i assequible. La descripció d’imatges i d’àudio usa models separats i opcionals. Comprova que admetin l’entrada corresponent i el protocol triat. Per a cada proposta, dona l’ID exacte del catàleg actual del meu proveïdor, el motiu i una alternativa si n’hi ha. Reutilitza models quan convingui.</string>
+    <string name="setup_help_no_per_request_rp">No recomanis ni configuris mai una API tradicional de joc de rol (RP API) que cobri per sol·licitud. Una acció a MiniRP pot generar diverses peticions en el bucle de l’agent, també quan es processen eines o es criden subagents, i esgotar la quota ràpidament. Comprova primer les condicions oficials de facturació vigents. Descarta aquestes API encara que un torn aïllat sembli barat. Si no pots verificar la facturació, indica-ho i no recomanis configurar el servei.</string>
 </resources>

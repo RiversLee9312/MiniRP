@@ -16,7 +16,7 @@ public sealed class AgentLocaleTests
         string[] builtIn = ["assets", "subagent", "plugin-docs", "plugin-dev", "preset-docs",
             "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
             "interactive-ui", "subagent-task", "preset-editing", "room-loading", "search", "search-full", "search-workflow",
-            "session-memory", "skill-management", "world-state"];
+            "session-memory", "skill-management", "world-state", "library"];
         CollectionAssert.AreEquivalent(builtIn, labels.Select(item => item.Key).ToArray());
         foreach (var id in builtIn)
         {

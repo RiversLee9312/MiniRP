@@ -5,9 +5,11 @@ namespace MiniRP.Core;
 
 public sealed partial class Engine
 {
-    private readonly ConcurrentDictionary<(string Preset, string Room, string Chat, string Block), JsonObject> displayAssets = new();
+    private sealed record DisplayAssetLinks(string Chat, JsonObject Links);
+    private readonly ConcurrentDictionary<(string Preset, string Room, string Chat, string Block), DisplayAssetLinks> displayAssets = new();
 
-    private void IndexDisplayAssets(JsonObject item, string block, string conversation, string? workerPreset = null, Workspace? scope = null)
+    private void IndexDisplayAssets(JsonObject item, string block, string conversation, string? workerPreset = null,
+        Workspace? scope = null, string? displayChat = null)
     {
         if (block.Length == 0 || (item["asset_links"] is not JsonObject && item["plugin_card"] is not JsonObject)) return;
         var workspace = scope ?? Workspace;
@@ -17,8 +19,8 @@ public sealed partial class Engine
             foreach (var url in AgentAssets.PublishedUrls(item.GetString("open_ui") + "\n" + item["open_ui_state"]?.ToJsonString())
                          .Distinct(StringComparer.Ordinal).Take(64))
                 links[url] ??= new JsonObject { ["plugin"] = card.DeepClone() };
-        var key = (workerPreset ?? workspace.PresetId, presetPanel ? "" : workspace.ChatId, presetPanel ? "" : conversation, block);
-        if (links.Count > 0) displayAssets[key] = links;
+        var key = (workerPreset ?? workspace.PresetId, presetPanel ? "" : workspace.ChatId, presetPanel ? "" : displayChat ?? conversation, block);
+        if (links.Count > 0) displayAssets[key] = new(conversation, links);
         else displayAssets.TryRemove(key, out _);
     }
 
@@ -31,13 +33,15 @@ public sealed partial class Engine
         var url = command.GetString("url");
         if (preset != workspace.PresetId || (room.Length > 0 && room != workspace.ChatId) ||
             !displayAssets.TryGetValue((preset, room, chat, command.GetString("block")), out var links) ||
-            links[url] is not JsonObject reference)
+            links.Links[url] is not JsonObject reference)
             throw new UnauthorizedAccessException("This Asset is unavailable in the displayed reply.");
 
         var content = reference["attachment"] is JsonObject file ? plugins.OpenAttachmentAsset(file) :
             reference["research"] is JsonObject research ? ResearchAssets.OpenPublished(workspace.Root, preset, research) :
+            reference.GetBoolean("room_facts") && room.Length > 0 ? new RoomFacts(workspace.State).Open(url) :
+            reference.GetBoolean("preset_knowledge") ? new PresetKnowledge(workspace.Root, preset).Open(url) :
             reference["plugin"] is JsonObject plugin ? plugins.OpenAgentAsset(url, plugin.GetString("package"), plugin.GetString("signer"),
-                DisplayAssetEnvironment(plugin, preset, room, chat)) :
+                DisplayAssetEnvironment(plugin, preset, room, links.Chat)) :
             throw new InvalidDataException("Invalid published Asset reference.");
         return plugins.OpenDisplayAsset(content, url);
     }

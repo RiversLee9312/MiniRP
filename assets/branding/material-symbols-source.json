@@ -1,7 +1,7 @@
 {
   "family": "Material Symbols Rounded",
-  "source": "https://fonts.gstatic.com/l/font?kit=syl0-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvDmUSVOK7BDB_Qb9vUSzq3wzLK-P0J-V_Zs-QtQth3-jOcbTCVpeRL2w5rwZu2rIelXxeRNscDe81u7DANSS1DH1lE6hjbcz4aXsBdQbFbqErZjzBjCVvHAO4cdBCpI9ZdJpOdg_LC_j5oHrDcVtZp41Ug9O-FfXOxG85EmW-2qhtVdAhg0w&skey=70ddea8fe54d532e&v=v388",
-  "version": "v388",
+  "source": "https://fonts.gstatic.com/l/font?kit=syl0-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvDmUSVOK7BDB_Qb9vUSzq3wzLK-P0J-V_Zs-QtQth3-jOcbTCVpeRL2w5rwZu2rIelXxKRNscDe81u7DANSS1DH1lE6hjbcz4aXsBdQbFbqEPZjzBjC1vDAO4cpW4wA9SNXOg9B16llP7EeLy69xCyqfX1VNgp2Nm0sM63TceFCt6D7gRW1unEzCYRD4M&skey=70ddea8fe54d532e&v=v390",
+  "version": "Version 2.987",
   "axes": {
     "opsz": 24,
     "FILL": 0,
@@ -16,8 +16,10 @@
     "arrow_forward",
     "arrow_upward",
     "auto_awesome",
+    "auto_stories",
     "battery_saver",
     "browse",
+    "build",
     "chat_bubble",
     "check",
     "chevron_left",
@@ -33,14 +35,18 @@
     "extension",
     "fork_right",
     "format_quote",
+    "graphic_eq",
     "groups",
+    "image",
     "info",
     "language",
     "license",
+    "logout",
     "menu",
     "more_horiz",
     "notifications",
     "palette",
+    "pause",
     "play_arrow",
     "reply",
     "schedule",
@@ -53,10 +59,10 @@
     "visibility",
     "visibility_off"
   ],
-  "sha256": "194fcba7d263ccf4cfa4ee5ca5c6aa24ad7d6b159aa9de3c2c3cbaef94eadc60",
+  "sha256": "3fc0fa46dd03e40093cf1adab64f93eb6804abebbb14ae28867247de4d8e0e90",
   "web": {
-    "source": "https://fonts.gstatic.com/l/font?kit=syl7-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvLgyidOK7BDB_Qb9vUdV6_gjDK-P3JuF_Zs-obHph2-jOcZTKPq96lVPKyperTyiiOFnnPQfYNad94-iIfVzNQCk5AsEliHrLnntQyETCk1GfJxn6_mFadPOLMs4gzVrOJhw5HmVdux_TCvuAa94UsCFYlaOgeQUUk&skey=70ddea8fe54d532e&v=v388",
-    "version": "v388",
+    "source": "https://fonts.gstatic.com/l/font?kit=syl7-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvLgyidOK7BDB_Qb9vUdV6_gjDK-P3JuF_Zs-obHph2-jOcZTKPq96lVPKyperTyiiOFnnPQfYNad94-iIfVzNQCk5AvUliHrLlntQyETB1qv7pVDepAi8uIOLA2UQ_kBPogAlxk_DCV_T3FdAax3bIULcoXbxFOGCxIf4U&skey=70ddea8fe54d532e&v=v390",
+    "version": "Version 2.987",
     "axes": {
       "opsz": 24,
       "FILL": [
@@ -76,6 +82,7 @@
       "auto_awesome",
       "battery_saver",
       "browse",
+      "build",
       "chat_bubble",
       "check",
       "chevron_left",
@@ -95,10 +102,12 @@
       "info",
       "language",
       "license",
+      "logout",
       "menu",
       "more_horiz",
       "notifications",
       "palette",
+      "pause",
       "play_arrow",
       "reply",
       "schedule",
@@ -111,6 +120,6 @@
       "visibility",
       "visibility_off"
     ],
-    "sha256": "3e6afa1a6ae92bc3459dc7a003fd4ac896255aa1151ee75ca69b7f94e9614e7c"
+    "sha256": "d16c24b3bb31ad2f9715c1a89753e1b52438c370cb32f630115b63d09b0cc608"
   }
 }

@@ -7,12 +7,22 @@ export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;
 /** Created by the host when a file is shared with an Agent. Use the URL supplied by the host. */
 export type WorkspaceAssetUrl = `minirp://assets/minirp.attachments/${string}`;
 export type AssetToolResult = AssetUrl | readonly AssetUrl[];
+export type LibraryAgent = SessionAgent | "copilot" | "plugin" | "model-help" | "title" | "media-description" | "plugin-generation";
+/** IDs reference public Assets declared in the same signed manifest. */
+export interface PluginLibraryDeclaration {
+    asset: string;
+    title: string;
+    /** Agent access within the plugin's scope. Omitted read allows all roles. Omitted write allows none. */
+    access?: { read?: readonly (LibraryAgent | "*")[]; write?: readonly (LibraryAgent | "*")[] };
+    entries: readonly { asset: string; title: string; description?: string }[];
+}
 export type UUID = `${string}-${string}-${string}-${string}-${string}`;
 export interface PluginManifestIdentity {
     id: string;
     packageName: string;
     /** Canonical lowercase UUID of the owning preset. */
     presetId?: UUID;
+    libraries?: readonly PluginLibraryDeclaration[];
 }
 export interface RoomLoadingDeclaration {
     /** Maps ensemble character IDs to their positive integer progress ceilings, starting from zero. */
@@ -290,6 +300,7 @@ export interface MiniRPApi {
             role?: "user" | "system";
             attachments?: Array<SelectedFile & { type?: string }>;
         }): Promise<Queued>;
+        /** Steer an active room through its durable inbox. Preset sessions must already be generating. */
         steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;
         insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;
         renameChat(args: ReadTarget & { name: string }): Promise<Queued>;

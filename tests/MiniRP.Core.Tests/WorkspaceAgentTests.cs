@@ -118,6 +118,85 @@ public sealed class WorkspaceAgentTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task PresetAgentCanUpdateALegacyEnsembleWithAnExplicitPlayerAndDebugGroup(bool debugGroup)
+    {
+        var world = NewWorld();
+        var config = (JsonObject)world.Config.DeepClone();
+        config["chat_mode"] = "ensemble";
+        config["setup_status"] = "complete";
+        config["ensemble"] = JsonValues.ParseObject("""
+            {"direct_messages_in_story":true,"agents":[{"id":"lead","name":"Lead"},
+              {"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
+             "groups":[{"id":"places","name":"Places","singleThreaded":true}],
+             "chats":[{"name":"Observatory","group":"places","members":["lead","ada","bryn"]}]}
+            """);
+        world.CommitConfig(config);
+        var update = JsonValues.ParseObject("""
+            {"mode":"ensemble","agentic_search":false,"ensemble":{
+              "direct_messages_in_story":true,"player":{"id":"lead","name":"Lead"},
+              "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
+              "groups":[{"id":"places","name":"Places","singleThreaded":true}],
+              "chats":[{"name":"Observatory","group":"places","members":["lead","ada","bryn"]}],
+              "loading_messages":["A lantern swings beside the door."],"private_chat_group":null}}
+            """);
+        if (debugGroup) update.GetObject("ensemble")["private_chat_group"] = new JsonObject
+            { ["name"] = "Character debugging", ["prompt"] = "The player sends out-of-character system messages." };
+        var requests = new List<JsonObject>();
+        var model = Fixture(round => round switch
+        {
+            0 => Assistant(Call("configure_experience", update)),
+            1 => Assistant(Call("configure_copilot", new() { ["enabled"] = true })),
+            _ => new JsonObject { ["content"] = "Saved." }
+        }, requests.Add);
+        using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "ensemble-update.sqlite"), model, _ => { });
+        await new PresetAgent(world, session).Run("Use Lead as my playable character.", CancellationToken.None);
+        var result = requests[1].GetArray("messages").Single(item => item.GetString("role") == "tool");
+        Assert.IsTrue(JsonValues.ParseObject(result.GetString("content")).GetBoolean("staged"), result.GetString("content"));
+
+        var reloaded = new Workspace(world.Root);
+        reloaded.Select(world.PresetId, null);
+        var template = reloaded.Config.GetObject("ensemble");
+        Assert.IsTrue(template.ContainsKey("private_chat_group"));
+        Assert.IsFalse(template.ContainsKey("direct_messages_in_story"));
+        Assert.AreEqual(debugGroup, template["private_chat_group"] is JsonObject);
+        Assert.IsTrue(reloaded.CopilotEnabled);
+        var room = new EnsembleConversation(reloaded);
+        Assert.AreEqual("lead", room.PlayerId);
+        CollectionAssert.AreEqual(new[] { "ada", "bryn" }, room.Agents.Select(agent => agent.GetString("id")).ToArray());
+        var scene = room.List().Single(chat => chat.GetString("name") == "Observatory");
+        Assert.IsFalse(scene.GetBoolean("player_joined"), "Listing the player as a member does not join a physical scene.");
+        Assert.AreEqual(debugGroup ? 2 : 0, room.List().Count(chat => chat.GetString("private_participant").Length > 0));
+
+        update.GetObject("ensemble").Remove("private_chat_group");
+        update.GetObject("ensemble").Remove("player");
+        PresetDesign.SetExperience(reloaded.Config, update, () => true);
+        Assert.IsTrue(reloaded.Config.GetObject("ensemble").ContainsKey("private_chat_group"));
+        Assert.AreEqual(debugGroup, reloaded.Config.GetObject("ensemble")["private_chat_group"] is JsonObject);
+        Assert.AreEqual("lead", reloaded.Config.GetObject("ensemble").GetObject("player").GetString("id"));
+    }
+
+    [TestMethod]
+    public void EditingAnEnsembleRevalidatesTheExistingPlayerAgainstTheProposedCast()
+    {
+        var config = JsonValues.ParseObject("""
+            {"chat_mode":"ensemble","setup_status":"complete","ensemble":{
+              "player":{"id":"lead","name":"Lead"},"private_chat_group":null}}
+            """);
+        var update = JsonValues.ParseObject("""
+            {"mode":"ensemble","agentic_search":false,"ensemble":{
+              "agents":[{"id":"ada","name":"Ada"},{"id":"lead","name":"Lead"}],
+              "groups":[{"id":"scenes","name":"Scenes","singleThreaded":false}],
+              "chats":[{"name":"Observatory","group":"scenes","members":["ada"]}]}}
+            """);
+        var before = config.DeepClone();
+        var error = Assert.ThrowsExactly<ArgumentException>(() => PresetDesign.SetExperience(config, update, () => true));
+        StringAssert.Contains(error.Message, "player");
+        Assert.IsTrue(JsonNode.DeepEquals(before, config));
+    }
+
+    [TestMethod]
     [DataRow("character", "ensemble")]
     [DataRow("ensemble", "tabletop")]
     public async Task ExistingPresetCannotConvertBetweenRegularAndEnsemble(string current, string requested)

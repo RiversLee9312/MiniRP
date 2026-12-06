@@ -153,3 +153,7 @@ TypeScript나 npm 의존성을 번들링하려면 ECMAScript 2022와 IIFE 출력
 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL을 주고받고 컨테이너의 `/workspace`를 공유합니다. PresetAgent는 받은 초안 Asset을 읽기 전용으로 확인하고 실제 결과에 따라 수정을 요청합니다. 원래 PluginAgent가 연결된 소스를 갱신하고 다시 검사합니다. PluginAgent는 호스트의 `curl` 스킬로 다운로드를 Asset으로 저장하거나 `search` 스킬의 `search` 및 `open_url`를 호출해 앱에 설정된 검색·가져오기 서비스와 로컬 브라우저 대체 경로를 사용할 수 있습니다.
 
 처음 배포할 때는 현재 프리셋만 범위에 포함하고 업데이트 시에는 설정된 범위를 유지합니다. 삭제를 위임한 경우 `plugin_uninstall`가 설치된 플러그인을 제거하며 프로젝트 초안은 계속 편집할 수 있습니다.
+
+## 내장 SDK로 개발하기
+
+앱에서는 `plugin-dev`로 JavaScript 플러그인을 편집하고 디버깅하고 게시합니다. `plugin_docs`의 `sdk` 주제에서 형식 선언, JavaScript 도우미, 매니페스트 스키마를 찾을 수 있습니다. `plugin_file_add`로 `minirp://assets/minirp.library/sdk-runtime`을 `lib/minirp-sdk.mjs`에 연결하고 `.mjs` 진입점에서 가져옵니다. 컨테이너에서 형식을 검사하려면 `export_asset`으로 SDK 파일을 개발 디렉터리에 복사합니다.

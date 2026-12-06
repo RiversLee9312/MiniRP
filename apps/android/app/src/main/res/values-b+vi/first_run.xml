@@ -7,13 +7,16 @@
     <string name="setup_official_download">Bản tải xuống chính thức</string>
     <string name="setup_connect_provider">Kết nối dịch vụ AI</string>
     <string name="setup_provider_detail">Nhà cung cấp là dịch vụ chạy mô hình. Chọn mẫu của nhà cung cấp để điền thông tin kết nối. Nếu cần khóa API, hãy lấy khóa trên trang web của họ.</string>
+    <string name="setup_per_request_warning">Tránh API RP truyền thống tính phí theo từng yêu cầu. Một thao tác có thể gửi nhiều yêu cầu và nhanh chóng dùng hết hạn mức.</string>
     <string name="setup_unsure">Tôi không biết</string>
     <string name="setup_choose_model">Chọn mô hình</string>
     <string name="setup_model_detail">Chọn một mô hình từ %1$s cho những cuộc trò chuyện đầu tiên.</string>
     <string name="setup_model_fallback">Kiểm tra địa chỉ và khóa API rồi thử lại. Nếu nhà cung cấp không liệt kê mô hình, hãy nhập đúng mã mô hình trên trang web của họ.</string>
     <string name="add_model_by_id">Thêm mô hình theo ID</string>
-    <string name="setup_use_model">Dùng mô hình này</string>
+    <string name="setup_use_model">Dùng các mô hình này</string>
     <string name="setup_next">Tiếp tục</string>
+    <string name="setup_media_title">Mô tả hình ảnh và âm thanh</string>
+    <string name="setup_media_detail">Không bắt buộc. Chọn mô hình riêng để mô tả hình ảnh và âm thanh khi mô hình trò chuyện không đọc được chúng.</string>
     <string name="setup_effort_title">Mô hình nên suy nghĩ bao lâu?</string>
     <string name="setup_effort_detail">Mức suy luận quyết định thời gian AI suy nghĩ trước khi trả lời. Với câu chuyện phức tạp hoặc tiện ích, hãy bắt đầu ở mức cao nhất. Với cuộc trò chuyện ngắn, hãy thử mức thấp hơn. Mức cao có thể cần nhiều thời gian và hạn mức hơn. Bạn có thể đổi trong Cài đặt → Mô hình.</string>
     <string name="setup_help_title">Trợ giúp thiết lập MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Sao chép lời nhắc</string>
     <string name="setup_help_web">Tìm kiếm và tải trang web</string>
     <string name="setup_help_intro">Tôi mới dùng MiniRP trên Android. Hãy trả lời bằng tiếng %1$s. Khu vực trên thiết bị của tôi là %2$s. Trước tiên, hãy đọc hướng dẫn chính thức của MiniRP tại %3$s. Hãy báo nếu bạn không mở được.</string>
+    <string name="setup_professional_description">Hiện bộ chọn mô hình trong cuộc trò chuyện và công cụ gỡ lỗi nhân vật.</string>
+    <string name="setup_done">Xong</string>
+    <string name="setup_help_tier_prompt">Hãy giúp tôi chọn mô hình cho ba cấp trong MiniRP. Với tác tử chính (trò chuyện, thế giới và mẫu thiết lập), ưu tiên khả năng gọi công cụ đáng tin cậy, làm theo chỉ dẫn và ngữ cảnh đủ cho các cảnh dài. Với tác tử hỗ trợ (tìm kiếm, trình duyệt và tiện ích), ưu tiên dùng công cụ ổn định, kết quả nhất quán và độ trễ hợp lý. Với việc thường lệ như tạo tiêu đề, chọn mô hình nhanh và ít tốn kém. Mô hình mô tả hình ảnh và mô hình mô tả âm thanh là hai lựa chọn riêng biệt, không bắt buộc. Kiểm tra đúng loại đầu vào và giao thức đã chọn. Cho mỗi đề xuất, hãy nêu ID mô hình chính xác trong danh mục hiện tại của nhà cung cấp của tôi, lý do và một phương án thay thế nếu có. Dùng lại cùng một mô hình ở vài cấp nếu phù hợp.</string>
+    <string name="setup_help_no_per_request_rp">Tuyệt đối không đề xuất hoặc cấu hình API nhập vai truyền thống (RP API) tính phí theo từng yêu cầu. Một thao tác trong MiniRP có thể tạo nhiều yêu cầu đến mô hình trong vòng lặp tác tử, gồm các bước xử lý kết quả công cụ và gọi tác tử phụ, khiến hạn mức nhanh chóng cạn kiệt. Trước tiên hãy kiểm tra điều khoản tính phí chính thức đang áp dụng. Loại các API này ngay cả khi một lượt trò chuyện có vẻ rẻ. Nếu không thể xác minh cách tính phí, hãy nói rõ và đừng đề xuất cấu hình dịch vụ.</string>
 </resources>

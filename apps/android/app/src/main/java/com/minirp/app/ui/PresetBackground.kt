@@ -58,6 +58,7 @@ data class PresetAppearance(
     val backgroundUrl: String = "",
     val blurBackground: Boolean = true,
     val themeColor: Int? = null,
+    val characterAvatars: Map<String, String> = emptyMap(),
 )
 
 internal data class PresetBackground(val file: File, val mime: String, val poster: Bitmap, val seedColor: Color?)

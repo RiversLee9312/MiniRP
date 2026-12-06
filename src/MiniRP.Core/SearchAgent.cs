@@ -11,7 +11,7 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
     private static readonly HashSet<string> TerminalTools = ["submit_search_results", "submit_page", "fail_request"];
     private const string SystemPrompt = """
         You are SearchAgent. Each turn is one search or page request.
-        Choose any number of real searches/fetches, including none, or recall completed virtual results/pages.
+        Choose any number of real searches/fetches, including none. Look for completed results and pages in the Research cache library.
         For a request to find real, current sources, use real_search with its default API routing if there are no suitable current results in cache. Refine empty or off-topic queries first. Use browser_fallback only if API results cannot answer the request. Read a known source URL directly instead of navigating a search engine.
         For a request to read a real URL, use real_fetch if its page is not already available in cache.
         Do not substitute search snippets for the requested page body.
@@ -24,17 +24,18 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
 
     internal async Task<string> RunDirect(AgentSession chat, string system, string input, JsonArray? attachments,
         CancellationToken token, string inputRole, bool privateInput,
-        Func<bool>? finishAfterTool = null, IReadOnlySet<string>? terminalTools = null)
+        Func<bool>? finishAfterTool = null, IReadOnlySet<string>? terminalTools = null, string? inputId = null,
+        AgentSkill? taskSkill = null, Func<bool>? submitted = null)
     {
         var turn = new SearchTurn("direct", "", world, chat);
         var response = await InResearch(chat, turn, web, () => chat.RunTurn(system + "\n" + SearchWorkflow.WorldInstructions + "\n" + workflow.Policies +
             "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + world.AgentPrompt("search"),
-            input, [],
-            token, terminalTools: terminalTools, attachments: attachments, inputRole: inputRole, privateInput: privateInput,
-            finishAfterTool: finishAfterTool));
+            input, taskSkill is null ? [] : [taskSkill],
+            token, submitted: submitted, terminalTools: terminalTools, attachments: attachments, inputRole: inputRole, privateInput: privateInput,
+            finishAfterTool: finishAfterTool, inputId: inputId));
         token.ThrowIfCancellationRequested();
         var answer = response.GetString("content");
-        if (persistResults && turn.Changed && !string.IsNullOrWhiteSpace(answer))
+        if (persistResults && turn.Changed && (submitted?.Invoke() == true || !string.IsNullOrWhiteSpace(answer)))
         {
             turn.Commit(world);
         }
@@ -49,7 +50,7 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
         }
     }
 
-    public async Task<JsonNode> Run(string mode, string target, CancellationToken cancellationToken)
+    public async Task<JsonNode> Run(string mode, string target, CancellationToken cancellationToken, AgentSession? initiator = null)
     {
         if (mode == "page")
         {
@@ -59,12 +60,13 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
         var turn = new SearchTurn(mode, target, world, session);
 
         var request = "Request " + mode + ": " + target;
-        await InResearch(session, turn, web, () => session.Run(
+        var workflowSkill = new AgentSkill("search-workflow", "Find, recall, edit and submit search results or pages.", SearchTools.Create(),
+            (tool, arguments, token) => workflow.Execute(turn, tool, arguments, token), Required: true);
+        await InResearch(session, turn, web, () => session.RunTurn(
             SystemPrompt + "\n" + SearchWorkflow.WorldInstructions + "\n" + world.WorldText + "\n" + workflow.Policies +
             "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + world.AgentPrompt("search") + "\n" + identity,
             request,
-            new AgentSkill("search-workflow", "Find, recall, edit and submit search results or pages.", SearchTools.Create(),
-                (tool, arguments, token) => workflow.Execute(turn, tool, arguments, token), Required: true),
+            initiator is null ? [workflowSkill] : [workflowSkill, initiator.RepliesFrom(session)],
             cancellationToken,
             () => turn.Answer is not null,
             terminalTools: TerminalTools,

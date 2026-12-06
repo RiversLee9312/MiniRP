@@ -7,13 +7,16 @@
     <string name="setup_official_download">Officiële download</string>
     <string name="setup_connect_provider">Koppel een AI-dienst</string>
     <string name="setup_provider_detail">De aanbieder is de dienst die het model uitvoert. Kies het sjabloon om de verbindingsgegevens in te vullen. Heeft de dienst een API-sleutel nodig, haal die dan op bij de aanbieder.</string>
+    <string name="setup_per_request_warning">Vermijd traditionele RP-API’s die per verzoek kosten rekenen. Eén actie kan meerdere verzoeken starten en je quotum snel opgebruiken.</string>
     <string name="setup_unsure">Ik weet het niet</string>
     <string name="setup_choose_model">Kies een model</string>
     <string name="setup_model_detail">Kies een model van %1$s voor je eerste gesprekken.</string>
     <string name="setup_model_fallback">Controleer het API-adres en de sleutel en probeer het opnieuw. Als de aanbieder geen modellen toont, voer dan de exacte model-ID van zijn website in.</string>
     <string name="add_model_by_id">Model toevoegen op ID</string>
-    <string name="setup_use_model">Dit model gebruiken</string>
+    <string name="setup_use_model">Deze modellen gebruiken</string>
     <string name="setup_next">Doorgaan</string>
+    <string name="setup_media_title">Beeld- en audiobeschrijvingen</string>
+    <string name="setup_media_detail">Optioneel. Kies aparte modellen voor afbeeldingen en audio als het chatmodel die niet kan verwerken.</string>
     <string name="setup_effort_title">Hoeveel moet het model nadenken?</string>
     <string name="setup_effort_detail">Het denkniveau bepaalt hoeveel tijd de AI aan het antwoord besteedt. Begin voor een ingewikkeld verhaal of een plug-in met het hoogste niveau. Probeer voor een snel gesprek een lager niveau. Een hoog niveau kan meer tijd en quotum kosten. Pas het niveau aan via Instellingen → Modellen.</string>
     <string name="setup_help_title">Hulp bij het instellen van MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Prompt kopiëren</string>
     <string name="setup_help_web">Zoeken en webpagina’s ophalen</string>
     <string name="setup_help_intro">Ik gebruik MiniRP voor Android voor het eerst. Antwoord in het %1$s. De regio van mijn apparaat is %2$s. Lees eerst de officiële handleiding op %3$s. Laat weten als je die niet kunt openen.</string>
+    <string name="setup_professional_description">Toont modelkeuzes in chats en hulpmiddelen voor het debuggen van personages.</string>
+    <string name="setup_done">Klaar</string>
+    <string name="setup_help_tier_prompt">Help me modellen te kiezen voor drie niveaus in MiniRP. Geef hoofdagenten (chat, wereld en voorinstellingen) voorrang bij betrouwbare toolaanroepen, het volgen van instructies en voldoende context voor lange scènes. Voor hulpassistenten (zoeken, browser en plug-ins) tellen stabiel toolgebruik, consistente resultaten en een redelijke reactietijd. Kies voor routinetaken zoals titels een snel en voordelig model. Modellen voor beeld- en audiobeschrijving zijn afzonderlijk en optioneel; controleer de overeenkomstige invoer en het geselecteerde protocol. Geef bij elke aanbeveling de exacte model-ID uit de actuele catalogus van mijn provider, de reden en één alternatief indien beschikbaar. Gebruik hetzelfde model voor meer niveaus als dat past.</string>
+    <string name="setup_help_no_per_request_rp">Beveel nooit een traditionele rollenspel-API (RP-API) aan die per verzoek afrekent, en configureer die ook niet. Eén handeling in MiniRP kan via de agentlus meerdere modelverzoeken starten, waaronder vervolgacties voor tools en aanroepen van subagenten. Daardoor kan het quotum snel opraken. Controleer eerst de actuele officiële factureringsvoorwaarden. Sluit zulke API’s uit, ook als één beurt goedkoop lijkt. Als de facturering niet te verifiëren is, zeg dat dan en raad het instellen van de dienst niet aan.</string>
 </resources>

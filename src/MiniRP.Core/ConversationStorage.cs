@@ -10,12 +10,17 @@ internal static class ConversationStorage
     private static readonly EnumerationOptions Safe = new() { AttributesToSkip = FileAttributes.ReparsePoint };
     private static readonly EnumerationOptions Recursive = new() { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true };
 
-    public static void Capture(MemoryDb db, string path)
+    public static void Capture(MemoryDb db, string path, Action<MemoryDb>? apply = null)
     {
         var snapshot = path + ".tmp";
         try
         {
             db.SnapshotSession(snapshot);
+            if (apply is not null)
+            {
+                using var copy = MemoryDb.OpenScratch(snapshot);
+                apply(copy);
+            }
             Compress(snapshot, path + ".gz");
         }
         finally { File.Delete(snapshot); }

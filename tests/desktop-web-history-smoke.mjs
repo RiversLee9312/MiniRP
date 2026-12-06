@@ -137,19 +137,22 @@ try {
   for (let index = 0; index < 280; index++) await command({op:"system_message",preset,chat:room,text:"Live "+index});
   await live;
   let replay;
-  const checkpointed = (item) => item.kind === "loaded" && item.chat.blocks.some(block =>
-    /^Live \d+$/.test(block.content || "") && Number(block.content.slice(5)) >= 250);
+  const liveTexts = texts => texts.filter(text => /^Live \d+$/.test(text ?? ""));
+  const checkpointed = item => item.kind === "loaded" && liveTexts(item.chat.blocks.map(block => block.content)).length > 0;
+  // Checkpoints count all transcript events, so the boundary depends on when the Agent runs.
   for (let attempt = 0; attempt < 35; attempt++) {
     replay = await findEvents(batch => batch);
     if (replay.some(checkpointed)) break;
     await wait(70);
   }
-  const restored = replay.find(item => item.kind==="loaded");
-  assert.ok(checkpointed(restored));
+  const restored = replay.find(checkpointed);
+  assert.ok(restored, "A new subscriber receives a compacted snapshot");
   assert.equal(restored.chat.blocks.length,160);
-  assert.ok(replay.filter(item=>item.kind==="system").length <= 30);
-  assert.ok(restored.chat.blocks.some(block => block.content === "Live 279") ||
-    replay.some(item => item.kind === "system" && item.text === "Live 279"));
+  const snapshot = liveTexts(restored.chat.blocks.map(block => block.content));
+  const incremental = liveTexts(replay.filter(item => item.kind === "system").map(item => item.text));
+  assert.ok(incremental.length < 256, "The reconnect journal has been compacted");
+  const firstLive = Number(snapshot[0].slice(5));
+  assert.deepEqual([...snapshot, ...incremental], Array.from({ length: 280 - firstLive }, (_, index) => `Live ${firstLive + index}`));
   const repeat = await (await read(initial.history.chat)).json();
   assert.deepEqual(repeat.blocks,second.blocks);
   const otherRoom = findEvents(batch => batch.find(item => item.kind==="loaded" && item.chat.id===another));

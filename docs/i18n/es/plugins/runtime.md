@@ -88,7 +88,7 @@ Escriba esta configuración en el manifiesto firmado. La clave es el identificad
 }
 ```
 
-Al abrir la sala, el anfitrión lee los manifiestos activos y aplicables al escenario. Solo cuentan los personajes presentes en el Room. Se suman los máximos declarados por varios complementos para un mismo personaje. Cada personaje informa de su propio progreso del turno con `room_progress({progress})`; puede mantener o aumentar el valor. Confirmar `room_ready` completa su progreso. En el ejemplo, si Ada indica 3 y Bryn 5, el progreso de la sala es `(3 + 5) / 17`.
+Al abrir la sala, el anfitrión lee los manifiestos activos y aplicables al escenario. Solo cuentan los personajes presentes en el Room. Se suman los máximos declarados por varios complementos para un mismo personaje. Cada personaje informa de su propio progreso del turno con `room_progress({progress})`; puede mantener o aumentar el valor. Informar del máximo completa la preparación. Los personajes sin límite declarado usan `room_progress({percent})` con un máximo de 100. Cada personaje decide cuándo informar de su progreso. Si el escenario pide una apertura, la completa antes de informar del máximo. El progreso del Room es la suma de los valores informados dividida por la suma de los máximos. En el ejemplo, si Ada indica 3 y Bryn 5, el progreso de la sala es `(3 + 5) / 17`.
 
 Aunque haya declaraciones válidas, los personajes sin máximo declarado siguen confirmando que están listos. El Room se abre cuando todos están listos y termina la apertura. Sin declaraciones coincidentes, cada personaje y cada apertura tienen el mismo peso en el cálculo.
 

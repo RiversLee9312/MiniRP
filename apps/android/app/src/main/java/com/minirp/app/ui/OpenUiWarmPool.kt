@@ -1,6 +1,6 @@
 package com.minirp.app.ui
 
-import com.minirp.app.MiniRPWebViews
+import com.minirp.app.MiniRPWebViews.Surface
 import android.app.Activity
 import android.os.Handler
 import android.view.MotionEvent
@@ -9,20 +9,17 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.os.Looper
 import android.os.MessageQueue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
 import java.util.concurrent.ForkJoinPool
 
-internal val LocalOpenUiWarmPool = staticCompositionLocalOf<OpenUiWarmPool?> { null }
-
-/** Only pristine documents enter this pool. Bound forms stay in their conversation cache. */
+/** Prime one spare at a time, using the same capacity as detached cards. */
 internal class OpenUiWarmPool(private val context: Activity) {
+    private val pool = context.openUiPool
     private val handler = Handler(Looper.getMainLooper())
     private val replenish = Runnable { schedule() }
     private var staging: FrameLayout? = null
     private val queue = Looper.getMainLooper().queue
-    private val spare = mutableMapOf<Boolean, OpenUiPage>()
     private var active = false
     private var starting = false
     private var supported = false
@@ -43,11 +40,11 @@ internal class OpenUiWarmPool(private val context: Activity) {
     }
 
     private fun schedule() {
-        if (!active || !supported || pending != null || spare.size >= 2) return
+        if (!active || !supported || pending != null || nextSurface() == null) return
         val idle = MessageQueue.IdleHandler {
             pending = null
-            val tool = spare.containsKey(false)
-            if (active && !spare.containsKey(tool)) {
+            val surface = nextSurface()
+            if (active && surface != null) {
                 val host = staging ?: object : FrameLayout(context) {
                     override fun dispatchTouchEvent(ev: MotionEvent) = false
                 }.also {
@@ -60,38 +57,24 @@ internal class OpenUiWarmPool(private val context: Activity) {
                         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                     staging = it
                 }
-                val page = MiniRPWebViews.openUi(context, if (tool) MiniRPWebViews.Surface.Tool else MiniRPWebViews.Surface.Reply, prepare = true)
-                host.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                spare[tool] = page
+                pool.prime(host, surface)
             }
-            if (spare.size < 2) handler.postDelayed(replenish, 750)
+            if (nextSurface() != null) handler.postDelayed(replenish, 750)
             false
         }
         pending = idle
         queue.addIdleHandler(idle)
     }
 
-    fun take(tool: Boolean): OpenUiPage? {
-        val page = spare.remove(tool)
-        if (page != null) {
-            staging?.removeView(page)
-            pending?.let(queue::removeIdleHandler)
-            pending = null
-            handler.removeCallbacks(replenish)
-            handler.postDelayed(replenish, 750)
-        }
-        if (page?.failed == true) { page.destroy(); return null }
-        return page
-    }
+    private fun nextSurface() = if (pool.canPrime(Surface.Reply)) Surface.Reply
+        else Surface.Tool.takeIf(pool::canPrime)
 
     fun stop() {
         active = false
         pending?.let(queue::removeIdleHandler)
         pending = null
         handler.removeCallbacks(replenish)
-        staging?.let { host -> host.removeAllViews(); (host.parent as? ViewGroup)?.removeView(host) }
+        staging?.let { host -> pool.dismissStaging(host); (host.parent as? ViewGroup)?.removeView(host) }
         staging = null
-        spare.values.forEach { it.destroy() }
-        spare.clear()
     }
 }

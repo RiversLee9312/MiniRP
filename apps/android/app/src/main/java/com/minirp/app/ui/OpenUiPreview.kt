@@ -73,7 +73,9 @@ internal class OpenUiPreview(private val context: Context, private val window: (
             configuration.locales[0].toLanguageTag(), colors.openUiTheme(),
         ).put("previewSteps", request.optJSONArray("steps") ?: JSONArray())
         val output = CompletableDeferred<JSONObject>()
-        val page = MiniRPWebViews.openUi(context, MiniRPWebViews.Surface.OfflinePreview)
+        val surface = MiniRPWebViews.Surface.OfflinePreview
+        val pool = context.openUiPool
+        val page = pool.acquire(context, surface)
         val wantsImage = request.optBoolean("capture_image")
         val parent = if (wantsImage) window()?.takeIf { it.isAttachedToWindow } else null
         try {
@@ -97,7 +99,8 @@ internal class OpenUiPreview(private val context: Context, private val window: (
                     "page_error" -> output.complete(failure("webview-error", "The OpenUI page failed to load."))
                 }
             }
-            page.render(payload.toString()) { null }
+            val serialized = withContext(Dispatchers.Default) { payload.toString() }
+            page.render(serialized) { null }
             val result = output.await()
                 .put("available", true)
                 .put("offline", true)
@@ -113,7 +116,9 @@ internal class OpenUiPreview(private val context: Context, private val window: (
         } finally {
             page.detach()
             parent?.removeView(page)
-            page.destroy()
+            page.settings.offscreenPreRaster = false
+            page.translationX = 0f
+            pool.release(page, surface)
         }
     }
 

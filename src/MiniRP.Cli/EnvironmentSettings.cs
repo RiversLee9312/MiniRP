@@ -218,6 +218,8 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             if (web && target.GetArray("effort_levels").Select(level => JsonValues.GetText(level)).Where(level => !string.IsNullOrWhiteSpace(level)).ToArray() is { Length: > 0 } levels &&
                 !levels.Contains(target.GetString("reasoning_effort"), StringComparer.Ordinal))
                 target["reasoning_effort"] = HighestEffort(levels);
+            else if (web && target.GetBoolean("effort_levels_reported") && target.GetArray("effort_levels").Count == 0)
+                target.Remove("reasoning_effort");
             if (group.Key == "default" || group.Key == "chat" && routing["default"] is null)
             {
                 command["provider"] = target.DeepClone();

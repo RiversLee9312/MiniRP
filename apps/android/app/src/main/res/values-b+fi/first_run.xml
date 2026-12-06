@@ -7,13 +7,16 @@
     <string name="setup_official_download">Virallinen lataus</string>
     <string name="setup_connect_provider">Yhdistä tekoälypalvelu</string>
     <string name="setup_provider_detail">Palveluntarjoaja suorittaa mallin. Valitse sen mallipohja yhteystietojen täyttämistä varten. Jos palvelu vaatii API-avaimen, hanki se palveluntarjoajan sivustolta.</string>
+    <string name="setup_per_request_warning">Vältä perinteisiä RP-rajapintoja, jotka veloittavat pyynnöittäin. Yksi toiminto voi lähettää useita pyyntöjä ja kuluttaa kiintiön nopeasti.</string>
     <string name="setup_unsure">En tiedä</string>
     <string name="setup_choose_model">Valitse malli</string>
     <string name="setup_model_detail">Valitse palvelun %1$s malli ensimmäisiin keskusteluihisi.</string>
     <string name="setup_model_fallback">Tarkista API-osoite ja avain, ja yritä uudelleen. Jos palveluntarjoaja ei näytä malliluetteloa, kirjoita sen sivustolla oleva tarkka mallitunnus.</string>
     <string name="add_model_by_id">Lisää malli tunnuksella</string>
-    <string name="setup_use_model">Käytä tätä mallia</string>
+    <string name="setup_use_model">Käytä näitä malleja</string>
     <string name="setup_next">Jatka</string>
+    <string name="setup_media_title">Kuva- ja äänikuvaukset</string>
+    <string name="setup_media_detail">Valinnainen. Valitse erilliset mallit kuvailemaan kuvia ja ääntä, jos keskustelumalli ei pysty käsittelemään niitä.</string>
     <string name="setup_effort_title">Kuinka paljon mallin pitäisi pohtia?</string>
     <string name="setup_effort_detail">Päättelytaso määrittää, kuinka kauan tekoäly pohtii ennen vastausta. Kokeile monimutkaiseen tarinaan tai lisäosaan ensin korkeinta tasoa ja nopeaan keskusteluun alempaa tasoa. Korkea taso voi viedä enemmän aikaa ja käyttökiintiötä. Vaihda tasoa kohdassa Asetukset → Mallit.</string>
     <string name="setup_help_title">Apua MiniRP:n käyttöönottoon</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopioi kehote</string>
     <string name="setup_help_web">Verkkohaku ja sivujen nouto</string>
     <string name="setup_help_intro">Käytän MiniRP:tä Androidilla ensimmäistä kertaa. Vastaa kielellä %1$s. Laitteeni alue on %2$s. Lue ensin virallinen MiniRP-opas osoitteessa %3$s. Kerro, jos sitä ei voi avata.</string>
+    <string name="setup_professional_description">Näyttää mallivalitsimet keskusteluissa ja hahmojen vianetsintätyökalut.</string>
+    <string name="setup_done">Valmis</string>
+    <string name="setup_help_tier_prompt">Auta valitsemaan mallit MiniRP:n kolmelle tasolle. Suosi pääagenteilla (keskustelu, maailma ja esiasetus) luotettavia työkalukutsuja, ohjeiden noudattamista ja pitkille kohtauksille riittävää kontekstia. Suosi apuagenteilla (haku, selain ja lisäosa) vakaata työkalujen käyttöä, johdonmukaisia tuloksia ja kohtuullista viivettä. Rutiinitehtäviin, kuten otsikoihin, valitse nopea ja edullinen malli. Kuvien ja äänen kuvailumallit ovat erillisiä ja valinnaisia. Tarkista oikean syötetyypin ja valitun protokollan tuki. Ilmoita jokaisesta suosituksesta tarkka mallitunniste palveluntarjoajani nykyisestä luettelosta, perustelu ja yksi vaihtoehto, jos sellainen löytyy. Käytä samaa mallia eri tasoilla, jos se sopii.</string>
+    <string name="setup_help_no_per_request_rp">Älä koskaan suosittele tai määritä perinteistä roolipeli-APIa (RP API), joka veloittaa jokaisesta pyynnöstä. MiniRP:n yksi käyttäjätoiminto voi käynnistää agenttisilmukassa useita mallipyyntöjä, kuten työkalujen jatkokutsuja ja aliagenttien kutsuja, ja kuluttaa kiintiön nopeasti. Tarkista ensin voimassa olevat viralliset laskutusehdot. Sulje tällaiset API:t pois, vaikka yksittäinen vuoro vaikuttaisi halvalta. Jos laskutusta ei voi vahvistaa, kerro siitä äläkä suosittele palvelun määrittämistä.</string>
 </resources>

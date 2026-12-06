@@ -11,6 +11,83 @@ namespace MiniRP.Core.Tests;
 public sealed class ModelRecoveryTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ManualRetryResumesTheSameTurnAndDoesNotReplayAnExecutedTool(bool ensemble)
+    {
+        var directory = Directory.CreateTempSubdirectory("minirp-network-room-");
+        try
+        {
+            var room = new Workspace(directory.FullName);
+            var pacing = room.Pacing;
+            var snapshots = Channel.CreateUnbounded<string>();
+            var pauses = new List<bool>();
+            pacing.Activate();
+            pacing.ObservePause(pauses.Add);
+            pacing.ObserveNetwork(ensemble, state => snapshots.Writer.TryWrite(state));
+            var attempts = 0;
+            var executions = 0;
+            var delays = new List<TimeSpan>();
+            HostPort? port = null;
+            port = new(item =>
+            {
+                if (item.GetString("kind") != "http_request") return;
+                switch (++attempts)
+                {
+                    case 1:
+                        Frame(port!, item, Tool("committed"));
+                        break;
+                    case <= 13:
+                        Assert.AreEqual(1, Messages(item).Count(message => message.GetString("tool_call_id") == "committed"));
+                        Disconnect(port!, item);
+                        break;
+                    case 14:
+                        Assert.AreEqual(1, Messages(item).Count(message => message.GetString("tool_call_id") == "committed"));
+                        Frame(port!, item, new() { ["content"] = "Recovered answer." });
+                        break;
+                    default:
+                        Assert.Fail("Unexpected retry.");
+                        break;
+                }
+            })
+            {
+                ModelRetryDelay = (delay, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    delays.Add(delay);
+                    return Task.CompletedTask;
+                }
+            };
+            using var session = TestAgentSession.Open("chat", ":memory:", Model(port), _ => { },
+                () => [Mutation(() => ++executions)]);
+            session.Pacing = pacing;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var token = timeout.Token;
+            Assert.AreEqual("", await snapshots.Reader.ReadAsync(token));
+            var run = session.Run("Fixture", "Start.", token);
+            Assert.AreEqual("failed", await snapshots.Reader.ReadAsync(token));
+            Assert.AreEqual(12, attempts);
+            Assert.HasCount(10, delays);
+            CollectionAssert.AreEqual(delays.Order().ToArray(), delays.ToArray());
+            Assert.AreEqual(1, executions);
+            var otherAgent = pacing.WaitForRoom(token, environment: true);
+            Assert.AreEqual(!ensemble, otherAgent.IsCompleted);
+            pacing.RetryNetwork();
+            Assert.AreEqual("retrying", await snapshots.Reader.ReadAsync(token));
+            Assert.AreEqual("failed", await snapshots.Reader.ReadAsync(token));
+            Assert.AreEqual(!ensemble, otherAgent.IsCompleted);
+            pacing.RetryNetwork();
+            Assert.AreEqual("retrying", await snapshots.Reader.ReadAsync(token));
+            Assert.AreEqual("", await snapshots.Reader.ReadAsync(token));
+            Assert.AreEqual("Recovered answer.", (await run).GetString("content"));
+            await otherAgent;
+            Assert.AreEqual(1, executions);
+            Assert.IsEmpty(pauses);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     public async Task ModelRetriesWireFailuresAndReplaysOnlyTheUnfinishedResponse()
     {
         var requests = new List<JsonObject>();
@@ -79,10 +156,10 @@ public sealed class ModelRecoveryTests
                 case 1:
                     Frame(port!, item, Tool("committed"));
                     break;
-                case 2 or 3 or 4:
+                case <= 12:
                     Disconnect(port!, item);
                     break;
-                case 5:
+                case 13:
                     var history = Messages(item);
                     Assert.IsTrue(history.Any(message => message.GetString("content") == "First task."));
                     Assert.IsTrue(history.Any(message => message.GetString("tool_call_id") == "committed"));
@@ -93,7 +170,7 @@ public sealed class ModelRecoveryTests
                     Assert.Fail("Unexpected response retry.");
                     break;
             }
-        });
+        }) { ModelRetryDelay = (_, _) => Task.CompletedTask };
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -244,7 +321,7 @@ public sealed class ModelRecoveryTests
             var port = new HostPort(item =>
             {
                 if (item.GetString("kind") == "http_request") requests.Writer.TryWrite(item);
-            }, token);
+            }, token) { ModelRetryDelay = (_, _) => Task.CompletedTask };
             await using var runtime = new PluginRuntime(root, port, _ => { },
                 (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
             runtime.Load();
@@ -265,7 +342,7 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             var request = await requests.Reader.ReadAsync(token);
             Frame(port, request, Tool("persisted-write", "db_write", new() { ["key"] = "recovery-fixture", ["content"] = "value" }));
-            for (var attempt = 0; attempt < 3; attempt++)
+            for (var attempt = 0; attempt <= ModelEvents.MaximumRetries; attempt++)
             {
                 request = await requests.Reader.ReadAsync(token);
                 Assert.IsTrue(Messages(request).Any(message => message.GetString("tool_call_id") == "persisted-write"));

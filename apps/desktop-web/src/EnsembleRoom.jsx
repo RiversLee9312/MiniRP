@@ -1,73 +1,158 @@
 import { useEffect, useMemo, useState } from "react";
-import { archivedChatPage, send } from "./api.js";
+import { archivedChatPage, assetUrl, send } from "./api.js";
 import { MessageBlock, Transcript } from "./Conversation.jsx";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
-import { Icon, Modal, Surface } from "./ui.jsx";
+import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
-export function PrivateMessagesFab({ disabled, privateList, open, t }) {
-  const label = t(privateList ? "ensemble_group_chats" : "ensemble_private_messages");
-  return <button className="room-private-fab" type="button" disabled={disabled}
-    onClick={open} aria-label={label} data-private={privateList}>
-    {[false, true].map((groupAction) => (
-      <span key={String(groupAction)} className="room-private-fab-action"
-        data-visible={privateList === groupAction} aria-hidden="true">
-        <Icon name={groupAction ? "groups" : "chat_bubble"} />
-        <span>{t(groupAction ? "ensemble_group_chats" : "ensemble_private_messages")}</span>
-      </span>
-    ))}
-  </button>;
+function ThinkingAvatar({ person, id, preset }) {
+  const [failedSource, setFailedSource] = useState(null);
+  const source = id && preset ? assetUrl("minirp://assets/minirp.attachments/" + id, { preset },
+    { mode: "avatar", participant: person.participant, inline: "1" }) : null;
+  return <span className="room-thinking-avatar" aria-hidden="true">
+    {person.participant === "EnvAgent" ? <Icon name="language" /> : source && source !== failedSource ?
+      <img key={source} src={source} alt="" decoding="async" onError={() => setFailedSource(source)} /> :
+      Array.from(person.speaker.trim())[0]}
+  </span>;
 }
 
-export function RoomThinking({ people, t }) {
-  return <div className="room-thinking" role="status" aria-live="polite">
-    {people.length > 0 && <ul>
-      {people.map(({ participant, speaker }) => <li key={participant} dir="auto">
-        <span className="room-thinking-dot" aria-hidden="true" />
-        {t("ensemble_member_thinking", "\u2068" + speaker + "\u2069")}
-      </li>)}
-    </ul>}
+function truncateName(name) {
+  const glyphs = Array.from(name);
+  return glyphs.length > 18 ? glyphs.slice(0, 17).join("") + "…" : name;
+}
+
+function AvatarStack({ people, avatars, preset }) {
+  return <span className="room-thinking-avatars" aria-hidden="true">
+    {people.map(person => <ThinkingAvatar key={person.participant + "/" + (avatars[person.participant]?.id || "")}
+      person={person} id={avatars[person.participant]?.id} preset={preset} />)}
+  </span>;
+}
+
+export function RoomThinking({ people, cast = [], avatars = {}, preset, locale, open, showIdle = false, t }) {
+  const formatter = useMemo(() => new Intl.ListFormat(locale, { type: "unit", style: "short" }), [locale]);
+  const order = new Map(cast.map(({ id }, index) => [id, index]));
+  const members = Array.from(new Map(people.map(person => [person.participant, person])).values());
+  const shown = members.toSorted((a, b) => (order.get(a.participant) ?? cast.length) -
+    (order.get(b.participant) ?? cast.length)).slice(0, 3);
+  if (!shown.length && !showIdle) return null;
+  const visibleNames = shown.map(({ participant, speaker }) =>
+    "\u2068" + truncateName(participant === "EnvAgent" ? t("world") : speaker) + "\u2069");
+  const names = /^(zh|ja)(-|$)/i.test(locale) ? visibleNames.join("、") : formatter.format(visibleNames);
+  const label = t(!shown.length ? "room_character_activity" : members.length === 1 ?
+    (shown[0].participant === "EnvAgent" ? "room_story_advancing" : "ensemble_member_thinking") :
+    members.length > shown.length ? "ensemble_members_thinking_more" : "ensemble_members_thinking", names);
+  const Bubble = open ? "button" : "div";
+  return <div className="room-thinking" aria-live="polite">
+    <Bubble className="room-thinking-bubble" {...(open ? { type: "button", onClick: open, "aria-haspopup": "dialog" } : {})}>
+      <span className="room-thinking-leading">
+        {shown.length ? <AvatarStack people={shown} {...{ avatars, preset }} /> : <Icon name="groups" />}
+      </span>
+      <span className="room-thinking-label" dir="auto" title={label}>{label}</span>
+      {open && <span className="room-thinking-arrow"><Icon name="expand_less" /></span>}
+    </Bubble>
   </div>;
 }
 
-function RoomConversationItem({ name, members, icon, disabled, busy, open, children }) {
+export function RoomNetworkRecovery({ state, retry, leave, roomPaused = Boolean(leave), t }) {
+  const fullScreen = Boolean(leave);
+  const reconnecting = state === "retrying";
+  const panel = <section className="room-network-content" aria-live="polite">
+    {fullScreen && <span className="room-network-icon"><Icon name="language" /></span>}
+    <h2>{t("room_network_title")}</h2>
+    <p>{t(roomPaused ? "room_network_paused" : "chat_network_waiting")}</p>
+    <button className="filled" type="button" onClick={retry} disabled={reconnecting}>
+      {reconnecting && <span className="room-network-spinner" aria-hidden="true" />}
+      {t(reconnecting ? "room_network_reconnecting" : "room_network_retry")}
+    </button>
+    {fullScreen && <button className="text-button" type="button" onClick={leave}>{t("room_network_leave")}</button>}
+  </section>;
+  return fullScreen
+    ? <Modal close={leave} title={t("room_network_title")} heading={false} className="room-network-page" t={t}>{panel}</Modal>
+    : <div className="room-network-card">{panel}</div>;
+}
+
+export function RoomActivityDialog({ cast, avatars = {}, preset, scenes, activity, debug, close, t }) {
+  const active = new Map(Object.values(activity).flatMap(Object.values).map(person => [person.participant, person.conversation]));
+  const sceneNames = new Map(scenes.map(scene => [scene.id, scene.name]));
+  const direct = new Map(scenes.filter(scene => scene.private_participant).map(scene => [scene.private_participant, scene.id]));
+  return <Modal title={t("room_character_activity")} close={close} t={t} className="room-activity-dialog">
+    {cast.length === 0 && !active.has("EnvAgent") ? <p>{t("ensemble_no_trace")}</p> : <ul className="ensemble-contact-list">
+      {active.has("EnvAgent") && <li className="room-activity-person">
+        <ThinkingAvatar person={{ participant: "EnvAgent", speaker: t("world") }} />
+        <div><strong>{t("world")}</strong><small>{t("room_story_advancing")}</small></div>
+      </li>}
+      {cast.map(person => <li key={person.id} className="room-activity-person">
+        <ThinkingAvatar person={{ participant: person.id, speaker: person.name }} id={avatars[person.id]?.id} preset={preset} />
+        <div>
+          <strong dir="auto">{person.name}</strong>
+          {active.has(person.id) && <small dir="auto">{sceneNames.get(active.get(person.id)) || t("running")}</small>}
+        </div>
+        {debug && direct.has(person.id) && <IconButton icon="build" label={t("room_debug_character", person.name)}
+          onClick={() => debug(direct.get(person.id))} />}
+      </li>)}
+    </ul>}
+  </Modal>;
+}
+
+function RoomConversationItem({ name, members, preset, avatars, disabled, open, present, t }) {
+  const shown = members.slice(0, 3);
   return <li>
-    <button type="button" className="room-select ensemble-scene" disabled={disabled} aria-busy={busy || undefined} onClick={open}>
-      <span className="ensemble-scene-icon"><Icon name={icon} /></span>
+    <button type="button" className="room-select ensemble-scene" disabled={disabled} onClick={open}>
+      <span className="ensemble-scene-icon"><Icon name="chat_bubble" /></span>
       <span className="ensemble-scene-text">
         <strong><bdi>{name}</bdi></strong>
-        {members?.length > 0 && <small>{members.map((member, index) =>
-          <bdi key={index}>{index > 0 && <span aria-hidden="true"> · </span>}{member}</bdi>)}</small>}
+        {shown.length > 0 && <span className="room-member-line">
+          <AvatarStack people={shown} {...{ avatars, preset }} />
+          <small dir="auto" title={members.map(person => person.speaker).join(" · ")}>
+            {shown.map(person => truncateName(person.speaker)).join(" · ")}{members.length > shown.length && " · +" + (members.length - shown.length)}
+          </small>
+        </span>}
+        {present && <small className="ensemble-present">{t("ensemble_present_here")}</small>}
       </span>
       <span className="directional"><Icon name="chevron_right" /></span>
     </button>
-    {children}
   </li>;
 }
 
-export function EnsembleOverview({ scenes, activity, people, privateList, inStory, open, openPrivate, disabled, t }) {
-  const [opening, setOpening] = useState("");
-  async function choose(id) {
-    setOpening(id);
-    try { await openPrivate(id); } finally { setOpening(""); }
+export function EnsembleOverview({ scenes, groups = [], cast = [], avatars = {}, preset, open, disabled, t }) {
+  const publicScenes = scenes.filter(scene => !scene.private_participant);
+  const groupIds = new Set(groups.map(group => group.id));
+  const castById = new Map(cast.map(person => [person.id, person.name]));
+  const buckets = groups.map(group => ({ ...group, scenes: publicScenes.filter(scene => scene.group === group.id) }));
+  buckets.push({ id: "", scenes: publicScenes.filter(scene => !groupIds.has(scene.group)) });
+  return <section className="ensemble-overview" data-private="false" aria-label={t("conversations")}>
+    {buckets.filter(group => group.scenes.length > 0).map(group => <div key={group.id} className="ensemble-group">
+      {group.id !== "default" && group.name && <h2 dir="auto">{group.name}</h2>}
+      <ul className="ensemble-scene-list">{group.scenes.map(scene => {
+        const members = scene.present_member_ids?.length
+          ? scene.present_member_ids.flatMap(id => castById.has(id) ? [{ participant: id, speaker: castById.get(id) }] : [])
+          : (scene.present_members || scene.members || []).map((name, index) =>
+            ({ participant: cast.find(person => person.name === name)?.id || "member-" + index, speaker: name }));
+        return <RoomConversationItem key={scene.id} name={scene.name || t("chat")} members={members}
+          present={scene.singleThreaded && scene.player_joined} {...{ preset, avatars, disabled, t }} open={() => open(scene.id)} />;
+      })}</ul>
+    </div>)}
+  </section>;
+}
+
+export function PresenceNoteDialog({ scene, submit, close, t }) {
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const label = t(scene.player_joined ? "ensemble_leave_chat" : "ensemble_join_chat");
+  async function commit(event) {
+    event.preventDefault();
+    setSaving(true);
+    try { if (await submit(!scene.player_joined, note)) close(); }
+    finally { setSaving(false); }
   }
-  return <div className="ensemble-list-switch">
-    {[false, true].map((privatePanel) => <section key={String(privatePanel)}
-      className="ensemble-overview" data-private={privatePanel} inert={privateList !== privatePanel}
-      aria-label={t(privatePanel ? "ensemble_private_messages" : "conversations")}>
-      {privatePanel && !inStory && <OutOfStoryNotice t={t} />}
-      <ul className="ensemble-scene-list">
-        {privatePanel ? people.map(person => <RoomConversationItem key={person.id} icon="chat_bubble"
-          name={person.name || t("chat")} disabled={disabled || Boolean(opening)} busy={opening === person.id}
-          open={() => choose(person.id)} />)
-          : scenes.map(scene => <RoomConversationItem key={scene.id} icon="chat_bubble" name={scene.name || t("chat")}
-            members={scene.members} disabled={disabled} open={() => open(scene.id)}>
-            <RoomThinking people={Object.values(activity[scene.id] || {})} t={t} />
-          </RoomConversationItem>)}
-      </ul>
-    </section>)}
-  </div>;
+  return <Modal title={label} close={close} closeDisabled={saving} className="ensemble-presence-dialog" t={t}>
+      <form className="ensemble-presence-form" onSubmit={commit}>
+        <label>{t("ensemble_presence_note")}<textarea value={note} onChange={event => setNote(event.target.value)}
+          dir="auto" rows={4} maxLength={16000} disabled={saving} /></label>
+        <button type="submit" className="text-button" disabled={saving}>{label}</button>
+      </form>
+    </Modal>;
 }
 
 function useArchivePage(scope, locale) {
@@ -131,12 +216,6 @@ export function EnsembleArchive({ close, preset, room, locale, t, ...view }) {
   </Modal>;
 }
 
-export function OutOfStoryNotice({ t }) {
-  return <p className="ensemble-ooc">
-    <Icon name="info" /><span>{t("ensemble_out_of_story")}</span>
-  </p>;
-}
-
 export function EnsembleTraceDialog({ participant, active, scope, locale, dark, theme, expanded, t, close }) {
   const { preset, room } = scope;
   const [blocks, setBlocks] = useState(null);
@@ -166,6 +245,7 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
     };
   }, [active, locale, participant, preset, retry, room]);
   const parentRows = blocks && traceRows(blocks, "");
+  const traceScope = { ...scope, conversation: "" };
   const children = useMemo(() => blocks ? subagentSummary(blocks).count : 0, [blocks]);
   return <Modal title={t("ensemble_member_trace")} close={close} t={t} wide className="ensemble-trace-modal"
     actions={blocks && <SubagentButton count={children} hideWhenEmpty t={t} onClick={() => setShowSubagents(true)} />}>
@@ -177,14 +257,12 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
       : !blocks ? <p className="ensemble-trace-empty" role="status">{t("running")}</p>
         : blocks.length === 0 ? <p className="ensemble-trace-empty" role="status">{t("ensemble_no_trace")}</p> : null}
     {parentRows?.length > 0 && <div className="ensemble-trace-list">
-      {parentRows.map((block, index) => <section key={block.conversation + ":" + block.id}>
-        {block.scene_name && (index === 0 || block.conversation !== parentRows[index - 1].conversation) &&
-          <h3 dir="auto" className="ensemble-trace-scene">{block.scene_name}</h3>}
-        <MessageBlock block={block} scope={{ ...scope, conversation: block.conversation || scope.conversation }}
+      {parentRows.map((block) => <section key={block.id}>
+        <MessageBlock block={block} scope={traceScope}
           {...{ locale, dark, theme, expanded, t }} nested />
       </section>)}
     </div>}
     <Surface>{showSubagents && blocks && <SubagentActivity blocks={blocks} close={() => setShowSubagents(false)}
-      {...{ scope, locale, dark, theme, t }} />}</Surface>
+      scope={traceScope} {...{ locale, dark, theme, t }} />}</Surface>
   </Modal>;
 }

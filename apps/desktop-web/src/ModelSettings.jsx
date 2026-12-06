@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { send } from "./api.js";
-import { Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
 
 const empty = Object.freeze({});
 const primaryRoles = { default: "system_default", chat: "chat", title: "title_model",
@@ -40,23 +40,7 @@ function includesQuery(query, ...values) {
 export function ComposerModelPickers({ role, settings, select, manage, t, disabled, inline }) {
   const [active, setActive] = useState("");
   const strip = useRef(null);
-  useLayoutEffect(() => {
-    const row = strip.current;
-    function measure() {
-      const bounds = row.getBoundingClientRect();
-      const chips = Array.from(row.children, chip => chip.getBoundingClientRect());
-      const left = Math.max(0, bounds.left - Math.min(...chips.map(chip => chip.left)));
-      const right = Math.max(0, Math.max(...chips.map(chip => chip.right)) - bounds.right);
-      row.style.setProperty("--fade-left", Math.min(16, left) + "px");
-      row.style.setProperty("--fade-right", Math.min(16, right) + "px");
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    for (const chip of row.children) observer.observe(chip);
-    row.addEventListener("scroll", measure, { passive: true });
-    measure();
-    return () => { observer.disconnect(); row.removeEventListener("scroll", measure); };
-  }, [role, t]);
+  useScrollEdgeFade(strip, "horizontal");
   const preset = role === "preset";
   const roles = preset ? [role, "plugin"] : role === "chat" ? [role, "search"] : [role];
   const choices = modelChoices(settings);
@@ -69,11 +53,12 @@ export function ComposerModelPickers({ role, settings, select, manage, t, disabl
         const name = choices.find((item) => choiceKey(item) === choiceKey(assigned))?.name || assigned?.model || t("select_model");
         const title = label(agent);
         return <button key={agent} type="button" className="outlined composer-model-chip" disabled={disabled}
-          aria-label={`${title} · ${name}`} title={name} aria-haspopup="dialog" onClick={() => setActive(agent)}>
+          aria-label={`${title} · ${name}`} title={name} aria-haspopup="dialog" aria-expanded={active === agent}
+          onClick={() => setActive(agent)}>
           <span className="composer-model-label">
             <span>{title}</span><small dir="auto">{name}</small>
           </span>
-          <Icon name="expand_more" />
+          <DisclosureChevron direction="up" />
         </button>;
       })}
     </div>
@@ -188,7 +173,7 @@ function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, c
   const chosen = efforts?.includes(options.reasoning_effort);
   const needsDescription = (kind) =>
     (kind === "audio" && options.protocol && !["openai", "gemini"].includes(options.protocol)) ||
-    (Array.isArray(options.input_modalities) && !options.input_modalities.some((item) =>
+    (!Array.isArray(options.input_modalities) || !options.input_modalities.some((item) =>
       item.toLowerCase() === kind || item.toLowerCase().startsWith(kind + "/")));
   const contextHelp = useId();
   const backgroundHelp = useId();
@@ -230,32 +215,36 @@ function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, c
   </>;
 }
 
-function reportedEfforts(model) {
-  const levels = model?.effort_levels || model?.effort?.supported_levels || model?.thinking?.values;
-  if (Array.isArray(levels)) return [...new Set(levels.filter((value) => typeof value === "string" && value.trim()))];
-  const capabilities = model?.capabilities?.effort;
-  return capabilities?.supported ? Object.keys(capabilities).filter((name) => capabilities[name]?.supported) : [];
+function advertisedEfforts(model) {
+  return Array.isArray(model?.effort_levels) ? model.effort_levels : undefined;
 }
+
+const reportedEfforts = (model) => advertisedEfforts(model) ?? [];
 
 export function modelMetadata(model) {
   const context = [model?.context_length, model?.context_window, model?.inputTokenLimit, model?.max_input_tokens]
     .find((value) => Number.isInteger(value) && value > 0);
-  const output = [model?.outputTokenLimit, model?.max_output_tokens, model?.top_provider?.max_completion_tokens]
+  const output = [model?.outputTokenLimit, model?.max_output_tokens, model?.max_tokens, model?.top_provider?.max_completion_tokens]
     .find((value) => Number.isInteger(value) && value > 0);
+  const efforts = advertisedEfforts(model);
   return { ...(context && { context_window: context }), ...(output && { max_output: output }),
     ...(model?.name && model.name !== model.id && { display_name: model.name }),
-    ...(Array.isArray(model?.input_modalities) && { input_modalities: model.input_modalities }), effort_levels: reportedEfforts(model) };
+    ...(Array.isArray(model?.input_modalities) && { input_modalities: model.input_modalities }),
+    ...(efforts && { effort_levels: efforts, effort_levels_reported: true }) };
 }
 
 function ModelOptionsDialog({ model, initial, t, close, save, provider, metadata }) {
   const [options, setOptions] = useState(initial);
-  const [fetchedEfforts, setFetchedEfforts] = useState(null);
+  const [fetched, setFetched] = useState(null);
   const [effortFailed, setEffortFailed] = useState(false);
-  const listed = reportedEfforts(metadata);
-  const advertised = listed.length || provider.protocol !== "ollama" && metadata ? listed : reportedEfforts(initial);
-  const fetchDetails = provider.protocol === "ollama" && !advertised.length;
-  const efforts = fetchDetails ? fetchedEfforts : advertised;
-  const defaultsChanged = efforts?.length > 0 && JSON.stringify(efforts) !== JSON.stringify(initial.effort_levels);
+  const listed = advertisedEfforts(metadata);
+  const savedEfforts = advertisedEfforts(initial);
+  const advertised = listed ?? (initial.effort_levels_reported || savedEfforts?.length ? savedEfforts : undefined);
+  const fetchDetails = advertised === undefined;
+  const efforts = advertised ?? fetched?.levels;
+  const reported = advertised !== undefined || fetched?.reported;
+  const defaultsChanged = reported && (!initial.effort_levels_reported ||
+    JSON.stringify(efforts) !== JSON.stringify(initial.effort_levels));
   const effectiveOptions = { ...provider, ...modelMetadata(metadata), ...options };
   const validThresholds = validCompaction(effectiveOptions);
   const canSave = validThresholds || !changedCompaction(effectiveOptions, { ...provider, ...initial });
@@ -264,7 +253,7 @@ function ModelOptionsDialog({ model, initial, t, close, save, provider, metadata
     const abort = new AbortController();
     send("model_effort_levels", { provider: { ...provider, model } }, abort.signal)
       .then(({ effort_levels }) => {
-        if (!abort.signal.aborted) setFetchedEfforts(reportedEfforts({ effort_levels }));
+        if (!abort.signal.aborted) setFetched({ levels: effort_levels ?? [], reported: Array.isArray(effort_levels) });
       }).catch(() => { if (!abort.signal.aborted) setEffortFailed(true); });
     return () => abort.abort();
   }, [provider, model, fetchDetails]);
@@ -278,9 +267,10 @@ function ModelOptionsDialog({ model, initial, t, close, save, provider, metadata
         next.compact_at_percent = effectiveOptions.compact_at_percent ?? defaultCompaction;
         next.background_compact_at_percent = effectiveOptions.background_compact_at_percent || defaultBackgroundCompaction;
       }
-      if (efforts !== null) {
+      if (reported) {
         next.effort_levels = efforts;
-        if (efforts.length && !efforts.includes(next.reasoning_effort)) delete next.reasoning_effort;
+        next.effort_levels_reported = true;
+        if (!efforts.includes(next.reasoning_effort)) delete next.reasoning_effort;
       }
       save(next);
     }}>
@@ -375,8 +365,8 @@ export function Models({ settings, t, saving, submit, addProvider }) {
           if (!catalog.has(model)) continue;
           const previous = modelOptions[model] || empty;
           const metadata = modelMetadata(catalog.get(model));
-          if (provider.protocol === "ollama" && !metadata.effort_levels.length) delete metadata.effort_levels;
           const next = { ...previous, ...metadata };
+          if (metadata.effort_levels && !metadata.effort_levels.includes(next.reasoning_effort)) delete next.reasoning_effort;
           if (JSON.stringify(next) === JSON.stringify(previous)) continue;
           modelOptions[model] = next;
           updated = true;
@@ -444,7 +434,7 @@ export function Models({ settings, t, saving, submit, addProvider }) {
         <span className="directional"><Icon name="chevron_right" /></span>
       </button>
       {current && !descriptionKinds[id] && (current.options || current.provider === "environment") && <details className="settings-disclosure">
-        <summary className="settings-row"><span>{t("model_settings")}</span><Icon name="expand_more" /></summary>
+        <summary className="settings-row"><span>{t("model_settings")}</span><DisclosureChevron /></summary>
         <div className="settings-disclosure-content">
           <ModelOptionFields t={t} options={{ ...source, ...metadata, ...current.options }}
             change={(key, value) => assign(id, { ...current, options: { ...current.options, [key]: value } })}
@@ -470,7 +460,7 @@ export function Models({ settings, t, saving, submit, addProvider }) {
   }}>
     <div className="setting-group">{Object.entries(primaryRoles).map(modelRow)}</div>
     <details className="settings-disclosure">
-      <summary className="settings-row"><span>{t("agent_models")}</span><Icon name="expand_more" /></summary>
+      <summary className="settings-row"><span>{t("agent_models")}</span><DisclosureChevron /></summary>
       <div className="settings-disclosure-content"><div className="setting-group">{Object.entries(agentRoles).map(modelRow)}</div></div>
     </details>
     <section className="stack model-catalog" ref={catalogSection} tabIndex={-1} aria-label={t("available_models")}>
@@ -503,7 +493,7 @@ export function Models({ settings, t, saving, submit, addProvider }) {
             assign(role, item ? { provider: item.provider, model: item.model } : null, item?.modalities);
           closeAssignment();
         }} />}</Surface>
-      <Surface>{editing && <ModelOptionsDialog model={editing} initial={editingOptions} t={t}
+      <Surface>{editing && <ModelOptionsDialog key={JSON.stringify([provider.id, editing])} model={editing} initial={editingOptions} t={t}
         provider={provider} metadata={catalogs.get(provider.id)?.get(editing)}
         close={closeOptions} save={(options) => {
           updateProvider((item) => ({ ...item, model_options: { ...item.model_options, [editing]: options } }));

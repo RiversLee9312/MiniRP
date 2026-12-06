@@ -171,7 +171,13 @@ internal sealed class PluginAgentCoordinator(string root, AgentSession.Factory s
             workspace.UsePreset(preset);
             using var sharedAssets = MemoryDb.OpenScratch(PresetDatabase(preset));
             using var session = sessions.Open("plugin", Path.Combine(WorkerPath(preset, id), "session.sqlite"),
-                () => model, () => context, trace, inbox: worker.Inbox, presetWorkspace: workspace, sharedAssets: sharedAssets,
+                () => model, () => context, trace, () => [AgentSkill.Reply(id, "PresetAgent", (_, delivery, input) =>
+                {
+                    using var db = new MemoryDb(PresetDatabase(preset));
+                    AgentSession.StoreSteer(db, delivery, input);
+                    notificationQueued(preset);
+                    return true;
+                })], inbox: worker.Inbox, presetWorkspace: workspace, sharedAssets: sharedAssets,
                 delegatedLocale: locale);
             try
             {

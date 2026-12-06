@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
 import { assetUrl, download, request, send, upload } from "./api.js";
-import { Confirm, FileChoice, Icon, IconButton, Modal, Select, SettingToggle, Surface } from "./ui.jsx";
+import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, Select, SettingToggle, Surface } from "./ui.jsx";
 import "./workspace-tools.css";
 
 function ToolPane({ title, children }) {
@@ -238,7 +238,7 @@ function PluginDetail({ plugin, workspace, settings, openScope, onRemove }) {
       {children.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}
     </div>}
     {(plugin.signer || details.length > 0) && <details className="settings-disclosure">
-      <summary className="settings-row"><span>{t("about")}</span><Icon name="expand_more" /></summary>
+      <summary className="settings-row"><span>{t("about")}</span><DisclosureChevron /></summary>
       <div className="settings-disclosure-content">
         {plugin.signer && <div className="workspace-key-row">
           <code dir="ltr">{plugin.signer}</code><CopyValue key={plugin.signer} value={plugin.signer} t={t} run={work} />

@@ -49,6 +49,8 @@ internal constructor(
 
     private val mutableState = MutableStateFlow(ChatState())
     val state = mutableState.asStateFlow()
+    private val mutableModelHelp = MutableStateFlow<ModelHelpState?>(null)
+    internal val modelHelp = mutableModelHelp.asStateFlow()
     private val attachments = AttachmentStore(workspace)
     private val browser = BrowserHost(application)
     private var previewWindow: WeakReference<FrameLayout>? = null
@@ -61,6 +63,7 @@ internal constructor(
     internal val actions =
         kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
     internal val branchPages = kotlinx.coroutines.channels.Channel<AppRoute.EnsembleChat>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    internal val playerMessages = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
     private val engine = CompletableDeferred<CoreClient>()
     @Volatile private var core: CoreClient? = null
     private var saveJob: Job? = null
@@ -111,16 +114,14 @@ internal constructor(
                                     Choice(it.model, it.model, it.contextWindow, it.maxOutput),
                                 )
                             }
+                fun savedSelection(ref: JSONObject): SavedModel? =
+                    saved.find { it.provider == ref.optString("provider") && it.choice.id == ref.optString("id") }
                 val assignments =
                     AgentRole.entries
                         .mapNotNull { role ->
                             val ref = options.optJSONObject("assignments")?.optJSONObject(role.id)
                             val selection =
-                                if (ref != null)
-                                    saved.find {
-                                        it.provider == ref.optString("provider") &&
-                                            it.choice.id == ref.optString("id")
-                                    }
+                                if (ref != null) savedSelection(ref)
                                 else if (role == AgentRole.Chat)
                                     saved.find {
                                         it.provider == options.optString("provider")
@@ -129,15 +130,30 @@ internal constructor(
                             selection?.let { role to it }
                         }
                         .toMap()
+                val tierRefs = options.optJSONObject("model_tiers")
+                val tiers = AgentModelTier.entries.mapNotNull { tier ->
+                    tierRefs?.optJSONObject(tier.id)?.let(::savedSelection)?.let { tier to it }
+                }.toMap()
+                val tierMediaRefs = options.optJSONObject("tier_media_assignments")
+                val tierMedia = AgentRole.entries
+                    .filter { it.descriptionKind != null && tierMediaRefs?.has(it.id) == true }
+                    .associateWith { role -> tierMediaRefs?.optJSONObject(role.id)?.let(::savedSelection) }
+                val mode = AgentModelMode.entries.firstOrNull { it.id == options.optString("model_assignment_mode") }
+                    ?: AgentModelMode.Roles
                 val savedPreset = options.optString("preset")
                 mutableState.update {
                     it.copy(
                         providers = providers,
                         savedModels = saved,
                         assignments = assignments,
+                        modelAssignmentMode = mode,
+                        tierAssignments = tiers,
+                        tierMediaAssignments = tierMedia,
                         presetHomeHintSeen = options.optBoolean("preset_home_hint_seen"),
                         presetChatHintSeen = options.optBoolean("preset_chat_hint_seen"),
                         expandThoughts = options.optBoolean("cot"),
+                        professionalMode = options.optBoolean("professional_mode"),
+                        readingSpeed = options.optInt("reading_speed", 16).coerceIn(4, 80),
                         fetchMode = options.optString("fetch", "api_then_local"),
                         research = decodeResearchSettings(options),
                     )
@@ -160,6 +176,7 @@ internal constructor(
                 core = client
                 engine.complete(client)
                 configure()
+                command("room_reading_speed") { put("characters_per_second", state.value.readingSpeed) }
                 client.events.collect { event ->
                     when (event.optString("kind")) {
                         "ready" -> {
@@ -188,7 +205,7 @@ internal constructor(
                             if (event.optBoolean("selected")) {
                                 presetEditorToRestore = null
                                 val blocks = withContext(Dispatchers.Default) {
-                                    event.getJSONArray("blocks").objects().map(::decodeBlock).prepareTranscriptTail()
+                                    event.getJSONArray("blocks").decodeTranscript()
                                 }
                                 showHome(event.getString("preset"), event.getJSONObject("config"), blocks, editPreset = true,
                                     presetDraft = event.optJSONObject("draft")?.branchDraft())
@@ -202,9 +219,7 @@ internal constructor(
                                     event
                                         .getJSONObject("chat")
                                         .optJSONArray("blocks")
-                                        ?.objects()
-                                        ?.map(::decodeBlock)?.prepareTranscriptTail()
-                                        .orEmpty()
+                                        .decodeTranscript()
                                         .withLegacyReplyActions()
                                 }
                             receive(event, decoded)
@@ -212,24 +227,13 @@ internal constructor(
                         "ensemble_chat_loaded" -> {
                             val decoded = withContext(Dispatchers.Default) {
                                 val private = event.optString("private_participant").takeUnless { event.isNull("private_participant") }
-                                event.getJSONArray("blocks").objects().asSequence()
-                                    .filter { !private.isNullOrBlank() || it.isEnsembleMessage() }
-                                    .map(::decodeBlock).toList().prepareTranscriptTail()
+                                event.getJSONArray("blocks").decodeTranscript { !private.isNullOrBlank() || it.isEnsembleMessage() }
                             }
                             receive(event, decoded)
                         }
-                        "turn_end" -> {
-                            val block =
-                                (if (event.has("conversation")) state.value.ensembleBlocks
-                                    else state.value.blocks)
-                                    .lastOrNull { it.id == event.optString("block") }
-                            val finished =
-                                withContext(Dispatchers.Default) { block?.finishMarkdown() }
-                            applyTrace(event, finished)
-                        }
                         "generating" -> {
                             turnProtection?.turnChanged(
-                                "conversation",
+                                "conversation:${event.optString("agent")}",
                                 running = event.optBoolean("value"),
                                 interrupted = event.optBoolean("interrupted"),
                                 userInitiated = event.optBoolean("user_initiated"),
@@ -297,6 +301,7 @@ internal constructor(
                 appearance = config.presetAppearance(),
                 chatMode = config?.optString("chat_mode", "character") ?: "character",
                 chatGreeting = config.hasChatGreeting(),
+                copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
                 agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
                 catalog = event.optJSONArray("catalog")?.objects()?.map(::decodeProvider).orEmpty(),
             )
@@ -305,8 +310,9 @@ internal constructor(
         command("plugin_settings")
     }
 
-    private fun receive(event: JSONObject, loadedBlocks: List<TraceBlock>? = null) {
+    private suspend fun receive(event: JSONObject, loadedBlocks: List<TraceBlock>? = null) {
         when (event.optString("kind")) {
+            "model_help_delta", "model_help_done" -> receiveModelHelp(event)
             "library_changed" -> {
                 val preset = event.optString("preset")
                 if (preset.isBlank() || event.optBoolean("presets_changed"))
@@ -340,11 +346,11 @@ internal constructor(
                 if (event.optString("plugin") != "base")
                     report(IllegalStateException(event.optString("message")))
             "generating" -> {
-                val role =
-                    AgentRole.entries.find {
-                        event.optBoolean("value") && it.id == event.optString("agent")
-                    }
-                mutableState.update { it.copy(generating = role) }
+                val role = AgentRole.entries.find { it.id == event.optString("agent") } ?: return
+                mutableState.update {
+                    val active = if (event.optBoolean("value")) it.activeTurns + role else it.activeTurns - role
+                    it.copy(generating = it.generating?.takeIf(active::contains) ?: active.firstOrNull(), activeTurns = active)
+                }
             }
             "room_loading" -> {
                 val messages = event.optJSONArray("messages")?.let { List(it.length(), it::getString) }.orEmpty()
@@ -373,6 +379,13 @@ internal constructor(
                         appearance = config.presetAppearance(),
                         chatName = chat.optString("name"),
                         chatId = chat.optString("id"),
+                        copilot = CopilotState(event.optBoolean("copilot_enabled")),
+                        roomQuestion = null,
+                        roomQuestionSpeaker = "",
+                        roomPaused = false,
+                        roomNetwork = RoomNetwork.Connected,
+                        readinessStalled = false,
+                        ensembleCamera = false,
                         conversationViewKey =
                             if (event.optBoolean("from_home_send")) it.conversationViewKey
                             else chat.optString("id"),
@@ -380,13 +393,13 @@ internal constructor(
                         ensembleBlocks = emptyList(),
                         ensembleChatId = "",
                         ensemblePrivateParticipant = "",
-                        ensemblePrivateInStory = event.optBoolean("private_in_story", true),
                         ensembleActivity = event.optJSONArray("activity")?.objects()?.mapNotNull(::decodeEnsembleActivity).orEmpty(),
                         ensembleChats =
                             event
                                 .optJSONArray("ensemble_chats")
                                 ?.objects()
                                 ?.map(::decodeEnsembleChat),
+                        ensembleGroups = event.optJSONArray("ensemble_groups")?.objects()?.map(::decodeEnsembleGroup).orEmpty(),
                         participants =
                             event
                                 .optJSONArray("participants")
@@ -395,6 +408,7 @@ internal constructor(
                                 .orEmpty(),
                         chatMode = config?.optString("chat_mode", "character") ?: "character",
                         chatGreeting = config.hasChatGreeting(),
+                        copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
                         branchDraft = event.optJSONObject("draft")?.branchDraft(),
                         presetBranchDraft = it.presetBranchDraft.takeUnless { changedPreset },
                         replyError = null,
@@ -403,6 +417,42 @@ internal constructor(
                 }
                 if (changedPreset) command("plugin_settings")
                 persist()
+            }
+            "copilot_state" -> mutableState.update {
+                if (it.chatId != event.optString("chat") || it.preset != event.optString("preset")) return@update it
+                val question = event.roomQuestion()
+                val notice = event.optString("notice").ifBlank { null }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val status = event.optString("status")
+                val id = event.optString("status_id")
+                val update = if (status.isBlank()) null else it.copilot.update?.takeIf { prior -> prior.id == id && prior.text == status }
+                    ?: CopilotUpdate(id, status, event.optString("status_style") == "full", event.optInt("status_reveal_ms"),
+                        now - event.optLong("status_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
+                it.copy(copilot = CopilotState(
+                    event.optBoolean("enabled"), question, event.optString("scene_name"),
+                    event.optString("preview"), event.optBoolean("working"), status,
+                    event.optBoolean("awaiting_status"), update, event.optBoolean("response_acknowledged"),
+                    waitingForCharacters = event.optBoolean("waiting_for_characters"),
+                    responseQueued = event.optBoolean("response_queued"),
+                    responseStarted = event.optBoolean("response_started", true),
+                ), readinessStalled = event.optBoolean("readiness_stalled"), error = notice ?: it.error)
+            }
+            "room_question" -> mutableState.update {
+                if (it.chatId == event.optString("chat") && it.preset == event.optString("preset"))
+                    it.copy(roomQuestion = event.roomQuestion(), roomQuestionSpeaker = event.optString("speaker"))
+                else it
+            }
+            "room_pause" -> mutableState.update {
+                if (it.chatId == event.optString("chat") && it.preset == event.optString("preset"))
+                    it.copy(roomPaused = event.optBoolean("paused")) else it
+            }
+            "room_network" -> mutableState.update {
+                if (it.chatId != event.optString("chat") || it.preset != event.optString("preset")) return@update it
+                it.copy(roomNetwork = when (event.optString("state")) {
+                    "failed" -> RoomNetwork.Disconnected
+                    "retrying" -> RoomNetwork.Reconnecting
+                    else -> RoomNetwork.Connected
+                })
             }
             "title" ->
                 mutableState.update {
@@ -420,6 +470,7 @@ internal constructor(
                         agenticSearch = config.optBoolean("agentic_search", true),
                         chatMode = config.optString("chat_mode", "character"),
                         chatGreeting = config.hasChatGreeting(),
+                        copilotPreset = config.optJSONObject("copilot")?.optBoolean("enabled") == true,
                     )
                 }
             "busy" ->
@@ -443,18 +494,19 @@ internal constructor(
                     ) return@update it
                     val message = event.optString("message").ifBlank { getApplication<Application>().getString(R.string.error) }
                     val agent =
-                        it.generating
-                            ?: AgentRole.entries.find { role ->
+                        AgentRole.entries.find { role ->
                                 role.id == event.optString("agent")
-                            }
-                    if (agent != null && (it.generating != null || event.optBoolean("model_turn")))
+                            } ?: it.generating
+                    if (agent != null && (it.isGenerating(agent) || event.optBoolean("model_turn")))
                         it.copy(replyError = ReplyError(agent, message, event.optBoolean("preset_interview")))
                     else it.copy(error = message)
                 }
-            "ensemble_branch_opened" -> branchPages.trySend(AppRoute.EnsembleChat(event.getString("chat"), event.getString("conversation"), event.optString("private_participant")))
-            "models",
-            "models_loading",
-            "models_error" -> receiveModels(event)
+            "ensemble_branch_opened" -> branchPages.trySend(AppRoute.EnsembleChat(event.getString("chat"), event.getString("conversation")))
+            "player_agent_message" -> {
+                if (state.value.chatId == event.optString("chat") && state.value.preset == event.optString("preset"))
+                    playerMessages.trySend(event.getString("sender") + "\n" + event.getString("text"))
+            }
+            "models", "models_error" -> receiveModels(event)
             "ensemble_chat_loaded" ->
                 mutableState.update {
                     if (it.chatId != event.optString("chat") || it.preset != event.optString("preset")) it
@@ -463,10 +515,10 @@ internal constructor(
                         val selectedActivity = event.optJSONArray("activity")?.objects()?.mapNotNull(::decodeEnsembleActivity)
                         it.copy(
                             ensembleChatId = conversation,
+                            ensembleCamera = event.optBoolean("copilot_camera"),
                             ensembleBlocks = loadedBlocks.orEmpty(),
                             ensemblePrivateParticipant = event.optString("private_participant")
                                 .takeUnless { event.isNull("private_participant") }.orEmpty(),
-                            ensemblePrivateInStory = event.optBoolean("private_in_story", it.ensemblePrivateInStory),
                             ensembleActivity = if (conversation.isBlank() || selectedActivity == null) it.ensembleActivity
                                 else it.ensembleActivity.filterNot { active -> active.conversation == conversation } + selectedActivity,
                         )
@@ -489,28 +541,34 @@ internal constructor(
                         it.copy(
                             ensembleChats =
                                 event.getJSONArray("items").objects().map(::decodeEnsembleChat),
+                            ensembleGroups = event.optJSONArray("groups")?.objects()?.map(::decodeEnsembleGroup) ?: it.ensembleGroups,
                             ensembleActivity = it.ensembleActivity.filterNot { active ->
                                 active.conversation == event.optString("removed")
                             },
                         )
                 }
             "steer_queued",
-            "ensemble_message" ->
+            "ensemble_message" -> {
+                val conversation = event.optString("conversation")
+                val sourcePreset = event.optString("preset")
+                val room = event.optString("chat")
+                fun ChatState.showsMessage() = chatId == room && (sourcePreset.isEmpty() || preset == sourcePreset) &&
+                    (conversation.isEmpty() || conversation == ensembleChatId)
+                if (!state.value.showsMessage()) return
+                val item = event.getJSONObject("item")
+                val message = if (conversation.isNotEmpty() && item.optInt("reveal_ms") > 0) {
+                    withContext(Dispatchers.Default) { decodeBlock(item).finishMarkdown() }
+                } else decodeBlock(item)
                 mutableState.update {
-                    val conversation = event.optString("conversation")
-                    val preset = event.optString("preset")
                     when {
-                        it.chatId != event.optString("chat") || (preset.isNotEmpty() && it.preset != preset) -> it
+                        !it.showsMessage() -> it
                         conversation.isEmpty() -> it.copy(
-                            blocks = it.blocks.withMessage(decodeBlock(event.getJSONObject("item")))
+                            blocks = it.blocks.withMessage(message)
                         )
-                        conversation == it.ensembleChatId -> it.copy(
-                            ensembleBlocks =
-                                it.ensembleBlocks.withMessage(decodeBlock(event.getJSONObject("item")))
-                        )
-                        else -> it
+                        else -> it.copy(ensembleBlocks = it.ensembleBlocks.withMessage(message))
                     }
                 }
+            }
             "reply_end" -> mutableState.update { it.copy(blocks = it.blocks + decodeBlock(event)) }
             "user",
             "system" ->
@@ -523,6 +581,7 @@ internal constructor(
                                     event.getString("agent"),
                                     user = true,
                                     content = event.optString("text"),
+                                    speaker = event.optString("speaker").takeUnless { event.isNull("speaker") }.orEmpty(),
                                     sentAtMs = event.optLong("sent_at_ms"),
                                     version = event.optString("version"),
                                     attachments = event.messageAttachments(),
@@ -533,6 +592,7 @@ internal constructor(
                     )
                 }
             "delta",
+            "turn_end",
             "open_ui_delta",
             "open_ui_end",
             "open_ui_card",
@@ -541,7 +601,7 @@ internal constructor(
             "plugin_agent_status",
             "tool_start",
             "tool_end",
-            "tool_trace_update" -> applyTrace(event)
+            "tool_trace_update" -> withContext(Dispatchers.Default) { applyTrace(event) }
         }
     }
 
@@ -550,7 +610,7 @@ internal constructor(
         return if (index < 0) this + block else toMutableList().apply { set(index, block) }
     }
 
-    private fun applyTrace(event: JSONObject, finished: TraceBlock? = null) =
+    private fun applyTrace(event: JSONObject) =
         mutableState.update { current ->
             val kind = event.optString("kind")
             val refresh = kind == "tool_trace_update"
@@ -569,7 +629,7 @@ internal constructor(
                 inRoom &&
                     (event.optString("conversation") != current.ensembleChatId ||
                         event.optString("chat") != current.chatId ||
-                        current.ensemblePrivateParticipant.isBlank())
+                        kind != "open_ui_card_update")
             )
                 return@update current
             val blocks = if (inRoom) current.ensembleBlocks else current.blocks
@@ -595,7 +655,7 @@ internal constructor(
             if (!refresh && sequence > 0 && sequence <= old.pluginSequence) return@update current
             val changed =
                 when (kind) {
-                    "turn_end" -> finished ?: old.copy(streaming = false)
+                    "turn_end" -> old.copy(streaming = false).deferMarkdown()
                     "open_ui_delta" ->
                         old.copy(
                             openUiCollapsed = event.optBoolean("open_ui_collapsed", old.openUiCollapsed),
@@ -669,23 +729,18 @@ internal constructor(
         mutableState.update { current ->
             val catalog = current.modelCatalogs[id] ?: return@update current
             if (catalog.request != event.optString("request")) return@update current
-            val changed =
-                when (event.optString("kind")) {
-                    "models" ->
-                        catalog.copy(
-                            choices =
-                                event
-                                    .getJSONArray("items")
-                                    .objects()
-                                    .map(::decodeChoice)
-                                    .distinctBy { it.id },
-                            error = null,
-                        )
-                    "models_error" -> catalog.copy(error = event.optString("message"))
-                    else -> catalog.copy(loading = event.optBoolean("value"))
-                }
+            if (event.optString("kind") == "models_error") return@update current.copy(
+                modelCatalogs = current.modelCatalogs + (id to catalog.copy(
+                    loading = false, error = event.optString("message"),
+                )),
+            )
+            val models = event.getJSONArray("items").objects()
+            val changed = catalog.copy(
+                choices = models.map(::decodeChoice).distinctBy { it.id },
+                loading = false,
+                error = null,
+            )
             val discovered = changed.choices.associateBy { it.id }
-            val ollama = current.providers.find { it.id == id }?.protocol == "ollama"
             fun refresh(model: SavedModel): SavedModel {
                 if (model.provider != id) return model
                 val choice = discovered[model.choice.id] ?: return model
@@ -693,11 +748,11 @@ internal constructor(
                     choice = choice.copy(
                         contextWindow = choice.contextWindow.takeIf { it > 0 } ?: model.choice.contextWindow,
                         maxOutput = choice.maxOutput.takeIf { it > 0 } ?: model.choice.maxOutput,
-                        effortLevels = if (ollama && choice.effortLevels.isEmpty()) model.choice.effortLevels else choice.effortLevels,
+                        effortLevels = choice.effortLevels ?: model.choice.effortLevels,
                         inputModalities = choice.inputModalities ?: model.choice.inputModalities,
                     ),
                     reasoningEffort = model.reasoningEffort.takeIf {
-                        ollama || it in choice.effortLevels
+                        choice.effortLevels == null || it in choice.effortLevels
                     }.orEmpty(),
                 )
             }
@@ -705,6 +760,8 @@ internal constructor(
                 modelCatalogs = current.modelCatalogs + (id to changed),
                 savedModels = current.savedModels.map(::refresh),
                 assignments = current.assignments.mapValues { refresh(it.value) },
+                tierAssignments = current.tierAssignments.mapValues { refresh(it.value) },
+                tierMediaAssignments = current.tierMediaAssignments.mapValues { it.value?.let(::refresh) },
             )
         }
         if (state.value.savedModels != before) persistConfiguration()
@@ -721,6 +778,10 @@ internal constructor(
     ): Boolean {
         val current = state.value
         if (!current.ready || current.preparing || current.preset.isBlank()) return false
+        val sceneDraft = current.branchDraft?.takeIf {
+            it.agent == role && it.conversation.isNotBlank() && it.conversation == current.ensembleChatId
+        }
+        if (role == AgentRole.Chat && current.copilot.enabled && current.ensemblePrivateParticipant.isBlank() && sceneDraft == null) return false
         if (
             role == AgentRole.Chat &&
                 current.ensembleChats != null &&
@@ -728,24 +789,35 @@ internal constructor(
         )
             return false
         if (openUiAction != null && current.busy) return false
-        val privateMessage = role == AgentRole.Chat && current.ensemblePrivateParticipant.isNotBlank()
-        if (privateMessage && system == current.ensemblePrivateInStory) return false
-        if (current.generating == role && !privateMessage) {
-            if (text.isBlank() || documents.isNotEmpty() || quotes.isNotEmpty()) return false
+        if (role == AgentRole.Chat && current.ensembleChats?.any {
+                it.id == current.ensembleChatId && it.singleThreaded && !it.playerJoined
+            } == true) return false
+        if (quotes.size + documents.size > maxMessageAttachments || quotes.any {
+                it.text.isBlank() || it.text.length > maxQuoteLength
+            }) {
+            mutableState.update { it.copy(error = getApplication<Application>().getString(R.string.attachment_too_large)) }
+            return false
+        }
+        if (current.isGenerating(role) && (role != AgentRole.Chat || current.ensembleChats == null)) {
+            if (text.isBlank() && documents.isEmpty() && quotes.isEmpty()) return false
             return try {
-                engine
+                val files = attachments.import(documents, pluginAttachment, emptyMap())
+                quotes.forEach { files.put(it.toJson()) }
+                val result = engine
                     .await()
                     .query(
                         JSONObject()
                             .put("op", "steer")
                             .put("chat", current.chatId)
-                            .put("conversation", current.ensembleChatId)
+                            .put("preset", current.preset)
+                            .put("conversation", if (role == AgentRole.Chat) current.ensembleChatId else "")
                             .put("agent", role.id)
                             .put("locale", appLocale())
                             .put("role", if (system) "system" else "user")
                             .put("text", text)
+                            .put("attachments", files), timeoutMillis = null,
                     )
-                true
+                result.optString("kind") in setOf("steer_accepted", "message_accepted")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -754,13 +826,6 @@ internal constructor(
             }
         }
         if (current.busy) return false
-        if (system && (text.isBlank() || documents.isNotEmpty() || quotes.isNotEmpty())) return false
-        if (quotes.size + documents.size > maxMessageAttachments || quotes.any {
-                it.text.isBlank() || it.text.length > maxQuoteLength
-            }) {
-            mutableState.update { it.copy(error = getApplication<Application>().getString(R.string.attachment_too_large)) }
-            return false
-        }
         val provider = current.providers.find { it.id == current.assigned(role)?.provider }
         if (provider == null) {
             mutableState.update {
@@ -772,7 +837,9 @@ internal constructor(
         }
         mutableState.update { it.copy(submitting = role, replyError = null) }
         try {
-            val draft = if (role == AgentRole.Preset) current.presetBranchDraft else current.branchDraft?.takeIf { it.agent == role }
+            val draft = if (role == AgentRole.Preset) current.presetBranchDraft else sceneDraft ?: current.branchDraft?.takeIf {
+                it.agent == role && it.conversation.isBlank()
+            }
             val imported =
                 attachments.import(
                     documents,
@@ -802,7 +869,13 @@ internal constructor(
                     )
             val accepted = result.optString("kind") == "message_accepted"
             if (accepted && draft != null) mutableState.update {
-                if (role == AgentRole.Preset) it.copy(presetBranchDraft = null) else it.copy(branchDraft = null)
+                when {
+                    it.preset != current.preset -> it
+                    role == AgentRole.Preset && it.presetBranchDraft === draft -> it.copy(presetBranchDraft = null)
+                    role != AgentRole.Preset && it.chatId == current.chatId && it.branchDraft === draft ->
+                        it.copy(branchDraft = null)
+                    else -> it
+                }
             }
             return accepted
         } catch (cancelled: CancellationException) {
@@ -820,6 +893,19 @@ internal constructor(
 
     internal suspend fun send(draft: ComposerSubmission, role: AgentRole): Boolean =
         send(draft.text, draft.files, role, draft.system, draft.pluginAttachment, quotes = draft.quotes)
+
+    internal suspend fun setRoomPaused(room: String, paused: Boolean) {
+        val current = state.value
+        if (current.chatId != room || current.ensembleChats == null) return
+        try {
+            engine.await().query(JSONObject().put("op", "set_room_paused").put("preset", current.preset)
+                .put("chat", room).put("paused", paused))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report(failure)
+        }
+    }
 
     internal fun openUiDraft(chatId: String, id: String): String =
         openUiDrafts.get(chatId to id).orEmpty()
@@ -865,6 +951,19 @@ internal constructor(
             put("locale", workspace.resources.configuration.locales[0].toLanguageTag())
         }
 
+    fun retryRoomNetwork() = retryRoomOperation("retry_room_network")
+
+    fun retryCopilotReadiness() = retryRoomOperation("retry_copilot_readiness")
+
+    private fun retryRoomOperation(operation: String) {
+        val current = state.value
+        if (current.chatId.isEmpty()) return
+        command(operation) {
+            put("preset", current.preset)
+            put("chat", current.chatId)
+        }
+    }
+
     fun createEnsembleRoom(preset: String = state.value.preset) =
         command("select_chat") {
             put("preset", preset)
@@ -887,8 +986,6 @@ internal constructor(
     fun leaveEnsembleChat() {
         val current = state.value
         if (current.ensembleChats == null) return
-        if (current.ensembleChatId.isNotBlank())
-            mutableState.update { it.copy(ensembleChatId = "", ensembleBlocks = emptyList(), ensemblePrivateParticipant = "") }
         command("select_ensemble_chat") {
             put("preset", current.preset)
             put("chat", current.chatId)
@@ -896,23 +993,97 @@ internal constructor(
         }
     }
 
-    suspend fun openEnsembleChat(room: String, conversation: String, privateParticipant: String = "") {
+    internal suspend fun sendCopilot(
+        room: String, question: String = "", draft: ComposerSubmission? = null, option: Int? = null,
+    ): Boolean {
+        val current = state.value
+        if (!current.copilot.enabled || current.chatId != room ||
+            (draft?.text.isNullOrBlank() && draft?.files.isNullOrEmpty() && draft?.quotes.isNullOrEmpty() && option == null)) return false
+        val input = JSONObject().put("op", "copilot_input").put("chat", room).put("preset", current.preset)
+            .put("question", question).put("text", draft?.text.orEmpty()).put("locale", appLocale())
+        if (option != null) input.put("option", option)
+        return try {
+            if (draft != null) input.put("attachments", attachments.import(draft.files, draft.pluginAttachment, emptyMap()).apply {
+                draft.quotes.forEach { put(it.toJson()) }
+            })
+            engine.await().query(input, timeoutMillis = null).optString("kind") == "copilot_input_accepted"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report(failure)
+            false
+        }
+    }
+
+    internal suspend fun answerRoomQuestion(question: CopilotQuestion, draft: ComposerSubmission, option: Int?): Boolean {
+        val current = state.value
+        if (current.roomQuestion?.id != question.id || draft.text.isBlank() && draft.files.isEmpty() && draft.quotes.isEmpty() && option == null) return false
+        val input = JSONObject().put("op", "answer_room_question").put("chat", current.chatId)
+            .put("preset", current.preset).put("question", question.id).put("text", draft.text).put("locale", appLocale())
+        if (option != null) input.put("option", option)
+        return try {
+            input.put("attachments", attachments.import(draft.files, draft.pluginAttachment, emptyMap()).apply {
+                draft.quotes.forEach { put(it.toJson()) }
+            })
+            engine.await().query(input, timeoutMillis = null).optString("kind") == "room_question_answered"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report(failure)
+            false
+        }
+    }
+
+    internal fun changeReadingSpeed(speed: Int) {
+        if (speed == state.value.readingSpeed) return
+        mutableState.update { it.copy(readingSpeed = speed) }
+        command("room_reading_speed") { put("characters_per_second", speed) }
+        persist()
+    }
+
+    private fun JSONObject.roomQuestion() = optJSONObject("question")?.let { question ->
+        CopilotQuestion(question.getString("id"), question.getString("question"),
+            question.getJSONArray("options").objects().map { option ->
+                CopilotChoice(option.getString("label"), option.optString("description"))
+            })
+    }
+
+    fun showCopilotCamera(room: String) {
+        val current = state.value
+        if (current.chatId != room || !current.copilot.enabled) return
+        command("show_copilot") {
+            put("preset", current.preset)
+            put("chat", room)
+        }
+    }
+
+    suspend fun openEnsembleChat(room: String, conversation: String) {
         val current = state.value
         if (current.chatId != room) return
-        if (privateParticipant.isBlank() && current.ensembleChats?.none { it.id == conversation } == true) return
+        if (current.ensembleChats?.none { it.id == conversation } != false) return
         try {
             // Consume each snapshot and subsequent posts from the same event stream.
-            val selection = JSONObject().put("preset", current.preset).put("chat", room)
-            if (privateParticipant.isBlank()) selection
-                .put("op", "select_ensemble_chat").put("conversation", conversation)
-            else selection.put("op", "open_ensemble_dm").put("participant", privateParticipant)
-            engine.await().send(
-                selection
-            )
+            engine.await().send(JSONObject().put("op", "select_ensemble_chat")
+                .put("preset", current.preset).put("chat", room).put("conversation", conversation))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             report(error)
+        }
+    }
+
+    internal suspend fun setEnsemblePresence(room: String, conversation: String, join: Boolean, note: String): Boolean {
+        val current = state.value
+        if (current.chatId != room || current.copilot.enabled) return false
+        return try {
+            engine.await().query(JSONObject().put("op", "set_ensemble_presence").put("preset", current.preset)
+                .put("chat", room).put("conversation", conversation).put("join", join).put("note", note))
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            report(error)
+            false
         }
     }
 
@@ -922,7 +1093,7 @@ internal constructor(
     internal suspend fun archivedHistory(preset: String, room: String, chat: String, before: String? = null): ArchivedHistoryPage {
         val response = queryArchive(preset, room, chat, before)
         return withContext(Dispatchers.Default) {
-            ArchivedHistoryPage(response.getJSONArray("blocks").objects().map { decodeBlock(it).finishMarkdown() },
+            ArchivedHistoryPage(response.getJSONArray("blocks").decodeTranscript(),
                 response.optString("before").takeUnless { response.isNull("before") })
         }
     }
@@ -931,7 +1102,14 @@ internal constructor(
         engine.await().query(JSONObject().put("op", "ensemble_archive").put("preset", preset)
             .put("room", room).put("conversation", chat).put("before", before).put("locale", appLocale()))
 
-    internal suspend fun loadEnsembleTrace(room: String, participant: String): List<EnsembleTraceScene> {
+    internal suspend fun loadCopilotHistory(room: String, trace: Boolean, before: Int?): JSONObject {
+        val current = state.value
+        check(current.chatId == room)
+        return engine.await().query(JSONObject().put("op", "copilot_history").put("preset", current.preset)
+            .put("chat", room).put("trace", trace).put("before", before).put("locale", appLocale()))
+    }
+
+    internal suspend fun loadEnsembleTrace(room: String, participant: String): List<TraceBlock> {
         val current = state.value
         check(current.chatId == room)
         val response = engine.await().query(
@@ -940,10 +1118,7 @@ internal constructor(
         )
         return withContext(Dispatchers.Default) {
             response.optJSONArray("blocks")?.objects().orEmpty()
-                .groupBy { it.optString("conversation") }
-                .map { (id, blocks) ->
-                    EnsembleTraceScene(id, blocks.first().optString("scene_name"), blocks.map(::decodeBlock).prepareTranscriptTail())
-                }
+                .map { decodeBlock(it).copy(running = it.optBoolean("running")).deferMarkdown() }
         }
     }
 
@@ -973,6 +1148,11 @@ internal constructor(
                 changedPreset && it.chatId.isBlank() && preset.isNotBlank() && !editPreset
             it.copy(
                 chatId = "",
+                copilot = CopilotState(),
+                roomQuestion = null,
+                roomQuestionSpeaker = "",
+                roomPaused = false,
+                ensembleCamera = false,
                 conversationViewKey =
                     if (keepDraft) it.conversationViewKey else "home:${UUID.randomUUID()}",
                 chatName = "",
@@ -983,10 +1163,12 @@ internal constructor(
                 ensembleBlocks = emptyList(),
                 ensembleActivity = emptyList(),
                 ensemblePrivateParticipant = "",
-                ensemblePrivateInStory = true,
                 chatMode = config.optString("chat_mode", "character"),
                 chatGreeting = config.hasChatGreeting(),
+                copilotPreset = config.optJSONObject("copilot")?.optBoolean("enabled") == true,
                 branchDraft = null,
+                roomNetwork = RoomNetwork.Connected,
+                readinessStalled = false,
                 presetBranchDraft = presetDraft,
                 replyError = null,
                 preset = preset,
@@ -1048,7 +1230,7 @@ internal constructor(
         val config = event.getJSONObject("config")
         val draft = event.optJSONObject("draft")?.branchDraft()
         val blocks = withContext(Dispatchers.Default) {
-            event.getJSONArray("blocks").objects().map(::decodeBlock).prepareTranscriptTail()
+            event.getJSONArray("blocks").decodeTranscript()
         }
         if (event.optBoolean("created")) {
             showHome(preset, config, blocks, editPreset = state.value.presetEditor == PresetEditorPhase.Opening, presetDraft = draft)
@@ -1123,6 +1305,11 @@ internal constructor(
         when {
             setting.binding == "thoughts" -> {
                 thoughts(value == true)
+                return
+            }
+            setting.binding == "professional_mode" -> {
+                mutableState.update { it.copy(professionalMode = value == true) }
+                persist()
                 return
             }
             setting.binding == "fetch" -> {
@@ -1288,6 +1475,9 @@ internal constructor(
     internal suspend fun savePresetBackground(preset: String, url: String, frame: String, destination: File): String =
         engine.await().savePresetBackground(preset, url, frame, destination)
 
+    internal suspend fun readPresetAvatar(preset: String, participant: String, url: String) =
+        engine.await().readPresetAvatar(preset, participant, url)
+
     internal suspend fun displayAssetInfo(request: JSONObject) = engine.await().displayAssetInfo(request)
 
     internal suspend fun saveDisplayAsset(request: JSONObject, output: java.io.OutputStream) =
@@ -1339,6 +1529,7 @@ internal constructor(
     fun refreshModels(config: ProviderConfig) {
         val request = UUID.randomUUID().toString()
         mutableState.update {
+            if (config !in it.providers) return@update it
             val existing = it.modelCatalogs[config.id] ?: ModelCatalog()
             it.copy(
                 modelCatalogs =
@@ -1347,33 +1538,57 @@ internal constructor(
                             existing.copy(loading = true, error = null, request = request))
             )
         }
-        command("models") {
-            put("request", request)
-            put("provider", encodeProvider(config))
+        if (state.value.modelCatalogs[config.id]?.request != request) return
+        viewModelScope.launch {
+            try {
+                engine.await().send(JSONObject().put("op", "models")
+                    .put("request", request).put("provider", encodeProvider(config)))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                receiveModels(JSONObject().put("kind", "models_error").put("request", request)
+                    .put("provider", config.id)
+                    .put("message", error.message ?: getApplication<Application>().getString(R.string.model_fetch_failed)))
+            }
         }
     }
 
-    internal suspend fun fetchModelEffortLevels(config: ProviderConfig, model: String): List<String> =
+    internal suspend fun fetchModelEffortLevels(config: ProviderConfig, model: String): List<String>? =
         engine.await().query(
             JSONObject().put("op", "model_effort_levels")
                 .put("provider", encodeProvider(config.copy(model = model)))
-        ).effortLevels()
+        ).advertisedEffortLevels()
 
     fun saveProvider(config: ProviderConfig) {
-        mutableState.update {
-            it.copy(providers = it.providers.filterNot { p -> p.id == config.id } + config)
+        mutableState.update { current ->
+            val previous = current.providers.find { it.id == config.id }
+            val connectionChanged = previous == null ||
+                previous.url != config.url || previous.protocol != config.protocol || previous.key != config.key
+            current.copy(
+                providers = current.providers.filterNot { it.id == config.id } + config,
+                modelCatalogs = if (connectionChanged) current.modelCatalogs - config.id else current.modelCatalogs,
+            )
         }
         persistConfiguration()
         refreshModels(config)
     }
 
-    fun finishOnboarding(model: SavedModel) {
+    internal fun finishOnboarding(tiers: Map<AgentModelTier, SavedModel>, media: Map<AgentRole, SavedModel?>,
+        professionalMode: Boolean) {
+        val primary = tiers[AgentModelTier.Primary] ?: return
         mutableState.update {
-            if (!it.showOnboarding || model.choice.id.isBlank() || it.providers.none { provider -> provider.id == model.provider }) {
+            if (!it.showOnboarding || AgentModelTier.entries.any { tier ->
+                    val model = tiers[tier]
+                    model == null || model.choice.id.isBlank() || it.providers.none { provider -> provider.id == model.provider }
+                }) {
                 it
             } else {
-                it.withSavedModel(model, enabled = true).copy(
-                    assignments = it.assignments + (AgentRole.Chat to model),
+                (tiers.values + media.values.filterNotNull()).fold(it) { current, model -> current.withSavedModel(model, enabled = true) }.copy(
+                    assignments = it.assignments + (AgentRole.Chat to primary),
+                    modelAssignmentMode = AgentModelMode.Tiers,
+                    tierAssignments = tiers,
+                    tierMediaAssignments = media,
+                    professionalMode = professionalMode,
                     showOnboarding = false,
                 )
             }
@@ -1386,6 +1601,8 @@ internal constructor(
             it.copy(
                 providers = it.providers.filterNot { p -> p.id == id },
                 assignments = it.assignments.filterValues { model -> model.provider != id },
+                tierAssignments = it.tierAssignments.filterValues { model -> model.provider != id },
+                tierMediaAssignments = it.tierMediaAssignments.mapValues { (_, model) -> model?.takeUnless { it.provider == id } },
                 savedModels = it.savedModels.filterNot { model -> model.provider == id },
                 modelCatalogs = it.modelCatalogs - id,
             )
@@ -1397,7 +1614,7 @@ internal constructor(
         mutableState.update { it.withSavedModel(model, enabled) }
         persistConfiguration()
         val provider = state.value.providers.find { it.id == model.provider }
-        if (enabled && provider?.protocol == "ollama" && model.choice.effortLevels.isEmpty()) {
+        if (enabled && provider?.protocol == "ollama" && model.choice.effortLevels == null) {
             viewModelScope.launch {
                 val levels = try {
                     fetchModelEffortLevels(provider, model.choice.id)
@@ -1406,7 +1623,7 @@ internal constructor(
                 } catch (_: Exception) {
                     return@launch
                 }
-                if (levels.isNotEmpty() && provider in state.value.providers &&
+                if (levels != null && provider in state.value.providers &&
                     state.value.savedModels.any { it.sameModel(model) }) {
                     updateModelSettings(model) { it.copy(choice = it.choice.copy(effortLevels = levels)) }
                 }
@@ -1422,6 +1639,10 @@ internal constructor(
                 if (enabled && AgentRole.Chat !in assignments) assignments + (AgentRole.Chat to model)
                 else if (enabled) assignments
                 else assignments.filterValues { !it.sameModel(model) },
+            tierAssignments = if (enabled) tierAssignments else tierAssignments.filterValues { !it.sameModel(model) },
+            tierMediaAssignments = if (enabled) tierMediaAssignments else tierMediaAssignments.mapValues { (_, selected) ->
+                selected?.takeUnless { it.sameModel(model) }
+            },
         )
     }
 
@@ -1443,25 +1664,107 @@ internal constructor(
             it.copy(
                 savedModels = it.savedModels.map(::update),
                 assignments = it.assignments.mapValues { update(it.value) },
+                tierAssignments = it.tierAssignments.mapValues { update(it.value) },
+                tierMediaAssignments = it.tierMediaAssignments.mapValues { entry -> entry.value?.let(::update) },
             )
         }
         persistConfiguration()
     }
 
+    internal fun openModelHelp() {
+        if (modelHelp.value == null) mutableModelHelp.value = ModelHelpState(UUID.randomUUID().toString())
+    }
+
+    internal fun sendModelHelp(input: String): Boolean {
+        val current = modelHelp.value ?: return false
+        val text = input.trim()
+        if (current.turn != null || text.length !in 1..64_000 || state.value.assigned(AgentRole.Chat) == null) return false
+        val turn = UUID.randomUUID().toString()
+        mutableModelHelp.value = current.copy(
+            messages = current.messages + ModelHelpMessage("user-$turn", text, fromUser = true),
+            turn = turn,
+            failed = false,
+        )
+        command("model_help_send") {
+            put("session", current.id)
+            put("turn", turn)
+            put("text", text)
+            put("locale", appLocale())
+        }
+        return true
+    }
+
+    internal fun stopModelHelp() {
+        val current = modelHelp.value ?: return
+        val turn = current.turn ?: return
+        command("model_help_stop") { put("session", current.id).put("turn", turn) }
+    }
+
+    internal fun closeModelHelp(sessionId: String) {
+        val current = modelHelp.value ?: return
+        if (current.id != sessionId) return
+        mutableModelHelp.value = null
+        command("model_help_close") { put("session", current.id) }
+    }
+
+    private fun receiveModelHelp(event: JSONObject) = mutableModelHelp.update { current ->
+        val turn = current?.turn ?: return@update current
+        if (current.id != event.optString("session") || turn != event.optString("turn")) return@update current
+        val text = event.optString("text")
+        if (event.optString("kind") == "model_help_delta") current.copy(partial = current.partial + text)
+        else {
+            val reply = text.ifBlank { current.partial }
+            val messages = if (reply.isBlank()) current.messages
+                else current.messages + ModelHelpMessage("assistant-$turn", reply)
+            current.copy(messages = messages, partial = "", turn = null, failed = event.optString("status") == "failed")
+        }
+    }
+
     fun assign(role: AgentRole, model: SavedModel?) {
         mutableState.update {
-            it.copy(
-                assignments =
-                    if (model == null) it.assignments - role else it.assignments + (role to model)
-            )
+            when (it.modelAssignmentMode) {
+                AgentModelMode.Roles -> it.copy(assignments = if (model == null) it.assignments - role else it.assignments + (role to model))
+                AgentModelMode.Tiers -> {
+                    if (role.descriptionKind != null) it.copy(tierMediaAssignments = it.tierMediaAssignments + (role to model))
+                    else {
+                        val tier = role.modelTier
+                        it.copy(tierAssignments = if (model == null) it.tierAssignments - tier else it.tierAssignments + (tier to model))
+                    }
+                }
+            }
         }
         persistConfiguration()
-        if (model != null && role == AgentRole.Chat) greetActiveChat()
-        if (
-            model != null &&
-                (role == AgentRole.Preset || role == AgentRole.Chat) &&
-                state.value.presetEditorOpen
-        ) resumePresetInterview(state.value.preset)
+        if (model == null) return
+        val current = state.value
+        val primaryTier = current.modelAssignmentMode == AgentModelMode.Tiers && role.modelTier == AgentModelTier.Primary
+        if (role == AgentRole.Chat || primaryTier) greetActiveChat()
+        if (current.presetEditorOpen && (role == AgentRole.Preset || role == AgentRole.Chat || primaryTier)) {
+            resumePresetInterview(current.preset)
+        }
+    }
+
+    internal fun inheritTierMedia(role: AgentRole) {
+        if (role.descriptionKind == null || state.value.modelAssignmentMode != AgentModelMode.Tiers) return
+        mutableState.update { it.copy(tierMediaAssignments = it.tierMediaAssignments - role) }
+        persistConfiguration()
+    }
+
+    internal fun setAgentModelMode(mode: AgentModelMode) {
+        val previous = state.value
+        if (previous.modelAssignmentMode == mode) return
+        mutableState.update { it.copy(modelAssignmentMode = mode) }
+        persistConfiguration()
+        notifyAgentModelChanges(previous)
+    }
+
+    private fun notifyAgentModelChanges(previous: ChatState) {
+        val current = state.value
+        val chat = current.assigned(AgentRole.Chat)
+        val preset = current.assigned(AgentRole.Preset)
+        if (chat != null && chat != previous.assigned(AgentRole.Chat)) greetActiveChat()
+        if (current.presetEditorOpen && preset != null && preset != previous.assigned(AgentRole.Preset)) {
+            resumePresetInterview(current.preset)
+        }
     }
 
     fun thoughts(value: Boolean) {
@@ -1501,18 +1804,18 @@ internal constructor(
                 )
             ).put("input_modalities", choice.inputModalities?.let(::JSONArray))
                 .putMediaInput(model.mediaInput)
-                .put("reasoning_effort", model.reasoningEffort.ifEmpty { choice.effortLevels.highestEffort() })
+                .put("reasoning_effort", model.reasoningEffort.ifEmpty { choice.effortLevels.orEmpty().highestEffort() })
                 .putCompaction(model.compaction)
         }
         val assignments = JSONObject()
-        current.assignments.forEach { (role, model) ->
-            configuration(model)?.let { assignments.put(role.id, it) }
+        AgentRole.entries.forEach { role ->
+            configuration(current.configuredAssignment(role))?.let { assignments.put(role.id, it) }
         }
         val mainlandChina = usesMainlandChina(workspace.resources.configuration.locales[0], workspace.deviceLocale())
         command("configure") {
             put(
                 "provider",
-                configuration(current.assignments[AgentRole.Chat])
+                configuration(current.configuredAssignment(AgentRole.Chat))
                     ?: JSONObject().put("url", "").put("model", ""),
             )
             put("agents", assignments)
@@ -1549,15 +1852,26 @@ internal constructor(
                     current.assignments.forEach { (role, model) ->
                         assignments.put(role.id, encodeModel(model))
                     }
+                    val tiers = JSONObject()
+                    current.tierAssignments.forEach { (tier, model) -> tiers.put(tier.id, encodeModel(model)) }
+                    val tierMedia = JSONObject()
+                    current.tierMediaAssignments.forEach { (role, model) ->
+                        tierMedia.put(role.id, model?.let(::encodeModel) ?: JSONObject.NULL)
+                    }
                     preferences.save(
                         JSONArray(current.providers.map(::encodeProvider)),
                         JSONObject()
                             .put("models", JSONArray(current.savedModels.map(::encodeModel)))
                             .put("assignments", assignments)
+                            .put("model_assignment_mode", current.modelAssignmentMode.id)
+                            .put("model_tiers", tiers)
+                            .put("tier_media_assignments", tierMedia)
                             .put("preset", current.preset)
                             .put("preset_editor_open", reopenEditor)
                             .put("chat", current.chatId)
                             .put("cot", current.expandThoughts)
+                            .put("professional_mode", current.professionalMode)
+                            .put("reading_speed", current.readingSpeed)
                             .put("onboarding_complete", !current.showOnboarding)
                             .put("preset_home_hint_seen", current.presetHomeHintSeen)
                             .put("preset_chat_hint_seen", current.presetChatHintSeen)
@@ -1596,16 +1910,20 @@ private fun JSONObject?.hasChatGreeting(): Boolean =
 
 internal const val TranscriptWindowSize = 64
 
-private fun List<TraceBlock>.prepareTranscriptTail(): List<TraceBlock> {
-    val start = (size - TranscriptWindowSize).coerceAtLeast(0)
-    return mapIndexed { index, block ->
-        when {
-            index >= start -> block.finishMarkdown()
-            !block.user && block.content.isNotBlank() -> block.copy(deferredMarkdown = true)
-            else -> block
+private suspend fun JSONArray?.decodeTranscript(includes: (JSONObject) -> Boolean = { true }): List<TraceBlock> {
+    if (this == null) return emptyList()
+    val context = currentCoroutineContext()
+    return buildList {
+        for (index in 0 until length()) {
+            context.ensureActive()
+            val source = getJSONObject(index)
+            if (includes(source)) add(decodeBlock(source).deferMarkdown())
         }
     }
 }
+
+internal fun TraceBlock.deferMarkdown() =
+    if (!user && content.isNotBlank() && markdown == null) copy(deferredMarkdown = true) else this
 
 internal fun TraceBlock.finishMarkdown() =
     if (!user && content.isNotBlank())

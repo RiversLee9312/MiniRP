@@ -63,11 +63,13 @@ const readiness = { Ada: Promise.withResolvers(), Bryn: Promise.withResolvers() 
 const readinessCalls = [];
 const openings = [];
 const labOpening = Promise.withResolvers();
+const labOpeningStarted = Promise.withResolvers();
 const bridgeAnswerStarted = Promise.withResolvers();
 const bridgeAnswer = Promise.withResolvers();
 const labAnswered = Promise.withResolvers();
 const roomWorkerStarted = Promise.withResolvers();
 const roomWorkerStopped = Promise.withResolvers();
+let roomStreamClosed = false;
 let labSceneId;
 let bridgeSceneId;
 const modelFailures = [];
@@ -128,7 +130,7 @@ const service = createServer(async (request, response) => {
   const prompts = JSON.stringify(completion.messages);
   const tools = completion.tools?.map((tool) => tool.function.name) ?? [];
   const call = (name, args) => {
-    chunk({ tool_calls: [{ index: 0, id: "fixture_" + name, type: "function",
+    chunk({ tool_calls: [{ index: 0, id: `fixture_${name}_${completion.messages.length}`, type: "function",
       function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
     response.end("data: [DONE]\n\n");
   };
@@ -139,6 +141,20 @@ const service = createServer(async (request, response) => {
     } else {
       const used = (name) => completion.messages.some((message) => message.tool_calls?.some((tool) => tool.function.name === name));
       if (!used("configure_experience")) return call("configure_experience", { mode: "character", agentic_search: true });
+      if (!tools.includes("write_library_entry")) return call("activate_skill", { name: "library" });
+      const harborMarker = "The fixture bell rings at low tide.";
+      if (!used("write_library_entry")) return call("write_library_entry", { category: "Locations", title: "Harbor handbook",
+        body: "A dated sighting on the harbor pier.\n".repeat(150) + harborMarker });
+      const entry = prompts.match(/minirp:\/\/assets\/minirp\.knowledge\/[a-z0-9-]+\.[a-z0-9-]+/)?.[0];
+      assert.ok(entry);
+      if (!used("read_library_entry")) return call("read_library_entry", { asset_url: entry });
+      const read = JSON.parse(completion.messages.find(message => message.role === "tool" && message.name === "read_library_entry").content);
+      assert.equal(read.asset_url, entry);
+      assert.equal(read.category, "Locations");
+      assert.ok(read.text_in_asset && !("text" in read));
+      if (!tools.includes("grep")) return call("activate_skill", { name: "assets" });
+      if (!used("grep")) return call("grep", { url: entry, pattern: harborMarker, literal: true });
+      assert.ok(completion.messages.some(message => message.role === "tool" && message.name === "grep" && message.content.includes(harborMarker)));
       if (!used("configure_date")) return call("configure_date", { mode: "plugin", initial_date: "2025-09-01" });
       if (!used("set_value")) return call("set_value", { path: "name", value: "Fixture preset" });
       if (!used("finish_preset_setup")) return call("finish_preset_setup", {});
@@ -180,18 +196,31 @@ const service = createServer(async (request, response) => {
     }
     return;
   }
-  if (tools.includes("room_ready")) {
+  if (tools.includes("room_progress")) {
     const name = prompts.includes("Your character is Ada") ? "Ada" : "Bryn";
-    if (!tools.includes("room_progress")) modelFailures.push("Room progress tool was unavailable.");
-    if (completion.messages.at(-1)?.role !== "tool") {
+    const last = completion.messages.at(-1);
+    const previous = completion.messages.at(-2)?.tool_calls?.[0]?.function.name;
+    if (tools.includes("room_ready")) modelFailures.push("Room preparation offered a separate readiness tool.");
+    if (last?.role !== "tool") {
       readinessCalls.push(name + " progress");
-      call("room_progress", { percent: name === "Ada" ? 40 : 60 });
-    } else {
-      await readiness[name].promise;
-      readinessCalls.push(name + " ready");
-      call("room_ready", {});
+      return call("room_progress", { percent: name === "Ada" ? 40 : 60 });
     }
-    return;
+    if (previous === "room_progress") {
+      await readiness[name].promise;
+      openings.push(name);
+      return call("my_chats", {});
+    }
+    if (previous === "my_chats") {
+      const chosen = JSON.parse(last.content).find(chat => chat.name === (name === "Ada" ? "Bridge" : "Lab"));
+      if (chosen.name === "Lab") {
+        labSceneId = chosen.id;
+        labOpeningStarted.resolve();
+        await labOpening.promise;
+      } else bridgeSceneId = chosen.id;
+      return call("chat_send", { chat: chosen.id, text: name + " opened the " + chosen.name.toLowerCase() + "." });
+    }
+    readinessCalls.push(name + " ready");
+    return call("room_progress", { percent: 100 });
   }
   if (tools.includes("delete_ensemble_chat") && prompts.includes("Archive the bridge and open a workshop.")) {
     const previous = completion.messages.at(-2)?.tool_calls?.[0]?.function.name;
@@ -202,35 +231,17 @@ const service = createServer(async (request, response) => {
     return;
   }
   const ensemble = [...prompts.matchAll(/The triggering chat is ([^()]+) \(([0-9a-f-]+)\)/g)].at(-1);
-  if (!ensemble && prompts.includes("This is your room opening.") && tools.includes("my_chats")) {
-    const name = prompts.includes("Your character is Ada") ? "Ada" : "Bryn";
-    const last = completion.messages.at(-1);
-    if (last?.role !== "tool") {
-      openings.push(name);
-      return call("my_chats", {});
-    }
-    if (completion.messages.at(-2)?.tool_calls?.some(tool => tool.function.name === "my_chats")) {
-      const chosen = JSON.parse(last.content).find(chat => chat.name === (name === "Ada" ? "Bridge" : "Lab"));
-      if (chosen.name === "Lab") {
-        labSceneId = chosen.id;
-        await labOpening.promise;
-      } else bridgeSceneId = chosen.id;
-      return call("chat_send", { chat: chosen.id, text: name + " opened the " + chosen.name.toLowerCase() + "." });
-    }
-    chunk({ content: "Opening finished." }, "stop");
-    response.end("data: [DONE]\n\n");
-    return;
-  }
   if (ensemble) {
-    if (tools.includes("room_progress") || prompts.includes("fixture_room_progress"))
-      modelFailures.push("Room loading state leaked into a chat.");
     const [, scene, id] = ensemble;
     const name = prompts.includes("Your character is Ada") ? "Ada" : "Bryn";
     if (name === "Ada" && (scene === "Lab" || prompts.includes("Bryn carried the report to the lab.")))
       modelFailures.push("A character received a message from an unjoined scene.");
     if (completion.messages.at(-1)?.role !== "tool") {
       if (scene === "Bridge" && name === "Ada" && prompts.includes("Hold this room worker.")) {
-        response.once("close", roomWorkerStopped.resolve);
+        response.once("close", () => {
+          roomStreamClosed = true;
+          roomWorkerStopped.resolve();
+        });
         chunk({ content: "Waiting for room departure." });
         roomWorkerStarted.resolve();
         return;
@@ -554,10 +565,16 @@ try {
   const about = page.getByRole("dialog", { name: "About", exact: true });
   await about.locator("iframe").contentFrame().getByText("MiniRP", { exact: true }).waitFor();
   await about.locator("iframe").contentFrame().getByText(/WebUI · \d+\./).waitFor();
+  const aboutLink = about.locator("iframe").contentFrame().getByText("GitHub", { exact: true });
+  await aboutLink.waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE) {
+    await mkdir(process.env.MINIRP_VISUAL_CAPTURE, { recursive: true });
+    await about.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-about-github.png"), animations: "disabled" });
+  }
   const repository = "https://github.com/RiversLee9312/MiniRP";
   await page.context().route(repository, route => route.fulfill({ body: "Repository fixture" }));
   const repositoryTab = page.context().waitForEvent("page");
-  await about.locator("iframe").contentFrame().getByText("GitHub ↗", { exact: true }).click();
+  await aboutLink.click();
   const opened = await repositoryTab;
   await opened.waitForURL(repository);
   await opened.close();
@@ -649,7 +666,7 @@ try {
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
   assert.equal(await presetBack.isEnabled(), false);
-  assert.equal(await page.locator("#preset-select").isEnabled(), false);
+  assert.equal(await page.locator("#preset-select").count(), 0);
   await page.reload();
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
@@ -658,7 +675,8 @@ try {
   await page.locator(".transcript").getByText("Choose the experience for this preset.", { exact: true }).waitFor();
   await stop.waitFor({ state: "hidden" });
   assert.equal(await presetBack.isEnabled(), false);
-  assert.equal(await page.locator(".library-footer .create-preset-fab").isEnabled(), false);
+  await page.locator("#library").getByRole("heading", { name: "Choose preset", exact: true }).waitFor();
+  await page.locator("#library").getByRole("searchbox", { name: "Search chats", exact: true }).waitFor({ state: "hidden" });
   await message.fill("Confirm this fixture preset.");
   await message.press("Enter");
   await page.locator(".transcript").getByText("The fixture preset is ready.", { exact: true }).waitFor();
@@ -672,6 +690,15 @@ try {
     .getByText("Changes staged", { exact: true }).waitFor();
   await page.locator(".trace").getByText("Edit preset setting", { exact: true }).waitFor();
   const composerModels = page.locator(".composer .composer-models");
+  assert.equal(await composerModels.count(), 0);
+  await page.locator(".toolbar-actions").getByRole("button", { name: "Settings", exact: true }).click();
+  const professionalSettings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await professionalSettings.getByRole("button", { name: "Appearance and behavior" }).click();
+  const professionalMode = page.getByRole("switch", { name: "Professional mode" });
+  await professionalMode.waitFor();
+  await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === "/api/preferences" && response.ok()),
+    professionalMode.check()]);
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   const presetModel = composerModels.getByRole("button", { name: /^Preset · / });
   const pluginModel = composerModels.getByRole("button", { name: /^Plugin subagent · / });
   assert.equal(await presetModel.locator(".composer-model-label > small").textContent(), "Select model");
@@ -692,6 +719,12 @@ try {
   await composerModels.getByRole("button", { name: "Plugin subagent · Select model", exact: true }).waitFor();
   await presetBack.click();
   const homeTitle = home.getByRole("button", { name: "Fixture preset", exact: true });
+  await homeTitle.click();
+  await page.getByRole("heading", { name: "Edit preset" }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".main")?.getAnimations().some(
+    item => item.id === "surface-frame" && item.playState === "running"));
+  await presetBack.dispatchEvent("click");
+  await homeTitle.waitFor();
   await homeTitle.click();
   await page.getByRole("heading", { name: "Edit preset" }).waitFor();
   await message.fill("Hold this preset edit.");
@@ -716,13 +749,13 @@ try {
     const handle = await composerModels.elementHandle();
     await page.waitForFunction(([row, rtl]) => {
       const style = getComputedStyle(row);
-      return ["left", "right"].every((side, i) =>
+      return ["start", "end"].every((side, i) =>
         (parseFloat(style.getPropertyValue("--fade-" + side)) > 0) === (rtl === (i === 0)));
     }, [handle, direction === "rtl"]);
     await composerModels.evaluate(row => { row.scrollLeft = row.dir === "rtl" ? -row.scrollWidth : row.scrollWidth; });
     await page.waitForFunction(([row, rtl]) => {
       const style = getComputedStyle(row);
-      return ["left", "right"].every((side, i) =>
+      return ["start", "end"].every((side, i) =>
         (parseFloat(style.getPropertyValue("--fade-" + side)) > 0) === (rtl !== (i === 0)));
     }, [handle, direction === "rtl"]);
   }
@@ -991,14 +1024,23 @@ try {
   const branchUserMessage = page.locator(".user-message[data-branch-message]").filter({ has: page.getByText(quotedMessage, { exact: true }) });
   await branchUserMessage.waitFor();
   assert.equal(await branchUserMessage.getByRole("button", { name: "Edit in a branch" }).count(), 0);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await branchUserMessage.focus();
   await branchUserMessage.press("Shift+F10");
   const editBranch = page.getByRole("menuitem", { name: "Edit in a branch" });
   await editBranch.waitFor();
+  const copyMessage = page.getByRole("menuitem", { name: "Copy", exact: true });
+  assert.equal(await copyMessage.locator(".symbol").textContent(), "content_copy");
+  await copyMessage.press("Enter");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), quotedMessage);
+  await branchUserMessage.press("Shift+F10");
+  await editBranch.waitFor();
   await page.keyboard.press("Escape");
   await editBranch.waitFor({ state: "hidden" });
   await branchUserMessage.click({ button: "right" });
-  await editBranch.click();
+  const [branchResult] = await Promise.all([page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/command" && response.request().postDataJSON()?.op === "branch"), editBranch.click()]);
+  assert.ok(branchResult.ok(), await branchResult.text());
   await page.waitForFunction((text) => document.querySelector(".composer textarea").value === text, quotedMessage);
   await draftQuote.waitFor();
   assert.equal(await draftQuote.locator(".quote-preview").textContent(), reply);
@@ -1078,9 +1120,14 @@ try {
   await sidebar.locator(".room-list .room-row").first().waitFor();
   await presetPicker.click();
   const ensemblePreset = "7844467a-14ae-48eb-8ef7-9c34d21b484d";
+  const ensembleAvatar = "c03f7620-6eca-45e9-8252-8714e899323b";
   await mkdir(join(workspace, "presets"), { recursive: true });
+  await mkdir(join(workspace, "attachments"), { recursive: true });
+  await writeFile(join(workspace, "attachments", ensembleAvatar), Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=", "base64"));
   await writeFile(join(workspace, "presets", ensemblePreset + ".json"), JSON.stringify({
-    name: "Fixture ensemble", chat_mode: "ensemble", appearance: { theme_color: "#349777" },
+    name: "Fixture ensemble", chat_mode: "ensemble", appearance: { theme_color: "#349777",
+      character_avatars: { ada: { id: ensembleAvatar, mime: "image/png" } } },
     chat_agent: { greeting_system_message: "The watch is starting. Give each scene its opening." },
     ensemble: {
       agents: [{ id: "ada", name: "Ada" }, { id: "bryn", name: "Bryn" }],
@@ -1095,43 +1142,92 @@ try {
   assert.match(await page.locator("html").evaluate((root) => root.style.getPropertyValue("--primary")), /^#[0-9a-f]{6}$/);
   assert.equal(await page.locator("main").getByRole("button", { name: "Choose preset", exact: true }).count(), 0);
   await home.getByRole("heading", { name: "Fixture ensemble", exact: true }).waitFor();
+  const presetOpening = page.waitForFunction(() => {
+    const pane = document.querySelector(".main[data-surface-moving]");
+    return pane && Number(getComputedStyle(pane).zIndex) > Number(getComputedStyle(document.querySelector(".sidebar")).zIndex) &&
+      pane.getAnimations().some(animation => animation.id === "surface-frame" && animation.effect.getKeyframes()[0].opacity < 1);
+  });
+  await home.getByRole("button", { name: "Fixture ensemble", exact: true }).click();
+  await presetOpening;
+  await page.locator(".main[data-surface-moving]").waitFor({ state: "detached" });
+  await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
+  await home.getByRole("heading", { name: "Fixture ensemble", exact: true }).waitFor();
   await home.getByRole("button", { name: "New room" }).click();
   const loading = page.getByRole("dialog", { name: "Creating room" });
   const scenes = page.locator(".ensemble-overview[data-private=false]");
   const bridge = scenes.getByRole("button", { name: /^Bridge\b/ });
   await page.waitForFunction(() => document.querySelector(".loading-text[data-typing=true]")?.textContent.length > 0);
   await loading.locator(".loading-text[data-typing=false]").filter({ hasText: "Navigation lights flicker beyond the glass." }).waitFor();
-  await loading.locator("progress[value=\"0.25\"]").waitFor();
+  await loading.locator("progress[value=\"0.5\"]").waitFor();
   assert.equal(await bridge.isVisible(), false);
   await loading.locator(".loading-text[data-typing=false]").filter({ hasText: "A watch schedule hangs beside the cargo door." }).waitFor();
   assert.equal((await loading.innerText()).includes("0/2"), false);
   await page.waitForFunction(() => parseFloat(document.querySelector(".loading-progress")?.style.getPropertyValue("--progress")) > 5);
   readiness.Ada.resolve();
-  await loading.locator("progress[value=\"0.4\"]").waitFor();
+  await loading.locator("progress[value=\"0.8\"]").waitFor();
   assert.equal((await loading.innerText()).includes("1/2"), false);
   assert.equal(await bridge.isVisible(), false);
   readiness.Bryn.resolve();
-  await loading.locator("progress[value=\"0.75\"]").waitFor();
+  await expectSignal(labOpeningStarted, "Bryn did not start the opening while the room was loading.");
+  assert.equal(await loading.locator("progress").getAttribute("value"), "0.8");
   assert.equal(await bridge.isVisible(), false);
   labOpening.resolve();
   await loading.waitFor({ state: "hidden" });
   assert.deepEqual(readinessCalls.slice(0, 2).sort(), ["Ada progress", "Bryn progress"]);
   assert.deepEqual(readinessCalls.slice(2).sort(), ["Ada ready", "Bryn ready"]);
   assert.deepEqual(openings.slice().sort(), ["Ada", "Bryn"]);
+  const roomToolbar = page.locator(".toolbar-actions");
+  const roomMore = roomToolbar.getByRole("button", { name: "More options", exact: true });
+  assert.equal(await roomToolbar.locator(":scope > button:visible").count(), 2);
+  await roomMore.click();
+  await page.getByRole("menuitem", { name: "Share room", exact: true }).click();
+  const shareRoom = page.getByRole("dialog", { name: "Share room", exact: true });
+  await shareRoom.getByRole("button", { name: "Export save", exact: true }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-room-share.png"), animations: "disabled" });
+  const [sharedTranscript] = await Promise.all([page.waitForEvent("download"),
+    shareRoom.getByRole("button", { name: "Export chat", exact: true }).click()]);
+  const roomTranscript = (await readFile(await sharedTranscript.path(), "utf8")).trim().split("\n").map(JSON.parse);
+  assert.equal(roomTranscript[0].scope, "room");
+  assert.equal(roomTranscript.find(row => row.content === "Ada opened the bridge.").chat_title, "Bridge");
+  assert.equal(roomTranscript.find(row => row.content === "Bryn opened the lab.").chat_title, "Lab");
   await bridge.click();
   await page.locator(".transcript").getByText("Ada opened the bridge.", { exact: true }).waitFor();
+  await roomMore.click();
+  assert.equal(await page.getByRole("menuitem", { name: "Share room", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("menuitem", { name: "Export transcript", exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator(".transcript").getByText("Bryn opened the bridge.", { exact: true }).count(), 0);
   await message.fill("Report to the bridge.");
   await message.press("Enter");
   await expectSignal(bridgeAnswerStarted, "Ada did not start the bridge reply.");
+  const thinkingBubble = page.locator(".composer-region .room-thinking-bubble").filter({ hasText: "Ada" });
+  await thinkingBubble.waitFor();
+  assert.ok(await thinkingBubble.evaluate(bubble => {
+    const frame = bubble.getBoundingClientRect();
+    const row = bubble.parentElement.getBoundingClientRect();
+    const leading = bubble.querySelector(".room-thinking-leading").getBoundingClientRect();
+    const arrow = bubble.querySelector(".room-thinking-arrow").getBoundingClientRect();
+    const label = bubble.querySelector(".room-thinking-label").getBoundingClientRect();
+    const center = bounds => (bounds.top + bounds.bottom) / 2;
+    return Math.abs(frame.left + frame.right - row.left - row.right) < 1 &&
+      Math.abs(leading.left - frame.left - (frame.right - arrow.right)) < 1 &&
+      Math.abs(center(leading) - center(label)) < 1 && Math.abs(center(arrow) - center(label)) < 1;
+  }));
+  await page.waitForFunction(() => document.querySelector(".composer-region .room-thinking-bubble img")?.naturalWidth > 0);
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-thinking-chat.png"), animations: "disabled" });
   await message.fill("The bridge stays open during the report.");
   await message.press("Enter");
   await page.locator(".transcript").getByText("The bridge stays open during the report.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   const lab = scenes.getByRole("button", { name: /^Lab\b/ });
   await lab.waitFor();
+  await page.locator(".ensemble-footer .room-thinking-bubble").filter({ hasText: "Ada" }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-thinking-room.png"), animations: "disabled" });
   await message.waitFor({ state: "hidden" });
-  const privateMessages = page.locator(".room-private-fab");
+  const privateMessages = page.locator(".ensemble-footer .room-thinking-bubble");
   await privateMessages.waitFor();
   bridgeAnswer.resolve();
   await expectSignal(labAnswered, "Bryn did not relay the bridge report while the overview was open.");
@@ -1174,8 +1270,8 @@ try {
   await message.press("Enter");
   await expectSignal(roomWorkerStarted, "Ada did not start waiting for room departure.");
   assert.ok((await send("message", { agent: "env", text: "Archive the bridge and open a workshop." })).ok());
-  await expectSignal(roomWorkerStopped, "Archiving the selected chat did not cancel the active model stream.");
   await scenes.getByRole("button", { name: /^Workshop\b/ }).waitFor();
+  assert.equal(roomStreamClosed, false, "Archiving a chat must keep its room worker running.");
   assert.equal(await bridge.count(), 0);
   await message.waitFor({ state: "hidden" });
   const archiveMenu = page.locator("main").getByRole("button", { name: "More options", exact: true });
@@ -1210,14 +1306,14 @@ try {
   };
   await page.route("**/api/command", stubMemberTrace);
   await privateMessages.click();
-  const roster = page.getByRole("region", { name: "Private messages" });
+  const roster = page.getByRole("dialog", { name: "Character activity", exact: true });
   await roster.waitFor();
-  assert(await roster.getByRole("button").first().evaluate(button => button.matches(".room-select.ensemble-scene")));
-  await page.getByRole("button", { name: "Group chats", exact: true }).click();
+  await roster.getByRole("button", { name: "Debug Ada", exact: true }).waitFor();
+  await roster.getByRole("button", { name: "Close", exact: true }).click();
   await roster.waitFor({ state: "hidden" });
   await privateMessages.click();
-  await roster.getByRole("button", { name: "Ada", exact: true }).click();
-  const dmStrip = page.getByRole("navigation", { name: "Private messages" });
+  await roster.getByRole("button", { name: "Debug Ada", exact: true }).click();
+  const dmStrip = page.getByRole("navigation", { name: "Debug characters" });
   await dmStrip.getByRole("button", { name: "Ada", pressed: true }).waitFor();
   const roomViewport = page.viewportSize();
   await page.setViewportSize({ ...roomViewport, width: 412 });
@@ -1229,13 +1325,15 @@ try {
     const bounds = strip.getBoundingClientRect();
     return chip.left >= bounds.left && chip.right <= bounds.right;
   });
-  await message.fill("Draft for Ada");
+  const diagnostic = page.getByRole("textbox", { name: "System message", exact: true });
+  assert.equal(await page.locator(".composer input[type=file]").count(), 1);
+  await diagnostic.fill("Draft for Ada");
   await dmStrip.getByRole("button", { name: "Bryn", exact: true }).click();
   await dmStrip.getByRole("button", { name: "Bryn", pressed: true }).waitFor();
-  assert.equal(await message.inputValue(), "");
+  assert.equal(await diagnostic.inputValue(), "");
   await dmStrip.getByRole("button", { name: "Ada", exact: true }).click();
   await dmStrip.getByRole("button", { name: "Ada", pressed: true }).waitFor();
-  assert.equal(await message.inputValue(), "Draft for Ada");
+  assert.equal(await diagnostic.inputValue(), "Draft for Ada");
   await page.setViewportSize(roomViewport);
 
   await page.getByRole("button", { name: "Activity trace", exact: true }).click();
@@ -1285,6 +1383,21 @@ try {
   await topDialog().getByRole("button", { name: "Back", exact: true }).click();
   await searchTrace.getByRole("button", { name: "Close", exact: true }).click();
   await memberTrace.getByRole("button", { name: "Close", exact: true }).click();
+  const debugComposer = page.locator(".composer");
+  await debugComposer.locator("input[type=file]").setInputFiles({
+    name: "diagnostic.txt", mimeType: "text/plain", buffer: Buffer.from("Character debugging fixture."),
+  });
+  await debugComposer.getByRole("button", { name: "Preview diagnostic.txt" }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-character-debug-attachment.png"), animations: "disabled" });
+  const debugPost = page.waitForResponse(response => {
+    if (!new URL(response.url()).pathname.endsWith("/api/command") || response.request().method() !== "POST") return false;
+    const command = response.request().postDataJSON();
+    return command.op === "message" && command.role === "system" && command.attachments?.[0]?.name === "diagnostic.txt";
+  });
+  await debugComposer.getByRole("button", { name: /Send as system/ }).click();
+  assert.ok((await debugPost).ok());
+  await page.locator(".transcript").getByRole("button", { name: "Preview diagnostic.txt" }).waitFor();
   await page.locator(".toolbar").getByRole("button", { name: "Back", exact: true }).click();
   await page.unroute("**/api/command", stubMemberTrace);
   const greetingPreset = "5039dc7a-ba0c-4fd7-b890-e2016365dd4d";
@@ -1318,6 +1431,7 @@ try {
   await presetPicker.click();
   await sidebar.getByRole("button", { name: "Greeting fixture", exact: true }).click();
   await home.getByRole("heading", { name: "Greeting fixture", exact: true }).waitFor();
+  await expectSignal(roomWorkerStopped, "Leaving the room did not cancel the active model stream.");
   assert.equal(await message.count(), 0);
   await home.getByRole("button", { name: "Greeting fixture", exact: true }).click();
   const mainPreset = page.locator("main .transcript");

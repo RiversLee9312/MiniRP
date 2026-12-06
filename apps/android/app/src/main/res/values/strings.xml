@@ -2,6 +2,7 @@
 <resources>
     <string name="asset_download_failed">Couldn’t save this file</string>
     <string name="app_name" translatable="false">MiniRP</string>
+    <string name="app_name_beta" translatable="false">MiniRP Beta</string>
     <string name="chat">Chat</string>
     <string name="world">World</string>
     <string name="preset">Preset</string>
@@ -84,6 +85,7 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="expand_thoughts">Expand thoughts by default</string>
+    <string name="professional_mode">Professional mode</string>
     <string name="fetch_mode">Page fetching</string>
     <string name="fetch_api">API</string>
     <string name="fetch_browser">Browser</string>
@@ -133,8 +135,20 @@
     <string name="reset_world_question">Reset this world to its initial state?</string>
     <string name="reset">Reset</string>
     <string name="search_agent">Search</string>
-    <string name="fetch_agent">Browser</string>
-    <string name="title_model">Title</string>
+    <string name="fetch_agent">Browser subagent</string>
+    <string name="title_model">Title generation</string>
+    <string name="model_help_title">What is this?</string>
+    <string name="model_help_intro">Ask about any model setting. This chat is temporary.</string>
+    <string name="model_help_no_model">Select a default chat model to ask questions.</string>
+    <string name="model_help_failed">Couldn’t get an answer. Try again.</string>
+    <string name="agents_settings">Agents</string>
+    <string name="models_by_tier">By capability tier</string>
+    <string name="models_by_role">By role</string>
+    <string name="primary_agents">Primary agents</string>
+    <string name="auxiliary_agents">Auxiliary agents</string>
+    <string name="utility_agents">Routine tasks</string>
+    <string name="utility_agents_media_help">Image and audio descriptions require explicit support for their input type.</string>
+    <string name="use_utility_model">Follow routine model</string>
     <string name="branch_chat">Branch from here</string>
     <string name="generate_title">Generate title</string>
     <string name="protocol">Protocol</string>
@@ -225,8 +239,32 @@
     <string name="tool_result">Result</string>
     <string name="quote_reply">Quote</string>
     <string name="ensemble_group_chats">Group chats</string>
-    <string name="ensemble_private_messages">Private messages</string>
+    <string name="copilot" translatable="false">Copilot</string>
+    <string name="copilot_message_hint">Message Copilot</string>
+    <string name="copilot_answer_hint">Type your answer</string>
+    <string name="copilot_question_heading">Story decision</string>
+    <string name="copilot_waiting">Waiting for your answer</string>
+    <string name="copilot_idle">Idle</string>
+    <string name="copilot_waiting_for_characters">Waiting for the other characters to be ready</string>
+    <string name="copilot_minimize">Minimize Copilot</string>
+    <string name="copilot_history">Copilot history</string>
+    <string name="copilot_trace">Copilot trace</string>
+    <string name="copilot_showing">Showing %1$s</string>
+    <string name="copilot_location">In %1$s</string>
+    <string name="copilot_no_scene">No chat selected</string>
+    <string name="copilot_no_location">No active location</string>
+    <string name="copilot_replying">Copilot is responding…</string>
+    <string name="room_reading_speed">Reading speed</string>
+    <string name="room_reading_sample">The station lights flicker as a quiet train pulls in.</string>
+    <string name="copilot_selecting_chat">Copilot is choosing a chat…</string>
+    <string name="ensemble_join_chat">Join chat</string>
+    <string name="ensemble_leave_chat">Leave chat</string>
+    <string name="ensemble_presence_note">Note (optional)</string>
+    <string name="ensemble_present_here">You are here</string>
+    <string name="ensemble_private_messages">Debug characters</string>
     <string name="ensemble_member_thinking">%1$s is thinking</string>
+    <string name="ensemble_members_thinking">%1$s are thinking</string>
+    <string name="ensemble_members_thinking_more">%1$s and others are thinking</string>
     <string name="ensemble_out_of_story">These messages are outside the story and are sent as system messages.</string>
     <string name="ensemble_member_trace">Activity trace</string>
     <string name="ensemble_no_trace">No activity yet</string>
@@ -270,4 +308,21 @@
     <string name="browser_runtime_extracting">Installing CEF</string>
     <string name="browser_runtime_checking">Checking browser capabilities</string>
     <string name="open_source_licenses">Open source licenses</string>
+    <string name="copilot_response">Copilot reply</string>
+    <string name="copilot_status_update">Copilot update</string>
+    <string name="copilot_status_cleared">Status cleared</string>
+    <string name="room_pause">Pause room</string>
+    <string name="room_resume">Resume room</string>
+    <string name="room_character_activity">Character activity</string>
+    <string name="room_debug_character">Debug %1$s</string>
+    <string name="agent_session_loading">Loading conversation…</string>
+    <string name="room_network_title">Connection lost</string>
+    <string name="room_network_paused">The story is paused. It will continue when the connection returns.</string>
+    <string name="chat_network_waiting">Your reply will continue when the connection returns.</string>
+    <string name="room_network_retry">Retry connection</string>
+    <string name="room_network_reconnecting">Reconnecting…</string>
+    <string name="room_network_leave">Leave room</string>
+    <string name="copilot_retry_readiness">Retry character readiness</string>
+    <string name="room_story_advancing">Story in progress</string>
+    <string name="share_room">Share room</string>
 </resources>

@@ -1,0 +1,389 @@
+package com.minirp.app
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.ui.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+internal fun SemanticsNodeInteraction.captureBottomBar(name: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    if (InstrumentationRegistry.getArguments().getString("captureBottomBars") != "true") return
+    val directory = instrumentation.targetContext.cacheDir.resolve("bottom-bars").apply { mkdirs() }
+    val bitmap = captureToImage().asAndroidBitmap()
+    directory.resolve("$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+}
+
+class BottomBarsDeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val model = SavedModel("fixture", Choice("fixture", "DeepSeek V4.1 Flash · Workspace"))
+    private val chat = ChatState(
+        professionalMode = true,
+        ready = true, preset = "fixture", chatId = "fixture-room",
+        presetName = "雾港巡夜", chatName = "雾港巡夜", presetHomeHintSeen = true, presetChatHintSeen = true,
+        assignments = AgentRole.entries.associateWith { model },
+        blocks = listOf(TraceBlock("reply", content = "港口的灯塔刚亮起来。你可以去码头问问守夜人，也可以先查看仓库的记录。")),
+    )
+
+    private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+    private fun input() = compose.onNodeWithTag("composer")
+    private fun snapshot(name: String) = compose.onRoot().captureBottomBar(name)
+
+    private fun assertAboveKeyboard(tag: String, expectedGapDp: Int) {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val decor = (node.root as ViewRootForTest).view
+        compose.waitUntil(8_000) {
+            val ime = ViewCompat.getRootWindowInsets(decor)
+            ime?.isVisible(WindowInsetsCompat.Type.ime()) == true && ime.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0
+        }
+        compose.waitForIdle()
+        val ime = checkNotNull(ViewCompat.getRootWindowInsets(decor)).getInsets(WindowInsetsCompat.Type.ime()).bottom
+        val keyboardTop = compose.activity.windowManager.currentWindowMetrics.bounds.height() - ime
+        val windowTop = IntArray(2).also { coords -> compose.runOnIdle { decor.getLocationOnScreen(coords) } }[1]
+        val gap = keyboardTop - windowTop - bounds(tag).bottom
+        val expected = with(compose.density) { expectedGapDp.dp.toPx() }
+        assertTrue("$tag must sit $expected px above the IME, actual gap: $gap px", kotlin.math.abs(gap - expected) <= 2f)
+    }
+
+    private fun assertComposerLayout(withModels: Boolean = true) {
+        val card = bounds("composer-card")
+        val field = bounds("composer")
+        val actions = bounds("composer-actions")
+        val send = bounds("send")
+        assertTrue("Message field must be above the action row: $field / $actions", field.bottom <= actions.top + 1)
+        assertTrue("Send button must remain inside the card: $send / $card",
+            send.left >= card.left && send.right <= card.right && send.bottom <= card.bottom)
+        assertTrue("Message field must have a usable height", field.height >= with(compose.density) { 40.dp.toPx() })
+        if (withModels) {
+            val models = bounds("agent-models")
+            assertTrue("Model pickers must not overlap the input field", models.top >= field.bottom - 1)
+            assertTrue("Model pickers must share the buttons' row without overlapping Send",
+                kotlin.math.abs(models.center.y - send.center.y) <= 1 && !models.overlaps(send))
+        }
+    }
+
+    @Test
+    fun conversationBottomBarsKeepTheFieldAttachmentsAndActionsSeparate() {
+        var role by mutableStateOf(AgentRole.Chat)
+        var state by mutableStateOf(chat.copy(chatId = ""))
+        var systemOnly by mutableStateOf<Boolean?>(null)
+        var compact by mutableStateOf(false)
+        val snackbar = SnackbarHostState()
+        lateinit var scope: CoroutineScope
+        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides if (compact) Density(density.density, 1.6f) else density,
+                LocalLayoutDirection provides if (compact) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            ) {
+                MiniRPTheme(darkTheme = true) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        val frame = if (compact) Modifier.width(280.dp).fillMaxHeight() else Modifier.fillMaxSize()
+                        Box(frame) {
+                            key(role, state.chatId, state.branchDraft, systemOnly) {
+                                val screen: @Composable (Modifier) -> Unit = { modifier ->
+                                    AgentConversation(
+                                        state, role, modifier, {}, { true }, {},
+                                        systemMessageMode = systemOnly,
+                                    )
+                                }
+                                if (role == AgentRole.Chat) PageScaffold(
+                                    topBar = { ChatToolbar(state, {}, {}, {}, {}) },
+                                    snackbarHost = { SnackbarHost(snackbar) },
+                                    drawBehindNavigation = true,
+                                ) { screen(Modifier.fillMaxSize()) }
+                                else AgentPanel(
+                                    role, state.blocks, null, {},
+                                    locked = state.presetSetupPending,
+                                    snackbarHost = { SnackbarHost(snackbar) },
+                                    conversation = screen,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertComposerLayout()
+        snapshot("home")
+        compose.runOnIdle { state = chat }
+        assertComposerLayout()
+        snapshot("chat-idle")
+
+        compose.runOnIdle { scope.launch { snackbar.showSnackbar("请检查网络连接", duration = SnackbarDuration.Indefinite) } }
+        val message = compose.onNodeWithText("请检查网络连接")
+        message.assertIsDisplayed()
+        assertTrue("Snackbar must be above the composer", message.fetchSemanticsNode().boundsInRoot.bottom < bounds("composer-card").top)
+        snapshot("chat-snackbar")
+        compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
+
+        compose.runOnIdle { state = chat.copy(generating = AgentRole.Chat, busy = true) }
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.stop)).assertIsDisplayed()
+        assertComposerLayout()
+        snapshot("chat-generating-stop")
+        input().performTextReplacement("先查看仓库。")
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.steer)).assertIsDisplayed()
+        snapshot("chat-generating-steer")
+
+        compose.runOnIdle { state = chat.copy(submitting = AgentRole.Chat, branchDraft = BranchDraft("", emptyMap(), null)) }
+        assertComposerLayout()
+        snapshot("chat-submitting")
+
+        compose.runOnIdle {
+            state = chat.copy(branchDraft = BranchDraft("查看这段记录。", emptyMap(), null,
+                listOf(QuoteAttachment("quote", "最后一次巡夜是在午夜。"))))
+        }
+        assertComposerLayout()
+        assertTrue(bounds("composer-attachments").bottom <= bounds("composer").top + 1)
+        snapshot("chat-quote")
+        val file = compose.activity.cacheDir.resolve("fixture-note.txt").apply { writeText("Synthetic attachment.") }
+        compose.runOnIdle { state = chat.copy(branchDraft =
+            BranchDraft("", mapOf(Uri.fromFile(file).toString() to org.json.JSONObject().put("name", file.name)), null)) }
+        compose.onNodeWithTag("draft-file").assertIsDisplayed()
+        assertComposerLayout()
+        assertTrue(bounds("composer-attachments").bottom <= bounds("composer").top + 1)
+        snapshot("chat-file")
+
+        val preset = chat.copy(blocks = listOf(TraceBlock("preset-reply", agent = "preset", content =
+            "你好，我会帮你搭建这个预设。先聊一聊你想创造怎样的世界？")))
+        compose.runOnIdle { role = AgentRole.Preset; state = preset.copy(presetSetupPending = true) }
+        assertComposerLayout()
+        snapshot("preset-setup")
+        compose.runOnIdle { state = preset }
+        assertComposerLayout()
+        snapshot("preset-editor")
+
+        compose.runOnIdle {
+            role = AgentRole.World
+            state = chat.copy(blocks = listOf(TraceBlock("world-reply", agent = "env", content = "世界状态已更新。")))
+        }
+        assertComposerLayout()
+        snapshot("world-agent")
+
+        compose.runOnIdle { role = AgentRole.Chat; state = chat; systemOnly = true }
+        assertComposerLayout()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.add_attachment)).assertIsDisplayed()
+        snapshot("private-system-message")
+
+        compose.runOnIdle { systemOnly = null; compact = true }
+        assertComposerLayout()
+        compose.onNodeWithTag("agent-model:chat").assertIsDisplayed()
+        compose.onNodeWithTag("agent-model:search").performScrollTo().assertIsDisplayed()
+        snapshot("compact-large-font-rtl")
+    }
+
+    @Test
+    fun keyboardAndLongAnswersKeepCopilotActionsVisible() {
+        val question = CopilotQuestion("choice", "接下来要去哪儿？", (1..5).map {
+            CopilotChoice("选项 $it", "沿着街道寻找线索。")
+        })
+        var state by mutableStateOf(chat.copy(copilot = CopilotState(enabled = true)))
+        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            MiniRPTheme(darkTheme = true) {
+                PageScaffold(
+                    topBar = { ChatToolbar(state, {}, {}, {}, {}) },
+                    snackbarHost = {},
+                    drawBehindNavigation = true,
+                ) {
+                    AgentConversation(state, AgentRole.Chat, Modifier.fillMaxSize(), {}, { true }, {},
+                        onCopilotAnswer = { _, _, _ -> true })
+                }
+            }
+        }
+        fun assertCenteredActivity() {
+            assertTrue(kotlin.math.abs(bounds("composer-card").center.x - bounds("copilot-activity-label").center.x) < 1.5f)
+        }
+        assertComposerLayout(withModels = false)
+        assertCenteredActivity()
+        snapshot("copilot-single-steer")
+        compose.runOnIdle {
+            state = state.copy(copilot = state.copilot.copy(working = true,
+                update = CopilotUpdate("working", "我先查看灯塔。", full = false)))
+        }
+        compose.onNodeWithTag("copilot-status").assertIsDisplayed()
+        assertCenteredActivity()
+        snapshot("copilot-single-working")
+        compose.runOnIdle { state = state.copy(copilot = state.copilot.copy(question = question)) }
+        assertComposerLayout(withModels = false)
+        assertCenteredActivity()
+        fun assertQuestionInsideCard() {
+            val panel = bounds("copilot-question")
+            assertTrue("Choices must stay inside the card and above its message field",
+                panel.top >= bounds("composer-card").top && panel.bottom <= bounds("composer").top + 1)
+        }
+        assertQuestionInsideCard()
+        snapshot("copilot-single-question")
+        input().performClick()
+        val decor = compose.activity.window.decorView
+        compose.waitUntil(8_000) {
+            ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        input().performTextReplacement((1..18).joinToString("\n") { "新线索 $it" })
+        assertComposerLayout(withModels = false)
+        assertAboveKeyboard("composer-card", expectedGapDp = 8)
+        assertQuestionInsideCard()
+        snapshot("copilot-keyboard-long-answer")
+    }
+
+    @Test
+    fun editorComposerUsesExactlyOneKeyboardInset() {
+        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            MiniRPTheme {
+                PageScaffold(topBar = {}, snackbarHost = {}, drawBehindNavigation = false) {
+                    AgentConversation(chat, AgentRole.Preset, Modifier.fillMaxSize(), {}, { true }, {})
+                }
+            }
+        }
+        input().performClick()
+        input().performTextReplacement("Editing a preset")
+        assertAboveKeyboard("composer-card", expectedGapDp = 8)
+        snapshot("preset-editor-keyboard")
+    }
+
+    @Test
+    fun roomQuestionUsesTheSharedComposerKeyboardInset() {
+        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        val question = CopilotQuestion("room", "Which door?", listOf(CopilotChoice("The side door", "")))
+        val note = compose.activity.cacheDir.resolve("regular-draft.txt").apply { writeText("A separate draft.") }
+        val regularDraft = chat.copy(branchDraft = BranchDraft("", mapOf(Uri.fromFile(note).toString() to
+            org.json.JSONObject().put("name", note.name)), null))
+        var asking by mutableStateOf(false)
+        compose.setContent {
+            MiniRPTheme {
+                PageScaffold(topBar = {}, snackbarHost = {}, drawBehindNavigation = true) {
+                    AgentConversation(regularDraft, AgentRole.Chat, Modifier.fillMaxSize(), {}, { false }, {},
+                        environmentQuestion = RoomQuestionPrompt(question, "Narrator") { _, _ -> true }.takeIf { asking })
+                }
+            }
+        }
+        compose.onNodeWithTag("draft-file").assertIsDisplayed()
+        compose.runOnIdle { asking = true }
+        compose.onNodeWithTag("draft-file").assertDoesNotExist()
+        val field = compose.onNodeWithText(compose.activity.getString(R.string.copilot_answer_hint))
+        field.performClick()
+        field.performTextReplacement("I knock first.")
+        assertAboveKeyboard("composer-card", expectedGapDp = 8)
+        compose.runOnIdle { asking = false }
+        compose.onNodeWithTag("draft-file").assertIsDisplayed()
+    }
+
+    @Test
+    fun roomJoinAndLeaveKeepTheFooterWhileItAnimates() {
+        var joined by mutableStateOf(false)
+        var joining by mutableStateOf(false)
+        compose.setContent {
+            MiniRPTheme(darkTheme = true) {
+                PageScaffold(
+                    topBar = { ChatToolbar(chat, {}, {}, {}, {}, onLeave = { joined = false }.takeIf { joined }) },
+                    snackbarHost = {},
+                    drawBehindNavigation = true,
+                ) {
+                    AgentConversation(
+                        chat, AgentRole.Chat, Modifier.fillMaxSize(), {}, { true }, {}, showComposer = joined,
+                        composerReplacement = {
+                            androidx.compose.material3.Button(onClick = { joined = true }, enabled = !joining,
+                                modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("ensemble-join-chat")) {
+                                Text("加入群聊")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        val join = compose.onNodeWithTag("ensemble-join-chat")
+        join.assertIsDisplayed()
+        snapshot("room-join-only")
+        compose.runOnIdle { joining = true }
+        snapshot("room-join-pending")
+        compose.runOnIdle { joining = false }
+        compose.mainClock.autoAdvance = false
+        try {
+            join.performClick()
+            compose.mainClock.advanceTimeBy(160)
+            snapshot("room-join-transition")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        assertComposerLayout()
+        snapshot("room-joined")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("ensemble-leave-chat").performClick()
+            compose.mainClock.advanceTimeBy(160)
+            snapshot("room-leave-transition")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        join.assertIsDisplayed()
+        input().assertDoesNotExist()
+        snapshot("room-after-leave")
+    }
+
+    @Test
+    fun editorSheetsAndLoadingActionsRemainReachable() {
+        var screen by mutableIntStateOf(0)
+        val provider = ProviderConfig(id = "fixture", name = "QA provider", url = "https://fixture.invalid/v1")
+        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            MiniRPTheme(darkTheme = true) {
+                when (screen) {
+                    0 -> ProviderEditor(provider, emptyList(), {}, {}, {})
+                    1 -> AssignmentSheet(AgentRole.Chat, chat.copy(savedModels = listOf(model)), {}, {}, {})
+                    2 -> RoomLoadingScreen(RoomLoading("fixture", 1, 3, .48f, emptyList()), {})
+                }
+            }
+        }
+        val label: (Int) -> String = compose.activity::getString
+        compose.onNodeWithText(label(R.string.save)).assertIsDisplayed()
+        compose.onNode(isDialog()).captureBottomBar("provider-editor")
+        compose.runOnIdle { screen = 1 }
+        val search = compose.onNodeWithText(label(R.string.search_models))
+        search.assertIsDisplayed()
+        compose.onNode(isDialog()).captureBottomBar("model-assignment")
+        compose.runOnIdle { screen = 2 }
+        compose.onNodeWithText(label(R.string.stop)).assertIsDisplayed()
+        compose.onNode(isDialog()).captureBottomBar("room-loading")
+    }
+}

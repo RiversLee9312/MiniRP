@@ -32,7 +32,11 @@
     <EmbeddedResource Include="ToolCardLabels.json" LogicalName="MiniRP.ToolCardLabels.json" />
     <EmbeddedResource Include="../../docs/plugins/*.md" Exclude="../../docs/plugins/README.md" LogicalName="MiniRP.PluginDocs.plugins.%(Filename)" />
     <EmbeddedResource Include="../../docs/presets/*.md" Exclude="../../docs/presets/README.md" LogicalName="MiniRP.PluginDocs.presets.%(Filename)" />
+    <EmbeddedResource Include="LibraryGuides/*.md" LogicalName="MiniRP.PluginDocs.presets.%(Filename)" />
     <EmbeddedResource Include="../../sdk/javascript/manifest.schema.json" LogicalName="MiniRP.PluginDocs.schema" />
+    <EmbeddedResource Include="../../sdk/javascript/index.d.ts" LogicalName="MiniRP.PluginDocs.sdk-types" />
+    <EmbeddedResource Include="../../sdk/javascript/index.js" LogicalName="MiniRP.PluginDocs.sdk-runtime" />
+    <EmbeddedResource Include="../../sdk/javascript/package.json" LogicalName="MiniRP.PluginDocs.sdk-package" />
     <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="MiniRP.BasePlugin.notices.md" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="MiniRP.BasePlugin.license" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />

@@ -153,3 +153,7 @@ To add a file, activate `assets` and write new content via `create_asset` with `
 PresetAgent and PluginAgent in the same preset can exchange Asset URLs and share container `/workspace`. PresetAgent has read-only access to received draft Assets and can suggest changes based on actual use. The original PluginAgent updates the linked sources and retests. PluginAgent can use the host’s `curl` Skill to save downloads as Assets or use the `search` Skill to call `search` and `open_url`, using the app’s configured search and retrieval services and local-browser fallback.
 
 The first deployment is scoped to the current preset. Updates retain the configured scope. If the delegation requests removal, `plugin_uninstall` removes the installed plugin while keeping the project draft editable.
+
+## Develop with the bundled SDK
+
+In the app, use `plugin-dev` to edit, debug, and publish JavaScript plugins. Open the `sdk` topic in `plugin_docs` for the bundled declarations, JavaScript helpers, and manifest schema. Link `minirp://assets/minirp.library/sdk-runtime` to `lib/minirp-sdk.mjs` with `plugin_file_add` and import it from an `.mjs` entry. For local type checks in the development container, copy the SDK files into the development directory with `export_asset`.

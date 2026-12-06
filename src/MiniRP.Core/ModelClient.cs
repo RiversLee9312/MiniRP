@@ -45,18 +45,24 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
     }
     public async Task<JsonArray> Models(Provider p, CancellationToken ct)
     {
+        var endpoint = new UriBuilder(p.Url) { Fragment = "" };
         var plan = ProviderPlans.Find(p);
         var gateway = plan?.Wire ?? ProviderPlans.Gateway.Standard;
-        var catalogUrl = gateway == ProviderPlans.Gateway.OpenCodeGo ? "https://opencode.ai/inference/go/v1/models" :
-            p.Url + (p.Protocol == "ollama" ? "/api/tags" : "/models");
+        endpoint.Path = gateway == ProviderPlans.Gateway.OpenCodeGo ? "/inference/go/v1/models" :
+            endpoint.Path.TrimEnd('/') + (p.Protocol == "ollama" ? "/api/tags" : "/models");
+        var catalogUrl = endpoint.Uri.AbsoluteUri;
         var result = new JsonArray();
+        var models = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
         var url = catalogUrl;
         do
         {
-            JsonObject response;
+            ct.ThrowIfCancellationRequested();
+            if (!visited.Add(url)) throw new InvalidDataException("The model catalog repeated a pagination cursor.");
+            JsonNode? response;
             try
             {
-                response = await port.Request(new()
+                response = await port.RequestJson(new()
                 {
                     ["url"] = url,
                     ["method"] = "GET",
@@ -64,18 +70,32 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
                     ["stream"] = false
                 }, ct);
             }
-            catch (HostPort.HttpError e) when (plan?.Model.Length > 0 && url == catalogUrl && e.Status is 404 or 405 or 501)
+            catch (HostPort.HttpError e) when (plan?.Model is { Length: > 0 } fallback && url == catalogUrl && e.Status is 404 or 405 or 501)
             {
-                break;
+                var model = new JsonObject { ["id"] = fallback, ["name"] = fallback };
+                if (ModelEffort.Read(model, p, gateway) is { } levels) model["effort_levels"] = levels;
+                return new JsonArray(model);
             }
-            foreach (var model in response.GetArray(p.Protocol is "gemini" or "ollama" ? "models" : "data"))
+            var list = response as JsonArray ?? (response is JsonObject envelope
+                ? (envelope[p.Protocol is "gemini" or "ollama" ? "models" : "data"] as JsonArray ??
+                   envelope[p.Protocol is "gemini" or "ollama" ? "data" : "models"] as JsonArray)
+                : null) ?? throw new InvalidDataException("The provider returned an invalid model catalog.");
+            foreach (var model in list.OfType<JsonObject>())
             {
                 if (gateway == ProviderPlans.Gateway.CommandCode && !CommandCodeSupports(model, p.Protocol)) continue;
-                if (gateway == ProviderPlans.Gateway.OpenCodeGo && !OpenCodeGoSupports(model, p.Protocol)) continue;
-                var id = model.GetString(p.Protocol == "gemini" ? "name" : p.Protocol == "ollama" ? "model" : "id").Replace("models/", "");
+                if (gateway == ProviderPlans.Gateway.OpenCodeGo && !OpenCodeGoSupports(model)) continue;
+                if (p.Protocol == "gemini" && model["supportedGenerationMethods"] is JsonArray methods &&
+                    !methods.Any(method => JsonValues.GetText(method) is "generateContent" or "streamGenerateContent")) continue;
+                var id = p.Protocol switch
+                {
+                    "gemini" => model.GetString("id", model.GetString("name")),
+                    "ollama" => model.GetString("model", model.GetString("name", model.GetString("id"))),
+                    _ => model.GetString("id")
+                };
+                if (p.Protocol == "gemini" && id.StartsWith("models/", StringComparison.Ordinal)) id = id[7..];
                 if (id.Length > 0)
                 {
-                    var metadata = (JsonObject)model!.DeepClone();
+                    var metadata = (JsonObject)model.DeepClone();
                     metadata["id"] = id;
                     metadata["name"] = model.GetString("displayName", model.GetString("display_name", model.GetString("name", id)));
                     if (gateway == ProviderPlans.Gateway.OpenCodeGo)
@@ -84,18 +104,33 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
                         if (limit["context"] is { } context) metadata["context_length"] = context.DeepClone();
                         if (limit["output"] is { } output) metadata["max_output_tokens"] = output.DeepClone();
                     }
+                    if (ModelEffort.Read(metadata, p, gateway) is { } levels) metadata["effort_levels"] = levels;
                     if (Provider.DeclaredInputModalities(model) is { } input) metadata["input_modalities"] = input.DeepClone();
-                    result.AddNode(metadata);
+                    if (models.TryAdd(id, metadata)) result.AddNode(metadata);
+                    else if (models[id]["effort_levels"] is null && metadata["effort_levels"] is { } declaredLevels)
+                        models[id]["effort_levels"] = declaredLevels.DeepClone();
                 }
             }
-            var next = response.GetString("nextPageToken");
-            url = next.Length > 0 ? catalogUrl + "?pageToken=" + Uri.EscapeDataString(next) :
-                p.Protocol == "anthropic" && response.GetBoolean("has_more") && response.GetString("last_id") is { Length: > 0 } cursor
-                    ? catalogUrl + "?after_id=" + Uri.EscapeDataString(cursor) : "";
+            if (response.GetString("nextPageToken") is { Length: > 0 } token)
+                url = WithQueryParameter(catalogUrl, "pageToken", token);
+            else if (response.GetBoolean("has_more"))
+            {
+                var cursor = response.GetString("last_id", list.LastOrDefault()?.GetString("id") ?? "");
+                if (cursor.Length == 0) throw new InvalidDataException("The model catalog omitted its next pagination cursor.");
+                url = WithQueryParameter(catalogUrl, p.Protocol == "anthropic" ? "after_id" : "after", cursor);
+            }
+            else url = "";
         } while (url.Length > 0);
-        if (result.Count == 0 && plan?.Model is { Length: > 0 } fallback)
-            result.AddNode(new JsonObject { ["id"] = fallback, ["name"] = fallback });
         return result;
+    }
+
+    private static string WithQueryParameter(string url, string parameter, string value)
+    {
+        var endpoint = new UriBuilder(url);
+        var query = endpoint.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(field => Uri.UnescapeDataString(field.Split('=', 2)[0]) != parameter);
+        endpoint.Query = string.Join("&", query.Append(parameter + "=" + Uri.EscapeDataString(value)));
+        return endpoint.Uri.AbsoluteUri;
     }
 
     private static bool CommandCodeSupports(JsonNode? model, string protocol)
@@ -105,25 +140,51 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
             .Any(endpoint => endpoint == path || endpoint == "/v1" + path);
     }
 
-    private static bool OpenCodeGoSupports(JsonNode? model, string protocol)
+    private static bool OpenCodeGoSupports(JsonObject model)
     {
+        // Go translates text models across chat protocols. The API map advertises the native wire.
+        if (model.GetString("type") is { Length: > 0 } kind) return kind == "chat";
         var api = model.GetObject("api");
-        var key = protocol switch { "anthropic" => "messages", "responses" => "responses", _ => "chat-completions" };
-        return api.Count == 0 || api.ContainsKey(key);
+        return api.Count == 0 || api.Any(entry =>
+            entry.Key is "chat-completions" or "responses" or "messages" or "generate-content" or "interactions");
     }
 
-    internal async Task<JsonArray> EffortLevels(Provider p, CancellationToken ct)
+    internal async Task<JsonArray?> EffortLevels(Provider p, CancellationToken ct)
     {
-        if (p.Protocol != "ollama") return new();
-        var response = await port.Request(new()
+        var gateway = ProviderPlans.Find(p)?.Wire ?? ProviderPlans.Gateway.Standard;
+        if (gateway == ProviderPlans.Gateway.OpenCodeGo)
         {
-            ["url"] = p.Url + "/api/show",
-            ["method"] = "POST",
-            ["headers"] = Headers(p, ProviderPlans.Gateway.Standard),
-            ["body"] = JsonValues.Serialize(new JsonObject { ["model"] = p.Model }),
-            ["stream"] = false
-        }, ct);
-        return (JsonArray)response.GetObject("thinking").GetArray("values").DeepClone();
+            // The documented public Go catalog advertises effort even when a saved choice lacks metadata.
+            var catalog = await Models(p with { Key = "" }, ct);
+            return catalog.OfType<JsonObject>().FirstOrDefault(model => model.GetString("id") == p.Model)?["effort_levels"]
+                ?.DeepClone() as JsonArray;
+        }
+
+        var ollama = p.Protocol == "ollama";
+        var path = ollama ? "/api/show" : "/models/" + Uri.EscapeDataString(p.Model);
+        var request = new JsonObject
+        {
+            ["url"] = Endpoint(p.Url, path), ["method"] = ollama ? "POST" : "GET",
+            ["headers"] = Headers(p, gateway), ["stream"] = false,
+        };
+        if (ollama) request["body"] = JsonValues.Serialize(new JsonObject { ["model"] = p.Model });
+        try
+        {
+            var response = await port.RequestJson(request, ct);
+            if (response is JsonObject model && ModelEffort.Read(model, p, gateway) is { } levels) return levels;
+        }
+        catch (HostPort.HttpError error) when (error.Status is 404 or 405 or 501)
+        {
+            // Some compatible endpoints only implement model listing.
+        }
+        return ModelEffort.Read(new(), p, gateway);
+    }
+
+    private static string Endpoint(string url, string path)
+    {
+        var endpoint = new UriBuilder(url) { Fragment = "" };
+        endpoint.Path = endpoint.Path.TrimEnd('/') + path;
+        return endpoint.Uri.AbsoluteUri;
     }
     internal HostPort Port => port;
 
@@ -134,7 +195,9 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
         var headers = Headers(provider, gateway);
         if (gateway == ProviderPlans.Gateway.OpenCodeGo && openCodeSession is not null)
             headers["x-opencode-session"] = openCodeSession;
-        return new() { ["url"] = provider.Url + path, ["method"] = "POST", ["headers"] = headers,
+        var url = Endpoint(provider.Url, path);
+        if (provider.Protocol == "gemini") url = WithQueryParameter(url, "alt", "sse");
+        return new() { ["url"] = url, ["method"] = "POST", ["headers"] = headers,
             ["body"] = JsonValues.Serialize(body), ["stream"] = true };
     }
 
@@ -153,7 +216,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
                 var role = message.GetString("role");
                 if (role == "system")
                 {
-                    system.AppendLine(message.GetString("content"));
+                    system.AppendLine(MessageAttachments.RequestText(message));
                     continue;
                 }
                 var parts = new JsonArray();
@@ -211,12 +274,16 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
             {
                 body["tools"] = t;
             }
-            if (p.Thinking)
+            if (p.ReasoningEffort == "none" && ((Uri.TryCreate(p.Url, UriKind.Absolute, out var effortEndpoint) &&
+                effortEndpoint.Host is "api.deepseek.com" or "openrouter.ai") ||
+                ProviderPlans.Find(p)?.Wire == ProviderPlans.Gateway.OpenCodeGo))
+                body["thinking"] = new JsonObject { ["type"] = "disabled" };
+            else if (p.Thinking)
             {
                 var manual = p.Model.Contains("4-5", StringComparison.Ordinal) || p.Model.Contains("4-1", StringComparison.Ordinal) || p.Model.Contains("4-20", StringComparison.Ordinal) || p.Model.Contains("3-7", StringComparison.Ordinal);
                 body["thinking"] = manual ? new JsonObject { ["type"] = "enabled", ["budget_tokens"] = Math.Max(1024, Math.Min(2048, p.MaxOutput - 1)) } : new JsonObject { ["type"] = "adaptive" };
             }
-            if (p.ReasoningEffort.Length > 0)
+            if (p.ReasoningEffort.Length > 0 && body["thinking"].GetString("type") != "disabled")
                 body["output_config"] = new JsonObject { ["effort"] = p.ReasoningEffort };
             return ("/messages", body);
         }
@@ -231,7 +298,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
                 var role = m.GetString("role");
                 if (role == "system")
                 {
-                    system.AppendLine(m.GetString("content"));
+                    system.AppendLine(MessageAttachments.RequestText(m));
                     continue;
                 }
                 var parts = new JsonArray();
@@ -313,7 +380,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
                 body.GetObject("generationConfig")["thinkingConfig"] = thinking;
             }
 
-            return ($"/models/{Uri.EscapeDataString(p.Model)}:streamGenerateContent?alt=sse", body);
+            return ($"/models/{Uri.EscapeDataString(p.Model)}:streamGenerateContent", body);
         }
         var gateway = ProviderPlans.Find(p)?.Wire ?? ProviderPlans.Gateway.Standard;
         var ollama = p.Protocol == "ollama";
@@ -391,14 +458,16 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
             return ("/api/chat", open);
         }
         var effort = p.ReasoningEffort;
-        if (p.Url.Contains("deepseek", StringComparison.OrdinalIgnoreCase))
+        var reasoningHost = Uri.TryCreate(p.Url, UriKind.Absolute, out var reasoningEndpoint) ? reasoningEndpoint.Host : "";
+        var deepSeek = reasoningHost == "api.deepseek.com";
+        if (deepSeek)
         {
             var thinking = effort.Length == 0 ? p.Thinking : effort != "none";
             open["thinking"] = new JsonObject { ["type"] = thinking ? "enabled" : "disabled" };
         }
-        if (effort.Length > 0)
+        if (effort.Length > 0 && (!deepSeek || effort != "none"))
         {
-            if (Uri.TryCreate(p.Url, UriKind.Absolute, out var reasoningEndpoint) && reasoningEndpoint.Host == "openrouter.ai")
+            if (reasoningHost == "openrouter.ai")
                 open["reasoning"] = new JsonObject { ["effort"] = effort };
             else
                 open["reasoning_effort"] = effort;

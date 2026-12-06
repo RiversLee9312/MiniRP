@@ -10,39 +10,40 @@ internal sealed partial class MainWindow
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> coreRequests = new();
 
-    private async void AttachToPreset(string text)
+    private async void AttachToAgent(string role, string text, bool system = false, int? option = null)
     {
         var app = App;
         if (app is null || presetId.Length == 0) return;
         var preset = presetId;
+        var room = chatId;
+        var scene = ensembleChatId;
+        var question = role == "chat" ? (environmentQuestion ?? copilotQuestion).GetString("id") : "";
         try
         {
-            var result = await attachmentPicker.Choose(app, new() { ["name"] = "PresetAgent", ["picker"] = "file" }, lifetime.Token);
+            var result = await attachmentPicker.Choose(app, new() { ["name"] = GetAgentPane(role).Title.ToString(), ["picker"] = "file" }, lifetime.Token);
             var files = result.GetArray("files");
             if (files.Count == 0) return;
             app.Invoke(() =>
             {
                 if (lifetime.IsCancellationRequested) return;
-                var pane = GetAgentPane("preset");
-                if (preset != presetId)
+                var pane = GetAgentPane(role);
+                var changedChat = role == "chat" && (scene != ensembleChatId ||
+                    question != (environmentQuestion ?? copilotQuestion).GetString("id"));
+                if (preset != presetId || role != "preset" && (room != chatId || changedChat))
                 {
-                    pane.Notice("预设已切换，请重新选择文件。");
+                    pane.Notice("会话已切换，请重新选择文件。");
                     return;
                 }
                 try
                 {
-                    core.Send(new()
-                    {
-                        ["op"] = "message", ["agent"] = "preset", ["preset"] = preset,
-                        ["text"] = text.Length > 0 ? text : "请导入这些设定资料。",
-                        ["attachments"] = files.DeepClone()
-                    });
+                    if (option is int selected) SendQuestionAnswer("", selected, files);
+                    else Send(role, text.Length == 0 && role == "preset" && !system ? "请导入这些设定资料。" : text, files, system);
                 }
                 catch (InvalidOperationException error) { pane.Notice(error.Message); }
             });
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (Exception error) { app.Invoke(() => GetAgentPane("preset").Notice(error.Message)); }
+        catch (Exception error) { app.Invoke(() => GetAgentPane(role).Notice(error.Message)); }
     }
 
     private async void DownloadAsset(string role, string block, string url)
@@ -94,18 +95,36 @@ internal sealed partial class MainWindow
 
     private async Task<JsonObject> QueryCore(JsonObject request)
     {
-        var id = JsonValues.NewId();
+        var asset = request.GetString("op") is "display_asset_open" or "asset_pull";
+        var id = (asset ? "asset:" : "") + JsonValues.NewId();
         var pending = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        using var cancel = deadline.Token.Register(() => pending.TrySetCanceled(deadline.Token));
         coreRequests[id] = pending;
         try
         {
+            deadline.Token.ThrowIfCancellationRequested();
             request["request"] = id;
             core.Send(request);
-            var item = await pending.Task.WaitAsync(TimeSpan.FromSeconds(30), lifetime.Token);
+            var item = await pending.Task;
             if (item.GetString("kind") == "error") throw new IOException(item.GetString("message"));
             return item;
         }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        {
+            throw new TimeoutException("核心未在规定时间内响应。");
+        }
         finally { coreRequests.TryRemove(id, out _); }
+    }
+
+    private void ReleaseAssetReply(JsonObject item)
+    {
+        var result = item.GetObject("result");
+        if (result.GetString("handle") is { Length: > 0 } handle)
+            core.Send(new() { ["op"] = "asset_close", ["handle"] = handle });
+        if (result.GetString("transfer") is { Length: > 0 } transfer)
+            _ = core.TakeBinary(transfer);
     }
 
     private string ChooseAssetPath(string name)

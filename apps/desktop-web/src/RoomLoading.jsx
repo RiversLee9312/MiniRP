@@ -29,16 +29,16 @@ function LoadingCaption({ text, reducedMotion }) {
   </p>;
 }
 
-function LoadingProgress({ progress, ready, total, declared, reducedMotion, status }) {
+function LoadingProgress({ progress, reducedMotion, status }) {
   const track = useRef(null);
   const target = useRef(null);
   useLayoutEffect(() => {
-    target.current = retargetRoomProgress(target.current, progress, ready, total, performance.now(), declared);
+    target.current = retargetRoomProgress(target.current, progress);
     if (reducedMotion) {
       target.current.value = target.current.confirmed;
       track.current.style.setProperty("--progress", (target.current.value * 100) + "%");
     }
-  }, [progress, ready, total, declared, reducedMotion]);
+  }, [progress, reducedMotion]);
   useEffect(() => {
     if (reducedMotion) return;
     let previous = performance.now();
@@ -47,7 +47,7 @@ function LoadingProgress({ progress, ready, total, declared, reducedMotion, stat
       const element = track.current;
       if (!element) return;
       const current = target.current;
-      current.value = advanceRoomProgress(current, now, Math.min(90, now - previous));
+      current.value = advanceRoomProgress(current, Math.min(90, now - previous));
       element.style.setProperty("--progress", (current.value * 100) + "%");
       previous = now;
       frame = requestAnimationFrame(animate);
@@ -64,7 +64,7 @@ function LoadingProgress({ progress, ready, total, declared, reducedMotion, stat
 export function RoomLoading({ loading, title, stop, t }) {
   const [index, setIndex] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(motionPreference.matches);
-  const { ready, total, messages, progress } = loading;
+  const { messages, progress } = loading;
   const status = t(loading.creating ? "creating_room" : "opening_room");
   useEffect(() => {
     const change = (event) => setReducedMotion(event.matches);
@@ -85,7 +85,7 @@ export function RoomLoading({ loading, title, stop, t }) {
         {title && <span>{status}</span>}
       </div>
       {messages[index] && <LoadingCaption text={messages[index]} reducedMotion={reducedMotion} key={index} />}
-      <LoadingProgress {...{ progress, ready, total, reducedMotion, status }} declared={loading.declared_progress} />
+      <LoadingProgress {...{ progress, reducedMotion, status }} />
       <button className="text-button" type="button" onClick={stop}>{t("stop")}</button>
     </section>
   </Modal>;

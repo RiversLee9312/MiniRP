@@ -23,7 +23,7 @@ internal static class BuiltInToolCards
     [
         ("failed", "_failed"), ("staged", "_stage"), ("completed", "_complete"),
         ("submitted", "_submitted"), ("sent", "_sent"), ("deleted", "_deleted"), ("ready", "_ready"),
-        ("initialized", "_ready")
+        ("initialized", "_ready"), ("resumed", "_resumed")
     ];
 
     internal static string? Title(string tool, string? locale) => Tools.Value[tool] is JsonObject entry
@@ -37,7 +37,7 @@ internal static class BuiltInToolCards
             Tools.Value[tool] is not JsonObject entry || text.Length > 128 * 1024) return null;
 
         JsonNode? data;
-        try { data = plain ? JsonValue.Create(text) : JsonNode.Parse(text); }
+        try { data = plain ? JsonValue.Create(text) : ToolDiagnostics.ParsePayload(text); }
         catch (JsonException) { return null; }
         catch (ArgumentException) { return null; }
         if (phase == ToolPresentation.Arguments && data is not JsonObject) return null;

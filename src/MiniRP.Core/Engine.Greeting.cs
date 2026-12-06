@@ -10,12 +10,12 @@ public sealed partial class Engine
 
     private async Task StartChat(string preset, CancellationToken token)
     {
-        // The explicit New Chat action opens a conversation early only when it has an opening.
+        // An opening or automatic play can provide the first turn without user input.
         if (preset.Length > 0)
         {
             var selected = new Workspace(Workspace.Root, seedDefaultPreset: false);
             selected.UsePreset(preset);
-            if (selected.ChatGreeting.Length > 0 && selected.Mode != "ensemble")
+            if ((selected.ChatGreeting.Length > 0 || selected.CopilotEnabled) && selected.Mode != "ensemble")
             {
                 await SelectConversation(preset, null, token);
                 await GreetChat(token);
@@ -27,14 +27,22 @@ public sealed partial class Engine
 
     private async Task GreetChat(CancellationToken token)
     {
-        if (ensemble is not null || !Workspace.Chat.GetBoolean(GreetingPending) || !CanGreet ||
-            Workspace.ChatGreeting is not { Length: > 0 } greeting)
-            return;
+        var world = Workspace;
+        string greeting;
+        lock (world.RoomGate)
+        {
+            if (ensemble is not null || !world.Chat.GetBoolean(GreetingPending) || !CanGreet ||
+                (greeting = world.ChatGreeting).Length == 0) return;
+        }
         var opening = greeting + "\n\nGenerate the opening for the user now. Keep the setup instructions private.";
 
         if (!sessions["chat"].HasHistory)
             await RunMessage("chat", opening, false, new(), token, inputRole: "system", hiddenInput: true);
-        Workspace.Chat.Remove(GreetingPending);
-        Workspace.Save();
+        lock (world.RoomGate)
+        {
+            world.Chat.Remove(GreetingPending);
+            world.Save();
+            Volatile.Read(ref copilot)?.Wake();
+        }
     }
 }

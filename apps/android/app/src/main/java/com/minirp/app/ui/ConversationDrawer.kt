@@ -1,8 +1,9 @@
 package com.minirp.app.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,6 +42,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import com.minirp.app.R
+import kotlinx.coroutines.CancellationException
 
 private val DrawerFabHeight = 56.dp
 private val DrawerFabInset = 16.dp
@@ -78,11 +81,12 @@ internal fun ConversationDrawer(
         var presetName by rememberSaveable { mutableStateOf("") }
         var selectedEnsemble by rememberSaveable { mutableStateOf(false) }
         val ensemble = if (preset == state.preset) state.chatMode == "ensemble" else selectedEnsemble
-        var picking by rememberSaveable { mutableStateOf(false) }
+        var choosingPreset by rememberSaveable { mutableStateOf(false) }
+        val picking = presetsFirst || choosingPreset
         var deletion by remember { mutableStateOf<Pair<Choice, Boolean>?>(null) }
         val workLocked = presetsFirst && state.presetWorking
         LaunchedEffect(open) {
-            picking = open && presetsFirst
+            if (!open) choosingPreset = false
         }
         LaunchedEffect(workLocked) {
             if (workLocked) deletion = null
@@ -91,7 +95,10 @@ internal fun ConversationDrawer(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { picking = !picking }, modifier = Modifier.weight(1f).testTag("library-presets")) {
+            if (presetsFirst) {
+                Text(stringResource(R.string.choose_preset), Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.titleMedium)
+            } else TextButton(onClick = { choosingPreset = !choosingPreset }, modifier = Modifier.weight(1f).testTag("library-presets")) {
                 Text(
                     if (picking || preset.isBlank()) stringResource(R.string.choose_preset)
                     else if (preset == state.preset)
@@ -102,7 +109,7 @@ internal fun ConversationDrawer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Symbol(if (picking) "expand_less" else "expand_more")
+                DisclosureChevron(picking)
             }
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -136,17 +143,15 @@ internal fun ConversationDrawer(
                             R.string.export_preset to { onArchiveExport(ArchiveType.Preset, item.name, item.id, "") },
                             R.string.export_save to { onArchiveExport(ArchiveType.Save, item.name, item.id, "") },
                         )
-                        else listOf(
-                            (if (ensemble) R.string.export_archive else R.string.export_chat) to
-                                { onArchiveExport(ArchiveType.Room, item.name, preset, item.id) },
-                        )
+                        else if (ensemble || item.ensemble) emptyList()
+                        else listOf(R.string.export_chat to { onArchiveExport(ArchiveType.Room, item.name, preset, item.id) })
                     },
                 ) { item ->
                     if (showPresets) {
                         onSelectPreset(item.id)
                         presetName = item.name
                         selectedEnsemble = item.ensemble
-                        picking = false
+                        choosingPreset = false
                     } else {
                         onSelect(preset, item.id)
                     }
@@ -164,7 +169,7 @@ internal fun ConversationDrawer(
                     model.deleteChoice(if (isPreset) item.id else preset, item.id, isPreset)
                 if (isPreset) {
                     presetName = ""
-                    picking = false
+                    choosingPreset = false
                 }
                 deletion = null
             }
@@ -288,7 +293,21 @@ private fun ArchiveImportMenu(
         if (!canOperate) expanded = false
         if (!active) help = false
     }
-    BackHandler(menuExpanded) { expanded = false }
+    val backProgress = remember { Animatable(0f) }
+    val motion = MaterialTheme.motionScheme
+    LaunchedEffect(menuExpanded) {
+        if (menuExpanded) backProgress.snapTo(0f)
+    }
+    PredictiveBackHandler(enabled = menuExpanded) { events ->
+        try {
+            events.collect { backProgress.snapTo(it.progress) }
+            if (backProgress.value > 0f) backProgress.animateTo(1f, motion.fastEffectsSpec())
+            expanded = false
+        } catch (_: CancellationException) {
+            backProgress.animateTo(0f, motion.fastEffectsSpec())
+        }
+    }
+    val menuItemMotion = Modifier.graphicsLayer { alpha = 1f - backProgress.value }
     fun choose(type: ArchiveType) {
         expanded = false
         if (canOperate) onImport(type)
@@ -321,16 +340,19 @@ private fun ArchiveImportMenu(
         },
     ) {
         FloatingActionButtonMenuItem(
+            modifier = menuItemMotion,
             onClick = { choose(ArchiveType.Preset) },
             icon = { Symbol("extension") },
             text = { Text(stringResource(R.string.import_preset)) },
         )
         FloatingActionButtonMenuItem(
+            modifier = menuItemMotion,
             onClick = { choose(ArchiveType.Save) },
             icon = { Symbol("download") },
             text = { Text(stringResource(R.string.import_save)) },
         )
         FloatingActionButtonMenuItem(
+            modifier = menuItemMotion,
             onClick = {
                 expanded = false
                 if (canOperate) help = true

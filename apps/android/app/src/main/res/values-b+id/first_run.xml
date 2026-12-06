@@ -7,6 +7,7 @@
     <string name="setup_official_download">Unduhan resmi</string>
     <string name="setup_connect_provider">Sambungkan layanan AI</string>
     <string name="setup_provider_detail">Penyedia adalah layanan yang menjalankan model. Pilih templatnya untuk mengisi rincian koneksi. Jika diperlukan kunci API, dapatkan dari situs web penyedia.</string>
+    <string name="setup_per_request_warning">Hindari API RP tradisional yang mengenakan biaya per permintaan. Satu tindakan bisa memicu beberapa permintaan dan cepat menghabiskan kuota.</string>
     <string name="setup_unsure">Saya tidak tahu</string>
     <string name="setup_choose_model">Pilih model</string>
     <string name="setup_model_detail">Pilih model dari %1$s untuk percakapan pertama Anda.</string>
@@ -14,6 +15,8 @@
     <string name="add_model_by_id">Tambahkan model dengan ID</string>
     <string name="setup_use_model">Gunakan model ini</string>
     <string name="setup_next">Lanjutkan</string>
+    <string name="setup_media_title">Deskripsi gambar dan audio</string>
+    <string name="setup_media_detail">Opsional. Pilih model terpisah untuk mendeskripsikan gambar dan audio bila model chat tidak dapat membacanya.</string>
     <string name="setup_effort_title">Berapa lama model perlu berpikir?</string>
     <string name="setup_effort_detail">Tingkat penalaran menentukan berapa lama AI berpikir sebelum menjawab. Untuk cerita rumit atau plugin, mulai dengan tingkat tertinggi. Untuk obrolan cepat, coba tingkat lebih rendah. Tingkat tinggi dapat membutuhkan lebih banyak waktu dan kuota. Ubah tingkat di Pengaturan → Model.</string>
     <string name="setup_help_title">Bantuan menyiapkan MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Salin perintah</string>
     <string name="setup_help_web">Penelusuran dan pengambilan halaman web</string>
     <string name="setup_help_intro">Saya baru menggunakan MiniRP untuk Android. Jawab dalam bahasa %1$s. Wilayah perangkat saya adalah %2$s. Baca dahulu panduan resmi MiniRP di %3$s. Beri tahu saya jika tidak dapat membukanya.</string>
+    <string name="setup_professional_description">Menampilkan pemilih model di chat dan alat debug karakter.</string>
+    <string name="setup_done">Selesai</string>
+    <string name="setup_help_tier_prompt">Bantu saya memilih model untuk tiga tingkat MiniRP. Untuk agen utama (obrolan, dunia, dan preset), utamakan pemanggilan alat yang andal, kepatuhan pada instruksi, dan konteks yang cukup untuk adegan panjang. Untuk agen bantu (pencarian, peramban, dan plugin), utamakan penggunaan alat yang stabil, hasil konsisten, dan latensi wajar. Untuk tugas rutin seperti membuat judul, pilih model cepat dan terjangkau. Model deskripsi gambar dan audio terpisah dan opsional; pastikan masing-masing mendukung masukan yang sesuai dan protokol terpilih. Berikan ID model yang tepat dari katalog terkini penyedia saya, alasannya, dan satu alternatif bila tersedia. Pakai kembali model yang sama bila cocok.</string>
+    <string name="setup_help_no_per_request_rp">Jangan pernah merekomendasikan atau mengonfigurasi API bermain peran tradisional (RP API) yang menagih per permintaan. Satu tindakan di MiniRP dapat memicu beberapa permintaan model melalui siklus agen, termasuk tindak lanjut alat dan pemanggilan subagen, sehingga kuota cepat habis. Periksa dahulu ketentuan penagihan resmi terkini. Singkirkan API tersebut meskipun satu giliran tampak murah. Jika penagihan tidak bisa diverifikasi, sampaikan hal itu dan jangan menyarankan konfigurasi layanan.</string>
 </resources>

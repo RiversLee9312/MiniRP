@@ -90,7 +90,9 @@ PluginAgent 用 `create_asset` 创建这两个源码文件，选择 `text/javasc
 
 ## 在本地开发插件
 
-签名和打包工具需要 [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0)，版本见仓库的 [global.json](../../global.json)。纯 JavaScript 插件只需要编辑器和该 SDK。使用 TypeScript 或第三方模块时，再安装 [Node.js LTS](https://nodejs.org/) 和你选用的打包器。Android 端运行插件需要 Android 10 或以上，桌面交互版在同一 V8 API 契约下运行。
+应用内的 PluginAgent 可以直接用 `plugin-dev` 编辑、调试和发布 JavaScript 插件。通过 `plugin_docs` 的 `sdk` 主题获取随应用提供的 TypeScript 声明、JavaScript helper 和清单 Schema。用 `plugin_file_add` 把 `minirp://assets/minirp.library/sdk-runtime` 关联到包内的 `lib/minirp-sdk.mjs`，即可从 `.mjs` 入口导入 helper。需要在开发容器里运行类型检查时，用 `export_asset` 把 SDK 文件复制到项目的开发目录。
+
+在应用外使用仓库的签名和打包工具时，需要 [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0)，版本见仓库的 [global.json](../../global.json)。使用 TypeScript 或第三方模块时，再安装 [Node.js LTS](https://nodejs.org/) 和你选用的打包器。Android 端运行插件需要 Android 10 或以上，桌面交互版在同一 V8 API 契约下运行。
 
 开启编辑器的 JavaScript 类型检查，或把 [JavaScript SDK](../../sdk/javascript/) 作为工作区依赖。SDK 提供 TypeScript 声明、URL helper、[运行时本地化 helper](runtime.md#在处理器中翻译文本) 与清单 Schema。发布包内放清单、入口、包内模块和声明资源。TypeScript、npm 配置和依赖目录放在包外。
 

@@ -3,6 +3,7 @@ package com.minirp.app
 import android.os.SystemClock
 import android.graphics.Bitmap
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -37,6 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.ui.OpenUiInteractions
+import com.minirp.app.ui.OpenUiDocument
+import com.minirp.app.ui.OpenUiPage
+import com.minirp.app.ui.OpenUiPool
+import com.minirp.app.ui.OpenUiPreview
+import com.minirp.app.ui.openUiPool
 import com.minirp.app.ui.AssetDownloader
 import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.openUiTheme
@@ -50,6 +56,7 @@ import com.mikepenz.markdown.model.parseMarkdown
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
@@ -94,14 +101,16 @@ class OpenUiRendererTest {
         compose.activityRule.scenario.onActivity { cold = com.minirp.app.ui.OpenUiPage(it, false) }
         val coldMs = measure(cold, freshStart)
         try {
-            compose.activityRule.scenario.onActivity { pool.start() }
+            compose.activityRule.scenario.onActivity { it.openUiPool.trim(); pool.start() }
             // Wait for the offscreen renderer to commit a priming component before timing user demand.
             compose.waitUntil(15_000) {
                 js("Boolean(document.querySelector('[data-openui-intelligent-mode]'))") == "true"
             }
             var warm: com.minirp.app.ui.OpenUiPage? = null
             compose.waitUntil(15_000) {
-                compose.activityRule.scenario.onActivity { if (warm == null) warm = pool.take(false) }
+                compose.activityRule.scenario.onActivity {
+                    if (warm == null) warm = it.openUiPool.takePrepared(MiniRPWebViews.Surface.Reply)
+                }
                 warm != null
             }
             val page = requireNotNull(warm)
@@ -443,6 +452,97 @@ class OpenUiRendererTest {
     }
 
     @Test
+    fun denseTranscriptsShareDocumentsAcrossScreensWithIsolatedScopes() {
+        val screen = mutableStateOf("conversation")
+        fun blocks(label: String) = buildList {
+            repeat(12) { index ->
+                add(TraceBlock("dense-$index", openUi = "root = Title(\"$label card $index\", \"lg\")"))
+                repeat(8) { add(TraceBlock("dense-gap-$index-$it", content = "Previous message", user = true)) }
+            }
+        }
+        val conversation = blocks("Conversation")
+        val history = blocks("History")
+        val settings = blocks("Settings")
+        compose.runOnIdle { compose.activity.openUiPool.trim() }
+        compose.setContent {
+            MaterialExpressiveTheme {
+                androidx.compose.runtime.key(screen.value) {
+                    val (list, scope) = when (screen.value) {
+                        "history" -> history to "history-fixture"
+                        "settings" -> settings to "settings-fixture"
+                        else -> conversation to "conversation-fixture"
+                    }
+                    TraceLog(list, false, list = androidx.compose.foundation.lazy.rememberLazyListState(),
+                        openUiScope = listOf(scope))
+                }
+            }
+        }
+        val transcript = compose.onNodeWithTag("transcript")
+        fun scrollTo(index: Int, label: String) {
+            transcript.performScrollToKey("open-ui:dense-$index")
+            compose.waitUntil(10_000) { textContains("$label card $index", cardId = "dense-$index") }
+        }
+        for (index in 0..11) scrollTo(index, "Conversation")
+        assertEquals("true", js("window.transcriptLease = true", cardId = "dense-11"))
+        compose.runOnIdle { screen.value = "history" }
+        scrollTo(11, "History")
+        assertEquals("false", js("window.transcriptLease === true", cardId = "dense-11"))
+        compose.runOnIdle { screen.value = "settings" }
+        scrollTo(11, "Settings")
+        compose.runOnIdle { screen.value = "conversation" }
+        scrollTo(11, "Conversation")
+        assertEquals("true", js("window.transcriptLease === true", cardId = "dense-11"))
+    }
+
+    @Test
+    fun sharedPoolRecyclesAfterTenDetachedViewsAndReclaimsIdleMemory() {
+        val pool = OpenUiPool()
+        val surface = MiniRPWebViews.Surface.Reply
+        fun document(index: Int) = OpenUiDocument(listOf("pool-fixture"), index.toString(), surface)
+        compose.runOnIdle {
+            val context = compose.activity
+            val pages = List(12) { pool.acquire(context, surface, document(it)) }
+            val checkedOut = mutableListOf<OpenUiPage>()
+            try {
+                pages.forEachIndexed { index, page -> pool.release(page, surface, document(index)) }
+                val replacement = pool.acquire(context, surface, document(20)).also(checkedOut::add)
+                assertTrue(replacement === pages[2])
+                assertTrue(replacement.url.orEmpty().contains("document=1") || !replacement.hasDocumentContent)
+                val retained = pool.acquire(context, surface, document(11)).also(checkedOut::add)
+                assertTrue(retained === pages[11])
+                pool.trim()
+                val fresh = pool.acquire(context, surface, document(3)).also(checkedOut::add)
+                assertTrue(pages.none { it === fresh })
+            } finally {
+                checkedOut.forEach { it.destroy() }
+                pool.trim()
+            }
+        }
+    }
+
+    @Test
+    fun offlinePreviewsProduceDistinctTextAndImagesAfterReusingTheView() {
+        val activity = compose.activity
+        val window = activity.findViewById<android.widget.FrameLayout>(android.R.id.content)
+        val preview = OpenUiPreview(activity) { window }
+        compose.setContent { androidx.compose.material3.Text("Preview fixture") }
+        compose.runOnIdle { activity.openUiPool.trim() }
+        val results = runBlocking {
+            listOf("First isolated preview", "Second isolated preview").map { title ->
+                preview.render(JSONObject().put("open_ui", "root = Title(\"$title\", \"lg\")")
+                    .put("capture_image", true).put("width", 320))
+            }
+        }
+        for ((index, result) in results.withIndex()) {
+            assertTrue(result.toString(), result.getBoolean("rendered"))
+            assertTrue(result.toString(), result.getJSONObject("screenshot").getBoolean("captured"))
+            assertEquals(if (index == 0) "First isolated preview" else "Second isolated preview",
+                result.getJSONObject("view").getString("text"))
+        }
+        assertTrue(results[0].getString("image_base64") != results[1].getString("image_base64"))
+    }
+
+    @Test
     fun filtersAChartAndSubmitsOnlyTheSelectedPlan() {
         val program =
             """
@@ -508,7 +608,7 @@ class OpenUiRendererTest {
         val inline = "tall-tool:trace-arguments"
         val density = compose.activity.resources.displayMetrics.density
         disclosure.performClick()
-        repeat(3) {
+        repeat(3) { attempt ->
             compose.waitUntil(15_000) { expand.isDisplayed() && textContains("Fixture row 0", cardId = inline) }
             val preview = compose.onNodeWithTag("open-ui-preview:$inline").fetchSemanticsNode().boundsInRoot
             assertTrue(preview.height <= 144 * density + 1)
@@ -524,7 +624,8 @@ class OpenUiRendererTest {
             assertEquals("true", js("window.minirpTransferProbe === true", expanded = true))
             val body = compose.onNodeWithTag("open-ui-expanded:$inline").fetchSemanticsNode().boundsInRoot
             assertTrue(body.height > preview.height)
-            close.performClick()
+            if (attempt == 1) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            else close.performClick()
             compose.waitUntil(8_000) { !close.isDisplayed() && textContains("Fixture row 0", cardId = inline) }
             assertEquals("true", js("window.minirpTransferProbe === true", cardId = inline))
         }

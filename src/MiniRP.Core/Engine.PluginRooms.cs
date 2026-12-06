@@ -32,6 +32,7 @@ public sealed partial class Engine
         var document = await ReadRoomDocument(preset, roomId, ct);
         var group = document["ensemble"] as JsonObject;
         var chats = group?["chats"] as JsonArray ?? group?["rooms"] as JsonArray;
+        var visibleChats = chats?.Where(chat => chat.GetString("group") != EnsembleConversation.PrivateGroup);
         JsonObject ChatInfo(JsonNode? chat, string id) => new()
         {
             ["id"] = id, ["name"] = chat.GetString("name"),
@@ -40,14 +41,14 @@ public sealed partial class Engine
         if (op is "readRoom" or "listChats")
         {
             var items = chats is null ? new JsonArray(ChatInfo(document, roomId)) :
-                new JsonArray(chats.Skip(offset).Take(limit).Select(chat => (JsonNode?)ChatInfo(chat, chat.GetString("id"))).ToArray());
+                new JsonArray(visibleChats!.Skip(offset).Take(limit).Select(chat => (JsonNode?)ChatInfo(chat, chat.GetString("id"))).ToArray());
             return op == "listChats" ? items : new JsonObject { ["id"] = roomId, ["preset"] = preset,
                 ["name"] = document.GetString("name"), ["chats"] = items };
         }
         var chatId = chats is null ? args.GetString("chat", roomId) : PluginChat(args, context, preset, roomId);
         var target = chats is null
             ? chatId == roomId ? document : throw new ArgumentException("In a regular conversation the Chat and Room IDs are the same.")
-            : chats.FirstOrDefault(chat => chat.GetString("id") == WorkspaceIds.Require(chatId)) ??
+            : visibleChats!.FirstOrDefault(chat => chat.GetString("id") == WorkspaceIds.Require(chatId)) ??
                 throw new ArgumentException("Choose a chat in this room.");
         return new JsonObject { ["id"] = chatId, ["room"] = roomId, ["preset"] = preset,
             ["name"] = target.GetString("name"), ["messages"] = PageMessages(target.GetArray("messages"), args) };
@@ -72,7 +73,8 @@ public sealed partial class Engine
                 return (JsonObject)workspace.Chat.DeepClone();
         }
         var path = Path.Combine(workspace.Root, "conversations", preset, room + ".json");
-        var document = JsonValues.ParseObject(await File.ReadAllTextAsync(path, ct));
+        var document = await Task.Run(() => JsonValues.ParseObject(AtomicFile.Read(path)), ct);
+        ct.ThrowIfCancellationRequested();
         if (document["messages"] is not JsonArray) LegacyImporter.ImportChat(document);
         return document;
     }

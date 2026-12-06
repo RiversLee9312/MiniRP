@@ -7,13 +7,16 @@
     <string name="setup_official_download">Resmî indirme</string>
     <string name="setup_connect_provider">Yapay zekâ hizmeti bağlayın</string>
     <string name="setup_provider_detail">Sağlayıcı, modeli çalıştıran hizmettir. Bağlantı bilgilerini doldurmak için sağlayıcının şablonunu seçin. API anahtarı gerekiyorsa sağlayıcının sitesinden alın.</string>
+    <string name="setup_per_request_warning">İstek başına ücret alan geleneksel RP API’lerinden kaçının. Tek bir işlem birden fazla istek gönderip kotanızı hızla tüketebilir.</string>
     <string name="setup_unsure">Bilmiyorum</string>
     <string name="setup_choose_model">Model seçin</string>
     <string name="setup_model_detail">İlk sohbetleriniz için %1$s sağlayıcısından bir model seçin.</string>
     <string name="setup_model_fallback">API adresini ve anahtarını kontrol edip yeniden deneyin. Sağlayıcı modelleri listelemiyorsa web sitesinde yazan model kimliğini aynen girin.</string>
     <string name="add_model_by_id">Kimlikle model ekleyin</string>
-    <string name="setup_use_model">Bu modeli kullanın</string>
+    <string name="setup_use_model">Bu modelleri kullan</string>
     <string name="setup_next">Devam edin</string>
+    <string name="setup_media_title">Görsel ve ses betimlemeleri</string>
+    <string name="setup_media_detail">İsteğe bağlı. Sohbet modeli görselleri veya sesi okuyamıyorsa bunları betimlemek için ayrı modeller seç.</string>
     <string name="setup_effort_title">Model ne kadar düşünmeli?</string>
     <string name="setup_effort_detail">Düşünme düzeyi yapay zekânın yanıt vermeden önce düşünmeye ayırdığı süreyi belirler. Karmaşık bir hikâye veya eklenti için en yüksek düzeyle başlayın. Hızlı sohbet için daha düşük bir düzey deneyin. Yüksek düzeyler daha uzun sürebilir ve kotanızın daha fazlasını kullanabilir. Ayarlar → Modeller bölümünden değiştirebilirsiniz.</string>
     <string name="setup_help_title">MiniRP kurulum yardımı</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">İstemi kopyala</string>
     <string name="setup_help_web">Arama ve web sayfası getirme</string>
     <string name="setup_help_intro">Android için MiniRP’yi ilk kez kullanıyorum. %1$s dilinde yanıt verin. Cihazımın bölgesi %2$s. Önce %3$s adresindeki resmî MiniRP kılavuzunu okuyun. Açamıyorsanız bana bildirin.</string>
+    <string name="setup_professional_description">Sohbetlerde model seçicileri ve karakter hata ayıklama araçlarını gösterir.</string>
+    <string name="setup_done">Bitti</string>
+    <string name="setup_help_tier_prompt">MiniRP’nin üç düzeyi için model seçmeme yardım et. Ana aracılarda (sohbet, dünya ve önayar) güvenilir araç çağrılarına, talimatlara uyuma ve uzun sahnelere yetecek bağlama öncelik ver. Yardımcı aracılarda (arama, tarayıcı ve eklenti) kararlı araç kullanımı, tutarlı sonuçlar ve makul gecikme ara. Başlık oluşturma gibi rutin işler için hızlı ve ekonomik bir model seç. Görsel ve ses betimleme modelleri ayrı ve isteğe bağlıdır. İlgili girdiyi ve seçilen protokolü desteklediklerini doğrula. Her öneri için sağlayıcımın güncel kataloğundaki tam model kimliğini, gerekçeyi ve varsa bir alternatifi ver. Uygun olduğunda aynı modeli birden fazla düzeyde kullan.</string>
+    <string name="setup_help_no_per_request_rp">İstek başına ücret alan geleneksel rol yapma API’lerini (RP API) hiçbir zaman önerme veya yapılandırma. MiniRP’de tek bir işlem aracı döngüsünde araç sonuçlarının işlenmesi ve alt aracı çağrıları da dahil olmak üzere birden çok model isteği başlatabilir. Bu, kotayı hızla tüketebilir. Önce güncel resmî ücretlendirme koşullarını doğrula. Tek bir konuşma adımı ucuz görünse bile bu API’leri ele. Ücretlendirmeyi doğrulayamıyorsan bunu belirt ve hizmeti kurmayı önerme.</string>
 </resources>

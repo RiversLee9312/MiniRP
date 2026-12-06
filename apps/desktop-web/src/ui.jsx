@@ -41,10 +41,44 @@ export function Icon({ name }) {
   return <span className="symbol" aria-hidden="true">{name}</span>;
 }
 
-export function IconButton({ icon, label, className = "", ...props }) {
+export function DisclosureChevron({ direction = "down" }) {
+  return <span className="symbol disclosure-chevron" data-direction={direction} aria-hidden="true">expand_more</span>;
+}
+
+export function IconButton({ icon, label, className = "", children, ...props }) {
   return <button type="button" className={"icon-button " + className} aria-label={label} title={label} {...props}>
-    <Icon name={icon} />
+    {children ?? <Icon name={icon} />}
   </button>;
+}
+
+export function useScrollEdgeFade(ref, orientation, enabled = true) {
+  useLayoutEffect(() => {
+    const scroll = ref.current;
+    if (!scroll || !enabled) return;
+    function measure() {
+      let start = Math.max(0, scroll.scrollTop);
+      let end = Math.max(0, scroll.scrollHeight - scroll.clientHeight - start);
+      let length = scroll.clientHeight;
+      if (orientation === "horizontal") {
+        length = scroll.clientWidth;
+        const overflow = Math.max(0, scroll.scrollWidth - length);
+        const offset = Math.min(overflow, Math.abs(scroll.scrollLeft));
+        const rtl = getComputedStyle(scroll).direction === "rtl";
+        start = rtl ? overflow - offset : offset;
+        end = overflow - start;
+      }
+      const reach = Math.min(16, length / 2);
+      // Scroll offsets and extents can round differently at the last pixel.
+      scroll.style.setProperty("--fade-start", (start <= 1 ? 0 : Math.min(reach, start)) + "px");
+      scroll.style.setProperty("--fade-end", (end <= 1 ? 0 : Math.min(reach, end)) + "px");
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    for (const child of scroll.children) observer.observe(child);
+    scroll.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => { observer.disconnect(); scroll.removeEventListener("scroll", measure); };
+  }, [ref, orientation, enabled]);
 }
 
 export function Select({ children, ...props }) {

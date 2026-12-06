@@ -1,21 +1,14 @@
 package com.minirp.app.ui
 
+import android.icu.text.ListFormatter
+
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,24 +20,31 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.text.BidiFormatter
 import com.minirp.app.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+internal val RoomThinkingClearance = 54.dp
 
 @Composable
 internal fun EnsembleRoom(
@@ -52,16 +52,22 @@ internal fun EnsembleRoom(
     chats: List<EnsembleChat>,
     participants: List<Choice>,
     activity: List<EnsembleActivity>,
-    privateInStory: Boolean,
     background: PresetBackground?,
     blurBackground: Boolean,
     openChat: (String) -> Unit,
-    openPrivate: (String) -> Unit,
+    openDebug: ((String) -> Unit)?,
+    groups: List<EnsembleGroup> = emptyList(),
+    showActivity: Boolean = true,
+    avatars: Map<String, String> = emptyMap(),
+    avatarImages: CharacterAvatars? = null,
+    onActivityHeight: (Int) -> Unit = {},
 ) {
-    var choosePrivate by rememberSaveable(room) { mutableStateOf(false) }
-    val membersByScene = remember(activity, participants) {
-        activity.groupBy(EnsembleActivity::conversation).mapValues { (_, members) ->
-            orderedThinkingMembers(members, participants)
+    val activeMembers = remember(activity, participants) { orderedThinkingMembers(activity, participants) }
+    val sections = remember(chats, groups) {
+        val buckets = chats.filter { it.privateParticipant.isBlank() }.groupBy(EnsembleChat::group)
+        val names = groups.associate { it.id to it.name }
+        (names.keys + buckets.keys).mapNotNull { group ->
+            buckets[group]?.let { Triple(group, names[group].orEmpty().takeUnless { group == "default" }.orEmpty(), it) }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -69,70 +75,100 @@ internal fun EnsembleRoom(
         val sceneColors = ListItemDefaults.colors(
             containerColor = if (background == null) MaterialTheme.colorScheme.surface else Color.Transparent,
         )
-        val privateList = choosePrivate && participants.isNotEmpty()
-        val groupScroll = androidx.compose.foundation.lazy.rememberLazyListState()
-        val privateScroll = androidx.compose.foundation.lazy.rememberLazyListState()
-        val listOffset = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
-        AnimatedContent(privateList, modifier = Modifier.fillMaxSize(), transitionSpec = {
-            val direction = if (targetState) 1 else -1
-            val offset = listOffset * direction
-            (fadeIn(tween(200)) + slideInVertically(tween(200)) { offset }) togetherWith
-                (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -offset })
-        }, label = "Room conversation list") { showPrivate ->
+        Column(Modifier.fillMaxSize()) {
             LazyColumn(
-                Modifier.fillMaxSize(),
-                state = if (showPrivate) privateScroll else groupScroll,
-                contentPadding = PaddingValues(top = 8.dp, bottom = if (participants.isEmpty()) 8.dp else 92.dp),
+                Modifier.weight(1f).fillMaxWidth().testTag("room-conversation-list"),
+                contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                item {
-                    Text(
-                        stringResource(if (showPrivate) R.string.ensemble_private_messages else R.string.conversations),
-                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                if (showPrivate) {
-                    if (!privateInStory) item { PrivateMessageNotice(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-                    items(participants, key = { "member:" + it.id }, contentType = { "member" }) { member ->
-                        RoomConversationItem(member.name, sceneColors, { if (privateList) openPrivate(member.id) },
-                            modifier = Modifier.testTag("ensemble-private-member:${member.id}"))
+                for ((group, name, visible) in sections) {
+                    if (name.isNotBlank()) item(key = "group:$group", contentType = "group-heading") {
+                        Text(name, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+                            .semantics { heading() }, style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                } else items(chats, key = { it.id }, contentType = { "conversation" }) { chat ->
-                    RoomConversationItem(chat.name, sceneColors, { if (!privateList) openChat(chat.id) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(chat.members.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            EnsembleThinking(membersByScene[chat.id].orEmpty())
+                    items(visible, key = { it.id }, contentType = { "conversation" }) { chat ->
+                        RoomConversationItem(chat.name, sceneColors, { openChat(chat.id) }) {
+                            val members = remember(chat.presentMemberIds, chat.presentMembers, participants) {
+                                if (chat.presentMemberIds.isNotEmpty()) chat.presentMemberIds.mapNotNull { id ->
+                                    participants.firstOrNull { it.id == id }
+                                } else chat.presentMembers.mapIndexed { index, name ->
+                                    participants.firstOrNull { it.name == name } ?: Choice("member-$index", name)
+                                }
+                            }
+                            if (members.isNotEmpty() || chat.singleThreaded && chat.playerJoined) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (members.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        AvatarStack(members.take(3).map { EnsembleActivity(chat.id, it.id, it.name) },
+                                            avatars, avatarImages, MaterialTheme.colorScheme.surface)
+                                        Text(members.take(3).joinToString(" · ") { shortMemberName(it.name) } +
+                                            if (members.size > 3) " · +${members.size - 3}" else "",
+                                            Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (chat.singleThreaded && chat.playerJoined)
+                                        Text(stringResource(R.string.ensemble_present_here),
+                                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }
-                item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing)) }
+                if (!showActivity) item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing)) }
+            }
+            if (showActivity) Box(Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .onSizeChanged { onActivityHeight(it.height) }
+                .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                key(room) {
+                    EnsembleActivityRoster(activeMembers, participants, chats, activity, avatars, avatarImages, debug = openDebug)
+                }
             }
         }
-        if (participants.isNotEmpty()) {
-            val label = stringResource(if (privateList) R.string.ensemble_group_chats else R.string.ensemble_private_messages)
-            val corner by animateDpAsState(if (privateList) 28.dp else 16.dp, tween(200), label = "Room switch shape")
-            ExtendedFloatingActionButton(
-                shape = RoundedCornerShape(corner),
-                onClick = { choosePrivate = !privateList },
-                icon = {
-                    Crossfade(privateList, animationSpec = tween(180), label = "Room switch icon") {
-                        Symbol(if (it) "groups" else "reply")
-                    }
-                },
-                text = {
-                    Crossfade(privateList, modifier = Modifier.clearAndSetSemantics { contentDescription = label },
-                        animationSpec = tween(180), label = "Room switch label") {
-                        Text(stringResource(if (it) R.string.ensemble_group_chats else R.string.ensemble_private_messages))
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .padding(16.dp)
-                    .testTag("ensemble-private-fab"),
-            )
+    }
+}
+
+private fun shortMemberName(name: String): String {
+    val length = name.codePointCount(0, name.length)
+    return if (length <= 18) name else name.substring(0, name.offsetByCodePoints(0, 17)) + "…"
+}
+
+@Composable
+private fun AvatarStack(people: List<EnsembleActivity>, avatars: Map<String, String>, images: CharacterAvatars?, ring: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
+        people.forEachIndexed { index, member ->
+            key(member.participant) {
+                Box(Modifier.zIndex((people.size - index).toFloat())) {
+                    ThinkingAvatar(member, avatars[member.participant], images, ring)
+                }
+            }
         }
     }
+}
 
+@Composable
+internal fun EnsemblePresenceNote(chat: EnsembleChat, close: () -> Unit, submit: suspend (Boolean, String) -> Boolean) {
+    var note by rememberSaveable(chat.id) { mutableStateOf("") }
+    var saving by remember(chat.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val action = stringResource(if (chat.playerJoined) R.string.ensemble_leave_chat else R.string.ensemble_join_chat)
+    AlertDialog(
+        onDismissRequest = { if (!saving) close() },
+        title = { Text(action) },
+        text = { OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.ensemble_presence_note)) },
+            modifier = Modifier.fillMaxWidth(), enabled = !saving, maxLines = 6) },
+        confirmButton = {
+            TextButton(modifier = Modifier.testTag("ensemble-confirm-presence"), enabled = !saving && note.length <= 16000, onClick = {
+                val join = !chat.playerJoined
+                saving = true
+                scope.launch {
+                    try { if (submit(join, note)) close() }
+                    finally { saving = false }
+                }
+            }) { Text(action) }
+        },
+        dismissButton = { TextButton(onClick = close, enabled = !saving) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable
@@ -148,7 +184,7 @@ private fun RoomConversationItem(
         supportingContent = supporting,
         trailingContent = { Symbol("chevron_right") },
         colors = colors,
-        modifier = modifier.heightIn(min = 72.dp).clickable(role = Role.Button, onClick = open),
+        modifier = modifier.heightIn(min = 56.dp).clickable(role = Role.Button, onClick = open),
     )
 }
 
@@ -156,54 +192,67 @@ internal fun orderedThinkingMembers(activity: List<EnsembleActivity>, participan
     val actors = activity.associateBy(EnsembleActivity::participant)
     return participants.mapNotNull { member ->
         actors[member.id]?.let { it.copy(speaker = it.speaker.ifBlank { member.name }) }
+    } + activity.filter { member ->
+        (member.isEnvironment || member.speaker.isNotBlank()) && participants.none { it.id == member.participant }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EnsembleThinking(activity: List<EnsembleActivity>, modifier: Modifier = Modifier) {
+internal fun EnsembleThinking(
+    activity: List<EnsembleActivity>,
+    avatars: Map<String, String>,
+    images: CharacterAvatars?,
+    modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
+    capsuleModifier: Modifier = Modifier,
+) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val bidi = remember(rtl) { BidiFormatter.getInstance(rtl) }
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { ListFormatter.getInstance(locale, ListFormatter.Type.UNITS, ListFormatter.Width.SHORT) }
     val motion = MaterialTheme.motionScheme
     var lastVisibleActivity by remember { mutableStateOf(activity) }
     SideEffect { if (activity.isNotEmpty()) lastVisibleActivity = activity }
     AnimatedVisibility(
-        visible = activity.isNotEmpty(),
-        modifier = modifier,
+        visible = activity.isNotEmpty() || onOpen != null,
+        modifier = Modifier.fillMaxWidth().then(modifier),
         enter = expandVertically(motion.fastSpatialSpec(), expandFrom = Alignment.Bottom) + fadeIn(motion.fastEffectsSpec()),
         exit = shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom) + fadeOut(motion.fastEffectsSpec()),
     ) {
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 96.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("ensemble-thinking")
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            activity.ifEmpty { lastVisibleActivity }.forEach { member ->
-                key(member.participant) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Spacer(Modifier.size(5.dp).background(MaterialTheme.colorScheme.secondary, CircleShape))
-                            Text(
-                                stringResource(R.string.ensemble_member_thinking, bidi.unicodeWrap(member.speaker)),
-                                style = MaterialTheme.typography.labelMedium,
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
-                            )
-                        }
+        val people = if (onOpen == null) activity.ifEmpty { lastVisibleActivity } else activity
+        val shown = people.take(3)
+        val world = stringResource(R.string.world)
+        val visibleNames = shown.map { bidi.unicodeWrap(shortMemberName(if (it.isEnvironment) world else it.speaker)) }
+        val names = if (locale.language == "zh" || locale.language == "ja") visibleNames.joinToString("、")
+            else formatter.format(visibleNames)
+        val label = stringResource(when {
+            people.isEmpty() -> R.string.room_character_activity
+            people.singleOrNull()?.isEnvironment == true -> R.string.room_story_advancing
+            people.size == 1 -> R.string.ensemble_member_thinking
+            people.size > shown.size -> R.string.ensemble_members_thinking_more
+            else -> R.string.ensemble_members_thinking
+        }, names)
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.fillMaxWidth().padding(vertical = 3.dp), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = capsuleModifier.testTag("ensemble-thinking").semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                    .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier),
+                shape = CircleShape,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurfaceVariant,
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.sizeIn(minWidth = 22.dp, minHeight = 22.dp).testTag("ensemble-thinking-leading"),
+                        contentAlignment = Alignment.Center) {
+                        if (shown.isEmpty()) ActivityCapsuleIcon("groups", 18)
+                        else AvatarStack(shown, avatars, images, colors.surfaceContainerHigh)
                     }
+                    Text(label, Modifier.weight(1f, fill = false).testTag("ensemble-thinking-label"),
+                        style = MaterialTheme.typography.labelMedium,
+                        overflow = TextOverflow.Ellipsis, maxLines = 1)
+                    if (onOpen != null) Box(Modifier.size(22.dp).testTag("ensemble-thinking-arrow"),
+                        contentAlignment = Alignment.Center) { ActivityCapsuleIcon("expand_less", 16) }
                 }
             }
         }
@@ -211,21 +260,10 @@ internal fun EnsembleThinking(activity: List<EnsembleActivity>, modifier: Modifi
 }
 
 @Composable
-internal fun PrivateMessageNotice(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Symbol("info", size = 20)
-            Text(stringResource(R.string.ensemble_out_of_story), style = MaterialTheme.typography.bodyMedium)
-        }
+private fun ActivityCapsuleIcon(name: String, size: Int) {
+    val density = LocalDensity.current.density
+    CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1f)) {
+        Symbol(name, size = size)
     }
 }
 
@@ -240,12 +278,20 @@ internal fun EnsembleMemberToolbar(
     onSubagents: (() -> Unit)? = null,
     subagents: Int = 0,
     hideSubagentsWhenEmpty: Boolean = false,
+    minimize: Boolean = false,
+    onCopilotHistory: (() -> Unit)? = null,
+    onCopilotTrace: (() -> Unit)? = null,
+    onShareRoom: (() -> Unit)? = null,
+    shareEnabled: Boolean = true,
+    pauseAction: (@Composable () -> Unit)? = null,
 ) {
     TopAppBar(
         colors = chatToolbarColors(onBackground),
         title = {
             Column {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (minimize) CopilotTextTransition(title, label = "Copilot scene title") {
+                    Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank()) Text(
                     subtitle,
                     style = MaterialTheme.typography.labelMedium,
@@ -255,12 +301,25 @@ internal fun EnsembleMemberToolbar(
                 )
             }
         },
-        navigationIcon = { IconButton(onClick = back) { Symbol("arrow_back", stringResource(R.string.back)) } },
-        actions = {
-            if (onSubagents != null) SubagentAction(subagents, hideSubagentsWhenEmpty, onSubagents)
-            if (onTrace != null) IconButton(onClick = onTrace) {
-                Symbol("visibility", stringResource(R.string.ensemble_member_trace))
+        navigationIcon = {
+            IconButton(onClick = back) {
+                Symbol(
+                    if (minimize) "expand_more" else "arrow_back",
+                    stringResource(if (minimize) R.string.copilot_minimize else R.string.back),
+                )
             }
+        },
+        actions = {
+            val controls = buildList {
+                if (pauseAction != null) add(ToolbarAction(R.string.room_pause, "pause", {}, primary = true, button = pauseAction))
+                if (onCopilotHistory != null) add(ToolbarAction(R.string.copilot_history, "schedule", onCopilotHistory, primary = true))
+                if (onCopilotTrace != null) add(ToolbarAction(R.string.copilot_trace, "visibility", onCopilotTrace))
+                if (onSubagents != null && (!hideSubagentsWhenEmpty || subagents > 0))
+                    add(ToolbarAction(R.string.subagents, "smart_toy", onSubagents, button = { SubagentAction(subagents, onClick = onSubagents) }))
+                if (onTrace != null) add(ToolbarAction(R.string.ensemble_member_trace, "visibility", onTrace, primary = true))
+            }
+            val share = onShareRoom?.let { listOf(ToolbarAction(R.string.share_room, "share", it, enabled = shareEnabled)) }.orEmpty()
+            ToolbarActions(controls, share)
         },
     )
 }
@@ -270,85 +329,64 @@ internal fun EnsembleMemberTrace(
     back: () -> Unit,
     subtitle: String?,
     snackbarHost: @Composable () -> Unit,
-    load: suspend () -> List<EnsembleTraceScene>,
-    activeScene: String?,
-    displayAssets: (String) -> DisplayAssets?,
+    load: suspend () -> List<TraceBlock>,
+    active: Boolean,
+    displayAssets: DisplayAssets?,
 ) {
-    var scenes by remember { mutableStateOf<List<EnsembleTraceScene>?>(null) }
+    var blocks by remember { mutableStateOf<List<TraceBlock>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var selected by rememberSaveable { mutableStateOf("") }
     var showSubagents by rememberSaveable { mutableStateOf(false) }
     val newestLoad by rememberUpdatedState(load)
-    LaunchedEffect(activeScene, attempt) {
+    LaunchedEffect(active, attempt) {
         failed = false
         do {
             try {
-                scenes = newestLoad()
+                blocks = newestLoad()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 failed = true
                 break
             }
-            if (activeScene != null) delay(1100)
-        } while (activeScene != null)
+            if (active) delay(1100)
+        } while (active)
     }
-    val snapshot = scenes
-    val scene = snapshot?.firstOrNull { it.id == selected }
-        ?: snapshot?.firstOrNull { it.id == activeScene }
-        ?: snapshot?.lastOrNull()
-    val count = remember(scene) { subagentCount(AgentRole.Chat, scene?.blocks.orEmpty()) }
+    val snapshot = blocks
+    val count = remember(snapshot) { subagentCount(AgentRole.Chat, snapshot.orEmpty()) }
     PageScaffold(topBar = {
         EnsembleMemberToolbar(stringResource(R.string.ensemble_member_trace), back, subtitle = subtitle,
             onSubagents = { showSubagents = true }, subagents = count, hideSubagentsWhenEmpty = true)
     }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
-    when {
-        failed && snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.ensemble_trace_load_failed))
-                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
-            }
-        }
-        snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        scene == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.ensemble_no_trace), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        else -> {
-            val mainTrace = remember(scene) { scene.blocks.filter { it.subagentRole == null } }
-            Column(Modifier.fillMaxSize()) {
-                if (snapshot.size > 1) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        snapshot.forEach { item ->
-                            FilterChip(
-                                selected = item.id == scene.id,
-                                onClick = { selected = item.id },
-                                label = { Text(item.name.ifBlank { stringResource(R.string.chat) }) },
-                            )
-                        }
-                    }
-                }
-                if (failed) {
+        when {
+            failed && snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ensemble_trace_load_failed))
                     TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
                 }
-                key(scene.id) {
+            }
+            snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            snapshot.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.ensemble_no_trace), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> {
+                val mainTrace = remember(snapshot) { snapshot.filter { it.subagentRole == null } }
+                Column(Modifier.fillMaxSize()) {
+                    if (failed) {
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                    }
                     TraceLog(
                         mainTrace,
                         expandThoughts = true,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        displayAssets = displayAssets(scene.id),
+                        displayAssets = displayAssets,
                         expandActivity = true,
                         bottomOverlay = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding(),
                     )
                 }
-            }
-            if (showSubagents) key(scene.id) {
-                AgentPanel(AgentRole.Chat, scene.blocks, displayAssets(scene.id), onClose = { showSubagents = false })
+                if (showSubagents) AgentPanel(AgentRole.Chat, snapshot, displayAssets, onClose = { showSubagents = false },
+                    showExportTranscript = false)
             }
         }
-    }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -16,6 +18,7 @@ import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -24,9 +27,32 @@ import com.materialkolor.rememberDynamicColorScheme
 private val LocalMiniRPDarkTheme = staticCompositionLocalOf<Boolean?> { null }
 
 private object MiniRPMotionScheme : MotionScheme by MotionScheme.expressive() {
-    // Material bottom sheets and drawers use this spec to move between their anchors.
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
         tween(durationMillis = 390, easing = FastOutSlowInEasing)
+}
+
+private object DrawerMotionScheme : MotionScheme by MiniRPMotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        tween(durationMillis = 310, easing = SurfaceEnterEasing)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        tween(durationMillis = 230, easing = SurfaceExitEasing)
+}
+
+@Composable
+internal fun MiniRPDrawer(
+    drawerState: DrawerState,
+    gesturesEnabled: Boolean,
+    drawerContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.motionScheme
+    MaterialExpressiveTheme(motionScheme = DrawerMotionScheme) {
+        ModalNavigationDrawer(drawerContent, modifier, drawerState, gesturesEnabled) {
+            MaterialExpressiveTheme(motionScheme = scheme, content = content)
+        }
+    }
 }
 
 @Composable

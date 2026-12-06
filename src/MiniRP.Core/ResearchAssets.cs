@@ -9,12 +9,60 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 {
     internal const string Area = "research-assets";
     internal const string Index = "research_assets";
+    internal const string Library = PresetKnowledge.Prefix + "research";
     private const string Prefix = "minirp://assets/minirp.base/research-";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private sealed record Document(bool Page, JsonObject Metadata, byte[] Bytes);
     private readonly Dictionary<string, Document> drafts = new(StringComparer.Ordinal);
     private readonly string preset = WorkspaceIds.Require(workspace.PresetId);
     public bool Changed { get; private set; }
+    internal static bool NeedsMigration(JsonObject state) => state.GetObject("pages").Any(item => item.Value is JsonObject) ||
+        state.GetObject("search_cache").Any(item => item.Value is JsonArray results && results.Any(result => result is JsonObject));
+
+    internal IEnumerable<(string Url, string Title, string Category, string Description)> Entries(CancellationToken ct)
+    {
+        var available = shared?.Read() ?? state;
+        var pages = available.GetObject("pages").Select(item => (Address: item.Key, Url: JsonValues.GetText(item.Value), Page: true));
+        var results = available.GetObject("search_cache").Where(item => item.Value is JsonArray)
+            .SelectMany(item => ((JsonArray)item.Value!).Select(value => (Address: item.Key, Url: JsonValues.GetText(value), Page: false)));
+        foreach (var entry in pages.Concat(results).GroupBy(item => item.Url, StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsUrl(entry.Key) || available[Index]?[entry.Key] is not JsonObject record) continue;
+            var first = entry.First();
+            var page = first.Page;
+            JsonObject metadata;
+            try
+            {
+                metadata = record.GetObject("metadata");
+                if (!page && !metadata.ContainsKey("title")) metadata = DocumentAt(entry.Key);
+            }
+            catch (IOException) { continue; }
+            var title = metadata.GetString("title").Trim();
+            if (title.Length == 0) title = metadata.GetString("url", first.Address);
+            var description = page ? first.Address : metadata.GetString("url") + "\n" + metadata.GetString("snippet") +
+                "\n" + string.Join(", ", entry.Select(item => item.Address));
+            yield return (entry.Key, title, page ? "Web pages" : "Search results", description);
+        }
+    }
+
+    internal JsonObject WriteEntry(string url, JsonObject args, CancellationToken ct)
+    {
+        var item = Read(url);
+        var text = args.GetString("body");
+        if (!item.Page && JsonValues.ParseObject(text).GetString("url") != JsonValues.ParseObject(Utf8.GetString(item.Bytes)).GetString("url"))
+            throw new ArgumentException("Keep the source URL of the cached search result.");
+        if (item.Page && args.GetString("title").Trim() is { Length: > 0 } title)
+        {
+            var metadata = (JsonObject)item.Metadata.DeepClone();
+            metadata["title"] = title;
+            item = item with { Metadata = metadata };
+        }
+        var result = ReplaceBytes(url, item, Utf8.GetBytes(text), 1, ct);
+        result["asset_url"] = url;
+        result["library"] = Library;
+        return result;
+    }
 
     public static bool IsUrl(string url) => url.StartsWith(Prefix, StringComparison.Ordinal) &&
         url.Length == Prefix.Length + 32 && url.AsSpan(Prefix.Length).IndexOfAnyExcept("0123456789abcdef") < 0;
@@ -148,6 +196,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             var record = JsonValues.ParseObject(text);
             SearchAgent.ValidateUrl(record.GetString("url"));
             if (record.GetString("title").Length == 0) throw new ArgumentException("A search result needs a title.");
+            item = item with { Metadata = SearchMetadata(record) };
         }
         ct.ThrowIfCancellationRequested();
         Write(url, item with { Bytes = bytes });
@@ -163,7 +212,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         metadata.Remove("content");
         var bytes = Utf8.GetBytes(text);
         if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
-        return new(page, page ? metadata : new(), bytes);
+        return new(page, page ? metadata : SearchMetadata(metadata), bytes);
     }
 
     private Document Read(string url)
@@ -228,6 +277,13 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         drafts.Remove(url);
         Changed = true;
     }
+
+    private static JsonObject SearchMetadata(JsonObject document) => new()
+    {
+        ["title"] = document.GetString("title"),
+        ["url"] = document.GetString("url"),
+        ["snippet"] = document.GetString("snippet")
+    };
 
     private static string Finish(Sha256Digest digest)
     {

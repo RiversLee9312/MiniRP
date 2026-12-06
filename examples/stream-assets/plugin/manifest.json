@@ -30,6 +30,11 @@
       "handler": "minirp://actions/example.minichat.stream/hooks/produce"
     }
   ],
+  "libraries": [{
+    "asset": "about",
+    "title": "Stream Assets",
+    "entries": [{ "asset": "about", "title": "Working with streams", "description": "Reading, generating, and forwarding Asset data." }]
+  }],
   "settings": [
     {
       "key": "stream-example", "type": "page", "title": "Stream assets example",

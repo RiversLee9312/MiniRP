@@ -26,12 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -333,13 +331,12 @@ private fun PdfPreview(file: AttachmentFile) {
                 Modifier.weight(1f).fillMaxWidth().padding(8.dp), contentScale = ContentScale.Fit)
             if (page.pageCount > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
-                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 IconButton(onClick = { index-- }, enabled = index > 0) {
-                    Symbol(if (rtl) "chevron_right" else "chevron_left", stringResource(R.string.preview_previous))
+                    Symbol("chevron_left", stringResource(R.string.preview_previous))
                 }
                 Text(stringResource(R.string.preview_pdf_page, index + 1, page.pageCount), style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = { index++ }, enabled = index + 1 < page.pageCount) {
-                    Symbol(if (rtl) "chevron_left" else "chevron_right", stringResource(R.string.preview_next))
+                    Symbol("chevron_right", stringResource(R.string.preview_next))
                 }
             }
         }

@@ -80,7 +80,7 @@ internal fun QuoteAttachmentCard(quote: QuoteAttachment) {
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            Symbol("expand_more", size = 18)
+            DisclosureChevron(expanded, size = 18, closedDirection = ChevronDirection.Up)
         }
     }
     if (expanded) {

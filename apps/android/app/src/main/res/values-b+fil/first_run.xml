@@ -7,13 +7,16 @@
     <string name="setup_official_download">Opisyal na download</string>
     <string name="setup_connect_provider">Kumonekta sa serbisyo ng AI</string>
     <string name="setup_provider_detail">Ang provider ang serbisyong nagpapatakbo sa modelo. Piliin ang template nito para ilagay ang mga detalye ng koneksyon. Kung kailangan ng API key, kunin ito sa website ng provider.</string>
+    <string name="setup_per_request_warning">Iwasan ang mga tradisyonal na RP API na naniningil bawat request. Maaaring magpadala ng maraming request ang isang aksyon at mabilis maubos ang quota.</string>
     <string name="setup_unsure">Hindi ko alam</string>
     <string name="setup_choose_model">Pumili ng modelo</string>
     <string name="setup_model_detail">Pumili ng modelo mula sa %1$s para sa mga unang pag-uusap mo.</string>
     <string name="setup_model_fallback">Suriin ang API address at key, pagkatapos ay subukan ulit. Kung walang listahan ng modelo ang provider, ilagay ang eksaktong model ID na nasa website nito.</string>
     <string name="add_model_by_id">Magdagdag ng modelo gamit ang ID</string>
-    <string name="setup_use_model">Gamitin ang modelong ito</string>
+    <string name="setup_use_model">Gamitin ang mga modelong ito</string>
     <string name="setup_next">Magpatuloy</string>
+    <string name="setup_media_title">Paglalarawan ng larawan at audio</string>
+    <string name="setup_media_detail">Opsyonal. Pumili ng magkahiwalay na modelo para sa larawan at audio kung hindi ito kayang basahin ng modelo ng chat.</string>
     <string name="setup_effort_title">Gaano katagal dapat mag-isip ang modelo?</string>
     <string name="setup_effort_detail">Itinatakda ng antas ng pag-iisip kung gaano katagal mag-iisip ang AI bago sumagot. Magsimula sa pinakamataas na antas para sa masalimuot na kuwento o plugin. Subukan ang mas mababa para sa mabilis na chat. Maaaring mas matagal at mas malaki ang magamit na quota sa mataas na antas. Baguhin ito sa Mga setting → Mga modelo.</string>
     <string name="setup_help_title">Tulong sa pag-set up ng MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopyahin ang prompt</string>
     <string name="setup_help_web">Paghahanap at pagkuha ng mga pahina sa web</string>
     <string name="setup_help_intro">Una kong beses gamitin ang MiniRP para sa Android. Sumagot sa wikang %1$s. %2$s ang rehiyon ng device ko. Basahin muna ang opisyal na gabay ng MiniRP sa %3$s. Sabihin sa akin kung hindi mo ito mabubuksan.</string>
+    <string name="setup_professional_description">Ipinapakita ang pagpili ng modelo sa mga chat at mga tool sa pag-debug ng karakter.</string>
+    <string name="setup_done">Tapos na</string>
+    <string name="setup_help_tier_prompt">Tulungan akong pumili ng mga modelo para sa tatlong antas ng MiniRP. Para sa mga pangunahing ahente (chat, mundo at preset), unahin ang maaasahang paggamit ng tool, pagsunod sa mga tagubilin at sapat na konteksto para sa mahahabang eksena. Para sa mga pantulong na ahente (paghahanap, browser at plugin), unahin ang matatag na paggamit ng tool, pare-parehong resulta at makatuwirang oras ng paghihintay. Para sa mga rutinang gawain gaya ng pamagat, pumili ng mabilis at abot-kayang modelo. Hiwalay at opsiyonal ang mga modelo para sa paglalarawan ng larawan at audio. Suriin ang naaangkop na input at napiling protocol. Ibigay ang eksaktong model ID mula sa kasalukuyang katalogo ng provider ko, ang dahilan, at isang alternatibo kung mayroon. Gamitin muli ang modelo kung naaangkop.</string>
+    <string name="setup_help_no_per_request_rp">Huwag kailanman magrekomenda o mag-configure ng tradisyonal na roleplay API (RP API) na naniningil kada request. Maaaring magpadala ang isang kilos sa MiniRP ng maraming model request sa agent loop, kasama ang mga kasunod na tool call at pagtawag sa mga subagent. Maaari nitong mabilis na maubos ang quota. Suriin muna ang kasalukuyang opisyal na tuntunin sa pagsingil. Ibukod ang mga API na ito kahit mukhang mura ang isang turn. Kung hindi mapatunayan ang paraan ng pagsingil, sabihin iyon at huwag irekomendang i-configure ang serbisyo.</string>
 </resources>

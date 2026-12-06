@@ -1,21 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="setup_welcome">Welcome to MiniRP</string>
-    <string name="setup_welcome_detail">Connect an AI service, then choose the model MiniRP will use for chats and preset setup.</string>
+    <string name="setup_welcome_detail">Connect an AI service and pick your models. Then you can start chatting or create a preset.</string>
     <string name="setup_begin">Get started</string>
     <string name="setup_download_notice">MiniRP is a free, nonprofit open-source app. Download it from the official release page. If you got it elsewhere or were charged for the app, watch out for scams.</string>
     <string name="setup_official_download">Official download</string>
     <string name="setup_connect_provider">Connect an AI service</string>
-    <string name="setup_provider_detail">A provider is the service that runs your model. Choose its template to fill in the connection details. If the service needs an API key, get it from the provider’s website.</string>
+    <string name="setup_provider_detail">Tap Add provider and pick your AI service. MiniRP fills in the API address for you. If the service asks for an API key, copy it from the provider’s website.</string>
+    <string name="setup_per_request_warning">Avoid traditional RP APIs that charge by request count. One action can trigger several requests and quickly exhaust your quota.</string>
     <string name="setup_unsure">I don’t know</string>
     <string name="setup_choose_model">Choose a model</string>
     <string name="setup_model_detail">Pick a model from %1$s to use for your first conversations.</string>
     <string name="setup_model_fallback">Check the API address and key, then try again. If your provider doesn’t list models, enter the exact model ID from its website.</string>
     <string name="add_model_by_id">Add model by ID</string>
-    <string name="setup_use_model">Use this model</string>
+    <string name="setup_use_model">Use these models</string>
     <string name="setup_next">Continue</string>
-    <string name="setup_effort_title">How much should it think?</string>
-    <string name="setup_effort_detail">Thinking effort is how much time your AI spends working things out before it replies. For a complicated story or a plugin, start with the highest level. For a quick chat, try a lower one. Higher levels can take longer and use more of your plan’s quota. You can change this anytime in Settings → Models.</string>
+    <string name="setup_media_title">Image and audio descriptions</string>
+    <string name="setup_media_detail">Optional. Choose separate models to describe images and audio when your chat model can’t read them.</string>
+    <string name="setup_effort_title">Set thinking effort</string>
+    <string name="setup_effort_detail">Higher levels give the model more time to think. Replies may take longer or use more of your quota. Start with the default if you’re unsure. You can change it in Settings → Models and providers → Models.</string>
     <string name="setup_help_title">Get help configuring MiniRP</string>
     <string name="setup_help_detail">Copy this prompt into %1$s, then follow the steps it gives you.</string>
     <string name="setup_assistants_china">DeepSeek or Qwen</string>
@@ -31,4 +34,8 @@
     <string name="setup_help_research" tools:ignore="MissingTranslation">Use live web searches as of today. If browsing is unavailable, ask me to enable it before recommending anything. Find out where I’ll use MiniRP, what I’ll use it for, and my budget. For mainland China, check registration and access separately. Look at current official terms, integration docs, and pricing, plus recent firsthand reports from developers who connected the service. Include Coding Plans, Agent Plans, and other subscriptions with direct API access and relevant free or usage-based options. For each subscription, say whether the official terms explicitly permit this use, are silent but developers report success, explicitly prohibit it, or could not be verified. Developer reports establish technical compatibility, while permission comes from the provider. Check the subscription endpoint against the regular usage-based endpoint, and explain monthly price, included API usage, limits, and what happens when the quota runs out. Link the official sources and developer reports with dates. Recommend one or two options with the clearest permission and easiest setup.</string>
     <string name="setup_help_coaching" tools:ignore="MissingTranslation">When you talk to me, assume this is my first time setting up an AI app. Use the technical context to do your research, then speak in short, everyday sentences. Ask only one question at a time. When I’m ready to set it up, give me one action per reply and wait for me to tell you what I see. Use the exact button or field label on my screen. If I need to enter a value, give me the exact text I can copy and say what I should see when the step works. Explain any unfamiliar term in a short phrase when it first comes up. If I get stuck, ask what I see and give me one next action. Keep research links at the end so I can find the next step straight away.</string>
     <string name="setup_help_privacy" tools:ignore="MissingTranslation">Ask me to enter secrets only in the provider’s website or in MiniRP. Never ask me to send you API keys, verification codes, or payment details.</string>
+    <string name="setup_help_tier_prompt">Help me choose models for three capability tiers in MiniRP. For Primary agents (Chat, World, and Preset), prioritize reliable tool calls, instruction following, and enough context for long scenes. For Auxiliary agents (Search, Browser, and Plugin), prioritize tool use, consistent results, and reasonable latency. For Routine tasks such as title generation, prefer a fast, affordable model. Image and audio description models are separate and optional. Verify that each supports the matching input and the selected provider protocol. For each recommendation give the exact model ID from my provider’s current catalog, the reason, and one alternative if available. Reuse the same model where it makes sense.</string>
+    <string name="setup_help_no_per_request_rp">Never recommend or configure a traditional roleplay (RP) API that charges by request count. One user action in MiniRP can trigger multiple model requests through the Agent Loop, including tool follow-ups and subagent calls. Charging for every request can rapidly exhaust the quota. Verify the provider’s current official billing terms first. Exclude per-request RP APIs even if they appear cheap for single-turn chat. If billing cannot be verified, say so and do not recommend configuring that service.</string>
+    <string name="setup_professional_description">Shows model pickers in chats and character debugging tools.</string>
+    <string name="setup_done">Done</string>
 </resources>

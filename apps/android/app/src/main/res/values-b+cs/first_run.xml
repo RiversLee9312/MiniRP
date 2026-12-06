@@ -7,13 +7,16 @@
     <string name="setup_official_download">Oficiální stažení</string>
     <string name="setup_connect_provider">Připojit službu AI</string>
     <string name="setup_provider_detail">Poskytovatel je služba, která spouští model. Vyberte její šablonu pro vyplnění údajů o připojení. Pokud je vyžadován klíč API, získejte jej na webu poskytovatele.</string>
+    <string name="setup_per_request_warning">Vyhněte se tradičním RP API účtovaným za každý požadavek. Jedna akce může odeslat více požadavků a rychle vyčerpat kvótu.</string>
     <string name="setup_unsure">Nevím</string>
     <string name="setup_choose_model">Vybrat model</string>
     <string name="setup_model_detail">Pro první konverzace vyberte model od %1$s.</string>
     <string name="setup_model_fallback">Zkontrolujte adresu a klíč API a zkuste to znovu. Pokud poskytovatel modely nevypisuje, zadejte přesné ID modelu z jeho webu.</string>
     <string name="add_model_by_id">Přidat model podle ID</string>
-    <string name="setup_use_model">Použít tento model</string>
+    <string name="setup_use_model">Použít tyto modely</string>
     <string name="setup_next">Pokračovat</string>
+    <string name="setup_media_title">Popisy obrázků a zvuku</string>
+    <string name="setup_media_detail">Volitelné. Vyberte samostatné modely pro popis obrázků a zvuku, pokud je model chatu nedokáže zpracovat.</string>
     <string name="setup_effort_title">Jak dlouho má model přemýšlet?</string>
     <string name="setup_effort_detail">Úroveň přemýšlení určuje, kolik času AI věnuje řešení před odpovědí. Pro složitý příběh nebo doplněk začněte na nejvyšší úrovni. Pro rychlý chat zkuste nižší. Vyšší úrovně mohou zabrat více času a vyčerpat více kvóty. Úroveň lze změnit v Nastavení → Modely.</string>
     <string name="setup_help_title">Pomoc s nastavením MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Zkopírovat výzvu</string>
     <string name="setup_help_web">Vyhledávání a načítání webových stránek</string>
     <string name="setup_help_intro">S MiniRP pro Android teprve začínám. Odpovězte v jazyce %1$s. Oblast mého zařízení je %2$s. Nejdříve si přečtěte oficiální návod MiniRP na %3$s. Dejte mi vědět, pokud ho nelze otevřít.</string>
+    <string name="setup_professional_description">Zobrazí výběr modelů v chatu a nástroje pro ladění postav.</string>
+    <string name="setup_done">Hotovo</string>
+    <string name="setup_help_tier_prompt">Pomoz mi vybrat modely pro tři úrovně MiniRP. U hlavních agentů (chat, svět a předvolby) upřednostni spolehlivé volání nástrojů, dodržování pokynů a kontext pro dlouhé scény. U pomocných agentů (vyhledávání, prohlížeč a moduly) hledej stabilní práci s nástroji, konzistentní výsledky a přiměřenou odezvu. Pro rutinní úlohy, například názvy, zvol rychlý a levný model. Modely pro popis obrázků a zvuku jsou samostatné a volitelné; ověř podporu daného vstupu a vybraného protokolu. U každého doporučení uveď přesné ID z aktuálního katalogu mého poskytovatele, důvod a případně jednu alternativu. Je-li to vhodné, použij stejný model pro více úrovní.</string>
+    <string name="setup_help_no_per_request_rp">Nikdy nedoporučuj ani nenastavuj tradiční rozhraní pro hraní rolí (RP API) účtované za jednotlivé požadavky. Jedna akce v MiniRP může v cyklu agenta vyvolat několik požadavků včetně navazujícího zpracování nástrojů a volání podagentů. Kvóta se tak rychle vyčerpá. Nejprve ověř aktuální oficiální podmínky účtování. Taková rozhraní vyřaď, i když jeden tah působí levně. Pokud cenu nelze ověřit, řekni to a konfiguraci služby nedoporučuj.</string>
 </resources>

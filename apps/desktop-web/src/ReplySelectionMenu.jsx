@@ -25,6 +25,15 @@ export function ReplySelectionMenu({ transcript, onQuote, t }) {
       if (menu.matches(":popover-open")) menu.hidePopover();
     }
 
+    function locate(bounds, viewport) {
+      const margin = 8;
+      const above = Math.max(bounds.top, viewport.top) - menu.offsetHeight - margin;
+      const below = Math.min(bounds.bottom, viewport.bottom) + margin;
+      const left = bounds.left + (bounds.width - menu.offsetWidth) / 2;
+      menu.style.left = Math.max(margin, Math.min(left, innerWidth - menu.offsetWidth - margin)) + "px";
+      menu.style.top = Math.max(margin, Math.min(above >= margin ? above : below, innerHeight - menu.offsetHeight - margin)) + "px";
+    }
+
     function show(event) {
       if (event.type === "pointerup" && (event.button !== 0 || event.pointerType === "touch")) return;
       const pick = selectedReply(scroller);
@@ -41,13 +50,19 @@ export function ReplySelectionMenu({ transcript, onQuote, t }) {
 
       selected.current = pick.text;
       if (!menu.matches(":popover-open")) menu.showPopover();
-      const margin = 8;
-      const above = Math.max(bounds.top, viewport.top) - menu.offsetHeight - margin;
-      const below = Math.min(bounds.bottom, viewport.bottom) + margin;
-      const left = bounds.left + (bounds.width - menu.offsetWidth) / 2;
-      menu.style.left = Math.max(margin, Math.min(left, innerWidth - menu.offsetWidth - margin)) + "px";
-      menu.style.top = Math.max(margin, Math.min(above >= margin ? above : below, innerHeight - menu.offsetHeight - margin)) + "px";
-      if (event.type === "contextmenu" && !event.clientX && !event.clientY) menu.querySelector("button").focus();
+      locate(bounds, viewport);
+      if (event.type === "contextmenu" && !event.clientX && !event.clientY)
+        menu.querySelector("button").focus({ preventScroll: true });
+    }
+
+    function keepAnchor() {
+      if (!menu.matches(":popover-open")) return;
+      const pick = selectedReply(scroller);
+      if (!pick || pick.text !== selected.current) return dismiss();
+      const bounds = pick.range.getBoundingClientRect();
+      const viewport = scroller.getBoundingClientRect();
+      if (bounds.bottom < viewport.top || bounds.top > viewport.bottom) return dismiss();
+      locate(bounds, viewport);
     }
 
     function selectionChanged() {
@@ -57,13 +72,13 @@ export function ReplySelectionMenu({ transcript, onQuote, t }) {
 
     scroller.addEventListener("pointerup", show);
     scroller.addEventListener("contextmenu", show);
-    scroller.addEventListener("scroll", dismiss);
+    scroller.addEventListener("scroll", keepAnchor, { passive: true });
     window.addEventListener("resize", dismiss);
     document.addEventListener("selectionchange", selectionChanged);
     return () => {
       scroller.removeEventListener("pointerup", show);
       scroller.removeEventListener("contextmenu", show);
-      scroller.removeEventListener("scroll", dismiss);
+      scroller.removeEventListener("scroll", keepAnchor);
       window.removeEventListener("resize", dismiss);
       document.removeEventListener("selectionchange", selectionChanged);
     };

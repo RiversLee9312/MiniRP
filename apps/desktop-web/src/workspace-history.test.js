@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEvents, initial, prependHistory } from "./workspace.js";
+import { applyEvents, clearSubmittedDraft, initial, prependHistory } from "./workspace.js";
 
 const block = (id, agent = "ChatAgent") => ({ id, agent, content: id });
 const loaded = (id, blocks) => ({ kind: "loaded", preset: "fixture-preset", config: {}, chat: { id, blocks },
   history: { chat: "before-chat", env: "before-env", preset: null } });
+
+test("a send receipt clears only the submitted draft contents", () => {
+  const file = { id: "first" };
+  const newFile = { id: "second" };
+  const other = { text: "Other room", files: [], action: null };
+  const sent = { text: "First draft", files: [file], action: { type: "first" } };
+  const latest = { text: "New draft", files: [file, newFile], action: { type: "second" } };
+  assert.deepEqual(clearSubmittedDraft({ a: latest, b: other }, "a", sent), {
+    a: { ...latest, files: [newFile] }, b: other,
+  });
+  assert.deepEqual(clearSubmittedDraft({ a: sent }, "a", { ...sent, text: null, action: null }),
+    { a: { ...sent, files: [] } });
+  assert.deepEqual(clearSubmittedDraft({ a: sent }, "a", sent), { a: { text: "", files: [], action: null } });
+});
+
+test("one room agent finishing preserves the other agent's active turn", () => {
+  const state = applyEvents(initial, [
+    { kind: "generating", agent: "chat", value: true },
+    { kind: "generating", agent: "env", value: true },
+    { kind: "generating", agent: "env", value: false },
+  ]);
+  assert.deepEqual(state.generating, { chat: true, env: false });
+});
+
+test("a live world announcement keeps its preset speaker in the chat pane", () => {
+  const first = applyEvents(initial, [loaded("room", [])]);
+  const state = applyEvents(first, [
+    { kind: "system", agent: "chat", block: "announcement", speaker: "Narrator", text: "The shutters open." },
+  ]);
+  assert.equal(state.panes.chat[0].speaker, "Narrator");
+  assert.equal(state.panes.chat[0].content, "The shutters open.");
+});
 
 test("older pages retain chronological order, reject stale scope and overlap, and keep live blocks separate", () => {
   const first = applyEvents(initial, [loaded("room", [block("last"), block("env", "EnvAgent")])]);

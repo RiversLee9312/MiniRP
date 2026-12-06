@@ -56,18 +56,43 @@ test("actor status follows the selected scene and clears when an actor finishes 
   assert.deepEqual(applyEvents(first, [room()]).ensembleActivity, {});
 });
 
-test("a private route shows detailed blocks, preserves delivery mode, and returns to the public scene", () => {
+test("a private chat shows messages using the same projection as other chats", () => {
   const start = applyEvents(initial, [room(false), opened(scene, { blocks: [speech("public")] })]);
   const direct = applyEvents(start, [
     opened(privateChat, { private_participant: "alice", private_in_story: false, blocks: [{ id: "tool", tool: "inspect" }] }),
     { kind: "delta", ...scope, conversation: privateChat, block: "thought", type: "reasoning", text: "Debugging" },
     { kind: "ensemble_message", ...scope, conversation: scene, item: speech("not-private") },
+    { kind: "ensemble_message", ...scope, conversation: privateChat, item: speech("in-chat") },
   ]);
   assert.equal(direct.privateParticipant, "alice");
-  assert.equal(direct.privateInStory, false);
-  assert.equal(direct.returnConversation, scene);
-  assert.deepEqual(direct.panes.ensemble.map((block) => block.id), ["tool", "thought"]);
-  const back = applyEvents(direct, [opened(direct.returnConversation, { blocks: [speech("public")] })]);
+  assert.deepEqual(direct.panes.ensemble.map((block) => block.id), ["in-chat"]);
+  const back = applyEvents(direct, [opened("")]);
   assert.equal(back.privateParticipant, "");
-  assert.deepEqual(back.panes.ensemble, [speech("public")]);
+  assert.deepEqual(back.panes.ensemble, []);
+});
+
+test("world activity survives camera switches and live reveals keep their elapsed time", () => {
+  const live = { ...speech("live", "Check the relay"), reveal_ms: 3000, reveal_elapsed_ms: 1200 };
+  const current = applyEvents(initial, [room(), activity("EnvAgent", ""), opened(scene, {
+    copilot_camera: true, blocks: [live],
+  })]);
+  const message = current.panes.ensemble[0];
+  const elapsed = performance.now() - message.reveal_started;
+  assert.ok(elapsed >= 1200 && elapsed < 2500);
+  assert.deepEqual(speakers(current, ""), ["EnvAgent"]);
+  const otherScene = applyEvents(current, [opened("porch", { activity: [] })]);
+  assert.deepEqual(speakers(otherScene, ""), ["EnvAgent"]);
+  assert.deepEqual(speakers(applyEvents(otherScene, [activity("EnvAgent", "", false)]), ""), []);
+});
+
+test("network recovery belongs to one loaded room independently of manual pause", () => {
+  const state = applyEvents(initial, [room(), { kind: "room_pause", ...scope, paused: true },
+    { kind: "room_network", ...scope, state: "failed" }]);
+  assert.equal(state.roomNetwork, "failed");
+  const ignored = applyEvents(state, [{ kind: "room_network", ...scope, chat: "other", state: "" }]);
+  assert.equal(ignored.roomNetwork, "failed");
+  const recovered = applyEvents(ignored, [{ kind: "room_network", ...scope, state: "retrying" },
+    { kind: "room_network", ...scope, state: "" }]);
+  assert.equal(recovered.roomNetwork, "");
+  assert.equal(recovered.roomPause.paused, true);
 });

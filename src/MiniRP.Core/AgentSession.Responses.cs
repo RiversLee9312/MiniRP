@@ -203,10 +203,11 @@ public sealed partial class AgentSession
             switch (message.GetString("role"))
             {
                 case "system":
+                    var systemText = MessageAttachments.RequestText(message);
                     if (ReferenceEquals(message, messages[0]))
-                        instructions.AppendLine(message.GetString("content"));
+                        instructions.AppendLine(systemText);
                     else
-                        input.AddNode(new JsonObject { ["role"] = "developer", ["content"] = message.GetString("content") });
+                        input.AddNode(new JsonObject { ["role"] = "developer", ["content"] = systemText });
                     break;
                 case "tool":
                     input.AddNode(new JsonObject { ["type"] = "function_call_output", ["call_id"] = message.GetString("tool_call_id"), ["output"] = message.GetString("content") });

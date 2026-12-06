@@ -190,7 +190,7 @@ Sur Android ou dans la WebUI de bureau, ouvrez Paramètres → Modèles et fourn
 
 La description audio comprend les paroles intelligibles et les sons pertinents. Utilisez Gemini ou un service compatible OpenAI Chat Completions acceptant les entrées audio. Si une conversion est requise, la description peut se limiter aux 30 premières secondes ; le modèle reçoit les limites du segment.
 
-Si le fournisseur ne publie pas les modalités d’entrée, activez « Utiliser la description d’image » ou « Utiliser la description audio » dans les réglages du modèle de chat. La demande de description contient uniquement la pièce jointe correspondante et les instructions de description.
+Si les capacités d’entrée du modèle de conversation sont inconnues, les descriptions sont activées par défaut dès qu’un modèle de description correspondant est configuré. Les deux types de description peuvent être désactivés séparément dans les paramètres du modèle de conversation. Chaque demande contient uniquement la pièce jointe concernée et les instructions de description.
 
 La compatibilité dépend des modèles, appels d’outils et paramètres de raisonnement effectivement pris en charge. Les tests de protocole utilisent des jeux de données locaux, sans tester chaque service avec une vraie clé. Les connexions aux comptes cloud et les authentifications signées propres aux plateformes sortent de la configuration actuelle par clés.
 

@@ -14,11 +14,29 @@ internal sealed class ToolFailure(string message, string code, string phase, str
 
 internal static class ToolDiagnostics
 {
+    internal static JsonNode? ParsePayload(string json)
+    {
+        var value = JsonNode.Parse(json);
+        // Materialize all dictionaries before display or execution. JsonDocument's duplicate
+        // validator initializes a cryptographic hash seed through OpenSSL on Linux-bionic.
+        try { ValidateProperties(value); }
+        catch (ArgumentException error) { throw new JsonException("JSON properties must have unique names within each object.", error); }
+        return value;
+    }
+
+    private static void ValidateProperties(JsonNode? value)
+    {
+        if (value is JsonObject obj)
+            foreach (var property in obj) ValidateProperties(property.Value);
+        else if (value is JsonArray array)
+            foreach (var item in array) ValidateProperties(item);
+    }
+
     internal static JsonObject ReadArguments(string arguments)
     {
         try
         {
-            return JsonNode.Parse(arguments) switch
+            return ParsePayload(arguments) switch
             {
                 JsonObject value => value,
                 null => new(),
@@ -28,6 +46,9 @@ internal static class ToolDiagnostics
         }
         catch (JsonException error)
         {
+            if (error.LineNumber is null)
+                throw new ToolFailure(error.Message, "invalid_arguments", "arguments",
+                    "Remove duplicate properties and resend the arguments as an object.");
             var line = (error.LineNumber ?? 0) + 1;
             var column = (error.BytePositionInLine ?? 0) + 1;
             throw new ToolFailure($"Tool arguments contain invalid JSON on line {line}, byte {column}.",

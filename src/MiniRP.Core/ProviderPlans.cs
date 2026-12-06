@@ -52,6 +52,12 @@ internal static class ProviderPlans
         ["model"] = plan.Model, ["subscription"] = true
     });
 
-    internal static Plan? Find(Provider provider) => Array.Find(Plans, plan =>
-        plan.Url == provider.Url.TrimEnd('/') && plan.Protocol == provider.Protocol);
+    internal static Plan? Find(Provider provider)
+    {
+        if (!Uri.TryCreate(provider.Url, UriKind.Absolute, out var url)) return null;
+        var endpoint = url.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        if (endpoint == "https://opencode.ai/zen/go/v1" && provider.Protocol is "openai" or "responses" or "anthropic")
+            return new("OpenCode Go", endpoint, Protocol: provider.Protocol, Wire: Gateway.OpenCodeGo);
+        return Array.Find(Plans, plan => plan.Url == endpoint && plan.Protocol == provider.Protocol);
+    }
 }

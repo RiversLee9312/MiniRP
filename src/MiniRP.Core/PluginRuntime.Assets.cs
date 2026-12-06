@@ -23,16 +23,23 @@ internal sealed partial class PluginRuntime
         return (owner, PluginPackage.Identifier(id));
     }
 
-    private AssetContent OpenAsset(string url, PluginPackage? caller, JsonObject options, JsonObject environment, JsonObject? attachment = null)
+    private AssetContent OpenAsset(string url, PluginPackage? caller, JsonObject options, JsonObject environment,
+        JsonObject? attachment = null, bool agentRead = false)
     {
         var preset = environment.GetString("preset");
         var (package, asset) = ResolveAssetDeclaration(url, caller, preset);
+        var role = environment.GetString("_library_role", environment.GetString("agent"));
+        if (role == "copilot-search") role = "search";
+        var checkLibrary = agentRead || (caller is not null && role.Length > 0);
+        if (checkLibrary && !CanUseLibraryAsset(package, asset.Id, role))
+            throw new UnauthorizedAccessException("The library restricts read access for this Agent.");
         if (JsonValues.Serialize(options).Length > 8192) throw new InvalidDataException("Asset options exceed 8 KiB.");
-        var writable = asset.Writable && WorkspaceIds.IsValid(preset);
-        if (writable && WritableAssetPath(package, preset, asset.Id) is var path && File.Exists(path))
+        var hasWritableStorage = asset.Writable && WorkspaceIds.IsValid(preset);
+        var writable = hasWritableStorage && (!checkLibrary || CanUseLibraryAsset(package, asset.Id, role, write: true));
+        if (hasWritableStorage && WritableAssetPath(package, preset, asset.Id) is var path && File.Exists(path))
         {
             return new(asset.MimeType, new FileInfo(path).Length,
-                token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: true, ChangeEvent: asset.ChangeEvent);
+                token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: writable, ChangeEvent: asset.ChangeEvent);
         }
         if (asset.Type == "file")
         {
@@ -140,7 +147,7 @@ internal sealed partial class PluginRuntime
     internal AssetContent OpenAgentAsset(string url, string publisher, string signer, JsonObject environment, JsonObject? options = null)
     {
         var package = AssetPublisher(publisher, signer, environment.GetString("preset"));
-        return OpenAsset(url, package, options ?? new(), environment);
+        return OpenAsset(url, package, options ?? new(), environment, agentRead: true);
     }
 
     private PluginPackage AssetPublisher(string publisher, string signer, string preset)
@@ -226,7 +233,7 @@ internal sealed partial class PluginRuntime
         await foreach (var bytes in ReadChunks(source, ct)) yield return bytes;
     }
 
-    private static async IAsyncEnumerable<byte[]> ReadChunks(Stream input, [EnumeratorCancellation] CancellationToken ct)
+    internal static async IAsyncEnumerable<byte[]> ReadChunks(Stream input, [EnumeratorCancellation] CancellationToken ct)
     {
         while (true)
         {

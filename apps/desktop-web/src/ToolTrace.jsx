@@ -1,6 +1,6 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { parseTree } from "jsonc-parser";
-import { Icon, IconButton } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
 import { OpenUi } from "./OpenUi.jsx";
 
 const fieldLimit = 180;
@@ -10,7 +10,7 @@ const nodeText = (source, node) => source.slice(node.offset, node.offset + node.
 function FoldedField({ prefix, suffix, preview, render }) {
   const [visited, setVisited] = useState(false);
   return <details className="trace-json-field" onToggle={(event) => { if (event.target === event.currentTarget && event.currentTarget.open) setVisited(true); }}>
-    <summary onClick={() => setVisited(true)}><Icon name="expand_more" /><span>{prefix}<span className="trace-json-preview">{preview}</span>{suffix}</span></summary>
+    <summary onClick={() => setVisited(true)}><DisclosureChevron direction="end" /><span>{prefix}<span className="trace-json-preview">{preview}</span>{suffix}</span></summary>
     {visited && <div className="trace-json-children">{render()}</div>}
   </details>;
 }
@@ -49,13 +49,8 @@ function JsonValue({ source, node, name, suffix = "", depth = 0 }) {
   return contents();
 }
 
-function PresentedTool({ active, presentation, blockId, phase, view, t, fallback }) {
+function PresentedTool({ presentation, blockId, phase, view, t, fallback }) {
   const [rendered, setRendered] = useState(null);
-  useEffect(() => {
-    if (!active || rendered !== null) return;
-    const timeout = setTimeout(() => setRendered(false), 5000);
-    return () => clearTimeout(timeout);
-  }, [active, rendered]);
   if (rendered === false) return fallback;
   const block = {
     id: blockId, open_ui: presentation.program, open_ui_title: presentation.title,
@@ -63,15 +58,15 @@ function PresentedTool({ active, presentation, blockId, phase, view, t, fallback
   };
   const identity = JSON.stringify([view.scope.preset, view.scope.room, view.scope.conversation, blockId, phase]);
   return <>
-    <OpenUi {...view} block={block} identity={identity} t={t} toolPresentation eager={active} onRenderStatus={setRendered} />
+    <OpenUi {...view} block={block} identity={identity} t={t} toolPresentation onRenderStatus={setRendered} />
     <details className="trace-json-source">
-      <summary><Icon name="expand_more" />JSON</summary>
+      <summary><DisclosureChevron />JSON</summary>
       {fallback}
     </details>
   </>;
 }
 
-export const ToolTrace = memo(function ToolTrace({ source, title, t, presentation, active, blockId, phase, view }) {
+export const ToolTrace = memo(function ToolTrace({ source, title, t, presentation, blockId, phase, view }) {
   const presentationKey = useMemo(() => presentation?.program
     && JSON.stringify([presentation.program, presentation.title, presentation.state]), [presentation]);
   const { text, node } = useMemo(() => {
@@ -95,6 +90,6 @@ export const ToolTrace = memo(function ToolTrace({ source, title, t, presentatio
       <IconButton icon="content_copy" label={t("copy")} onClick={() => navigator.clipboard.writeText(text)} />
     </div>
     {presentationKey ? <PresentedTool key={presentationKey}
-      {...{ active, presentation, blockId, phase, view, t, fallback }} /> : fallback}
+      {...{ presentation, blockId, phase, view, t, fallback }} /> : fallback}
   </section>;
 });

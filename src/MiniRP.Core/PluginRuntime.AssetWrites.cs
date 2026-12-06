@@ -59,7 +59,8 @@ internal sealed partial class PluginRuntime
             ?? throw new UnauthorizedAccessException("The Asset owner is unavailable.");
         var preset = WorkspaceIds.Require(environment.GetString("preset"));
         RequireScope(package, preset);
-        if (package.Assets?.GetValueOrDefault(id)?.Writable != true)
+        if (package.Assets?.GetValueOrDefault(id)?.Writable != true ||
+            !CanUseLibraryAsset(package, id, environment.GetString("_library_role", environment.GetString("agent")), write: true))
             throw new UnauthorizedAccessException("This Asset is read-only.");
         return (package, preset, id);
     }

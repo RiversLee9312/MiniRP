@@ -12,6 +12,7 @@ const host = window.MiniRPSurface;
 const container = document.getElementById("surface");
 const root = createRoot(container);
 const desktop = document.documentElement.dataset.host === "desktop";
+const nativeDocument = new URLSearchParams(location.search).get("document");
 const toolPresentation = document.documentElement.dataset.surface === "tool-presentation";
 let initialState;
 let preview;
@@ -36,7 +37,7 @@ const desktopLight = desktop && desktopTypography(defaultLightTheme);
 const desktopDark = desktop && desktopTypography(defaultDarkTheme);
 
 function post(type, data = {}) {
-    host?.postMessage(JSON.stringify({ type, ...data }));
+    host?.postMessage(JSON.stringify({ type, document: nativeDocument, ...data }));
 }
 
 class RenderBoundary extends Component {

@@ -178,3 +178,7 @@ globalThis.handlers = {
 Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` が空になります。CLI stdio モードには対話型 Picker はありません。ファイル ID はホストの参照であり、権限を受け取った呼び出し内のみで開けます。
 
 添付形式は `{id,name,mimeTypes,handler,thumbnail?}` を宣言します。ハンドラーは `event.attachment` からファイルを取得し、モデルに最大 64000 文字の `{text}` を返します。変換した添付はリクエスト内ではテキストで表し、元のファイルは会話とともに保存します。`thumbnail` は PNG、JPEG、WebP のいずれかの非公開画像 Asset ID です。ホストが動的リソースに添付参照をバインドし、UI が必要時に Asset URL で取得して個別に表示します。
+
+## 知識ライブラリ
+
+署名済みプラグインは `libraries` でライブラリを宣言し、`asset` と `entries` で公開 Asset を参照します。`access.read` と `access.write` に Agent の役割を指定します。`"*"` は全役割、空の配列は許可なしです。読み取りを省略すると全役割が閲覧でき、書き込みを省略すると読み取り専用になります。編集には読み取り権限と、対象プリセットで有効なプラグイン、および `"writable": true` が必要です。`search_library` は編集の可否を返します。`read_library_entry` で読み、`write_library_entry` で更新します。長文は `assets` の `grep` で読めます。`cache_library_research` は検索結果とページを元の範囲で保存します。世界の事実は Room や分岐に保存され、EnvAgent は事実とプリセットの知識を編集できます。Asset URL を `send_message` や `reply` で共有しても所有者の権限設定が適用されます。

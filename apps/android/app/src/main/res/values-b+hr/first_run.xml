@@ -7,13 +7,16 @@
     <string name="setup_official_download">Službeno preuzimanje</string>
     <string name="setup_connect_provider">Poveži uslugu umjetne inteligencije</string>
     <string name="setup_provider_detail">Pružatelj usluge pokreće model. Odaberite njegov predložak za unos podataka za povezivanje. Ako je potreban API ključ, uzmite ga na web-mjestu pružatelja.</string>
+    <string name="setup_per_request_warning">Izbjegavajte tradicionalne RP API-je koji naplaćuju svaki zahtjev. Jedna radnja može pokrenuti više zahtjeva i brzo potrošiti kvotu.</string>
     <string name="setup_unsure">Ne znam</string>
     <string name="setup_choose_model">Odaberi model</string>
     <string name="setup_model_detail">Odaberite model pružatelja %1$s za prve razgovore.</string>
     <string name="setup_model_fallback">Provjerite adresu i ključ API-ja pa pokušajte ponovo. Ako pružatelj ne prikazuje modele, unesite točan ID modela s njegova web-mjesta.</string>
     <string name="add_model_by_id">Dodaj model prema ID-u</string>
-    <string name="setup_use_model">Upotrijebi ovaj model</string>
+    <string name="setup_use_model">Upotrijebi ove modele</string>
     <string name="setup_next">Nastavi</string>
+    <string name="setup_media_title">Opisi slika i zvuka</string>
+    <string name="setup_media_detail">Neobavezno. Odaberite zasebne modele za opis slika i zvuka ako ih model za razgovor ne može obraditi.</string>
     <string name="setup_effort_title">Koliko bi model trebao razmišljati?</string>
     <string name="setup_effort_detail">Razina razmišljanja određuje koliko će vremena umjetna inteligencija posvetiti zadatku prije odgovora. Za složenu priču ili dodatak počnite s najvišom razinom. Za brzi razgovor isprobajte nižu. Više razine mogu tražiti više vremena i potrošiti više dostupne kvote. Razinu možete promijeniti u Postavke → Modeli.</string>
     <string name="setup_help_title">Pomoć pri postavljanju MiniRP-a</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopiraj upit</string>
     <string name="setup_help_web">Pretraživanje i dohvaćanje web-stranica</string>
     <string name="setup_help_intro">Prvi put upotrebljavam MiniRP za Android. Odgovorite mi na jeziku %1$s. Regija uređaja je %2$s. Najprije pročitajte službeni vodič za MiniRP na %3$s. Javite mi ako ga ne možete otvoriti.</string>
+    <string name="setup_professional_description">Prikazuje odabir modela u razgovorima i alate za otklanjanje pogrešaka u likovima.</string>
+    <string name="setup_done">Gotovo</string>
+    <string name="setup_help_tier_prompt">Pomozi mi odabrati modele za tri razine MiniRP-a. Za glavne agente (razgovor, svijet i predložak) prednost imaju pouzdani pozivi alata, praćenje uputa i kontekst za duge scene. Za pomoćne agente (pretraživanje, preglednik i dodaci) traži stabilnu upotrebu alata, dosljedne rezultate i razumno kašnjenje. Za rutinske zadatke poput naslova odaberi brz i povoljan model. Modeli za opis slika i zvuka zasebni su i neobavezni; provjeri odgovarajući unos i odabrani protokol. Za svaku preporuku navedi točnu oznaku modela iz aktualnog kataloga mog pružatelja, razlog i jednu alternativu ako postoji. Isti model može poslužiti na više razina.</string>
+    <string name="setup_help_no_per_request_rp">Nikad nemoj preporučiti ili postaviti tradicionalni API za igranje uloga (RP API) koji se naplaćuje po zahtjevu. Jedna radnja u MiniRP-u može u petlji agenta pokrenuti više zahtjeva prema modelu, uključujući obradu rezultata alata i pozive podagenata, te brzo potrošiti kvotu. Najprije provjeri važeće službene uvjete naplate. Isključi takve API-je i kad jedna runda izgleda jeftino. Ako naplatu nije moguće provjeriti, reci to i nemoj preporučiti konfiguriranje usluge.</string>
 </resources>

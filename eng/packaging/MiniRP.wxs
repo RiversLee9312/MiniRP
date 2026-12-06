@@ -5,6 +5,8 @@
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of MiniRP is already installed." />
     <Property Id="MSIFASTINSTALL" Value="1" />
+    <!-- Replace every app-local file as one payload when the old product is removed after costing. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="MiniRPIcon" SourceFile="$(Payload)/minirp.exe" />
     <Property Id="ARPPRODUCTICON" Value="MiniRPIcon" />

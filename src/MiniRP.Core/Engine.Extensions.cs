@@ -16,6 +16,10 @@ public sealed partial class Engine
         {
             switch (command.GetString("op"))
             {
+                case "preset_avatar_open":
+                    response["result"] = PresetAvatars.Open(Workspace, plugins, command.GetString("preset"),
+                        command.GetString("participant"), command.GetString("url"));
+                    break;
                 case "preset_background_open":
                     var workspace = Workspace;
                     var background = workspace.Config.GetObject("appearance").GetString("background_url");
@@ -63,7 +67,8 @@ public sealed partial class Engine
     {
         var workspace = Workspace;
         var container = workspace.ChatId;
-        var ensembleChat = operationEnsembleChat.Length > 0 ? operationEnsembleChat : activeEnsembleChat;
+        var ensembleChat = roomMailRouting.Value is not null ? "" :
+            operationEnsembleChat.Length > 0 ? operationEnsembleChat : activeEnsembleChat;
         var chat = ensemble is null ? container : ensembleChat;
         return new()
         {
@@ -115,7 +120,8 @@ public sealed partial class Engine
                 ["preset"] = Workspace.PresetId },
             "loaded" when name == "room.loaded" => new JsonObject { ["room"] = item.GetObject("chat").GetString("id"),
                 ["preset"] = item.GetString("preset"), ["config"] = JsonValues.Clone(item["config"]),
-                ["chats"] = JsonValues.Clone(item["ensemble_chats"]) },
+                ["chats"] = new JsonArray(item.GetArray("ensemble_chats")
+                    .Where(chat => chat.GetString("group") != EnsembleConversation.PrivateGroup).Select(JsonValues.Clone).ToArray()) },
             _ => item
         };
         var context = PluginEnvironment(role);
@@ -289,7 +295,7 @@ public sealed partial class Engine
 
     private void ShowHome(string preset, bool notify = true)
     {
-        CloseRoomCharacters();
+        CloseRoomAgents();
         containers.Select(null);
         var next = new Workspace(Workspace.Root, seedDefaultPreset: false);
         if (preset.Length == 0 && seedDefaultPreset) preset = next.InitialPreset().Id;
@@ -365,14 +371,14 @@ public sealed partial class Engine
         var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(Workspace.Root, preset));
         if (!File.Exists(database)) return;
         using (var db = MemoryDb.ReadOnly(database))
-            if (!db.HasEntriesTable() || !AgentSession.HasPendingSystemMessages(db)) return;
+            if (!db.HasEntriesTable() || !AgentSession.HasPendingSystemMessages(db) && !AgentSession.HasPendingSteers(db)) return;
 
         EnsurePresetSession();
         Emit(new() { ["kind"] = "busy", ["value"] = true });
         try
         {
             await RunMessage("preset",
-                "Respond to the PluginAgent status updates above. Continue the user's outstanding request when appropriate and tell the user what completed or what needs attention.",
+                "Process PluginAgent messages and status updates in your inbox. Continue the user's outstanding request when appropriate.",
                 false, new(), token, inputRole: "system", hiddenInput: true, userInitiated: false);
         }
         finally
@@ -504,14 +510,26 @@ public sealed partial class Engine
         }
         if (op == "steer")
         {
-            if (!activePreset || !plugins.WhileCurrent(package, targetPreset, () => Volatile.Read(ref inbox)?.TryPost(target, agent, new()
+            if (agent is "chat" or "env")
+            {
+                var workspace = Workspace;
+                lock (workspace.RoomGate)
+                {
+                    if (!ReferenceEquals(workspace, Workspace) || !activePreset ||
+                        !plugins.WhileCurrent(package, targetPreset, () => QueuePluginRoomSteer(
+                            package.Id, agent, target, conversation, RequireText(args), args.GetBoolean("system"))))
+                        throw new InvalidOperationException("Choose an active room agent to receive the message.");
+                }
+                return new JsonObject { ["accepted"] = true };
+            }
+            if (!activePreset || !plugins.WhileCurrent(package, targetPreset, () => InteractiveInbox(agent)?.TryPost(target, agent, new()
                 { ["text"] = RequireText(args), ["role"] = args.GetBoolean("system") ? "system" : "user" },
                     agent == "chat" ? conversation : "") == true))
                 throw new InvalidOperationException("That conversation is not generating.");
             return new JsonObject { ["accepted"] = true };
         }
         if (op == "insertSystemMessage" && activePreset && (agent != "chat" || ensemble is null) &&
-            plugins.WhileCurrent(package, targetPreset, () => Volatile.Read(ref inbox)?.TryPost(target, agent, new()
+            plugins.WhileCurrent(package, targetPreset, () => InteractiveInbox(agent)?.TryPost(target, agent, new()
             { ["text"] = RequireText(args), ["role"] = "system" }) == true))
             return new JsonObject { ["accepted"] = true };
         if (op is not ("createChat" or "createRoom" or "createPreset" or "send" or "insertSystemMessage" or "renameChat" or "renameRoom" or "generateTitle" or "setSearchMode" or "setWorldDate" or "setPrompt" or "branchChat"))
@@ -552,6 +570,7 @@ public sealed partial class Engine
         // Mutations can be requested from a tool callback while the workspace queue is occupied.
         Dispatch(command);
         return new JsonObject { ["queued"] = true, ["request"] = command.GetString("request") };
+
     }
 
     private string SessionFile(string role, string preset, JsonObject args, JsonObject context)

@@ -27,23 +27,58 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
         {
             ["path"] = Tools.String(),
             ["value"] = Tools.String()
-        }, "path", "value"), Tools.Define("append_item", "Append canon or world.rules item.", new()
+        }, "path", "value"), Tools.Define("append_item", "Append a world.rules item. Use the library skill for setting facts and detailed rules.", new()
         {
             ["path"] = Tools.String(),
             ["value"] = Tools.String()
-        }, "path", "value"), Tools.Define("remove_item", "Remove canon or world.rules item by zero-based index.", new()
+        }, "path", "value"), Tools.Define("remove_item", "Remove a world.rules item by zero-based index. Use the library skill to edit knowledge entries.", new()
         {
             ["path"] = Tools.String(),
             ["index"] = Tools.Integer()
         }, "path", "index"));
-        tools.AddNode(Tools.Define("configure_experience", "Set the agreed conversation mode, delegated search choice and initial ensemble. For an ensemble supply agents [{id,name,prompt}] and shared scenes as chats [{name,members:[agent IDs]}]. Set ensemble.direct_messages_in_story to true for in-story private messages, or false for out-of-character system messages only. The app assigns chat UUIDs.", new()
+        tools.AddNode(Tools.Define("configure_experience", "Set the agreed mode and delegated search. Put the player character in ensemble.player and the supporting cast in ensemble.agents. Supply ensemble.groups, ensemble.chats and loading_messages in the user's language. Use ensemble.private_chat_group {name,prompt} for character debugging and explain the out-of-character system messages. Pass null to disable it or omit it to keep the existing choice. Leave out the retired direct_messages_in_story flag when copying an older definition. The app assigns chat UUIDs when omitted.", new()
         {
             ["mode"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("character", "ensemble", "tabletop") },
             ["agentic_search"] = Tools.Boolean(),
             ["ensemble"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true,
-                ["properties"] = new JsonObject { ["direct_messages_in_story"] = Tools.Boolean() } }
+                ["properties"] = new JsonObject {
+                    ["loading_messages"] = new JsonObject { ["type"] = "array", ["maxItems"] = 8,
+                        ["items"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 120 },
+                        ["description"] = "Three to six short, distinct, spoiler-free scenes from the preset shown during room loading. Use an empty list only if the user wants no captions." },
+                    ["player"] = new JsonObject { ["type"] = "object",
+                        ["description"] = "The same player identity for manual play and Copilot. Reserve its ID for the player.",
+                        ["properties"] = new JsonObject { ["id"] = Tools.String(), ["name"] = Tools.String(), ["prompt"] = Tools.String() },
+                        ["required"] = new JsonArray("id", "name") },
+                    ["agents"] = new JsonObject { ["type"] = "array", ["minItems"] = 2, ["maxItems"] = 24,
+                        ["items"] = new JsonObject { ["type"] = "object",
+                            ["properties"] = new JsonObject { ["id"] = Tools.String(), ["name"] = Tools.String(), ["prompt"] = Tools.String() },
+                            ["required"] = new JsonArray("id", "name") } },
+                    ["chats"] = new JsonObject { ["type"] = "array", ["minItems"] = 1,
+                        ["items"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject
+                            { ["id"] = Tools.String(), ["name"] = Tools.String(), ["group"] = Tools.String(),
+                                ["members"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["uniqueItems"] = true, ["items"] = Tools.String(),
+                                    ["description"] = "Supporting cast IDs. The room manages the player's membership and presence." } },
+                            ["required"] = new JsonArray("name", "group", "members") } },
+                    ["private_chat_group"] = new JsonObject { ["type"] = new JsonArray("object", "null"),
+                        ["properties"] = new JsonObject { ["name"] = Tools.String(), ["prompt"] = Tools.String() },
+                        ["required"] = new JsonArray("name", "prompt") },
+                    ["groups"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object",
+                        ["properties"] = new JsonObject { ["id"] = Tools.String(), ["name"] = Tools.String(), ["singleThreaded"] = Tools.Boolean(), ["prompt"] = Tools.String() },
+                        ["required"] = new JsonArray("id", "name", "singleThreaded") } } } }
         }, "mode", "agentic_search"));
         tools.AddNode(Tools.Define("list_chat_backgrounds", "List image, GIF and video Asset URLs declared by installed plugins belonging to this preset."));
+        tools.AddNode(Tools.Define("set_character_avatar", "Set an ensemble character's avatar, including the player character. Use a PNG, JPEG or WebP image Asset URL from this session, up to 4 MiB. Pass an empty avatar_url to remove it.", new()
+        {
+            ["character"] = Tools.String(), ["avatar_url"] = Tools.String()
+        }, "character", "avatar_url"));
+        tools.AddNode(Tools.Define("configure_copilot", "Enable automatic play for the player character in this preset. Supply the player's role and knowledge in player_prompt. Copilot asks the player before decisions that change the story's direction.", new()
+        {
+            ["enabled"] = Tools.Boolean(), ["player_prompt"] = Tools.String()
+        }, "enabled"));
+        tools.AddNode(Tools.Define("configure_env_chat", "Set EnvAgent's display identity for visible chat posts. It may be a game master, narrator, or status announcer. Set identity to an empty string to disable posting.", new()
+        {
+            ["identity"] = Tools.String()
+        }, "identity"));
         tools.AddNode(Tools.Define("configure_date", "Choose the calendar source for this preset. Real follows the device's local date. Plugin lets a plugin advance each room's date. Optionally set initial_date for new plugin-managed rooms in YYYY-MM-DD format.", new()
         {
             ["mode"] = WorldCalendar.ModeSchema(), ["initial_date"] = Tools.String(),
@@ -53,13 +88,40 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
             ["background_url"] = Tools.String(), ["background_blur"] = Tools.Boolean(), ["theme_color"] = Tools.String(),
         }));
         if (setupPending)
-            tools.AddNode(Tools.Define("finish_preset_setup", "Complete setup after the user confirms the experience and search choice."));
+            tools.AddNode(Tools.Define("finish_preset_setup", "Complete setup after the user confirms the experience and search choice. For ensemble presets, set ensemble.loading_messages with configure_experience before finishing."));
         Task<JsonNode?> Apply(string name, JsonObject a, CancellationToken token)
         {
             if (name == "configure_experience")
                 return Task.FromResult<JsonNode?>(PresetDesign.SetExperience(config, a, () => world.ChatEntries(world.PresetId).Any()));
             if (name == "list_chat_backgrounds")
                 return Task.FromResult<JsonNode?>(plugins?.PresetBackgroundAssets(world.PresetId) ?? new JsonArray());
+            if (name == "set_character_avatar")
+                return SetAvatar(config, a, token);
+            if (name == "configure_copilot")
+            {
+                if (a["enabled"] is not JsonValue value || !value.TryGetValue<bool>(out var enabled))
+                    throw new ArgumentException("Set enabled to true or false.");
+                var copilot = (JsonObject)config.GetObject("copilot").DeepClone();
+                if (a.ContainsKey("player_prompt"))
+                {
+                    var prompt = a.GetString("player_prompt");
+                    if (prompt.Length > 16000) throw new ArgumentException("Use player instructions of up to 16,000 characters.");
+                    copilot["player_prompt"] = prompt;
+                }
+                copilot["enabled"] = enabled;
+                config["copilot"] = copilot;
+                return Task.FromResult<JsonNode?>(new JsonObject { ["staged"] = true, ["enabled"] = enabled });
+            }
+            if (name == "configure_env_chat")
+            {
+                if (a["identity"] is not JsonValue value || !value.TryGetValue<string>(out var identity))
+                    throw new ArgumentException("Provide a display name or an empty string.");
+                var env = config.GetObject("env_agent");
+                if (identity.Trim().Length == 0) env.Remove("chat_identity");
+                else env["chat_identity"] = PresetDesign.Name(identity);
+                if (env.Parent is null) config["env_agent"] = env;
+                return Task.FromResult<JsonNode?>(new JsonObject { ["staged"] = true, ["identity"] = env.GetString("chat_identity") });
+            }
             if (name == "configure_date")
             {
                 var mode = a.GetString("mode");
@@ -72,8 +134,7 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
                 return Task.FromResult<JsonNode?>(ConfigureAppearance(config, a));
             if (name == "finish_preset_setup")
             {
-                if (config.GetString("setup_status") != "draft" || !config.ContainsKey("chat_mode") || !config.ContainsKey("agentic_search"))
-                    throw new InvalidOperationException("Confirm the experience and delegated search choice with configure_experience first.");
+                PresetDesign.RequireSetupChoices(config);
                 config["setup_status"] = "complete";
                 return Task.FromResult<JsonNode?>(new JsonObject { ["completed"] = true });
             }
@@ -160,6 +221,9 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
         var guidance = "You are PresetAgent. Edit the preset with precise tool calls. Keep unrelated settings. Give new presets a short descriptive name. Set a tailored chat_agent.system_prompt and search_agent.system_prompt. Chat instructions support {date}. Use an empty prompt to restore defaults. " +
             "Set chat_agent.greeting_system_message to private scene and voice instructions for a requested opening or welcome. For a single-character or tabletop conversation, leave it empty when the conversation should wait for the user's first message. Explain changes briefly.\n" +
             "When asked to set a chat background, call list_chat_backgrounds, then configure_chat_appearance with an Asset declared by an installed plugin owned by this preset. Leave chat blur enabled unless the user requests clear playback. The theme normally follows the Asset; use theme_color for an explicit override.\n" +
+            "When choosing an ensemble character avatar, use set_character_avatar and the exact image Asset URL supplied by the user or available to this session. Ask before using a personal image as a character avatar if the user's intent is unclear.\n" +
+            "Use configure_env_chat when the experience calls for EnvAgent to speak in Chat. A tabletop GM, an off-screen narrator, or a status announcer can post under a display name in the user's language. Define its responsibilities in env_agent.system_prompt and coordinate them with chat_agent.system_prompt. Leave posting disabled when the user wants EnvAgent to work in the background.\n" +
+            "Use configure_copilot when the user wants automatic play. Give Copilot the player's role, preferences, opening objective, and what the player knows. Keep other characters and unrevealed outcomes in their own instructions.\n" +
             "Manage the calendar for the preset with configure_date. Use the real calendar for experiences that follow the device date. If the story advances on its own timeline, offer a plugin-managed calendar and agree on when its date advances and where new rooms start. Honor the user's preference and keep the existing calendar when dates are unrelated to the request. A scoped plugin can call harness.getWorldDate and harness.setWorldDate. EnvAgent can manually set the date of an existing room with its world-state skill.\n" +
             "Use inspect_preset to read the current staged preset before relying on existing settings. It reflects changes made by tools during this turn.\n" +
             "When delegating plugin work, pass exact Asset URLs and specify the user's preferred language for progress updates and reports. State any content languages the preset or plugin should support. PluginAgent shares this preset's Assets and container. You can inspect draft Asset URLs it returns with the assets skill.\n" +
@@ -188,6 +252,14 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
                 ["open_ui"] = """root = Col([Text("Return to this preset’s home to start a chat."), Button("Return to home", @ToAssistant("preset-home"))])"""
             });
         return answer.GetString("content");
+    }
+
+    private async Task<JsonNode?> SetAvatar(JsonObject config, JsonObject args, CancellationToken token)
+    {
+        if (args["avatar_url"] is not JsonValue value || !value.TryGetValue<string>(out var url))
+            throw new ArgumentException("Provide an image Asset URL or an empty string.");
+        return await PresetAvatars.Set(world, config, args.GetString("character"), url,
+            source => (session.Assets ?? throw new InvalidOperationException("Preset assets are unavailable.")).Open(source, new()), token);
     }
 
     private JsonObject ConfigureAppearance(JsonObject config, JsonObject args)

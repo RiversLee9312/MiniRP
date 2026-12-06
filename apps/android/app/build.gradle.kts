@@ -128,10 +128,11 @@ android {
     defaultConfig {
         // Android uses the application ID and signing key to preserve installed data on upgrade.
         applicationId = "com.minichat.app"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.3.6"
+        versionCode = 26
+        versionName = "1.3.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")
@@ -185,6 +186,7 @@ android {
                     .orElse(providers.gradleProperty("minichat.isolatedTest"))
             if (isolatedTest.orNull == "true") {
                 applicationIdSuffix = ".qa"
+                manifestPlaceholders["appLabel"] = "@string/app_name_beta"
             }
         }
         release {

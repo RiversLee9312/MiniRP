@@ -2,6 +2,14 @@
 
 # Gesprächsmodi und Räume
 
+## Automatisches Spiel mit Copilot
+
+Bitte PresetAgent im Vorlageneditor, Copilot zu aktivieren. `configure_copilot` setzt `enabled` und optional `player_prompt` für die Rolle, den Wissensstand und das anfängliche Ziel des Spielers. Copilot unterstützt einzelne Chats und Ensembles.
+
+Copilot verfolgt das Ziel des Spielers. Bei Entscheidungen, die die Handlung verändern, pausiert er und zeigt Optionen über dem Eingabefeld. Wähle eine aus oder schreibe eine eigene Antwort. Ansonsten dient das Feld für private Anweisungen an Copilot.
+
+Im Ensemble gelten für Copilot die Regeln der Chatgruppen. Beim Lesen anderer Chats zeigt ein schwebendes Fenster die aktuelle Szene. Tippe es an, um Copilot zu öffnen. Zurück führt zur vorherigen Seite. Im manuellen Modus trittst du unten bei und verlässt den Chat über das Ausgangssymbol oben. Eine Notiz kannst du über Weitere Optionen hinzufügen.
+
 <!-- doc-languages -->
 [简体中文](../../../presets/modes.md) · [繁體中文](../../zh-TW/presets/modes.md) · [English](../../en/presets/modes.md) · [日本語](../../ja/presets/modes.md) · [한국어](../../ko/presets/modes.md) · [Español](../../es/presets/modes.md) · [Français](../../fr/presets/modes.md) · **Deutsch**
 <!-- /doc-languages -->
@@ -28,22 +36,24 @@ Ein Ensemble-Raum benötigt mindestens zwei Figuren und einen Chat. PresetAgent 
 
 Gespräch, Erinnerungen und Skill-Zustand einer Figur werden über **Room und Figuren-ID** zugeordnet. Beim erneuten Öffnen setzt jede Figur ihre gespeicherte Sitzung fort. Ein neuer Room beginnt mit den Anfangsdefinitionen der Vorlage. Chatnachrichten bewahren Quelle und Absender und erreichen die berechtigten Figuren. Eine Figur kann ihre Beobachtungen später weitererzählen. Die Vorlage sollte mit ihren Regeln festlegen, ob dies erlaubt ist und welche Folgen es hat.
 
-Ein neuer Room öffnet sich, sobald alle Figuren vorbereitet sind und ihre Eröffnung abgeschlossen haben. Sie melden mit `room_progress` ihren Fortschritt und bestätigen mit `room_ready` das Verständnis ihrer Rolle und der Regeln. Liegen Einstiegsvorgaben vor, führt jede Figur einmal pro Raum ihre Eröffnung aus. Mit `my_chats` prüft sie ihre Gruppenchats, mit `chat_send` kann sie in keinem, einem oder mehreren davon sprechen. Spätere Nachrichten geben ihre Quelle an. Die Figuren entscheiden weiterhin, wo sie sprechen. Plugins können im Manifest je Rolle einen Höchstwert für den Vorbereitungsfortschritt angeben. [Fortschritt im Plugin deklarieren](../plugins/runtime.md#topic-5)
+Ein neuer Room öffnet sich, sobald alle Figuren vorbereitet sind und ihre Eröffnung abgeschlossen haben. Die Figuren entscheiden selbst, wann sie mit `room_progress` ihren Fortschritt melden. Sie melden den Höchstwert erst, wenn alle Aufgaben für das Laden einschließlich der in der Vorlage beschriebenen Eröffnung erledigt sind. Liegen Einstiegsvorgaben vor, führt jede Figur einmal pro Raum ihre Eröffnung aus. Mit `my_chats` prüft sie ihre Gruppenchats, mit `chat_send` kann sie in keinem, einem oder mehreren davon sprechen. Spätere Nachrichten geben ihre Quelle an. Die Figuren entscheiden weiterhin, wo sie sprechen. Plugins können im Manifest je Rolle einen Höchstwert für den Vorbereitungsfortschritt angeben. [Fortschritt im Plugin deklarieren](../plugins/runtime.md#topic-5)
 
 EnvAgent erstellt Gruppenchats mit `create_ensemble_chat`, ändert ihre Mitglieder mit `set_chat_members` und archiviert mit `delete_ensemble_chat` Chats, die aus der Handlung ausscheiden. Das Archiv bewahrt Nachrichten und Ausführungsspuren. Der Chat verschwindet aus der aktiven Liste, von ihm ausgelöste ausstehende Antworten werden gestoppt. Wer den Chat bei der Archivierung geöffnet hat, kehrt zur Raumübersicht zurück. [EnvAgent mit Plugins anleiten](../plugins/harness.md#topic-3)
 
 In der Raumübersicht von WebUI oder Android findest du unter Mehr → Archivierte Gruppenchats den Verlauf zum Lesen. Zurück führt wieder zur Archivliste.
 
-Die Szenenansicht zeigt öffentliche Beiträge und welche Figuren gerade nachdenken. Wähle unten rechts im Raum unter Privatnachrichten eine Figur für ein Einzelgespräch. Im privaten Chat kannst du auch ihre detaillierte Ausführungsspur ansehen.
+Der Raum zeigt Gruppen- und Privatchats gemeinsam in ihren jeweiligen Gruppen an. Der Profimodus unter Einstellungen → Aussehen und Verhalten blendet den Listenwechsel und die Modellauswahl im Eingabefeld ein.
 
-PresetAgent kann über `configure_experience` den Wert `ensemble.direct_messages_in_story` setzen. Bei `true` gehören Privatnachrichten zur Handlung. Bei `false` zeigt der Einstieg einen OOC-Hinweis für Kommunikation außerhalb der Rolle, und private Chats akzeptieren nur Systemnachrichten. Ältere Vorlagen ohne dieses Feld behalten die Kommunikation innerhalb der Handlung bei.
+PresetAgent aktiviert Privatchats über `ensemble.private_chat_group` in `configure_experience`. `name` benennt die Gruppe und `prompt` erklärt den Figuren ihre Verwendung und wer die Nachrichten sehen darf. `null` schaltet sie aus. Bestehende Privatchats behalten ihre IDs und den Verlauf. Die Figur unter `ensemble.player` hat beim manuellen Spiel und mit Copilot dieselbe Agent-ID.
 
 Über `configure_experience` und dessen Feld `ensemble.loading_messages` hinterlegt PresetAgent 3–6 abwechselnd angezeigte Zeilen in der Sprache des Nutzers. Jede Zeile beschreibt einen kurzen Eindruck von Orten, Alltagsbildern, Geräuschen oder Gegenständen der Welt. Geheimnisse, zukünftige Ereignisse und erfundene Fortschrittsangaben bleiben außen vor. Auf einer Raumstation etwa: „Vor dem Aussichtsfenster gleitet eine Reihe Signallichter vorbei.“ „An der Tafel vor dem Frachtraum hängt noch der Dienstplan von gestern Abend.“ Den tatsächlichen Vorbereitungsfortschritt zeigt die Oberfläche an.
 
 Beim Entwurf eines Ensembles sollte PresetAgent für jeden Zustandswert zuerst festhalten, wem er gehört, wer ihn sehen oder ändern darf und wie er synchronisiert wird.
 
 - **Room-Zustand** erfasst gemeinsame Fakten, Aufgabenphasen und öffentliche Ereignisse. Die maßgebliche Quelle ist der `room`-Zustand des Vorlagen-Plugins. Berechtigte Figuren bestätigen und ändern ihn mit den Fachwerkzeugen des Plugins. Lege Anfangswerte für neue Rooms und Bedingungen für den Szenenfortschritt fest.
-- **Chat-Zustand und Nachrichten** dienen den Absprachen, örtlichen Hinweisen und Mitteilungen innerhalb eines Chats. Strukturiert auszulesende Daten gehören in den `chat`-Zustand des Plugins. Figuren senden mit `chat_send` Nachrichten an ihre Chats. EnvAgent veröffentlicht gezielt mit `notify_chat`. Stabile Chat-IDs unterscheiden gleichnamige Kanäle.
+- **Chat-Zustand und Nachrichten** dienen den Absprachen, örtlichen Hinweisen und Mitteilungen innerhalb eines Chats. Strukturiert auszulesende Daten gehören in den `chat`-Zustand des Plugins. Figuren senden mit `chat_send` Nachrichten an ihre Chats. EnvAgent veröffentlicht gezielt mit `chat_send`. Stabile Chat-IDs unterscheiden gleichnamige Kanäle.
+
+Lege in PresetAgent einen Chat-Namen für EnvAgent fest, etwa Spielleitung, Erzähler oder Statusansage. `configure_env_chat` speichert den Namen in `env_agent.chat_identity`. Danach kann EnvAgent mit `chat_send` unter diesem Namen in normalen Chats und öffentlichen Ensemble-Chats posten. Ein leerer Name deaktiviert die Funktion. Bei älteren Presets ist sie anfangs deaktiviert. So kann EnvAgent ein Tischrollenspiel leiten, Statusmeldungen veröffentlichen oder die Handlung voranbringen. Die Prompts der Agents legen die Rollen fest.
 - **Private Informationen einer Figur** gehören in deren Sitzung, in Privatnachrichten oder in einen ausdrücklich auf die Figur beschränkten Plugin-Zustand. Geheimnisse eines Chats bleiben in dessen Geltungsbereich. Der Preset-Scope eignet sich für gemeinsame Regeln und Startvorlagen mehrerer Rooms.
 - **Synchronisierung:** Das Plugin prüft und speichert zuerst eine neue Revision und veröffentlicht dann eine Chatnachricht mit Quellenangabe für die betroffenen Figuren. Empfänger können den strukturierten Zustand per Plugin-Skill lesen und abonnieren und wichtige Fakten vor der nächsten Handlung mit der aktuellen Revision abgleichen. Wiederholbaren Ereignissen gibst du stabile IDs. Revisionsnummern zeigen parallele Änderungen an. Lies bei einem Konflikt vor der nächsten Entscheidung erneut.
 

@@ -71,6 +71,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         if (!SafePath(entry) || !isModule && !entry.EndsWith(".js", StringComparison.Ordinal))
             throw new InvalidDataException("Plugin entry must be a .js script or a .mjs module inside the archive.");
         var assets = signed ? ReadAssets(manifest, hashes!.ContainsKey) : new(StringComparer.Ordinal);
+        PluginRuntime.ValidateLibraries(manifest, signed, assets);
         if (signed) PluginActions.Validate(manifest);
         PluginRuntime.ValidateStateDeclarations(manifest, signed);
         PluginRuntime.ValidateToolPresentations(manifest, signed);

@@ -7,13 +7,16 @@
     <string name="setup_official_download">הורדה רשמית</string>
     <string name="setup_connect_provider">חיבור שירות בינה מלאכותית</string>
     <string name="setup_provider_detail">הספק מפעיל את המודל. בחרו בתבנית שלו כדי למלא את פרטי החיבור. אם נדרש מפתח API, קבלו אותו באתר הספק.</string>
+    <string name="setup_per_request_warning">מומלץ להימנע מממשקי RP מסורתיים שגובים תשלום לפי בקשה. פעולה אחת יכולה להפעיל כמה בקשות ולמצות את המכסה במהירות.</string>
     <string name="setup_unsure">לא ידוע לי</string>
     <string name="setup_choose_model">בחירת מודל</string>
     <string name="setup_model_detail">בחרו מודל מהספק %1$s לשיחות הראשונות.</string>
     <string name="setup_model_fallback">בדקו את כתובת ה־API ואת המפתח ונסו שוב. אם הספק לא מציג רשימת מודלים, הזינו את מזהה המודל המדויק מהאתר שלו.</string>
     <string name="add_model_by_id">הוספת מודל לפי מזהה</string>
-    <string name="setup_use_model">שימוש במודל הזה</string>
+    <string name="setup_use_model">שימוש במודלים האלה</string>
     <string name="setup_next">המשך</string>
+    <string name="setup_media_title">תיאורי תמונות ושמע</string>
+    <string name="setup_media_detail">רשות. אפשר לבחור מודלים נפרדים לתיאור תמונות ושמע אם מודל הצ׳אט לא יכול לקרוא אותם.</string>
     <string name="setup_effort_title">כמה זמן להקדיש לחשיבה?</string>
     <string name="setup_effort_detail">רמת החשיבה קובעת כמה זמן הבינה המלאכותית מקדישה לחשיבה לפני המענה. לסיפור מורכב או לתוסף כדאי להתחיל ברמה הגבוהה ביותר. לשיחה קצרה, נסו רמה נמוכה יותר. רמות גבוהות עשויות לדרוש יותר זמן ולצרוך יותר מהמכסה. אפשר לשנות את הרמה בהגדרות ← מודלים.</string>
     <string name="setup_help_title">עזרה בהגדרת MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">העתקת הנחיה</string>
     <string name="setup_help_web">חיפוש ואחזור דפי אינטרנט</string>
     <string name="setup_help_intro">אני משתמש ב־MiniRP ל־Android בפעם הראשונה. ענו לי בשפה %1$s. אזור המכשיר שלי הוא %2$s. קראו תחילה את המדריך הרשמי בכתובת %3$s. הודיעו לי אם אי אפשר לפתוח אותו.</string>
+    <string name="setup_professional_description">מציג בוררי מודלים בצ׳אטים וכלים לאיתור תקלות בדמויות.</string>
+    <string name="setup_done">סיום</string>
+    <string name="setup_help_tier_prompt">עזור לי לבחור מודלים לשלוש רמות ב-MiniRP. לסוכנים ראשיים (צ׳אט, עולם ותבנית), העדף קריאות כלים אמינות, ציות להוראות והקשר מספיק לסצנות ארוכות. לסוכני עזר (חיפוש, דפדפן ותוספים), חפש שימוש יציב בכלים, תוצאות עקביות וזמן תגובה סביר. למשימות שגרתיות כמו יצירת כותרות, בחר מודל מהיר וחסכוני. מודלים לתיאור תמונות וקול הם נפרדים ואופציונליים; ודא תמיכה בסוג הקלט המתאים ובפרוטוקול שנבחר. לכל המלצה ציין מזהה מדויק מהקטלוג העדכני של הספק שלי, נימוק וחלופה אחת אם קיימת. השתמש באותו מודל בכמה רמות כשזה מתאים.</string>
+    <string name="setup_help_no_per_request_rp">לעולם אל תמליץ ואל תגדיר ממשק מסורתי למשחקי תפקידים (RP API) שמחייב לפי בקשה. פעולה אחת ב-MiniRP יכולה להפעיל כמה בקשות למודל בלולאת הסוכן, כולל המשך עיבוד תוצאות מכלים וקריאות לסוכני משנה, ולכלות במהירות את המכסה. בדוק קודם את תנאי החיוב הרשמיים העדכניים. החרג ממשקים כאלה גם אם תור בודד נראה זול. אם אי אפשר לאמת את החיוב, ציין זאת ואל תמליץ להגדיר את השירות.</string>
 </resources>

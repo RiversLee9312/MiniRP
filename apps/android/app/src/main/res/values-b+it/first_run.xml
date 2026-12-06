@@ -7,13 +7,16 @@
     <string name="setup_official_download">Download ufficiale</string>
     <string name="setup_connect_provider">Collega un servizio IA</string>
     <string name="setup_provider_detail">Il fornitore è il servizio che esegue il modello. Scegli il suo modello di configurazione per inserire i dati di connessione. Se serve una chiave API, richiedila sul sito del fornitore.</string>
+    <string name="setup_per_request_warning">Evita le API RP tradizionali con addebito per richiesta. Una sola azione può generare più richieste ed esaurire rapidamente la quota.</string>
     <string name="setup_unsure">Non lo so</string>
     <string name="setup_choose_model">Scegli un modello</string>
     <string name="setup_model_detail">Scegli un modello di %1$s per le tue prime conversazioni.</string>
     <string name="setup_model_fallback">Controlla indirizzo e chiave API, poi riprova. Se il fornitore non elenca i modelli, inserisci l’ID esatto indicato sul suo sito.</string>
     <string name="add_model_by_id">Aggiungi modello per ID</string>
-    <string name="setup_use_model">Usa questo modello</string>
+    <string name="setup_use_model">Usa questi modelli</string>
     <string name="setup_next">Continua</string>
+    <string name="setup_media_title">Descrizioni di immagini e audio</string>
+    <string name="setup_media_detail">Facoltativo. Scegli modelli separati per descrivere immagini e audio se il modello di chat non riesce a leggerli.</string>
     <string name="setup_effort_title">Quanto deve ragionare?</string>
     <string name="setup_effort_detail">Il livello di ragionamento determina il tempo di riflessione dell’IA prima della risposta. Per una storia complessa o un plugin, parti dal livello più alto. Per una chat veloce, prova un livello inferiore. I livelli alti possono richiedere più tempo e quota. Puoi cambiarlo in Impostazioni → Modelli.</string>
     <string name="setup_help_title">Aiuto per configurare MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Copia istruzioni</string>
     <string name="setup_help_web">Ricerca e recupero di pagine web</string>
     <string name="setup_help_intro">È la prima volta che uso MiniRP per Android. Rispondi in %1$s. L’area geografica del dispositivo è %2$s. Prima leggi la guida ufficiale di MiniRP su %3$s. Avvisami se non riesci ad aprirla.</string>
+    <string name="setup_professional_description">Mostra i selettori dei modelli nelle chat e gli strumenti di debug dei personaggi.</string>
+    <string name="setup_done">Fine</string>
+    <string name="setup_help_tier_prompt">Aiutami a scegliere i modelli per i tre livelli di MiniRP. Per gli agenti principali (chat, mondo e preset), privilegia chiamate affidabili agli strumenti, rispetto delle istruzioni e contesto per scene lunghe. Per gli ausiliari (ricerca, browser e plugin), privilegia stabilità nell’uso degli strumenti, risultati coerenti e latenza ragionevole. Per attività di routine come la creazione dei titoli, scegli un modello rapido ed economico. I modelli per descrivere immagini e audio sono distinti e facoltativi. Verifica che supportino l’input corrispondente e il protocollo scelto. Per ogni opzione indica l’ID esatto dal catalogo aggiornato del mio fornitore, il motivo e un’alternativa se disponibile. Riusa lo stesso modello quando conviene.</string>
+    <string name="setup_help_no_per_request_rp">Non consigliare né configurare mai un’API tradizionale per giochi di ruolo (API RP) che addebita ogni richiesta. In MiniRP una sola azione può generare più richieste nel ciclo dell’agente, incluse l’elaborazione dei risultati degli strumenti e le chiamate ai sottoagenti. La quota può esaurirsi rapidamente. Verifica prima le condizioni ufficiali di fatturazione in vigore. Escludi queste API anche se un singolo turno sembra conveniente. Se non puoi verificare la tariffazione, dillo e non raccomandare di configurare il servizio.</string>
 </resources>

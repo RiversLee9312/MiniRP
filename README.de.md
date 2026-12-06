@@ -190,7 +190,7 @@ Wähle unter Android oder in der Desktop-WebUI unter Einstellungen → Modelle u
 
 Audiobeschreibungen erfassen verständliche Sprache und relevante Geräusche. Nutze Gemini oder einen OpenAI-Chat-Completions-kompatiblen Endpunkt mit Audioeingabe. Bei nötiger Konvertierung kann die Beschreibung auf höchstens die ersten 30 Sekunden begrenzt sein. Das Modell erhält die Zeitspanne.
 
-Gibt ein Anbieter die Eingabefähigkeiten nicht an, kannst du für das Gesprächsmodell „Bildbeschreibung verwenden“ oder „Audiobeschreibung verwenden“ aktivieren. Die Beschreibungsanfrage enthält nur den betreffenden Anhang und die Beschreibungsanweisung.
+Sind die Eingabefähigkeiten des Gesprächsmodells unbekannt, sind Beschreibungen standardmäßig aktiv, sobald das entsprechende Beschreibungsmodell eingerichtet ist. Bild- und Audiobeschreibungen lassen sich in den Modelleinstellungen einzeln ausschalten. Die Beschreibungsanfrage enthält nur den betreffenden Anhang und die Beschreibungsanweisung.
 
 Die Kompatibilität hängt von unterstützten Modellen, Werkzeugaufrufen und Denkparametern ab. Protokolltests verwenden lokale Testdaten. Nicht jeder Dienst wurde mit echten Schlüsseln getestet. Plattformspezifische Cloud-Anmeldungen und signierte Authentifizierung werden von der aktuellen Schlüsselkonfiguration nicht abgedeckt.
 

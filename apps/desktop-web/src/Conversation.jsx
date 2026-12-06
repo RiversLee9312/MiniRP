@@ -7,7 +7,7 @@ import { ToolTrace } from "./ToolTrace.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
 import { observeTraceClipping } from "./trace-clipping.js";
 import { transcriptTurns } from "./transcript-turns.js";
-import { FileChoice, Icon, IconButton } from "./ui.jsx";
+import { DisclosureChevron, FileChoice, Icon, IconButton } from "./ui.jsx";
 
 const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.jsx"));
 
@@ -17,7 +17,7 @@ function TraceDisclosure({ title, initialOpen = false, children }) {
   useLayoutEffect(() => observeTraceClipping(ref.current), []);
   return <details ref={ref} className="trace"
     open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><Icon name="expand_more" />{title}</summary>
+    <summary><DisclosureChevron />{title}</summary>
     <div className="trace-body">{children(open)}</div>
   </details>;
 }
@@ -51,7 +51,7 @@ function QuoteAttachment({ file, t, onRemove }) {
         <Icon name="format_quote" />
         <span className="quote-label">{t("quote_reply")}</span>
         <span className="quote-preview" dir="auto" aria-hidden="true">{file.text}</span>
-        <Icon name="expand_more" />
+        <DisclosureChevron />
       </summary>
       <blockquote dir="auto">{file.text}</blockquote>
     </details>
@@ -59,21 +59,73 @@ function QuoteAttachment({ file, t, onRemove }) {
   </div>;
 }
 
-function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true }) {
+export function useRevealedText(text, duration, started) {
+  const [sample, setSample] = useState(null);
+  useEffect(() => {
+    if (!text || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const start = started ?? performance.now();
+    if (performance.now() >= start + duration) return;
+    const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter().segment(text) : text;
+    const ends = [];
+    let end = 0;
+    for (const segment of segments) {
+      end += (segment.segment ?? segment).length;
+      ends.push(end);
+    }
+    let frame;
+    let shown = -1;
+    function reveal(time) {
+      const count = Math.floor(ends.length * Math.min(1, Math.max(0, (time - start) / duration)));
+      if (count !== shown) {
+        shown = count;
+        setSample(count < ends.length ? { text, duration, started, visible: text.slice(0, ends[count - 1] ?? 0) } : null);
+      }
+      if (count < ends.length) frame = requestAnimationFrame(reveal);
+    }
+    reveal(performance.now());
+    return () => cancelAnimationFrame(frame);
+  }, [text, duration, started]);
+  return sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
+}
+
+function useMarkdownReveal(ref, duration, started) {
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const elapsed = Math.max(0, performance.now() - (started ?? performance.now()));
+    if (elapsed >= duration) return;
+    const animation = element.animate([
+      { gridTemplateRows: `${elapsed / duration}fr` },
+      { gridTemplateRows: "1fr" },
+    ], { duration: duration - elapsed, easing: "linear" });
+    return () => animation.cancel();
+  }, [ref, duration, started]);
+}
+
+function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true }) {
   if (block.conversation && block.conversation !== scope.conversation)
     scope = { ...scope, conversation: block.conversation };
   const user = ["user", "system"].includes(block.kind || block.role);
+  const narration = (block.kind || block.role) === "system" && block.speaker && ["ChatAgent", "chat", undefined].includes(block.agent);
   const plugin = block.plugin_agent_name && block.plugin_status;
   const row = nested ? undefined : block.id;
   const display = (url, inline = false) => assetUrl(url, scope, { mode: "display", block: block.id, inline: inline ? "1" : "0" });
   const canBranch = branch && block.version && !nested;
-  const edit = canBranch && (block.kind || block.role) === "user" && !busy;
+  const edit = canBranch && ["user", "system"].includes(block.kind || block.role) && !narration && !branchBusy;
+  const canCopy = user && !narration && !nested && Boolean(block.content?.trim());
+  const revealed = useRevealedText(block.content, user ? block.reveal_ms : 0, block.reveal_started);
+  const reply = useRef(null);
+  useMarkdownReveal(reply, block.reveal_ms, block.reveal_started);
+  const markdown = renderMarkdown || block.reveal_ms > 0 ?
+    <Suspense fallback={<p className="plain" style={{ visibility: block.reveal_ms > 0 ? "hidden" : undefined }}>{block.content}</p>}>
+      <ReplyMarkdown {...{ block, openAction, display }} />
+    </Suspense> : <p className="plain">{block.content}</p>;
 
   if (block.kind === "reply_end") {
     return <div className="message-actions" data-transcript-row={row}>
       {block.reply && <IconButton icon="content_copy" label={t("copy")} onClick={() => navigator.clipboard.writeText(block.reply)} />}
       {canBranch && <IconButton icon="fork_right" label={t("branch_chat")}
-        disabled={busy} onClick={() => branch(block.id, "reply")} />}
+        disabled={branchBusy} onClick={() => branch(block.id, "reply")} />}
     </div>;
   }
 
@@ -81,8 +133,9 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
   if (!trace && !block.content && !block.open_ui && !plugin && !block.attachments?.length) return null;
 
   return <article id={row && rowPrefix ? rowPrefix + row : undefined} data-transcript-row={row}
-    data-branch-message={edit ? block.id : undefined} tabIndex={edit ? 0 : undefined} aria-haspopup={edit ? "menu" : undefined}
-    className={user ? "message user-message" : "message"}>
+    data-branch-message={edit ? block.id : undefined} data-copy-message={canCopy || undefined}
+    tabIndex={edit || canCopy ? 0 : undefined} aria-haspopup={edit || canCopy ? "menu" : undefined}
+    className={narration ? "message room-narration-card" : user ? "message user-message" : "message"}>
     {(block.speaker || plugin || (block.kind || block.role) === "system") &&
       <header className="message-label">
         {block.speaker || block.plugin_agent_name || t("system_message")}
@@ -92,19 +145,18 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
       </header>}
     {trace && <Trace block={block} expanded={expanded && Boolean(block.reasoning)} t={t} view={{ scope, locale, dark, theme }} />}
     {block.content && (user
-      ? <p className="plain">{block.content}</p>
-      : <div className="markdown assistant-reply">
-        {renderMarkdown ? <Suspense fallback={<p className="plain">{block.content}</p>}>
-          <ReplyMarkdown {...{ block, openAction, display }} />
-        </Suspense> : <p className="plain">{block.content}</p>}
+      ? <p className="plain" aria-label={revealed !== null ? block.content : undefined}>{revealed ?? block.content}</p>
+      : <div className="markdown assistant-reply" ref={reply} data-reveal={block.reveal_ms > 0 || undefined}>
+        {block.reveal_ms > 0 ? <div>{markdown}</div> : markdown}
       </div>)}
     {block.open_ui && <OpenUi block={block} scope={scope} identity={JSON.stringify([scope.preset, scope.room, scope.conversation, block.id])}
       locale={locale} dark={dark} theme={theme} t={t} readOnly={!openAction}
       onAction={openAction && ((action) => openAction(block, action))} />}
     {block.attachments?.length > 0 && <AttachmentList files={block.attachments} scope={scope} t={t}
       quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} />} />}
-    {canBranch && scope.conversation && block.role === "assistant" &&
-      <IconButton icon="fork_right" label={t("branch_chat")} disabled={busy} onClick={() => branch(block.id, "reply")} />}
+    {canBranch && scope.conversation && (block.role === "assistant" || narration) &&
+      <IconButton icon="fork_right" label={t(narration ? "branch_edit_message" : "branch_chat")} disabled={branchBusy}
+        onClick={() => branch(block.id, narration ? "edit" : "reply", scope.conversation)} />}
   </article>;
 }
 
@@ -203,59 +255,91 @@ function MessageContextMenu({ transcript, branch, t }) {
   useEffect(() => {
     const list = transcript.current;
     const menu = popup.current;
+    let anchor = null;
     function dismiss() {
       if (menu.matches(":popover-open")) menu.hidePopover();
+    }
+    function position() {
+      if (!menu.matches(":popover-open") || !anchor) return;
+      const row = message.current;
+      if (!row?.isConnected) return dismiss();
+      const bounds = row.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return dismiss();
+      const margin = 8;
+      const x = bounds.left + anchor.x;
+      const y = Math.max(viewport.top, Math.min(viewport.bottom, bounds.top + (anchor.y ?? bounds.height)));
+      menu.style.left = Math.max(margin, Math.min(x, innerWidth - menu.offsetWidth - margin)) + "px";
+      menu.style.top = Math.max(margin, Math.min(y, innerHeight - menu.offsetHeight - margin)) + "px";
     }
     function show(event) {
       const keyboard = event.type === "keydown";
       if (keyboard && event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
       if (event.defaultPrevented || event.target.closest("a, button, input, textarea")) return;
-      const row = event.target.closest("[data-branch-message]");
+      const row = event.target.closest("[data-copy-message], [data-branch-message]");
       if (!row) return;
       event.preventDefault();
       message.current = row;
+      menu.querySelector("[data-copy]").hidden = !row.hasAttribute("data-copy-message");
+      menu.querySelector("[data-branch]").hidden = !row.hasAttribute("data-branch-message");
       row.focus({ preventScroll: true });
-      if (!menu.matches(":popover-open")) menu.showPopover();
       const bounds = row.getBoundingClientRect();
-      const x = keyboard || (!event.clientX && !event.clientY) ? bounds.left : event.clientX;
-      const y = keyboard || (!event.clientX && !event.clientY) ? bounds.bottom : event.clientY;
-      const margin = 8;
-      menu.style.left = Math.max(margin, Math.min(x, innerWidth - menu.offsetWidth - margin)) + "px";
-      menu.style.top = Math.max(margin, Math.min(y, innerHeight - menu.offsetHeight - margin)) + "px";
-      menu.querySelector("button").focus({ preventScroll: true });
+      anchor = keyboard || (!event.clientX && !event.clientY)
+        ? { x: 0, y: null }
+        : { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+      if (!menu.matches(":popover-open")) menu.showPopover();
+      position();
+      menu.querySelector("button:not([hidden])")?.focus({ preventScroll: true });
     }
     list.addEventListener("contextmenu", show);
     list.addEventListener("keydown", show);
-    list.addEventListener("scroll", dismiss);
+    list.addEventListener("scroll", position, { passive: true });
     window.addEventListener("resize", dismiss);
     return () => {
       list.removeEventListener("contextmenu", show);
       list.removeEventListener("keydown", show);
-      list.removeEventListener("scroll", dismiss);
+      list.removeEventListener("scroll", position);
       window.removeEventListener("resize", dismiss);
     };
   }, [transcript]);
 
-  return <div ref={popup} className="action-menu" role="menu" aria-label={t("branch_edit_message")} popover="auto"
+  function close() {
+    popup.current.hidePopover();
+    message.current?.focus({ preventScroll: true });
+  }
+
+  return <div ref={popup} className="action-menu" role="menu" aria-label={t("more_options")} popover="auto"
     onKeyDown={(event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const items = Array.from(popup.current.querySelectorAll("button:not([hidden])"));
+        const offset = event.key === "ArrowDown" ? 1 : -1;
+        items[(items.indexOf(document.activeElement) + offset + items.length) % items.length]?.focus();
+        event.preventDefault();
+        return;
+      }
       if (event.key !== "Escape" && event.key !== "Tab") return;
-      popup.current.hidePopover();
-      message.current?.focus({ preventScroll: true });
+      close();
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
       }
     }}>
-    <button type="button" role="menuitem" className="action-menu-item" onClick={() => {
-      popup.current.hidePopover();
+    <button type="button" role="menuitem" className="action-menu-item" data-copy onClick={() => {
+      const body = message.current?.querySelector(":scope > p.plain");
+      const text = body?.getAttribute("aria-label") ?? body?.textContent;
+      if (text) navigator.clipboard.writeText(text);
+      close();
+    }}><Icon name="content_copy" />{t("copy")}</button>
+    <button type="button" role="menuitem" className="action-menu-item" data-branch onClick={() => {
       const id = message.current?.dataset.branchMessage;
-      if (id) branch(id, "edit");
+      close();
+      if (id) branch?.(id, "edit");
     }}><Icon name="fork_right" />{t("branch_edit_message")}</button>
   </div>;
 }
 
 export function Transcript({ blocks, contextKey, history, pane, addHistory, onHistoryError, t, quoteReply,
-  loadPage = transcriptPage, ...view }) {
+  latestAccessory, loadPage = transcriptPage, ...view }) {
   const controls = useId();
   const rowPrefix = controls + "-row-";
   const turnPages = history?.ruler ? [history.ruler] : history?.pages;
@@ -265,19 +349,44 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   const pending = useRef(null);
   const load = useRef(null);
   const follow = useRef(true);
-  const layout = useRef({ viewport: 0, content: 0 });
-  const [atEnd, setAtEnd] = useState(true);
+  const layout = useRef({ viewport: 0, content: 0, top: 0 });
+  const [following, setFollowing] = useState(true);
+  const [showJump, setShowJump] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const before = history?.before;
   const jump = useCallback(() => {
     const element = list.current;
     if (!element) return;
-    layout.current = { viewport: element.clientHeight, content: element.scrollHeight };
-    element.scrollTop = layout.current.content;
+    const { clientHeight: viewport, scrollHeight: content } = element;
+    element.scrollTop = content;
+    layout.current = { viewport, content, top: element.scrollTop };
     follow.current = true;
-    setAtEnd(true);
+    setFollowing(true);
+    setShowJump(false);
   }, []);
+  const updateScroll = useCallback((element, scrolling = false) => {
+    const { clientHeight: viewport, scrollHeight: content, scrollTop: top } = element;
+    const previous = layout.current;
+    const resized = viewport !== previous.viewport || content !== previous.content;
+    const limit = Math.max(0, content - viewport);
+    const distance = limit - top;
+    const deliberateScroll = scrolling && (!resized ? Math.abs(top - previous.top) > 0.5 :
+      follow.current && top < Math.min(previous.top, limit) - 1);
+    layout.current = { viewport, content, top };
+    if (resized && follow.current && !deliberateScroll) {
+      jump();
+      return false;
+    }
+    if (deliberateScroll && follow.current !== (distance <= 12)) {
+      follow.current = distance <= 12;
+      setFollowing(follow.current);
+    }
+    if (pending.current && deliberateScroll)
+      pending.current.anchor = follow.current ? null : readingAnchor(element);
+    setShowJump(visible => !follow.current && distance > (visible ? 12 : 40));
+    return deliberateScroll && !follow.current && top < 140;
+  }, [jump]);
   const loadOlder = useCallback(async () => {
     if (!before || load.current || pending.current) return;
     const controller = new AbortController();
@@ -332,29 +441,23 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   }, [blocks, before, history, jump]);
   useLayoutEffect(() => {
     const element = list.current;
-    const observer = new ResizeObserver(() => { if (follow.current) jump(); });
+    const observer = new ResizeObserver(() => updateScroll(element));
     observer.observe(element);
     observer.observe(element.firstElementChild);
     return () => observer.disconnect();
-  }, [jump]);
+  }, [updateScroll]);
   return <div className="transcript-shell">
-    <div id={controls} className="transcript" ref={list} role="region" aria-label={t("conversations")} tabIndex={0} data-following={atEnd}
+    <div id={controls} className="transcript" ref={list} role="region" aria-label={t("conversations")} tabIndex={0} data-following={following}
+      onClick={(event) => {
+        if (event.defaultPrevented || !follow.current) return;
+        const summary = event.target.closest("summary");
+        const detail = summary?.parentElement;
+        if (!detail?.matches("details:not([open])") || event.target.closest("a, button, input, select")) return;
+        follow.current = false;
+        setFollowing(false);
+      }}
       onScroll={(event) => {
-        const element = event.currentTarget;
-        const { clientHeight: viewport, scrollHeight: content, scrollTop } = element;
-        const previous = layout.current;
-        layout.current = { viewport, content };
-        if (follow.current && (viewport !== previous.viewport || content !== previous.content)) {
-          jump();
-          return;
-        }
-        const pinned = content - viewport - scrollTop < 48;
-        if (follow.current !== pinned) {
-          follow.current = pinned;
-          setAtEnd(pinned);
-        }
-        if (pending.current) pending.current.anchor = pinned ? null : readingAnchor(element);
-        if (!pinned && element.scrollTop < 140 && !historyError) loadOlder();
+        if (updateScroll(event.currentTarget, true) && !historyError) loadOlder();
       }}>
       <div className="message-column">
         {before && <button className="text-button transcript-load-older" type="button" ref={loadButton}
@@ -363,33 +466,35 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
           precedingStamp={history.pages[i - 1]?.findLast(block => block.sent_at_ms)} rowPrefix={rowPrefix} t={t} {...view} />)}
         <TranscriptRows key="latest" latest blocks={blocks} precedingStamp={history?.pages.at(-1)?.findLast(block => block.sent_at_ms)}
           rowPrefix={rowPrefix} t={t} {...view} />
+        {latestAccessory}
       </div>
     </div>
     <TranscriptRuler key={contextKey} scroller={list} controls={controls} rowPrefix={rowPrefix} turns={turns}
       before={before} loadingOlder={loadingOlder} historyError={historyError} loadOlder={loadOlder} t={t} />
     <ReplySelectionMenu key={"selection:" + contextKey} transcript={list} onQuote={quoteReply} t={t} />
-    {view.branch && <MessageContextMenu transcript={list} branch={view.branch} t={t} />}
-    {!atEnd && <IconButton className="jump" icon="arrow_downward" label={t("latest_message")} onClick={jump} />}
+    <MessageContextMenu key={"message-menu:" + contextKey} transcript={list} branch={view.branch} t={t} />
+    {showJump && <IconButton className="jump" icon="arrow_downward" label={t("latest_message")} onClick={jump} />}
   </div>;
 }
 
 export function Composer({ draft, change, attachments, addFiles, removeFile, submit, stop, t, role, scope,
-  generating, sending, disabled, modelPicker, inlineModels, delivery = "both" }) {
+  generating, sending, disabled, modelPicker, inlineModels, delivery = "both", prompt,
+  header, activity }) {
   const input = useRef(null);
   const systemOnly = delivery === "system";
-  const canSend = !disabled && (draft.trim() || !systemOnly && attachments.length > 0)
-    && (!generating || systemOnly || attachments.length === 0);
-  const inputLabel = t(systemOnly ? "system_message" : "input_hint");
+  const canSend = !disabled && (draft.trim() || attachments.length > 0);
+  const inputLabel = t(prompt || (systemOnly ? "system_message" : "input_hint"));
   useLayoutEffect(() => {
     const area = input.current;
     area.style.height = "auto";
     area.style.height = Math.min(area.scrollHeight, 160) + "px";
   }, [draft]);
-  return <form className="composer" onSubmit={(event) => { event.preventDefault(); if (canSend) submit(systemOnly); }}
+  return <form className="composer" data-copilot={Boolean(activity)} onSubmit={(event) => { event.preventDefault(); if (canSend) submit(systemOnly); }}
     onDragOver={(event) => { if (!disabled || systemOnly) event.preventDefault(); }}
-    onDrop={(event) => { event.preventDefault(); if (!systemOnly && !disabled && !generating) addFiles(Array.from(event.dataTransfer.files)); }}>
-    {!systemOnly && <AttachmentList files={attachments} remove={removeFile} scope={scope} t={t}
-      quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} onRemove={() => removeFile(file.id)} />} />}
+    onDrop={(event) => { event.preventDefault(); if (!disabled) addFiles(Array.from(event.dataTransfer.files)); }}>
+    {header}
+    <AttachmentList files={attachments} remove={removeFile} scope={scope} t={t}
+      quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} onRemove={() => removeFile(file.id)} />} />
     <textarea ref={input} value={draft} onChange={(event) => change(event.target.value)} rows="1"
       aria-label={inputLabel} placeholder={role === "preset" ? t("describe_changes") : inputLabel}
       onKeyDown={(event) => {
@@ -399,12 +504,13 @@ export function Composer({ draft, change, attachments, addFiles, removeFile, sub
       }} />
     <div className="composer-actions" data-inline-models={inlineModels}>
       <div className="composer-tools">
-        {!systemOnly && <FileChoice label={t("add_attachment")} icon="add" disabled={disabled || generating} choose={addFiles} multiple
-          iconOnly className="icon-button tonal attach-button" />}
+        <FileChoice label={t("add_attachment")} icon="add" disabled={disabled} choose={addFiles} multiple
+          iconOnly className="icon-button tonal attach-button" />
         {inlineModels && modelPicker}
       </div>
+      {activity}
       <div className="composer-submit">
-        {delivery === "both" && draft.trim() && !attachments.length && <button className="text-button" type="button" disabled={disabled} onClick={() => submit(true)}>
+        {delivery === "both" && (draft.trim() || attachments.length > 0) && <button className="text-button" type="button" disabled={disabled} onClick={() => submit(true)}>
           {t("send_as_system")}
         </button>}
         {generating && <IconButton className="stop-action" icon="stop" label={t("stop")} onClick={stop} />}

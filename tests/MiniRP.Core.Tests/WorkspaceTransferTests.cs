@@ -123,6 +123,10 @@ public sealed class WorkspaceTransferTests
             var hiddenAttachment = JsonValues.NewId();
             var config = $"presets/{preset}.json";
             Write(source, config, new JsonObject { ["id"] = preset, ["name"] = "Portable fixture" }.ToJsonString());
+            var knowledge = new PresetKnowledge(source.Root, preset).Write(new JsonObject
+            {
+                ["category"] = "Rules", ["title"] = "Harbor rules", ["body"] = "At low tide, follow the painted stakes."
+            });
             Write(source, $"conversations/{preset}/{room}.json", new JsonObject
             {
                 ["id"] = room, ["name"] = "Regular room",
@@ -187,6 +191,8 @@ public sealed class WorkspaceTransferTests
             await transfer.Export("preset", preset, "", "", presetArchive, ct);
             Assert.AreEqual(preset, await restore.Import("preset", presetArchive, ct));
             Assert.AreEqual(0, target.Chats(preset).Count);
+            Assert.AreEqual("At low tide, follow the painted stakes.", new PresetKnowledge(target.Root, preset).Read(knowledge).GetString("text"));
+            Assert.AreEqual("Rules", new PresetKnowledge(target.Root, preset).Read(knowledge).GetString("category"));
             var restored = targetPlugins.List().Single(item => item.GetString("id") == package.Id)!;
             Assert.AreEqual(preset, restored.GetString("presetId"));
             Assert.AreEqual(package.Signer, restored.GetString("signer"));

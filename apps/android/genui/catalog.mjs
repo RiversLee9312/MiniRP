@@ -107,7 +107,9 @@ export function originalAssetUrl(url) {
 function hostAssetUrl(url, ready) {
     if (!assetUrl.test(url)) return url;
     if (!ready) return "";
-    return window.MiniRPSurface?.assetUrl?.(url) ?? location.origin + resourcePath + encodeURIComponent(url);
+    const nativeDocument = new URLSearchParams(location.search).get("document");
+    return window.MiniRPSurface?.assetUrl?.(url) ??
+        location.origin + resourcePath + encodeURIComponent(url) + "?document=" + encodeURIComponent(nativeDocument);
 }
 
 function assetComponent(name, property, convert, description) {

@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import appIcon from "../../../assets/branding/launcher.png";
 import { assetUrl, download, request, send, upload } from "./api.js";
 import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
-import { applyEvents, initial, prependHistory } from "./workspace.js";
+import { applyEvents, clearSubmittedDraft, initial, prependHistory } from "./workspace.js";
 import { Composer, Transcript } from "./Conversation.jsx";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
-import { EnsembleArchive, EnsembleOverview, EnsembleTraceDialog, OutOfStoryNotice, PrivateMessagesFab, RoomThinking } from "./EnsembleRoom.jsx";
+import { EnsembleArchive, EnsembleOverview, PresenceNoteDialog, EnsembleTraceDialog, RoomActivityDialog, RoomNetworkRecovery, RoomThinking } from "./EnsembleRoom.jsx";
+import { CopilotActivity, CopilotHistoryDialog, CopilotPanel, CopilotWindow, surfaceFrameMotion } from "./CopilotWindow.jsx";
 import { OpenUi } from "./OpenUi.jsx";
 import { ComposerModelPickers } from "./ModelSettings.jsx";
 import { Settings } from "./Settings.jsx";
 import { Plugins, pluginAttachmentTypes, pluginAvailableIn } from "./WorkspaceTools.jsx";
-import { Confirm, FileChoice, Icon, IconButton, Modal, Notice, Select, SettingToggle, Surface, TextDialog } from "./ui.jsx";
-import { ActionMenu } from "./ActionMenu.jsx";
+import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, Notice, Select, SettingToggle, Surface, TextDialog } from "./ui.jsx";
+import { ActionMenu, ToolbarActions } from "./ActionMenu.jsx";
 import { RoomLoading } from "./RoomLoading.jsx";
 import { WorkspaceBackdrop, useWallpaperContrast } from "./HomeWallpaper.jsx";
 import { applyAccent, backgroundAccent } from "./theme.js";
@@ -21,32 +22,50 @@ import "./styles.css";
 
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const compactLayout = matchMedia("(width < 840px)");
-const defaultPreferences = { locale: "", theme: "system_default", thoughts: false };
+const defaultPreferences = { locale: "", theme: "system_default", thoughts: false, professionalMode: false, readingSpeed: 16 };
+const traceUpdates = new Set(["delta", "open_ui_delta", "tool_start", "tool_end", "tool_trace_update", "context_trace"]);
+const agentDraftKey = (agent, preset, room, conversation = "") => JSON.stringify([
+  agent, preset, agent === "preset" ? "" : room, agent === "chat" ? conversation : "",
+]);
 
 function loadPreferences() {
   try { return { ...defaultPreferences, ...JSON.parse(localStorage.getItem("minirp.ui")) }; }
   catch { return defaultPreferences; }
 }
 
+function closeSurface(motion, element, anchor) {
+  if (motion.current?.closing) return null;
+  const opening = motion.current?.animation;
+  const reversing = opening?.playState === "running";
+  const animation = reversing ? opening : surfaceFrameMotion(element, anchor, false);
+  const closing = { animation, closing: true };
+  motion.current = closing;
+  if (reversing) animation.reverse();
+  return closing;
+}
+
 function useWorkspace(onError, onLink) {
   const [workspace, setWorkspace] = useState(initial);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
-    const source = new EventSource("/api/events");
-    let replay = true;
-    source.onopen = () => { replay = true; setConnected(true); };
+    const source = new Worker(new URL("./workspace-events.js", import.meta.url), { type: "module" });
     source.onerror = () => setConnected(false);
     source.onmessage = (message) => {
-      const events = JSON.parse(message.data);
-      const restart = replay;
-      replay = false;
-      setWorkspace((current) => applyEvents(restart ? { ...initial, historyVersion: current.historyVersion } : current, events));
+      const { events, restart, connected } = message.data;
+      if (!events) { setConnected(connected); return; }
+      const apply = () => setWorkspace((current) => applyEvents(
+        restart ? { ...initial, historyVersion: current.historyVersion } : current, events));
+      if (!restart && events.every((event) => traceUpdates.has(event.kind))) startTransition(apply);
+      else apply();
+      if (restart) setConnected(connected);
       for (const event of events) {
         if (event.kind === "error" || event.kind === "plugin_error") onError(event.message);
+        if (event.kind === "copilot_state" && event.notice) onError(event.notice);
+        if (event.kind === "player_agent_message") onError(event.sender + "\n" + event.text);
         if (event.kind === "plugin_action") onLink(event.url);
       }
     };
-    return () => source.close();
+    return () => source.terminate();
   }, [onError, onLink]);
   const addHistory = useCallback((pane, version, before, page) =>
     setWorkspace((current) => prependHistory(current, pane, version, before, page)), []);
@@ -140,10 +159,11 @@ function LibraryActions({ presets, chatLabel, createPreset, startConversation, t
   </footer>;
 }
 
-function Sidebar({ workspace, t, visible, compact, close, select, createPreset, startConversation, roomActions, busy, setupPending, run }) {
+function Sidebar({ workspace, t, visible, compact, close, select, createPreset, startConversation, roomActions, busy, setupPending, presetsOnly, run }) {
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(40);
-  const [choosing, setChoosing] = useState(false);
+  const [choosingPreset, setChoosing] = useState(false);
+  const choosing = presetsOnly || choosingPreset;
   const presetTitle = (workspace.preset && workspace.config.name) || t("choose_preset");
   const rooms = useMemo(() => {
     const query = filter.toLocaleLowerCase();
@@ -156,6 +176,7 @@ function Sidebar({ workspace, t, visible, compact, close, select, createPreset, 
     if (compact) close();
   }
   function roomOp(item) {
+    if (presetsOnly) return;
     select("select_chat", { preset: workspace.preset, id: item.id });
     if (compact) close();
   }
@@ -166,12 +187,12 @@ function Sidebar({ workspace, t, visible, compact, close, select, createPreset, 
     </header>
     <div className="sidebar-body">
       <div className="row sidebar-heading">
-        <button id="preset-select" type="button" className="preset-select text-button" title={choosing ? undefined : presetTitle}
+        {presetsOnly ? <h2>{t("choose_preset")}</h2> : <button id="preset-select" type="button" className="preset-select text-button" title={choosing ? undefined : presetTitle}
           aria-expanded={choosing} aria-controls="sidebar-preset-choices" disabled={busy}
           onClick={() => setChoosing(!choosing)}>
           <span className="choice-label" dir="auto">{choosing ? t("choose_preset") : presetTitle}</span>
-          <Icon name="expand_more" />
-        </button>
+          <DisclosureChevron />
+        </button>}
       </div>
       <div id="sidebar-preset-choices" className="sidebar-preset-choices" data-open={choosing} inert={!choosing}>
         <div><PresetChoices workspace={workspace} t={t} open={switchPreset} busy={busy} /></div>
@@ -312,7 +333,7 @@ function App() {
   const seenOpened = useRef(0);
   const currentAction = useRef(null);
   const menuButton = useRef(null);
-  const [privateRoom, setPrivateRoom] = useState(null);
+  const [openingScene, setOpeningScene] = useState(null);
   const moreButton = useRef(null);
   const workspacePane = useRef(null);
   const sceneStrip = useRef(null);
@@ -349,10 +370,10 @@ function App() {
   const onLink = useCallback((url) => { if (/^https?:\/\//i.test(url || "")) setLink(url); }, []);
   const { workspace, connected, addHistory } = useWorkspace(onError, onLink);
   const dark = preferences.theme === "dark" || preferences.theme === "system_default" && systemDark;
-  const { preset, chat, conversation, config, busy, generating, privateParticipant, privateInStory } = workspace;
+  const { preset, chat, conversation, config, busy, generating, privateParticipant } = workspace;
   const setupPending = config.setup_status === "draft";
   const role = setupPending ? "preset" : selectedRole;
-  const presetRunning = generating === "preset" ||
+  const presetRunning = generating.preset ||
     workspace.panes.preset.some((block) => block.plugin_status === "running");
   const presetWorking = presetRunning || role === "preset" && sending;
   const navigationBusy = !connected || !workspace.ready || busy || presetWorking || creatingPreset;
@@ -366,8 +387,56 @@ function App() {
   const seed = explicitAccent || (sampledAccent && sampledAccent.background === background && sampledAccent.preset === preset &&
     sampledAccent.generation === backgroundOwner?.generation
     ? sampledAccent.color : "");
-  const pane = role === "chat" && workspace.ensemble !== null ? "ensemble" : role;
-  const ensembleRoom = pane === "ensemble" && Boolean(chat);
+  const loadedEnsemble = Boolean(chat) && workspace.ensemble !== null;
+  const pane = role === "chat" && loadedEnsemble ? "ensemble" : role;
+  const ensembleRoom = pane === "ensemble";
+  const inlineNetworkRecovery = role === "chat" && !loadedEnsemble && Boolean(chat && workspace.roomNetwork);
+  const worldNetworkRecovery = role === "env" && chat && workspace.roomNetwork;
+  const copilot = workspace.copilot;
+  const camera = ensembleRoom && workspace.ensembleCamera;
+  const copilotInput = role === "chat" && copilot.enabled && (!ensembleRoom || camera);
+  const roomQuestion = role === "chat" && workspace.roomQuestion?.room === chat ? workspace.roomQuestion : null;
+  const question = roomQuestion || (copilotInput ? copilot.question : null);
+  const questionPanel = roomQuestion ? { question: roomQuestion } : copilot;
+  const framedComposer = copilotInput || Boolean(roomQuestion);
+  const watching = ensembleRoom && copilot.enabled && !camera;
+  const thinking = { cast: workspace.participants, avatars: config.appearance?.character_avatars, preset, locale };
+  const copilotReturn = useRef(null);
+  const copilotFrame = useRef(null);
+  const copilotMotion = useRef(null);
+  useLayoutEffect(() => {
+    if (camera) {
+      const animation = surfaceFrameMotion(workspacePane.current, copilotFrame.current, true);
+      const opening = { animation };
+      copilotMotion.current = opening;
+      animation?.finished.then(() => {
+        if (copilotMotion.current === opening) {
+          animation.cancel();
+          copilotMotion.current = null;
+        }
+      }, () => {});
+      return () => { copilotMotion.current?.animation?.cancel(); copilotMotion.current = null; };
+    }
+  }, [camera]);
+  const homePresetAnchor = useRef(null);
+  const homePresetMotion = useRef(null);
+  useLayoutEffect(() => {
+    if (role !== "preset" || !homePresetAnchor.current) return;
+    const animation = surfaceFrameMotion(workspacePane.current, homePresetAnchor.current, true);
+    const opening = { animation };
+    homePresetMotion.current = opening;
+    animation?.finished.then(() => {
+      if (homePresetMotion.current === opening) {
+        animation.cancel();
+        homePresetMotion.current = null;
+      }
+    }, () => {});
+    return () => {
+      homePresetMotion.current?.animation?.cancel();
+      homePresetMotion.current = null;
+    };
+  }, [role]);
+  const [presenceUpdating, setPresenceUpdating] = useState(false);
   const privateChat = ensembleRoom && Boolean(privateParticipant);
   useLayoutEffect(() => {
     const strip = sceneStrip.current;
@@ -387,33 +456,41 @@ function App() {
     const observer = new ResizeObserver(reveal);
     observer.observe(strip);
     return () => { observer.disconnect(); pane.style.removeProperty("--scene-strip-height"); };
-  }, [ensembleRoom, conversation, privateChat, privateParticipant]);
-  const systemOnly = privateChat && !privateInStory;
+  }, [ensembleRoom, conversation, privateChat, privateParticipant, camera]);
   const privatePerson = privateChat && workspace.participants.find((person) => person.id === privateParticipant);
   const history = workspace.history[pane];
-  const mainBlocks = traceRows(workspace.panes[pane], "");
+  const mainBlocks = useMemo(() => traceRows(workspace.panes[pane], ""), [workspace.panes[pane]]);
   const mainHistory = useMemo(() => traceHistory(history, ""), [history]);
   const subagents = useMemo(() => subagentSummary(workspace.panes[pane], history), [workspace.panes[pane], history]);
   const scope = useMemo(() => ({ preset, room: role === "preset" ? "" : chat,
     conversation: role === "chat" ? conversation : "", agent: role }), [preset, chat, conversation, role]);
   const context = (extra) => ({ preset, chat, conversation: role === "chat" ? conversation : "", ...extra });
-  const draftKey = JSON.stringify([role, preset, role === "preset" ? "" : chat, role === "chat" ? conversation : ""]);
+  const roomDraftAgent = workspace.draft?.agent || "chat";
+  const roomDraft = workspace.ensemble && roomDraftAgent === "chat" && !workspace.draft?.conversation
+    ? null : workspace.draft;
+  const editingSceneBranch = watching && conversation && roomDraftAgent === "chat" && roomDraft?.conversation === conversation &&
+    workspace.ensemble.some(scene => scene.id === conversation && (!scene.single_threaded || scene.player_joined));
+  const routeKey = JSON.stringify([role, preset, role === "preset" ? "" : chat, role === "chat" ? conversation : "", camera]);
+  const draftKey = roomQuestion ? JSON.stringify([preset, chat, "room-question", roomQuestion.id])
+    : copilotInput ? JSON.stringify([preset, chat, "copilot", question?.id || "message"])
+    : agentDraftKey(role, preset, chat, conversation);
   const chatBody = useRef(null);
   const previousRoute = useRef(null);
   useLayoutEffect(() => {
     const previous = previousRoute.current;
-    previousRoute.current = draftKey;
-    if (!previous || previous === draftKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const content = chatBody.current?.querySelector(".transcript, .preset-home, .ensemble-overview, .agent-empty");
+    previousRoute.current = routeKey;
+    if (!previous || previous === routeKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const content = chatBody.current?.querySelector(".transcript, .preset-home, .ensemble-overview, .agent-empty, .copilot-selecting");
     if (!content) return;
     const animation = content.animate([
       { opacity: .58, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" },
-    ], { duration: 190, easing: "cubic-bezier(.2,.8,.2,1)" });
+    ], { duration: 190, easing: role === "chat" ? "cubic-bezier(.32,0,.28,1)" : "cubic-bezier(.12,.72,.22,1)" });
     return () => animation.cancel();
-  }, [draftKey]);
-  const transcriptKey = draftKey + ":" + (history?.version ?? "");
+  }, [routeKey]);
+  const transcriptKey = routeKey + ":" + (history?.version ?? "");
   const draft = drafts[draftKey] || { text: "", files: [], action: null };
   const changeDraft = (data) => setDrafts((current) => ({ ...current, [draftKey]: data }));
+  const clearSentDraft = (submitted = draft) => setDrafts((current) => clearSubmittedDraft(current, draftKey, submitted));
   function quoteReply(text) {
     const excerpt = text.trim();
     if (!excerpt) return;
@@ -483,14 +560,14 @@ function App() {
   useEffect(() => {
     function apply(values, source, agent, room) {
       if (!source) return values;
-      const key = JSON.stringify([agent, preset, room, ""]);
+      const key = agentDraftKey(agent, preset, room, source.conversation);
       return values[key] ? values : { ...values, [key]: {
         text: source.text || "", files: source.attachments || [], action: source.open_ui_action,
       } };
     }
-    setDrafts((values) => apply(apply(values, workspace.draft, workspace.draft?.agent || "chat", chat),
+    setDrafts((values) => apply(apply(values, roomDraft, roomDraftAgent, chat),
       workspace.presetDraft, "preset", ""));
-  }, [workspace.draft, workspace.presetDraft, preset, chat]);
+  }, [roomDraft, roomDraftAgent, workspace.presetDraft, preset, chat]);
   useEffect(() => {
     if (notice.length === 0) return;
     const timer = setTimeout(() => setNotice(""), 10000);
@@ -500,6 +577,9 @@ function App() {
   useEffect(() => {
     if (connected) send("plugin_locale", { locale }).catch((error) => onError(error.message));
   }, [connected, locale, onError]);
+  useEffect(() => {
+    if (connected) send("room_reading_speed", { characters_per_second: preferences.readingSpeed }).catch((error) => onError(error.message));
+  }, [connected, preferences.readingSpeed, onError]);
 
   async function saveSettings(value) {
     const { environment, default_research, preferences: _, ...editable } = value;
@@ -518,12 +598,61 @@ function App() {
     setRole("chat");
     await send(op, { locale, ...args });
   });
-  const openScene = (id) => select("select_ensemble_chat", { preset, chat, conversation: id });
-  const showingPrivate = privateRoom === chat && workspace.participants.length > 0;
-  const openPrivateChat = (participant) => run(async () => {
-    await send("open_ensemble_dm", { preset, chat, participant, locale });
-    return true;
+  const openScene = (id) => run(async () => {
+    const opening = id ? { chat, id } : null;
+    setOpeningScene(opening);
+    try {
+      setRole("chat");
+      await send("select_ensemble_chat", { preset, chat, conversation: id, locale });
+    } finally { setOpeningScene(current => current === opening ? null : current); }
   });
+  const showRoomActivity = () => setDialog({ type: "roomActivity", chat });
+  const retryNetwork = () => run(() => send("retry_room_network", { preset, chat }));
+  const retryReadiness = () => run(() => send("retry_copilot_readiness", { preset, chat }));
+  const openCopilot = () => run(async () => {
+    copilotReturn.current = { chat, conversation };
+    copilotFrame.current = workspacePane.current?.querySelector(".copilot-window")?.getBoundingClientRect();
+    await send("show_copilot", { preset, chat });
+  });
+  async function closeCopilot() {
+    const popup = workspacePane.current?.querySelector(".copilot-window");
+    const anchor = popup?.getBoundingClientRect();
+    const closing = closeSurface(copilotMotion, workspacePane.current, anchor?.width ? anchor : copilotFrame.current);
+    if (!closing) return;
+    const previous = copilotReturn.current?.chat === chat ? copilotReturn.current : null;
+    try {
+      await closing.animation?.finished;
+      if (copilotMotion.current !== closing) return;
+      await openScene(workspace.ensemble.some(scene => scene.id === previous?.conversation) ? previous.conversation : "");
+    } catch (error) {
+      if (error?.name !== "AbortError") onError(error.message);
+    } finally {
+      if (copilotMotion.current === closing) {
+        closing.animation?.cancel();
+        copilotMotion.current = null;
+      }
+    }
+  }
+  function setPresence(join, note = "") {
+    if (presenceUpdating) return;
+    setPresenceUpdating(true);
+    return run(async () => {
+      try {
+        await send("set_ensemble_presence", { preset, chat, conversation, join, note, locale });
+        return true;
+      } finally { setPresenceUpdating(false); }
+    });
+  }
+  function sendCopilot(text, option, attachments = []) {
+    if (sending || !connected || (!text && option === undefined && !attachments.length)) return;
+    setSending(true);
+    return run(async () => {
+      try {
+        await send("copilot_input", { preset, chat, text, option, attachments, question: question?.id || "", locale });
+        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, files: attachments, action: null });
+      } finally { setSending(false); }
+    });
+  }
   const roomPreset = config.chat_mode === "ensemble";
   const startConversation = () => select(roomPreset ? "select_chat" : "start_chat", { preset });
   function createPreset() {
@@ -536,7 +665,21 @@ function App() {
     });
   }
   const openPreset = () => run(() => send("open_preset", context({ locale })));
-  const branch = useCallback((block, mode) => run(() => send("branch", { preset, chat, conversation: role === "chat" ? conversation : "", block, mode, agent: role, locale })),
+  function openHomePreset(event) {
+    homePresetAnchor.current = event.currentTarget.getBoundingClientRect();
+    openPreset();
+  }
+  async function closeAgentPage() {
+    if (role === "preset" && homePresetAnchor.current) {
+      const closing = closeSurface(homePresetMotion, workspacePane.current, homePresetAnchor.current);
+      if (!closing) return;
+      try { await closing.animation?.finished; } catch { return; }
+      if (homePresetMotion.current !== closing) return;
+      homePresetAnchor.current = null;
+    }
+    setRole("chat");
+  }
+  const branch = useCallback((block, mode, scene = conversation) => run(() => send("branch", { preset, chat, conversation: role === "chat" ? scene : "", block, mode, agent: role, locale })),
     [chat, preset, conversation, role, locale, run]);
   const exportType = (type, extra = {}) => run(() => download({
     type, preset, room: chat, chat, conversation: role === "chat" ? conversation : "",
@@ -560,12 +703,17 @@ function App() {
   }
   function submit(asSystem = false, reply = null) {
     if (sending || !connected) return;
-    if (privateChat) asSystem = systemOnly;
     const text = (reply?.text || draft.text).trim();
-    if (!text && (asSystem || !draft.files.length)) return;
-    const steering = !ensembleRoom && generating === role;
-    const operation = steering ? "steer" : asSystem && !privateChat ? "system_message" : "message";
-    const attachments = reply || systemOnly ? [] : draft.files;
+    if (roomQuestion) { if (text || draft.files.length) sendRoomAnswer(text); return; }
+    if (copilotInput) { if (!asSystem && !reply) sendCopilot(text, undefined, draft.files); return; }
+    if (privateChat) {
+      if ((!text && !draft.files.length) || reply) return;
+      asSystem = true;
+    }
+    if (!text && !draft.files.length) return;
+    const steering = !ensembleRoom && Boolean(generating[role]);
+    const attachments = reply ? [] : draft.files;
+    const operation = steering ? "steer" : asSystem && !attachments.length ? "system_message" : "message";
     if (attachments.length > 20) {
       setNotice(t("attachment_too_large"));
       return;
@@ -575,9 +723,19 @@ function App() {
       try {
         await send(operation, context({
           text, agent: role, role: asSystem ? "system" : "user",
-          editor_turn: role === "preset", attachments, open_ui_action: reply?.action || draft.action, locale,
+          editor_turn: role === "preset", attachments, open_ui_action: asSystem ? undefined : reply?.action || draft.action, locale,
         }));
-        if (!reply) changeDraft({ text: "", files: [], action: null });
+        if (!reply) clearSentDraft();
+      } finally { setSending(false); }
+    });
+  }
+  function sendRoomAnswer(text, option) {
+    if (sending || !connected) return;
+    setSending(true);
+    run(async () => {
+      try {
+        await send("answer_room_question", { chat, preset, question: roomQuestion.id, text, option, attachments: draft.files });
+        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, action: null });
       } finally { setSending(false); }
     });
   }
@@ -598,10 +756,10 @@ function App() {
         return;
       }
       if (chat) select("home", { preset });
-      else setRole("chat");
+      else closeAgentPage();
       return;
     }
-    if (busy || sending || systemOnly) return;
+    if (busy || sending || watching || copilotInput) return;
     if (action.text?.trim()) submit(false, { text: action.text,
       action: { block: block.id, data: { form: action.form, context: action.context } } });
   };
@@ -613,10 +771,11 @@ function App() {
   });
   const action = (key, icon, select, options) => ({ label: t(key), icon, select, ...options });
   const roomActions = (item) => [
-    [action("export_chat", "share", () => exportType("room", { room: item.id, conversation: "", agent: "chat", name: item.name }))],
+    item.ensemble || config.chat_mode === "ensemble" ? [] :
+      [action("export_chat", "share", () => exportType("room", { room: item.id, conversation: "", agent: "chat", name: item.name }))],
     [action("delete_chat", "delete", () => confirmDelete({ ...item, name: item.name || t("chat") }, "chat"), { danger: true })],
   ];
-  const canRename = role === "chat" && Boolean(chat) && !privateChat;
+  const canRename = role === "chat" && Boolean(chat) && !privateChat && !camera;
   const userMessage = (block) => (block.kind || block.role) === "user";
   const canGenerateTitle = canRename && !conversation &&
     (workspace.panes.chat.some(userMessage) || workspace.history.chat?.ruler?.some(userMessage) || Boolean(workspace.ensemble));
@@ -635,19 +794,27 @@ function App() {
   });
   const pluginTypes = pluginAttachmentTypes(workspace.plugins, preset);
   const home = connected && workspace.ready && role === "chat" && !chat && !workspace.panes[pane].length;
-  const requiresStart = home && (roomPreset || Boolean(config.chat_agent?.greeting_system_message?.trim()));
-  const canCompose = Boolean(preset && (role !== "chat" || conversation || !requiresStart && !roomPreset && workspace.ensemble == null));
-  const canExportTranscript = role === "preset" || Boolean(chat && (role === "env" || workspace.ensemble === null || conversation));
+  const requiresStart = home && (roomPreset || config.copilot?.enabled || Boolean(config.chat_agent?.greeting_system_message?.trim()));
+  const presenceScene = ensembleRoom && !copilot.enabled && !privateChat && workspace.ensemble.find(scene => scene.id === conversation && scene.singleThreaded);
+  const canCompose = framedComposer || privateChat || editingSceneBranch || Boolean(!watching && preset && (role !== "chat" || conversation ||
+    !requiresStart && !roomPreset && workspace.ensemble == null) && (!presenceScene || presenceScene.player_joined));
+  const joinChat = !roomQuestion && presenceScene && !presenceScene.player_joined;
+  const canExportTranscript = role === "preset" || Boolean(chat && !loadedEnsemble);
+  const canShareRoom = ensembleRoom && (!conversation || camera);
+  const roomPaused = workspace.roomPause?.room === chat && workspace.roomPause.paused;
   const contextSettingsTitle = role === "chat" ? t("conversation_settings") : t("settings") + " · " + t(role === "env" ? "world" : "preset");
   const conversationActions = [
+    canShareRoom ? [action("share_room", "share", () => setDialog({ type: "roomShare", chat }), { next: true })] : [],
     [
-      role === "chat" && chat && action("world", "auto_awesome", () => setRole("env"), { next: true }),
+      role === "chat" && chat && action("world", "language", () => setRole("env"), { next: true }),
       role !== "preset" && !home && action("edit_preset", "edit", openPreset, { next: true, disabled: navigationBusy }),
       ensembleRoom && !conversation && action("ensemble_archived_chats", "archive",
         () => setDialog({ type: "ensembleArchive", preset, chat }), { next: true }),
     ].filter(Boolean),
     [
       canExportTranscript && action("export_transcript", "share", () => exportType("transcript"), { disabled: navigationBusy }),
+      presenceScene && action("ensemble_presence_note", "edit", () => setDialog({ type: "presenceNote", conversation }),
+        { disabled: navigationBusy || presenceUpdating }),
     ].filter(Boolean),
     [
       (chat || role === "preset") && action(role === "chat" ? "conversation_settings" : "settings",
@@ -655,15 +822,30 @@ function App() {
       action("preset_management", "more_horiz", () => show("presetManagement"), { next: true, disabled: navigationBusy }),
     ].filter(Boolean),
   ];
+  const toolbarActions = [
+    ensembleRoom && action(roomPaused ? "room_resume" : "room_pause", roomPaused ? "play_arrow" : "pause",
+      () => run(() => send("set_room_paused", context({ paused: !roomPaused }))), { primary: true }),
+    copilotInput && action("copilot_history", "schedule", () => setDialog({ type: "copilotHistory", chat, trace: false }), { primary: true }),
+    copilotInput && preferences.professionalMode && action("copilot_trace", "visibility",
+      () => setDialog({ type: "copilotHistory", chat, trace: true })),
+    preset && (role === "preset" || chat && (!ensembleRoom || privateChat)) && action("subagents", "smart_toy",
+      () => setDialog({ type: "subagents", key: transcriptKey }), { primary: role === "preset", count: subagents.count,
+        button: () => <SubagentButton count={subagents.count} t={t} onClick={() => setDialog({ type: "subagents", key: transcriptKey })} /> }),
+    privateChat && action("ensemble_member_trace", "visibility",
+      () => setDialog({ type: "ensembleTrace", chat, participant: privateParticipant }), { primary: true }),
+    presenceScene?.player_joined && action("ensemble_leave_chat", "logout", () => setPresence(false),
+      { primary: true, className: "ensemble-leave", disabled: navigationBusy || presenceUpdating }),
+    action("settings", "settings", () => show("settings"), { primary: !ensembleRoom && !copilotInput, disabled: !settings }),
+  ].filter(Boolean);
   function closeLibrary() {
     setSidebar(false);
     requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
   }
   const emptyAgent = role !== "chat" && !mainBlocks.length && !history?.before;
   const loadingPreset = workspace.presets.find((item) => item.id === workspace.roomLoading?.preset);
-  const canQuote = canCompose && connected && !systemOnly && !sending && !busy && (ensembleRoom || generating !== role);
+  const canQuote = canCompose && connected && !sending && (!busy || Boolean(generating[role]) || framedComposer);
   const composer = canCompose && <div className="composer-deck">
-    {!systemOnly && pluginTypes.length > 0 && <label className="model-picker plugin-attachment-type">
+    {pluginTypes.length > 0 && <label className="model-picker plugin-attachment-type">
       <span>{t("add_attachment")}</span>
       <Select value={attachmentType} onChange={(event) => setAttachmentType(event.target.value)}>
         <option value="">{t("choose_files")}</option>
@@ -672,12 +854,16 @@ function App() {
     </label>}
     <Composer t={t} role={role} scope={scope} draft={draft.text} change={(text) => changeDraft({ ...draft, text })}
       attachments={draft.files} addFiles={chooseFiles} removeFile={(id) => changeDraft({ ...draft, files: draft.files.filter((file) => file.id !== id) })}
-      generating={!ensembleRoom && generating === role} sending={sending}
-      disabled={!connected || sending || (busy && generating !== role)}
-      delivery={systemOnly ? "system" : privateChat ? "user" : "both"}
+      generating={!copilotInput && !ensembleRoom && Boolean(generating[role])} sending={sending}
+      disabled={!connected || sending || (!framedComposer && busy && !generating[role])}
+      delivery={framedComposer ? "user" : privateChat ? "system" : "both"}
+      header={framedComposer && <CopilotPanel key={question?.id || "status"} info={questionPanel}
+        answer={(option) => roomQuestion ? sendRoomAnswer("", option) : sendCopilot("", option, draft.files)} disabled={!connected || sending} t={t} />}
+      activity={framedComposer && <CopilotActivity info={questionPanel} t={t} />}
+      prompt={question ? "copilot_answer_hint" : copilotInput ? "copilot_message_hint" : undefined}
       submit={submit} stop={() => run(() => send("cancel", { agent: role }))}
       inlineModels
-      modelPicker={settings && <ComposerModelPickers key={role} role={role} settings={settings} t={t} disabled={busy || assigningModel}
+      modelPicker={preferences.professionalMode && !framedComposer && settings && <ComposerModelPickers key={role} role={role} settings={settings} t={t} disabled={busy || assigningModel}
         inline
         manage={() => setDialog({ type: "settings", page: settings.providers?.length ? "models" : "providers" })}
         select={(agent, model) => run(async () => {
@@ -694,10 +880,10 @@ function App() {
     <button aria-label={t("close")} className="scrim" type="button" data-open={sidebar && compact}
       inert={!sidebar || !compact} onClick={closeLibrary} />
     <Sidebar workspace={workspace} visible={sidebar} compact={compact} close={closeLibrary} select={select} createPreset={createPreset}
-      busy={navigationBusy} setupPending={setupPending}
+      busy={navigationBusy} setupPending={setupPending} presetsOnly={role === "preset" && setupPending}
       startConversation={startConversation}
       roomActions={roomActions} run={run} t={t} />
-    <main ref={workspacePane} className="main" data-background={role === "chat" && Boolean(background)}
+    <main ref={workspacePane} className="main" data-copilot-camera={camera} data-background={role === "chat" && Boolean(background)}
       data-home={home} data-background-blur={Boolean(background && config.appearance.background_blur !== false)}
       inert={sidebar && compact}>
       <header className="toolbar" data-home={home} data-accent={Boolean(background)}>
@@ -705,9 +891,10 @@ function App() {
           aria-expanded={sidebar} aria-controls="library" disabled={role === "preset" && presetWorking} onClick={() => setSidebar(true)} />
         <div className="toolbar-title">
           {role !== "chat" && <IconButton icon="arrow_back" className="directional" label={t("back")}
-            disabled={role === "preset" && presetExitLocked} onClick={() => setRole("chat")} />}
-          {role === "chat" && conversation && <IconButton icon="arrow_back" className="directional" label={t("back")} disabled={busy}
-            onClick={() => openScene(privateChat ? workspace.returnConversation : "")} />}
+            disabled={role === "preset" && presetExitLocked} onClick={closeAgentPage} />}
+          {role === "chat" && (conversation || camera) && <IconButton icon={camera ? "expand_more" : "arrow_back"}
+            className={camera ? undefined : "directional"} label={t(camera ? "copilot_minimize" : "back")} disabled={busy}
+            onClick={camera ? closeCopilot : () => openScene("")} />}
           {!home && <h1>{canRename ? <button type="button" className="toolbar-rename" title={t("rename")} disabled={busy}
             onClick={rename}>
             <span className="choice-label" dir="auto">{title}</span><Icon name="edit" />
@@ -716,23 +903,16 @@ function App() {
           </span> : title}</h1>}
         </div>
         <div className="toolbar-actions">
-          {preset && (role === "preset" || chat && (!ensembleRoom || privateChat)) &&
-            <SubagentButton count={subagents.count} t={t}
-              onClick={() => setDialog({ type: "subagents", key: transcriptKey })} />}
-          {privateChat && <IconButton icon="visibility" label={t("ensemble_member_trace")}
-            onClick={() => setDialog({ type: "ensembleTrace", chat, participant: privateParticipant })} />}
-          <IconButton icon="settings" label={t("settings")} disabled={!settings} onClick={() => show("settings")} />
-          {preset && <ActionMenu label={t("more_options")} groups={conversationActions} buttonRef={moreButton} />}
+          <ToolbarActions label={t("more_options")} actions={toolbarActions} groups={preset ? conversationActions : []} buttonRef={moreButton} />
         </div>
       </header>
-      {systemOnly && <div className="ensemble-ooc-inset"><OutOfStoryNotice t={t} /></div>}
-      {ensembleRoom && conversation && <nav ref={sceneStrip} className="ensemble-bar"
+      {ensembleRoom && conversation && !camera && <nav ref={sceneStrip} className="ensemble-bar"
         aria-label={t(privateChat ? "ensemble_private_messages" : "conversations")}>
-        {(privateChat ? workspace.participants : workspace.ensemble).map((item) => {
-          const selected = item.id === (privateChat ? privateParticipant : conversation);
+        {workspace.ensemble.filter(item => Boolean(item.private_participant) === privateChat).map((item) => {
+          const selected = item.id === conversation;
           return <button type="button" className="chip" key={item.id} disabled={navigationBusy}
             aria-pressed={selected} onClick={() => {
-              if (!selected) (privateChat ? openPrivateChat : openScene)(item.id);
+              if (!selected) openScene(item.id);
             }}><bdi className="choice-label">{item.name || t("chat")}</bdi></button>;
         })}
       </nav>}
@@ -747,29 +927,49 @@ function App() {
           <div className="frosted-glass workspace-glass" aria-hidden="true" />}
       </>}
       <div ref={chatBody} className="chat-body">
+        {worldNetworkRecovery && <RoomNetworkRecovery state={workspace.roomNetwork} retry={retryNetwork}
+          roomPaused={loadedEnsemble} t={t} />}
         {!connected || !workspace.ready ? <p className="empty" role="status">{t(connected ? "running" : "connection_failed")}</p>
           : home ? <PresetHome key={preset} name={preset ? config.name || t("preset") : ""}
             startLabel={requiresStart ? t(roomPreset ? "new_room" : "new_chat") : undefined}
             wallpaper={background && backgroundFrame ? [background, backgroundFrame, backgroundOwner.generation].join(":") : ""}
             dark={dark}
-            busy={navigationBusy} {...{ t, createPreset, openPreset, startConversation }} />
-          : ensembleRoom && !conversation ? <EnsembleOverview key={chat} scenes={workspace.ensemble} activity={workspace.ensembleActivity}
-            people={workspace.participants} privateList={showingPrivate} inStory={privateInStory} openPrivate={openPrivateChat}
-            open={openScene} disabled={navigationBusy} t={t} />
-          : preset && (emptyAgent ? <section className="agent-empty">
-            {!presetWorking && <><span className="welcome-emblem"><Icon name={role === "env" ? "auto_awesome" : "edit"} /></span>
+            busy={navigationBusy} openPreset={openHomePreset} {...{ t, createPreset, startConversation }} />
+          : openingScene?.chat === chat && openingScene.id !== conversation ? <div className="agent-session-opening" role="status">
+            <span aria-hidden="true" /><span aria-hidden="true" /><p>{t("agent_session_loading")}</p>
+          </div> : camera && !conversation ? <p className="empty copilot-selecting" role="status">{t("copilot_selecting_chat")}</p>
+          : ensembleRoom && !conversation ? <EnsembleOverview key={`overview:${chat}`} scenes={workspace.ensemble} groups={workspace.ensembleGroups}
+            {...thinking} open={openScene} disabled={navigationBusy} t={t} />
+          : preset && (emptyAgent && !inlineNetworkRecovery ? <section className="agent-empty">
+            {!presetWorking && <><span className="welcome-emblem"><Icon name={role === "env" ? "language" : "edit"} /></span>
               <h2>{t("describe_changes")}</h2></>}
           </section> : <Transcript key={transcriptKey} blocks={mainBlocks} contextKey={transcriptKey} history={mainHistory} pane={pane}
-            addHistory={addHistory} onHistoryError={onError} quoteReply={canQuote ? quoteReply : undefined} {...{ scope, locale, dark, theme,
-            expanded: preferences.thoughts, busy, t, branch, openAction, runExport }} />)}
-        {ensembleRoom && !conversation ? <footer className="ensemble-footer">
-          <PrivateMessagesFab disabled={!connected || navigationBusy || !workspace.participants.length}
-            privateList={showingPrivate} open={() => setPrivateRoom(showingPrivate ? null : chat)} t={t} />
-        </footer> : composer && <div ref={measureComposer} className="composer-region">
-          {ensembleRoom && !privateChat && connected &&
-            <RoomThinking people={Object.values(workspace.ensembleActivity[conversation] || {})} t={t} />}
-          {composer}
+            addHistory={addHistory} onHistoryError={onError} quoteReply={canQuote ? quoteReply : undefined}
+            latestAccessory={inlineNetworkRecovery &&
+              <RoomNetworkRecovery state={workspace.roomNetwork} retry={retryNetwork} t={t} />}
+            openAction={watching || copilotInput || privateChat || joinChat ? undefined : openAction} {...{ scope, locale, dark, theme,
+            expanded: preferences.thoughts, busy, branchBusy: busy && !ensembleRoom, t, branch,
+            runExport: canExportTranscript ? runExport : undefined }} />)}
+        {ensembleRoom && !conversation && !camera && !roomQuestion ? <footer ref={measureComposer} className="ensemble-footer">
+          {connected && <RoomThinking people={Object.values(workspace.ensembleActivity).flatMap(Object.values)}
+            {...thinking} open={showRoomActivity} showIdle t={t} />}
+        </footer> : (composer || joinChat || watching && ensembleRoom && !roomQuestion) && <div ref={measureComposer} className="composer-region">
+          <div className="ensemble-footer-state" key={joinChat ? "join" : "compose"}>
+            {ensembleRoom && connected && !roomQuestion && (!camera || !copilot.question) &&
+              <RoomThinking people={camera ? Object.values(workspace.ensembleActivity).flatMap(Object.values) :
+                Object.values({ ...workspace.ensembleActivity[""], ...workspace.ensembleActivity[conversation] })}
+              {...thinking} showIdle={camera || watching} open={showRoomActivity} t={t} />}
+            {copilotInput && copilot.readiness_stalled &&
+              <button className="text-button copilot-retry-readiness" type="button" onClick={retryReadiness}>
+                {t("copilot_retry_readiness")}
+              </button>}
+            {joinChat ? <div className="composer-deck">
+              <button className="filled ensemble-join" type="button" disabled={navigationBusy || presenceUpdating}
+                onClick={() => setPresence(true)}>{t("ensemble_join_chat")}</button>
+            </div> : composer}
+          </div>
         </div>}
+        {ensembleRoom && copilot.enabled && <CopilotWindow key={`copilot-window:${chat}`} info={copilot} open={openCopilot} visible={watching && !roomQuestion} t={t} />}
       </div>
     </main>
 
@@ -780,8 +980,11 @@ function App() {
       <a href={link} target="_blank" rel="noreferrer" onClick={() => setLink("")}>{link}</a>
     </Modal>}</Surface>
     <Surface>{dialog && <>
+      {dialog.type === "presenceNote" && dialog.conversation === conversation && presenceScene &&
+        <PresenceNoteDialog scene={presenceScene} submit={setPresence} close={closeDialog} t={t} />}
       {dialog.type === "subagents" && dialog.key === transcriptKey &&
-        <SubagentActivity key={transcriptKey + ":" + locale} blocks={workspace.panes[pane]} close={closeDialog} onExport={runExport}
+        <SubagentActivity key={transcriptKey + ":" + locale} blocks={workspace.panes[pane]} close={closeDialog}
+          onExport={canExportTranscript ? runExport : undefined}
           {...{ history, scope, pane, addHistory, locale, dark, theme, t, busy, onError }} />}
       {dialog.type === "ensembleArchive" && dialog.preset === preset && dialog.chat === chat &&
         <EnsembleArchive key={chat} room={chat} {...{ preset, locale, dark, theme, t, onError }}
@@ -793,6 +996,23 @@ function App() {
         <EnsembleTraceDialog participant={privateParticipant} active={workspace.ensemble.some((scene) =>
           Object.hasOwn(workspace.ensembleActivity[scene.id] || {}, privateParticipant))}
           expanded={preferences.thoughts} close={closeDialog} {...{ scope, locale, dark, theme, t }} />}
+      {dialog.type === "roomActivity" && dialog.chat === chat && workspace.ensemble &&
+        <RoomActivityDialog {...thinking} scenes={workspace.ensemble} activity={workspace.ensembleActivity}
+          close={closeDialog} debug={preferences.professionalMode ? id => { closeDialog(); openScene(id); } : undefined} t={t} />}
+      {dialog.type === "roomShare" && dialog.chat === chat && canShareRoom &&
+        <Modal title={t("share_room")} close={closeDialog} t={t}>
+          <div className="setting-group">
+            {[["room", "export_save", "archive"], ["transcript", "export_chat", "chat_bubble"]].map(([type, label, icon]) =>
+              <button type="button" key={type} className="settings-row settings-link"
+                onClick={() => { closeDialog(); exportType(type, { conversation: "", agent: "chat" }); }}>
+                <Icon name={icon} /><span className="setting-label">{t(label)}</span>
+              </button>)}
+          </div>
+        </Modal>}
+      {dialog.type === "copilotHistory" && dialog.chat === chat && copilotInput && (!dialog.trace || preferences.professionalMode) &&
+        <CopilotHistoryDialog key={JSON.stringify([chat, dialog.trace, locale])} trace={dialog.trace} close={closeDialog}
+          branch={loadedEnsemble ? (block, mode, scene) => { closeDialog(); branch(block, mode, scene); } : undefined}
+          {...{ scope, locale, dark, theme, t }} />}
       {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t }}
         initialPage={dialog.page} setPreferences={savePreferences} close={closeDialog} update={saveSettings}
         renderPlugins={(close) => <Plugins {...{ workspace, locale, t, close }} />} />}
@@ -828,6 +1048,8 @@ function App() {
       </Modal>}
     </>}</Surface>
     {Object.values(workspace.interactions).map((item) => <WorkspaceInteraction key={item.id} {...{ item, t, run, theme, dark }} />)}
+    <Surface>{ensembleRoom && workspace.roomNetwork && <RoomNetworkRecovery state={workspace.roomNetwork}
+      retry={retryNetwork} leave={() => select("home", { preset })} t={t} />}</Surface>
   </div>;
 }
 

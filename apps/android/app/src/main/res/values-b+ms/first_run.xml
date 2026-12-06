@@ -7,6 +7,7 @@
     <string name="setup_official_download">Muat turun rasmi</string>
     <string name="setup_connect_provider">Sambungkan perkhidmatan AI</string>
     <string name="setup_provider_detail">Pembekal ialah perkhidmatan yang menjalankan model. Pilih templatnya untuk mengisi butiran sambungan. Jika perlu kunci API, dapatkannya di laman web pembekal.</string>
+    <string name="setup_per_request_warning">Elakkan API RP tradisional yang mengenakan caj bagi setiap permintaan. Satu tindakan boleh mencetuskan beberapa permintaan dan menghabiskan kuota dengan cepat.</string>
     <string name="setup_unsure">Saya tidak tahu</string>
     <string name="setup_choose_model">Pilih model</string>
     <string name="setup_model_detail">Pilih model daripada %1$s untuk perbualan pertama anda.</string>
@@ -14,6 +15,8 @@
     <string name="add_model_by_id">Tambah model menggunakan ID</string>
     <string name="setup_use_model">Gunakan model ini</string>
     <string name="setup_next">Teruskan</string>
+    <string name="setup_media_title">Perihalan imej dan audio</string>
+    <string name="setup_media_detail">Pilihan. Pilih model berasingan untuk menerangkan imej dan audio jika model sembang tidak dapat membacanya.</string>
     <string name="setup_effort_title">Berapa lama model patut berfikir?</string>
     <string name="setup_effort_detail">Tahap penaakulan menentukan masa yang digunakan AI untuk berfikir sebelum menjawab. Untuk cerita yang rumit atau pemalam, mulakan pada tahap tertinggi. Untuk sembang pantas, cuba tahap lebih rendah. Tahap tinggi mungkin mengambil lebih banyak masa dan kuota. Ubahnya dalam Tetapan → Model.</string>
     <string name="setup_help_title">Bantuan menyediakan MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Salin gesaan</string>
     <string name="setup_help_web">Carian dan pengambilan halaman web</string>
     <string name="setup_help_intro">Saya baru menggunakan MiniRP untuk Android. Balas dalam bahasa %1$s. Rantau peranti saya ialah %2$s. Baca panduan rasmi MiniRP di %3$s dahulu. Beritahu saya jika anda tidak dapat membukanya.</string>
+    <string name="setup_professional_description">Memaparkan pemilih model dalam sembang dan alat nyahpepijat watak.</string>
+    <string name="setup_done">Selesai</string>
+    <string name="setup_help_tier_prompt">Bantu saya memilih model untuk tiga tahap MiniRP. Bagi ejen utama (sembang, dunia dan pratetap), utamakan panggilan alat yang boleh dipercayai, pematuhan arahan dan konteks yang cukup untuk babak panjang. Bagi ejen bantuan (carian, pelayar dan pemalam), utamakan penggunaan alat yang stabil, hasil yang konsisten dan latensi yang munasabah. Bagi tugas rutin seperti menjana tajuk, pilih model yang pantas dan murah. Model perihalan imej dan audio berasingan serta pilihan; semak sokongan bagi input yang sepadan dan protokol pilihan. Sertakan ID model yang tepat daripada katalog semasa penyedia saya, sebab pilihan dan satu alternatif jika ada. Gunakan semula model yang sama jika sesuai.</string>
+    <string name="setup_help_no_per_request_rp">Jangan sekali-kali mengesyorkan atau mengkonfigurasi API main peranan tradisional (RP API) yang mengenakan caj bagi setiap permintaan. Satu tindakan dalam MiniRP boleh mencetuskan beberapa permintaan model melalui gelung ejen, termasuk tindakan susulan alat dan panggilan subejen, lalu menghabiskan kuota dengan cepat. Semak dahulu terma pengebilan rasmi yang terkini. Kecualikan API ini walaupun satu giliran kelihatan murah. Jika pengebilan tidak dapat disahkan, nyatakan hal itu dan jangan syorkan konfigurasi perkhidmatan tersebut.</string>
 </resources>

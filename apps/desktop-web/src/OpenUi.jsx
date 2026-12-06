@@ -1,9 +1,42 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Icon } from "./ui.jsx";
+import { DisclosureChevron, Icon } from "./ui.jsx";
 import { isRightToLeft } from "./i18n.js";
 
 const savedState = new Map();
+const frameMessages = new WeakMap();
+const viewportListeners = new Map();
+const offscreenFrames = new Map();
+const offscreenCapacity = 10;
 const foldHeight = 360;
+
+window.addEventListener("message", (event) => {
+  if (event.origin === location.origin && event.data?.minirp) frameMessages.get(event.source)?.(event.data.minirp);
+});
+
+const viewportObserver = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    const item = viewportListeners.get(target);
+    if (!item) continue;
+    if (isIntersecting) {
+      offscreenFrames.delete(target);
+      item.resident = true;
+      item.show(true);
+    } else if (item.resident) offscreenFrames.set(target, item);
+  }
+  while (offscreenFrames.size > offscreenCapacity) {
+    const [target, item] = offscreenFrames.entries().next().value;
+    offscreenFrames.delete(target);
+    item.resident = false;
+    item.show(false);
+  }
+}, { rootMargin: "360px 0px" });
+
+function rememberCard(identity, values) {
+  const previous = savedState.get(identity);
+  savedState.delete(identity);
+  savedState.set(identity, { ...previous, ...values });
+  if (savedState.size > 96) savedState.delete(savedState.keys().next().value);
+}
 
 async function previewImage(document, result, request) {
   const host = document?.getElementById("surface");
@@ -30,10 +63,13 @@ async function previewImage(document, result, request) {
 }
 
 export function OpenUi({ block, scope, identity, locale, dark, theme, t, onAction, preview, onPreview, toolPresentation, onRenderStatus,
-  readOnly = false, eager = false }) {
+  readOnly = false }) {
   const iframe = useRef(null);
+  const viewport = useRef(null);
   const frameId = useId();
-  const [height, setHeight] = useState(48);
+  const [resident, setResident] = useState(Boolean(preview));
+  const [measured, setMeasured] = useState(null);
+  const height = (measured?.identity === identity ? measured.height : savedState.get(identity)?.height) ?? 48;
   const [ready, setReady] = useState(0);
   const [failed, setFailed] = useState(false);
   const [expandedCard, setExpandedCard] = useState(null);
@@ -49,28 +85,41 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
   const callbacks = useRef({ onAction, onPreview, onRenderStatus });
   callbacks.current = { onAction, onPreview, onRenderStatus };
   useLayoutEffect(() => {
-    function receive(event) {
-      if (event.origin !== location.origin || event.source !== iframe.current?.contentWindow || !event.data?.minirp) return;
-      const message = event.data.minirp;
+    if (preview) return;
+    const element = viewport.current;
+    viewportListeners.set(element, { resident: false, show: setResident });
+    viewportObserver.observe(element);
+    return () => {
+      viewportObserver.unobserve(element);
+      viewportListeners.delete(element);
+      offscreenFrames.delete(element);
+    };
+  }, [preview]);
+  useLayoutEffect(() => {
+    const frame = iframe.current;
+    const source = frame?.contentWindow;
+    if (!source) return;
+    function receive(message) {
       switch (message.type) {
         case "ready": setReady((seen) => seen + 1); break;
         case "height": {
           const measured = Math.max(40, Math.min(toolPresentation || preview ? 1800 : 1000000, Number(message.height) || 48));
-          if (toolPresentation && measured > foldHeight && document.activeElement === iframe.current)
+          if (toolPresentation && measured > foldHeight && document.activeElement === frame)
             setExpandedCard(identity);
-          setHeight(measured);
+          rememberCard(identity, { height: measured });
+          setMeasured((previous) => previous?.identity === identity && previous.height === measured
+            ? previous : { identity, height: measured });
           break;
         }
         case "state":
-          savedState.set(identity, message.value);
-          if (savedState.size > 96) savedState.delete(savedState.keys().next().value);
+          rememberCard(identity, { form: message.value });
           break;
         case "rendered": setPainted(identity); setFailed(false); callbacks.current.onRenderStatus?.(true); break;
         case "error": setFailed(true); callbacks.current.onRenderStatus?.(false); break;
         case "preview_result": {
           const data = message.result;
           if (preview?.capture_image) {
-            previewImage(iframe.current.contentDocument, data, preview).then(({ image, ...screenshot }) =>
+            previewImage(frame.contentDocument, data, preview).then(({ image, ...screenshot }) =>
               callbacks.current.onPreview?.({ ...data, screenshot, image_base64: image }));
           } else callbacks.current.onPreview?.(data);
           break;
@@ -79,40 +128,51 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
         case "reply": callbacks.current.onAction?.(message); break;
       }
     }
-    window.addEventListener("message", receive);
-    return () => window.removeEventListener("message", receive);
-  }, [identity, preview, toolPresentation]);
+    frameMessages.set(source, receive);
+    return () => frameMessages.delete(source);
+  }, [identity, resident, preview, toolPresentation]);
+  useEffect(() => {
+    if (!resident) {
+      setReady(0);
+      setPainted(null);
+      return;
+    }
+    if (!toolPresentation || painted === identity || failed) return;
+    const timeout = setTimeout(() => callbacks.current.onRenderStatus?.(false), 5000);
+    return () => clearTimeout(timeout);
+  }, [identity, resident, toolPresentation, painted, failed]);
   const { preset, room, conversation, agent } = scope;
   useEffect(() => {
-    if (!ready) return;
+    if (!resident || !ready) return;
     const state = {
       program, expanded, streaming: Boolean(block.streaming), locale,
       rtl: isRightToLeft(locale), dark, theme,
       managedState: block.open_ui_state, managedRevision: block.open_ui_revision,
-      initialState: savedState.get(identity),
+      initialState: savedState.get(identity)?.form,
     };
     if (preview) state.previewSteps = preview.steps || [];
     iframe.current?.contentWindow.postMessage({ minirpRender: {
       scope: { preset, room, conversation, agent, mode: "display", block: block.id }, state,
     } }, location.origin);
-  }, [ready, identity, locale, dark, theme, preset, room, conversation, agent,
+  }, [resident, ready, identity, locale, dark, theme, preset, room, conversation, agent,
     block.id, program, expanded, block.streaming, block.open_ui_state, block.open_ui_revision, preview]);
   return <div className="open-ui-card" data-card-expanded={expanded || undefined}
     role={long ? "group" : undefined} aria-label={long ? title : undefined}>
     {long && <div className="open-ui-controls">
       <button type="button" className="text-button open-ui-toggle" aria-expanded={expanded} aria-controls={frameId}
         onClick={() => setExpandedCard(expanded ? null : identity)}>
-        <Icon name={expanded ? "expand_less" : "expand_more"} />
+        <DisclosureChevron />
         {t(expanded ? "collapse" : "expand")}
       </button>
     </div>}
-    <div className="open-ui-viewport" aria-busy={!failed && painted !== identity}
-      data-loading={!failed && painted !== identity || undefined}
+    <div className="open-ui-viewport" ref={viewport} aria-busy={resident && !failed && painted !== identity}
+      data-loading={resident && !failed && painted !== identity || undefined}
+      style={{ "--open-ui-height": `${height}px` }}
       data-inline-reply={!toolPresentation && !preview || undefined} data-collapse-preview={collapsed || undefined}>
-      <iframe ref={iframe} id={frameId} className="open-ui" src={toolPresentation ? "/openui/tool.html" : preview ? "/openui/preview.html" : "/openui/index.html"}
+      {resident ? <iframe ref={iframe} id={frameId} className="open-ui" src={toolPresentation ? "/openui/tool.html" : preview ? "/openui/preview.html" : "/openui/index.html"}
         title={title} inert={collapsed || readOnly} aria-hidden={collapsed || undefined}
-        style={{ "--open-ui-height": `${height}px` }} data-expanded={expanded || undefined}
-        loading={preview || eager ? "eager" : "lazy"} sandbox="allow-scripts allow-same-origin" />
+        data-expanded={expanded || undefined} sandbox="allow-scripts allow-same-origin" />
+        : <div className="open-ui" id={frameId} data-expanded={expanded || undefined} aria-hidden="true" />}
     </div>
     {failed && !preview && !toolPresentation && <p className="muted">{t("interactive_reply_unavailable")}</p>}
   </div>;

@@ -1,13 +1,13 @@
 package com.minirp.app.ui
 
 import com.minirp.app.MiniRPWebViews
+import com.minirp.app.MiniRPWebViews.Surface as WebSurface
 import android.content.Context
 import android.content.Intent
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.LruCache
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -61,7 +61,7 @@ internal const val PresetHomeAction = "preset-home"
 internal enum class PresetHomeResult { Available, SetupPending, Working, Unavailable }
 
 @Composable
-private fun OpenUiLoadingSurface(modifier: Modifier) {
+internal fun LoadingHighlight(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "OpenUI loading")
     val phase = transition.animateFloat(-1f, 1.5f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "Highlight")
     val color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -191,7 +191,8 @@ internal fun OpenUiReply(
                     OpenUiWebView(
                         renderedBlock,
                         interactions,
-                        Modifier.matchParentSize().graphicsLayer { alpha = if (loaded) 1f else 0f },
+                        Modifier.matchParentSize().graphicsLayer { alpha = if (loaded) 1f else 0f }
+                            .then(if (loaded) Modifier.testTag("open-ui-rendered:$viewKey") else Modifier),
                         inlineOverflow,
                         pages,
                         displayAssets,
@@ -200,7 +201,7 @@ internal fun OpenUiReply(
                         previewOnly = hasPreview,
                         onMessage = ::handleMessage,
                     )
-                    if (!loaded) OpenUiLoadingSurface(Modifier.matchParentSize())
+                    if (!loaded) LoadingHighlight(Modifier.matchParentSize())
                     if (hasPreview && loaded) {
                         Box(
                             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp)
@@ -281,23 +282,21 @@ private fun OpenUiWebView(
                 .put("expanded", expanded)
                 .toString()
         }
-    val warmPool = LocalOpenUiWarmPool.current
     AndroidView(
         factory = ::OpenUiSlot,
         modifier = modifier,
         update = { slot ->
             slot.setPreviewOnly(previewOnly)
-            val page = slot.bind(viewKey, expanded, pages, toolPresentation, warmPool, onMessage)
+            val page = slot.bind(viewKey, expanded, pages, toolPresentation, onMessage)
             page.ownsVerticalScroll = expanded
-            page.openMedia = if (toolPresentation) null
+            page.setMediaReader(if (toolPresentation) null
                 else displayAssets?.let { assets -> { url -> assets.openMedia(block.id, url) } }
+            )
             page.render(payload) {
                 if (toolPresentation) null else interactions?.restore?.invoke(block.id)
             }
         },
-        // The detached document cache already reuses the expensive WebView. Keep a
-        // fresh Compose interop holder when a signed tool disclosure removes its body.
-        onReset = if (toolPresentation) null else OpenUiSlot::unbind,
+        onReset = OpenUiSlot::unbind,
         onRelease = OpenUiSlot::unbind,
     )
 }
@@ -335,45 +334,15 @@ internal fun openUiPayload(
     .put("locale", locale)
     .put("theme", theme)
 
-internal class OpenUiPageCache {
-    // The LazyColumn recycles the host. Keep a small number of detached documents by card ID.
-    private val idle =
-        object : LruCache<String, OpenUiPage>(4) {
-            override fun entryRemoved(
-                evicted: Boolean,
-                key: String,
-                oldValue: OpenUiPage,
-                newValue: OpenUiPage?,
-            ) {
-                if (evicted || newValue != null) oldValue.destroy()
-            }
-        }
-    private var closed = false
-
-    fun take(id: String): OpenUiPage? {
-        val page = idle.remove(id) ?: return null
-        if (!page.failed) return page
-        page.destroy()
-        return null
-    }
-
-    fun release(id: String, page: OpenUiPage) {
-        visible.remove(id, page)
-        if (closed || page.failed) page.destroy() else idle.put(id, page)
-    }
-
+internal class OpenUiPageCache(private val scope: List<String>) {
     private val visible = mutableMapOf<String, OpenUiPage>()
 
+    fun document(id: String, surface: WebSurface) = OpenUiDocument(scope, id, surface)
     fun showing(id: String, page: OpenUiPage) { visible[id] = page }
+    fun hidden(id: String, page: OpenUiPage) { visible.remove(id, page) }
 
     fun park(id: String) {
         (visible[id]?.parent as? OpenUiSlot)?.unbind()
-    }
-
-    fun close() {
-        closed = true
-        visible.clear()
-        idle.evictAll()
     }
 }
 
@@ -385,6 +354,7 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
         val key: String,
         val cache: OpenUiPageCache?,
         val page: OpenUiPage,
+        val surface: WebSurface,
         var onMessage: (JSONObject) -> Unit,
     )
 
@@ -428,7 +398,6 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
         expanded: Boolean,
         pages: OpenUiPageCache?,
         toolPresentation: Boolean,
-        warmPool: OpenUiWarmPool?,
         onMessage: (JSONObject) -> Unit,
     ): OpenUiPage {
         val cacheKey = openUiCacheKey(id, toolPresentation)
@@ -438,12 +407,12 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
             return existing.page
         }
         unbind()
-        val page = pages?.take(cacheKey) ?: warmPool?.take(toolPresentation) ?: MiniRPWebViews.openUi(
-            context, if (toolPresentation) MiniRPWebViews.Surface.Tool else MiniRPWebViews.Surface.Reply)
+        val surface = if (toolPresentation) WebSurface.Tool else WebSurface.Reply
+        val page = context.openUiPool.acquire(context, surface, pages?.document(cacheKey, surface))
         pages?.showing(cacheKey, page)
         page.isVerticalScrollBarEnabled = expanded
         page.tag = id
-        val binding = Binding(cacheKey, pages, page, onMessage)
+        val binding = Binding(cacheKey, pages, page, surface, onMessage)
         bound = binding
         addView(page, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         var replaying = true
@@ -460,7 +429,9 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
                 "state" -> {
                     // Live form changes must be saved before a following action
                     // closes the view. Cached state can replay during attachment.
-                    if (replaying) main.post { binding.onMessage(message) } else binding.onMessage(message)
+                    if (replaying) main.post {
+                        if (bound === binding) binding.onMessage(message)
+                    } else binding.onMessage(message)
                 }
                 else -> binding.onMessage(message)
             }
@@ -477,9 +448,10 @@ private class OpenUiSlot(context: Context) : FrameLayout(context) {
         messages.clear()
         scheduled = false
         val page = binding.page
-        removeView(page)
         page.detach()
-        if (binding.cache == null) page.destroy() else binding.cache.release(binding.key, page)
+        removeView(page)
+        binding.cache?.hidden(binding.key, page)
+        context.openUiPool.release(page, binding.surface, binding.cache?.document(binding.key, binding.surface))
     }
 }
 
@@ -496,17 +468,21 @@ internal class OpenUiPage(
     private var height: JSONObject? = null
     private var status: JSONObject? = null
     private var pendingState: JSONObject? = null
+    private var document = 0
+    private var rendererGone = false
+    private data class MediaReader(val document: Int, val open: suspend (String) -> Pair<String, InputStream>?)
     private var toolScrollRegions: List<RectF> = emptyList()
     private var handlingVerticalScroll = false
     var callback: ((JSONObject) -> Unit)? = null
-    @Volatile var openMedia: (suspend (String) -> Pair<String, InputStream>?)? = null
+    @Volatile private var mediaReader: MediaReader? = null
+    val hasDocumentContent: Boolean get() = latest.isNotEmpty()
     val failed: Boolean
-        get() = status?.optString("type") == "error"
+        get() = rendererGone || status?.optString("type").let { it == "error" || it == "page_error" }
 
     private val assetLoader =
         WebViewAssetLoader.Builder()
             .setDomain("minirp-ui.invalid")
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context.applicationContext))
             .build()
 
     init {
@@ -516,6 +492,14 @@ internal class OpenUiPage(
         isVerticalScrollBarEnabled = ownsVerticalScroll
         webViewClient =
             object : WebViewClient() {
+                override fun onPageCommitVisible(view: WebView, url: String) {
+                    if (Uri.parse(url).getQueryParameter("document") == document.toString()) alpha = 1f
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (document > 0 && Uri.parse(url).getQueryParameter("document") == document.toString()) clearHistory()
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest,
@@ -534,10 +518,11 @@ internal class OpenUiPage(
                     if (uri.scheme == "https" && uri.authority == "minirp-ui.invalid" &&
                         uri.encodedPath.orEmpty().startsWith(AssetResourcePath)) {
                         val url = Uri.decode(uri.encodedPath.orEmpty().removePrefix(AssetResourcePath))
-                        val reader = openMedia
-                        if (request.isForMainFrame || request.method != "GET" || !isDisplayAssetUrl(url) || reader == null)
+                        val reader = mediaReader
+                        if (request.isForMainFrame || request.method != "GET" || !isDisplayAssetUrl(url) ||
+                            reader == null || uri.getQueryParameter("document") != reader.document.toString())
                             return unavailable()
-                        val media = runCatching { runBlocking { reader(url) } }.getOrNull() ?: return unavailable()
+                        val media = runCatching { runBlocking { reader.open(url) } }.getOrNull() ?: return unavailable()
                         return WebResourceResponse(media.first, null, 200, "OK",
                             mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"), media.second)
                     }
@@ -549,13 +534,14 @@ internal class OpenUiPage(
                     request: WebResourceRequest,
                     error: WebResourceError,
                 ) {
-                    if (request.isForMainFrame) pageError()
+                    if (request.isForMainFrame && request.url.getQueryParameter("document") == document.toString()) pageError()
                 }
 
                 override fun onRenderProcessGone(
                     view: WebView,
                     detail: RenderProcessGoneDetail,
                 ): Boolean {
+                    rendererGone = true
                     pageError()
                     return true
                 }
@@ -571,6 +557,7 @@ internal class OpenUiPage(
             val text = message.data ?: return@addWebMessageListener
             if (text.length > 40000) return@addWebMessageListener
             val event = runCatching { JSONObject(text) }.getOrNull() ?: return@addWebMessageListener
+            if (event.optString("document") != document.toString()) return@addWebMessageListener
             when (event.optString("type")) {
                 "ready" -> {
                     ready = true
@@ -583,8 +570,33 @@ internal class OpenUiPage(
                 else -> if (!toolPresentation) receive(event)
             }
         }
+        loadDocument()
+    }
+
+    fun replaceDocument() {
+        stopLoading()
+        document++
+        ready = false
+        latest = ""
+        initialState = null
+        pendingState = null
+        height = null
+        status = null
+        toolScrollRegions = emptyList()
+        mediaReader = null
+        clearFocus()
+        scrollTo(0, 0)
+        alpha = 0f
+        loadDocument()
+    }
+
+    private fun loadDocument() {
         val entry = if (toolPresentation) "tool.html" else "index.html"
-        loadUrl("$Origin/assets/openui/$entry")
+        loadUrl("$Origin/assets/openui/$entry?document=$document")
+    }
+
+    fun setMediaReader(open: (suspend (String) -> Pair<String, InputStream>?)?) {
+        mediaReader = open?.let { MediaReader(document, it) }
     }
 
     fun attach(onMessage: (JSONObject) -> Unit) {
@@ -600,7 +612,8 @@ internal class OpenUiPage(
         if (handlingVerticalScroll) parent?.requestDisallowInterceptTouchEvent(false)
         handlingVerticalScroll = false
         callback = null
-        openMedia = null
+        mediaReader = null
+        clearFocus()
         onPause()
     }
 
@@ -621,7 +634,7 @@ internal class OpenUiPage(
                     toolScrollRegions = event.toolScrollBounds()
             }
             "rendered",
-            "error" -> status = event
+            "error", "page_error" -> status = event
             "state" -> if (callback == null) pendingState = event
         }
         callback?.invoke(event)

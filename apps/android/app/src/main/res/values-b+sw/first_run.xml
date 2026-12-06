@@ -7,13 +7,16 @@
     <string name="setup_official_download">Pakua kutoka chanzo rasmi</string>
     <string name="setup_connect_provider">Unganisha huduma ya AI</string>
     <string name="setup_provider_detail">Mtoa huduma ndiye anayeendesha modeli. Chagua kiolezo chake ili kujaza maelezo ya muunganisho. Ikiwa ufunguo wa API unahitajika, upate kwenye tovuti ya mtoa huduma.</string>
+    <string name="setup_per_request_warning">Epuka API za jadi za RP zinazotoza kwa kila ombi. Kitendo kimoja kinaweza kutuma maombi kadhaa na kumaliza kiwango chako haraka.</string>
     <string name="setup_unsure">Sijui</string>
     <string name="setup_choose_model">Chagua modeli</string>
     <string name="setup_model_detail">Chagua modeli kutoka %1$s kwa mazungumzo yako ya kwanza.</string>
     <string name="setup_model_fallback">Hakiki anwani na ufunguo wa API kisha ujaribu tena. Ikiwa mtoa huduma haorodheshi modeli, weka kitambulisho sahihi cha modeli kilicho kwenye tovuti yake.</string>
     <string name="add_model_by_id">Ongeza modeli kwa kitambulisho</string>
-    <string name="setup_use_model">Tumia modeli hii</string>
+    <string name="setup_use_model">Tumia modeli hizi</string>
     <string name="setup_next">Endelea</string>
+    <string name="setup_media_title">Maelezo ya picha na sauti</string>
+    <string name="setup_media_detail">Si lazima. Chagua modeli tofauti za kuelezea picha na sauti ikiwa modeli ya gumzo haiwezi kuzisoma.</string>
     <string name="setup_effort_title">Modeli ifikiri kwa muda gani?</string>
     <string name="setup_effort_detail">Kiwango cha kufikiri huamua muda ambao AI itatumia kabla ya kujibu. Kwa hadithi changamano au programu-jalizi, anza na kiwango cha juu zaidi. Kwa gumzo la haraka, jaribu kiwango cha chini. Kiwango cha juu kinaweza kutumia muda zaidi na kiasi kikubwa zaidi cha mgao wako. Kiwango kinabadilishwa kwenye Mipangilio → Modeli.</string>
     <string name="setup_help_title">Msaada wa kusanidi MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Nakili agizo</string>
     <string name="setup_help_web">Kutafuta na kuleta kurasa za wavuti</string>
     <string name="setup_help_intro">Naanza kutumia MiniRP ya Android. Jibu kwa lugha ya %1$s. Eneo la kifaa changu ni %2$s. Soma mwongozo rasmi wa MiniRP kwenye %3$s kwanza. Niambie ikiwa huwezi kuufungua.</string>
+    <string name="setup_professional_description">Inaonyesha viteuzi vya modeli kwenye gumzo na zana za kutatua hitilafu za wahusika.</string>
+    <string name="setup_done">Nimemaliza</string>
+    <string name="setup_help_tier_prompt">Nisaidie kuchagua modeli kwa viwango vitatu vya MiniRP. Kwa mawakala wakuu (mazungumzo, ulimwengu na mipangilio ya awali), tanguliza miito ya zana inayotegemeka, kufuata maagizo na muktadha unaotosha kwa matukio marefu. Kwa mawakala wasaidizi (utafutaji, kivinjari na programu jalizi), tanguliza matumizi thabiti ya zana, matokeo yanayolingana na muda wa kujibu unaofaa. Kwa kazi za kawaida kama kutengeneza vichwa, chagua modeli ya haraka na ya gharama nafuu. Modeli za kueleza picha na sauti ni tofauti na za hiari. Hakikisha zinaunga mkono ingizo husika na itifaki iliyochaguliwa. Toa kitambulisho kamili cha kila modeli kutoka katalogi ya sasa ya mtoa huduma wangu, sababu na mbadala mmoja ukipatikana. Tumia modeli hiyo hiyo katika viwango kadhaa inapofaa.</string>
+    <string name="setup_help_no_per_request_rp">Kamwe usipendekeze wala kusanidi API ya kawaida ya uigizaji dhima (RP API) inayotoza kwa kila ombi. Tendo moja katika MiniRP linaweza kuanzisha maombi mengi ya modeli kupitia mzunguko wa wakala, ikiwemo kufuatilia matokeo ya zana na kuita mawakala wadogo, na kumaliza mgao haraka. Hakiki kwanza masharti rasmi ya sasa ya utozaji. Ondoa API hizo hata kama zamu moja ya mazungumzo inaonekana nafuu. Ikiwa huwezi kuthibitisha utozaji, sema hivyo na usipendekeze kusanidi huduma hiyo.</string>
 </resources>

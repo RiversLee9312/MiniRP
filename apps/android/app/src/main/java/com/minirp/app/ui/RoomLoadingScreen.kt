@@ -2,7 +2,6 @@ package com.minirp.app.ui
 
 import android.icu.text.BreakIterator
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,14 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.minirp.app.R
-import kotlin.math.exp
 import kotlinx.coroutines.delay
 
 private const val CaptionInterval = 3_000L
-private const val ProgressBeforeReady = 0.98f
-private val ProgressPredictionEasing = Easing { fraction ->
-    (1f - exp(-5f * fraction)) / (1f - exp(-5f))
-}
 
 @Composable
 internal fun RoomLoadingScreen(loading: RoomLoading, stop: () -> Unit) {
@@ -87,28 +81,11 @@ internal fun RoomLoadingScreen(loading: RoomLoading, stop: () -> Unit) {
 
 @Composable
 private fun RoomLoadingProgress(loading: RoomLoading, animate: Boolean) {
-    val total = loading.total.coerceAtLeast(1)
-    val allReady = loading.total > 0 && loading.ready == loading.total
-    val confirmed = when {
-        loading.declaredProgress -> loading.progress.coerceIn(0f, 1f)
-        allReady -> 1f
-        else -> loading.progress.coerceIn(0f, ProgressBeforeReady)
-    }
-    val nextMilestone = (loading.ready + 0.9f) / total
-    val predicted = if (loading.declaredProgress) confirmed else
-        (confirmed + (nextMilestone - confirmed).coerceAtLeast(0f) * 0.8f).coerceAtMost(ProgressBeforeReady)
+    val confirmed = loading.progress.coerceIn(0f, 1f)
     val visual = remember { Animatable(confirmed) }
 
-    LaunchedEffect(confirmed, predicted, animate) {
-        if (!animate) {
-            visual.snapTo(confirmed)
-        } else {
-            if (confirmed > visual.value) visual.animateTo(confirmed, tween(240))
-            if (predicted > visual.value) {
-                // Five time constants let the forecast settle naturally while leaving room for confirmation.
-                visual.animateTo(predicted, tween(19_000, easing = ProgressPredictionEasing))
-            }
-        }
+    LaunchedEffect(confirmed, animate) {
+        if (animate) visual.animateTo(confirmed, tween(240)) else visual.snapTo(confirmed)
     }
 
     Box(Modifier.clearAndSetSemantics { progressBarRangeInfo = ProgressBarRangeInfo(confirmed, 0f..1f) }) {

@@ -56,6 +56,11 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
         File.WriteAllText(configPath, JsonValues.Serialize(config));
         sources.Add($"presets/{preset}.json", configPath);
         foreach (var package in bundle) sources.Add($"plugins/{package.Id}.plugin", package.ArchivePath);
+        foreach (var path in Files(At("preset_sessions", preset, PresetKnowledge.Folder), "*.json"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (PresetKnowledge.IsEntryFile(Path.GetFileName(path))) Add(path);
+        }
 
         if (kind is "save" or "room")
         {
@@ -95,15 +100,15 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
                     foreach (var path in Files(package, "*.sqlite", recursive: true))
                         if (ScopedFile(Relative(path).Split('/'), contents, kind == "save")) Add(path);
             }
-            foreach (var attachment in contents.Attachments)
-            {
-                var path = At("attachments", attachment);
-                if (File.Exists(path)) Add(path);
-            }
             foreach (var hash in contents.ContainerChunks)
                 Add(AgentContainer.Blob(workspace.Root, preset, hash));
             foreach (var hash in contents.ResearchBlobs)
                 Add(ResearchAssets.PathFor(workspace.Root, preset, hash));
+        }
+        foreach (var attachment in contents.Attachments.Concat(PresetAvatars.Attachments(config)).Distinct(StringComparer.Ordinal))
+        {
+            var path = At("attachments", attachment);
+            if (File.Exists(path)) Add(path);
         }
 
         await using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
@@ -208,8 +213,10 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
             var parts = path.Split('/');
             if (!parts.All(Part) || (entry.ExternalAttributes & 0xf0000000) == 0xa0000000 ||
                 !EntryAllowed(parts, preset, kind == "save") ||
+                kind == "preset" && parts[0] == "attachments" && entry.Length is <= 0 or > PresetAvatars.MaxBytes ||
                 parts[0] == AgentContainer.Storage && entry.Length > AgentContainer.MaxChunkFileBytes ||
                 parts[0] == ResearchAssets.Area && entry.Length > MessageAttachments.MaxAssetBytes ||
+                KnowledgeFile(parts, preset) && entry.Length > PresetKnowledge.MaxFileBytes ||
                 parts[^1].EndsWith(".json", StringComparison.Ordinal) && entry.Length > MaxJsonBytes)
                 throw new InvalidDataException("The archive contains an unsupported path or item.");
             var target = Path.Combine(stage.Path, Path.Combine(parts));
@@ -224,6 +231,12 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
             throw new InvalidDataException("The archive is missing its preset.");
         var config = ReadObject(presetSource);
         if (config.GetString("id") != preset) throw new InvalidDataException("The preset identifier does not match the archive.");
+        if (kind == "preset")
+        {
+            var avatars = PresetAvatars.Attachments(config).ToHashSet(StringComparer.Ordinal);
+            if (entries.Keys.Any(path => path.StartsWith("attachments/", StringComparison.Ordinal) && !avatars.Contains(path["attachments/".Length..])))
+                throw new InvalidDataException("The preset archive contains an attachment that is not a character avatar.");
+        }
         var contents = new Contents(preset);
         foreach (var (path, file) in entries)
         {
@@ -235,6 +248,7 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
         {
             if (path == $"preset_sessions/{preset}/blocks.json" || path == $"preset_sessions/{preset}/draft.json")
                 contents.Collect(ReadJson(file));
+            if (KnowledgeFile(path.Split('/'), preset)) PresetKnowledge.Validate(ReadObject(file));
         }
         foreach (var (path, file) in entries)
         {
@@ -349,7 +363,8 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
     {
         if (parts.Length == 2 && parts[0] == "presets") return parts[1] == preset + ".json";
         if (parts.Length == 2 && parts[0] == "plugins" && parts[1].EndsWith(".plugin", StringComparison.Ordinal)) return true;
-        if (!save) return false;
+        if (KnowledgeFile(parts, preset)) return true;
+        if (!save) return parts is ["attachments", var avatar] && WorkspaceIds.IsValid(avatar);
         return parts[0] switch
         {
             "conversations" => parts.Length >= 3 && parts[1] == preset && RoomFile(parts),
@@ -362,6 +377,9 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
             _ => false
         };
     }
+
+    private static bool KnowledgeFile(string[] parts, string preset) => parts is
+        ["preset_sessions", var owner, PresetKnowledge.Folder, var file] && owner == preset && PresetKnowledge.IsEntryFile(file);
 
     private static bool WritableAssetFile(string[] parts, string preset) => parts is
         ["plugins", PluginRuntime.WritableAssetArea, var storage, var owner, var id] && owner == preset &&

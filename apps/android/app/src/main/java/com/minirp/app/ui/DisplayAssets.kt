@@ -31,6 +31,8 @@ internal class DisplayAssets(
     private val conversation: String,
     private val open: suspend (JSONObject, (String) -> Boolean) -> Pair<String, InputStream>?,
 ) {
+    val documentScope = listOf(preset, room, conversation)
+
     constructor(model: ChatViewModel, downloader: AssetDownloader, preset: String, room: String, conversation: String = "") :
         this(downloader, preset, room, conversation, model::openDisplayMedia)
     private fun request(block: String, url: String) = JSONObject().put("op", "display_asset_open")

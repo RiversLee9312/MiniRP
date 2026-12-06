@@ -36,6 +36,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,6 +47,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
@@ -347,6 +350,24 @@ class PresetBackgroundTest {
                 }
             }
             capture("gif-light")
+            heading.performClick()
+            val editor = compose.onNodeWithTag("agent-page")
+            compose.waitUntil(8_000) { editor.isDisplayed() }
+            val width = editor.fetchSemanticsNode().boundsInRoot.width
+            val gesture = DirectNavigationEventInput()
+            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(gesture) }
+            try {
+                compose.runOnIdle {
+                    gesture.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                    gesture.backProgressed(NavigationEvent(progress = .88f, swipeEdge = NavigationEvent.EDGE_LEFT))
+                }
+                compose.waitUntil(8_000) { backdrop.isDisplayed() && editor.fetchSemanticsNode().boundsInRoot.width < width }
+                capture("closing-over-wallpaper")
+                compose.runOnIdle { gesture.backCompleted() }
+                compose.waitUntil(8_000) { !editor.isDisplayed() && heading.isDisplayed() }
+            } finally {
+                compose.runOnIdle { compose.activity.navigationEventDispatcher.removeInput(gesture) }
+            }
             setBackground("video")
             compose.runOnIdle { model.chooseChat(preset) }
             var firstFrame: IntArray? = null

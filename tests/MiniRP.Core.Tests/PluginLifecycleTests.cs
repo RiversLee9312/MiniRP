@@ -70,7 +70,7 @@ public sealed class PluginLifecycleTests
         await using var fixture = new Fixture { Picker = (_, ct) => releasePicker.Task.WaitAsync(ct) };
         var engine = fixture.Engine;
         var preset = engine.Workspace.PresetId;
-        engine.Dispatch(new() { ["op"] = "system_message", ["text"] = "fixture" });
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var loaded = await fixture.Next(item => item.GetString("kind") == "loaded");
         var chat = loaded.GetObject("chat").GetString("id");
         await fixture.Install(fixture.Package("update", """

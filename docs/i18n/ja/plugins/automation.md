@@ -17,7 +17,7 @@
 1. ChatAgent または EnvAgent が `room-status-status` スキルを有効にします。状態の読み取り、カードの表示、変化の報告という三つのツールを使えるようになります。
 2. エージェントが `plugin_room-status_report` に短い状態の説明を渡します。JavaScript ハンドラーが現在のリビジョンを読み、入力を検証して `api.state.set` を呼びます。
 3. 保存が成功するとホストが `state.changed` をスケジュールします。ハンドラーはイベントの前回値と現在値から変更を判定し、`harness.send` で EnvAgent に世界を進めるべきか確認を依頼します。この API が返すのはキューへの受理結果です。
-4. EnvAgent が世界のルールに従って実際の変化を決めます。通常の会話ではサンプルの `room-status-notifications` を有効にし、`plugin_room-status_notify_status` を呼ぶと、プラグインが `harness.insertSystemMessage` で ChatAgent にシステムメッセージを届けます。群像劇では `ensemble-management` の `notify_chat` と `notify_character` で宛先を選択できます。この例は Room スコープなので、同じ Room の各 Chat から同じ状態を読めます。
+4. EnvAgent が世界のルールに従って実際の変化を決めます。通常の会話ではサンプルの `room-status-notifications` を有効にし、`plugin_room-status_notify_status` を呼ぶと、プラグインが `harness.insertSystemMessage` で ChatAgent にシステムメッセージを届けます。群像劇では `ensemble-chats` の `chat_send` でチャットに通知し、`ensemble-chats` の `send_message` で同じ Room の Agent にメッセージを送れます。この例は Room スコープなので、同じ Room の各 Chat から同じ状態を読めます。
 5. エージェントが `plugin_room-status_status-card` を呼ぶと Android に OpenUI カードが表示されます。基になる状態が変われば開いているカードも更新されます。古い会話を開き直す際もプラグインから現在の状態を読みます。
 
 `report` のツールトレースを展開すると、報告内容と保存された値が二つの読み取り専用カードに表示されます。元の引数と結果はコピーできます。カードにはその呼び出しのデータを渡します。[ツールトレースの表示](skills-settings.md#topic-3)を参照してください。

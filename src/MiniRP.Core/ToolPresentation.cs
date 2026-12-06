@@ -17,7 +17,7 @@ internal sealed record ToolPresentation(JsonObject Display, JsonObject Reference
         JsonNode? data;
         try
         {
-            data = plain ? JsonValue.Create(text) : JsonNode.Parse(text);
+            data = plain ? JsonValue.Create(text) : ToolDiagnostics.ParsePayload(text);
             if (phase == Arguments && data is not JsonObject || phase == Result && data is JsonObject result &&
                 (result.GetString("error").Length > 0 || result.ContainsKey("diagnostic") || result.ContainsKey("content_key"))) return null;
         }

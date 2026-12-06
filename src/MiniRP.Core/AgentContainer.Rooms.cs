@@ -60,7 +60,12 @@ internal sealed partial class AgentContainer
                     File.Exists(presetDatabase) ? new Selection(preset, room, presetDatabase) : null;
                 if (selection is null || selection.Preset != preset || selection.Room != room)
                     throw new InvalidOperationException("The container's room is closed.");
-                return await action(await Open(selection, ct));
+                var vm = await Open(selection, ct);
+                ct.ThrowIfCancellationRequested();
+                // Boot may finish after the user selects another room.
+                if (presetDatabase is null && selection != Volatile.Read(ref selected))
+                    throw new InvalidOperationException("The container's room is closed.");
+                return await action(vm);
             }
             finally { gate.Release(); }
         }

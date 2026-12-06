@@ -190,7 +190,7 @@ En Android o en la WebUI de escritorio, abre Ajustes → Modelos y proveedores �
 
 La descripción de audio incluye el habla reconocible y los sonidos pertinentes. Use Gemini o un servicio compatible con OpenAI Chat Completions que admita audio. Si hay que convertirlo, la descripción puede abarcar solo los primeros 30 segundos; el modelo recibe los límites del fragmento.
 
-Si el proveedor no publica las modalidades de entrada, active «Usar descripción de imagen» o «Usar descripción de audio» en los ajustes del modelo de chat. La solicitud de descripción solo contiene el adjunto correspondiente y las instrucciones descriptivas.
+Si se desconocen las modalidades de entrada del modelo de chat, las descripciones se generan por defecto cuando se ha configurado el modelo de descripción correspondiente. Puede desactivar cada tipo de descripción en los ajustes del modelo de chat. La solicitud solo contiene el adjunto correspondiente y las instrucciones descriptivas.
 
 La compatibilidad depende de los modelos, llamadas de herramientas y parámetros de razonamiento realmente admitidos. Las pruebas de protocolo usan datos locales y no se ha probado cada servicio con una clave real. El acceso a cuentas de nube y la autenticación firmada exclusivos de una plataforma quedan fuera de la configuración actual por claves.
 

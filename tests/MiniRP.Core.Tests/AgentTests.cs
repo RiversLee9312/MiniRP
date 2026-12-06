@@ -113,6 +113,61 @@ public sealed class AgentTests
     }
 
     [TestMethod]
+    public async Task AQueuedChatPostHoldsOnlyItsOwnSessionsToolQueue()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "minirp-pacing-" + Guid.NewGuid().ToString("N"));
+        var workspace = new Workspace(root, seedDefaultPreset: false);
+        workspace.Pacing.Activate();
+        workspace.Pacing.Watch("atrium");
+        workspace.Pacing.Reveal("atrium", new string('x', 600));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var senderWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var senderTools = new List<string>();
+        var separateLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        ModelClient FixtureModel(params string[] toolNames)
+        {
+            var turn = 0;
+            HostPort? port = null;
+            port = new(request =>
+            {
+                if (request.GetString("kind") != "http_request") return;
+                var first = Interlocked.Increment(ref turn) == 1;
+                var delta = first ? new JsonObject { ["tool_calls"] = new JsonArray(toolNames
+                    .Select(name => (JsonNode?)Call(name, new())).ToArray()) } : new JsonObject { ["content"] = "Done." };
+                var chunk = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
+                port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
+                    ["data"] = "data: " + JsonValues.Serialize(chunk) + "\n\ndata: [DONE]\n\n" });
+            });
+            return new ModelClient(port, () => Model);
+        }
+
+        AgentSkill Skill(Action<string> invoked) => new("fixture", "Exercise the room tool queue.",
+            new(Tools.Define("chat_send", "Send a chat message."), Tools.Define("lookup_fixture", "Read a fixture.")),
+            (name, _, _) =>
+            {
+                invoked(name);
+                return Task.FromResult<JsonNode?>(JsonValue.Create("ok"));
+            }, Required: true);
+
+        using var sender = TestAgentSession.Open("chat", ":memory:", FixtureModel("chat_send", "lookup_fixture"), item =>
+        {
+            if (item.GetString("kind") == "tool_start" && item.GetString("name") == "chat_send") senderWaiting.TrySetResult();
+        });
+        using var independent = TestAgentSession.Open("chat", ":memory:", FixtureModel("lookup_fixture"), _ => { });
+        sender.Pacing = independent.Pacing = workspace.Pacing;
+        var sending = sender.Run("Use the fixture tools.", "Send and then look up.", Skill(name => senderTools.Add(name)), timeout.Token);
+        await senderWaiting.Task.WaitAsync(timeout.Token);
+        var reading = independent.Run("Use the fixture tools.", "Look up.", Skill(_ => separateLookup.TrySetResult()), timeout.Token);
+        await separateLookup.Task.WaitAsync(timeout.Token);
+        Assert.IsFalse(sending.IsCompleted);
+        Assert.IsEmpty(senderTools);
+        workspace.Pacing.Watch("garden");
+        await Task.WhenAll(reading, sending);
+        CollectionAssert.AreEqual(new[] { "chat_send", "lookup_fixture" }, senderTools.ToArray());
+    }
+
+    [TestMethod]
     public async Task CancelUnresponsiveNetworkDoesNotBlockCommandDispatch()
     {
         await using var engine = new Engine(Path.Combine(Path.GetTempPath(), "minirp-cancel-" + Guid.NewGuid().ToString("N")));

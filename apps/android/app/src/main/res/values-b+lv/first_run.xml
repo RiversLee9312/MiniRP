@@ -7,13 +7,16 @@
     <string name="setup_official_download">Oficiālā lejupielāde</string>
     <string name="setup_connect_provider">Pievienot MI pakalpojumu</string>
     <string name="setup_provider_detail">Pakalpojuma sniedzējs darbina modeli. Izvēlieties tā veidni, lai ievadītu savienojuma datus. Ja vajadzīga API atslēga, iegūstiet to pakalpojuma sniedzēja vietnē.</string>
+    <string name="setup_per_request_warning">Izvairieties no tradicionālām RP API, kas iekasē maksu par katru pieprasījumu. Viena darbība var izraisīt vairākus pieprasījumus un ātri iztērēt kvotu.</string>
     <string name="setup_unsure">Es nezinu</string>
     <string name="setup_choose_model">Atlasīt modeli</string>
     <string name="setup_model_detail">Atlasiet modeli no %1$s savām pirmajām sarunām.</string>
     <string name="setup_model_fallback">Pārbaudiet API adresi un atslēgu un mēģiniet vēlreiz. Ja sniedzējs neparāda modeļus, ievadiet precīzu modeļa ID no tā vietnes.</string>
     <string name="add_model_by_id">Pievienot modeli pēc ID</string>
-    <string name="setup_use_model">Izmantot šo modeli</string>
+    <string name="setup_use_model">Izmantot šos modeļus</string>
     <string name="setup_next">Turpināt</string>
+    <string name="setup_media_title">Attēlu un audio apraksti</string>
+    <string name="setup_media_detail">Nav obligāti. Izvēlieties atsevišķus modeļus attēlu un audio aprakstīšanai, ja sarunu modelis tos nevar apstrādāt.</string>
     <string name="setup_effort_title">Cik ilgi modelim jādomā?</string>
     <string name="setup_effort_detail">Spriešanas līmenis nosaka, cik ilgi MI domā pirms atbildes. Sarežģītam stāstam vai spraudnim sāciet ar augstāko līmeni. Ātrai sarunai izmēģiniet zemāku līmeni. Augstāki līmeņi var prasīt vairāk laika un patērēt vairāk kvotas. Mainiet līmeni sadaļā Iestatījumi → Modeļi.</string>
     <string name="setup_help_title">Palīdzība MiniRP iestatīšanā</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopēt uzvedni</string>
     <string name="setup_help_web">Meklēšana un tīmekļa lapu izgūšana</string>
     <string name="setup_help_intro">Pirmoreiz izmantoju MiniRP lietotnē Android. Atbildiet valodā %1$s. Manas ierīces reģions ir %2$s. Vispirms izlasiet oficiālo MiniRP ceļvedi adresē %3$s. Paziņojiet, ja to nevarat atvērt.</string>
+    <string name="setup_professional_description">Rāda modeļu izvēli tērzēšanā un tēlu atkļūdošanas rīkus.</string>
+    <string name="setup_done">Pabeigt</string>
+    <string name="setup_help_tier_prompt">Palīdzi izvēlēties modeļus trim MiniRP līmeņiem. Galvenajiem aģentiem (tērzēšana, pasaule un priekšiestatījums) dod priekšroku uzticamiem rīku izsaukumiem, instrukciju ievērošanai un kontekstam garām ainām. Palīgaģentiem (meklēšana, pārlūks un spraudņi) svarīga ir stabila rīku lietošana, konsekventi rezultāti un pieņemama aizture. Ikdienas uzdevumiem, piemēram, nosaukumiem, izvēlies ātru un lētu modeli. Attēlu un audio aprakstīšanas modeļi ir atsevišķi un izvēles; pārbaudi atbilstošo ievadi un izvēlēto protokolu. Katram ieteikumam norādi precīzu modeļa ID mana pakalpojumu sniedzēja aktuālajā katalogā, pamatojumu un vienu alternatīvu, ja tāda ir. Vajadzības gadījumā vairākos līmeņos izmanto to pašu modeli.</string>
+    <string name="setup_help_no_per_request_rp">Nekad neiesaki un nekonfigurē tradicionālu lomu spēļu API (RP API), par kuru jāmaksā par katru pieprasījumu. Viena darbība MiniRP aģenta ciklā var izraisīt vairākus modeļa pieprasījumus, ieskaitot darbības pēc rīku izmantošanas un apakšaģentu izsaukumus, un ātri iztērēt kvotu. Vispirms pārbaudi pašreizējos oficiālos norēķinu noteikumus. Izslēdz šādas API pat tad, ja viena sarunas kārta šķiet lēta. Ja norēķinus nevar pārbaudīt, pasaki to un neiesaki konfigurēt pakalpojumu.</string>
 </resources>

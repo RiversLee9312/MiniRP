@@ -110,15 +110,15 @@ public sealed partial class Engine
                 return item;
             }
             var blocks = hub.Blocks(conversation);
-            var messagesOnly = hub.PrivateParticipant(conversation).Length == 0;
             if (!WebHistory)
                 item["blocks"] = new JsonArray(blocks.OfType<JsonObject>()
-                    .Where(block => !messagesOnly || EnsembleConversation.IsMessage(block)).Select(block => LoadBlock(block, conversation)).ToArray());
+                    .Where(EnsembleConversation.IsMessage)
+                    .Select(block => Workspace.Pacing.AnimateMessage(LoadBlock(block, conversation))).ToArray());
             else
             {
                 var history = new JsonObject();
                 var result = new JsonArray();
-                ProjectTranscript("ensemble", blocks, history, result, conversation, preserveRunning: !messagesOnly, messagesOnly: messagesOnly);
+                ProjectTranscript("ensemble", blocks, history, result, conversation, messagesOnly: true);
                 item["blocks"] = result;
                 item["history"] = history;
             }
@@ -194,6 +194,7 @@ public sealed partial class Engine
             }
             var loaded = LoadBlock(block, source.Conversation,
                 source.Generation + "-" + index.ToString(CultureInfo.InvariantCulture), source.Workspace, locale);
+            if (source.Pane == "ensemble") source.Workspace.Pacing.AnimateMessage(loaded);
             if (preserveRunning) loaded["running"] = block.GetBoolean("running");
             page.Add(loaded);
         }
@@ -228,7 +229,7 @@ public sealed partial class Engine
                 if (presetConversation is { } preset) Project("preset", preset.Blocks);
                 var selected = activeEnsembleChat;
                 if (selected.Length > 0 && ensemble is { } room)
-                    Project("ensemble", room.Blocks(selected), selected, messagesOnly: room.PrivateParticipant(selected).Length == 0);
+                    Project("ensemble", room.Blocks(selected), selected, messagesOnly: true);
                 reply["preset"] = workspace.PresetId;
                 reply["chat"] = workspace.ChatId;
                 reply["conversation"] = selected;
@@ -237,7 +238,7 @@ public sealed partial class Engine
                 if (ensemble is { } group)
                 {
                     reply["activity"] = Volatile.Read(ref roomActivity)?.Snapshot() ?? new JsonArray();
-                    reply["private_in_story"] = group.DirectMessagesInStory;
+                    reply["private_in_story"] = true;
                     if (selected.Length > 0 && group.PrivateParticipant(selected) is { Length: > 0 } participant)
                         reply["private_participant"] = participant;
                 }

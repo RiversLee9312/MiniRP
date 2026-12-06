@@ -88,7 +88,7 @@ Inscrivez la configuration suivante dans le manifeste signé. La clé est l’id
 }
 ```
 
-À l’ouverture, l’hôte lit les manifestes activés et applicables au scénario. Seuls les personnages présents dans le Room comptent. Les maxima déclarés par plusieurs extensions pour un personnage s’additionnent. Le personnage signale sa propre progression dans ce tour avec `room_progress({progress})` ; la valeur peut rester identique ou augmenter. La confirmation `room_ready` remplit sa progression. Dans l’exemple, si Ada indique 3 et Bryn 5, la progression de la salle vaut `(3 + 5) / 17`.
+À l’ouverture, l’hôte lit les manifestes activés et applicables au scénario. Seuls les personnages présents dans le Room comptent. Les maxima déclarés par plusieurs extensions pour un personnage s’additionnent. Le personnage signale sa propre progression dans ce tour avec `room_progress({progress})` ; la valeur peut rester identique ou augmenter. Indiquer le maximum termine la préparation. Les personnages sans limite déclarée utilisent `room_progress({percent})` avec un maximum de 100. Chaque personnage choisit quand signaler sa progression. Si le scénario prévoit une ouverture, il la termine avant d’indiquer son maximum. La progression du Room est la somme des valeurs signalées divisée par la somme des maximums. Dans l’exemple, si Ada indique 3 et Bryn 5, la progression de la salle vaut `(3 + 5) / 17`.
 
 Même avec une déclaration valide, les personnages sans maximum déclaré confirment leur disponibilité. Le Room ouvre après confirmation de tous et fin de l’ouverture. Sans déclaration correspondante, chaque personnage et chaque ouverture gardent un poids égal dans le calcul.
 

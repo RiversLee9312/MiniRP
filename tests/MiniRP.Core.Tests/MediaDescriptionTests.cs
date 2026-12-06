@@ -43,9 +43,11 @@ public sealed class MediaDescriptionTests
 
     [TestMethod]
     [DataRow("text-only", "text", true, false)]
+    [DataRow("unknown", null, true, false)]
     [DataRow("configured", null, true, false)]
     [DataRow("native", "media", false, false)]
     [DataRow("disabled", "text", false, false)]
+    [DataRow("override-off", "text", false, false)]
     [DataRow("failure", "text", true, true)]
     [DataRow("excerpt", "text", true, false)]
     public async Task UserAttachmentDescriptionsReachTheConversation(string mode, string? input, bool expectDescriptions, bool failAudio)
@@ -92,7 +94,8 @@ public sealed class MediaDescriptionTests
             runtime.Load();
             var target = new Provider("chat", "Chat", "openai", "https://fixture.invalid", "", "chat",
                 InputModalities: input == "text" ? ["text"] : input == "media" ? ["text", "image", "audio"] : null,
-                DescribeImages: mode == "configured", DescribeAudio: mode == "configured");
+                DescribeImages: mode switch { "configured" => true, "override-off" => false, _ => null },
+                DescribeAudio: mode switch { "configured" => true, "override-off" => false, _ => null });
             var image = target with { Model = "vision", InputModalities = ["image"], DescribeImages = false };
             var audio = target with { Model = "audio", InputModalities = ["audio"], DescribeAudio = false };
             var factory = new AgentSession.Factory(port, runtime, directory, () => "",
@@ -119,7 +122,7 @@ public sealed class MediaDescriptionTests
                     var body = JsonValues.Serialize(request);
                     Assert.IsFalse(body.Contains("Private conversation text.", StringComparison.Ordinal));
                     Assert.IsFalse(body.Contains("private", StringComparison.Ordinal));
-                    Assert.IsEmpty(request.GetArray("tools"));
+                    Assert.AreEqual("activate_skill", request.GetArray("tools").Single().GetObject("function").GetString("name"));
                 }
             }
             foreach (var request in requests.TakeLast(2))

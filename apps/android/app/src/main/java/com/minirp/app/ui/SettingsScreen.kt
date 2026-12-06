@@ -14,6 +14,7 @@ import android.provider.Settings
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -51,7 +52,7 @@ internal fun DeclaredSettingsScreen(
     onLink: (PluginSetting) -> Unit,
 ) {
     if (licenseIndex) {
-        LazyColumn(modifier.fillMaxSize(), contentPadding = settingsListPadding(0.dp, 0.dp)) {
+        LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
             items(items, key = { it.listKey }, contentType = { it.type }) { setting ->
                 Column {
                     ListItem(
@@ -66,7 +67,7 @@ internal fun DeclaredSettingsScreen(
         }
         return
     }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = settingsListPadding(16.dp, 16.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         declaredSettingsRows(items, state, model, onPage, onLink)
     }
 }
@@ -99,6 +100,9 @@ internal fun LazyListScope.declaredSettingsRows(
             item(setting.listKey, contentType = setting.type) {
                 SettingItem(setting, state, model, onPage, onLink)
             }
+            if (setting.plugin == "base" && setting.binding == "professional_mode") {
+                item("reading-speed") { ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed) }
+            }
         }
     }
 }
@@ -114,7 +118,7 @@ internal fun BackgroundTurnsSettingsScreen(
         notificationsEnabled = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         onPauseOrDispose { }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = settingsListPadding(16.dp, 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         item("background-turns") {
             ListItem(
                 content = { Text(stringResource(R.string.background_turns)) },
@@ -246,6 +250,7 @@ private fun SettingItem(
     val value =
         when (setting.binding) {
             "thoughts" -> state.expandThoughts
+            "professional_mode" -> state.professionalMode
             "fetch" -> state.fetchMode
             else -> setting.value
         }
@@ -270,8 +275,9 @@ private fun SettingItem(
                     }
                 }
             if (isCard && content.isNotBlank()) {
-                val pages = remember { OpenUiPageCache() }
-                DisposableEffect(pages) { onDispose { pages.close() } }
+                val pages = remember(state.preset, setting.plugin, asset) {
+                    OpenUiPageCache(listOf("settings", state.preset, setting.plugin, asset))
+                }
                 val info = remember { org.json.JSONObject().put("appPlatform", "Android")
                     .put("appVersion", com.minirp.app.BuildConfig.VERSION_NAME).toString() }
                 OpenUiReply(TraceBlock(setting.listKey, openUi = content, openUiTitle = title, openUiState = info),
@@ -301,9 +307,8 @@ private fun SettingItem(
             ListItem(
                 content = { Text(title) },
                 leadingContent = leading,
-                trailingContent = {
-                    Switch(value == true, { model.updateSetting(setting, it) })
-                },
+                trailingContent = { Switch(value == true, onCheckedChange = null) },
+                modifier = Modifier.toggleable(value == true, role = Role.Switch) { model.updateSetting(setting, it) },
             )
         "choice" -> {
             var choosing by remember { mutableStateOf(false) }
@@ -314,7 +319,7 @@ private fun SettingItem(
                     content = { Text(title) },
                     leadingContent = leading,
                     supportingContent = { if (selected.isNotEmpty()) Text(selected) },
-                    trailingContent = { Symbol("expand_more") },
+                    trailingContent = { DisclosureChevron(choosing) },
                     modifier = Modifier.clickable { choosing = true },
                 )
                 DropdownMenu(choosing, { choosing = false }) {
@@ -440,6 +445,7 @@ internal class ActionsRouter(
         mapOf(
             "providers" to { navigate(AppRoute.Providers) },
             "models" to { navigate(AppRoute.Models) },
+            "agents" to { navigate(AppRoute.Agents) },
             "research-services" to { navigate(AppRoute.Research) },
             "background-turns" to { navigate(AppRoute.BackgroundTurns) },
             "plugins" to { navigate(AppRoute.Plugins) },

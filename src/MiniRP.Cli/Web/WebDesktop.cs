@@ -18,13 +18,14 @@ internal static class WebDesktop
     private static readonly HashSet<string> Operations = new(StringComparer.Ordinal)
     {
         "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "create_preset", "open_preset",
-        "resume_preset_interview", "select_ensemble_chat", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "message", "system_message", "steer",
+        "resume_preset_interview", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused", "room_reading_speed", "select_ensemble_chat", "set_ensemble_presence", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "message", "system_message", "steer",
+        "retry_room_network", "retry_copilot_readiness",
         "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset", "save_prompt", "save_search_mode",
         "reset_world", "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
         "plugin_setting", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
-        { "library_page", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "message" };
+        { "library_page", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
 
     public static string ContentType(string name) =>
         Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
@@ -129,7 +130,9 @@ internal static class WebDesktop
                 throw new ArgumentException("Choose a display language.");
             session.Settings.SavePreferences(new()
             {
-                ["locale"] = locale, ["theme"] = theme, ["thoughts"] = input.GetBoolean("thoughts")
+                ["locale"] = locale, ["theme"] = theme, ["thoughts"] = input.GetBoolean("thoughts"),
+                ["professionalMode"] = input.GetBoolean("professionalMode"),
+                ["readingSpeed"] = Math.Clamp(input.GetInt32("readingSpeed", 16), 4, 80)
             });
             await WriteJson(context, new() { ["ok"] = true });
         });
@@ -156,8 +159,8 @@ internal static class WebDesktop
         {
             var picker = session.Picker(id) ?? throw new InvalidOperationException("This file request has expired.");
             var files = (await context.Request.ReadFormAsync()).Files;
-            var result = await session.StageAttachments(files, context.RequestAborted, picker);
-            if (!session.CompleteInteraction(id, result)) throw new InvalidOperationException("This file request has expired.");
+            var result = await session.StageAttachments(files, context.RequestAborted, picker,
+                result => session.CompleteInteraction(id, result));
             await WriteJson(context, result);
         });
         app.MapPost("/api/interactions/{id}", async (HttpContext context, string id) =>
@@ -295,11 +298,12 @@ internal static class WebDesktop
         var mode = query["mode"].ToString();
         var command = new JsonObject { ["op"] = mode switch
         {
-            "background" => "preset_background_open", "display" => "display_asset_open", _ => "asset_open"
+            "background" => "preset_background_open", "avatar" => "preset_avatar_open", "display" => "display_asset_open", _ => "asset_open"
         } };
         foreach (var key in new[] { "url", "agent", "preset", "room", "conversation", "block" })
             command[key] = query[key].ToString();
         if (mode == "background") command["frame"] = query["frame"].ToString();
+        if (mode == "avatar") command["participant"] = query["participant"].ToString();
         if (query["attachment"] is { Count: > 0 } attachment) command["attachment"] = JsonValues.ParseObject(attachment.ToString());
         using var limit = Timeout(context, 300);
         var info = (await session.Query(command, limit.Token)).GetObject("result");

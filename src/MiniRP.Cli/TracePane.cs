@@ -15,13 +15,17 @@ internal sealed class TracePane : View
 {
     private readonly List<JsonObject> blocks = [];
     private readonly Dictionary<string, bool> expanded = new(StringComparer.Ordinal);
-    private readonly Dictionary<int, string> headers = [];
-    private readonly Dictionary<int, (string Block, string Url)> links = [];
+    private Dictionary<int, string> headers = [];
+    private Dictionary<int, (string Block, string Url)> links = [];
     private static readonly Regex AssetLink = new(@"\[([^\]\r\n]+)\]\((minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+)\)", RegexOptions.NonBacktracking);
     private readonly Editor transcript = new() { ReadOnly = true, WordWrap = false, Width = Dim.Fill(), Height = Dim.Fill() };
     private readonly Editor composer = new() { WordWrap = true, Width = Dim.Fill(), Height = 2 };
     private int lastLines;
     private int composerHeight = 2;
+    private int renderWidth;
+    private int loadVersion;
+    private bool rendering;
+    private bool disposed;
     private bool dirty;
 
     public event Action<string>? Submitted;
@@ -84,26 +88,58 @@ internal sealed class TracePane : View
                 key.Handled = true;
             }
         };
-        SubViewsLaidOut += (_, _) => ResizeComposer();
+        SubViewsLaidOut += (_, _) =>
+        {
+            ResizeComposer();
+            if (renderWidth != Math.Max(10, Viewport.Width - 2)) dirty = true;
+            Flush();
+        };
     }
 
     public void FocusInput() => composer.SetFocus();
 
     public void Load(IEnumerable<JsonObject> history)
     {
+        loadVersion++;
         blocks.Clear();
         expanded.Clear();
-        blocks.AddRange(history.Select(block => (JsonObject)block.DeepClone()));
+        blocks.AddRange(history);
+        headers.Clear();
+        links.Clear();
+        transcript.Text = "";
+        lastLines = 0;
         dirty = true;
     }
 
     public void Flush()
     {
-        if (dirty)
+        if (!dirty || rendering || disposed || App is not { } app) return;
+        dirty = false;
+        rendering = true;
+        var width = renderWidth = Math.Max(10, Viewport.Width - 2);
+        var version = loadVersion;
+        var history = blocks.ToArray();
+        var disclosure = new Dictionary<string, bool>(expanded, StringComparer.Ordinal);
+        var defaultExpanded = DefaultExpanded;
+        _ = Task.Run(() =>
         {
-            dirty = false;
-            Render();
-        }
+            var display = BuildRows(history, width, disclosure, defaultExpanded);
+            app.Invoke(() =>
+            {
+                rendering = false;
+                if (disposed) return;
+                if (version == loadVersion)
+                {
+                    var follow = transcript.Document!.GetLineByOffset(transcript.CaretOffset).LineNumber - 1 >= lastLines - 4;
+                    headers = display.Headers;
+                    links = display.Links;
+                    transcript.Text = display.Text;
+                    lastLines = display.Lines;
+                    if (follow) transcript.CaretOffset = display.Text.Length;
+                }
+                Flush();
+            });
+        });
     }
 
     public void Receive(JsonObject item)
@@ -117,6 +153,7 @@ internal sealed class TracePane : View
                 ["id"] = id,
                 ["kind"] = "user",
                 ["agent"] = item.GetString("agent"),
+                ["speaker"] = item.GetString("speaker"),
                 ["content"] = item.GetString("text")
             };
             var index = blocks.FindIndex(existing => existing.GetString("id") == id);
@@ -129,14 +166,20 @@ internal sealed class TracePane : View
         }
         else if (kind == "turn_end" && item["asset_links"] is JsonObject published)
         {
-            var block = blocks.FirstOrDefault(block => block.GetString("id") == item.GetString("block"));
-            if (block is not null) block["asset_links"] = published.DeepClone();
+            var index = blocks.FindLastIndex(block => block.GetString("id") == item.GetString("block"));
+            if (index >= 0)
+            {
+                var block = (JsonObject)blocks[index].DeepClone();
+                block["asset_links"] = published.DeepClone();
+                blocks[index] = block;
+            }
         }
         else if (kind is "delta" or "tool_start" or "tool_end" or "tool_trace_update" or "context_trace")
         {
             var id = item.GetString("block");
-            var block = blocks.FirstOrDefault(block => block.GetString("id") == id);
-            if (block is null)
+            var index = blocks.FindLastIndex(block => block.GetString("id") == id);
+            JsonObject block;
+            if (index < 0)
             {
                 if (kind == "tool_trace_update") return;
                 block = new()
@@ -144,8 +187,8 @@ internal sealed class TracePane : View
                     ["id"] = id,
                     ["agent"] = item.GetString("agent")
                 };
-                blocks.Add(block);
             }
+            else block = (JsonObject)blocks[index].DeepClone();
             if (kind == "delta")
             {
                 var type = item.GetString("type");
@@ -166,6 +209,8 @@ internal sealed class TracePane : View
                 if (item.TryGetPropertyValue("tool_title", out var tool)) block["tool_title"] = JsonValues.Clone(tool);
                 if (item.TryGetPropertyValue("skill_title", out var skill)) block["skill_title"] = JsonValues.Clone(skill);
             }
+            if (index < 0) blocks.Add(block);
+            else blocks[index] = block;
         }
         dirty = true;
     }
@@ -176,31 +221,35 @@ internal sealed class TracePane : View
         {
             ["content"] = text
         });
-        Render();
+        dirty = true;
+        Flush();
     }
 
     private void Activate(int row)
     {
         if (headers.TryGetValue(row, out var key))
         {
-            expanded[key] = !expanded.GetValueOrDefault(key, DefaultExpanded);
-            Render();
+            expanded[key] = !expanded.GetValueOrDefault(key, DefaultExpanded && key.EndsWith(":reasoning", StringComparison.Ordinal));
+            dirty = true;
+            Flush();
         }
         else if (links.TryGetValue(row, out var link)) Download?.Invoke(link.Block, link.Url);
     }
 
-    private void Render()
+    private sealed record Display(string Text, int Lines, Dictionary<int, string> Headers,
+        Dictionary<int, (string Block, string Url)> Links);
+
+    private static Display BuildRows(JsonObject[] blocks, int width, Dictionary<string, bool> expanded, bool defaultExpanded)
     {
         var rows = new List<string>();
-        var width = Math.Max(10, Viewport.Width - 2);
-        var follow = (transcript.Document!.GetLineByOffset(transcript.CaretOffset).LineNumber - 1) >= lastLines - 4;
-        headers.Clear();
-        links.Clear();
+        var headers = new Dictionary<int, string>();
+        var links = new Dictionary<int, (string Block, string Url)>();
         foreach (var block in blocks)
         {
+            var attribution = block.GetString("speaker") is { Length: > 0 } speaker ? speaker + ": " : "";
             if (block.GetString("kind") == "user")
             {
-                rows.AddRange(Wrap("› " + block.GetString("content"), width));
+                rows.AddRange(Wrap("› " + attribution + block.GetString("content"), width));
             }
             else
             {
@@ -227,7 +276,7 @@ internal sealed class TracePane : View
                         downloads.TryAdd(url, label);
                         return label;
                     });
-                    rows.AddRange(Wrap(markdown, width));
+                    rows.AddRange(Wrap(attribution + markdown, width));
                     foreach (var (url, label) in downloads)
                         foreach (var row in Wrap("↓ " + label, width))
                         {
@@ -238,12 +287,7 @@ internal sealed class TracePane : View
             }
             rows.Add("");
         }
-        transcript.Text = string.Join('\n', rows);
-        lastLines = rows.Count;
-        if (follow)
-        {
-            transcript.CaretOffset = transcript.Text.Length;
-        }
+        return new(string.Join('\n', rows), rows.Count, headers, links);
 
         void Fold(JsonObject block, string type, string label, string text)
         {
@@ -252,11 +296,7 @@ internal sealed class TracePane : View
                 return;
             }
             var key = block.GetString("id") + ":" + type;
-            if (!expanded.ContainsKey(key))
-            {
-                expanded[key] = type == "reasoning" && DefaultExpanded;
-            }
-            var open = expanded[key];
+            var open = expanded.GetValueOrDefault(key, type == "reasoning" && defaultExpanded);
             headers[rows.Count] = key;
             rows.Add((open ? "⌄ " : "› ") + label + " · " + block.GetString("agent"));
             if (open)
@@ -264,6 +304,12 @@ internal sealed class TracePane : View
                 rows.AddRange(Wrap(text, width));
             }
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        disposed = true;
+        base.Dispose(disposing);
     }
 
     private void ResizeComposer()

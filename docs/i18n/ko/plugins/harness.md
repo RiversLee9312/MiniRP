@@ -30,7 +30,7 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 | `harness.createRoom` | `harness.write` | `{preset?}` → 군상극 프리셋에서 Room을 만들고 정의에 따라 인물과 Chat을 초기화합니다. EnvAgent가 Room 안의 그룹 채팅을 만들거나 조정하거나 보관할 수 있습니다. |
 | `harness.createPreset` | `harness.write` | `{name?}` → 프리셋 초안을 만듭니다. 생략하면 기본 이름을 쓰며, 열면 PresetAgent가 설정을 마무리합니다. |
 | `harness.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 메시지를 보내 모델 응답을 요청합니다. 에이전트는 `chat`, `env`, `preset` 중에 선택합니다. EnvAgent가 요청과 규칙에 따라 진행 여부를 판단합니다. 기존 플러그인은 `stage:true`로 진행 검토를 요청할 수 있습니다. 군상극에서 `chat`에 보낼 때는 Room을 지정하며 이벤트에 Room이 있으면 사용할 수 있습니다. 첨부에는 현재 호출의 권한이 필요합니다. |
-| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. 대상 Chat이 생성 중일 때 끼어들어 현재 모델 스트림을 중단합니다. 이미 실행된 도구는 계속 작업을 마칠 수 있습니다. |
+| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. 활성 방의 Agent 받은 편지함에 메시지를 넣습니다. 군상극에서는 선택한 Chat에 참여 중인 활성 캐릭터가 받습니다. 모델이 생성 중이면 스트림을 중단하며, 실행 중인 도구는 계속 완료할 수 있습니다. PresetAgent는 생성 중이어야 합니다. |
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 일반 에이전트가 생성 중일 때 시스템 메시지를 삽입하고 `{accepted:true}`를 반환합니다. 유휴 상태에서는 큐에 넣어 기록에 씁니다. 군상극에서 `chat`에 메시지를 보낼 때는 `participant`로 한 인물을 선택하거나 `room`로 방에 알립니다. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 일반 Chat 또는 군상극 Room에서 지정한 Chat의 제목을 직접 갱신합니다. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room 제목을 직접 갱신합니다. |

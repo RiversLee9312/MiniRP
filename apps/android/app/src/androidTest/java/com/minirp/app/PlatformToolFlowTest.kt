@@ -36,6 +36,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isDialog
@@ -48,6 +50,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -125,7 +128,7 @@ class PlatformToolFlowTest {
                             "model" to "fixture",
                             "url" to server.url("/v1").toString(),
                         )),
-                        json("models" to JSONArray()
+                        json("professional_mode" to true, "models" to JSONArray()
                             .put(json("provider" to "fixture", "id" to "fixture", "name" to "Parent model",
                                 "input_modalities" to JSONArray().put("text").put("image/jpeg")))
                             .put(json("provider" to "fixture", "id" to "plugin-fixture", "name" to "Worker model",
@@ -171,6 +174,13 @@ class PlatformToolFlowTest {
                     compose.waitUntil(30_000) {
                         fixture.failure.get()?.let { throw AssertionError("Tool flow failed", it) }
                         condition()
+                    }
+                }
+                fun waitForPanel(condition: () -> Boolean) {
+                    try {
+                        waitFor(condition)
+                    } catch (failure: Throwable) {
+                        throw AssertionError(compose.onAllNodes(isRoot()).printToString(maxDepth = 12), failure)
                     }
                 }
                 fun exportTranscript(scope: String, button: SemanticsNodeInteraction): List<JSONObject> {
@@ -223,7 +233,7 @@ class PlatformToolFlowTest {
                     compose.onNodeWithContentDescription(label(R.string.back)).performClick()
                     waitFor { pageIcon(R.string.open_menu).isDisplayed() }
                     pageIcon(R.string.open_menu).performClick()
-                    val presetLibrary = compose.onNode(hasTestTag("library-presets") and inAgentPage)
+                    val presetLibrary = compose.onNode(hasText(label(R.string.choose_preset)) and inAgentPage)
                     waitFor { presetLibrary.isDisplayed() }
                     pressedBack()
                     waitFor { !presetLibrary.isDisplayed() }
@@ -232,8 +242,10 @@ class PlatformToolFlowTest {
                 val activity = compose.onNodeWithTag("subagents-action")
                 activity.assertDoesNotExist()
                 val pluginModels = compose.onNodeWithTag("agent-model:plugin")
-                pluginModels.assertTextContains("Parent model").performClick()
-                compose.onNodeWithText("Worker model").performClick()
+                pluginModels.assertTextContains("Parent model").performScrollTo().assertIsDisplayed().performClick()
+                val workerModel = compose.onNodeWithText("Worker model")
+                waitForPanel { workerModel.isDisplayed() }
+                workerModel.performClick()
                 waitFor { pluginModels.isDisplayed() }
                 pluginModels.assertTextContains("Worker model")
                 send(SetupRequest)
@@ -243,7 +255,7 @@ class PlatformToolFlowTest {
                 val running = model.state.value.blocks.single { it.pluginStatus == "running" }
                 assertTrue(running.pluginAgentId.isNotBlank())
                 val workerRow = compose.onNodeWithTag("plugin-agent:${running.pluginAgentId}")
-                waitFor { workerRow.isDisplayed() }
+                waitForPanel { workerRow.isDisplayed() }
                 workerRow.assertTextContains(ProjectName)
                     .assertTextContains(label(R.string.running)).performClick()
                 val trace = compose.onNodeWithTag("plugin-agent-trace")
@@ -740,6 +752,7 @@ class PlatformToolFlowTest {
                 manifest = JSONObject(original)
                 fixtureHandler = "minirp://actions/${manifest.getString("packageName")}/hooks/probe"
                 manifest.put("actions", json("handlers" to json("probe" to "probe")))
+                    .put("entry", "index.mjs")
                     .put("permissions", (manifest.optJSONArray("permissions") ?: JSONArray()).put("harness.read"))
                     .put("assets", JSONArray().put(json(
                         "id" to "notes", "type" to "file", "path" to "notes.txt", "mimeType" to "text/plain", "writable" to true,
@@ -781,7 +794,8 @@ class PlatformToolFlowTest {
                     tool("text_edit", "url" to manifestUrl, "old_string" to original, "new_string" to manifest.toString()),
                     tool("text_edit", "url" to indexUrl, "old_string" to "globalThis.handlers = {};",
                         "new_string" to """
-                            globalThis.handlers = { probe: async (event, api) => {
+                            import { defineHandlers } from "./lib/minirp-sdk.mjs";
+                            globalThis.handlers = defineHandlers({ probe: async (event, api) => {
                                 if (event.tool?.endsWith("_notes")) return api.assets.url("notes");
                                 if (event.tool?.endsWith("_roll_dice")) {
                                     const { count, sides, modifier = 0 } = event.arguments;
@@ -804,14 +818,18 @@ class PlatformToolFlowTest {
                                         value: { line: event.line, steps: 1 } });
                                 }
                                 return { echoed: event.message };
-                            } };
+                            } });
                         """.trimIndent()),
                     tool("create_asset", "name" to "notes.txt", "text" to "Intro\n中文 TOKEN-42\nClosing\n"),
                 )
             }
             5 -> {
                 val notes = JSONObject(result).getString("url")
-                tools(tool("plugin_file_add", "path" to "notes.txt", "url" to notes))
+                tools(
+                    tool("plugin_file_add", "path" to "index.mjs", "url" to indexUrl),
+                    tool("plugin_file_add", "path" to "lib/minirp-sdk.mjs", "url" to "minirp://assets/minirp.library/sdk-runtime"),
+                    tool("plugin_file_add", "path" to "notes.txt", "url" to notes),
+                )
             }
             6 -> {
                 assertEquals("notes.txt", JSONObject(result).getString("path"))

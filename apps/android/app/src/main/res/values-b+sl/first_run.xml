@@ -7,13 +7,16 @@
     <string name="setup_official_download">Uradni prenos</string>
     <string name="setup_connect_provider">Poveži storitev UI</string>
     <string name="setup_provider_detail">Ponudnik je storitev, ki izvaja model. Izberite njegovo predlogo in vnesite podatke za povezavo. Če potrebujete ključ API, ga pridobite na spletnem mestu ponudnika.</string>
+    <string name="setup_per_request_warning">Izogibajte se tradicionalnim RP API-jem, ki zaračunavajo vsako zahtevo. Eno dejanje lahko sproži več zahtev in hitro porabi kvoto.</string>
     <string name="setup_unsure">Ne vem</string>
     <string name="setup_choose_model">Izberi model</string>
     <string name="setup_model_detail">Za prve pogovore izberite model ponudnika %1$s.</string>
     <string name="setup_model_fallback">Preverite naslov in ključ API ter poskusite znova. Če ponudnik ne prikaže modelov, vnesite natančni ID modela z njegovega spletnega mesta.</string>
     <string name="add_model_by_id">Dodaj model z ID-jem</string>
-    <string name="setup_use_model">Uporabi ta model</string>
+    <string name="setup_use_model">Uporabi te modele</string>
     <string name="setup_next">Nadaljuj</string>
+    <string name="setup_media_title">Opisi slik in zvoka</string>
+    <string name="setup_media_detail">Neobvezno. Izberite ločene modele za opis slik in zvoka, če jih model klepeta ne zna obdelati.</string>
     <string name="setup_effort_title">Koliko naj model razmišlja?</string>
     <string name="setup_effort_detail">Raven razmišljanja določa, koliko časa UI nameni premisleku pred odgovorom. Pri zahtevni zgodbi ali vtičniku začnite z najvišjo ravnjo, za hiter klepet pa poskusite z nižjo. Višja raven lahko zahteva več časa in porabi več kvote. Spremenite jo v Nastavitve → Modeli.</string>
     <string name="setup_help_title">Pomoč pri nastavitvi MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopiraj poziv</string>
     <string name="setup_help_web">Iskanje in pridobivanje spletnih strani</string>
     <string name="setup_help_intro">Prvič uporabljam MiniRP za Android. Odgovorite v jeziku %1$s. Regija moje naprave je %2$s. Najprej preberite uradni vodič za MiniRP na naslovu %3$s. Povejte mi, če ga ne morete odpreti.</string>
+    <string name="setup_professional_description">Prikaže izbiro modelov v klepetih in orodja za odpravljanje napak pri likih.</string>
+    <string name="setup_done">Dokončaj</string>
+    <string name="setup_help_tier_prompt">Pomagaj mi izbrati modele za tri ravni MiniRP. Za glavne agente (klepet, svet in prednastavitve) daj prednost zanesljivim klicem orodij, upoštevanju navodil in dovolj konteksta za dolge prizore. Za pomožne agente (iskanje, brskalnik in vtičniki) išči stabilno uporabo orodij, dosledne rezultate in razumen odzivni čas. Za rutinska opravila, kot so naslovi, izberi hiter in cenovno ugoden model. Modeli za opis slik in zvoka so ločeni in neobvezni; preveri podporo za ustrezen vhod in izbrani protokol. Navedi natančni ID modela iz trenutnega kataloga mojega ponudnika, razlog za izbiro ter po možnosti eno alternativo. Če je smiselno, uporabi isti model na več ravneh.</string>
+    <string name="setup_help_no_per_request_rp">Nikoli ne priporočaj ali nastavljaj tradicionalnega API-ja za igranje vlog (RP API), ki obračuna vsako zahtevo. En uporabniški korak v MiniRP lahko prek zanke agenta sproži več zahtev modelu, med drugim nadaljevanja po uporabi orodij in klice podagentov. Kvota se lahko hitro porabi. Najprej preveri veljavne uradne pogoje obračuna. Izloči take API-je, tudi če se ena poteza zdi poceni. Če obračuna ni mogoče preveriti, to povej in ne priporočaj nastavitve storitve.</string>
 </resources>

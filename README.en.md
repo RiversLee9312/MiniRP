@@ -190,7 +190,7 @@ In Android or the desktop WebUI, go to Settings → Models and providers → Mod
 
 Audio descriptions cover intelligible speech and relevant sounds. Use Gemini or an OpenAI Chat Completions-compatible endpoint supporting audio input. When conversion is needed, the description may cover only the first 30 seconds. The model receives the segment range.
 
-If a provider does not advertise input capabilities, enable “Use image descriptions” or “Use audio descriptions” in the conversation model’s settings. Description requests contain only the attachment in question and the description instruction.
+When the chat model’s input capabilities are unknown, descriptions run by default if the corresponding description model is configured. You can turn image and audio descriptions off separately in the chat model’s settings. Each description request contains only the relevant attachment and the instructions for describing it.
 
 Compatibility depends on actual model, tool-call and reasoning-parameter support. Protocol regression tests use local fixtures. The project has not tested every service with a live key. Platform-specific cloud sign-in and signed authentication are outside the current key configuration.
 

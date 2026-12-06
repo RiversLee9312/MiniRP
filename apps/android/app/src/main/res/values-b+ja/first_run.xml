@@ -7,13 +7,16 @@
     <string name="setup_official_download">公式ダウンロード</string>
     <string name="setup_connect_provider">AI サービスに接続</string>
     <string name="setup_provider_detail">プロバイダーはモデルを実行するサービスです。テンプレートを選んで接続情報を入力します。API キーが必要な場合は、プロバイダーのウェブサイトで取得してください。</string>
+    <string name="setup_per_request_warning">リクエスト回数で課金する従来型のRP APIは避けてください。1回の操作で複数のリクエストが発生し、利用枠をすぐに使い切る可能性があります。</string>
     <string name="setup_unsure">わからない</string>
     <string name="setup_choose_model">モデルを選択</string>
     <string name="setup_model_detail">最初の会話に使うモデルを %1$s から選んでください。</string>
     <string name="setup_model_fallback">API のアドレスとキーを確認して、もう一度お試しください。モデルが一覧にない場合は、プロバイダーのウェブサイトに記載された正確なモデル ID を入力します。</string>
     <string name="add_model_by_id">ID でモデルを追加</string>
-    <string name="setup_use_model">このモデルを使う</string>
+    <string name="setup_use_model">これらのモデルを使う</string>
     <string name="setup_next">続ける</string>
+    <string name="setup_media_title">画像と音声の説明</string>
+    <string name="setup_media_detail">任意です。チャットモデルが画像や音声を扱えない場合は、説明用のモデルを個別に選べます。</string>
     <string name="setup_effort_title">どのくらい深く考える？</string>
     <string name="setup_effort_detail">推論レベルは、AI が回答前にどれだけ時間をかけて考えるかを決めます。複雑な物語やプラグインでは最高レベルから、短いやりとりでは低いレベルから試してください。高いレベルほど時間と利用枠を消費する場合があります。設定 → モデルでいつでも変更できます。</string>
     <string name="setup_help_title">MiniRP の設定サポート</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">プロンプトをコピー</string>
     <string name="setup_help_web">ウェブ検索とページ取得</string>
     <string name="setup_help_intro">Android 版 MiniRP は初めてです。%1$s で回答してください。端末の地域は %2$s です。まず %3$s にある MiniRP の公式ガイドを読み、開けなければ教えてください。</string>
+    <string name="setup_professional_description">チャットでのモデル切り替え、キャラクターのデバッグ機能を表示します。</string>
+    <string name="setup_done">完了</string>
+    <string name="setup_help_tier_prompt">MiniRP の3つの用途別レベルに合うモデルを選んでください。主エージェント（チャット、世界、プリセット）は、ツール呼び出しの信頼性、指示への従い方、長い場面に十分なコンテキストを重視します。補助エージェント（検索、ブラウザー、プラグイン）は、ツール利用の安定性、結果の一貫性、応答時間を重視します。タイトル生成などの定型作業には高速で安価なモデルを選びます。画像説明と音声説明はそれぞれ独立した任意のモデルです。対応する入力と選んだプロトコルを確認してください。推薦ごとに、利用中のプロバイダーの最新カタログにある正確なモデル ID、理由、あれば代替候補を1つ示してください。適していれば複数レベルで同じモデルを使えます。</string>
+    <string name="setup_help_no_per_request_rp">リクエストごとに課金する従来型のロールプレイ API（RP API）は、絶対に推薦も設定もしないでください。MiniRP では1回の操作でも、ツール結果への対応やサブエージェントの呼び出しなど、エージェントループを通して複数回モデルにリクエストを送るため、利用枠をすぐに使い切ることがあります。まず現行の公式課金条件を確認してください。1往復だけなら安く見える場合も候補から外してください。課金を確認できないときはその旨を伝え、サービスの設定を勧めないでください。</string>
 </resources>

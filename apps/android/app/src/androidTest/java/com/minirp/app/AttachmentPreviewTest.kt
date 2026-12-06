@@ -3,6 +3,7 @@ package com.minirp.app
 import android.graphics.Bitmap
 import android.content.res.Configuration
 import android.os.LocaleList
+import android.view.KeyEvent
 import android.view.View
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.ui.Modifier
@@ -55,8 +56,9 @@ class AttachmentPreviewTest {
                 compose.onNodeWithTag("attachment-text").isDisplayed()
             }
             compose.onNodeWithText("Text from the saved attachment.").assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.close)).performClick()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             compose.onNodeWithTag("attachment-preview").assertDoesNotExist()
+            compose.onNodeWithText("Field notes.txt").assertIsDisplayed()
         } finally { file.delete() }
     }
 

@@ -4,16 +4,19 @@ namespace MiniRP.Core;
 
 internal static class ConversationVersions
 {
-    public static string Capture(Workspace workspace, IReadOnlyDictionary<string, AgentSession> sessions)
+    public static string Capture(Workspace workspace, IReadOnlyDictionary<string, AgentSession> sessions,
+        AgentSession.ReplyCheckpoint? reply = null)
     {
         var id = JsonValues.NewId();
         var root = VersionRoot(workspace, id);
         Directory.CreateDirectory(root);
+        void CaptureSession(MemoryDb database, string path) =>
+            ConversationStorage.Capture(database, path, reply?.Database == database.Path ? reply.Apply : null);
         foreach (var (role, session) in sessions)
         {
             if (role != "preset")
             {
-                ConversationStorage.Capture(session.Db, Path.Combine(root, role + ".sqlite"));
+                CaptureSession(session.Db, Path.Combine(root, role + ".sqlite"));
             }
         }
         lock (workspace.RoomGate)
@@ -22,6 +25,17 @@ internal static class ConversationVersions
             if (workspace.Chat["ensemble"] is JsonObject ensemble)
             {
                 ConversationStorage.WriteWorld(Path.Combine(root, "ensemble.json"), JsonValues.Serialize(ensemble));
+                if (workspace.Chat["_copilot"] is JsonObject player)
+                {
+                    ConversationStorage.WriteWorld(Path.Combine(root, "copilot.json"), JsonValues.Serialize(player));
+                    foreach (var role in CopilotRoles)
+                    {
+                        var file = SessionFiles.Conversation(workspace.ChatRoot, role);
+                        if (!File.Exists(file)) continue;
+                        using var database = MemoryDb.OpenScratch(file);
+                        if (database.HasEntriesTable()) CaptureSession(database, Path.Combine(root, role + ".sqlite"));
+                    }
+                }
                 foreach (var member in ensemble.GetArray("agents"))
                 foreach (var role in ActorRoles)
                 {
@@ -30,7 +44,7 @@ internal static class ConversationVersions
                     if (!File.Exists(file)) continue;
                     using var database = MemoryDb.OpenScratch(file);
                     if (database.HasEntriesTable())
-                        ConversationStorage.Capture(database, ActorFile(root, participant, role));
+                        CaptureSession(database, ActorFile(root, participant, role));
                 }
             }
         }
@@ -39,7 +53,8 @@ internal static class ConversationVersions
     }
 
     public static (string Id, string Input, JsonArray Attachments, JsonObject? OpenUiAction) Fork(
-        Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat", JsonArray? sceneBlocks = null)
+        Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat",
+        JsonArray? sceneBlocks = null, string scene = "")
     {
         var blocks = workspace.Chat.GetArray("blocks");
         var source = sceneBlocks ?? blocks;
@@ -84,14 +99,43 @@ internal static class ConversationVersions
         if (workspace.Mode == "ensemble")
         {
             var ensemble = Read(Path.Combine(root, "ensemble.json"));
+            if (afterReply && sceneBlocks is not null)
+            {
+                // The reply was included before the snapshot ID itself was written onto the source message.
+                foreach (var item in ensemble.GetArray("chats").Concat(ensemble.GetArray("archived_chats"))
+                    .SelectMany(chat => chat.GetArray("blocks").Concat(chat.GetArray("messages")))
+                    .OfType<JsonObject>().Where(item => item.GetString("id") == blockId))
+                {
+                    item["version"] = version;
+                    item["room_block_index"] = marker.GetInt32("room_block_index");
+                    item["message_index"] = marker.GetInt32("message_index");
+                }
+            }
             branch["ensemble"] = ensemble;
+            var copilot = Path.Combine(root, "copilot.json");
+            if (File.Exists(copilot) || File.Exists(copilot + ".gz"))
+            {
+                branch["_copilot"] = Read(copilot);
+                foreach (var role in CopilotRoles)
+                {
+                    var snapshot = Path.Combine(root, role + ".sqlite");
+                    if (File.Exists(snapshot) || File.Exists(snapshot + ".gz"))
+                        Restore(snapshot, Path.Combine(target, role + ".sqlite"));
+                }
+            }
             foreach (var member in ensemble.GetArray("agents"))
             foreach (var role in ActorRoles)
             {
                 var participant = PresetDesign.Id(member.GetString("id"));
                 var snapshot = ActorFile(root, participant, role);
-                if (File.Exists(snapshot) || File.Exists(snapshot + ".gz"))
-                    Restore(snapshot, SessionFiles.Ensemble(Path.Combine(parent, id), participant, role));
+                if (!File.Exists(snapshot) && !File.Exists(snapshot + ".gz")) continue;
+                var database = SessionFiles.Ensemble(Path.Combine(parent, id), participant, role);
+                Restore(snapshot, database);
+                if (afterReply && scene.Length > 0 && role == "chat" && participant == marker.GetString("participant"))
+                {
+                    using var copy = MemoryDb.OpenScratch(database);
+                    AgentSession.RestoreLegacyRoomReply(copy, scene, marker);
+                }
             }
         }
         var input = marker.GetString("content");
@@ -99,7 +143,9 @@ internal static class ConversationVersions
         var action = JsonValues.Clone(marker["open_ui_action"]) as JsonObject;
         if (seedDraft)
         {
-            branch["draft"] = Draft(marker, agent);
+            var draft = Draft(marker, agent);
+            if (scene.Length > 0) draft["conversation"] = scene;
+            branch["draft"] = draft;
         }
         AtomicFile.Write(Path.Combine(parent, id + ".json"), JsonValues.Serialize(branch));
         return (id, input, attachments, action);
@@ -140,5 +186,6 @@ internal static class ConversationVersions
     }
 
     private static readonly string[] ActorRoles = ["chat", "search", "direct-chat", "direct-search"];
+    private static readonly string[] CopilotRoles = ["copilot", "copilot-search"];
     private static string ActorFile(string root, string member, string role) => Path.Combine(root, $"actor-{member}-{role}.sqlite");
 }

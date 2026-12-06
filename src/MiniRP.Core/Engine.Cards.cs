@@ -6,12 +6,13 @@ public sealed partial class Engine
 {
     private JsonObject LoadBlock(JsonObject block) => LoadBlock(block, block.GetString("conversation"));
 
-    private JsonObject LoadBlock(JsonObject block, string conversation, string? fallbackId = null, Workspace? scope = null, string? locale = null)
+    private JsonObject LoadBlock(JsonObject block, string conversation, string? fallbackId = null, Workspace? scope = null,
+        string? locale = null, string? displayChat = null)
     {
         var cleaned = LoadedBlock(block, fallbackId);
         if (cleaned["plugin_card"] is JsonObject reference) RefreshCard(cleaned, reference, locale);
         ProjectToolTrace(block, cleaned, scope?.PresetId ?? Workspace.PresetId, locale);
-        IndexDisplayAssets(cleaned, cleaned.GetString("id"), conversation, scope: scope);
+        IndexDisplayAssets(cleaned, cleaned.GetString("id"), conversation, scope: scope, displayChat: displayChat);
         if (scope is not null) TrackWebDisplay(block, cleaned.GetString("id"), conversation, scope);
         return cleaned;
     }

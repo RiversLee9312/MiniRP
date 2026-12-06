@@ -107,8 +107,8 @@ function WorkerActivity({ worker, close, dismiss, onExport, busy, t, ...view }) 
             {[t("plugin_run", worker.runs.length - index), runStatus(item.status, t)].filter(Boolean).join(" · ")}
           </option>)}
       </Select>}
-      <IconButton icon="share" label={t("export_transcript")} disabled={busy || run.status === "running"}
-        onClick={() => onExport(run.id, title)} />
+      {onExport && <IconButton icon="share" label={t("export_transcript")} disabled={busy || run.status === "running"}
+        onClick={() => onExport(run.id, title)} />}
     </div>;
   return <RunActivity key={run.id + ":" + view.locale} {...{ run, t, title, close, dismiss, controls, ...view }} />;
 }

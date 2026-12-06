@@ -153,3 +153,7 @@ PluginAgent 用 `create_asset` 建立這兩個原始碼檔案，選擇 `text/jav
 同一預設中的 PresetAgent 和 PluginAgent 可以傳遞 Asset URL，共用容器 `/workspace`。PresetAgent 可只讀檢視收到的草稿 Asset，按實際使用結果提出修改。由原 PluginAgent 更新專案關聯的原始檔並複測。PluginAgent 可用宿主 `curl` 技能將下載儲存為 Asset，也可透過 `search` 技能呼叫 `search` 和 `open_url`，使用應用配置的搜尋、抓取服務和本機瀏覽器回退。
 
 首次部署的作用域僅包含目前預設，更新會沿用已配置的作用域。委派要求解除安裝時，`plugin_uninstall` 移除安裝的外掛，專案草稿仍可編輯。
+
+## 使用內建 SDK 開發
+
+應用程式內可用 `plugin-dev` 編輯、偵錯和發佈 JavaScript 外掛。`plugin_docs` 的 `sdk` 主題提供內建型別宣告、JavaScript 輔助函式及清單 Schema。用 `plugin_file_add` 把 `minirp://assets/minirp.library/sdk-runtime` 連結至 `lib/minirp-sdk.mjs`，再從 `.mjs` 入口匯入。在開發容器內檢查型別時，可用 `export_asset` 複製 SDK 檔案至開發目錄。

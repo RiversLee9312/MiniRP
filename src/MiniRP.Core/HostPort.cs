@@ -9,6 +9,7 @@ namespace MiniRP.Core;
 public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime = default)
 {
     internal CancellationToken Lifetime { get; } = lifetime;
+    internal Func<TimeSpan, CancellationToken, Task> ModelRetryDelay { get; init; } = Task.Delay;
     readonly ConcurrentDictionary<string, Channel<JsonObject>> pending = new();
     private readonly ConcurrentDictionary<string, byte[]> transfers = new();
     private static readonly byte[] Reserved = [];
@@ -107,7 +108,10 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
         }
         finally { pending.TryRemove(id, out _); emit(new() { ["kind"] = "cancel_io", ["id"] = id }); }
     }
-    public async Task<JsonObject> Request(JsonObject request, CancellationToken ct)
+    public async Task<JsonObject> Request(JsonObject request, CancellationToken ct) =>
+        (await RequestJson(request, ct))?.AsObject() ?? new();
+
+    internal async Task<JsonNode?> RequestJson(JsonObject request, CancellationToken ct)
     {
         var body = new StringBuilder();
         await foreach (var chunk in Http(request, ct))
@@ -115,7 +119,7 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
             body.Append(chunk);
         }
 
-        return JsonValues.ParseObject(body.ToString());
+        return JsonNode.Parse(body.ToString());
     }
 
     internal sealed class HttpError(int status, string body) : IOException($"HTTP {status}: {body}")

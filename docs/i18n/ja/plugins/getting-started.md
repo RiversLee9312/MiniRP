@@ -153,3 +153,7 @@ TypeScript や npm の依存をまとめるには ECMAScript 2022、IIFE 出力�
 同じプリセットの PresetAgent と PluginAgent は Asset URL を渡し合い、コンテナの `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、実際の結果に基づいて修正を依頼します。元の PluginAgent が関連ソースを更新して再検証します。PluginAgent はホストの `curl` スキルでダウンロードを Asset に保存できます。`search` スキルの `search` と `open_url` で、アプリ設定の検索・取得サービスとローカルブラウザーへのフォールバックも利用できます。
 
 初回デプロイのスコープは現在のプリセットだけで、更新時は設定済みのスコープを維持します。アンインストールを委任された場合、`plugin_uninstall` がインストール済みのプラグインを削除します。草稿は引き続き編集できます。
+
+## 同梱 SDK で開発する
+
+アプリ内では `plugin-dev` で JavaScript プラグインを編集、デバッグ、公開できます。`plugin_docs` の `sdk` では型定義、JavaScript ヘルパー、マニフェストのスキーマを取得できます。`plugin_file_add` で `minirp://assets/minirp.library/sdk-runtime` を `lib/minirp-sdk.mjs` に登録し、`.mjs` のエントリからインポートします。コンテナで型を確認する時は `export_asset` で SDK を開発用ディレクトリへコピーできます。

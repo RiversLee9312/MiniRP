@@ -403,12 +403,48 @@ public sealed class ConversationFlowTests
             ["text"] = "Describe this clip",
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = "movie", ["name"] = "clip.mp4", ["mime"] = "video/mp4" })
         }, "Clip reply", "Video description");
-        var request = JsonValues.ParseObject(result.First(item => item.GetString("kind") == "http_request").GetString("body"));
+        var outbound = result.First(item => item.GetString("kind") == "http_request");
+        Assert.AreEqual("http://fixture.invalid/v1/models/chat-fixture:streamGenerateContent?alt=sse", outbound.GetString("url"));
+        var request = JsonValues.ParseObject(outbound.GetString("body"));
         var parts = request.GetArray("contents").Last().GetArray("parts");
         Assert.IsFalse(parts.Any(part => part?["inlineData"] is not null));
         StringAssert.Contains(parts[0].GetString("text"), "minirp://assets/minirp.attachments/movie");
         Assert.IsFalse(JsonValues.Serialize(engine.Workspace.Chat).Contains("AQIDBA==", StringComparison.Ordinal));
         Assert.AreEqual("movie", engine.Workspace.Chat.GetArray("messages")[0].GetArray("attachments")[0].GetString("id"));
+    }
+
+    [TestMethod]
+    [DataRow("preset")]
+    [DataRow("env")]
+    [DataRow("chat")]
+    public async Task TextOnlyResponsesAgentsReceiveJpegAsAnAssetReference(string agent)
+    {
+        var root = NewRoot();
+        await using var engine = new Engine(root);
+        const string endpoint = "https://opencode.ai/inference/go/openai/v1";
+        var provider = new JsonObject
+        {
+            ["url"] = endpoint, ["protocol"] = "responses", ["model"] = "glm-5.3",
+            ["input_modalities"] = new JsonArray("text"), ["reasoning_effort"] = "max"
+        };
+        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = provider.DeepClone(),
+            ["agents"] = new JsonObject { ["preset"] = provider.DeepClone(), ["env"] = provider.DeepClone(),
+                ["title"] = new JsonObject { ["model"] = "title-fixture" } } });
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        var directory = Directory.CreateDirectory(Path.Combine(root, "attachments"));
+        var id = WorkspaceIds.New();
+        File.WriteAllBytes(Path.Combine(directory.FullName, id), [0xff, 0xd8, 0xff, 0xd9]);
+        var events = await Run(engine, new() { ["op"] = "message", ["agent"] = agent, ["text"] = "Read this picture",
+            ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "fixture.jpg", ["mime"] = "image/jpeg" }) },
+            "Picture referenced.");
+        var outbound = events.Single(item => item.GetString("kind") == "http_request" && item.GetString("url") == endpoint + "/responses");
+        var body = JsonValues.ParseObject(outbound.GetString("body"));
+        var user = body.GetArray("input").Last(item => item.GetString("role") == "user").GetString("content");
+        StringAssert.Contains(user, "Read this picture");
+        StringAssert.Contains(user, MessageAttachments.AssetPrefix + id);
+        StringAssert.Contains(user, "fixture.jpg");
+        Assert.IsFalse(outbound.GetString("body").Contains("data:image/", StringComparison.Ordinal));
+        Assert.IsTrue(events.Any(item => item.GetString("kind") == "completed" && item.GetString("text") == "Picture referenced."));
     }
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "minirp-flow-" + Guid.NewGuid().ToString("N"));
@@ -508,9 +544,14 @@ public sealed class ConversationFlowTests
                         ? new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = $"tool-{response}", ["type"] = "function", ["function"] = new JsonObject { ["name"] = tool.Item1, ["arguments"] = tool.Item2 } }) }
                         : new JsonObject { ["content"] = text };
                     if (text == "checkpoint_note") delta["content"] = "Checking the result.";
-                    var stream = body.ContainsKey("contents")
-                        ? new JsonObject { ["candidates"] = new JsonArray(new JsonObject { ["content"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = text }) } }) }
-                        : new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
+                    var stream = body switch
+                    {
+                        _ when body.ContainsKey("input") => new JsonObject { ["type"] = "response.completed", ["response"] = new JsonObject
+                        { ["status"] = "completed", ["output"] = new JsonArray(new JsonObject { ["type"] = "message", ["role"] = "assistant",
+                            ["content"] = new JsonArray(new JsonObject { ["type"] = "output_text", ["text"] = text }) }) } },
+                        _ when body.ContainsKey("contents") => new JsonObject { ["candidates"] = new JsonArray(new JsonObject { ["content"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = text }) } }) },
+                        _ => new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) }
+                    };
                     engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = item.GetString("id"), ["done"] = true, ["data"] = "data: " + JsonValues.Serialize(stream) + "\n\n" });
                 }
                 busyFinished |= kind == "busy" && !item.GetBoolean("value");

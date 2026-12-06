@@ -19,8 +19,8 @@ internal sealed class PresetConversation(Workspace workspace)
     {
         if (File.Exists(Transcript))
         {
-            Blocks = JsonNode.Parse(File.ReadAllText(Transcript)) as JsonArray ?? new();
-            if (File.Exists(DraftPath)) Draft = JsonValues.ParseObject(File.ReadAllText(DraftPath));
+            Blocks = JsonNode.Parse(AtomicFile.Read(Transcript)) as JsonArray ?? new();
+            if (File.Exists(DraftPath)) Draft = JsonValues.ParseObject(AtomicFile.Read(DraftPath));
             foreach (var block in Blocks.OfType<JsonObject>().Where(block => block.GetString("plugin_status") == "running"))
                 block["plugin_status"] = "interrupted";
             return;
@@ -53,7 +53,7 @@ internal sealed class PresetConversation(Workspace workspace)
         {
             try
             {
-                var chat = JsonValues.ParseObject(File.ReadAllText(file.FullName));
+                var chat = JsonValues.ParseObject(AtomicFile.Read(file.FullName));
                 var database = SessionFiles.Conversation(Path.Combine(parent, Path.GetFileNameWithoutExtension(file.Name)), "preset");
                 if (chat.ContainsKey("chat") && !chat.ContainsKey("blocks"))
                 {

@@ -8,7 +8,7 @@ public sealed partial class AgentSession
 
     private sealed record Profile(string Name, PluginAccess Plugins = PluginAccess.Scoped,
         bool Cards = false, bool InteractiveUi = false, bool Memory = true, bool FollowUp = true, bool BackgroundMessages = false,
-        Func<string, string>? LanguageGuidance = null);
+        Func<string, string>? LanguageGuidance = null, bool InlineMedia = false);
 
     private sealed record Bindings(Func<Provider, Action<JsonObject>, string, MediaDescriptions?, AgentAssetWatches?, IEnumerable<AgentSkill>> Skills,
         Func<string, JsonObject?> State, AgentAssets? Assets, Func<string> OpenUi, Func<string> Locale,
@@ -51,41 +51,45 @@ public sealed partial class AgentSession
             var profile = role switch
             {
                 "chat" => new Profile("ChatAgent", Cards: true, InteractiveUi: true),
-                "room-preparation" => new Profile("ChatAgent", PluginAccess.None, Memory: false, FollowUp: false),
+                "copilot" => new Profile("CopilotAgent", Cards: true, InteractiveUi: true),
                 "env" => new Profile("EnvAgent", Cards: true),
                 "preset" => new Profile("PresetAgent", Cards: true, BackgroundMessages: true, LanguageGuidance: PresetAgent.LanguageGuidance),
                 "search" => new Profile("SearchAgent"),
                 "fetch" => new Profile("BrowserAgent", FollowUp: false),
                 "plugin" => new Profile("PluginAgent", PluginAccess.BuiltIn, LanguageGuidance: PluginAgent.LanguageGuidance),
                 "temporary" => new Profile("TemporaryAgent"),
+                "model-help" => new Profile("TemporaryAgent", PluginAccess.None, Memory: false, FollowUp: false),
                 "title" => new Profile("TitleAgent", PluginAccess.None, Memory: false, FollowUp: false),
+                "media-description" => new Profile("MediaDescriptionAgent", PluginAccess.None, Memory: false, FollowUp: false, InlineMedia: true),
                 "plugin-generation" => new Profile("PluginGeneration", PluginAccess.None, Memory: false, FollowUp: false),
                 _ => throw new ArgumentException("Unknown agent role.", nameof(role))
             };
             var model = new ModelClient(port, provider, attachmentRoot);
-            return new AgentSession(profile, database, model, emit, inbox, session =>
+            var result = new AgentSession(profile, database, model, emit, inbox, session =>
             {
-                if ((role is "chat" or "preset" or "plugin") && database != ":memory:") AgentContainer.RecoverJobs(session.Db);
+                if ((role is "chat" or "copilot" or "preset" or "plugin") && database != ":memory:") AgentContainer.RecoverJobs(session.Db);
                 var scoped = profile.Plugins == PluginAccess.Scoped;
+                var pluginRole = role == "copilot" ? "chat" : role;
                 var assetDb = sharedAssets ?? session.Db;
                 var presetResearch = presetWorkspace is null ? null : new PresetResearch(presetWorkspace, assetDb);
                 if (role == "preset" && presetWorkspace is not null)
                     AgentAssets.ImportPluginGrants(assetDb, SessionFiles.PluginDirectory(presetWorkspace.Root, presetWorkspace.PresetId));
                 var assetWorkspace = conversationWorkspace is null ? workspace : () => conversationWorkspace;
-                var assets = profile.Plugins != PluginAccess.None && plugins is not null && attachmentRoot is not null
-                    ? new AgentAssets(plugins, assetDb, attachmentRoot, context, role is "chat" or "search" ? assetWorkspace : null,
-                        presetResearch, protectDraftAssets: role == "preset") : null;
+                var assets = plugins is not null && attachmentRoot is not null
+                    ? new AgentAssets(plugins, assetDb, attachmentRoot, context, role is "preset" or "plugin" ? null : assetWorkspace,
+                        presetResearch, protectDraftAssets: role == "preset", role: role) : null;
                 MediaDescriptions? DescribeMedia(Provider selected, string locale)
                 {
-                    if (assets is null || descriptionModels is null) return null;
+                    if (assets is null || profile.Plugins == PluginAccess.None || descriptionModels is null) return null;
                     var (image, audio) = descriptionModels();
-                    return image is null && audio is null ? null : new(port, attachmentRoot!, selected, image, audio, locale);
+                    return image is null && audio is null ? null : new(port, attachmentRoot!, selected, image, audio, locale,
+                        model => Open("media-description", ":memory:", () => model, () => new(), _ => { }, delegatedLocale: locale));
                 }
                 IEnumerable<AgentSkill> ResolveSkills(Provider selected, Action<JsonObject> attach, string locale,
                     MediaDescriptions? descriptions, AgentAssetWatches? watches)
                 {
                     var persistent = database != ":memory:";
-                    if (assets is not null)
+                    if (assets is not null && profile.Plugins != PluginAccess.None)
                     {
                         var commands = new AgentAssetCommand(port, assets, Path.GetDirectoryName(attachmentRoot!)!);
                         if (persistent && curlAvailable?.Invoke() == true) yield return commands.Curl();
@@ -99,12 +103,14 @@ public sealed partial class AgentSession
                     {
                         var environment = (JsonObject)context().DeepClone();
                         environment["locale"] = locale;
-                        foreach (var skill in plugins.Skills(role, environment, builtInOnly: !scoped,
+                        foreach (var skill in plugins.Skills(pluginRole, environment, builtInOnly: !scoped,
                                      assets: assets, showCard: profile.Cards ? session.ShowCard : null, provider: selected, attach: attach,
                                      sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions, watches: watches))
-                            yield return skill;
+                            if (skill.Name is not ("plugin-docs" or "preset-docs")) yield return skill;
                     }
-                    var container = role switch { "chat" => containers, "preset" or "plugin" => presetContainers, _ => null };
+                    if (plugins is not null && assets is not null)
+                        yield return new AgentLibrary(plugins, assets, context, role).Skill();
+                    var container = role switch { "chat" or "copilot" => containers, "preset" or "plugin" => presetContainers, _ => null };
                     if (container is not null && assets is not null && database != ":memory:")
                     {
                         var owner = context();
@@ -117,12 +123,16 @@ public sealed partial class AgentSession
                     if (skills is not null)
                         foreach (var skill in skills()) yield return skill;
                 }
-                return new(ResolveSkills, key => scoped ? plugins?.ReadStateProjection(role, context(), key, canReadChat) : null,
+                return new(ResolveSkills, key => scoped ? plugins?.ReadStateProjection(pluginRole, context(), key, canReadChat) : null,
                     assets, () => profile.InteractiveUi ? openUi() : "",
                     () => AgentLanguage.Normalize(delegatedLocale) ?? AgentLanguage.Normalize(requestedLocale?.Invoke()) ??
                         AgentLanguage.Normalize(session.Db.Get(LocaleKey)) ?? AgentLanguage.Normalize(context().GetString("locale")) ?? AgentLanguage.Default,
                     attachmentRoot is null ? null : Path.Combine(Path.GetDirectoryName(attachmentRoot)!, "checkpoint-runs"), DescribeMedia);
             });
+            if (role is "chat" or "copilot" or "env" or "search" or "fetch")
+                result.Pacing = conversationWorkspace?.Pacing;
+            result.RunsWhileRoomPaused = role == "env";
+            return result;
         }
     }
 }

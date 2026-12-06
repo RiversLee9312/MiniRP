@@ -88,7 +88,7 @@ Trage die folgende Konfiguration ins signierte Manifest ein. Schlüssel sind Fig
 }
 ```
 
-Beim Öffnen eines Ensemble-Raums liest der Host die Manifeste aktivierter Plugins für diese Vorlage. Berücksichtigt werden nur vorhandene Figuren. Höchstwerte mehrerer Plugins für dieselbe Figur werden addiert. Jede Figur meldet mit `room_progress({progress})` ausschließlich ihren eigenen Rundenfortschritt. Werte dürfen gleich bleiben oder steigen. Die Bestätigung `room_ready` setzt ihren Fortschritt auf das Maximum. Melden Ada 3 und Bryn 5, ergibt sich im Beispiel der Raumfortschritt `(3 + 5) / 17`.
+Beim Öffnen eines Ensemble-Raums liest der Host die Manifeste aktivierter Plugins für diese Vorlage. Berücksichtigt werden nur vorhandene Figuren. Höchstwerte mehrerer Plugins für dieselbe Figur werden addiert. Jede Figur meldet mit `room_progress({progress})` ausschließlich ihren eigenen Rundenfortschritt. Werte dürfen gleich bleiben oder steigen. Das Melden des Höchstwerts schließt die Vorbereitung ab. Figuren ohne angegebenen Höchstwert melden mit `room_progress({percent})` bis zu 100. Die Figuren entscheiden selbst, wann sie ihren Fortschritt melden. Gibt die Vorlage eine Eröffnung vor, schließen sie diese vor der Meldung des Höchstwerts ab. Der Room-Fortschritt ist die Summe der gemeldeten Werte geteilt durch die Summe der Höchstwerte. Melden Ada 3 und Bryn 5, ergibt sich im Beispiel der Raumfortschritt `(3 + 5) / 17`.
 
 Bei gültigen Deklarationen bestätigen auch nicht deklarierte Figuren ihre Bereitschaft. Der Raum öffnet, wenn alle bereit und die Einstiege abgeschlossen sind. Ohne passende Deklaration werden Figuren und Einstiege weiterhin gleich gewichtet.
 

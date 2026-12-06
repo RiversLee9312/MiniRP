@@ -94,7 +94,21 @@ try {
   const page = await context.newPage();
   await page.goto("http://127.0.0.1:" + server.address().port);
   const trace = page.locator(".trace").filter({ hasText: "Fixture thought." });
-  await trace.locator("summary").click();
+  const jumpSequence = await trace.locator(":scope > summary").evaluate(async summary => {
+    const scroller = summary.closest(".transcript");
+    const shell = scroller.parentElement;
+    const visible = () => Boolean(shell.querySelector(".jump"));
+    const states = [visible()];
+    summary.click();
+    for (let frame = 0; frame < 32; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (states.at(-1) !== visible()) states.push(visible());
+    }
+    return states;
+  });
+  assert.deepEqual(jumpSequence, [false, true], "Expanding the latest trace should reveal the button once.");
+  await page.locator(".jump").click();
+  await page.locator(".jump").waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.querySelector(".trace").clientHeight > 1000);
   assert.equal(await trace.evaluate((details) => {
     const transcript = details.closest(".transcript");
@@ -142,6 +156,7 @@ try {
   await formatted.locator(".trace-skill").getByText("Calendar", { exact: true }).waitFor();
   assert.equal(await formatted.locator(".trace-caption").getAttribute("title"), "configure_date");
   await formatted.locator(":scope > summary").click();
+  await formatted.locator(".open-ui-card").scrollIntoViewIfNeeded();
   await formatted.frameLocator('iframe[src="/openui/tool.html"]').getByText("Data from the tool", { exact: true }).waitFor();
   const raw = formatted.locator(".trace-json-source");
   assert.equal(await raw.getAttribute("open"), null);

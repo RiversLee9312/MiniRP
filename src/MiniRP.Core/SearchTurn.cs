@@ -36,6 +36,7 @@ internal sealed class SearchTurn
     }
     public ResearchAssets Assets { get; }
     internal string Agent => session.Name;
+    internal AgentSkill RepliesFrom(AgentSession child) => session.RepliesFrom(child);
     public bool Changed => Assets.Changed || changed;
     private bool changed;
 
@@ -102,11 +103,14 @@ internal sealed class SearchTurn
     }
 
     private JsonObject Register(string url, int contentLimit = 12000)
+        => Preview(Reference(url), contentLimit);
+
+    internal string Reference(string url)
     {
         var reference = JsonValues.NewId();
         documents[reference] = url;
         session.Assets?.GrantResearch(url);
-        return Preview(reference, contentLimit);
+        return reference;
     }
 
     private string Address(string reference) => documents.TryGetValue(reference, out var url)

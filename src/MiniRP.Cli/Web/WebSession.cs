@@ -53,7 +53,7 @@ internal sealed partial class WebSession : IAsyncDisposable
     public async Task<JsonObject> Query(JsonObject command, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N");
-        if (command.GetString("op") is "asset_open" or "display_asset_open" or "preset_background_open" or "asset_pull")
+        if (command.GetString("op") is "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or "asset_pull")
             id = "asset:" + id;
         var completion = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         queries[id] = completion;
@@ -63,6 +63,7 @@ internal sealed partial class WebSession : IAsyncDisposable
             Send(command);
             using var cancellation = ct.Register(() => completion.TrySetCanceled(ct));
             var result = await completion.Task;
+            if (result.GetString("kind") == "cancelled") throw new OperationCanceledException();
             if (result.GetString("kind") is "error" or "models_error" || result.GetString("error").Length > 0)
                 throw new InvalidOperationException(result.GetString("message", result.GetString("error")));
             return result;
@@ -94,7 +95,8 @@ internal sealed partial class WebSession : IAsyncDisposable
     public bool CompleteInteraction(string id, JsonObject result) =>
         interactions.TryGetValue(id, out var pending) && pending.TrySetResult(result);
 
-    public async Task<JsonObject> StageAttachments(IFormFileCollection files, CancellationToken ct, JsonObject? picker = null)
+    public async Task<JsonObject> StageAttachments(IFormFileCollection files, CancellationToken ct, JsonObject? picker = null,
+        Func<JsonObject, bool>? deliver = null)
     {
         if (files.Count > 20 || files.Sum(file => file.Length) > 16_000_000)
             throw new InvalidOperationException("Choose up to 20 files with a combined size of 16 MB.");
@@ -116,7 +118,9 @@ internal sealed partial class WebSession : IAsyncDisposable
                 await file.CopyToAsync(output, ct);
                 items.Add(new JsonObject { ["id"] = id, ["name"] = name, ["mime"] = mime, ["size"] = file.Length });
             }
-            return new() { ["files"] = items };
+            var result = new JsonObject { ["files"] = items };
+            if (deliver?.Invoke(result) == false) throw new InvalidOperationException("This file request has expired.");
+            return result;
         }
         catch
         {
@@ -271,10 +275,10 @@ internal sealed partial class WebSession : IAsyncDisposable
                 if (request.Length > 0 && queries.TryGetValue(request, out var completion))
                 {
                     if (kind is not ("models_loading" or "busy")) completion.TrySetResult(item);
-                    if (kind is "error" or "asset_result" or "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace" or "memory" or "models" or "models_error" or "model_effort_levels" or "plugin_page" or "plugin")
+                    if (kind is "error" or "asset_result" or "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace" or "ensemble_presence_updated" or "memory" or "models" or "models_error" or "model_effort_levels" or "plugin_page" or "plugin")
                         continue;
                 }
-                if (kind is "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace") continue;
+                if (kind is "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace" or "ensemble_presence_updated") continue;
                 if (kind == "ready")
                 {
                     var preset = item.GetString("preset");
@@ -347,7 +351,7 @@ internal sealed partial class WebSession : IAsyncDisposable
                     entry.GetString("conversation") == item.GetString("conversation") && entry.GetString("participant") == item.GetString("participant"));
                 break;
             case "ready" or "presets" or "chats" or "plugins" or "plugin_settings" or "preset_config" or
-                "ensemble_chats" or "world_changed" or "title" or "generating" or "busy":
+                "ensemble_chats" or "world_changed" or "title" or "generating" or "busy" or "copilot_state" or "room_pause":
                 journal.RemoveAll(entry => entry.GetString("kind") == kind);
                 break;
             case "room_loading":

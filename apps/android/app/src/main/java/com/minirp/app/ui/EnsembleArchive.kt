@@ -1,9 +1,6 @@
 package com.minirp.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,8 +99,7 @@ internal fun ArchivedChatHistory(
         }
         TraceLog(remember(page.blocks) { page.blocks.filter { it.subagentRole == null } },
             expandThoughts = false, modifier = Modifier.weight(1f).fillMaxWidth(),
-            loadThumbnail = loadThumbnail, displayAssets = displayAssets,
-            bottomOverlay = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding())
+            loadThumbnail = loadThumbnail, displayAssets = displayAssets)
     }
 }
 

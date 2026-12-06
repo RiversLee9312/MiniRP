@@ -42,7 +42,10 @@ internal sealed class WorkspaceCatalog : IDisposable
     public void Chat(string preset, string id, string name, string updated) =>
         db.Execute("INSERT INTO chats VALUES(?,?,?,?) ON CONFLICT(preset,id) DO UPDATE SET name=excluded.name,updated=excluded.updated", preset, id, name, updated);
 
-    public void RemoveChat(string preset, string id) => db.Execute("DELETE FROM chats WHERE preset=? AND id=?", preset, id);
+    public void RemoveChat(string preset, string id)
+    {
+        lock (indexGate) db.Execute("DELETE FROM chats WHERE preset=? AND id=?", preset, id);
+    }
 
     public void RemovePreset(string preset)
     {

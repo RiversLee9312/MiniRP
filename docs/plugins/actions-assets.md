@@ -101,7 +101,28 @@ globalThis.handlers = {
 
 智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 和 `@OpenUrl` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
-`search` 和 `search-full` 为抓取页和搜索条目提供私有 Asset URL。页正文是 Markdown，条目是 JSON，两者都能通过 `assets` 查看和编辑。当前会话通过工具结果获得授权，分支从其快照解析对应的版本。暂存候选只在研究轮次可用，缓存后的资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
+`search` 和 `search-full` 为抓取页和搜索条目提供私有 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在 Research cache 库中，分支按快照解析对应版本。暂存候选只在研究轮次可用，缓存后的资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
+
+## 知识库
+
+签名插件可以通过 `libraries` 声明知识库。每个库的 `asset` 是同一清单中已声明的公开索引 Asset ID。`title` 是库名称，`entries` 为每份资料填写公开的 `asset`、`title` 和可选的 `description`。索引和资料的 URL 都是普通的 Asset URL。
+
+所有 Agent 都可以使用 `library` Skill 的搜索、读取和编辑工具。每个库的 `access.read` 和 `access.write` 各自接受 Agent 角色列表。用 `"*"` 代表所有角色，空列表代表无权访问。省略 `read` 时允许所有角色读取，省略 `write` 时为只读。编辑需要同时具备读权限和写权限，目标 Asset 也要声明 `"writable": true`。插件启用状态和预设作用域约束查找、读取和编辑。
+
+```json
+{
+  "asset": "setting-index",
+  "title": "设定资料",
+  "access": { "read": ["chat", "env", "preset", "search"], "write": ["env", "preset"] },
+  "entries": [{ "asset": "harbor-rules", "title": "港口规则" }]
+}
+```
+
+`search_library` 返回可见资料及其 `writable` 状态。传入库的 Asset URL 可限定搜索范围。用 `read_library_entry` 阅读资料，用 `write_library_entry` 替换可写条目的正文。长文本可以把工具返回的 Asset URL 交给 `assets` 中的 `grep` 阅读。插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
+
+内置的 World facts 随当前 Room 和分支独立保存，EnvAgent 可以编辑。长期设定保存在 Preset knowledge 中，可由预设 Agent 和 EnvAgent 更新。Research cache 沿用搜索会话原有的 Room 或预设范围，暂存的网页和搜索结果可通过 `cache_library_research` 收录。
+
+使用 `send_message` 或 `reply` 时，可把已获授权的 Asset URL 放在消息里一起传递。接收方取得对应资源的读取权限，已有文件的编辑权限仍由所有者控制。插件 Asset 继续遵循插件的签名与作用域。
 
 ## 预设聊天背景
 

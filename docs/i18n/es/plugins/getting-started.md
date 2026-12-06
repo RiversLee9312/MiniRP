@@ -153,3 +153,7 @@ Para añadir un archivo, active `assets` y use `create_asset` para escribir cont
 PresetAgent y PluginAgent de un escenario pueden intercambiar Asset URL y comparten el `/workspace` del contenedor. PresetAgent puede consultar en modo de solo lectura un Asset de borrador recibido y proponer ajustes según el uso real. El PluginAgent original actualiza los archivos vinculados al proyecto y repite las pruebas. Con la habilidad `curl` del anfitrión, PluginAgent guarda descargas como Asset; con `search` llama a `search` y `open_url` para usar los servicios de búsqueda y recuperación configurados y la alternativa del navegador local.
 
 El primer despliegue limita el ámbito al escenario actual. Las actualizaciones conservan el ámbito configurado. Si el encargo solicita desinstalar, `plugin_uninstall` retira el complemento instalado y el borrador del proyecto sigue siendo editable.
+
+## Desarrollo con el SDK incluido
+
+En la aplicación, usa `plugin-dev` para editar, depurar y publicar plugins JavaScript. El tema `sdk` de `plugin_docs` contiene las declaraciones de tipos, las funciones auxiliares y el esquema del manifiesto. Vincula `minirp://assets/minirp.library/sdk-runtime` a `lib/minirp-sdk.mjs` con `plugin_file_add` e impórtalo desde la entrada `.mjs`. Para comprobar los tipos en el contenedor, copia los archivos del SDK al directorio de desarrollo con `export_asset`.

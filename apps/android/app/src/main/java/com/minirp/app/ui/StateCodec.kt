@@ -7,11 +7,17 @@ internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNu
 
 internal fun JSONObject?.presetAppearance(): PresetAppearance {
     val appearance = this?.optJSONObject("appearance") ?: return PresetAppearance()
+    val avatars = appearance.optJSONObject("character_avatars")
     return PresetAppearance(
         backgroundUrl = appearance.optString("background_url"),
         blurBackground = appearance.optBoolean("background_blur", true),
         themeColor = appearance.optString("theme_color").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
             ?.let(android.graphics.Color::parseColor),
+        characterAvatars = avatars?.keys()?.asSequence()?.mapNotNull { character ->
+            avatars.optJSONObject(character)?.optString("id")?.takeIf { it.isNotBlank() }?.let { id ->
+                character to "minirp://assets/minirp.attachments/$id"
+            }
+        }?.toMap().orEmpty(),
     )
 }
 
@@ -47,32 +53,20 @@ internal fun decodeChoice(value: JSONObject) =
         sequenceOf("context_length", "context_window", "inputTokenLimit", "max_input_tokens")
             .map { value.optInt(it) }
             .firstOrNull { it > 0 } ?: 0,
-        value.optInt(
-            "outputTokenLimit",
-            value.optInt(
-                "max_output_tokens",
-                value.optJSONObject("top_provider")?.optInt("max_completion_tokens") ?: 0,
-            ),
-        ),
+        sequenceOf(value.optInt("outputTokenLimit"), value.optInt("max_output_tokens"),
+            value.optInt("max_tokens"), value.optJSONObject("top_provider")?.optInt("max_completion_tokens") ?: 0)
+            .firstOrNull { it > 0 } ?: 0,
         ensemble = value.optBoolean("ensemble"),
         inputModalities =
             (value.optJSONArray("input_modalities") ?: value.optJSONObject("architecture")?.optJSONArray("input_modalities"))
                 ?.let { (0 until it.length()).map(it::getString) },
-        effortLevels = value.effortLevels(),
+        effortLevels = value.advertisedEffortLevels(),
     )
 
-internal fun JSONObject.effortLevels(): List<String> {
+internal fun JSONObject.advertisedEffortLevels(): List<String>? {
     val levels = optJSONArray("effort_levels")
-        ?: optJSONObject("effort")?.optJSONArray("supported_levels")
-        ?: optJSONObject("thinking")?.optJSONArray("values")
-    if (levels != null) {
-        return (0 until levels.length()).mapNotNull { levels.opt(it) as? String }
-            .filter(String::isNotBlank)
-            .distinct()
-    }
-    val effort = optJSONObject("capabilities")?.optJSONObject("effort") ?: return emptyList()
-    if (!effort.optBoolean("supported")) return emptyList()
-    return effort.keys().asSequence().filter { effort.optJSONObject(it)?.optBoolean("supported") == true }.toList()
+        ?: return null
+    return (0 until levels.length()).mapNotNull { levels.opt(it) as? String }.distinct()
 }
 
 internal fun List<String>.highestEffort(): String {
@@ -86,7 +80,10 @@ internal fun List<String>.highestEffort(): String {
 internal fun decodeModel(value: JSONObject) =
     SavedModel(
         value.getString("provider"),
-        decodeChoice(value),
+        decodeChoice(value).let { choice ->
+            if (choice.effortLevels?.isEmpty() == true && !value.optBoolean("effort_levels_reported"))
+                choice.copy(effortLevels = null) else choice
+        },
         CompactionSettings(
             threshold = value.optInt("compact_at_percent", DEFAULT_COMPACTION_PERCENT).coerceIn(1, 100),
             background = value.optBoolean("background_compaction", true),
@@ -108,7 +105,8 @@ internal fun encodeModel(value: SavedModel) =
         .put("context_length", value.choice.contextWindow)
         .put("max_output_tokens", value.choice.maxOutput)
         .put("input_modalities", value.choice.inputModalities?.let(::JSONArray))
-        .put("effort_levels", JSONArray(value.choice.effortLevels))
+        .put("effort_levels", value.choice.effortLevels?.let(::JSONArray))
+        .put("effort_levels_reported", value.choice.effortLevels != null)
         .put("reasoning_effort", value.reasoningEffort)
         .put("media_input_overrides", true)
         .putMediaInput(value.mediaInput)
@@ -157,6 +155,9 @@ internal fun decodeBlock(value: JSONObject) =
         value.optString("result"),
         version = value.optString("version"),
         sentAtMs = value.optLong("sent_at_ms"),
+        revealMs = value.optInt("reveal_ms"),
+        revealedFrom = if (value.optInt("reveal_ms") > 0)
+            android.os.SystemClock.elapsedRealtime() - value.optLong("reveal_elapsed_ms").coerceAtLeast(0) else 0,
         attachments = value.messageAttachments(),
         system = value.optString("kind", value.optString("role")) == "system",
         openUi = value.optString("open_ui").takeIf(String::isNotBlank),
@@ -183,17 +184,28 @@ internal fun decodeBlock(value: JSONObject) =
 
 internal fun decodeEnsembleChat(value: JSONObject): EnsembleChat {
     val members = value.getJSONArray("members")
+    val present = value.optJSONArray("present_members") ?: members
     return EnsembleChat(
         value.getString("id"),
         value.getString("name"),
         List(members.length()) { members.getString(it) },
+        group = value.optString("group"),
+        singleThreaded = value.optBoolean("singleThreaded"),
+        playerJoined = value.optBoolean("player_joined", true),
+        presentMembers = List(present.length()) { present.getString(it) },
+        privateParticipant = value.optString("private_participant"),
+        presentMemberIds = value.optJSONArray("present_member_ids")?.let { ids ->
+            List(ids.length()) { ids.getString(it) }
+        }.orEmpty(),
     )
 }
+
+internal fun decodeEnsembleGroup(value: JSONObject) = EnsembleGroup(value.getString("id"), value.getString("name"))
 
 internal fun decodeEnsembleActivity(value: JSONObject): EnsembleActivity? {
     val conversation = value.optString("conversation")
     val participant = value.optString("participant")
-    return if (conversation.isBlank() || participant.isBlank()) null
+    return if (participant.isBlank()) null
         else EnsembleActivity(conversation, participant, value.optString("speaker"))
 }
 
@@ -205,7 +217,7 @@ internal fun JSONObject.branchDraft(): BranchDraft {
         .filter { it.optString("kind") != "quote" && it.optString("id").isNotBlank() }
         .associateBy { "saved-attachment:${it.optString("id")}" }
     val agent = AgentRole.entries.firstOrNull { it.id == optString("agent") } ?: AgentRole.Chat
-    return BranchDraft(optString("text"), files, optJSONObject("open_ui_action"), quoteAttachments(), agent)
+    return BranchDraft(optString("text"), files, optJSONObject("open_ui_action"), quoteAttachments(), agent, optString("conversation"))
 }
 
 internal fun List<TraceBlock>.withLegacyReplyActions(): List<TraceBlock> {

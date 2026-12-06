@@ -80,6 +80,45 @@ public sealed class AgentRuntimeTests
     }
 
     [TestMethod]
+    public async Task DuplicateToolArgumentsStayInToolTraceAndDoNotEndTheTurn()
+    {
+        const string tool = "chat_send";
+        const string duplicate = """{"text":"first","text":"second"}""";
+        var events = new List<JsonObject>();
+        var attempts = 0;
+        HostPort? port = null;
+        port = new(request =>
+        {
+            if (request.GetString("kind") != "http_request") return;
+            var delta = ++attempts == 1
+                ? new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject { ["index"] = 0, ["id"] = "duplicate",
+                    ["function"] = new JsonObject { ["name"] = tool, ["arguments"] = duplicate } }) }
+                : new JsonObject { ["content"] = "Turn continued." };
+            var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(reply) + "\n\n", ["done"] = true });
+        });
+        var skill = new AgentSkill("fixture", "Post a message.", new JsonArray(Tools.Define(tool, "Post the fixture.")),
+            (_, _, _) => throw new AssertFailedException("Malformed arguments reached the tool."), Required: true)
+        {
+            PresentTool = (name, phase, text, plain) => BuiltInToolCards.Present(name, phase, text, plain, null)
+                is { } display ? new(display, new()) : null,
+        };
+        var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture"));
+        using var session = TestAgentSession.Open("chat", ":memory:", model, events.Add, () => [skill]);
+        Assert.AreEqual("Turn continued.", (await session.Run("Shared instructions.", "Start", CancellationToken.None)).GetString("content"));
+        Assert.AreEqual(2, attempts);
+        var trace = events.Single(item => item.GetString("kind") == "tool_end" && item.GetString("block") == "duplicate");
+        Assert.AreEqual("invalid_arguments", JsonValues.ParseObject(trace.GetString("text")).GetString("code"));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "error"));
+        Assert.IsNull(ToolPresentation.Render("root = Text($data)", "Fixture", tool, ToolPresentation.Arguments,
+            """{"message":{"text":"first","text":"second"}}"""));
+        Assert.IsNull(ToolPresentation.Render("root = Text($data)", "Fixture", tool, ToolPresentation.Result,
+            """{"messages":[{"text":"first","\u0074ext":"second"}]}"""));
+        Assert.IsNotNull(ToolPresentation.Render("root = Text($data)", "Fixture", tool, ToolPresentation.Result,
+            """{"messages":[{"text":"first"},{"text":"second"}]}"""));
+    }
+
+    [TestMethod]
     public async Task AToolCanRunOnlyAfterItsSkillWasOfferedToTheModel()
     {
         const string owned = "owned_tool";
@@ -209,7 +248,7 @@ public sealed class AgentRuntimeTests
 
     [TestMethod]
     [DataRow("chat")]
-    [DataRow("room-preparation")]
+    [DataRow("media-description")]
     [DataRow("env")]
     [DataRow("preset")]
     [DataRow("search")]
@@ -352,6 +391,66 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual(1, saved.Count(item => item.GetString("content") == "Keep the exact steer."));
         Assert.IsFalse(saved.Any(item => item.GetString("content") == "Duplicate from the Room log."));
         if (fail) Assert.AreEqual(1, saved.Count, "Only admitted input should survive, without a partial tool exchange.");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DurableSteerCanRunBeforeAnOutstandingToolCompletes(bool subagentReply)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<JsonArray>();
+        HostPort? port = null;
+        port = new(request =>
+        {
+            if (request.GetString("kind") != "http_request") return;
+            requests.Add(JsonValues.ParseObject(request.GetString("body")).GetArray("messages"));
+            var response = requests.Count switch
+            {
+                1 => """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"work","function":{"name":"wait_for_work","arguments":"{}"}}]}}]}""",
+                2 => """{"choices":[{"delta":{"content":"I saw the new message."}}]}""",
+                _ => """{"choices":[{"delta":{"content":"The tool has finished."}}]}"""
+            };
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + response + "\n\n", ["done"] = true });
+            if (requests.Count == 2) processed.TrySetResult();
+        });
+        using var session = TestAgentSession.Open("chat", ":memory:",
+            new(port, () => new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture")), _ => { });
+        if (!subagentReply) session.Inbox = new TurnInbox("", "chat", _ => null, interruptGeneration: false);
+        var skill = new AgentSkill("fixture", "Wait for a background operation.", new(Tools.Define("wait_for_work", "Wait for work.")),
+            async (_, _, token) =>
+            {
+                started.TrySetResult();
+                await resume.Task.WaitAsync(token);
+                return JsonValue.Create("Completed fixture work.");
+            }, Required: true);
+        var turn = session.Run("Instructions.", "Start work.", skill, deadline.Token);
+        await started.Task.WaitAsync(deadline.Token);
+        const string message = "New message while the tool runs.";
+        if (subagentReply)
+        {
+            using var worker = TestAgentSession.Open("search", ":memory:",
+                new(port, () => new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture")), _ => { });
+            var tool = new AgentSkill.Turn([session.RepliesFrom(worker)]);
+            var receipt = await tool.Invoke("reply", new() { ["text"] = message }, deadline.Token);
+            Assert.IsTrue(receipt.GetBoolean("accepted"));
+            Assert.AreEqual("ChatAgent", receipt.GetString("to"));
+        }
+        else session.QueueSteer("fixture-steer", new() { ["role"] = "user", ["content"] = message });
+        await processed.Task.WaitAsync(deadline.Token);
+        Assert.IsFalse(turn.IsCompleted);
+        Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains(message, StringComparison.Ordinal)));
+        if (subagentReply) Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains("SearchAgent", StringComparison.Ordinal)));
+        var pending = requests[1].Single(message => message.GetString("role") == "tool");
+        Assert.AreEqual("pending", JsonValues.ParseObject(pending.GetString("content")).GetString("status"));
+        resume.TrySetResult();
+        await turn.WaitAsync(deadline.Token);
+        Assert.AreEqual(3, requests.Count);
+        Assert.IsTrue(requests[2].Any(message => message.GetString("content").Contains("Completed fixture work.", StringComparison.Ordinal)));
+        Assert.IsFalse(session.PendingSteers().Any());
     }
 
     [TestMethod]

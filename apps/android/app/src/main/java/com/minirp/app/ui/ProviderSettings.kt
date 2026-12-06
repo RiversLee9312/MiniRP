@@ -18,10 +18,9 @@ import com.minirp.app.R
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun ProvidersScreen(state: ChatState, model: ChatViewModel, modifier: Modifier) {
-    var editor by remember { mutableStateOf<ProviderConfig?>(null) }
+internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
     var help by remember { mutableStateOf(false) }
-    LazyColumn(modifier, contentPadding = settingsListPadding(16.dp, 0.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
         items(state.providers, key = { it.id }) { provider ->
             ListItem(
                 content = { Text(provider.name) },
@@ -30,11 +29,11 @@ internal fun ProvidersScreen(state: ChatState, model: ChatViewModel, modifier: M
                     Text(provider.url, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 trailingContent = { Symbol("chevron_right") },
-                modifier = Modifier.clickable { editor = provider },
+                modifier = Modifier.clickable { edit(provider.id) },
             )
         }
         item {
-            TextButton(onClick = { editor = ProviderConfig() }) {
+            TextButton(onClick = { edit(null) }) {
                 Symbol("add")
                 Text(stringResource(R.string.add_provider))
             }
@@ -42,24 +41,6 @@ internal fun ProvidersScreen(state: ChatState, model: ChatViewModel, modifier: M
         item {
             TextButton(onClick = { help = true }) { Text(stringResource(R.string.setup_help_title)) }
         }
-    }
-    editor?.let { provider ->
-        ProviderEditor(
-            provider,
-            state.catalog,
-            onSave = {
-                model.saveProvider(it)
-                editor = null
-            },
-            onDelete =
-                if (state.providers.any { it.id == provider.id })
-                    ({
-                        model.deleteProvider(provider.id)
-                        editor = null
-                    })
-                else null,
-            onDismiss = { editor = null },
-        )
     }
     if (help) SetupHelpDialog { help = false }
 }
@@ -71,6 +52,7 @@ internal fun ProviderEditor(
     onSave: (ProviderConfig) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
+    asPage: Boolean = false,
 ) {
     var provider by remember(initial.id) { mutableStateOf(initial) }
     var showKey by remember { mutableStateOf(false) }
@@ -83,13 +65,10 @@ internal fun ProviderEditor(
             "gemini" to "Gemini",
             "ollama" to "Ollama",
         )
-    FullSheet(
-        stringResource(if (initial.name.isBlank()) R.string.add_provider else R.string.edit_provider),
-        onDismiss,
-    ) {
+    val form: @Composable ColumnScope.() -> Unit = {
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = settingsListPadding(16.dp, 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -97,7 +76,7 @@ internal fun ProviderEditor(
                 Box {
                     OutlinedButton(onClick = { showTemplates = true }) {
                         Text(stringResource(R.string.provider_type))
-                        Symbol("expand_more", size = 18)
+                        DisclosureChevron(showTemplates, size = 18)
                     }
                     DropdownMenu(
                         showTemplates,
@@ -144,9 +123,9 @@ internal fun ProviderEditor(
                         Text(
                             stringResource(R.string.protocol) +
                                 " · " +
-                                protocols.getValue(provider.protocol)
+                                (protocols[provider.protocol] ?: provider.protocol)
                         )
-                        Symbol("expand_more", size = 18)
+                        DisclosureChevron(showProtocols, size = 18)
                     }
                     DropdownMenu(showProtocols, { showProtocols = false }) {
                         protocols.forEach { (id, name) ->
@@ -220,6 +199,8 @@ internal fun ProviderEditor(
             }
         }
     }
+    if (asPage) Column(Modifier.fillMaxSize(), content = form)
+    else FullSheet(stringResource(if (initial.name.isBlank()) R.string.add_provider else R.string.edit_provider), onDismiss) { form() }
     if (delete)
         AlertDialog(
             onDismissRequest = { delete = false },
@@ -228,7 +209,7 @@ internal fun ProviderEditor(
                 TextButton(onClick = { delete = false }) { Text(stringResource(R.string.cancel)) }
             },
             confirmButton = {
-                TextButton(onClick = { onDelete?.invoke() }) {
+                TextButton(onClick = { delete = false; onDelete?.invoke() }) {
                     Text(stringResource(R.string.delete))
                 }
             },

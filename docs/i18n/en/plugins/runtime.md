@@ -88,7 +88,7 @@ Put the following configuration in the signed manifest. Keys are preset characte
 }
 ```
 
-On opening an ensemble room, the host reads enabled plugin manifests applicable to the preset. Only characters present in the room count. Limits declared by multiple plugins for one character are added. Each character reports only its own progress this turn through `room_progress({progress})`. Values may stay equal or increase. Confirming `room_ready` fills the character’s progress. In the example, Ada reporting 3 and Bryn 5 gives room progress `(3 + 5) / 17`.
+On opening an ensemble room, the host reads enabled plugin manifests applicable to the preset. Only characters present in the room count. Limits declared by multiple plugins for one character are added. Each character reports only its own progress this turn through `room_progress({progress})`. Values may stay equal or increase. Reporting the maximum completes preparation. Characters without a declared limit use `room_progress({percent})` with a maximum of 100. Characters decide when to report progress. When the preset specifies an opening, they finish it before reporting the maximum. Room progress is the sum of reported values divided by the sum of the characters’ limits. In the example, Ada reporting 3 and Bryn 5 gives room progress `(3 + 5) / 17`.
 
 When valid declarations exist, undeclared characters still confirm readiness. The room opens after all characters are ready and openings finish. Without matching declarations, characters and openings retain equal weight in progress calculations.
 

@@ -2,7 +2,15 @@ package com.minirp.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
@@ -70,6 +78,24 @@ private fun exportName(name: String, extension: String): String {
     val stem = name.filterNot { it.isISOControl() || it in "\\/:*?\"<>|" }
         .take(80).trim().trim('.').ifBlank { "MiniRP" }
     return "$stem.$extension"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RoomShareDialog(onDismiss: () -> Unit, onExportSave: () -> Unit, onExportTranscript: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.share_room)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                SegmentedListItem(onClick = { onDismiss(); onExportSave() },
+                    shapes = ListItemDefaults.segmentedShapes(0, 2), leadingContent = { Symbol("archive") },
+                    supportingContent = { Text(".minirp-room") }) { Text(stringResource(R.string.export_save)) }
+                SegmentedListItem(onClick = { onDismiss(); onExportTranscript() },
+                    shapes = ListItemDefaults.segmentedShapes(1, 2), leadingContent = { Symbol("chat_bubble") },
+                    supportingContent = { Text(".jsonl") }) { Text(stringResource(R.string.export_chat)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable

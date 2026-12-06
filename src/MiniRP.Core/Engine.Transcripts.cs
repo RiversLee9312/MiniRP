@@ -7,15 +7,18 @@ public sealed partial class Engine
     private static bool IsTranscriptExport(JsonObject command) =>
         command.GetString("op") == "archive_export" && command.GetString("type") == "transcript";
 
+    private bool IsRoomTranscript(JsonObject command) => ensemble is not null &&
+        command.GetString("agent", "chat") == "chat" && command.GetString("conversation").Length == 0;
+
     private void RequireIdleTranscript()
     {
-        if (Volatile.Read(ref inbox) is not null)
+        if (Volatile.Read(ref inbox) is not null || Volatile.Read(ref roomAgentMail)?.IsGenerating() == true)
             throw new InvalidOperationException("Wait for the current turn to finish before exporting a transcript.");
     }
 
     private async Task ExportTranscript(JsonObject command, CancellationToken ct)
     {
-        RequireIdleTranscript();
+        if (!IsRoomTranscript(command)) RequireIdleTranscript();
         RequirePreset(command);
         EnsurePresetSelected();
         var role = command.GetString("agent", "chat");
@@ -55,12 +58,19 @@ public sealed partial class Engine
             if (role == "chat" && ensemble is { } room)
             {
                 var conversation = command.GetString("conversation");
-                if (conversation.Length == 0) throw new InvalidOperationException("Open a chat in the room first.");
-                header["chat"] = conversation;
                 lock (room.SyncRoot)
                 {
-                    header["title"] = room.Name(conversation);
-                    blocks = room.Blocks(conversation).OfType<JsonObject>().Select(block => (JsonObject)block.DeepClone()).ToArray();
+                    if (conversation.Length == 0)
+                    {
+                        header["scope"] = "room";
+                        blocks = RoomTranscript(room, ct);
+                    }
+                    else
+                    {
+                        header["chat"] = conversation;
+                        header["title"] = room.Name(conversation);
+                        blocks = room.Blocks(conversation).OfType<JsonObject>().Select(block => (JsonObject)block.DeepClone()).ToArray();
+                    }
                 }
             }
             else
@@ -80,5 +90,26 @@ public sealed partial class Engine
         else throw new ArgumentException("Choose a chat, world, preset, or plugin subagent transcript.");
 
         await TranscriptExport.Write(command.GetString("path"), header, blocks, ct);
+    }
+
+    private static JsonObject[] RoomTranscript(EnsembleConversation room, CancellationToken ct)
+    {
+        var rows = new List<(long Time, JsonObject Block)>();
+        foreach (var scene in room.List().Concat(room.ListArchived()))
+        {
+            var id = scene.GetString("id");
+            var title = scene.GetString("name");
+            long time = 0;
+            foreach (var block in room.TraceBlocks(id, "").OfType<JsonObject>())
+            {
+                ct.ThrowIfCancellationRequested();
+                var copy = (JsonObject)block.DeepClone();
+                copy["chat"] = id;
+                copy["chat_title"] = title;
+                time = Math.Max(time, block["sent_at_ms"]?.GetValue<long>() ?? 0);
+                rows.Add((time, copy));
+            }
+        }
+        return rows.OrderBy(row => row.Time).Select(row => row.Block).ToArray();
     }
 }

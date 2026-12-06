@@ -18,6 +18,7 @@ data class BranchDraft(
     val openUiAction: JSONObject?,
     val quotes: List<QuoteAttachment> = emptyList(),
     val agent: AgentRole = AgentRole.Chat,
+    val conversation: String = "",
 )
 
 data class ReplyEnd(val text: String, val firstBlock: String)
@@ -61,6 +62,11 @@ data class TraceBlock(
     val parentAgent: String = "",
     val sentAtMs: Long = 0,
     val deferredMarkdown: Boolean = false,
+    val revealMs: Int = 0,
+    val revealedFrom: Long = 0,
+    val timelineLabel: String? = null,
+    val copilotStatus: CopilotUpdate? = null,
+    val branchConversation: String? = null,
 ) {
     val attachmentNames: List<String> get() = attachments.map { it.name }
 
@@ -80,7 +86,7 @@ data class Choice(
     val maxOutput: Int = 0,
     val ensemble: Boolean = false,
     val inputModalities: List<String>? = null,
-    val effortLevels: List<String> = emptyList(),
+    val effortLevels: List<String>? = null,
 )
 
 data class ProviderConfig(
@@ -98,6 +104,14 @@ data class ProviderConfig(
 internal val AgentRole.modelLabel: Int
     get() = if (this == AgentRole.Search) com.minirp.app.R.string.search_subagent else label
 
+enum class AgentModelMode(val id: String) { Roles("roles"), Tiers("tiers") }
+
+enum class AgentModelTier(val id: String, val label: Int, val symbol: String) {
+    Primary("primary", com.minirp.app.R.string.primary_agents, "groups"),
+    Auxiliary("auxiliary", com.minirp.app.R.string.auxiliary_agents, "smart_toy"),
+    Utility("utility", com.minirp.app.R.string.utility_agents, "tune"),
+}
+
 enum class AgentRole(val id: String, val agentName: String, val label: Int) {
     Chat("chat", "ChatAgent", com.minirp.app.R.string.chat),
     Search("search", "SearchAgent", com.minirp.app.R.string.search_agent),
@@ -114,6 +128,13 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
             ImageDescription -> "image"
             AudioDescription -> "audio"
             else -> null
+        }
+
+    val modelTier: AgentModelTier
+        get() = when (this) {
+            Chat, World, Preset -> AgentModelTier.Primary
+            Search, Plugin, Browser -> AgentModelTier.Auxiliary
+            Title, ImageDescription, AudioDescription -> AgentModelTier.Utility
         }
 }
 
@@ -138,7 +159,7 @@ data class MediaInputSettings(val describeImages: Boolean? = null, val describeA
 
 internal fun Choice.needsDescription(kind: String, protocol: String): Boolean =
     (kind == "audio" && protocol !in setOf("openai", "gemini")) ||
-        inputModalities?.none { it.equals(kind, true) || it.startsWith("$kind/", true) } == true
+        inputModalities?.none { it.equals(kind, true) || it.startsWith("$kind/", true) } != false
 
 data class ModelCatalog(
     val choices: List<Choice> = emptyList(),
@@ -149,11 +170,48 @@ data class ModelCatalog(
 
 data class ReplyError(val agent: AgentRole, val message: String, val presetInterview: Boolean = false)
 
-data class EnsembleChat(val id: String, val name: String, val members: List<String>)
+data class EnsembleChat(
+    val id: String,
+    val name: String,
+    val members: List<String>,
+    val group: String = "",
+    val singleThreaded: Boolean = false,
+    val playerJoined: Boolean = true,
+    val presentMembers: List<String> = members,
+    val privateParticipant: String = "",
+    val presentMemberIds: List<String> = emptyList(),
+)
 
-data class EnsembleActivity(val conversation: String, val participant: String, val speaker: String)
+data class CopilotChoice(val label: String, val description: String)
+data class CopilotQuestion(val id: String, val text: String, val options: List<CopilotChoice>)
+internal data class RoomQuestionPrompt(val question: CopilotQuestion, val speaker: String,
+    val answer: suspend (ComposerSubmission, Int?) -> Boolean)
+data class CopilotUpdate(val id: String, val text: String, val full: Boolean, val revealMs: Int = 0, val startedAt: Long = 0)
+data class CopilotState(
+    val enabled: Boolean = false,
+    val question: CopilotQuestion? = null,
+    val sceneName: String = "",
+    val preview: String = "",
+    val working: Boolean = false,
+    val status: String = "",
+    val awaitingStatus: Boolean = false,
+    val update: CopilotUpdate? = null,
+    val responseAcknowledged: Boolean = false,
+    val waitingForCharacters: Boolean = false,
+    val responseQueued: Boolean = false,
+    val responseStarted: Boolean = true,
+) {
+    val waitingForHandoff: Boolean get() = waitingForCharacters || responseQueued
+    val replying: Boolean get() = awaitingStatus && responseStarted && !waitingForHandoff
+    val showingWork: Boolean get() = working && (!awaitingStatus || replying)
+}
 
-internal data class EnsembleTraceScene(val id: String, val name: String, val blocks: List<TraceBlock>)
+data class EnsembleGroup(val id: String, val name: String)
+
+data class EnsembleActivity(val conversation: String, val participant: String, val speaker: String) {
+    val isEnvironment: Boolean get() = participant == "EnvAgent"
+}
+
 
 data class RoomLoading(
     val id: String,
@@ -171,9 +229,12 @@ enum class PresetEditorPhase {
     Open,
 }
 
+enum class RoomNetwork { Connected, Disconnected, Reconnecting }
+
 data class ChatState(
     val busy: Boolean = false,
     val generating: AgentRole? = null,
+    val activeTurns: Set<AgentRole> = emptySet(),
     val ready: Boolean = false,
     val showOnboarding: Boolean = false,
     val submitting: AgentRole? = null,
@@ -187,17 +248,30 @@ data class ChatState(
     val blocks: List<TraceBlock> = emptyList(),
     val ensembleBlocks: List<TraceBlock> = emptyList(),
     val ensembleChats: List<EnsembleChat>? = null,
+    val ensembleGroups: List<EnsembleGroup> = emptyList(),
     val roomLoading: RoomLoading? = null,
     val participants: List<Choice> = emptyList(),
     val ensembleChatId: String = "",
+    val ensembleCamera: Boolean = false,
     val ensembleActivity: List<EnsembleActivity> = emptyList(),
     val ensemblePrivateParticipant: String = "",
-    val ensemblePrivateInStory: Boolean = true,
     val chatMode: String = "character",
     val chatGreeting: Boolean = false,
+    val copilotPreset: Boolean = false,
+    val copilot: CopilotState = CopilotState(),
+    val roomQuestion: CopilotQuestion? = null,
+    val roomQuestionSpeaker: String = "",
+    val roomPaused: Boolean = false,
+    val roomNetwork: RoomNetwork = RoomNetwork.Connected,
+    val readinessStalled: Boolean = false,
+    val readingSpeed: Int = 16,
     val providers: List<ProviderConfig> = emptyList(),
     val savedModels: List<SavedModel> = emptyList(),
     val assignments: Map<AgentRole, SavedModel> = emptyMap(),
+    val modelAssignmentMode: AgentModelMode = AgentModelMode.Roles,
+    val tierAssignments: Map<AgentModelTier, SavedModel> = emptyMap(),
+    // An absent entry follows the utility model. A null entry explicitly turns the description off.
+    val tierMediaAssignments: Map<AgentRole, SavedModel?> = emptyMap(),
     val modelCatalogs: Map<String, ModelCatalog> = emptyMap(),
     val catalog: List<ProviderConfig> = emptyList(),
     val presetName: String = "",
@@ -206,6 +280,7 @@ data class ChatState(
     val branchDraft: BranchDraft? = null,
     val presetBranchDraft: BranchDraft? = null,
     val expandThoughts: Boolean = false,
+    val professionalMode: Boolean = false,
     val fetchMode: String = "api_then_local",
     val research: ResearchSettings = ResearchSettings(),
     val agenticSearch: Boolean = true,
@@ -226,14 +301,43 @@ data class ChatState(
         get() = presetEditor == PresetEditorPhase.Open
 
     val presetWorking
-        get() = generating == AgentRole.Preset || submitting != null ||
+        get() = isGenerating(AgentRole.Preset) || submitting != null ||
             blocks.any { it.pluginStatus == "running" }
 
     val presetExitLocked
         get() = presetSetupPending || presetWorking
 
-    fun assigned(role: AgentRole): SavedModel? =
-        assignments[role]
-            ?: assignments[AgentRole.Preset].takeIf { role == AgentRole.Plugin }
-            ?: assignments[AgentRole.Chat].takeIf { role.descriptionKind == null }
+    fun isGenerating(role: AgentRole): Boolean = role == generating || role in activeTurns
+
+    internal fun tierSelection(tier: AgentModelTier): SavedModel? =
+        tierAssignments[tier] ?: assignments[AgentRole.Chat].takeIf { tier == AgentModelTier.Primary }
+
+    internal fun canAssignModel(role: AgentRole, model: SavedModel): Boolean {
+        val kind = role.descriptionKind ?: return true
+        val protocol = providers.find { it.id == model.provider }?.protocol ?: return false
+        return (kind != "audio" || protocol in listOf("openai", "gemini")) &&
+            model.choice.inputModalities?.any { it.equals(kind, true) || it.startsWith("$kind/", true) } != false
+    }
+
+    internal fun inheritedTierMedia(role: AgentRole): SavedModel? {
+        val kind = role.descriptionKind ?: return null
+        val utility = tierSelection(AgentModelTier.Utility) ?: return null
+        return utility.takeIf { providers.any { provider ->
+            provider.id == utility.provider && !utility.choice.needsDescription(kind, provider.protocol)
+        } }
+    }
+
+    internal fun configuredAssignment(role: AgentRole): SavedModel? =
+        when (modelAssignmentMode) {
+            AgentModelMode.Roles -> assignments[role]
+            AgentModelMode.Tiers -> when {
+                role.descriptionKind == null -> tierSelection(role.modelTier)
+                role in tierMediaAssignments -> tierMediaAssignments[role]?.takeIf { canAssignModel(role, it) }
+                else -> inheritedTierMedia(role)
+            }
+        }
+
+    fun assigned(role: AgentRole): SavedModel? = configuredAssignment(role)
+        ?: configuredAssignment(AgentRole.Preset).takeIf { role == AgentRole.Plugin }
+        ?: configuredAssignment(AgentRole.Chat).takeIf { role.descriptionKind == null }
 }

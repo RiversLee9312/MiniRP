@@ -7,13 +7,16 @@
     <string name="setup_official_download">Descărcare oficială</string>
     <string name="setup_connect_provider">Conectează un serviciu de IA</string>
     <string name="setup_provider_detail">Furnizorul este serviciul care rulează modelul. Alege șablonul lui pentru a completa datele conexiunii. Dacă este necesară o cheie API, obține-o de pe site-ul furnizorului.</string>
+    <string name="setup_per_request_warning">Evită API-urile tradiționale de RP care taxează fiecare solicitare. O singură acțiune poate declanșa mai multe solicitări și epuiza rapid cota.</string>
     <string name="setup_unsure">Nu știu</string>
     <string name="setup_choose_model">Alege un model</string>
     <string name="setup_model_detail">Alege un model de la %1$s pentru primele conversații.</string>
     <string name="setup_model_fallback">Verifică adresa și cheia API, apoi încearcă din nou. Dacă furnizorul nu afișează modelele, introdu ID-ul exact de pe site-ul său.</string>
     <string name="add_model_by_id">Adaugă un model după ID</string>
-    <string name="setup_use_model">Folosește acest model</string>
+    <string name="setup_use_model">Folosește aceste modele</string>
     <string name="setup_next">Continuă</string>
+    <string name="setup_media_title">Descrieri de imagini și sunet</string>
+    <string name="setup_media_detail">Opțional. Alege modele separate pentru imagini și sunet dacă modelul de chat nu le poate procesa.</string>
     <string name="setup_effort_title">Cât ar trebui să raționeze modelul?</string>
     <string name="setup_effort_detail">Nivelul de raționament stabilește cât timp gândește IA înainte să răspundă. Pentru o poveste complexă sau o extensie, începe cu nivelul cel mai ridicat. Pentru o conversație rapidă, încearcă unul mai scăzut. Nivelurile ridicate pot consuma mai mult timp și mai mult din cotă. Poți schimba nivelul în Setări → Modele.</string>
     <string name="setup_help_title">Ajutor la configurarea MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Copiază solicitarea</string>
     <string name="setup_help_web">Căutare și preluare de pagini web</string>
     <string name="setup_help_intro">Folosesc MiniRP pentru Android pentru prima dată. Răspunde-mi în %1$s. Regiunea dispozitivului meu este %2$s. Citește mai întâi ghidul oficial MiniRP de la %3$s. Spune-mi dacă nu îl poți deschide.</string>
+    <string name="setup_professional_description">Afișează selectorul de modele în conversații și instrumentele de depanare a personajelor.</string>
+    <string name="setup_done">Gata</string>
+    <string name="setup_help_tier_prompt">Ajută-mă să aleg modele pentru cele trei niveluri MiniRP. Pentru agenții principali (chat, lume și presetări), prioritizează apelurile fiabile ale instrumentelor, respectarea instrucțiunilor și contextul suficient pentru scene lungi. Pentru agenții auxiliari (căutare, browser și extensii), caută utilizare stabilă a instrumentelor, rezultate consecvente și latență rezonabilă. Pentru sarcini curente, precum generarea titlurilor, alege un model rapid și accesibil. Modelele pentru descrierea imaginilor și sunetului sunt separate și opționale; verifică intrarea corespunzătoare și protocolul ales. Pentru fiecare recomandare, oferă ID-ul exact al modelului din catalogul actual al furnizorului meu, motivul și o alternativă dacă există. Refolosește același model unde este potrivit.</string>
+    <string name="setup_help_no_per_request_rp">Nu recomanda și nu configura niciodată un API tradițional pentru jocuri de rol (RP API) taxat per cerere. O acțiune în MiniRP poate declanșa mai multe cereri în bucla agentului, inclusiv la procesarea rezultatelor instrumentelor și la apelarea subagenților, consumând rapid cota. Verifică întâi condițiile oficiale actuale de facturare. Exclude aceste API-uri chiar dacă o singură replică pare ieftină. Dacă facturarea nu poate fi verificată, precizează acest lucru și nu recomanda configurarea serviciului.</string>
 </resources>

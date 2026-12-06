@@ -5,7 +5,6 @@ import android.util.JsonToken
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -98,10 +97,7 @@ private fun TraceExpansion(expanded: Boolean, content: @Composable ColumnScope.(
 
 @Composable
 private fun TraceChevron(expanded: Boolean) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val angle by animateFloatAsState(if (expanded) (if (rtl) -90f else 90f) else 0f,
-        tween(180), label = "trace chevron")
-    Box(Modifier.graphicsLayer { rotationZ = angle }) { Symbol("chevron_right", size = 18) }
+    DisclosureChevron(expanded, size = 18, closedDirection = ChevronDirection.End)
 }
 
 @Composable

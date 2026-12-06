@@ -14,7 +14,7 @@ public sealed class BuiltInToolCardsTests
         var tools = Directory.EnumerateFiles(source, "*.cs", SearchOption.TopDirectoryOnly)
             .SelectMany(path => Regex.Matches(File.ReadAllText(path), "\\bDefine\\(\"([a-z_]+)\""))
             .Select(match => match.Groups[1].Value)
-            .Concat(["room_ready", "activate_skill", "plugin_state_read", "plugin_card_show"])
+            .Concat(["activate_skill", "plugin_state_read", "plugin_card_show"])
             .ToHashSet(StringComparer.Ordinal);
         var catalog = AgentLanguage.ReadLabels("AgentToolNames");
         CollectionAssert.AreEquivalent(tools.ToArray(), catalog.Select(tool => tool.Key).ToArray());

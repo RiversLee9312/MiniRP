@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.core.BrowserHost
 import com.minirp.app.core.CoreClient
+import com.minirp.app.core.NativeBridge
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -33,6 +34,227 @@ import org.junit.runner.RunWith
 class NativeCoreTest {
     @get:Rule
     val temporary = TemporaryFolder(ApplicationProvider.getApplicationContext<Context>().cacheDir)
+
+    @Test
+    fun presetKnowledgeWritesAndReadsOnTheNativeCore() = runBlocking<Unit> {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = temporary.newFolder()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val failure = AtomicReference<Throwable>()
+        val step = AtomicInteger()
+        val marker = "Ring the bell at dawn."
+        val longEntry = "A log entry from the harbor.\n".repeat(160) + marker
+        val knowledgeUrl = Regex("minirp://assets/minirp\\.knowledge/[a-f0-9-]{36}\\.[a-f0-9-]{36}")
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = try {
+                    val payload = checkNotNull(request.body).utf8()
+                    val turn = step.getAndIncrement()
+                    val body = JSONObject(payload)
+                    val offers = body.getJSONArray("tools")
+                    fun latestOutput(): String {
+                        val input = body.getJSONArray("input")
+                        return (0 until input.length()).map { input.getJSONObject(it) }
+                            .last { it.optString("type") == "function_call_output" }.getString("output")
+                    }
+                    fun tool(name: String, args: JSONObject): MockResponse {
+                        check((0 until offers.length()).any { offers.getJSONObject(it).optString("name") == name })
+                        return responsesFixture("knowledge-$turn", "fixture", listOf(MockFunctionCall("knowledge-call-$turn", name, args.toString())))
+                    }
+                    when (turn) {
+                        0 -> {
+                            check("Proactively organize worldbuilding" in payload)
+                            tool("activate_skill", JSONObject().put("name", "library"))
+                        }
+                        1 -> tool("write_library_entry", JSONObject().put("category", "Rules").put("title", "Harbor rules").put("body", longEntry))
+                        2 -> tool("read_library_entry", JSONObject().put("asset_url", checkNotNull(knowledgeUrl.find(payload)).value))
+                        3 -> {
+                            val result = JSONObject(latestOutput())
+                            check(result.getBoolean("text_in_asset") && !result.has("text") && result.getString("category") == "Rules")
+                            tool("activate_skill", JSONObject().put("name", "assets"))
+                        }
+                        4 -> tool("grep", JSONObject().put("url", checkNotNull(knowledgeUrl.find(payload)).value)
+                            .put("pattern", marker).put("literal", true))
+                        else -> {
+                            check(marker in latestOutput())
+                            responsesFixture("knowledge-done", "fixture", text = "I added the harbor rules.")
+                        }
+                    }
+                } catch (error: Throwable) {
+                    failure.set(error)
+                    MockResponse.Builder().code(500).body("Knowledge fixture failed").build()
+                }
+            }
+            server.start()
+            val core = CoreClient(context, scope)
+            try {
+                val preset = core.query(JSONObject().put("op", "create_preset").put("name", "Knowledge fixture")
+                    .put("open", true).put("interview", false)).getString("preset")
+                core.send(JSONObject().put("op", "configure").put("provider", JSONObject().put("id", "fixture")
+                    .put("protocol", "responses").put("model", "fixture").put("url", server.url("/v1").toString())))
+                val completed = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(15_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "preset" } }
+                }
+                core.send(JSONObject().put("op", "message").put("agent", "preset").put("preset", preset)
+                    .put("text", "Store the harbor rules in the knowledge base."))
+                assertEquals("I added the harbor rules.", completed.await().getString("text"))
+                assertEquals(6, step.get())
+                failure.get()?.let { throw AssertionError("Knowledge fixture failed", it) }
+            } finally {
+                core.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun modelCatalogQueryWaitsForItsFinalResultAndClosedClientRejectsNewQueries() = runBlocking<Unit> {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = temporary.newFolder()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse.Builder().body("""{"data":[{"id":"fixture-chat"}]}""").build())
+            server.start()
+            val core = CoreClient(context, scope)
+            try {
+                val command = JSONObject().put("op", "models").put("provider", JSONObject()
+                    .put("id", "catalog-fixture").put("protocol", "openai").put("url", server.url("/v1").toString()))
+                val result = core.query(command)
+                assertEquals("models", result.getString("kind"))
+                assertEquals("fixture-chat", result.getJSONArray("items").getJSONObject(0).getString("id"))
+                core.close()
+                val closed = runCatching { withTimeout(1_000) { core.query(JSONObject().put("op", "list_presets"), timeoutMillis = null) } }
+                assertTrue(closed.exceptionOrNull() is CancellationException)
+                assertFalse(closed.exceptionOrNull() is TimeoutCancellationException)
+            } finally {
+                core.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun openCodeGoCatalogIncludesChatModelsAcrossNativeProtocols() = runBlocking {
+        val handle = NativeBridge.create(temporary.newFolder().path.toByteArray(), false)
+        assertNotEquals(0L, handle)
+        fun dispatch(command: JSONObject) {
+            val reply = JSONObject(NativeBridge.dispatch(handle, command.toString().toByteArray()).decodeToString())
+            assertFalse(reply.optString("error"), reply.has("error"))
+        }
+        try {
+            val protocols = listOf("openai", "responses", "anthropic")
+            for (protocol in protocols) {
+                val wire = if (protocol == "anthropic") "anthropic" else "openai"
+                val provider = JSONObject().put("id", protocol).put("protocol", protocol)
+                    .put("url", "https://opencode.ai/inference/go/$wire/v1").put("key", "fixture-key")
+                dispatch(JSONObject().put("op", "models").put("request", protocol).put("provider", provider))
+            }
+            val seen = mutableSetOf<String>()
+            var requests = 0
+            withTimeout(15_000) {
+                while (seen.size < protocols.size) {
+                    val batch = JSONArray(NativeBridge.poll(handle).decodeToString())
+                    for (index in 0 until batch.length()) {
+                        val event = batch.getJSONObject(index)
+                        when (event.getString("kind")) {
+                            "http_request" -> {
+                                assertEquals("GET", event.getString("method"))
+                                assertEquals("https://opencode.ai/inference/go/v1/models", event.getString("url"))
+                                assertEquals("Bearer fixture-key", event.getJSONObject("headers").getString("Authorization"))
+                                requests++
+                                dispatch(JSONObject().put("op", "io_reply").put("id", event.getString("id"))
+                                    .put("status", 200).put("done", true).put("data", """
+                                        {"data":[{"id":"completions","type":"chat","api":{"chat-completions":{}}},
+                                        {"id":"messages","type":"chat","api":{"messages":{}}},
+                                        {"id":"responses","type":"chat","api":{"responses":{}}},
+                                        {"id":"vectors","type":"embedding","api":{"embeddings":{}}}]}
+                                    """.trimIndent()))
+                            }
+                            "models" -> {
+                                val choices = event.getJSONArray("items")
+                                assertEquals(listOf("completions", "messages", "responses"),
+                                    (0 until choices.length()).map { choices.getJSONObject(it).getString("id") })
+                                assertTrue(seen.add(event.getString("request")))
+                            }
+                            "models_error" -> fail(event.getString("message"))
+                        }
+                    }
+                    if (seen.size < protocols.size) delay(10)
+                }
+            }
+            assertEquals(protocols.toSet(), seen)
+            assertEquals(protocols.size, requests)
+        } finally {
+            NativeBridge.destroy(handle)
+        }
+    }
+
+    @Test
+    fun chatHistoryReadsSavedMessagesThroughNativeCore() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = temporary.newFolder()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val preset = UUID.randomUUID().toString()
+        val room = UUID.randomUUID().toString()
+        directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json")
+            .writeText("""{"name":"History fixture","chat_mode":"single","agentic_search":false}""")
+        directory.resolve("workspace/conversations/$preset").apply { mkdirs() }.resolve("$room.json")
+            .writeText("""{"id":"$room","name":"Pier","messages":[
+                {"role":"user","content":"The pier is clear."},
+                {"role":"user","agent":"env","content":"Private pier instruction."}
+            ],"blocks":[]}""")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val body = JSONObject(checkNotNull(request.body).utf8())
+                    val messages = body.getJSONArray("messages")
+                    val latest = messages.getJSONObject(messages.length() - 1)
+                    val delta = if (latest.getString("role") == "tool") {
+                        val result = JSONObject(latest.getString("content"))
+                        val history = result.getJSONArray("messages")
+                        val correct = result.optString("chat") == room && history.length() == 1 &&
+                            history.getJSONObject(0).optString("content") == "The pier is clear."
+                        JSONObject().put("content", if (correct) "History read." else "Unexpected history.")
+                    } else {
+                        val tools = body.optJSONArray("tools") ?: JSONArray()
+                        val offered = (0 until tools.length()).any {
+                            tools.getJSONObject(it).getJSONObject("function").getString("name") == "chat_history"
+                        }
+                        if (offered) JSONObject().put("tool_calls", JSONArray().put(
+                            JSONObject().put("index", 0).put("id", "history").put("type", "function")
+                                .put("function", JSONObject().put("name", "chat_history")
+                                    .put("arguments", """{"query":"PIER"}"""))
+                        )) else JSONObject().put("content", "History unavailable.")
+                    }
+                    return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                        .body("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n").build()
+                }
+            }
+            server.start()
+            try {
+                CoreClient(context, scope, seedDefaultPreset = false).use { core ->
+                    core.send(JSONObject().put("op", "configure")
+                        .put("provider", JSONObject().put("url", server.url("/v1").toString()).put("model", "fixture")))
+                    val loaded = async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(15_000) { core.events.first { it.optString("kind") == "loaded" } }
+                    }
+                    core.send(JSONObject().put("op", "select_chat").put("preset", preset).put("id", room))
+                    assertEquals(room, loaded.await().getJSONObject("chat").getString("id"))
+                    val completed = async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(15_000) { core.events.first { it.optString("kind") in listOf("completed", "error") } }
+                    }
+                    core.send(JSONObject().put("op", "message").put("chat", room).put("text", "Check the transcript."))
+                    assertEquals("History read.", completed.await().getString("text"))
+                }
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
     @Test
     fun chatOpenUrlDeliversMarkdownToTheModel() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -74,15 +296,27 @@ class NativeCoreTest {
                                 researchAsset.set(result.getString("asset_url"))
                                 pageRef.set(result.getString("ref"))
                                 assertTrue(researchAsset.get().startsWith("minirp://assets/minirp.base/research-"))
-                                tool("activate_skill", JSONObject().put("name", "assets"))
+                                tool("activate_skill", JSONObject().put("name", "library"))
                             }
-                            4 -> tool("text_edit", JSONObject().put("url", researchAsset.get())
-                                .put("old_string", "# Article").put("new_string", "# Updated article"))
+                            4 -> tool("cache_library_research", JSONObject().put("page", true).put("ref", pageRef.get()))
                             5 -> {
+                                assertTrue(JSONObject(latest.getString("content")).getBoolean("cached"))
+                                tool("search_library", JSONObject().put("library", "minirp://assets/minirp.knowledge/research")
+                                    .put("query", "Article"))
+                            }
+                            6 -> {
+                                val entry = JSONObject(latest.getString("content")).getJSONArray("items").getJSONObject(0)
+                                assertEquals(researchAsset.get(), entry.getString("asset_url"))
+                                assertTrue(entry.getBoolean("writable"))
+                                pageRef.set(entry.getString("ref"))
+                                tool("write_library_entry", JSONObject().put("asset_url", researchAsset.get())
+                                    .put("body", "# Updated article\n\n[Next](https://fixture.invalid/docs/next)"))
+                            }
+                            7 -> {
                                 assertEquals(1, JSONObject(latest.getString("content")).getInt("changes"))
                                 tool("submit_page", JSONObject().put("ref", pageRef.get()))
                             }
-                            6 -> {
+                            8 -> {
                                 val page = JSONObject(latest.getString("content"))
                                 assertEquals("Source", page.getString("title"))
                                 assertEquals(url, page.getString("url"))

@@ -1,5 +1,19 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Icon, IconButton } from "./ui.jsx";
+
+export function ToolbarActions({ actions, groups, label, buttonRef }) {
+  const overflow = groups.some(group => group.length);
+  const compact = actions.length + Number(overflow) >= 3;
+  const direct = compact ? actions.filter(action => action.primary) : actions;
+  const relocated = compact ? actions.filter(action => !action.primary) : [];
+  return <>
+    {direct.map(action => <Fragment key={action.label}>
+      {action.button?.() ?? <IconButton icon={action.icon} label={action.label} className={action.className}
+        disabled={action.disabled} onClick={action.select} />}
+    </Fragment>)}
+    {(overflow || relocated.length > 0) && <ActionMenu label={label} groups={[...groups, relocated]} buttonRef={buttonRef} />}
+  </>;
+}
 
 function positionMenu(anchor, menu) {
   const margin = 8;
@@ -81,7 +95,7 @@ export function ActionMenu({ label, groups, disabled, buttonRef }) {
     <div id={id} className="action-menu" role="menu" aria-label={label} ref={menu} popover="auto"
       onToggle={(event) => setOpen(event.currentTarget.matches(":popover-open"))} onKeyDown={navigate}>
       {groups.filter((group) => group.length).map((group) => <div className="action-menu-group" role="group" key={group[0].label}>
-        {group.map(({ label, icon, select, next, danger, disabled }) => <button key={label}
+        {group.map(({ label, icon, select, next, danger, disabled, count }) => <button key={label}
           type="button" role="menuitem" tabIndex="-1" className={"action-menu-item" + (danger ? " destructive" : "")}
           disabled={disabled} onClick={() => {
             menu.current.hidePopover();
@@ -89,6 +103,7 @@ export function ActionMenu({ label, groups, disabled, buttonRef }) {
           }}>
           {icon === "arrow_back" ? <span className="directional"><Icon name={icon} /></span> : <Icon name={icon} />}
           <span>{label}</span>
+          {count > 0 && <span dir="ltr">{count > 99 ? "99+" : count}</span>}
           {next && <span className="directional action-menu-next"><Icon name="chevron_right" /></span>}
         </button>)}
       </div>)}

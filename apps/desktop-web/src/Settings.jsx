@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
-import { Confirm, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
+import { Confirm, DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
 import { modelMetadata, Models } from "./ModelSettings.jsx";
 import { PluginMarkdown, PluginSetting, settingTitle, useSettingPageRequest } from "./WorkspaceTools.jsx";
+import { ReadingSpeedSetting } from "./CopilotWindow.jsx";
 
 const protocols = {
   openai: "OpenAI Chat Completions", responses: "OpenAI Responses", anthropic: "Anthropic Messages",
@@ -31,7 +32,7 @@ function SettingChoice({ label, value, onChange, children }) {
 
 function Disclosure({ label, children }) {
   return <details className="settings-disclosure">
-    <summary className="settings-row"><span>{label}</span><Icon name="expand_more" /></summary>
+    <summary className="settings-row"><span>{label}</span><DisclosureChevron /></summary>
     <div className="settings-disclosure-content">{children}</div>
   </details>;
 }
@@ -50,25 +51,35 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
   const [fetching, setFetching] = useState(false);
   const [model, setModel] = useState("");
   const [failure, setFailure] = useState("");
+  const catalogRequest = useRef(null);
+  useEffect(() => () => catalogRequest.current?.abort(), []);
   const patch = (key, field) => change((current) => ({ ...current, [key]: field }));
   async function fetchModels() {
+    catalogRequest.current?.abort();
+    const controller = new AbortController();
+    catalogRequest.current = controller;
     setFailure("");
     setFetching(true);
     try {
-      const { items = [] } = await send("models", { provider: value });
+      const { items = [] } = await send("models", { provider: value }, controller.signal);
+      if (controller.signal.aborted) return;
       change((current) => {
-        if (current.url !== value.url || current.protocol !== value.protocol || current.key !== value.key) return current;
+        if (current?.id !== value.id || current.url !== value.url || current.protocol !== value.protocol || current.key !== value.key)
+          return current;
         const options = current.model_options || empty;
         const modelOptions = Object.fromEntries(items.filter((item) => item.id).map((item) => {
           const metadata = modelMetadata(item);
-          if (current.protocol === "ollama" && !metadata.effort_levels.length) delete metadata.effort_levels;
+          if (current.protocol === "ollama" && !metadata.effort_levels?.length) delete metadata.effort_levels;
           return [item.id, { ...options[item.id], ...metadata }];
         }));
         return { ...current, models: [...new Set([...current.models, ...items.map((item) => item.id).filter(Boolean)])],
           model_options: { ...options, ...modelOptions } };
       });
-    } catch (error) { setFailure(error.message || t("model_fetch_failed")); }
-    finally { setFetching(false); }
+    } catch (error) {
+      if (!controller.signal.aborted) setFailure(error.message || t("model_fetch_failed"));
+    } finally {
+      if (!controller.signal.aborted) setFetching(false);
+    }
   }
   return <form className="settings-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
     <fieldset className="settings-fields stack" disabled={saving || fetching}>
@@ -258,6 +269,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     bindings: {
       theme: { value: preferences.theme, set: (theme) => setPreferences({ ...preferences, theme }) },
       thoughts: { value: preferences.thoughts, set: (thoughts) => setPreferences({ ...preferences, thoughts }) },
+      professional_mode: { value: preferences.professionalMode, set: (professionalMode) => setPreferences({ ...preferences, professionalMode }) },
       fetch: { value: backend, set: (fetch_backend) => persist({ ...settings, research: { ...research, fetch_backend } }, false) },
     },
     hostActions: {
@@ -284,6 +296,9 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       </div>}
       {kind === "home" && !nodes.length && <p role="status" className="settings-caption">{t("running")}</p>}
       {kind === "language" && <Language {...{ t, preferences }} change={setPreferences} />}
+      {kind === "declared" && item?.plugin === "base" && key === "behavior" &&
+        <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
+          change={readingSpeed => setPreferences({ ...preferences, readingSpeed })} />}
       {kind === "models" && <Models {...{ settings, t, saving }} addProvider={() => beginProvider(null)}
         submit={(draft) => persist({ ...settings, ...draft })} />}
       {kind === "providers" && <>

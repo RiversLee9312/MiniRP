@@ -8,6 +8,94 @@ namespace MiniRP.Core.Tests;
 public sealed class ProviderTests
 {
     [TestMethod]
+    [DataRow("openai", "after", "{\"data\":[{\"id\":\"accounts/vendor/models/a\"}],\"has_more\":true,\"last_id\":\"a/b+\"}")]
+    [DataRow("responses", "after", "{\"data\":[{\"id\":\"accounts/vendor/models/a\"}],\"has_more\":true,\"last_id\":\"a/b+\"}")]
+    [DataRow("anthropic", "after_id", "{\"data\":[{\"id\":\"accounts/vendor/models/a\"}],\"has_more\":true,\"last_id\":\"a/b+\"}")]
+    [DataRow("gemini", "pageToken", "{\"models\":[{\"name\":\"models/accounts/vendor/models/a\"}],\"nextPageToken\":\"a/b+\"}")]
+    public async Task ModelCatalogCollectsEveryPageWithoutChangingModelIds(string protocol, string parameter, string firstPage)
+    {
+        const string url = "https://fixture.invalid/v1?workspace=test";
+        var provider = new Provider("fixture", "Fixture", protocol, url, "fixture-key", "");
+        var model = Fixture(protocol, (request, round) =>
+        {
+            var endpoint = "https://fixture.invalid/v1/models?workspace=test";
+            Assert.AreEqual(round == 0 ? endpoint : $"{endpoint}&{parameter}=a%2Fb%2B", request.GetString("url"));
+            return round == 0 ? firstPage : """
+                [{"id":"accounts/vendor/models/a"},{"id":"vendor/new-model","display_name":"New model","input_modalities":["text","image"]}]
+                """;
+        });
+        var models = await model.Models(provider, default);
+        CollectionAssert.AreEqual(new[] { "accounts/vendor/models/a", "vendor/new-model" }, models.Select(m => m.GetString("id")).ToArray());
+        Assert.AreEqual("New model", models[1].GetString("name"));
+        Assert.AreEqual("image", models[1].GetArray("input_modalities")[1]?.GetValue<string>());
+    }
+
+    [TestMethod]
+    public async Task RepeatingCursorFailsInsteadOfPublishingAPartialCatalog()
+    {
+        var provider = new Provider("fixture", "Fixture", "gemini", "https://fixture.invalid/v1beta", "", "");
+        var model = Fixture("gemini", (_, round) =>
+        {
+            Assert.IsLessThan(2, round);
+            return """{"models":[{"name":"models/fixture"}],"nextPageToken":"repeat"}""";
+        });
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => model.Models(provider, default));
+    }
+
+    [TestMethod]
+    public async Task GeminiSkipsEmbeddingOnlyPagesAndReplacesTheProvidedCursor()
+    {
+        var provider = new Provider("fixture", "Fixture", "gemini",
+            "https://fixture.invalid/v1beta?pageToken=initial&workspace=test", "fixture-key", "");
+        var model = Fixture("gemini", (request, round) =>
+        {
+            Assert.AreEqual("fixture-key", request.GetObject("headers").GetString("x-goog-api-key"));
+            Assert.AreEqual(round == 0
+                ? "https://fixture.invalid/v1beta/models?pageToken=initial&workspace=test"
+                : "https://fixture.invalid/v1beta/models?workspace=test&pageToken=next%2Bpage", request.GetString("url"));
+            return round == 0
+                ? """{"models":[{"name":"models/vectors","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"next+page"}"""
+                : """{"models":[{"name":"models/chat","supportedGenerationMethods":["generateContent","countTokens"]},{"name":"models/unspecified"}]}""";
+        });
+        CollectionAssert.AreEqual(new[] { "chat", "unspecified" },
+            (await model.Models(provider, default)).Select(item => item.GetString("id")).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(200, 0)]
+    [DataRow(404, 1)]
+    [DataRow(405, 1)]
+    [DataRow(501, 1)]
+    public async Task PlansWithKnownModelsOnlyFallBackIfListingIsUnsupported(int status, int expected)
+    {
+        var provider = new Provider("fixture", "Fixture", "openai", "https://api.kimi.com/coding/v1", "fixture-key", "");
+        HostPort? port = null;
+        port = new(request =>
+        {
+            if (request.GetString("kind") != "http_request") return;
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true, ["status"] = status,
+                ["data"] = """{"data":[]}""" });
+        });
+        var models = await new ModelClient(port, () => provider).Models(provider, default);
+        Assert.HasCount(expected, models);
+        if (expected > 0) Assert.AreEqual("kimi-for-coding", models[0].GetString("id"));
+    }
+
+    [TestMethod]
+    public async Task OllamaUsesTagsAndKeepsVersionedModelIds()
+    {
+        var provider = new Provider("fixture", "Fixture", "ollama", "https://fixture.invalid", "fixture-key", "");
+        var client = Fixture("ollama", (request, _) =>
+        {
+            Assert.AreEqual("https://fixture.invalid/api/tags", request.GetString("url"));
+            Assert.AreEqual("Bearer fixture-key", request.GetObject("headers").GetString("Authorization"));
+            return """{"models":[{"model":"family/model:cloud","name":"fallback"},{"name":"other:latest"}]}""";
+        });
+        CollectionAssert.AreEqual(new[] { "family/model:cloud", "other:latest" },
+            (await client.Models(provider, default)).Select(item => item.GetString("id")).ToArray());
+    }
+
+    [TestMethod]
     [DataRow("openai", "https://api.deepseek.com", "max", "reasoning_effort", "max")]
     [DataRow("openai", "https://fixture.invalid/v1", "fixture-deliberate", "reasoning_effort", "fixture-deliberate")]
     [DataRow("openai", "https://openrouter.ai/api/v1", "low", "reasoning.effort", "low")]
@@ -39,8 +127,81 @@ public sealed class ProviderTests
             return """{"thinking":{"values":["low","high"],"default":"low"}}""";
         });
         var provider = new Provider("fixture", "Fixture", "ollama", "http://fixture.invalid", "", "fixture");
-        var levels = await model.EffortLevels(provider, CancellationToken.None);
+        var levels = (await model.EffortLevels(provider, CancellationToken.None))!;
         CollectionAssert.AreEqual(new[] { "low", "high" }, levels.Select(level => level!.GetValue<string>()).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("openai", "https://fixture.invalid/v1", """{"capabilities":{"reasoning":{"supported":true,"effort":[" low ","high","high","default",3]}}}""", "low/high")]
+    [DataRow("responses", "https://fixture.invalid/v1", """{"api":{"responses":{"capabilities":{"reasoning":{"effort":["xhigh"]}}}},"capabilities":{"reasoning":{"effort":["low"]}}}""", "xhigh")]
+    [DataRow("anthropic", "https://api.anthropic.com/v1", """{"capabilities":{"effort":{"supported":true,"high":{"supported":true},"max":{"supported":false},"adaptive":{"supported":false}}}}""", "high")]
+    [DataRow("openai", "https://openrouter.ai/api/v1", """{"reasoning":{"supported_efforts":["none","high","minimal"],"mandatory":true}}""", "high/minimal")]
+    [DataRow("openai", "https://openrouter.ai/api/v1", """{"reasoning":{"supported_efforts":null,"mandatory":true}}""", "minimal/low/medium/high/xhigh/max")]
+    [DataRow("openai", "https://fixture.invalid/v1", """{"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["fixture-deliberate","fixture-deep"]}]}""", "fixture-deliberate/fixture-deep")]
+    [DataRow("openai", "https://fixture.invalid/v1", """{"reasoning_options":[{"type":"toggle"},{"type":"budget_tokens","max":4096}]}""", null)]
+    [DataRow("openai", "https://fixture.invalid/v1", """{"capabilities":{"reasoning":{"supported":false}}}""", "")]
+    public async Task ModelCatalogNormalizesDeclaredEffortWithoutInventingTiers(string protocol, string url, string metadata, string? expected)
+    {
+        var provider = new Provider("fixture", "Fixture", protocol, url, "", "fixture");
+        var entry = JsonValues.ParseObject(metadata);
+        entry["id"] = "fixture";
+        var model = Fixture(protocol, (_, _) => new JsonArray(entry.DeepClone()).ToJsonString());
+        var choice = (await model.Models(provider, default)).Single();
+        Assert.AreEqual(expected, choice?["effort_levels"] is JsonArray levels ? string.Join('/', levels.Select(level => level!.GetValue<string>())) : null);
+    }
+
+    [TestMethod]
+    [DataRow("gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-3-flash-preview", "minimal/low/medium/high")]
+    [DataRow("openai", "https://api.deepseek.com", "deepseek-flash", "none/low/high/max")]
+    [DataRow("responses", "https://api.openai.com/v1", "gpt-5.4", "none/low/medium/high/xhigh")]
+    [DataRow("openai", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "low/medium/high")]
+    [DataRow("responses", "https://fixture.invalid/v1", "gpt-5.4", "")]
+    public async Task CatalogFallbacksOnlyApplyToTheDocumentedProviderAndModel(string protocol, string url, string id, string expected)
+    {
+        var provider = new Provider("fixture", "Fixture", protocol, url, "", id);
+        var model = Fixture(protocol, (_, _) => new JsonArray(new JsonObject { ["id"] = id }).ToJsonString());
+        Assert.AreEqual(expected, string.Join('/', (await model.Models(provider, default)).Single()
+            .GetArray("effort_levels").Select(level => level!.GetValue<string>())));
+    }
+
+    [TestMethod]
+    public async Task ManualChoiceReadsDetailsThroughTheConfiguredProtocolAndEscapesItsId()
+    {
+        var provider = new Provider("fixture", "Fixture", "responses", "https://fixture.invalid/v1?workspace=test", "fixture-key", "vendor/model");
+        var client = Fixture(provider.Protocol, (request, _) =>
+        {
+            Assert.AreEqual("https://fixture.invalid/v1/models/vendor%2Fmodel?workspace=test", request.GetString("url"));
+            Assert.AreEqual("GET", request.GetString("method"));
+            Assert.AreEqual("Bearer fixture-key", request.GetObject("headers").GetString("Authorization"));
+            return """{"capabilities":{"reasoning":{"effort":["low","max"]}}}""";
+        });
+        Assert.AreEqual("max", (await client.EffortLevels(provider, default))?[1]?.GetValue<string>());
+        var generation = client.Request(provider with { ReasoningEffort = "low" }, new(), null);
+        Assert.AreEqual("https://fixture.invalid/v1/responses?workspace=test", generation.GetString("url"));
+        Assert.AreEqual("low", JsonValues.ParseObject(generation.GetString("body")).GetObject("reasoning").GetString("effort"));
+    }
+
+    [TestMethod]
+    public void GeminiStreamingUsesTheQueryStringAndPreservesProviderParameters()
+    {
+        var provider = new Provider("fixture", "Fixture", "gemini", "https://fixture.invalid/v1beta/?alt=json&tenant=qa%2Btest#unused", "", "gemini-fixture");
+        var client = new ModelClient(new HostPort(_ => { }), () => provider);
+        var request = client.Request(provider, new(), null);
+        Assert.AreEqual("https://fixture.invalid/v1beta/models/gemini-fixture:streamGenerateContent?tenant=qa%2Btest&alt=sse", request.GetString("url"));
+    }
+
+    [TestMethod]
+    public async Task SparseOpenCodeGoChoiceUsesItsPublicEffortCatalog()
+    {
+        var provider = new Provider("fixture", "Fixture", "responses", "https://opencode.ai/zen/go/v1", "fixture-key", "deepseek-v4.1-flash");
+        var client = Fixture(provider.Protocol, (request, _) =>
+        {
+            Assert.AreEqual("https://opencode.ai/inference/go/v1/models", request.GetString("url"));
+            Assert.IsFalse(request.GetObject("headers").ContainsKey("Authorization"));
+            return """{"data":[{"id":"deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash 1017","type":"chat","capabilities":{"reasoning":{"supported":true,"effort":["low","high","max"]}}}]}""";
+        });
+        CollectionAssert.AreEqual(new[] { "low", "high", "max" }, (await client.EffortLevels(provider, default))!
+            .Select(level => level!.GetValue<string>()).ToArray());
     }
 
     [TestMethod]
@@ -71,6 +232,58 @@ public sealed class ProviderTests
     }
 
     [TestMethod]
+    [DataRow("openai", "openai", "/chat/completions")]
+    [DataRow("responses", "openai", "/responses")]
+    [DataRow("anthropic", "anthropic", "/messages")]
+    public async Task OpenCodeGoListsTranslatableChatModelsOnEverySupportedProtocol(string protocol, string api, string path)
+    {
+        var url = $"https://opencode.ai/inference/go/{api}/v1";
+        var provider = new Provider("fixture", "Fixture", protocol, url, "fixture-key", "completions-native");
+        var model = Fixture(protocol, (request, _) =>
+        {
+            Assert.AreEqual("https://opencode.ai/inference/go/v1/models", request.GetString("url"));
+            Assert.AreEqual("Bearer fixture-key", request.GetObject("headers").GetString("Authorization"));
+            return """
+                {"data":[
+                  {"id":"completions-native","type":"chat","api":{"chat-completions":{}},
+                   "limit":{"context":262144,"output":32768},"modalities":{"input":["text","image/png"]},
+                   "capabilities":{"reasoning":{"supported":true,"effort":["low","high"]}}},
+                  {"id":"responses-native","type":"chat","api":{"responses":{}}},
+                  {"id":"messages-native","api":{"messages":{}}},
+                  {"id":"gemini-native","type":"chat","api":{"generate-content":{},"interactions":{}}},
+                  {"id":"metadata-unavailable","object":"model"},
+                  {"id":"vectors","type":"embedding","api":{"embeddings":{}}},
+                  {"id":"decisions","api":{"systemone":{}}},
+                  {"id":"image-only","type":"image"}
+                ]}
+                """;
+        });
+        var choices = await model.Models(provider, default);
+        CollectionAssert.AreEqual(
+            new[] { "completions-native", "responses-native", "messages-native", "gemini-native", "metadata-unavailable" },
+            choices.Select(item => item.GetString("id")).ToArray());
+        Assert.AreEqual(262144, choices[0].GetInt32("context_length"));
+        Assert.AreEqual(32768, choices[0].GetInt32("max_output_tokens"));
+        Assert.AreEqual("image/png", choices[0].GetArray("input_modalities")[1]?.GetValue<string>());
+        Assert.AreEqual("high", choices[0].GetArray("effort_levels")[1]?.GetValue<string>());
+        Assert.AreEqual(url + path, model.Request(provider, new(), null).GetString("url"));
+    }
+
+    [TestMethod]
+    [DataRow("https://opencode.ai/zen/go/v1/")]
+    [DataRow("https://opencode.ai/inference/go/openai/v1")]
+    public async Task OpenCodeGoUsesItsCatalogWithLegacyUrlsAndBaseQueryParameters(string baseUrl)
+    {
+        var provider = new Provider("fixture", "Fixture", "responses", baseUrl + "?workspace=test", "fixture-key", "");
+        var model = Fixture("responses", (request, _) =>
+        {
+            Assert.AreEqual("https://opencode.ai/inference/go/v1/models?workspace=test", request.GetString("url"));
+            return """{"data":[{"id":"chat","type":"chat"},{"id":"decision","type":"decision"}]}""";
+        });
+        Assert.AreEqual("chat", (await model.Models(provider, default)).Single().GetString("id"));
+    }
+
+    [TestMethod]
     public async Task OpenCodeGoUsesThePublicCatalogAndPersistsItsSessionAcrossTurnsAndReopen()
     {
         const string url = "https://opencode.ai/inference/go/openai/v1";
@@ -81,13 +294,7 @@ public sealed class ProviderTests
             if (request.GetString("method") == "GET")
             {
                 Assert.AreEqual("https://opencode.ai/inference/go/v1/models", request.GetString("url"));
-                return """
-                    {"data":[
-                      {"id":"go-test","limit":{"context":262144,"output":32768},"modalities":{"input":["text","image/png"]},"api":{"chat-completions":{}}},
-                      {"id":"responses-test","api":{"responses":{}}},
-                      {"id":"messages-test","api":{"messages":{}}}
-                    ]}
-                    """;
+                return """{"data":[{"id":"go-test","type":"chat","api":{"chat-completions":{}}}]}""";
             }
             Assert.AreEqual(url + "/chat/completions", request.GetString("url"));
             requests.Add(request.GetObject("headers").GetString("x-opencode-session"));
@@ -95,11 +302,6 @@ public sealed class ProviderTests
         });
         var choice = (await fixture.Models(provider, default)).Single();
         Assert.AreEqual("go-test", choice.GetString("id"));
-        Assert.AreEqual(262144, choice.GetInt32("context_length"));
-        Assert.AreEqual(32768, choice.GetInt32("max_output_tokens"));
-        Assert.AreEqual("image/png", choice.GetArray("input_modalities")[1]?.GetValue<string>());
-        Assert.AreEqual("responses-test", (await fixture.Models(provider with { Protocol = "responses" }, default)).Single().GetString("id"));
-        Assert.AreEqual("messages-test", (await fixture.Models(provider with { Protocol = "anthropic", Url = "https://opencode.ai/inference/go/anthropic/v1" }, default)).Single().GetString("id"));
 
         var directory = Directory.CreateTempSubdirectory();
         try
@@ -169,6 +371,43 @@ public sealed class ProviderTests
             Assert.AreEqual(protocol is "openai" or "responses" ? "data:image/png;base64," + png : png, actual);
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    [DataRow("openai")]
+    [DataRow("responses")]
+    [DataRow("anthropic")]
+    [DataRow("gemini")]
+    [DataRow("ollama")]
+    public void SystemMessagesKeepAttachmentReferencesInTheProviderRequest(string protocol)
+    {
+        var provider = new Provider("fixture", "Fixture", protocol, "https://fixture.invalid/v1", "", "fixture");
+        var model = new ModelClient(new HostPort(_ => { }), () => provider);
+        var instructionsUrl = MessageAttachments.AssetPrefix + JsonValues.NewId();
+        var diagnosticUrl = MessageAttachments.AssetPrefix + JsonValues.NewId();
+        JsonObject SystemMessage(string text, string name, string url) => new()
+        {
+            ["role"] = "system", ["content"] = text,
+            ["attachments"] = new JsonArray(new JsonObject { ["url"] = url, ["name"] = name, ["mime"] = "image/png" }),
+        };
+        var messages = new JsonArray(SystemMessage("Session guidance.", "instructions.png", instructionsUrl),
+            new JsonObject { ["role"] = "user", ["content"] = "Start the session." },
+            SystemMessage("", "character-diagnostic.png", diagnosticUrl));
+        var body = JsonValues.ParseObject(model.Request(provider, messages, null).GetString("body"));
+        var (instructions, diagnostic) = protocol switch
+        {
+            "responses" => (body.GetString("instructions"), body.GetArray("input")[1].GetString("content")),
+            "anthropic" => (body.GetString("system"), body.GetString("system")),
+            "gemini" => (body.GetObject("systemInstruction").GetArray("parts")[0].GetString("text"),
+                body.GetObject("systemInstruction").GetArray("parts")[0].GetString("text")),
+            _ => (body.GetArray("messages")[0].GetString("content"), body.GetArray("messages")[2].GetString("content")),
+        };
+        StringAssert.Contains(instructions, "Session guidance.");
+        StringAssert.Contains(instructions, instructionsUrl);
+        StringAssert.Contains(instructions, "instructions.png");
+        StringAssert.Contains(diagnostic, diagnosticUrl);
+        StringAssert.Contains(diagnostic, "character-diagnostic.png");
+        Assert.IsFalse(JsonValues.Serialize(body).Contains("data:image/", StringComparison.Ordinal));
     }
 
     [TestMethod]

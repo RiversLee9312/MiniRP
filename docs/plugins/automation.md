@@ -9,7 +9,7 @@
 1. ChatAgent 或 EnvAgent 激活 `room-status-status` 技能。技能给智能体提供读状态、显示卡片和报告变化三个工具。
 2. 智能体调用 `plugin_room-status_report`，传入一段简短的新状态。JavaScript 处理器读取当前修订，校验输入，再调用 `api.state.set`。
 3. 保存成功后，宿主安排 `state.changed`。处理器用事件里的上一版和当前值判断变化，通过 `harness.send` 请 EnvAgent 检查是否要推进世界。这个 API 返回排队回执。
-4. EnvAgent 按世界规则决定实际更新。在普通对话中启用示例插件的 `room-status-notifications`，调用 `plugin_room-status_notify_status`，由插件通过 `harness.insertSystemMessage` 给 ChatAgent 送达系统消息。群像中可用 `ensemble-management` 的 `notify_chat`、`notify_character` 选择通知对象。示例采用 Room scope，同一 Room 的多条 Chat 可以读到同一份航站状态。
+4. EnvAgent 按世界规则决定实际更新。在普通对话中启用示例插件的 `room-status-notifications`，调用 `plugin_room-status_notify_status`，由插件通过 `harness.insertSystemMessage` 给 ChatAgent 送达系统消息。群像中可用 `ensemble-chats` 的 `chat_send` 通知群聊，或用 `ensemble-chats` 的 `send_message` 向同一 Room 的 Agent 发消息。示例采用 Room scope，同一 Room 的多条 Chat 可以读到同一份航站状态。
 5. 智能体调用 `plugin_room-status_status-card`，Android 显示一张 OpenUI 卡。以后底层状态改动，打开的卡片会更新。重新打开旧聊天时，卡片也会从插件读取当前状态。
 
 展开 `report` 的工具轨迹可以看见本次上报内容和实际保存值。它们由两个只读卡片显示，原始参数和结果仍可复制。卡片接收该次工具调用的数据，见[工具轨迹展示](skills-settings.md#工具轨迹展示)。

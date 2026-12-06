@@ -30,7 +30,7 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 | `harness.createRoom` | `harness.write` | `{preset?}` → 在群像預設中新建 Room，用預設定義初始化角色和 Chat。EnvAgent 可以建立、調整和歸檔 Room 內的群聊。 |
 | `harness.createPreset` | `harness.write` | `{name?}` → 新建預設草稿，省略時用預設名稱。開啟後由 PresetAgent 完成設定。 |
 | `harness.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 傳送並請求模型回覆。智能體可選 `chat`、`env`、`preset`。EnvAgent 根據請求和預設規則判斷是否推進。舊外掛的 `stage:true` 仍可用來提示 EnvAgent 考慮推進。群像聊天傳送給 `chat` 時提供房間，事件有房間時可沿用。附件必須由目前呼叫獲得授權。 |
-| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`，在目標 Chat 生成中插話並打斷目前模型流。已執行的工具可以繼續完成。 |
+| `harness.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。向目前房間的 Agent 收件匣投遞訊息。群像中按指定 Chat 投遞給已參與且啟用的角色。若模型正在生成，會打斷目前的串流，已啟動的工具仍可完成。PresetAgent 須已在生成中。 |
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能體生成時可插入系統訊息，返回 `{accepted:true}`。空閒時入隊寫入歷史。群像模式給 `chat` 發訊息時用 `participant` 選擇單個角色，或用 `room` 通知房間。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 手動更新普通 Chat 或群像 Room 中指定 Chat 的標題。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → 手動更新 Room 的標題。 |

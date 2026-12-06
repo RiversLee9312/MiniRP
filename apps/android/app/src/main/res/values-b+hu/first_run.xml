@@ -7,13 +7,16 @@
     <string name="setup_official_download">Hivatalos letöltés</string>
     <string name="setup_connect_provider">MI-szolgáltatás csatlakoztatása</string>
     <string name="setup_provider_detail">A szolgáltató futtatja a modellt. Válaszd ki a sablonját a kapcsolati adatok megadásához. Ha API-kulcsra van szükség, szerezd be a szolgáltató webhelyéről.</string>
+    <string name="setup_per_request_warning">Kerüld a hagyományos, kérésenként számlázó RP API-kat. Egyetlen művelet több kérést is indíthat, és gyorsan felhasználhatja a keretedet.</string>
     <string name="setup_unsure">Nem tudom</string>
     <string name="setup_choose_model">Modell kiválasztása</string>
     <string name="setup_model_detail">Válassz modellt a(z) %1$s kínálatából az első beszélgetéseidhez.</string>
     <string name="setup_model_fallback">Ellenőrizd az API címét és kulcsát, majd próbáld újra. Ha a szolgáltató nem listáz modelleket, add meg a webhelyén található pontos modellazonosítót.</string>
     <string name="add_model_by_id">Modell hozzáadása azonosítóval</string>
-    <string name="setup_use_model">Modell használata</string>
+    <string name="setup_use_model">Ezeknek a modelleknek a használata</string>
     <string name="setup_next">Folytatás</string>
+    <string name="setup_media_title">Kép- és hangleírások</string>
+    <string name="setup_media_detail">Opcionális. Válassz külön modelleket a képekhez és hangokhoz, ha a csevegőmodell nem tudja feldolgozni őket.</string>
     <string name="setup_effort_title">Mennyit gondolkodjon a modell?</string>
     <string name="setup_effort_detail">A gondolkodási szint határozza meg, mennyi időt szán az MI a válasz előkészítésére. Összetett történethez vagy bővítményhez kezdd a legmagasabbal. Gyors beszélgetéshez próbálj alacsonyabbat. A magasabb szintek több időt és keretet igényelhetnek. A Beállítások → Modellek alatt bármikor módosíthatod.</string>
     <string name="setup_help_title">Segítség a MiniRP beállításához</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kérés másolása</string>
     <string name="setup_help_web">Webes keresés és oldalak lekérése</string>
     <string name="setup_help_intro">Először használom az androidos MiniRP-t. Válaszolj a következő nyelven: %1$s. A készülékem régiója: %2$s. Először olvasd el a hivatalos MiniRP-útmutatót itt: %3$s. Szólj, ha nem tudod megnyitni.</string>
+    <string name="setup_professional_description">Megjeleníti a modellválasztókat a csevegésekben és a szereplők hibakeresési eszközeit.</string>
+    <string name="setup_done">Kész</string>
+    <string name="setup_help_tier_prompt">Segíts modellt választani a MiniRP három szintjéhez. A fő ügynököknél (csevegés, világ és sablon) a megbízható eszközhívás, az utasítások követése és a hosszú jelenetekhez elegendő kontextus a fontos. A segédügynököknél (keresés, böngésző és bővítmény) az eszközök stabil használatát, a következetes eredményeket és az észszerű késleltetést keresd. A rutinfeladatokra, például címadásra, gyors és olcsó modellt válassz. A kép- és hangleíró modellek különállók és opcionálisak; ellenőrizd a megfelelő bemenet és protokoll támogatását. Minden ajánláshoz add meg a pontos modellazonosítót a szolgáltatóm aktuális katalógusából, az indokot és egy alternatívát, ha van. Ahol célszerű, több szinten használjuk ugyanazt a modellt.</string>
+    <string name="setup_help_no_per_request_rp">Soha ne ajánlj vagy állíts be olyan hagyományos szerepjátékos API-t (RP API), amely kérésenként számláz. A MiniRP-ben egy felhasználói művelet az ügynökhurkon keresztül több modellkérést indíthat, beleértve az eszközök utófeldolgozását és az alügynökök hívását. A kvóta ezért gyorsan elfogyhat. Először az aktuális hivatalos díjszabást ellenőrizd. Az ilyen API-kat akkor is zárd ki, ha egyetlen forduló olcsónak látszik. Ha a díjszabás nem ellenőrizhető, jelezd, és ne javasold a szolgáltatás beállítását.</string>
 </resources>

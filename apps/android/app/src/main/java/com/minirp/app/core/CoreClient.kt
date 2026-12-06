@@ -11,6 +11,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -35,7 +36,7 @@ class CoreClient(
     private val owner = SupervisorJob(scope.coroutineContext[Job])
     private val clientScope = CoroutineScope(scope.coroutineContext + owner)
     private val commands = Channel<JSONObject>(Channel.UNLIMITED)
-    @Volatile private var closed = false
+    private val closed = AtomicBoolean()
     private val workspace = context.filesDir.resolve("workspace").apply { mkdirs() }
     private val handle =
         NativeBridge.create(
@@ -79,7 +80,7 @@ class CoreClient(
         }
         clientScope.launch(Dispatchers.IO) {
             for (command in commands) {
-                if (closed) break
+                if (closed.get()) break
                 val result =
                     JSONObject(
                         NativeBridge.dispatch(handle, command.toString().toByteArray())
@@ -90,8 +91,6 @@ class CoreClient(
                         JSONObject().put("kind", "error").put("message", result.optString("error"))
                     val reply = replies.remove(command.optString("request"))
                     if (reply != null) reply.complete(error) else mutableEvents.send(error)
-                } else if (command.optString("op") == "steer") {
-                    replies.remove(command.optString("request"))?.complete(result)
                 }
             }
         }
@@ -100,7 +99,7 @@ class CoreClient(
                 val events = JSONArray(NativeBridge.poll(handle).toString(Charsets.UTF_8))
                 for (event in events.coalescedDeltas()) {
                     when (event.optString("kind")) {
-                        "http_request" -> launch { request(event) }
+                        "http_request" -> startPlatformJob(event.getString("id")) { request(event) }
                         "browser_request" ->
                             startPlatformJob(event.getString("id")) {
                                 val reply =
@@ -150,22 +149,39 @@ class CoreClient(
                         "plugin_isolate_close" -> retireIsolate(event.getString("isolate"))
                         "cancel_io" -> {
                             val id = event.optString("id")
-                            calls.remove(id)?.cancel()
                             platformJobs.remove(id)?.cancel()
+                            calls[id]?.cancel()
                         }
-                        else -> {
-                            val reply = replies.remove(event.optString("request"))
-                            // The preset snapshot must reach the same collector before its live deltas.
-                            val presetSnapshot = event.optString("kind") == "preset_opened"
-                            val publish = if (presetSnapshot) reply != null || event.optBoolean("selected") else reply == null
-                            if (publish) mutableEvents.send(event)
-                            reply?.complete(event)
-                        }
+                        else -> dispatchEvent(event)
                     }
                 }
                 delay(16)
             }
         }
+    }
+
+    private suspend fun dispatchEvent(event: JSONObject) {
+        val kind = event.optString("kind")
+        val request = event.optString("request")
+        val reply = if (kind == "busy" || kind == "models_loading") null else replies.remove(request)
+        if (request.startsWith("asset:")) {
+            if (reply?.complete(event) != true) releaseAssetReply(event)
+            return
+        }
+        // The preset snapshot must reach the same collector before its live deltas.
+        val publish = when (kind) {
+            "preset_opened" -> reply != null || event.optBoolean("selected")
+            "room_pause" -> true
+            else -> reply == null
+        }
+        if (publish) mutableEvents.send(event)
+        reply?.complete(event)
+    }
+
+    private fun releaseAssetReply(event: JSONObject) {
+        val result = event.optJSONObject("result") ?: return
+        result.optString("handle").takeIf(String::isNotEmpty)?.let(::closeAsset)
+        result.optString("transfer").takeIf(String::isNotEmpty)?.let { NativeBridge.takeBinary(handle, it.toByteArray()) }
     }
 
     private fun startPlatformJob(id: String, work: suspend () -> Unit) {
@@ -272,7 +288,7 @@ class CoreClient(
     }
 
     fun send(command: JSONObject) {
-        if (!closed) commands.trySend(command).getOrThrow()
+        commands.trySend(command)
     }
 
     fun takeBinary(id: String): ByteArray =
@@ -299,6 +315,15 @@ class CoreClient(
             val request = JSONObject().put("op", "preset_background_open").put("preset", preset).put("url", url)
                 .put("frame", frame)
             destination.outputStream().buffered().use { copyAsset(request, 128L * 1024 * 1024, it) }
+        }
+
+    internal suspend fun readPresetAvatar(preset: String, participant: String, url: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val request = JSONObject().put("op", "preset_avatar_open").put("preset", preset)
+                .put("participant", participant).put("url", url)
+            val output = ByteArrayOutputStream()
+            copyAsset(request, 4L * 1024 * 1024, output)
+            output.toByteArray()
         }
 
     private suspend fun copyAsset(request: JSONObject, limit: Long, output: OutputStream): String {
@@ -385,26 +410,32 @@ class CoreClient(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun query(command: JSONObject, timeoutMillis: Long? = 20_000): JSONObject {
-        val id = java.util.UUID.randomUUID().toString()
+        val asset = command.optString("op") in setOf("asset_open", "display_asset_open", "preset_background_open", "preset_avatar_open", "asset_pull")
+        val id = (if (asset) "asset:" else "") + java.util.UUID.randomUUID()
         val reply = CompletableDeferred<JSONObject>()
         replies[id] = reply
+        var delivered = false
         try {
-            send(command.put("request", id))
+            currentCoroutineContext().ensureActive()
+            if (!commands.trySend(command.put("request", id)).isSuccess) throw CancellationException("The chat engine is closed.")
             val result =
                 if (timeoutMillis == null) reply.await()
                 else
                     withTimeoutOrNull(timeoutMillis) { reply.await() } ?: error("Request timed out")
-            if (result.optString("kind") == "cancelled") return result
-            check(result.optString("kind") != "error") { result.optString("message") }
+            check(result.optString("kind") !in setOf("error", "models_error")) { result.optString("message") }
             check(!result.has("error")) { result.optString("error") }
+            delivered = true
             return result
         } finally {
-            replies.remove(id)
+            replies.remove(id, reply)
+            if (asset && !delivered && !reply.completeExceptionally(CancellationException()))
+                runCatching { reply.getCompleted() }.getOrNull()?.let(::releaseAssetReply)
         }
     }
 
-    private fun request(event: JSONObject) {
+    private suspend fun request(event: JSONObject) {
         val id = event.getString("id")
         val reply = { data: String, done: Boolean, status: Int ->
             send(
@@ -428,6 +459,7 @@ class CoreClient(
             val streaming = event.optBoolean("stream")
             val call = (if (streaming) streamingHttp else http).newCall(builder.build())
             calls[id] = call
+            currentCoroutineContext().ensureActive()
             call.execute().use { response ->
                 if (!response.isSuccessful || !streaming) {
                     reply(response.body.string(), true, response.code)
@@ -458,6 +490,7 @@ class CoreClient(
                 }
             }
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             val retryable = error is IOException && error !is SSLException && calls[id]?.isCanceled() != true
             send(
                 JSONObject()
@@ -472,12 +505,14 @@ class CoreClient(
     }
 
     override fun close() {
-        closed = true
+        if (!closed.compareAndSet(false, true)) return
         commands.close()
+        for (reply in replies.values) reply.cancel(CancellationException("The chat engine is closed."))
         owner.cancel()
         calls.values.forEach(Call::cancel)
         clientScope.launch(NonCancellable + Dispatchers.IO) {
             owner.join()
+            mutableEvents.close()
             try {
                 scripts.close()
             } finally {
@@ -492,15 +527,16 @@ private fun JSONArray.coalescedDeltas(): List<JSONObject> = buildList {
     while (index < length()) {
         val event = getJSONObject(index++)
         val kind = event.optString("kind")
-        if (kind == "delta" || kind == "open_ui_delta") {
-            val block = event.optString("block")
+        if (kind == "delta" || kind == "open_ui_delta" || kind == "model_help_delta") {
+            val blockKey = if (kind == "model_help_delta") "turn" else "block"
+            val block = event.optString(blockKey)
             val type = event.optString("type")
             val nextText = StringBuilder(event.optString("text"))
             while (index < length()) {
                 val next = getJSONObject(index)
                 if (
                     next.optString("kind") != kind ||
-                        next.optString("block") != block ||
+                        next.optString(blockKey) != block ||
                         next.optString("type") != type
                 )
                     break

@@ -7,6 +7,9 @@ namespace MiniRP.Core;
 
 internal static class ModelEvents
 {
+    internal const int MaximumRetries = 10;
+    internal static TimeSpan Backoff(int retry) => TimeSpan.FromMilliseconds(Math.Min(5000, 250 << retry));
+
     internal sealed class Interrupted(IOException cause, bool responseStarted) : IOException(
         responseStarted ? "The model connection dropped before the response finished." :
             "The model could not be reached after retrying.", cause)
@@ -16,32 +19,21 @@ internal static class ModelEvents
 
     public static async IAsyncEnumerable<JsonObject> Read(HostPort port, JsonObject request, bool ndjson, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        for (var attempt = 0; ; attempt++)
+        var received = false;
+        await using var frames = ReadFrames(port, request, ndjson, cancellationToken).GetAsyncEnumerator(cancellationToken);
+        while (true)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var received = false;
-            IOException failure;
-            await using (var frames = ReadFrames(port, (JsonObject)request.DeepClone(), ndjson, cancellationToken)
-                .GetAsyncEnumerator(cancellationToken))
+            try
             {
-                while (true)
-                {
-                    try
-                    {
-                        if (!await frames.MoveNextAsync()) yield break;
-                    }
-                    catch (IOException error) when (!cancellationToken.IsCancellationRequested &&
-                        error is HostPort.HttpTransportError or HostPort.HttpError { Status: 408 or 429 or 500 or 502 or 503 or 504 })
-                    {
-                        failure = error;
-                        break;
-                    }
-                    received = true;
-                    yield return frames.Current;
-                }
+                if (!await frames.MoveNextAsync()) yield break;
             }
-            if (received || attempt == 2) throw new Interrupted(failure, received);
-            await Task.Delay(TimeSpan.FromMilliseconds(attempt == 0 ? 350 : 1000), cancellationToken);
+            catch (IOException error) when (!cancellationToken.IsCancellationRequested &&
+                error is HostPort.HttpTransportError or HostPort.HttpError { Status: 408 or 429 or 500 or 502 or 503 or 504 or 529 })
+            {
+                throw new Interrupted(error, received);
+            }
+            received = true;
+            yield return frames.Current;
         }
     }
 

@@ -17,7 +17,7 @@
 1. ChatAgent 또는 EnvAgent가 `room-status-status` 스킬을 활성화합니다. 상태 읽기, 카드 표시, 변화 보고의 세 도구가 제공됩니다.
 2. 에이전트가 `plugin_room-status_report`에 새 상태를 짧게 설명해 전달합니다. JavaScript 핸들러가 현재 리비전을 읽고 입력을 검증한 뒤 `api.state.set`를 호출합니다.
 3. 저장에 성공하면 호스트가 `state.changed`를 예약합니다. 핸들러는 이벤트의 이전 값과 현재 값을 비교해 변화를 판단하고 `harness.send`로 EnvAgent에 세계 진행 여부의 검토를 요청합니다. 이 API는 대기열 접수 결과를 반환합니다.
-4. EnvAgent가 세계 규칙에 따라 실제 변경을 결정합니다. 일반 대화에서 예제의 `room-status-notifications`를 활성화하고 `plugin_room-status_notify_status`를 호출하면 플러그인이 `harness.insertSystemMessage`로 ChatAgent에 시스템 메시지를 전달합니다. 군상극에서는 `ensemble-management`의 `notify_chat` 및 `notify_character`로 알림 대상을 고릅니다. 예제는 Room 범위를 사용하므로 같은 Room의 여러 Chat에서 같은 상태를 읽습니다.
+4. EnvAgent가 세계 규칙에 따라 실제 변경을 결정합니다. 일반 대화에서 예제의 `room-status-notifications`를 활성화하고 `plugin_room-status_notify_status`를 호출하면 플러그인이 `harness.insertSystemMessage`로 ChatAgent에 시스템 메시지를 전달합니다. 군상극에서는 `ensemble-chats`의 `chat_send`으로 Chat에 알리거나, `ensemble-chats`의 `send_message`로 같은 Room의 Agent에게 메시지를 보냅니다. 예제는 Room 범위를 사용하므로 같은 Room의 여러 Chat에서 같은 상태를 읽습니다.
 5. 에이전트가 `plugin_room-status_status-card`를 호출하면 Android에 OpenUI 카드가 표시됩니다. 기본 상태가 바뀌면 열린 카드도 갱신됩니다. 과거 채팅을 다시 열 때도 플러그인에서 현재 상태를 읽습니다.
 
 `report`의 도구 추적을 펼치면 보고 내용과 실제 저장값을 두 읽기 전용 카드에서 볼 수 있습니다. 원본 인수와 결과는 복사할 수 있습니다. 카드는 해당 도구 호출의 데이터를 받습니다. [도구 추적 표시](skills-settings.md#topic-3)를 참고하세요.

@@ -9,7 +9,7 @@ public sealed partial class AgentSession
         CancellationToken ct, bool requireComplete = false, Action<int>? inputUsage = null) =>
         CompleteModel(model, messages, skills, delta, ct, requireComplete, inputUsage, openCodeSession.Value);
 
-    internal static async Task<JsonObject> CompleteModel(ModelClient model, JsonArray messages, AgentSkill.Turn? skills,
+    private static async Task<JsonObject> CompleteModel(ModelClient model, JsonArray messages, AgentSkill.Turn? skills,
         Action<string, string> delta, CancellationToken ct, bool requireComplete = false, Action<int>? inputUsage = null,
         string? openCodeSession = null)
     {

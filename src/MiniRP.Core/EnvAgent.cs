@@ -3,25 +3,13 @@ namespace MiniRP.Core;
 
 public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? web = null)
 {
-    public async Task<string> Run(string input, bool advanceRequested, CancellationToken ct, JsonArray? attachments = null, string inputRole = "user")
+    public async Task<string> Run(string input, bool advanceRequested, CancellationToken ct, JsonArray? attachments = null,
+        string inputRole = "user", bool allowSilence = false, bool privateInput = false, string? inputId = null)
     {
         var initial = world.State;
         var state = (JsonObject)initial.DeepClone();
         var tools = new JsonArray(
-            Tools.Define("inspect_world", "Inspect staged facts, phase and date."),
-            Tools.Define("add_fact", "Add established fact.", new()
-            {
-                ["fact"] = Tools.String()
-            }, "fact"),
-            Tools.Define("replace_fact", "Precisely replace a unique established fact.", new()
-            {
-                ["old"] = Tools.String(),
-                ["new"] = Tools.String()
-            }, "old", "new"),
-            Tools.Define("remove_fact", "Precisely delete a unique fact.", new()
-            {
-                ["fact"] = Tools.String()
-            }, "fact"),
+            Tools.Define("inspect_world", "Inspect the phase and room calendar. Look up established facts with search_library."),
             Tools.Define("set_phase", "Set current world state.", new()
             {
                 ["phase"] = Tools.String()
@@ -30,6 +18,8 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
             {
                 ["date"] = Tools.String()
             }, "date"));
+        if (session.Assets is null)
+            foreach (var tool in RoomFacts.CompatibilityTools()) tools.AddNode(tool);
         if (!world.AgenticSearch)
         {
             tools.AddNode(Tools.Define("set_chat_search_guidance", "Replace session-local ChatAgent search guidance for this world. Use an empty string to clear it.", new()
@@ -39,20 +29,16 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
         }
         Task<JsonNode?> Apply(string name, JsonObject a, CancellationToken _)
         {
-            var canon = state.GetArray("canon");
-            if (state["canon"] is null)
-            {
-                state["canon"] = canon;
-            }
-
             string Required(string key) => string.IsNullOrWhiteSpace(a.GetString(key)) ? throw new ArgumentException(key + " required") : a.GetString(key);
             if (name == "inspect_world")
             {
-                var visible = (JsonObject)state.DeepClone();
-                visible.Remove("manual_date");
-                visible["sim_date"] = WorldCalendar.Render(WorldCalendar.Date(world.Config, state, WorldCalendar.Today));
-                visible["date_mode"] = WorldCalendar.Mode(world.Config);
-                return Task.FromResult<JsonNode?>(visible);
+                return Task.FromResult<JsonNode?>(new JsonObject
+                {
+                    ["phase"] = state.GetString("phase"),
+                    ["sim_date"] = WorldCalendar.Render(WorldCalendar.Date(world.Config, state, WorldCalendar.Today)),
+                    ["date_mode"] = WorldCalendar.Mode(world.Config),
+                    ["facts_library"] = RoomFacts.Library
+                });
             }
 
             if (name == "set_chat_search_guidance" && !world.AgenticSearch)
@@ -61,33 +47,11 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
                 return Task.FromResult<JsonNode?>(new JsonObject { ["staged"] = true });
             }
 
-            if (name == "add_fact")
+            if (session.Assets is null && name is ("add_fact" or "replace_fact" or "remove_fact"))
             {
-                var fact = Required("fact");
-                if (canon.Any(n => JsonValues.GetText(n) == fact))
-                {
-                    throw new ArgumentException("duplicate fact");
-                }
-
-                canon.AddNode(fact);
-            }
-            else if (name is "replace_fact" or "remove_fact")
-            {
-                var old = Required(name == "replace_fact" ? "old" : "fact");
-                var indices = Enumerable.Range(0, canon.Count).Where(i => JsonValues.GetText(canon[i]) == old).ToArray();
-                if (indices.Length != 1)
-                {
-                    throw new ArgumentException("fact not unique or missing");
-                }
-
-                if (name == "replace_fact")
-                {
-                    canon[indices[0]] = Required("new");
-                }
-                else
-                {
-                    canon.RemoveAt(indices[0]);
-                }
+                if (!PluginRuntime.CanUseCoreLibrary(RoomFacts.Key, "env", write: true))
+                    throw new UnauthorizedAccessException("World facts are read-only for this Agent.");
+                return Task.FromResult<JsonNode?>(new RoomFacts(state).LegacyEdit(name, a));
             }
             else if (name == "set_phase")
             {
@@ -106,7 +70,7 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
 
             return Task.FromResult<JsonNode?>(new JsonObject { ["staged"] = true });
         }
-        var system = "You are EnvAgent, managing story and established facts. Inspect and make minimal precise edits with tools. World rules constrain you. Speculation in chat is not established fact. World-state edits are staged and committed on successful completion. Explain actual changes concisely in the user's language. " +
+        var system = "You are EnvAgent, managing story and established facts. Use search_library to look up facts in the World facts library. Write changes that happened during play there with write_library_entry; reuse the entry Asset URL for corrections. Put lasting reference material that belongs to the preset in Preset knowledge. World rules constrain you. Speculation in chat is not established fact. Room fact, phase and date edits are staged and committed on successful completion. Explain actual changes concisely in the user's language. " +
             "Decide whether to advance the story using the current request, conversation, established facts, and stage policy. Advance only when they support a concrete next step, and only as far as they support. Leave the phase unchanged for questions and corrections unless they establish that an advancement condition has been met. " +
             (advanceRequested ? "The caller has asked you to consider advancing the story this turn. " : "") +
             "The room calendar follows the real date or advances through a plugin. Use set_date only for an explicit date change, including during story advancement.\n" +
@@ -115,19 +79,27 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
             system += "\nManage public group chats with ensemble-management. Inspect existing chats and members first. " +
                 "Create a chat when the story needs a new group, change its members when who can participate changes, " +
                 "and archive a chat when it should leave the active story. Membership and chat changes take effect when the tool succeeds. " +
-                "Characters choose where to post within their memberships.";
+                "Characters choose where to post within their memberships. You receive their messages and presence changes through your inbox. " +
+                "Use send_message to give a character a private instruction or reply only when useful.";
+        if (world.EnvironmentChatIdentity is { Length: > 0 } identity)
+            system += "\nUse chat_send when a visible announcement is useful. The preset supplies this display identity: " +
+                JsonValues.Serialize(JsonValue.Create(identity)) + ". Keep private coordination in send_message.";
         if (!world.AgenticSearch)
         {
             system += "\nChatAgent handles search directly. When changes affect search, use set_chat_search_guidance to explain how ChatAgent should apply current canon, interpret real sources, use simulated pages, and keep caches consistent. Preserve unrelated guidance and the preset's base prompt.";
         }
-        var reference = "Conversation reference:\n" + session.ToolText(JsonValue.Create(world.Conversation));
+        var reference = world.Mode == "ensemble" ? null : "Conversation reference:\n" + session.ToolText(JsonValue.Create(world.Conversation));
         var research = web is not null && session.Assets is not null ? new SearchTurn("direct", "", world, session) : null;
         Task<JsonObject> Ask() => session.Run(system + "\n" + world.AgentPrompt("env"), input,
             new AgentSkill("world-state", "Inspect and edit the staged world state.", tools, Apply, Required: true), ct,
-            attachments: attachments, inputRole: inputRole, reference: reference);
-        var answer = research is null ? await Ask() : await SearchAgent.InResearch(session, research, web!, Ask);
+            attachments: attachments, inputRole: inputRole, reference: reference, privateInput: privateInput, inputId: inputId);
+        var assets = session.Assets;
+        if (assets is not null) assets.StagedFacts = state;
+        JsonObject answer;
+        try { answer = research is null ? await Ask() : await SearchAgent.InResearch(session, research, web!, Ask); }
+        finally { if (assets is not null) assets.StagedFacts = null; }
         ct.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(answer.GetString("content")))
+        if (!allowSilence && string.IsNullOrWhiteSpace(answer.GetString("content")))
         {
             throw new IOException("Empty response. Changes not saved.");
         }

@@ -1,10 +1,10 @@
 import { subagentKind } from "./subagent-traces.js";
 
 export const initial = {
-  ready: false, busy: false, generating: "", preset: "", chat: "", conversation: "",
-  roomLoading: null,
+  ready: false, busy: false, generating: {}, preset: "", chat: "", conversation: "",
+  roomLoading: null, roomNetwork: "", copilot: {}, ensembleCamera: false,
   config: {}, title: "", presets: [], chats: [], ensemble: null, participants: [],
-  privateParticipant: "", privateInStory: true, returnConversation: "", ensembleActivity: {},
+  privateParticipant: "", ensembleActivity: {},
   templates: [], plugins: [], pluginSettings: [], interactions: {}, draft: null,
   opened: 0, panes: { chat: [], env: [], preset: [], ensemble: [] },
   history: {}, historyVersion: 0,
@@ -14,6 +14,16 @@ export function paneFor(agent) {
   if (agent === "env" || agent === "EnvAgent") return "env";
   if (["preset", "PresetAgent", "plugin", "PluginAgent"].includes(agent)) return "preset";
   return "chat";
+}
+
+export function clearSubmittedDraft(drafts, key, submitted) {
+  const current = drafts[key] || submitted;
+  const sentFiles = new Set(submitted.files.map((file) => file.id));
+  return { ...drafts, [key]: { ...current,
+    text: current.text === submitted.text ? "" : current.text,
+    files: current.files.filter((file) => !sentFiles.has(file.id)),
+    action: current.action === submitted.action ? null : current.action,
+  } };
 }
 
 function split(blocks) {
@@ -28,7 +38,13 @@ const publicMessage = (block) => ["user", "system", "assistant"].includes(block.
   !block.tool && !block.compaction && !subagentKind(block);
 
 function publicMessages(blocks) {
-  return blocks.filter(publicMessage).map(withoutTrace);
+  return blocks.filter(publicMessage).map(block => startReveal(withoutTrace(block)));
+}
+
+function startReveal(message) {
+  return message.reveal_ms > 0
+    ? { ...message, reveal_started: performance.now() - (message.reveal_elapsed_ms || 0) }
+    : message;
 }
 
 function withoutTrace(block) {
@@ -39,13 +55,13 @@ function withoutTrace(block) {
 
 function updateEnsembleActivity(activity, event) {
   const { conversation, participant, speaker, running } = event;
-  if (!conversation || !participant) return activity;
+  if (typeof conversation !== "string" || !participant) return activity;
   const prior = activity[conversation] || {};
   if (running ? Object.hasOwn(prior, participant) && prior[participant].speaker === speaker : !Object.hasOwn(prior, participant))
     return activity;
   const next = { ...activity };
   const { [participant]: _, ...remaining } = prior;
-  if (running) next[conversation] = { ...remaining, [participant]: { participant, speaker } };
+  if (running) next[conversation] = { ...remaining, [participant]: { participant, speaker, conversation } };
   else if (Object.keys(remaining).length) next[conversation] = remaining;
   else delete next[conversation];
   return next;
@@ -76,7 +92,7 @@ export function prependHistory(state, pane, version, requestedBefore, response) 
   if (!current || current.version !== version || current.before !== requestedBefore) return state;
   const existing = [...current.pages, state.panes[pane]].map(blockPositions);
   const received = new Set();
-  const rows = pane === "ensemble" && !state.privateParticipant ? publicMessages(response.blocks) : response.blocks;
+  const rows = pane === "ensemble" ? publicMessages(response.blocks) : response.blocks;
   const blocks = rows.filter((block) => {
     if (!block?.id || received.has(block.id) || existing.some((index) => index.has(block.id))) return false;
     received.add(block.id);
@@ -116,9 +132,9 @@ function updateTrace(state, event, editing) {
   if (event.preset && event.preset !== state.preset) return state;
   if (event.conversation && (event.conversation !== state.conversation || event.chat !== state.chat)) return state;
   const pane = event.conversation ? "ensemble" : paneFor(event.agent);
-  if (pane === "ensemble" && !state.privateParticipant && event.kind !== "open_ui_card_update") return state;
+  if (pane === "ensemble" && event.kind !== "open_ui_card_update") return state;
+  if (pane !== "preset" && event.chat && event.chat !== state.chat) return state;
   const refresh = event.kind === "tool_trace_update";
-  if (refresh && pane !== "preset" && event.chat && event.chat !== state.chat) return state;
   const id = event.block || event.id;
   return upsert(state, pane, id, (block) => {
     if (refresh) {
@@ -134,6 +150,7 @@ function updateTrace(state, event, editing) {
       case "user":
       case "system":
         return { ...next, kind: event.kind, content: event.text, version: event.version, attachments: event.attachments,
+          speaker: event.speaker ?? block.speaker,
           sent_at_ms: event.sent_at_ms ?? block.sent_at_ms,
           interjection: event.interjection ?? block.interjection };
       case "delta": {
@@ -185,25 +202,44 @@ function applyEvent(state, event, editing) {
       return event.preset === state.preset ? { ...state, chats: event.items || [] } : state;
     case "home":
       return { ...state, chats: state.preset === event.preset ? state.chats : [], preset: event.preset,
-        config: event.config, chat: "", title: "", conversation: "", ensemble: null, participants: [],
-        privateParticipant: "", privateInStory: true, returnConversation: "", ensembleActivity: {},
+        config: event.config, chat: "", title: "", conversation: "", ensemble: null, participants: [], copilot: {}, ensembleCamera: false,
+        privateParticipant: "", ensembleActivity: {}, roomNetwork: "",
         panes: split(), history: {}, draft: null, presetDraft: null };
     case "loaded":
       return { ...state, preset: event.preset, config: event.config, chat: event.chat.id, title: event.chat.name,
-        conversation: "", ensemble: event.ensemble_chats, participants: event.participants || [],
-        privateParticipant: "", privateInStory: event.private_in_story !== false, returnConversation: "",
+        conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: event.ensemble_chats, ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
+        privateParticipant: "", roomNetwork: "",
         ensembleActivity: (event.activity || []).reduce(updateEnsembleActivity, {}),
         panes: split(event.chat.blocks), ...snapshotHistory(state, event, ["chat", "env", "preset"], true),
         draft: event.draft || null, presetDraft: null };
     case "preset_opened": {
       const selected = event.selected || event.created;
-      const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", draft: null,
-        privateParticipant: "", privateInStory: true, returnConversation: "", ensembleActivity: {},
+      const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", draft: null, copilot: {}, ensembleCamera: false,
+        privateParticipant: "", ensembleActivity: {}, roomNetwork: "",
         panes: split(), chats: state.preset === event.preset ? state.chats : [] } : state;
       return { ...current, preset: event.preset, config: event.config || state.config, opened: state.opened + 1,
         presetDraft: event.draft || null,
         panes: { ...current.panes, preset: event.blocks || [] }, ...snapshotHistory(state, event, ["preset"], selected) };
     }
+    case "copilot_state":
+      if (event.chat !== state.chat || event.preset !== state.preset) return state;
+      return { ...state, copilot: { ...event,
+        statusStarted: event.status_id && event.status_id === state.copilot.status_id
+          ? state.copilot.statusStarted : performance.now() - (event.status_elapsed_ms || 0),
+      }, ensembleCamera: event.enabled && state.ensembleCamera };
+    case "ensemble_branch_opened":
+      return event.chat === state.chat && state.draft ? { ...state, draft: { ...state.draft, conversation: event.conversation } } : state;
+    case "message_accepted":
+      return event.chat === state.chat && event.consumed_branch_draft ? { ...state, draft: null } : state;
+    case "room_question":
+      if (event.chat !== state.chat || event.preset !== state.preset) return state;
+      return { ...state, roomQuestion: event.question ? { ...event.question, speaker: event.speaker, room: event.chat } : null };
+    case "room_pause":
+      return event.chat === state.chat && event.preset === state.preset
+        ? { ...state, roomPause: { room: event.chat, paused: event.paused } } : state;
+    case "room_network":
+      return event.chat === state.chat && event.preset === state.preset
+        ? { ...state, roomNetwork: event.state } : state;
     case "preset_config":
       return { ...state, config: event.config };
     case "title":
@@ -211,19 +247,17 @@ function applyEvent(state, event, editing) {
         chats: state.chats.map((chat) => chat.id === event.id ? { ...chat, name: event.name } : chat) };
     case "ensemble_chats": {
       if (event.chat !== state.chat || event.preset && event.preset !== state.preset) return state;
-      if (!event.removed) return { ...state, ensemble: event.items || [] };
+      const ensembleGroups = event.groups || state.ensembleGroups;
+      if (!event.removed) return { ...state, ensemble: event.items || [], ensembleGroups };
       const { [event.removed]: _, ...ensembleActivity } = state.ensembleActivity;
-      return { ...state, ensemble: event.items || [], ensembleActivity,
-        returnConversation: state.returnConversation === event.removed ? "" : state.returnConversation };
+      return { ...state, ensemble: event.items || [], ensembleGroups, ensembleActivity };
     }
     case "ensemble_chat_loaded": {
       if (event.chat !== state.chat || event.preset && event.preset !== state.preset) return state;
       const privateParticipant = event.private_participant || "";
-      return { ...state, conversation: event.conversation, privateParticipant,
-        returnConversation: privateParticipant ? (state.privateParticipant ? state.returnConversation : state.conversation) : "",
-        privateInStory: event.private_in_story ?? state.privateInStory,
+      return { ...state, conversation: event.conversation, privateParticipant, ensembleCamera: event.copilot_camera === true,
         ensembleActivity: snapshotEnsembleActivity(state, event),
-        panes: { ...state.panes, ensemble: privateParticipant ? event.blocks || [] : publicMessages(event.blocks || []) },
+        panes: { ...state.panes, ensemble: publicMessages(event.blocks || []) },
         ...snapshotHistory(state, event, ["ensemble"]) };
     }
     case "ensemble_activity": {
@@ -235,8 +269,9 @@ function applyEvent(state, event, editing) {
     case "ensemble_message": {
       if (event.chat !== state.chat || (event.preset && event.preset !== state.preset) ||
         (event.conversation && event.conversation !== state.conversation)) return state;
-      const item = event.kind === "ensemble_message" && !state.privateParticipant ? withoutTrace(event.item) : event.item;
-      if (event.kind === "ensemble_message" && !state.privateParticipant && !publicMessage(item)) return state;
+      const message = event.kind === "ensemble_message" ? withoutTrace(event.item) : event.item;
+      const item = startReveal(message);
+      if (event.kind === "ensemble_message" && !publicMessage(item)) return state;
       return upsert(state, event.conversation ? "ensemble" : paneFor(item.agent), item.id, () =>
         event.kind === "steer_queued" && item.kind === "user" && item.interjection === undefined
           ? { ...item, interjection: true } : item, editing);
@@ -246,7 +281,7 @@ function applyEvent(state, event, editing) {
     case "room_loading":
       return { ...state, roomLoading: event.value ? event : null };
     case "generating":
-      return { ...state, generating: event.value ? paneFor(event.agent) : "" };
+      return { ...state, generating: { ...state.generating, [paneFor(event.agent)]: event.value } };
     case "plugins":
       return { ...state, plugins: event.items || [] };
     case "plugin_settings":

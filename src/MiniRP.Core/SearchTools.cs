@@ -17,7 +17,7 @@ internal static class SearchTools
             return f;
         }
         return new JsonArray(
-            Tools.Define("inspect_world", "Inspect current rules and established facts."),
+            Tools.Define("inspect_world", "Inspect current world rules and phase. Use library for established facts."),
             Tools.Define("add_result", "Copy ref or create a result and append to selected list.", F()),
             Tools.Define("select_results", "Set selected refs in requested order. No final count limit.", new()
             {

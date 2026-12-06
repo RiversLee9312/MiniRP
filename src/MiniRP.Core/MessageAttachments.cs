@@ -62,7 +62,7 @@ internal sealed class MessageAttachments(string root)
 
     internal static bool Supports(Provider provider, string mime) =>
         Supports(provider.Protocol, mime) &&
-        !(Format(mime) == Kind.Image && provider.DescribeImages || Format(mime) == Kind.Audio && provider.DescribeAudio) &&
+        !(Format(mime) == Kind.Image && provider.DescribeImages == true || Format(mime) == Kind.Audio && provider.DescribeAudio == true) &&
         (provider.InputModalities is null ||
             provider.InputModalities.Contains(mime, StringComparer.OrdinalIgnoreCase) ||
             provider.InputModalities.Contains(Format(mime) == Kind.Pdf ? "document" : Format(mime).ToString(),

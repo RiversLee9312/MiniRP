@@ -17,7 +17,7 @@ internal sealed partial class MainWindow : Runnable
     private readonly Dictionary<string, TracePane> sidebars = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TracePane> agentPanes = new(StringComparer.Ordinal);
     private JsonObject[] loadedBlocks = [];
-    private const string Commands = "/web  /env  /preset-agent  /create-preset  /chats  /room-chats  /export-transcript  /config  /cot  /stop  /quit";
+    private const string Commands = "/attach  /web  /env  /preset-agent  /create-preset  /chats  /room-chats  /copilot  /answer  /join  /leave  /export-transcript  /config  /cot  /stop  /quit";
     private readonly Label footer = new() { Text = Commands, X = 1, Y = Pos.AnchorEnd(1), Width = Dim.Fill() };
     private readonly CancellationTokenSource lifetime = new();
     private JsonArray presetItems = new();
@@ -28,6 +28,11 @@ internal sealed partial class MainWindow : Runnable
     private string chatId = "";
     private string ensembleChatId = "";
     private JsonArray? ensembleChats;
+    private bool copilotEnabled;
+    private bool copilotCamera;
+    private JsonObject? copilotQuestion;
+    private JsonObject? environmentQuestion;
+    private JsonArray ensembleGroups = new();
     private JsonObject? roomLoading;
     private long roomLoadingStarted;
     private volatile bool showRoomLoading;
@@ -71,7 +76,14 @@ internal sealed partial class MainWindow : Runnable
             foreach (var node in batch)
             {
                 var item = node!.AsObject();
-                if (coreRequests.TryRemove(item.GetString("request"), out var pending))
+                var request = item.GetString("request");
+                if (request.StartsWith("asset:", StringComparison.Ordinal))
+                {
+                    if (!coreRequests.TryRemove(request, out var reader) || !reader.TrySetResult(item))
+                        ReleaseAssetReply(item);
+                    continue;
+                }
+                if (coreRequests.TryRemove(request, out var pending))
                 {
                     pending.TrySetResult(item);
                     continue;
@@ -136,6 +148,9 @@ internal sealed partial class MainWindow : Runnable
                 presetId = item.GetString("preset");
                 chatId = ensembleChatId = "";
                 ensembleChats = null;
+                copilotEnabled = copilotCamera = false;
+                copilotQuestion = null;
+                environmentQuestion = null;
                 loadedBlocks = [];
                 main.Load([]);
                 foreach (var panel in agentPanes.Values) panel.Load([]);
@@ -144,6 +159,11 @@ internal sealed partial class MainWindow : Runnable
                 chatId = item.GetObject("chat").GetString("id");
                 ensembleChatId = "";
                 ensembleChats = item["ensemble_chats"] as JsonArray;
+                copilotEnabled = item.GetBoolean("copilot_enabled");
+                copilotCamera = false;
+                copilotQuestion = null;
+                environmentQuestion = null;
+                ensembleGroups = item.GetArray("ensemble_groups");
                 presetId = item.GetString("preset");
                 Title = "MiniRP · " + item.GetObject("chat").GetString("name");
                 var blocks = item.GetObject("chat").GetArray("blocks").OfType<JsonObject>().ToArray();
@@ -154,10 +174,35 @@ internal sealed partial class MainWindow : Runnable
                     panel.Value.Load(blocks.Where(block => Route(block.GetString("agent")) == panel.Key));
                 }
                 main.FocusInput();
-                if (ensembleChats is not null) PickEnsembleChat();
+                if (copilotEnabled && ensembleChats is not null) ShowCopilot();
+                else if (ensembleChats is not null) PickEnsembleChat();
+                break;
+            case "room_question":
+                environmentQuestion = item["question"] as JsonObject;
+                if (environmentQuestion is { } roomQuestion)
+                    main.Notice(item.GetString("speaker") + " · " + roomQuestion.GetString("question") + " · " +
+                        string.Join(" / ", roomQuestion.GetArray("options").Select((option, index) => $"{index + 1}. {option.GetString("label")}")));
+                break;
+            case "copilot_state":
+                if (item.GetString("chat") != chatId) break;
+                copilotEnabled = item.GetBoolean("enabled");
+                var question = item["question"] as JsonObject;
+                if (question is not null && question.GetString("id") != copilotQuestion.GetString("id"))
+                {
+                    main.Notice(question.GetString("question"));
+                    var choices = question.GetArray("options");
+                    for (var index = 0; index < choices.Count; index++)
+                        main.Notice($"{index + 1}. {choices[index].GetString("label")}");
+                }
+                copilotQuestion = question;
+                if (item.GetString("notice") is { Length: > 0 } notice) main.Notice(notice);
                 break;
             case "ensemble_chats":
-                if (item.GetString("chat") == chatId) ensembleChats = item.GetArray("items");
+                if (item.GetString("chat") == chatId)
+                {
+                    ensembleChats = item.GetArray("items");
+                    ensembleGroups = item.GetArray("groups");
+                }
                 break;
             case "room_loading":
                 if (item.GetBoolean("value"))
@@ -177,6 +222,7 @@ internal sealed partial class MainWindow : Runnable
             case "ensemble_chat_loaded":
                 if (item.GetString("chat") != chatId) break;
                 ensembleChatId = item.GetString("conversation");
+                copilotCamera = item.GetBoolean("copilot_camera");
                 main.Load(item.GetArray("blocks").OfType<JsonObject>());
                 main.FocusInput();
                 break;
@@ -186,13 +232,11 @@ internal sealed partial class MainWindow : Runnable
                 var speaker = message.GetString("speaker");
                 if (message.GetString("role") == "assistant")
                 {
-                    var visible = (JsonObject)message.DeepClone();
-                    if (speaker.Length > 0) visible["content"] = speaker + ": " + message.GetString("content");
-                    main.Receive(new() { ["kind"] = "ensemble_assistant", ["item"] = visible });
+                    main.Receive(new() { ["kind"] = "ensemble_assistant", ["item"] = message });
                     break;
                 }
                 main.Receive(new() { ["kind"] = "user", ["block"] = message.GetString("id"),
-                    ["text"] = speaker.Length == 0 ? message.GetString("content") : speaker + ": " + message.GetString("content") });
+                    ["speaker"] = speaker, ["text"] = message.GetString("content") });
                 break;
             case "preset_opened":
                 if (item.GetBoolean("created") || item.GetBoolean("selected"))
@@ -220,7 +264,7 @@ internal sealed partial class MainWindow : Runnable
                 break;
             case "system":
                 GetAgentPane(Route(item.GetString("agent"))).Receive(new() { ["kind"] = "user", ["block"] = item.GetString("block"),
-                    ["agent"] = item.GetString("agent"), ["text"] = "System: " + item.GetString("text") });
+                    ["agent"] = item.GetString("agent"), ["speaker"] = item.GetString("speaker", "System"), ["text"] = item.GetString("text") });
                 break;
             case "plugins":
                 main.Notice(string.Join(", ", item.GetArray("items").Select(plugin => plugin.GetString("id"))));
@@ -320,8 +364,19 @@ internal sealed partial class MainWindow : Runnable
                 core.Send(new() { ["op"] = "create_preset", ["open"] = true,
                     ["name"] = argument.Length > 0 ? argument : "新预设", ["locale"] = "zh-Hans" });
                 break;
-            case "/attach" when role == "preset":
-                AttachToPreset(argument);
+            case "/attach":
+                AttachToAgent(role, argument);
+                break;
+            case "/copilot":
+                if (copilotEnabled && ensembleChats is not null) ShowCopilot();
+                break;
+            case "/answer" when role == "chat" && (environmentQuestion ?? copilotQuestion) is { } question:
+                var answer = argument.Split(' ', 2, StringSplitOptions.TrimEntries);
+                if (int.TryParse(answer[0], out var option) && option > 0 && option <= question.GetArray("options").Count)
+                {
+                    if (answer.Length == 1) SendQuestionAnswer("", option - 1);
+                    else if (answer[1] == "/attach") AttachToAgent(role, "", option: option - 1);
+                }
                 break;
             case "/room-chats":
                 PickEnsembleChat();
@@ -371,9 +426,17 @@ internal sealed partial class MainWindow : Runnable
                     ["op"] = "cancel"
                 });
                 break;
+            case "/join" or "/leave":
+                if (ensembleChats?.Any(chat => chat.GetString("id") == ensembleChatId && chat.GetBoolean("singleThreaded")) == true)
+                    core.Send(new() { ["op"] = "set_ensemble_presence", ["preset"] = presetId, ["chat"] = chatId,
+                        ["conversation"] = ensembleChatId, ["join"] = parts[0] == "/join", ["note"] = argument });
+                else main.Notice("请先选择需要加入的群聊。");
+                break;
+            case "/system" when argument == "/attach" || argument.StartsWith("/attach ", StringComparison.Ordinal):
+                AttachToAgent(role, argument["/attach".Length..].TrimStart(), system: true);
+                break;
             case "/system" when argument.Length > 0:
-                core.Send(new() { ["op"] = generating == role ? "steer" : "system_message", ["agent"] = role,
-                    ["role"] = "system", ["chat"] = chatId, ["preset"] = presetId, ["text"] = argument, ["locale"] = "zh-Hans" });
+                Send(role, argument, system: true);
                 break;
             case "/plugin-install" when argument.Length > 0:
                 pluginInstallPath = Path.GetFullPath(argument.Trim('"'));
@@ -438,15 +501,43 @@ internal sealed partial class MainWindow : Runnable
         }
     }
 
-    private void Send(string role, string text)
+    private void Send(string role, string text, JsonArray? attachments = null, bool system = false)
     {
+        if (role == "chat" && environmentQuestion is not null)
+        {
+            SendQuestionAnswer(text, null, attachments);
+            return;
+        }
+        var debug = role == "chat" && !copilotCamera && ensembleChats?.Any(scene => scene.GetString("id") == ensembleChatId &&
+            scene.GetString("private_participant").Length > 0) == true;
+        if (role == "chat" && copilotEnabled && !debug)
+        {
+            if (system) main.Notice("Copilot 收取玩家消息。请使用 /attach。");
+            else if (ensembleChats is null || copilotCamera) SendQuestionAnswer(text, null, attachments);
+            else main.Notice("使用 /copilot 打开 Copilot。");
+            return;
+        }
         if (role == "chat" && ensembleChats is not null && ensembleChatId.Length == 0)
         {
             PickEnsembleChat();
             return;
         }
-        try { core.Send(new() { ["op"] = generating == role ? "steer" : "message", ["agent"] = role, ["chat"] = chatId, ["conversation"] = ensembleChatId, ["preset"] = presetId, ["text"] = text, ["locale"] = "zh-Hans" }); }
+        var activeTurn = generating == role && (role != "chat" || ensembleChats is null);
+        try { core.Send(new() { ["op"] = activeTurn ? "steer" : "message", ["agent"] = role,
+            ["role"] = system || debug ? "system" : "user", ["chat"] = chatId, ["conversation"] = role == "chat" ? ensembleChatId : "",
+            ["preset"] = presetId, ["text"] = text, ["locale"] = "zh-Hans", ["attachments"] = attachments?.DeepClone() }); }
         catch (InvalidOperationException error) { main.Notice(error.Message); }
+    }
+
+    private void ShowCopilot() => core.Send(new() { ["op"] = "show_copilot", ["preset"] = presetId, ["chat"] = chatId });
+
+    private void SendQuestionAnswer(string text, int? option, JsonArray? attachments = null)
+    {
+        var command = new JsonObject { ["op"] = environmentQuestion is null ? "copilot_input" : "answer_room_question",
+            ["preset"] = presetId, ["chat"] = chatId, ["question"] = (environmentQuestion ?? copilotQuestion).GetString("id"),
+            ["text"] = text, ["attachments"] = attachments?.DeepClone() };
+        if (option is int index) command["option"] = index;
+        core.Send(command);
     }
 
     private void TransferArchive(string action, string type, string path, string plugin = "", string agent = "")
@@ -479,7 +570,15 @@ internal sealed partial class MainWindow : Runnable
     private void PickEnsembleChat()
     {
         if (ensembleChats is null) return;
-        ShowChoices("聊天", ensembleChats, room => core.Send(new() { ["op"] = "select_ensemble_chat", ["chat"] = chatId, ["conversation"] = room }));
+        var choices = new JsonArray(ensembleChats.Select(chat =>
+        {
+            var group = ensembleGroups.FirstOrDefault(item => item.GetString("id") == chat.GetString("group")).GetString("name");
+            var name = chat.GetString("name");
+            var label = group.Length == 0 || chat.GetString("group") == "default" ? name : group + " · " + name;
+            if (chat.GetBoolean("singleThreaded") && chat.GetBoolean("player_joined")) label += "（你在这里）";
+            return (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"), ["name"] = label };
+        }).ToArray());
+        ShowChoices("聊天", choices, room => core.Send(new() { ["op"] = "select_ensemble_chat", ["chat"] = chatId, ["conversation"] = room }));
     }
 
     private void OpenSidebar(string role)
@@ -506,7 +605,7 @@ internal sealed partial class MainWindow : Runnable
 
     private void Arrange()
     {
-        footer.Text = sidebars.ContainsKey("preset") ? "/attach  /close  " + Commands : Commands;
+        footer.Text = sidebars.Count > 0 ? "/close  " + Commands : Commands;
         var count = sidebars.Count + 1;
         main.Width = count == 1 ? Dim.Fill(1) : Dim.Percent(100 / count);
         View previous = main;

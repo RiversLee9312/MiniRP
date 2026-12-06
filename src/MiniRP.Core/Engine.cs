@@ -80,7 +80,7 @@ public sealed partial class Engine : IAsyncDisposable
         turnRouting = routing;
         containers = new(Port, Workspace.Root);
         presetContainers = new(Port, Workspace.Root);
-        agentSessions = new(Port, plugins, attachmentRoot, () => turnRouting.Settings.GetString("android_open_ui"), () => Workspace, containers,
+        agentSessions = new(Port, plugins, attachmentRoot, () => (roomMailRouting.Value ?? turnRouting).Settings.GetString("android_open_ui"), () => Workspace, containers,
             () => curlAvailable, presetContainers, () => operationLocale.Value, () => mediaAvailable,
             () => Volatile.Read(ref routing).DescriptionModels);
         pluginAgents = new(Workspace.Root, agentSessions, plugins, () => Volatile.Read(ref routing).For("plugin"),
@@ -108,7 +108,7 @@ public sealed partial class Engine : IAsyncDisposable
     public void Dispatch(JsonObject command)
     {
         var operationName = command.GetString("op");
-        if (IsTranscriptExport(command)) RequireIdleTranscript();
+        if (IsTranscriptExport(command) && !IsRoomTranscript(command)) RequireIdleTranscript();
         if (operationName == "home" && command.GetBoolean("restore") &&
             command.GetString("preset") is { Length: > 0 } savedPreset && !WorkspaceIds.IsValid(savedPreset))
             command["preset"] = WorkspaceIds.Preset(savedPreset);
@@ -120,6 +120,39 @@ public sealed partial class Engine : IAsyncDisposable
             case "io_reply":
                 Port.Reply(command);
                 break;
+            case "copilot_input" when command.GetArray("attachments").Count == 0:
+                (Volatile.Read(ref copilot) ?? throw new InvalidOperationException("Copilot is unavailable."))
+                    .Submit(command);
+                break;
+            case "copilot_input":
+                _ = SubmitCopilotAttachments(command, Volatile.Read(ref copilot)
+                    ?? throw new InvalidOperationException("Copilot is unavailable."));
+                break;
+            case "answer_room_question":
+                if (command.GetArray("attachments").Count == 0) AnswerEnvironmentQuestion(command);
+                else _ = AnswerEnvironmentWithAttachments(command);
+                break;
+            case "set_room_paused":
+                SetRoomPaused(command);
+                break;
+            case "retry_room_network":
+                RequirePreset(command);
+                RequireActiveChat(command);
+                Workspace.Pacing.RetryNetwork();
+                break;
+            case "retry_copilot_readiness":
+                RequirePreset(command);
+                RequireActiveChat(command);
+                Volatile.Read(ref copilot)?.RetryReadiness();
+                break;
+            case "copilot_history":
+                ReadCopilotHistory(command);
+                break;
+            case "room_reading_speed":
+                var speed = Math.Clamp(command.GetInt32("characters_per_second", RoomPacing.DefaultReadingSpeed), 4, 80);
+                Volatile.Write(ref readingSpeed, speed);
+                Workspace.Pacing.ReadingSpeed = speed;
+                break;
             case "cancel":
                 var operation = Volatile.Read(ref active);
                 var targetAgent = command.GetString("agent");
@@ -128,12 +161,14 @@ public sealed partial class Engine : IAsyncDisposable
                     targetAgent == "chat" && roomPreparation is not null)
                     try { operation?.Cancel(); } catch (ObjectDisposedException) { }
                 if (targetAgent is "" or "chat")
-                    Volatile.Read(ref roomActivity)?.Cancel(command.GetString("conversation"));
+                    Volatile.Read(ref roomActivity)?.Cancel();
+                Volatile.Read(ref roomAgentMail)?.Cancel(targetAgent);
                 break;
             case "steer":
                 var role = command.GetString("agent", "chat");
-                if (command.GetString("text").Trim().Length == 0 || command.GetString("role", "user") is not ("user" or "system"))
-                    throw new ArgumentException("A user or system text message is required.");
+                if (command.GetString("text").Trim().Length == 0 && command.GetArray("attachments").Count == 0 ||
+                    command.GetString("role", "user") is not ("user" or "system"))
+                    throw new ArgumentException("A message must contain text or supported attachments.");
                 if (role == "chat" && Volatile.Read(ref roomActivity) is not null)
                 {
                     var message = (JsonObject)command.DeepClone();
@@ -142,9 +177,18 @@ public sealed partial class Engine : IAsyncDisposable
                     Dispatch(message);
                     break;
                 }
-                if (Volatile.Read(ref inbox)?.TryPost(command.GetString("chat"), role, (JsonObject)command.DeepClone(),
-                        role == "chat" ? command.GetString("conversation") : "") != true)
-                    throw new InvalidOperationException("That conversation is no longer generating.");
+                if (command.GetArray("attachments").Count > 0)
+                {
+                    _ = SubmitSteerAttachments(command, role);
+                    break;
+                }
+                SubmitSteer(command, role, InteractiveInbox(role));
+                break;
+            case "system_message" when command.GetArray("attachments").Count > 0:
+                var systemMessage = (JsonObject)command.DeepClone();
+                systemMessage["op"] = "message";
+                systemMessage["role"] = "system";
+                Dispatch(systemMessage);
                 break;
             case "interaction_open":
                 plugins.OpenUrl(command.GetString("url"), PluginEnvironment());
@@ -152,6 +196,9 @@ public sealed partial class Engine : IAsyncDisposable
             case "configure":
                 var updated = new Routing(Provider.From(command.GetObject("provider")), command.GetObject("agents"), command.GetObject("settings"));
                 var previous = Interlocked.Exchange(ref routing, updated);
+                Volatile.Read(ref roomAgentMail)?.WakeAll();
+                Volatile.Read(ref roomActivity)?.WakeAll();
+                Volatile.Read(ref copilot)?.Wake();
                 if (PresetConnection(previous.For("preset")) != PresetConnection(updated.For("preset")))
                     QueuePresetNotifications("");
                 break;
@@ -160,6 +207,11 @@ public sealed partial class Engine : IAsyncDisposable
                 break;
             case "model_effort_levels":
                 _ = DiscoverModelEffortLevels(Provider.From(command.GetObject("provider")), command.GetString("request"));
+                break;
+            case "model_help_send":
+            case "model_help_stop":
+            case "model_help_close":
+                DispatchModelHelp(command);
                 break;
             case "plugin_page" when command.GetString("id") == "base" && !command.ContainsKey("_plugin") &&
                                           Volatile.Read(ref inbox) is not null:
@@ -181,13 +233,21 @@ public sealed partial class Engine : IAsyncDisposable
             case "asset_open":
             case "display_asset_open":
             case "preset_background_open":
+            case "preset_avatar_open":
             case "asset_pull":
             case "asset_close":
                 _ = Task.Run(() => ReadAsset(command));
                 break;
             default:
-                if (operationName is "home" or "select_chat" or "start_chat")
+                var branchFromScene = operationName == "branch" && ensemble is not null &&
+                    command.GetString("chat") == Workspace.ChatId && command.GetString("preset") == Workspace.PresetId &&
+                    command.GetString("conversation").Length > 0;
+                if (operationName is "home" or "select_chat" or "start_chat" || branchFromScene)
+                {
                     try { Volatile.Read(ref preparingRoom)?.Cancel(); } catch (ObjectDisposedException) { }
+                    if (Workspace.Pacing.IsPaused || Workspace.Pacing.IsNetworkRecovering)
+                        try { Volatile.Read(ref active)?.Cancel(); } catch (ObjectDisposedException) { }
+                }
                 if (!commands.Writer.TryWrite((JsonObject)command.DeepClone()))
                 {
                     throw new ObjectDisposedException(nameof(Engine));
@@ -378,7 +438,7 @@ public sealed partial class Engine : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
-                FinishPendingTrace("Cancelled.");
+                FinishPendingTrace("Cancelled.", command.GetString("agent", "chat"));
                 Emit(new()
                 {
                     ["kind"] = "cancelled",
@@ -387,7 +447,7 @@ public sealed partial class Engine : IAsyncDisposable
             }
             catch (Exception error)
             {
-                FinishPendingTrace(error.Message);
+                FinishPendingTrace(error.Message, command.GetString("agent", "chat"));
                 var failure = new JsonObject
                 {
                     ["kind"] = "error",
@@ -472,7 +532,7 @@ public sealed partial class Engine : IAsyncDisposable
             var models = await Model.Models(requestedProvider, lifetime.Token);
             Emit(new() { ["kind"] = "models", ["provider"] = requestedProvider.Id, ["request"] = request, ["items"] = models });
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)
         {
             Emit(new() { ["kind"] = "models_error", ["provider"] = requestedProvider.Id, ["request"] = request, ["message"] = error.Message });
@@ -499,9 +559,11 @@ public sealed partial class Engine : IAsyncDisposable
         Emit(reply);
     }
 
-    private void FinishPendingTrace(string message)
+    private void FinishPendingTrace(string message, string role = "")
     {
-        foreach (var block in trace.Values.Where(block => block.GetBoolean("running")).ToArray())
+        lock (Workspace.RoomGate)
+        foreach (var block in trace.Values.Where(block => block.GetBoolean("running") &&
+            (role.Length == 0 || TraceBelongsTo(block, role))).ToArray())
         {
             Record(new()
             {
@@ -516,16 +578,32 @@ public sealed partial class Engine : IAsyncDisposable
         }
     }
 
+    private static bool TraceBelongsTo(JsonObject block, string role)
+    {
+        var owner = block.GetString("parent_agent", block.GetString("agent"));
+        return role switch
+        {
+            "chat" => owner is "ChatAgent" or "SearchAgent" or "BrowserAgent",
+            "env" => owner == "EnvAgent",
+            "preset" => owner == "PresetAgent",
+            _ => false
+        };
+    }
+
     private async Task SelectConversation(string preset, string? id, CancellationToken token, bool fromHomeSend = false)
     {
         if (ensemble is not null && id == Workspace.ChatId && preset == Workspace.PresetId)
         {
             activeEnsembleChat = "";
+            Workspace.Pacing.Watch("");
             EmitLoaded(presetConversation!, fromHomeSend);
+            EmitEnvironmentQuestion();
+            Volatile.Read(ref copilot)?.Refresh();
             QueuePresetNotifications(preset);
             return;
         }
         Volatile.Read(ref roomActivity)?.Cancel();
+        Volatile.Read(ref roomAgentMail)?.Cancel("");
         var nextWorkspace = new Workspace(Workspace.Root, seedDefaultPreset: false);
         nextWorkspace.Select(preset, id);
         if (string.IsNullOrEmpty(id) && nextWorkspace.Mode != "ensemble" && nextWorkspace.ChatGreeting.Length > 0)
@@ -535,7 +613,7 @@ public sealed partial class Engine : IAsyncDisposable
         var nextPreset = LoadPresetConversation(nextWorkspace);
         var nextSessions = new Dictionary<string, AgentSession>(StringComparer.Ordinal);
         var nextEnsemble = nextWorkspace.Mode == "ensemble" ? new EnsembleConversation(nextWorkspace,
-            () => ConversationVersions.Capture(nextWorkspace, nextSessions)) : null;
+            reply => ConversationVersions.Capture(nextWorkspace, nextSessions, reply)) : null;
         var nextCharacters = new Dictionary<string, RoomCharacter>(StringComparer.Ordinal);
         var nextWeb = CreatePageSource(nextWorkspace, nextWorkspace.ChatRoot);
         try
@@ -550,7 +628,7 @@ public sealed partial class Engine : IAsyncDisposable
             {
                 if (nextWorkspace.ChatGreeting.Length > 0)
                     containers.Select(new(nextWorkspace.PresetId, nextWorkspace.ChatId, nextSessions["chat"].Db.Path));
-                await PrepareRoom(nextWorkspace, nextEnsemble, nextCharacters, string.IsNullOrEmpty(id), token);
+                await PrepareRoom(nextWorkspace, nextEnsemble, nextCharacters, nextSessions["env"], string.IsNullOrEmpty(id), token);
             }
             token.ThrowIfCancellationRequested();
         }
@@ -567,7 +645,7 @@ public sealed partial class Engine : IAsyncDisposable
 
             throw;
         }
-        CloseRoomCharacters();
+        CloseRoomAgents();
         foreach (var session in sessions.Values)
         {
             session.Dispose();
@@ -579,6 +657,8 @@ public sealed partial class Engine : IAsyncDisposable
         Workspace = nextWorkspace;
         ensemble = nextEnsemble;
         activeEnsembleChat = "";
+        nextWorkspace.Pacing.ReadingSpeed = Volatile.Read(ref readingSpeed);
+        nextWorkspace.Pacing.Activate();
         presetConversation = nextPreset;
         foreach (var session in nextSessions)
         {
@@ -590,14 +670,28 @@ public sealed partial class Engine : IAsyncDisposable
         chat = new(Workspace, sessions["chat"], search);
         environment = new(Workspace, sessions["env"], CreatePageSource(Workspace, Workspace.ChatRoot, owner: "EnvAgent"));
         presets = CreatePresetAgent(sessions["preset"]);
-        if (string.IsNullOrEmpty(id)) Workspace.Save();
+        if (string.IsNullOrEmpty(id) || nextEnsemble?.Migrated == true) Workspace.Save();
+        var mail = new RoomAgentMail(this, Workspace, nextEnsemble is null ? ["chat", "env"] : ["env"]);
+        Volatile.Write(ref roomAgentMail, mail);
         if (nextEnsemble is not null)
         {
             var activity = new RoomActivity(this, nextEnsemble, nextCharacters);
-            activity.Start();
             Volatile.Write(ref roomActivity, activity);
+            activity.Start();
         }
         EmitLoaded(nextPreset, fromHomeSend);
+        if (nextEnsemble is not null) EmitRoomPause();
+        EmitEnvironmentQuestion();
+        nextWorkspace.Pacing.ObserveNetwork(nextEnsemble is not null, state => Emit(new()
+        {
+            ["kind"] = "room_network", ["preset"] = nextWorkspace.PresetId, ["chat"] = nextWorkspace.ChatId,
+            ["state"] = state
+        }));
+        nextWorkspace.Pacing.ObservePause(paused => NotifyEnvironmentOfPause(nextWorkspace, paused),
+            nextSessions["env"].Db.Get(EnvironmentPauseState) == "true");
+        SyncCopilot();
+        mail.Wake("env");
+        if (nextEnsemble is null) mail.Wake("chat");
         QueuePresetNotifications(preset);
     }
 
@@ -611,11 +705,13 @@ public sealed partial class Engine : IAsyncDisposable
             {
                 ["kind"] = "loaded",
                 ["from_home_send"] = fromHomeSend,
+                ["copilot_enabled"] = Workspace.CopilotEnabled,
                 ["draft"] = JsonValues.Clone(Workspace.Chat["draft"]),
                 ["ensemble_chats"] = ensemble?.List(),
+                ["ensemble_groups"] = ensemble?.Groups.DeepClone(),
                 ["participants"] = ensemble?.Agents.DeepClone(),
                 ["activity"] = ensemble is null ? null : Volatile.Read(ref roomActivity)?.Snapshot() ?? new JsonArray(),
-                ["private_in_story"] = ensemble?.DirectMessagesInStory ?? true,
+                ["private_in_story"] = true,
                 ["chat"] = new JsonObject
                 {
                     ["id"] = Workspace.ChatId,
@@ -630,7 +726,8 @@ public sealed partial class Engine : IAsyncDisposable
         }
     }
 
-    private PageSource CreatePageSource(Workspace workspace, string sessionRoot, string? owner = null, Action<JsonObject>? workerTrace = null)
+    private PageSource CreatePageSource(Workspace workspace, string sessionRoot, string? owner = null,
+        Action<JsonObject>? workerTrace = null, bool copilotResponse = false)
     {
         var workerRouting = workerTrace is null ? null : Volatile.Read(ref routing);
         Routing Selected() => workerRouting ?? turnRouting;
@@ -641,7 +738,7 @@ public sealed partial class Engine : IAsyncDisposable
                 : PluginEnvironment("fetch");
             var session = "fetch-" + job;
             context["session"] = session;
-            return agentSessions.Open("fetch", SessionFiles.Fetch(sessionRoot, job), () => Selected().For("fetch"),
+            var fetch = agentSessions.Open("fetch", SessionFiles.Fetch(sessionRoot, job), () => Selected().For("fetch"),
                 () => context, (item, info) =>
                 {
                     item["session"] = session;
@@ -653,7 +750,10 @@ public sealed partial class Engine : IAsyncDisposable
                     }
                     if (workerTrace is null) Record(item, sessionInfo: info);
                     else workerTrace(item);
-                });
+                }, conversationWorkspace: owner is "PresetAgent" or "PluginAgent" ? null : workspace);
+            fetch.CanRunDuringCopilotResponse = copilotResponse;
+            fetch.RunsWhileRoomPaused = owner == "EnvAgent";
+            return fetch;
         }, () => workspace.AgentPrompt("fetch"));
         return new(Port, browser, () => Selected().Settings);
     }
@@ -667,11 +767,16 @@ public sealed partial class Engine : IAsyncDisposable
 
     private AgentSession CreateWorkspaceSession(string role, string database, JsonObject? previous, Workspace workspace)
     {
-        var session = agentSessions.Open(role, database, () => turnRouting.For(role), () => PluginEnvironment(role),
-            (item, info) => Record(item, sessionInfo: info),
-            () => EnsembleSkills(role),
+        var session = agentSessions.Open(role, database, () => (roomMailRouting.Value ?? turnRouting).For(role), () => PluginEnvironment(role),
+            (item, info) =>
+            {
+                if (roomMailRouting.Value is not null && item.GetString("kind") == "delta" && item.GetString("type") == "content") return;
+                Record(item, sessionInfo: info);
+            },
+            () => RoomSkills(role),
             role == "env" ? target => ensemble?.List().Any(chat => chat.GetString("id") == target) == true : null,
-            presetWorkspace: role == "preset" ? workspace : null);
+            presetWorkspace: role == "preset" ? workspace : null,
+            conversationWorkspace: role == "preset" ? null : workspace);
         try
         {
             if (!session.HasHistory && previous?["history"] is JsonArray legacy)
@@ -722,6 +827,7 @@ public sealed partial class Engine : IAsyncDisposable
     private static JsonObject LoadedBlock(JsonObject block, string? fallbackId = null)
     {
         var cleaned = (JsonObject)block.DeepClone();
+        RemoveDeliveryMetadata(cleaned);
         if (string.IsNullOrWhiteSpace(cleaned.GetString("id"))) cleaned["id"] = fallbackId ?? JsonValues.NewId();
         if (!cleaned.ContainsKey("kind") && cleaned.GetString("role") is "user" or "system")
             cleaned["kind"] = cleaned.GetString("role");
@@ -784,8 +890,16 @@ public sealed partial class Engine : IAsyncDisposable
                 var startingPreset = command.GetString("preset", Workspace.PresetId);
                 if (!RedirectToPresetSetup(startingPreset, command)) await StartChat(startingPreset, token);
                 return;
+            case "show_copilot":
+                RequireActiveChat(command);
+                RequirePreset(command);
+                (Volatile.Read(ref copilot) ?? throw new InvalidOperationException("Copilot is unavailable.")).ShowCamera(command.GetString("request"));
+                return;
             case "select_ensemble_chat":
                 SelectEnsembleChat(command);
+                return;
+            case "set_ensemble_presence":
+                SetEnsemblePresence(command);
                 return;
             case "open_ensemble_dm":
                 OpenDirectEnsembleChat(command);
@@ -894,6 +1008,15 @@ public sealed partial class Engine : IAsyncDisposable
                 RequireAgent(command, messageAgent);
                 if (messageAgent == "chat")
                     await GreetChat(token);
+                if (messageAgent == "chat" && Workspace.CopilotEnabled && !IsCharacterDebugChat(command) && Volatile.Read(ref copilot) is { } player)
+                {
+                    if (command.GetString("role", "user") != "user" || command["open_ui_action"] is not null)
+                        throw new ArgumentException("Send private direction to Copilot.");
+                    command["chat"] = Workspace.ChatId;
+                    if (command.GetArray("attachments").Count > 0) await player.SubmitWithAttachments(command, token);
+                    else player.Submit(command);
+                    break;
+                }
                 if (messageAgent == "chat" && ensemble is not null)
                 {
                     await SubmitEnsembleMessage(command, token);
@@ -909,14 +1032,27 @@ public sealed partial class Engine : IAsyncDisposable
                 if (systemAgent is not ("chat" or "env" or "preset") || systemText.Length == 0)
                     throw new ArgumentException("A system message requires a conversation agent and text.");
                 RequireAgent(command, systemAgent);
+                if (systemAgent == "chat" && Workspace.CopilotEnabled && !command.GetBoolean("_hidden_notice") && !IsCharacterDebugChat(command))
+                    throw new InvalidOperationException("Send private direction to Copilot.");
                 if (systemAgent == "chat" && (ensemble is not null || command.GetBoolean("_hidden_notice")))
                 {
                     NotifyChat(command);
-                    return;
                 }
-                sessions[systemAgent].Insert(systemText, "system");
-                RecordInput(systemAgent, systemText, "system", new(), false);
-                SavePresetTrace();
+                else if (systemAgent is "chat" or "env")
+                {
+                    var block = JsonValues.NewId();
+                    if (!command.GetBoolean("_hidden_notice"))
+                        RecordInput(systemAgent, systemText, "system", new(), false, blockId: block);
+                    QueueRoomAgent(systemAgent, "room-" + block, new() { ["role"] = "system", ["content"] = systemText });
+                }
+                else
+                {
+                    sessions[systemAgent].Insert(systemText, "system");
+                    RecordInput(systemAgent, systemText, "system", new(), false);
+                    SavePresetTrace();
+                }
+                if (command.GetString("request") is { Length: > 0 } systemRequest)
+                    Emit(new() { ["kind"] = "message_accepted", ["request"] = systemRequest, ["chat"] = Workspace.ChatId });
                 break;
             case "branch":
                 if (command.GetString("chat") != Workspace.ChatId)
@@ -940,9 +1076,20 @@ public sealed partial class Engine : IAsyncDisposable
                     break;
                 }
                 var sceneId = command.GetString("conversation");
-                var sceneBlocks = sceneId.Length == 0 ? null : (ensemble ?? throw new InvalidOperationException("Choose an ensemble room.")).Blocks(sceneId);
-                var branch = ConversationVersions.Fork(Workspace, command.GetString("block"),
-                    sessions.Keys.Where(role => role != "preset"), afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks);
+                var markerId = command.GetString("block");
+                var roles = sessions.Keys.Where(role => role != "preset");
+                JsonArray? sceneBlocks = null;
+                (string Id, string Input, JsonArray Attachments, JsonObject? OpenUiAction) branch;
+                lock (Workspace.RoomGate)
+                {
+                    if (sceneId.Length > 0)
+                    {
+                        var room = ensemble ?? throw new InvalidOperationException("Choose an ensemble room.");
+                        sceneBlocks = (JsonArray)room.TraceBlocks(sceneId, "").DeepClone();
+                    }
+                    branch = ConversationVersions.Fork(Workspace, markerId, roles,
+                        afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks, scene: sceneId);
+                }
                 await SelectConversation(Workspace.PresetId, branch.Id, token);
                 if (sceneId.Length > 0)
                 {
@@ -1050,13 +1197,28 @@ public sealed partial class Engine : IAsyncDisposable
 
     private async Task RunMessage(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
         string inputRole = "user", string request = "", JsonObject? openUiAction = null, bool editorTurn = false,
-        bool hiddenInput = false, bool userInitiated = true)
+        bool hiddenInput = false, bool userInitiated = true, bool allowSilence = false, RoomAgentMail? backgroundMail = null)
+    {
+        var gate = (backgroundMail ?? Volatile.Read(ref roomAgentMail))?.Turn(role);
+        if (gate is not null) await gate.WaitAsync(token);
+        try
+        {
+            if (backgroundMail is not null && !sessions[role].PendingSteers().Any()) return;
+            await RunMessageCore(role, input, advanceRequested, attachments, token, inputRole, request, openUiAction,
+                editorTurn, hiddenInput, userInitiated, allowSilence, backgroundMail);
+        }
+        finally { gate?.Release(); }
+    }
+
+    private async Task RunMessageCore(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
+        string inputRole, string request, JsonObject? openUiAction, bool editorTurn, bool hiddenInput, bool userInitiated,
+        bool allowSilence, RoomAgentMail? backgroundMail)
     {
         if (role is not ("chat" or "env" or "preset"))
         {
             throw new ArgumentException("Unknown conversation agent.");
         }
-        if (inputRole is not ("user" or "system") || (inputRole == "system" && attachments.Count > 0) ||
+        if (inputRole is not ("user" or "system") ||
             (string.IsNullOrWhiteSpace(input) && attachments.Count == 0))
             throw new ArgumentException("A message must contain text or supported attachments.");
         var modelInput = input;
@@ -1078,37 +1240,60 @@ public sealed partial class Engine : IAsyncDisposable
         if (role == "chat") session.ConfigureWorldMode(Workspace.AgenticSearch);
         var turn = new TurnInbox(Workspace.ChatId, role, message =>
         {
-            RecordInput(role, message.GetString("text"), message.GetString("role", "user"), new(), false,
-                blockId: message[TurnInbox.QueuedBlockId]?.GetValue<string>(),
-                interjection: message.GetString("role", "user") == "user");
-            return null;
+            var text = message.GetString("text");
+            var kind = message.GetString("role", "user");
+            var block = message.GetString(TurnInbox.QueuedBlockId);
+            var files = message.GetArray("attachments");
+            RecordInput(role, text, kind, files, false, blockId: block, interjection: kind == "user");
+            if (role == "preset") return null;
+            var id = "room-" + block;
+            session.QueueSteer(id, new() { ["role"] = kind, ["content"] = text, ["attachments"] = files.DeepClone() }, signal: false);
+            return id;
         }, preset: Workspace.PresetId, queued: message => PreviewSteer(role, message));
         session.Inbox = turn;
-        BeginInteractiveTurn(turn, editorTurn, userInitiated);
-        var turnStart = role == "preset" ? presetConversation!.Blocks.Count : Workspace.Chat.GetArray("blocks").Count;
+        BeginInteractiveTurn(turn, editorTurn, userInitiated, backgroundMail);
+        var activity = role == "env" ? Volatile.Read(ref roomActivity) : null;
+        activity?.Report(Workspace, "", EnsembleConversation.EnvironmentAgent, "", running: true);
+        int turnStart;
+        lock (role == "preset" ? presetTraceGate : Workspace.RoomGate)
+            turnStart = role == "preset" ? presetConversation!.Blocks.Count : Workspace.Chat.GetArray("blocks").Count;
         string answer;
         var completed = false;
         try
         {
+            string? delivery = null;
             if (!hiddenInput)
-                RecordInput(role, input, inputRole, attachments, inputRole == "user", openUiAction, consumeDraft: inputRole == "user");
+            {
+                var block = JsonValues.NewId();
+                RecordInput(role, input, inputRole, attachments, inputRole == "user", openUiAction, consumeDraft: inputRole == "user", blockId: block);
+                if (role is "chat" or "env")
+                {
+                    delivery = "room-" + block;
+                    session.QueueSteer(delivery, new() { ["role"] = inputRole, ["content"] = modelInput, ["attachments"] = attachments.DeepClone() });
+                }
+            }
             if (request.Length > 0)
                 Emit(new() { ["kind"] = "message_accepted", ["request"] = request, ["chat"] = Workspace.ChatId });
             var worldBefore = Workspace.State;
             var presetNameBefore = Workspace.Config.GetString("name", Workspace.PresetId);
             answer = role switch
             {
-                "env" => await environment!.Run(input, advanceRequested, token, attachments, inputRole),
+                "env" => await environment!.Run(input, advanceRequested, token, attachments, inputRole, allowSilence: true,
+                    privateInput: hiddenInput, inputId: delivery),
                 "preset" => await presets!.Run(input, token, attachments, inputRole, privateInput: hiddenInput),
-                _ => await chat!.Run(modelInput, token, attachments, inputRole, privateInput: hiddenInput)
+                _ => await chat!.Run(modelInput, token, attachments, inputRole, privateInput: hiddenInput, inputId: delivery)
             };
-            if (string.IsNullOrWhiteSpace(answer))
+            if (role == "preset" && !allowSilence && string.IsNullOrWhiteSpace(answer))
                 throw new IOException("The model finished without a visible reply.");
+            if (backgroundMail is not null && (role != "chat" || !Workspace.CopilotEnabled)) answer = "";
             if (!ReferenceEquals(worldBefore, Workspace.State))
                 EmitWorldChanged(request, role);
-            if (role != "preset")
+            if (role != "preset" && !string.IsNullOrWhiteSpace(answer))
             {
-                Workspace.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = "assistant", ["agent"] = role, ["content"] = answer });
+                lock (Workspace.RoomGate)
+                    Workspace.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = "assistant", ["agent"] = role, ["content"] = answer });
+                if (role == "chat") Volatile.Read(ref copilot)?.Observe(Workspace.ChatId, new()
+                { ["id"] = JsonValues.NewId(), ["role"] = "assistant", ["content"] = answer });
             }
             Emit(new() { ["kind"] = "completed", ["agent"] = role, ["text"] = answer }, session.SessionInfo);
             if (role == "preset")
@@ -1124,11 +1309,22 @@ public sealed partial class Engine : IAsyncDisposable
             if (role == "chat" && !hiddenInput) StartTitle(force: false);
             completed = true;
         }
+        catch (Exception error) when (backgroundMail is not null)
+        {
+            FinishPendingTrace(token.IsCancellationRequested ? "Cancelled." : error.Message, role);
+            throw;
+        }
         finally
         {
-            EndInteractiveTurn(turn, session, interrupted: !completed && !token.IsCancellationRequested);
+            activity?.Report(Workspace, "", EnsembleConversation.EnvironmentAgent, "", running: false);
+            EndInteractiveTurn(turn, session, interrupted: !completed && !token.IsCancellationRequested, backgroundMail: backgroundMail);
         }
         RecordReplyEnd(role, turnStart, answer);
+        if (backgroundMail is not null)
+        {
+            Workspace.Save();
+            await Index(Workspace);
+        }
     }
 
     private async Task<JsonArray> PrepareAttachments(JsonArray files, JsonObject context, CancellationToken ct)
@@ -1139,14 +1335,40 @@ public sealed partial class Engine : IAsyncDisposable
         return files;
     }
 
-    private void BeginInteractiveTurn(TurnInbox turn, bool editorTurn = false, bool userInitiated = true)
+    private void SubmitSteer(JsonObject command, string role, TurnInbox? target)
     {
-        Volatile.Write(ref inbox, turn);
+        if (target is null || !ReferenceEquals(target, InteractiveInbox(role)) ||
+            !target.TryPost(command.GetString("chat"), role, (JsonObject)command.DeepClone(),
+                role == "chat" ? command.GetString("conversation") : ""))
+            throw new InvalidOperationException("That conversation is no longer generating.");
+        if (command.GetString("request") is { Length: > 0 } request)
+            Emit(new() { ["kind"] = "steer_accepted", ["request"] = request });
+    }
+
+    private async Task SubmitSteerAttachments(JsonObject command, string role)
+    {
+        try
+        {
+            RequireAgent(command, role);
+            var target = InteractiveInbox(role) ?? throw new InvalidOperationException("That conversation is no longer generating.");
+            command["attachments"] = JsonValues.Clone(await PrepareAttachments(command.GetArray("attachments"), PluginEnvironment(role), lifetime.Token));
+            SubmitSteer(command, role, target);
+        }
+        catch (Exception error)
+        {
+            Emit(new() { ["kind"] = "error", ["request"] = command.GetString("request"), ["message"] = error.Message });
+        }
+    }
+
+    private void BeginInteractiveTurn(TurnInbox turn, bool editorTurn = false, bool userInitiated = true, RoomAgentMail? backgroundMail = null)
+    {
+        if (backgroundMail is null) Volatile.Write(ref inbox, turn);
+        else backgroundMail.SetInbox(turn.Agent, turn);
         Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = true, ["editor_turn"] = editorTurn,
             ["user_initiated"] = userInitiated });
     }
 
-    private void EndInteractiveTurn(TurnInbox turn, AgentSession? session = null, bool interrupted = false)
+    private void EndInteractiveTurn(TurnInbox turn, AgentSession? session = null, bool interrupted = false, RoomAgentMail? backgroundMail = null)
     {
         try
         {
@@ -1155,7 +1377,8 @@ public sealed partial class Engine : IAsyncDisposable
         }
         finally
         {
-            Volatile.Write(ref inbox, null);
+            if (backgroundMail is null) Volatile.Write(ref inbox, null);
+            else backgroundMail.SetInbox(turn.Agent, null);
             Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = false, ["interrupted"] = interrupted });
         }
     }
@@ -1241,60 +1464,76 @@ public sealed partial class Engine : IAsyncDisposable
         {
             ["id"] = message.GetString(TurnInbox.QueuedBlockId), ["kind"] = message.GetString("role", "user"),
             ["agent"] = agent, ["content"] = message.GetString("text"),
+            ["attachments"] = message.GetArray("attachments").DeepClone(),
             ["interjection"] = message.GetString("role", "user") == "user"
         }
     });
 
     private void RecordInput(string agent, string input, string role, JsonArray attachments, bool checkpoint,
-        JsonObject? openUiAction = null, bool consumeDraft = false, string? blockId = null, bool interjection = false)
+        JsonObject? openUiAction = null, bool consumeDraft = false, string? blockId = null, bool interjection = false, string? speaker = null)
     {
-        Workspace.Chat["messages"] ??= new JsonArray();
-        lock (Workspace.RoomGate) Workspace.Chat["blocks"] ??= new JsonArray();
-        var messages = Workspace.Chat.GetArray("messages");
-        var block = new JsonObject { ["id"] = blockId ?? JsonValues.NewId(), ["kind"] = role, ["agent"] = agent, ["content"] = input };
-        if (checkpoint)
+        lock (Workspace.RoomGate)
         {
-            block["version"] = agent == "preset" ? PresetConversation.Capture(Workspace, sessions[agent]) :
-                ConversationVersions.Capture(Workspace, sessions);
-            block["message_index"] = messages.Count;
-        }
-        Workspace.StampMessage(block);
-        var message = new JsonObject { ["role"] = role, ["agent"] = agent, ["content"] = input };
-        if (interjection)
-        {
-            block["interjection"] = true;
-            message["interjection"] = true;
-        }
-        if (openUiAction is not null) block["open_ui_action"] = openUiAction.DeepClone();
-        if (attachments.Count > 0)
-        {
-            block["attachments"] = attachments.DeepClone();
-            message["attachments"] = attachments.DeepClone();
-        }
-        if (agent == "preset")
-        {
-            lock (presetTraceGate)
+            Workspace.Chat["messages"] ??= new JsonArray();
+            Workspace.Chat["blocks"] ??= new JsonArray();
+            var messages = Workspace.Chat.GetArray("messages");
+            var block = new JsonObject { ["id"] = blockId ?? JsonValues.NewId(), ["kind"] = role, ["agent"] = agent, ["content"] = input };
+            if (checkpoint)
             {
-                presetConversation!.Blocks.AddNode(block);
-                presetConversation.Save();
-                if (consumeDraft) presetConversation.ConsumeDraft();
+                block["version"] = agent == "preset" ? PresetConversation.Capture(Workspace, sessions[agent]) :
+                    ConversationVersions.Capture(Workspace, sessions);
+                block["message_index"] = messages.Count;
             }
+            Workspace.StampMessage(block);
+            var message = new JsonObject { ["role"] = role, ["agent"] = agent, ["content"] = input };
+            if (speaker is not null)
+            {
+                block["speaker"] = speaker;
+                message["speaker"] = speaker;
+                message["id"] = block.GetString("id");
+                message["sent_at_ms"] = block["sent_at_ms"]!.DeepClone();
+            }
+            if (interjection)
+            {
+                block["interjection"] = true;
+                message["interjection"] = true;
+            }
+            if (openUiAction is not null) block["open_ui_action"] = openUiAction.DeepClone();
+            if (attachments.Count > 0)
+            {
+                block["attachments"] = attachments.DeepClone();
+                message["attachments"] = attachments.DeepClone();
+            }
+            if (agent == "preset")
+            {
+                lock (presetTraceGate)
+                {
+                    presetConversation!.Blocks.AddNode(block);
+                    presetConversation.Save();
+                    if (consumeDraft) presetConversation.ConsumeDraft();
+                }
+            }
+            else
+            {
+                if (consumeDraft && Workspace.Chat["draft"].GetString("agent", "chat") == agent) Workspace.Chat.Remove("draft");
+                messages.AddNode(message);
+                Workspace.Chat.GetArray("blocks").AddNode(block);
+                Workspace.Save();
+            }
+            var item = new JsonObject { ["kind"] = role, ["agent"] = agent, ["text"] = input, ["block"] = block.GetString("id"),
+                ["version"] = block.GetString("version"), ["attachments"] = attachments.DeepClone() };
+            item["sent_at_ms"] = block["sent_at_ms"]!.DeepClone();
+            if (speaker is not null) item["speaker"] = speaker;
+            if (interjection) item["interjection"] = true;
+            Emit(item);
         }
-        else
-        {
-            if (consumeDraft && Workspace.Chat["draft"].GetString("agent", "chat") == agent) Workspace.Chat.Remove("draft");
-            messages.AddNode(message);
-            lock (Workspace.RoomGate) Workspace.Chat.GetArray("blocks").AddNode(block);
-            Workspace.Save();
-        }
-        var item = new JsonObject { ["kind"] = role, ["agent"] = agent, ["text"] = input, ["block"] = block.GetString("id"),
-            ["version"] = block.GetString("version"), ["attachments"] = attachments.DeepClone() };
-        item["sent_at_ms"] = block["sent_at_ms"]!.DeepClone();
-        if (interjection) item["interjection"] = true;
-        Emit(item);
     }
 
-    private void EmitConfig() => Emit(new() { ["kind"] = "preset_config", ["config"] = Workspace.Config.DeepClone() });
+    private void EmitConfig()
+    {
+        Emit(new() { ["kind"] = "preset_config", ["config"] = Workspace.Config.DeepClone() });
+        SyncCopilot();
+    }
 
     private void EmitWorldChanged(string request, string agent = "") => Emit(new()
     {
@@ -1379,9 +1618,10 @@ public sealed partial class Engine : IAsyncDisposable
         try { active?.Cancel(); } catch (ObjectDisposedException) { }
         commands.Writer.TryComplete();
         await worker;
-        CloseRoomCharacters();
+        CloseRoomAgents();
         await Task.WhenAll(containers.Shutdown(), presetContainers.Shutdown());
         await pluginAgents.Drain();
+        await DrainModelHelp();
         await plugins.DisposeAsync();
         await CloseTemporarySessions();
         if (!catalog.IsFaulted)

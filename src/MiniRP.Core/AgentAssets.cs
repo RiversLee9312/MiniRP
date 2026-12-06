@@ -5,23 +5,59 @@ namespace MiniRP.Core;
 
 internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string directory,
     Func<JsonObject> environment, Func<Workspace>? workspace = null, PresetResearch? presetResearch = null,
-    bool protectDraftAssets = false)
+    bool protectDraftAssets = false, string role = "")
 {
     private const string Grants = "_context/asset-grants";
     private const string FileGrants = "_context/asset-file/";
     private const string ResearchGrants = "_context/research-asset/";
+    private const string ReceivedGrants = "_context/received-asset/";
+    internal static readonly AsyncLocal<AgentAssets?> Sending = new();
     private readonly MessageAttachments files = new(directory);
     private readonly AgentAssetStorage storage = new(runtime, db, directory, protectDraftAssets);
     private static readonly Regex AssetLinks = new(@"minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+", RegexOptions.NonBacktracking);
     internal Task<JsonNode?> Manage(string tool, JsonObject args, CancellationToken ct) => storage.Manage(tool, args, Open, ct);
     internal AgentToolOutput Output => new(storage);
     internal string DatabasePath => db.Path;
+    internal JsonObject LibraryEnvironment(string? agentRole = null)
+    {
+        var scope = (JsonObject)environment().DeepClone();
+        scope["_library_role"] = agentRole ?? LibraryRole;
+        return scope;
+    }
+    private string LibraryRole => role.Length > 0 ? role : environment().GetString("agent");
+    private bool CanUseLibrary(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, LibraryRole, write);
+    internal PresetKnowledge? Knowledge => environment().GetString("preset") is { } preset && WorkspaceIds.IsValid(preset)
+        ? new(Path.GetDirectoryName(Path.GetFullPath(directory))!, preset) : null;
     internal PresetResearch? PresetResearch => presetResearch;
     internal PluginProjectAssets? Project { get; private set; }
     internal PluginDevelopmentProject? Development { get; private set; }
     internal sealed record Reading(JsonObject Result, JsonObject? Attachment = null);
     internal sealed record ResearchScope(SearchTurn Turn, PageSource Source);
     internal ResearchScope? Research { get; set; }
+    internal JsonObject? StagedFacts { get; set; }
+
+    private Workspace? CurrentRoom()
+    {
+        var owner = workspace?.Invoke();
+        var context = environment();
+        return owner is not null && owner.ChatId.Length > 0 && owner.PresetId == context.GetString("preset") &&
+            owner.ChatId == context.GetString("room", context.GetString("chat")) ? owner : null;
+    }
+
+    internal RoomFacts? Facts => StagedFacts is { } staged ? new(staged) : CurrentRoom() is { } owner ? new(owner.State) : null;
+
+    internal JsonObject EditFacts(Func<RoomFacts, JsonObject> edit)
+    {
+        if (StagedFacts is { } staged) return edit(new(staged));
+        var room = CurrentRoom() ?? throw MissingGrant();
+        lock (room.RoomGate)
+        {
+            var state = (JsonObject)room.State.DeepClone();
+            var result = edit(new(state));
+            room.Commit(state);
+            return result;
+        }
+    }
 
     internal PluginProjectAssets BindProject(string root, string id, string preset, string name, PluginDevelopmentProject? development = null)
     {
@@ -29,19 +65,25 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         return Project = new PluginProjectAssets(root, id, preset, name, db, storage, Open);
     }
 
-    private ResearchAssets? CurrentResearch()
+    internal ResearchAssets? CurrentResearch(bool migrate = false)
     {
         if (Research is { } active) return active.Turn.Assets;
         if (presetResearch is not null) return presetResearch.Assets();
-        var owner = workspace?.Invoke();
-        var context = environment();
-        return owner is not null && owner.ChatId.Length > 0 && owner.PresetId == context.GetString("preset") &&
-            owner.ChatId == context.GetString("room", context.GetString("chat"))
-            ? new ResearchAssets(owner, owner.State) : null;
+        var room = CurrentRoom();
+        if (room is null) return null;
+        if (!migrate || !ResearchAssets.NeedsMigration(room.State)) return new(room, room.State);
+        lock (room.RoomGate)
+        {
+            var state = (JsonObject)room.State.DeepClone();
+            var store = new ResearchAssets(room, state);
+            store.Migrate();
+            if (store.Changed) room.Commit(state);
+            return store;
+        }
     }
 
     private ResearchAssets ResearchFor(string url) =>
-        db.Get(ResearchGrants + url) is not null && CurrentResearch() is { } store && store.Contains(url)
+        CanUseLibrary("research") && db.Get(ResearchGrants + url) is not null && CurrentResearch() is { } store && store.Contains(url)
             ? store : throw MissingGrant();
 
     internal void GrantResearch(string url)
@@ -72,9 +114,63 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal void RegisterMessage(JsonObject message)
     {
-        if (message.GetBoolean("_harness_asset") || message.GetString("role") != "user") return;
+        var role = message.GetString("role");
+        if (message.GetBoolean("_harness_asset") || role is not ("user" or "system")) return;
+        if (role == "user") RegisterForwarded(message.GetObject("_shared_assets"));
         foreach (var file in message.GetArray("attachments").OfType<JsonObject>())
             if (!MessageAttachments.IsQuote(file)) file["url"] = StoreFile(file);
+    }
+
+    internal JsonObject Forward(string text)
+    {
+        var shared = new JsonObject();
+        var grants = Load();
+        foreach (var candidate in PublishedUrls(text).Distinct(StringComparer.Ordinal).Take(32))
+        {
+            Add(candidate);
+            if (!shared.ContainsKey(candidate) && candidate.EndsWith('.')) Add(candidate.TrimEnd('.'));
+        }
+        return new() { ["preset"] = environment().GetString("preset"), ["items"] = shared };
+
+        void Add(string url)
+        {
+            if ((storage.Find(url) ?? ReceivedFile(url)) is { } owned)
+                shared[url] = new JsonObject { ["file"] = owned.DeepClone() };
+            else if (FileGrant(url) is { } file)
+                shared[url] = new JsonObject { ["file"] = file.DeepClone() };
+            else if (ResearchAssets.IsUrl(url) && db.Get(ResearchGrants + url) is not null && CurrentResearch()?.Contains(url) == true)
+                shared[url] = new JsonObject { ["research"] = true };
+            else if (grants[url] is JsonObject grant)
+            {
+                var copy = (JsonObject)grant.DeepClone();
+                copy["read_only"] = true;
+                shared[url] = copy;
+            }
+        }
+    }
+
+    private void RegisterForwarded(JsonObject shared)
+    {
+        var preset = environment().GetString("preset");
+        if (preset.Length == 0 || shared.GetString("preset") != preset) return;
+        foreach (var (url, grant) in shared.GetObject("items"))
+            if (grant?["file"] is JsonObject file)
+            {
+                if (MessageAttachments.IsAttachmentUrl(url))
+                    db.Write(FileGrants + Workspace.Safe(file.GetString("id")), JsonValues.Serialize(file), internalWrite: true);
+                else if (AgentAssetStorage.IsUrl(url))
+                    db.Write(ReceivedGrants + url, JsonValues.Serialize(file), internalWrite: true);
+            }
+            else if (grant.GetBoolean("research")) GrantResearch(url);
+            else if (grant is JsonObject package && package.GetString("package").Length > 0)
+                MergeGrants(db, new() { [url] = package.DeepClone() }, replace: false);
+    }
+
+    private JsonObject? ReceivedFile(string url)
+    {
+        if (db.Get(ReceivedGrants + url) is not { } metadata) return null;
+        var file = JsonValues.ParseObject(metadata);
+        return (file["expires_at"]?.GetValue<long>() ?? long.MaxValue) > DateTimeOffset.UtcNow.ToUnixTimeSeconds() ? file : null;
     }
 
     private JsonObject? FileGrant(string url)
@@ -106,7 +202,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                 Open(url, new());
                 continue;
             }
-            runtime.OpenAgentAsset(url, publisher.PackageName, publisher.Signer, environment());
+            runtime.OpenAgentAsset(url, publisher.PackageName, publisher.Signer, LibraryEnvironment());
             pending[url] = new JsonObject { ["package"] = publisher.PackageName, ["signer"] = publisher.Signer };
         }
         if (pending.Count > 0) MergeGrants(db, pending);
@@ -131,23 +227,46 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                     break;
                 case JsonValue value when value.TryGetValue<string>(out var url) &&
                     PluginUrls.Route(url, "assets").Length > 0:
-                    if (AgentAssetStorage.IsUrl(url) ? storage.Find(url) is not null :
+                    if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal) ||
+                        CanReferenceCoreLibrary(url) ||
+                        (AgentAssetStorage.IsUrl(url) ? (storage.Find(url) ?? ReceivedFile(url)) is not null :
                         ResearchAssets.IsUrl(url) ? db.Get(ResearchGrants + url) is not null && CurrentResearch()?.Contains(url) == true :
-                        MessageAttachments.IsAttachmentUrl(url) ? FileGrant(url) is not null : grants.ContainsKey(url))
+                        MessageAttachments.IsAttachmentUrl(url) ? FileGrant(url) is not null : grants.ContainsKey(url)))
                         allowed.Add(url);
                     break;
             }
         }
     }
 
+    private bool CanReferenceCoreLibrary(string url) =>
+        RoomFacts.IsUrl(url) ? CanUseLibrary(RoomFacts.Key) && Facts?.Contains(url) == true :
+        url == ResearchAssets.Library ? CanUseLibrary("research") && CurrentResearch() is not null :
+        url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && CanUseLibrary("preset") && Knowledge?.CanReference(url) == true;
+
     internal PluginRuntime.AssetContent Open(string url, JsonObject options)
     {
-        if (AgentAssetStorage.IsUrl(url)) return storage.Open(url);
-        if (ResearchAssets.IsUrl(url)) return ResearchFor(url).Open(url);
+        if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal)) return PluginDevelopmentDocs.Open(url);
+        if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal))
+        {
+            if (!CanReferenceCoreLibrary(url)) throw MissingGrant();
+            if (RoomFacts.IsUrl(url)) return Facts!.Open(url);
+            if (url == ResearchAssets.Library)
+            {
+                var entries = CurrentResearch(true)!.Entries(default);
+                var contents = string.Join('\n', entries.Select(entry => $"- {entry.Title}: {entry.Url}"));
+                return PresetKnowledge.TextAsset("# Research cache\n\n" + contents, "research-cache.md");
+            }
+            return Knowledge!.Open(url);
+        }
+        if (AgentAssetStorage.IsUrl(url))
+            return storage.Find(url) is not null ? storage.Open(url) :
+                runtime.OpenAttachmentAsset(ReceivedFile(url) ?? throw MissingGrant()) with { Writable = false };
+        if (ResearchAssets.IsUrl(url)) return ResearchFor(url).Open(url) with { Writable = CanUseLibrary("research", write: true) };
         if (MessageAttachments.IsAttachmentUrl(url))
             return runtime.OpenAttachmentAsset(FileGrant(url) ?? throw MissingGrant());
         var grant = Load()[url] as JsonObject ?? throw MissingGrant();
-        return runtime.OpenAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), environment(), options);
+        var asset = runtime.OpenAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment(), options);
+        return grant.GetBoolean("read_only") ? asset with { Writable = false } : asset;
     }
 
     internal PluginRuntime.AssetWatchState Watch(string url)
@@ -162,9 +281,10 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     {
         if (protectDraftAssets) PluginProjectAssets.RequireWritable(db, url);
         if (AgentAssetStorage.IsUrl(url)) return storage.Edit(method, url, args, ct);
-        if (ResearchAssets.IsUrl(url)) return ResearchFor(url).Edit(method, url, args, ct);
+        if (ResearchAssets.IsUrl(url)) return EditResearch(url, (store, token) => store.Edit(method, url, args, token), ct);
         var grant = Load()[url] as JsonObject ?? throw MissingGrant();
-        return runtime.EditAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), environment(), method, args, ct);
+        if (grant.GetBoolean("read_only")) throw new UnauthorizedAccessException("The agent shared read access to this Asset.");
+        return runtime.EditAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment(), method, args, ct);
     }
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareWrite(string url)
@@ -177,11 +297,34 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         }
         if (ResearchAssets.IsUrl(url))
         {
-            var research = ResearchFor(url);
-            return (input, ct) => research.Import(url, input, ct);
+            RequireResearchWrite(url);
+            return (input, ct) => EditResearch(url, (store, token) => store.Import(url, input, token), ct);
         }
         var grant = Load()[url] as JsonObject ?? throw MissingGrant();
-        return runtime.PrepareAssetWrite(url, grant.GetString("package"), grant.GetString("signer"), environment());
+        if (grant.GetBoolean("read_only")) throw new UnauthorizedAccessException("The agent shared read access to this Asset.");
+        return runtime.PrepareAssetWrite(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment());
+    }
+
+    private ResearchAssets RequireResearchWrite(string url) => CanUseLibrary("research", write: true) ? ResearchFor(url) : throw MissingGrant();
+
+    internal async Task<JsonObject> EditResearch(string url, Func<ResearchAssets, CancellationToken, Task<JsonObject>> edit, CancellationToken ct)
+    {
+        var store = RequireResearchWrite(url);
+        if (Research is not null || presetResearch is not null) return await edit(store, ct);
+        var room = CurrentRoom() ?? throw MissingGrant();
+        var initial = room.State;
+        var staged = new ResearchAssets(room, (JsonObject)initial.DeepClone());
+        var result = await edit(staged, ct);
+        lock (room.RoomGate)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (CurrentRoom() != room || !JsonNode.DeepEquals(initial[ResearchAssets.Index]?[url], room.State[ResearchAssets.Index]?[url]))
+                throw new InvalidOperationException("The cached entry changed while you were editing it. Read it again before retrying.");
+            var current = (JsonObject)room.State.DeepClone();
+            current[ResearchAssets.Index]![url] = staged.Published(url);
+            room.Commit(current);
+        }
+        return result;
     }
 
     private static UnauthorizedAccessException MissingGrant() => new("Use an Asset URL supplied in this session.");
@@ -194,13 +337,21 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         {
             if (result.Count >= 64) break;
             if (result.ContainsKey(url)) continue;
-            if ((storage.Find(url) ?? FileGrant(url)) is { } file)
+            if ((storage.Find(url) ?? ReceivedFile(url) ?? FileGrant(url)) is { } file)
                 result[url] = new JsonObject { ["attachment"] = file };
+            else if (RoomFacts.IsUrl(url) && CanReferenceCoreLibrary(url))
+                result[url] = new JsonObject { ["room_facts"] = true };
+            else if (url != ResearchAssets.Library && url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && CanReferenceCoreLibrary(url))
+                result[url] = new JsonObject { ["preset_knowledge"] = true };
             else if (ResearchAssets.IsUrl(url) && db.Get(ResearchGrants + url) is not null &&
                      CurrentResearch()?.Published(url) is { } research)
                 result[url] = new JsonObject { ["research"] = research };
             else if (grants[url] is JsonObject grant)
-                result[url] = new JsonObject { ["plugin"] = grant.DeepClone() };
+            {
+                var copy = (JsonObject)grant.DeepClone();
+                copy["environment"] ??= new JsonObject { ["_library_role"] = LibraryRole };
+                result[url] = new JsonObject { ["plugin"] = copy };
+            }
         }
         return result;
     }

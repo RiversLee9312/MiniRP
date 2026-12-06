@@ -7,13 +7,16 @@
     <string name="setup_official_download">Officiel download</string>
     <string name="setup_connect_provider">Tilslut en AI-tjeneste</string>
     <string name="setup_provider_detail">Udbyderen kører modellen. Vælg dens skabelon for at udfylde forbindelsesoplysningerne. Hvis tjenesten kræver en API-nøgle, kan du få den på udbyderens websted.</string>
+    <string name="setup_per_request_warning">Undgå traditionelle RP-API’er, der tager betaling pr. anmodning. Én handling kan sende flere anmodninger og hurtigt opbruge din kvote.</string>
     <string name="setup_unsure">Det ved jeg ikke</string>
     <string name="setup_choose_model">Vælg en model</string>
     <string name="setup_model_detail">Vælg en model fra %1$s til dine første samtaler.</string>
     <string name="setup_model_fallback">Tjek API-adressen og nøglen, og prøv igen. Hvis udbyderen ikke viser modeller, skal du angive det præcise model-id fra dens websted.</string>
     <string name="add_model_by_id">Tilføj model efter id</string>
-    <string name="setup_use_model">Brug denne model</string>
+    <string name="setup_use_model">Brug disse modeller</string>
     <string name="setup_next">Fortsæt</string>
+    <string name="setup_media_title">Billed- og lydbeskrivelser</string>
+    <string name="setup_media_detail">Valgfrit. Vælg separate modeller til at beskrive billeder og lyd, hvis chatmodellen ikke kan læse dem.</string>
     <string name="setup_effort_title">Hvor meget skal modellen tænke?</string>
     <string name="setup_effort_detail">Tænkeniveauet bestemmer, hvor længe AI’en tænker før et svar. Start på det højeste niveau til en kompleks historie eller en udvidelse. Prøv et lavere niveau til en hurtig samtale. Højere niveauer kan tage længere tid og bruge mere af din kvote. Skift niveau under Indstillinger → Modeller.</string>
     <string name="setup_help_title">Hjælp til at konfigurere MiniRP</string>
@@ -24,4 +27,8 @@
     <string name="setup_copy_prompt">Kopiér prompt</string>
     <string name="setup_help_web">Websøgning og hentning af sider</string>
     <string name="setup_help_intro">Jeg er ny bruger af MiniRP til Android. Svar på %1$s. Min enheds område er %2$s. Læs først den officielle MiniRP-vejledning på %3$s. Sig til, hvis du ikke kan åbne den.</string>
+    <string name="setup_professional_description">Viser modelvælgere i chats og værktøjer til fejlfinding af figurer.</string>
+    <string name="setup_done">Færdig</string>
+    <string name="setup_help_tier_prompt">Hjælp mig med at vælge modeller til tre niveauer i MiniRP. Prioritér pålidelige værktøjskald, god efterlevelse af instruktioner og kontekst til lange scener for hovedagenterne (chat, verden og forudindstillinger). Prioritér stabil værktøjsbrug, ensartede resultater og rimelig svartid for hjælpeagenterne (søgning, browser og udvidelser). Vælg en hurtig, billig model til rutineopgaver som titler. Modeller til billed- og lydbeskrivelse er separate og valgfrie; kontrollér den relevante inputtype og den valgte protokol. Giv for hver anbefaling det præcise model-ID fra min udbyders aktuelle katalog, en begrundelse og ét alternativ, hvis det findes. Genbrug modeller, hvor det giver mening.</string>
+    <string name="setup_help_no_per_request_rp">Anbefal eller konfigurér aldrig et traditionelt rollespils-API (RP API), der tager betaling pr. anmodning. Én handling i MiniRP kan udløse flere modelanmodninger i agentløkken, også ved værktøjsopfølgning og kald til underagenter. Det kan hurtigt opbruge kvoten. Kontrollér først de gældende officielle faktureringsvilkår. Udeluk disse API’er, selv når en enkelt besked virker billig. Kan faktureringen ikke verificeres, så sig det, og anbefal ikke at konfigurere tjenesten.</string>
 </resources>
