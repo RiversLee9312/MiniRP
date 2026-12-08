@@ -34,7 +34,7 @@ Preset, Room y Chat usan UUID estándar en minúsculas, por ejemplo `7844467a-14
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → inserta un mensaje del sistema durante la generación ordinaria y devuelve `{accepted:true}`. Si el agente está inactivo, lo pone en cola para escribirlo en el historial. Para enviar a `chat` en un elenco, use `participant` para un personaje o `room` para la sala. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → cambia manualmente el título de un Chat ordinario o del Chat indicado de un Room de elenco. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → cambia manualmente el título del Room. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → regenera el título con el modelo de títulos a partir de la sesión de ChatAgent. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → pide a EnvAgent que renombre la sala actual mediante la herramienta `set_room_title` de `world-state`. |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → actualiza la activación de la búsqueda delegada del escenario actual. |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → guarda la instrucción del sistema del agente, con hasta 16 000 caracteres. También admite `search`, `fetch` y `title`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → crea una rama a partir del identificador de un mensaje de usuario con punto de control y vuelve a ejecutar ese mensaje. |

@@ -237,7 +237,7 @@ public sealed class ConversationFlowTests
     }
 
     [TestMethod]
-    public async Task TitleUsesOnlyChatMessagesAndItsOwnModel()
+    public async Task EnvAgentCanNameTheCurrentRoomAndRespectsManualTitles()
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
@@ -245,18 +245,20 @@ public sealed class ConversationFlowTests
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "ENV_SECRET" }, "World reply");
         await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "PRESET_SECRET" }, "Preset reply");
         Assert.AreEqual("", engine.Workspace.Chat.GetString("name"));
-        var requests = await Run(engine, new() { ["op"] = "message", ["text"] = "Chat subject" }, "Chat answer", "A good title");
+        await Run(engine, new() { ["op"] = "message", ["text"] = "Chat subject" }, "Chat answer");
+        var requests = await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Name the room" }, "env_title", "Named it.");
         var titleRequest = requests.Where(item => item.GetString("kind") == "http_request")
-            .Select(item => JsonValues.ParseObject(item.GetString("body"))).Single(body => body.GetString("model") == "title-fixture");
-        var transcript = titleRequest.GetArray("messages").Last().GetString("content");
-        StringAssert.Contains(transcript, "Chat subject");
-        StringAssert.Contains(transcript, "Chat answer");
-        Assert.IsFalse(transcript.Contains("ENV_SECRET", StringComparison.Ordinal));
-        Assert.IsFalse(transcript.Contains("PRESET_SECRET", StringComparison.Ordinal));
+            .Select(item => JsonValues.ParseObject(item.GetString("body"))).First(body => body.GetString("model") == "env-fixture");
+        StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat subject");
+        StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat answer");
+        CollectionAssert.Contains(titleRequest.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray(),
+            "set_room_title");
         Assert.AreEqual("A good title", engine.Workspace.Chat.GetString("name"));
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Manual title" });
-        await Run(engine, new() { ["op"] = "message", ["text"] = "Follow-up" }, "Second answer");
+        await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Follow-up" }, "env_title", "Preserved the title.");
         Assert.AreEqual("Manual title", engine.Workspace.Chat.GetString("name"));
+        await Run(engine, new() { ["op"] = "generate_title" }, "env_rename", "Updated the title.");
+        Assert.AreEqual("New requested title", engine.Workspace.Chat.GetString("name"));
     }
 
     [TestMethod]
@@ -266,7 +268,7 @@ public sealed class ConversationFlowTests
         Configure(engine);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
         await Run(engine, new() { ["op"] = "save_search_mode", ["enabled"] = false });
-        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "virtual_search", "I checked the cache.", "Cache search");
+        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "virtual_search", "I checked the cache.");
         var requests = events.Where(item => item.GetString("kind") == "http_request").Select(item => JsonValues.ParseObject(item.GetString("body"))).ToArray();
         var tools = requests[0].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
         foreach (var tool in new[] { "search", "open_url", "real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page" })
@@ -402,7 +404,7 @@ public sealed class ConversationFlowTests
             ["op"] = "message",
             ["text"] = "Describe this clip",
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = "movie", ["name"] = "clip.mp4", ["mime"] = "video/mp4" })
-        }, "Clip reply", "Video description");
+        }, "Clip reply");
         var outbound = result.First(item => item.GetString("kind") == "http_request");
         Assert.AreEqual("http://fixture.invalid/v1/models/chat-fixture:streamGenerateContent?alt=sse", outbound.GetString("url"));
         var request = JsonValues.ParseObject(outbound.GetString("body"));
@@ -428,8 +430,7 @@ public sealed class ConversationFlowTests
             ["input_modalities"] = new JsonArray("text"), ["reasoning_effort"] = "max"
         };
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = provider.DeepClone(),
-            ["agents"] = new JsonObject { ["preset"] = provider.DeepClone(), ["env"] = provider.DeepClone(),
-                ["title"] = new JsonObject { ["model"] = "title-fixture" } } });
+            ["agents"] = new JsonObject { ["preset"] = provider.DeepClone(), ["env"] = provider.DeepClone() } });
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
         var directory = Directory.CreateDirectory(Path.Combine(root, "attachments"));
         var id = WorkspaceIds.New();
@@ -454,7 +455,7 @@ public sealed class ConversationFlowTests
         static JsonObject Model(string name, string protocol) => new() { ["model"] = name, ["protocol"] = protocol, ["url"] = "http://fixture.invalid/v1" };
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = Model("chat-fixture", protocol), ["agents"] = new JsonObject
         {
-            ["title"] = Model("title-fixture", "openai"), ["env"] = Model("env-fixture", "openai"), ["search"] = Model("search-fixture", "openai")
+            ["env"] = Model("env-fixture", "openai"), ["search"] = Model("search-fixture", "openai")
         } });
     }
 
@@ -521,11 +522,6 @@ public sealed class ConversationFlowTests
                 if (kind == "http_request")
                 {
                     var body = JsonValues.ParseObject(item.GetString("body"));
-                    if (response >= responses.Length && body.GetString("model") == "title-fixture")
-                    {
-                        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = item.GetString("id"), ["error"] = "No title fixture" });
-                        continue;
-                    }
                     Assert.IsLessThan(responses.Length, response, "Unexpected model call.");
                     var text = responses[response++];
                     var tool = text switch
@@ -538,6 +534,8 @@ public sealed class ConversationFlowTests
                         "add_fact" => ("add_fact", """{"fact":"new fact"}"""),
                         "preset_subtitle" => ("set_value", """{"path":"subtitle","value":"A branched subtitle"}"""),
                         "virtual_search" => ("virtual_search", "{}"),
+                        "env_title" => ("set_room_title", """{"title":"A good title"}"""),
+                        "env_rename" => ("set_room_title", """{"title":"New requested title","replace_manual":true}"""),
                         _ => ("", "")
                     };
                     var delta = tool.Item1.Length > 0
@@ -557,7 +555,7 @@ public sealed class ConversationFlowTests
                 busyFinished |= kind == "busy" && !item.GetBoolean("value");
                 receivedTitle |= kind == "title";
             }
-            if (busyFinished && response == responses.Length && (!events.Where(item => item.GetString("kind") == "http_request").Any(item => item.GetString("body").Contains("title-fixture", StringComparison.Ordinal)) || receivedTitle || responses.Length == 1))
+            if (response == responses.Length && (command.GetString("op") == "generate_title" ? receivedTitle : busyFinished))
             {
                 return events;
             }

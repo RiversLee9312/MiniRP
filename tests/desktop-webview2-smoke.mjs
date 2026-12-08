@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace, smokeScratch } from "./smoke-storage.mjs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 
 assert.equal(process.platform, "win32", "The Evergreen smoke test runs on Windows.");
 const helper = resolve(process.argv[2] ?? "artifacts/desktop/win-x64/browser/minirp-webview2.exe");
-const root = await mkdtemp(join(await realpath(tmpdir()), "minirp-webview2-qa-"));
+const root = await createSmokeWorkspace("minirp-webview2-qa-");
 const children = new Set();
 const connections = new Set();
 let selected;
@@ -195,7 +195,7 @@ try {
   await Promise.allSettled([...children].map(({ exit }) => exit));
   service.closeAllConnections();
   service.close();
-  const path = relative(await realpath(tmpdir()), await realpath(root));
+  const path = relative(await smokeScratch(), await realpath(root));
   if (/^minirp-webview2-qa-[^\\/]+$/.test(path))
     await rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
 }

@@ -75,7 +75,8 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
   const [position, setPosition] = useState({ visible: false, current: 0, first: 0, last: 0, height: 0, railStart: 0, railTop: 0 });
   const [hover, setHover] = useState(null);
   const [seek, setSeek] = useState(null);
-  const rowFor = (turn) => document.getElementById(rowPrefix + turn.id);
+  const rowFor = (turn) => document.getElementById(rowPrefix + turn.id) ??
+    scroller.current?.querySelector(`[data-trace-rows~="${CSS.escape(turn.id)}"]`);
 
   function pointerIndex(clientY, draggingOutside = false) {
     const rail = viewport.current;
@@ -242,6 +243,7 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
       if (event.key === "Home") {
         goTo(0, true);
         revealTurn(0);
+        if (before && !loadingOlder) void loadOlder();
       } else {
         setSeek(null);
         if (event.key === "End") element.scrollTop = scrollRange(element);

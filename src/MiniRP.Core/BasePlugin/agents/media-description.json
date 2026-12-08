@@ -1,0 +1,5 @@
+{
+  "name": "Media description agent",
+  "role": "media-description",
+  "instructions": "Describe the supplied media."
+}

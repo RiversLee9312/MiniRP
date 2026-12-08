@@ -328,16 +328,16 @@ public sealed class ModelRecoveryTests
             var model = Model(port);
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "", () => workspace);
             var pages = new PageSource(port, new BrowserAgent(port, _ => throw new AssertFailedException("Unexpected browser job.")), () => new());
-            var coordinator = new PluginAgentCoordinator(root, factory, runtime, () => model.SelectedProvider, (_, _) => pages,
+            var coordinator = new SubagentCoordinator(root, factory, runtime, _ => model.SelectedProvider, (_, _, _) => pages,
                 () => { }, _ => { }, token);
             var context = new JsonObject { ["agent"] = "preset", ["preset"] = preset };
             void Trace(JsonObject item)
             {
                 if (item.GetString("kind") == "plugin_agent_status") statuses.Writer.TryWrite(item);
             }
-            Task<JsonNode?> Execute(JsonObject command) => coordinator.Execute(context, command, Trace, null, token);
+            Task<JsonNode?> Execute(JsonObject command) => coordinator.Execute(context, command, Trace, token);
 
-            var created = await Execute(new() { ["action"] = "subagent_spawn", ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
+            var created = await Execute(new() { ["action"] = "subagent_spawn", ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
             var id = created.GetString("id");
             Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             var request = await requests.Reader.ReadAsync(token);
@@ -353,18 +353,18 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual(id, interrupted.GetString("plugin_agent"));
             using (var owner = MemoryDb.ReadOnly(presetDatabase))
             {
-                var report = owner.Get("_context/inbox/plugin-agent-" + interrupted.GetString("plugin_run"));
-                StringAssert.Contains(report, "subagent_send using the same worker ID " + id);
+                var report = owner.Get(AgentSession.NotificationPrefix + "run-" + interrupted.GetString("plugin_run"));
+                StringAssert.Contains(report, id);
             }
             var workers = (JsonArray)(await Execute(new() { ["action"] = "subagent_list" }))!;
             Assert.AreEqual("interrupted", workers.Single().GetString("status"));
-            await Execute(new() { ["action"] = "subagent_send", ["id"] = id, ["message"] = "Describe the saved fixture." });
+            await new AgentSkill.Turn([coordinator.Communication(preset, Trace)]).Invoke("send_message", new() { ["to"] = id, ["text"] = "Describe the saved fixture." }, token);
             var restarted = await statuses.Reader.ReadAsync(token);
             Assert.AreEqual(id, restarted.GetString("plugin_agent"));
             Assert.AreEqual("running", restarted.GetString("status"));
             request = await requests.Reader.ReadAsync(token);
             var messages = Messages(request);
-            Assert.IsTrue(messages.Any(message => message.GetString("content") == "Describe the saved fixture."));
+            Assert.IsTrue(messages.Any(message => message.GetString("content").Contains("Describe the saved fixture.", StringComparison.Ordinal)));
             Assert.AreEqual(1, messages.Count(message => message.GetString("tool_call_id") == "persisted-write"));
             Frame(port, request, new() { ["content"] = "The fixture is saved." });
             Assert.AreEqual("finished", (await statuses.Reader.ReadAsync(token)).GetString("status"));

@@ -244,6 +244,7 @@
     <string name="copilot_idle">Valmiustilassa</string>
     <string name="copilot_waiting_for_characters">Odotetaan, että muut hahmot ovat valmiita</string>
     <string name="copilot_minimize">Pienennä Copilot</string>
+    <string name="copilot_minimize_hint">Osallistu tarinaan Copilotin kautta. Avaa se uudelleen valitsemalla kelluva Copilot-ikkuna.</string>
     <string name="copilot_history">Copilotin historia</string>
     <string name="copilot_trace">Copilotin jäljitys</string>
     <string name="copilot_showing">Näytetään %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Toista</string>
     <string name="audio_pause">Keskeytä</string>
     <string name="audio_position">Toistokohta</string>
+    <string name="audio_volume">Äänenvoimakkuus</string>
+    <string name="media_playback_speed">Toistonopeus</string>
     <string name="transcript_position">Vieritä keskusteluhistoriaa</string>
     <string name="browser_runtime_title">Selainkomponentti</string>
     <string name="browser_runtime_explanation">MiniRP tarvitsee CEF:n WebUI:n avaamiseen ja verkkosivujen noutamiseen. Latauksen koko: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Tarkista hahmojen valmius uudelleen</string>
     <string name="room_story_advancing">Tarina etenee</string>
     <string name="share_room">Jaa huone</string>
+    <string name="model_media_input">Mediasyöte</string>
 </resources>

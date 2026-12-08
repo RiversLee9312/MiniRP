@@ -6,10 +6,9 @@ internal static class BuiltInSkillIds
 
     internal static string Current(string id) => id switch
     {
-        "base-plugin-development" or "plugin-development" => "subagent",
+        "base-plugin-development" or "plugin-development" or "subagent" => "subagents",
         "base-plugin-project" or "plugin-project" or "project_assets" => PluginDev,
-        "base-plugin-docs" => "plugin-docs",
-        "base-preset-docs" => "preset-docs",
+        "base-plugin-docs" or "base-preset-docs" or "preset-docs" or "plugin-docs" => "library",
         "plugin-task" or "temporary-task" => "subagent-task",
         "asset_storage" or "view_asset" or "edit_asset" => AgentAssetStorage.SkillId,
         _ => id
@@ -21,10 +20,9 @@ internal static class BuiltInSkillIds
         const string prefix = "plugin_base_";
         return id switch
         {
+            "preset_docs" or "plugin_docs" or "plugin_base_preset_docs" or "plugin_base_plugin_docs" => "read_manual",
             "plugin_base_plugin_spawn" => "subagent_spawn",
             "plugin_base_plugin_list" => "subagent_list",
-            "plugin_base_plugin_send" => "subagent_send",
-            "plugin_base_plugin_wait" => "subagent_wait",
             "plugin_base_plugin_archive" => "subagent_archive",
             "plugin_base_plugin_resume" => "subagent_resume",
             "plugin_base_project_debug" => "plugin_debug",

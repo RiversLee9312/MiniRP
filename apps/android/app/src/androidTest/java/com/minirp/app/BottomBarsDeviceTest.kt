@@ -3,7 +3,6 @@ package com.minirp.app
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -108,7 +107,7 @@ class BottomBarsDeviceTest {
         var compact by mutableStateOf(false)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             scope = rememberCoroutineScope()
             val density = LocalDensity.current
@@ -218,7 +217,7 @@ class BottomBarsDeviceTest {
             CopilotChoice("选项 $it", "沿着街道寻找线索。")
         })
         var state by mutableStateOf(chat.copy(copilot = CopilotState(enabled = true)))
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
                 PageScaffold(
@@ -268,7 +267,7 @@ class BottomBarsDeviceTest {
 
     @Test
     fun editorComposerUsesExactlyOneKeyboardInset() {
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme {
                 PageScaffold(topBar = {}, snackbarHost = {}, drawBehindNavigation = false) {
@@ -284,7 +283,7 @@ class BottomBarsDeviceTest {
 
     @Test
     fun roomQuestionUsesTheSharedComposerKeyboardInset() {
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         val question = CopilotQuestion("room", "Which door?", listOf(CopilotChoice("The side door", "")))
         val note = compose.activity.cacheDir.resolve("regular-draft.txt").apply { writeText("A separate draft.") }
         val regularDraft = chat.copy(branchDraft = BranchDraft("", mapOf(Uri.fromFile(note).toString() to
@@ -365,7 +364,7 @@ class BottomBarsDeviceTest {
     fun editorSheetsAndLoadingActionsRemainReachable() {
         var screen by mutableIntStateOf(0)
         val provider = ProviderConfig(id = "fixture", name = "QA provider", url = "https://fixture.invalid/v1")
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
                 when (screen) {

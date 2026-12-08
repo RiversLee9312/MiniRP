@@ -9,4 +9,16 @@
     <ProjectReference Include="../../src/MiniRP.Core/MiniRP.Core.csproj" />
     <ProjectReference Include="../../src/MiniRP.Cli/MiniRP.Cli.csproj" />
   </ItemGroup>
+  <Target Name="CheckTestBuildStorage" BeforeTargets="Restore;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <StoragePython Condition="$([MSBuild]::IsOSPlatform('Windows'))">python</StoragePython>
+      <StoragePython Condition="'$(StoragePython)' == ''">python3</StoragePython>
+      <TestScratch Condition="'$(MINIRP_BUILD_SCRATCH)' != ''">$(MINIRP_BUILD_SCRATCH)</TestScratch>
+      <TestScratch Condition="'$(TestScratch)' == ''">$([System.IO.Path]::GetTempPath())</TestScratch>
+      <TestNuGetCache Condition="'$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)</TestNuGetCache>
+      <TestNuGetCache Condition="'$(TestNuGetCache)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)/.nuget/packages</TestNuGetCache>
+      <TestNuGetCache Condition="'$(TestNuGetCache)' == ''">$(HOME)/.nuget/packages</TestNuGetCache>
+    </PropertyGroup>
+    <Exec Command="$(StoragePython) &quot;$(MSBuildProjectDirectory)/../../eng/build-storage.py&quot; check --space &quot;core test build&quot; &quot;$(MSBuildProjectDirectory)/../..&quot; 1536 --space &quot;core test workspaces&quot; &quot;$(TestScratch)/.&quot; 2048 --space &quot;NuGet packages&quot; &quot;$(TestNuGetCache)/.&quot; 1024" />
+  </Target>
 </Project>

@@ -242,6 +242,7 @@
     <string name="copilot_idle">대기 중</string>
     <string name="copilot_waiting_for_characters">다른 캐릭터가 준비되기를 기다리는 중</string>
     <string name="copilot_minimize">Copilot 최소화</string>
+    <string name="copilot_minimize_hint">Copilot으로 이야기에 참여하세요. 다시 열려면 Copilot 플로팅 창을 선택하세요.</string>
     <string name="copilot_history">Copilot 기록</string>
     <string name="copilot_trace">Copilot 추적</string>
     <string name="copilot_showing">%1$s 표시 중</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">재생</string>
     <string name="audio_pause">일시정지</string>
     <string name="audio_position">재생 위치</string>
+    <string name="audio_volume">볼륨</string>
+    <string name="media_playback_speed">재생 속도</string>
     <string name="transcript_position">대화 기록 스크롤</string>
     <string name="browser_runtime_title">브라우저 런타임</string>
     <string name="browser_runtime_explanation">MiniRP에서 WebUI 창을 열고 기기에서 직접 페이지를 가져오려면 CEF가 필요합니다. 다운로드 크기는 %1$s MiB입니다.</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">캐릭터 준비 다시 시도</string>
     <string name="room_story_advancing">이야기 진행 중</string>
     <string name="share_room">방 공유</string>
+    <string name="model_media_input">미디어 입력</string>
 </resources>

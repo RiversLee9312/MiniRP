@@ -8,6 +8,15 @@ public sealed partial class Engine
     private RoomAgentMail? roomAgentMail;
     private readonly AsyncLocal<Routing?> roomMailRouting = new();
 
+    private void ReadRoomHooks(AgentSession session, string role)
+    {
+        try { session.ReadAgentHooks(); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            Emit(new() { ["kind"] = "error", ["agent"] = role, ["model_turn"] = true, ["message"] = error.Message });
+        }
+    }
+
     private TurnInbox? InteractiveInbox(string role)
     {
         var current = Volatile.Read(ref inbox);
@@ -55,7 +64,8 @@ public sealed partial class Engine
         public TurnInbox? Inbox(string role) => receivers.GetValueOrDefault(role)?.Inbox;
 
         public bool IsGenerating() => receivers.Values.Any(receiver => receiver.Inbox is not null);
-        public bool IsActive(string role) => receivers.GetValueOrDefault(role)?.Active is not null;
+        public bool IsIdle(string role) =>
+            receivers.TryGetValue(role, out var receiver) && receiver.Active is null && receiver.Turn.CurrentCount > 0;
 
         public void SetInbox(string role, TurnInbox? inbox) => receivers[role].Inbox = inbox;
 
@@ -72,9 +82,11 @@ public sealed partial class Engine
             {
                 await foreach (var _ in receiver.Wake.Reader.ReadAllAsync(stopping.Token))
                 {
+                    if (engine.agentSessions.ForegroundToken().IsCancellationRequested) continue;
                     var selected = Volatile.Read(ref engine.routing);
                     if (selected.For(role) is not { Url.Length: > 0, Model.Length: > 0 }) continue;
-                    if (!engine.sessions[role].PendingSteers().Any()) continue;
+                    var session = engine.sessions[role];
+                    if (InteractiveRun.IsPending(session)) continue;
                     using var turn = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
                     lock (workspace.RoomGate) receiver.Active = turn;
                     try
@@ -87,7 +99,7 @@ public sealed partial class Engine
                         if (role == "chat" && Volatile.Read(ref engine.copilot)?.RemindReadiness(workspace, role, engine.sessions[role]) == true)
                             Wake(role);
                     }
-                    catch (OperationCanceledException) when (turn.IsCancellationRequested) { }
+                    catch (OperationCanceledException) when (turn.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { }
                     catch (Exception error)
                     {
                         if (role == "chat") Volatile.Read(ref engine.copilot)?.MarkReadinessStalled(workspace, role);
@@ -97,7 +109,7 @@ public sealed partial class Engine
                     {
                         engine.roomMailRouting.Value = null;
                         lock (workspace.RoomGate) receiver.Active = null;
-                        Volatile.Read(ref engine.roomActivity)?.CheckIdle();
+                        if (!turn.IsCancellationRequested) Volatile.Read(ref engine.roomActivity)?.CheckIdle();
                     }
                 }
             }

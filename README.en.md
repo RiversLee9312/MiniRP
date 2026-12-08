@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+Packaging checks the volumes used for staging, installer output, and dependency caches before starting. Windows and Android packaging stage under `artifacts/.scratch` by default. Linux packaging uses `TMPDIR` or `/tmp`. Set `MINIRP_BUILD_SCRATCH` to put staging on a volume with more room. The core and desktop smoke tests also accept this variable and default to the system temp directory. Packaging and core tests remove each run’s staging on exit and reclaim unlocked staging older than one day on the next run. The Android PowerShell packaging script and the core test build also require Python 3. If WSL cannot run Windows programs, set `MINIRP_WSL_HOST_PATH` to the mounted Windows volume that holds its virtual disk, such as `/mnt/c`, to check free space on the host as well.
+
 <a id="topic-8"></a>
 
 ### Run from source

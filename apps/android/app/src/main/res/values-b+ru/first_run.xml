@@ -24,6 +24,7 @@
     <string name="setup_assistants_china">DeepSeek или Qwen</string>
     <string name="setup_assistants_global">ChatGPT, Grok или Claude</string>
     <string name="setup_unknown_region">неизвестен</string>
+    <string name="setup_prompt_preview">Предпросмотр запроса</string>
     <string name="setup_copy_prompt">Скопировать запрос</string>
     <string name="setup_help_web">Поиск и загрузка веб-страниц</string>
     <string name="setup_help_intro">Я впервые пользуюсь MiniRP для Android. Ответьте на языке %1$s. Регион моего устройства — %2$s. Сначала прочитайте официальное руководство MiniRP на %3$s. Сообщите, если не удастся его открыть.</string>

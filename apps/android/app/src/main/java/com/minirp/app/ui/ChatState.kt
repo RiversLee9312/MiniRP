@@ -119,7 +119,6 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
     Preset("preset", "PresetAgent", com.minirp.app.R.string.preset),
     Plugin("plugin", "PluginAgent", com.minirp.app.R.string.plugin_agent),
     Browser("fetch", "BrowserAgent", com.minirp.app.R.string.fetch_agent),
-    Title("title", "TitleAgent", com.minirp.app.R.string.title_model),
     ImageDescription("image_description", "ImageDescription", com.minirp.app.R.string.image_description_model),
     AudioDescription("audio_description", "AudioDescription", com.minirp.app.R.string.audio_description_model);
 
@@ -134,7 +133,7 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
         get() = when (this) {
             Chat, World, Preset -> AgentModelTier.Primary
             Search, Plugin, Browser -> AgentModelTier.Auxiliary
-            Title, ImageDescription, AudioDescription -> AgentModelTier.Utility
+            ImageDescription, AudioDescription -> AgentModelTier.Utility
         }
 }
 
@@ -182,8 +181,10 @@ data class EnsembleChat(
     val presentMemberIds: List<String> = emptyList(),
 )
 
-data class CopilotChoice(val label: String, val description: String)
-data class CopilotQuestion(val id: String, val text: String, val options: List<CopilotChoice>)
+data class CopilotChoice(val label: String, val description: String,
+    val labelRevealMs: Int = 0, val descriptionRevealMs: Int = 0)
+data class CopilotQuestion(val id: String, val text: String, val options: List<CopilotChoice>,
+    val revealMs: Int = 0, val startedAt: Long = 0)
 internal data class RoomQuestionPrompt(val question: CopilotQuestion, val speaker: String,
     val answer: suspend (ComposerSubmission, Int?) -> Boolean)
 data class CopilotUpdate(val id: String, val text: String, val full: Boolean, val revealMs: Int = 0, val startedAt: Long = 0)
@@ -200,6 +201,7 @@ data class CopilotState(
     val waitingForCharacters: Boolean = false,
     val responseQueued: Boolean = false,
     val responseStarted: Boolean = true,
+    val previewUpdate: CopilotUpdate? = null,
 ) {
     val waitingForHandoff: Boolean get() = waitingForCharacters || responseQueued
     val replying: Boolean get() = awaitingStatus && responseStarted && !waitingForHandoff
@@ -207,6 +209,8 @@ data class CopilotState(
 }
 
 data class EnsembleGroup(val id: String, val name: String)
+
+internal data class RoomBranch(val room: String, val conversation: String)
 
 data class EnsembleActivity(val conversation: String, val participant: String, val speaker: String) {
     val isEnvironment: Boolean get() = participant == "EnvAgent"
@@ -235,6 +239,7 @@ data class ChatState(
     val busy: Boolean = false,
     val generating: AgentRole? = null,
     val activeTurns: Set<AgentRole> = emptySet(),
+    val recoverableRuns: Set<AgentRole> = emptySet(),
     val ready: Boolean = false,
     val showOnboarding: Boolean = false,
     val submitting: AgentRole? = null,
@@ -242,6 +247,7 @@ data class ChatState(
     val presetSetupPending: Boolean = false,
     val presetHomeHintSeen: Boolean = false,
     val presetChatHintSeen: Boolean = false,
+    val copilotMinimizeHintSeen: Boolean = false,
     val chatName: String = "",
     val chatId: String = "",
     val conversationViewKey: String = "home",

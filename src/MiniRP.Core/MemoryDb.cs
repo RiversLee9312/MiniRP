@@ -133,7 +133,7 @@ public sealed partial class MemoryDb : IDisposable
             try
             {
                 Execute("CREATE TABLE branch." + EntrySchema);
-                Execute("INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries WHERE key<>?",
+                Execute("INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries WHERE key<>? AND key NOT GLOB '_context/execution/*'",
                     ProviderPlans.OpenCodeSessionKey);
             }
             finally { Execute("DETACH DATABASE branch"); }

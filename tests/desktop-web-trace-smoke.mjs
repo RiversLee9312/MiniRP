@@ -17,6 +17,7 @@ const presentation = {
 };
 const blocks = [
   { id: "reasoning", reasoning: ("Fixture thought. 文本 · مثال عربي\n").repeat(92) },
+  { id: "between", content: "The next steps use tools." },
   { id: "fallback", tool: "tool_json", arguments: json },
   { id: "presented", tool: "configure_date", tool_title: "Configure the date", skill_title: "Calendar", result: json, tool_result_ui: presentation },
   { id: "restricted", tool: "tool_restricted", result: json, tool_result_ui: {
@@ -121,13 +122,32 @@ try {
 
   await checkToggleMotion(trace.locator(":scope > summary"));
 
-  const fallback = page.locator(".trace").filter({ hasText: "tool_json" });
+  const group = page.locator(".trace-group");
+  await group.locator(":scope > summary").getByText("3 actions", { exact: true }).waitFor();
+  assert.equal(await group.locator(".trace-step").count(), 3);
+  assert.equal(await group.getAttribute("open"), null);
+  await page.locator(".transcript").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.locator(".jump").waitFor({ state: "hidden" });
+  const groupedBottom = await group.locator(":scope > summary").evaluate(async (summary) => {
+    const list = summary.closest(".transcript");
+    let flashed = false;
+    summary.click();
+    const start = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      flashed ||= Boolean(list.parentElement.querySelector(".jump"));
+    } while (performance.now() - start < 500);
+    return { flashed, distance: list.scrollHeight - list.clientHeight - list.scrollTop };
+  });
+  assert.equal(groupedBottom.flashed, false);
+  assert.ok(groupedBottom.distance <= 1);
+  const fallback = page.locator('[data-trace-step="fallback"]');
   await fallback.locator(":scope > summary").click();
   await page.locator(".transcript").evaluate(node => { node.scrollTop = 0; });
   // Put the tool heading under the floating button and exercise the actual hit target.
   await page.waitForFunction(() => {
     const jump = document.querySelector(".jump");
-    const heading = document.querySelector('[data-transcript-row="fallback"] summary');
+    const heading = document.querySelector('[data-trace-step="fallback"] > summary');
     if (!jump || !heading) return false;
     const button = jump.getBoundingClientRect();
     const x = button.left + button.width / 4, y = button.top + button.height / 2;
@@ -151,7 +171,7 @@ try {
   await tool.getByRole("button", { name: "Copy" }).click();
   await page.waitForFunction(async (original) => await navigator.clipboard.readText() === original, json);
 
-  const formatted = page.locator('[data-transcript-row="presented"] .trace');
+  const formatted = page.locator('[data-trace-step="presented"]');
   await formatted.locator(".trace-title").getByText("Configure the date", { exact: true }).waitFor();
   await formatted.locator(".trace-skill").getByText("Calendar", { exact: true }).waitFor();
   assert.equal(await formatted.locator(".trace-caption").getAttribute("title"), "configure_date");
@@ -236,7 +256,7 @@ try {
   await formatted.locator(".trace-json").getByText('"Nearby"', { exact: true }).waitFor();
   assert.equal(await formatted.locator("iframe").count(), 0);
 
-  const blocked = page.locator(".trace").filter({ hasText: "tool_restricted" });
+  const blocked = page.locator('[data-trace-step="restricted"]');
   await blocked.locator(":scope > summary").click();
   await blocked.getByText('"Nearby"', { exact: true }).waitFor();
   assert.equal(unwantedImageRequest, false);

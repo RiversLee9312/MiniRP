@@ -3,6 +3,7 @@ package com.minirp.app
 import android.content.ContextWrapper
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
@@ -13,6 +14,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
@@ -42,6 +45,8 @@ class PresetFrameTimingTest {
         assumeTrue(android.os.Build.VERSION.SDK_INT >= 31 &&
             InstrumentationRegistry.getArguments().getString(flag) == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val captureMotion = !longChat && InstrumentationRegistry.getArguments().getString("capturePresetMotion") == "true"
+        var recording: ParcelFileDescriptor? = null
         val directory = temporary.newFolder()
         val preset = UUID.randomUUID().toString()
         val name = "Motion fixture"
@@ -87,9 +92,18 @@ class PresetFrameTimingTest {
             SystemClock.sleep(650)
             val sample = frames.filter { it.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) >= start }
             assertTrue("Expected rendered frames", sample.size >= 3)
-            val costs = sample.map { it.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6 }.sorted()
+            fun ms(nanos: Long) = (nanos / 100_000) / 10.0
+            fun p95(metric: Int): Double {
+                val values = sample.map { it.getMetric(metric) }.sorted()
+                return ms(values[((values.size - 1) * .95).toInt()])
+            }
             val late = sample.count { it.getMetric(FrameMetrics.TOTAL_DURATION) > it.getMetric(FrameMetrics.DEADLINE) }
-            android.util.Log.i("MiniRPMotion", "$label reachedMs=$latency frames=${sample.size} late=$late p95=${costs[((costs.size - 1) * .95).toInt()]} max=${costs.last()}")
+            val stall = sample.sortedBy { it.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }
+                .zipWithNext { previous, current -> current.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) -
+                    previous.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }.filter { it < 250_000_000 }.maxOrNull() ?: 0
+            android.util.Log.i("MiniRPMotion", "$label reachedMs=$latency frames=${sample.size} late=$late " +
+                "p95Ms=${p95(FrameMetrics.TOTAL_DURATION)} measureMs=${p95(FrameMetrics.LAYOUT_MEASURE_DURATION)} " +
+                "drawMs=${p95(FrameMetrics.DRAW_DURATION)} gpuMs=${p95(FrameMetrics.GPU_DURATION)} gapMs=${ms(stall)}")
         }
         try {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -132,6 +146,17 @@ class PresetFrameTimingTest {
 
                 } else {
                     scenario.onActivity { model.chooseChat(preset) }
+                    val back = DirectNavigationEventInput()
+                    scenario.onActivity { it.navigationEventDispatcher.addInput(back) }
+                    fun drag() {
+                        scenario.onActivity { back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT)) }
+                        for (step in 1..16) {
+                            scenario.onActivity {
+                                back.backProgressed(NavigationEvent(progress = step * 0.045f, swipeEdge = NavigationEvent.EDGE_LEFT))
+                            }
+                            SystemClock.sleep(12)
+                        }
+                    }
                     repeat(5) { index ->
                         fun title(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
                             if (node.isVisibleToUser && (node.text?.toString() == name || node.isHeading && node.isClickable)) return node
@@ -147,6 +172,13 @@ class PresetFrameTimingTest {
                             while (button != null && button?.isClickable == false) button = button?.parent
                             button != null
                         }
+                        if (index == 0 && captureMotion) {
+                            // Start recording only after the isolated preset and title are on screen.
+                            recording = instrumentation.uiAutomation.executeShellCommand(
+                                "screenrecord --time-limit 20 --bit-rate 10000000 /data/local/tmp/minirp-preset-motion-fixture.mp4",
+                            )
+                            SystemClock.sleep(750)
+                        }
                         val bounds = android.graphics.Rect().also { button!!.getBoundsInScreen(it) }
                         measure("open-$index", {
                             instrumentation.sendPointerSync(android.view.MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(),
@@ -155,12 +187,26 @@ class PresetFrameTimingTest {
                                 android.view.MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY(), 0))
                         },
                             { model.state.value.presetEditorOpen })
-                        measure("back-$index", { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } },
-                            { !model.state.value.presetEditorOpen })
+                        if (index < 2) {
+                            measure("back-$index", { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } },
+                                { !model.state.value.presetEditorOpen })
+                        } else {
+                            measure("cancel-$index", { drag(); scenario.onActivity { back.backCancelled() } },
+                                { model.state.value.presetEditorOpen })
+                            measure("commit-$index", { drag(); scenario.onActivity { back.backCompleted() } },
+                                { !model.state.value.presetEditorOpen })
+                        }
                     }
+                    scenario.onActivity { it.navigationEventDispatcher.removeInput(back) }
+                    recording?.let { ParcelFileDescriptor.AutoCloseInputStream(it).use { output -> output.readBytes() } }
+                    recording = null
                 }
                 scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
             }
-        } finally { handler.quitSafely(); scope.cancel() }
+        } finally {
+            recording?.close()
+            handler.quitSafely()
+            scope.cancel()
+        }
     }
 }

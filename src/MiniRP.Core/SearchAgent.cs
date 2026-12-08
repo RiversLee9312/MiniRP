@@ -9,17 +9,6 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
         : this(world, () => session, web, identity, roomReference) { }
 
     private static readonly HashSet<string> TerminalTools = ["submit_search_results", "submit_page", "fail_request"];
-    private const string SystemPrompt = """
-        You are SearchAgent. Each turn is one search or page request.
-        Choose any number of real searches/fetches, including none. Look for completed results and pages in the Research cache library.
-        For a request to find real, current sources, use real_search with its default API routing if there are no suitable current results in cache. Refine empty or off-topic queries first. Use browser_fallback only if API results cannot answer the request. Read a known source URL directly instead of navigating a search engine.
-        For a request to read a real URL, use real_fetch if its page is not already available in cache.
-        Do not substitute search snippets for the requested page body.
-        Freely mix candidates, precisely edit them, and cache completed work.
-        Submit through submit_search_results/submit_page/fail_request; prose is not a submission.
-        Refs last one request only. Result count is entirely your decision; legacy limits are advisory.
-        Keep workflow and editing annotations out of document titles, snippets and bodies. Submit the document as the reader should see it.
-        """;
     private readonly SearchWorkflow workflow = new(world);
 
     internal async Task<string> RunDirect(AgentSession chat, string system, string input, JsonArray? attachments,
@@ -61,10 +50,10 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
 
         var request = "Request " + mode + ": " + target;
         var workflowSkill = new AgentSkill("search-workflow", "Find, recall, edit and submit search results or pages.", SearchTools.Create(),
-            (tool, arguments, token) => workflow.Execute(turn, tool, arguments, token), Required: true);
+            (tool, arguments, token) => workflow.Execute(turn, tool, arguments, token), Required: true) { UsesSessionState = true };
         await InResearch(session, turn, web, () => session.RunTurn(
-            SystemPrompt + "\n" + SearchWorkflow.WorldInstructions + "\n" + world.WorldText + "\n" + workflow.Policies +
-            "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + world.AgentPrompt("search") + "\n" + identity,
+            AgentSession.TemplateSlot + "\n" + SearchWorkflow.WorldInstructions + "\n" + world.WorldText + "\n" + workflow.Policies +
+            "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + (session.AssignedTemplate is null && session.Template.Url == AgentTemplate.BaseUrl("search") ? world.AgentPrompt("search") : "") + "\n" + identity,
             request,
             initiator is null ? [workflowSkill] : [workflowSkill, initiator.RepliesFrom(session)],
             cancellationToken,

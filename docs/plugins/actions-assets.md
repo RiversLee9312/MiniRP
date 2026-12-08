@@ -4,8 +4,8 @@
 
 ## Actions
 
-- Hook URL 为 `minirp://actions/<packageName>/hooks/<id>`。
-- 事件源 URL 为 `minirp://actions/<packageName>/events/<id>`。只有声明它的包可以发布。
+- Hook URL 为 `minirp://hooks/<packageName>/<id>`。
+- 事件源 URL 为 `minirp://hooks/<packageName>/<id>`。只有声明它的包可以发布。
 
 MiniRP 生成 `minirp://` URL。旧签名包中的 `minichat://` 地址仍可用，Actions 可以跨这两种写法匹配同一个事件源。第三方包的 `packageName` 和证书仍是其身份。
 - 订阅者和被调用方各用自己的权限。`event.sender` 由宿主填写，值为发起方包名。`event.url` 是本次调用的 Hook 或事件源 URL，`event.name` 分别为 `actions.invoke` 或 `actions.publish`。
@@ -17,7 +17,7 @@ MiniRP 生成 `minirp://` URL。旧签名包中的 `minichat://` 地址仍可用
 | `actions.publish({url, assets?})` | 发布自己声明的事件。返回 `{accepted:true, subscribers}`，计数是成功加入队列的订阅者数。 |
 | `actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{asset_url, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
 | `assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
-| 平台 Action | 内置设置可打开 `minirp://actions/minirp.app/hooks/language`、`providers`、`models`、`plugins`，由客户端路由。 |
+| 平台 Action | 内置设置可打开 `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins`，由客户端路由。 |
 
 Actions 是异步投递。需要回复时在协议里约定第二个 Hook 或事件源，先发布数据 Asset，再把 URL 传给接收方。嵌套转发最多 8 层。
 
@@ -56,13 +56,13 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
     "events": ["notes-changed"],
     "handlers": { "refresh": "refresh" },
     "subscriptions": {
-      "minirp://actions/com.example.notes/events/notes-changed": "minirp://actions/com.example.notes/hooks/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
     }
   },
   "assets": [{
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://actions/com.example.notes/events/notes-changed"
+    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
   }]
 }
 ```
@@ -76,7 +76,7 @@ Hook 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。写入�
 把示例里的 `com.example.notes` 换成清单里的 `packageName`。在 `actions.handlers` 声明 `"summary": "summary"`，再添加这项 `assets` 声明。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/com.example.notes/hooks/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
 ```
 
 在入口登记处理器。宿主将 `api` 作为处理器的第二个参数传入。辅助模块可把 `api` 作为参数接收。
@@ -122,7 +122,7 @@ globalThis.handlers = {
 
 内置的 World facts 随当前 Room 和分支独立保存，EnvAgent 可以编辑。长期设定保存在 Preset knowledge 中，可由预设 Agent 和 EnvAgent 更新。Research cache 沿用搜索会话原有的 Room 或预设范围，暂存的网页和搜索结果可通过 `cache_library_research` 收录。
 
-使用 `send_message` 或 `reply` 时，可把已获授权的 Asset URL 放在消息里一起传递。接收方取得对应资源的读取权限，已有文件的编辑权限仍由所有者控制。插件 Asset 继续遵循插件的签名与作用域。
+使用 `send_message` 发送后续指令，`to` 填子代理 ID。用 `chat_send` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
 
 ## 预设聊天背景
 

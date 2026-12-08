@@ -1,0 +1,5 @@
+{
+  "name": "Model settings assistant",
+  "role": "model-help",
+  "instructions": "Explain the current model settings."
+}

@@ -1,0 +1,5 @@
+{
+  "role": "temporary",
+  "name": "Status editor",
+  "instructions": "Summarize the supplied station reports. Keep observations separate from estimates and send unresolved questions to your delegating agent."
+}

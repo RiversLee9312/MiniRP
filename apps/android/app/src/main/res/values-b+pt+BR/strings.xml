@@ -244,6 +244,7 @@
     <string name="copilot_idle">Inativo</string>
     <string name="copilot_waiting_for_characters">Aguardando os outros personagens ficarem prontos</string>
     <string name="copilot_minimize">Minimizar Copilot</string>
+    <string name="copilot_minimize_hint">Participe da história com o Copilot. Selecione a janela flutuante do Copilot para abri-la novamente.</string>
     <string name="copilot_history">Histórico do Copilot</string>
     <string name="copilot_trace">Rastreamento do Copilot</string>
     <string name="copilot_showing">Exibindo %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Reproduzir</string>
     <string name="audio_pause">Pausar</string>
     <string name="audio_position">Posição da reprodução</string>
+    <string name="audio_volume">Volume</string>
+    <string name="media_playback_speed">Velocidade de reprodução</string>
     <string name="transcript_position">Rolar o histórico da conversa</string>
     <string name="browser_runtime_title">Mecanismo do navegador</string>
     <string name="browser_runtime_explanation">O MiniRP usa o CEF para abrir a WebUI e obter páginas da web. Tamanho do download: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Verificar novamente se os personagens estão prontos</string>
     <string name="room_story_advancing">A história está avançando</string>
     <string name="share_room">Compartilhar sala</string>
+    <string name="model_media_input">Entrada de mídia</string>
 </resources>

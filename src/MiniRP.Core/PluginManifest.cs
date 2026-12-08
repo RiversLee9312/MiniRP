@@ -72,6 +72,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             throw new InvalidDataException("Plugin entry must be a .js script or a .mjs module inside the archive.");
         var assets = signed ? ReadAssets(manifest, hashes!.ContainsKey) : new(StringComparer.Ordinal);
         PluginRuntime.ValidateLibraries(manifest, signed, assets);
+        AgentTemplate.ValidateDeclarations(manifest, signed, assets);
         if (signed) PluginActions.Validate(manifest);
         PluginRuntime.ValidateStateDeclarations(manifest, signed);
         PluginRuntime.ValidateToolPresentations(manifest, signed);
@@ -181,7 +182,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             if (kind == "link")
             {
                 var url = setting.GetString("url");
-                if (signed && PluginActions.Parse(url).Kind != "hooks" || !signed && !IsInteractionUrl(url))
+                if (signed && PluginActions.Parse(url).Kind == "events" || !signed && !IsInteractionUrl(url))
                     throw new InvalidDataException("Links must use a registered MiniRP Action.");
             }
         }
@@ -311,7 +312,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     {
         foreach (var (name, handler) in hooks)
         {
-            if (!PluginEvents.Names.Contains(name)) throw new InvalidDataException("Unknown plugin event: " + name);
+            if (!PluginEvents.Names.Contains(name) && !PluginEvents.Names.Any(eventName => PluginActions.SystemUrl(eventName) == name)) throw new InvalidDataException("Unknown plugin event: " + name);
             if (urls) PluginActions.BindRequired(manifest, JsonValues.GetText(handler));
             else Handler(JsonValues.GetText(handler));
         }

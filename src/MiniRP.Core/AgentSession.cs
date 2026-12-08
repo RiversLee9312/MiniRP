@@ -45,16 +45,33 @@ public sealed partial class AgentSession : IDisposable
     internal SessionModelInfo? SessionInfo => sessionInfo;
     private JsonObject instructionState;
     private bool delegatedSearch;
-    private ConcurrentDictionary<string, byte>? acknowledgedMessages;
+    private static readonly ConcurrentDictionary<string, AgentSession> RunningSessions = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly SemaphoreSlim turns = new(1, 1);
-    internal volatile TurnInbox? Inbox;
+    private volatile TurnInbox? inbox;
+    internal TurnInbox? Inbox
+    {
+        get => inbox;
+        set { value?.Bind(Db); inbox = value; }
+    }
+    internal Func<CancellationToken>? ForegroundToken { get; set; }
+    internal PluginRuntime? HookBus { get; set; }
+    internal Func<string> HookPreset { get; set; } = () => "";
+    internal string? RequestedRunId { get; set; }
+    internal Func<CancellationToken, Task<AgentTemplate>>? AssignedTemplate { get; set; }
+    internal const string TemplateSlot = "\u001fminirp-agent-template\u001f";
+    internal Func<string, string>? FormatTemplate { get; set; }
+    internal AgentTemplate Template { get; set; } = AgentTemplate.BuiltIn("temporary");
+    internal AgentRun? ActiveRun { get; private set; }
+    private string? traceDatabase;
     private AgentSession(Profile profile, string path, ModelClient model, Action<JsonObject, SessionModelInfo?> emit,
         TurnInbox? inbox, Func<AgentSession, Bindings> bind)
     {
         this.profile = profile;
         Name = profile.Name;
-        Inbox = inbox;
         Db = new(path);
+        MigrateInbox(Db);
+        Inbox = inbox;
         openCodeSession = new(() =>
         {
             var id = Db.Get(ProviderPlans.OpenCodeSessionKey);
@@ -80,8 +97,10 @@ public sealed partial class AgentSession : IDisposable
     }
 
     private const string HistoryKey = "_context/history";
+    internal const string RunInputId = "_harness_run_input";
     private const string InterruptedReplyKey = "_harness_interrupted";
     private const string PendingSystemPrefix = "_context/inbox/";
+    internal const string NotificationPrefix = "_context/notifications/";
     private const string PendingSteerPrefix = "_context/steer/";
     private const string LocaleKey = "_context/locale";
     private const string RoomReplyCheckpointKey = "_room/reply_checkpoint";
@@ -108,7 +127,8 @@ public sealed partial class AgentSession : IDisposable
         JsonNode.Parse(db.Get(HistoryKey) ?? "[]") as JsonArray ?? new();
 
     private void Save(JsonArray history, string summary, JsonObject instructions, IEnumerable<string>? deliveries = null,
-        string? locale = null, (string, string?)[]? assetAcknowledgements = null, MemoryDb? target = null)
+        string? locale = null, (string, string?)[]? assetAcknowledgements = null, MemoryDb? target = null, bool completeBatch = false,
+        (string, string?)? finalResponse = null)
     {
         var delivered = (deliveries ?? []).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
         (target ?? Db).WriteInternal(
@@ -117,10 +137,88 @@ public sealed partial class AgentSession : IDisposable
                 ("_context/instructions", JsonValues.Serialize(instructions)),
                 usage.Record(),
                 .. (assetAcknowledgements ?? []),
+                .. (finalResponse is { } final ? new[] { final } : []),
+                .. (completeBatch ? new (string, string?)[] { (AgentRun.Prefix + "batch", null) } : []),
                 .. (locale is null ? [] : new (string, string?)[] { (LocaleKey, locale) }),
                 .. delivered.Select(id => ("_inbox/" + id, "1")),
+                .. delivered.Select(id => (NotificationPrefix + id, (string?)null)),
                 .. delivered.Select(id => (PendingSteerPrefix + id, (string?)null)),
                 .. delivered.Select(id => (PendingSystemPrefix + id, (string?)null))]);
+    }
+
+    internal bool RecoverToolBatch(string callsPrefix)
+    {
+        if (Db.Get(AgentRun.Prefix + "batch") is not { } json) return false;
+        var frame = JsonValues.ParseObject(json);
+        var recovered = frame.GetArray("history");
+        var calls = recovered.LastOrDefault().GetArray("tool_calls");
+        var records = Db.Query("SELECT content FROM entries WHERE key GLOB ? AND json_extract(content, '$.batch')=?",
+            callsPrefix + "*", frame.GetString("id")).Select(row => JsonValues.ParseObject(row["content"]))
+            .GroupBy(item => item.GetString("tool_call_id"), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Last(), StringComparer.Ordinal);
+        foreach (var call in calls)
+        {
+            var id = call.GetString("id");
+            var result = "The run stopped before this tool call was started.";
+            if (records.TryGetValue(id, out var record))
+                result = record.GetBoolean("deferred") ? new JsonObject { ["status"] = "pending", ["tool_call_id"] = id,
+                    ["id"] = record["id"]!.DeepClone(), ["hook"] = record["hook"]!.DeepClone() }.ToJsonString() :
+                    record.GetString("status") == "running" ? "The tool did not report an outcome. Check its effects before repeating it." : record.GetString("result");
+            recovered.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id, ["name"] = call.GetObject("function").GetString("name"),
+                ["content"] = result });
+        }
+        history = recovered;
+        Summary = frame.GetString("summary");
+        instructionState = frame.GetObject("instructions");
+        Save(history, Summary, instructionState, frame.GetArray("deliveries").Select(id => JsonValues.GetText(id)), completeBatch: true);
+        return true;
+    }
+
+    internal void RecoverRunInput(JsonObject staged)
+    {
+        var message = staged.GetObject("message");
+        var id = message.GetString(RunInputId);
+        var delivered = staged.GetString("delivery");
+        if (id.Length == 0 || delivered.Length > 0 && Db.Get("_inbox/" + delivered) is not null ||
+            history.Any(item => item.GetString(RunInputId) == id)) return;
+
+        var restored = (JsonArray)history.DeepClone();
+        restored.AddNode(message.DeepClone());
+        Save(restored, Summary, instructionState, [delivered]);
+        history = restored;
+        if (!message.GetBoolean("_harness_hidden"))
+            transcript.Record(message.GetString("role"), MessageAttachments.Text(message));
+    }
+
+    private void DropSupersededStage(string interaction)
+    {
+        var staged = Db.Query("SELECT json_extract(content, '$.tool_call_id') AS id FROM entries WHERE key GLOB ? AND json_extract(content, '$.interaction')=? AND json_extract(content, '$.staged')=1",
+            AgentRun.Calls + "*", interaction).Select(row => row["id"]).ToHashSet(StringComparer.Ordinal);
+        if (staged.Count == 0) return;
+        var retained = new JsonArray();
+        var inSupersededBatch = false;
+        foreach (var item in history)
+        {
+            if (item.GetString("role") == "tool")
+            {
+                if (!inSupersededBatch || !staged.Contains(item.GetString("tool_call_id"))) retained.AddNode(JsonValues.Clone(item));
+                continue;
+            }
+            inSupersededBatch = item.GetString(InteractiveRun.MessageKey) == interaction;
+            var copy = JsonValues.Clone(item);
+            if (inSupersededBatch && copy is JsonObject assistant && assistant["tool_calls"] is JsonArray calls)
+            {
+                foreach (var call in calls.Where(call => staged.Contains(call.GetString("id"))).ToArray()) calls.Remove(call);
+                if (calls.Count == 0)
+                {
+                    assistant.Remove("tool_calls");
+                    if (assistant.GetString("content").Length == 0) continue;
+                }
+            }
+            retained.AddNode(copy);
+        }
+        Save(retained, Summary, instructionState);
+        history = retained;
     }
 
     internal void ConfigureWorldMode(bool? delegated)
@@ -217,27 +315,37 @@ public sealed partial class AgentSession : IDisposable
     private static JsonObject SystemMessage(string id, string text) => new() { ["role"] = "system", ["content"] = text, ["_inbox_id"] = id };
 
     internal static void QueueSystemMessage(MemoryDb db, string id, string text) =>
-        db.Write(PendingSystemPrefix + id, text, internalWrite: true);
+        StoreSteer(db, id, SystemMessage(id, text));
 
-    internal void AcknowledgeSystemMessageOnCommit(string id) => acknowledgedMessages?.TryAdd(id, 0);
+    private static void MigrateInbox(MemoryDb db)
+    {
+        foreach (var row in db.Query("SELECT key,content FROM entries WHERE key GLOB ? OR key GLOB ? ORDER BY rowid",
+            PendingSteerPrefix + "*", PendingSystemPrefix + "*"))
+        {
+            var key = row["key"];
+            var steer = key.StartsWith(PendingSteerPrefix, StringComparison.Ordinal);
+            var id = key[(steer ? PendingSteerPrefix.Length : PendingSystemPrefix.Length)..];
+            StoreSteer(db, id, steer ? JsonValues.ParseObject(row["content"]) : SystemMessage(id, row["content"]));
+            db.WriteInternal((key, null));
+        }
+    }
 
-    private static IEnumerable<(string Id, string Text)> PendingSystemMessages(MemoryDb db) =>
-        db.Query("SELECT key,content FROM entries WHERE key GLOB ? ORDER BY updated_at,key", PendingSystemPrefix + "*")
-            .Select(row => (Id: row["key"][PendingSystemPrefix.Length..], Text: row["content"]))
-            .Where(message => db.Get("_inbox/" + message.Id) is null);
-
-    internal static bool HasPendingSystemMessages(MemoryDb db) => PendingSystemMessages(db).Any();
+    internal static bool HasPendingSystemMessages(MemoryDb db) => HasPendingSteers(db);
 
     internal static bool HasPendingSteers(MemoryDb db) => db.Query(
-        "SELECT key FROM entries WHERE key GLOB ? LIMIT 1", PendingSteerPrefix + "*").Any();
+        "SELECT key FROM entries WHERE key GLOB ? OR key GLOB ? OR key GLOB ? LIMIT 1", NotificationPrefix + "*",
+        PendingSystemPrefix + "*", PendingSteerPrefix + "*").Any();
 
     internal static void StoreSteer(MemoryDb db, string id, JsonObject input)
     {
+        var notification = (JsonObject)input.DeepClone();
+        notification["_notification_type"] ??= input.ContainsKey("_agent_message") ? "agent_message" :
+            input.ContainsKey("_room_chat") ? "chat_message" : input.GetString("role") == "system" ? "system" : "steer";
         db.Execute("""
             INSERT OR IGNORE INTO entries(key, content, revision, updated_at)
             SELECT ?, ?, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE NOT EXISTS (SELECT 1 FROM entries WHERE key = ?)
-            """, PendingSteerPrefix + id, JsonValues.Serialize(input), "_inbox/" + id);
+            """, NotificationPrefix + id, JsonValues.Serialize(notification), "_inbox/" + id);
     }
 
     internal void QueueSteer(string id, JsonObject input, bool signal = true)
@@ -246,23 +354,25 @@ public sealed partial class AgentSession : IDisposable
         if (signal) Inbox?.SignalInput(interrupt: input.GetBoolean("_room_interrupt"));
     }
 
-    internal AgentSkill RepliesFrom(AgentSession child) => AgentSkill.Reply(child.Name, Name, (_, id, input) =>
+    internal void ReadAgentHooks() => HookBus?.ReadAgentHooks(this, HookPreset());
+
+    internal AgentSkill RepliesFrom(AgentSession child) => AgentSkill.ParentCommunication(child.Name, Name, (_, id, input) =>
     {
         QueueSteer(id, input);
         return true;
     });
 
     internal IEnumerable<(string Id, JsonObject Input)> PendingSteers() =>
-        Db.Query("SELECT key, content FROM entries WHERE key GLOB ? ORDER BY rowid", PendingSteerPrefix + "*")
-            .Select(row => (row["key"][PendingSteerPrefix.Length..], JsonValues.ParseObject(row["content"])));
+        Db.Query("SELECT key, content FROM entries WHERE key GLOB ? ORDER BY rowid", NotificationPrefix + "*")
+            .Select(row => (row["key"][NotificationPrefix.Length..], JsonValues.ParseObject(row["content"])));
 
-    internal void DiscardSteer(string id) => Db.WriteInternal((PendingSteerPrefix + id, null), ("_inbox/" + id, "1"));
+    internal void DiscardSteer(string id) => Db.WriteInternal((NotificationPrefix + id, null), ("_inbox/" + id, "1"));
 
     internal void CompleteInbox()
     {
         var pending = Inbox;
         Inbox = null;
-        pending?.Complete(Insert);
+        pending?.Complete();
     }
 
     internal void ShowCard(JsonObject card)
@@ -292,27 +402,93 @@ public sealed partial class AgentSession : IDisposable
         string? historyInput = null, Func<string?>? historySubmission = null, string inputRole = "user", string? reference = null, bool privateInput = false,
         bool checkpointBranch = false, Func<bool>? finishAfterTool = null, bool taskSkillsOnly = false, string? inputId = null)
     {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, ForegroundToken?.Invoke() ?? default);
+        ct = lifetime.Token;
         await turns.WaitAsync(ct);
-        var ownsInbox = Inbox is null && !taskSkillsOnly && !checkpointBranch;
-        if (ownsInbox) Inbox = new TurnInbox("", "", _ => null);
+        var path = Db.Path == ":memory:" ? null : Path.GetFullPath(Db.Path);
+        if (path is not null && !RunningSessions.TryAdd(path, this))
+        {
+            turns.Release();
+            throw new InvalidOperationException("This session already has an active run.");
+        }
         try
         {
-            return await RunTurnCore(system, input, taskSkills, ct, submitted, terminalTools, attachments, historyInput,
-                historySubmission, inputRole, reference, privateInput, checkpointBranch, finishAfterTool, taskSkillsOnly, inputId);
+            return await AgentRunService.Execute(async () =>
+            {
+                ForegroundToken?.Invoke().ThrowIfCancellationRequested();
+                ct.ThrowIfCancellationRequested();
+                AgentMessageAttachments.Current.Value = null;
+                var ownsInbox = Inbox is null;
+                if (ownsInbox) Inbox = new TurnInbox("", "", _ => null);
+                var message = new JsonObject { ["role"] = inputRole, ["content"] = input };
+                if (privateInput) message["_harness_hidden"] = true;
+                if (attachments is { Count: > 0 })
+                {
+                    message["attachments"] = attachments.DeepClone();
+                    if (profile.InlineMedia && inputRole == "user") message["_harness_asset"] = true;
+                }
+                var interaction = InteractiveRun.For(this);
+                var run = ActiveRun = new AgentRun(this, RequestedRunId, checkpointBranch ? null : message, inputId);
+                void WakeOnHook(string preset, string url)
+                {
+                    if (HookPreset() == preset && Db.Get(AgentRun.ExternalPrefix + url) is not null) Inbox?.SignalInput();
+                }
+                if (HookBus is not null) HookBus.AgentHookPublished += WakeOnHook;
+                var status = "failed";
+                try
+                {
+                    var result = interaction is { Resuming: true } && interaction.ReadFinal() is { } final ? final
+                        : await RunTurnCore(system, message, taskSkills, ct, submitted, terminalTools, historyInput,
+                            historySubmission, reference, checkpointBranch, finishAfterTool, taskSkillsOnly, inputId, interaction);
+                    status = "completed";
+                    return result;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { status = "interrupted"; throw; }
+                finally
+                {
+                    if (HookBus is not null) HookBus.AgentHookPublished -= WakeOnHook;
+                    try { run.End(status); }
+                    finally { ActiveRun = null; if (ownsInbox) CompleteInbox(); }
+                }
+            });
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
         }
         finally
         {
-            try { if (ownsInbox) CompleteInbox(); }
-            finally { turns.Release(); }
+            if (path is not null) RunningSessions.TryRemove(path, out _);
+            turns.Release();
         }
     }
 
-    private async Task<JsonObject> RunTurnCore(string system, string input, IReadOnlyList<AgentSkill> taskSkills,
-        CancellationToken ct, Func<bool>? submitted, IReadOnlySet<string>? terminalTools, JsonArray? attachments,
-        string? historyInput, Func<string?>? historySubmission, string inputRole, string? reference, bool privateInput,
-        bool checkpointBranch, Func<bool>? finishAfterTool, bool taskSkillsOnly, string? inputId)
+    private async Task<JsonObject> RunTurnCore(string system, JsonObject messageInput, IReadOnlyList<AgentSkill> taskSkills,
+        CancellationToken ct, Func<bool>? submitted, IReadOnlySet<string>? terminalTools,
+        string? historyInput, Func<string?>? historySubmission, string? reference,
+        bool checkpointBranch, Func<bool>? finishAfterTool, bool taskSkillsOnly, string? inputId, InteractiveRun? interaction)
     {
+        if (interaction is { Resuming: true, InputDelivered: true })
+        {
+            messageInput["role"] = "user";
+            messageInput["content"] = "Continue the interrupted task from the conversation and the recorded tool results.";
+            messageInput["_harness_hidden"] = true;
+            messageInput.Remove("attachments");
+            messageInput.Remove("_harness_asset");
+        }
+        if (interaction is { Resuming: false, Superseded.Length: > 0 }) DropSupersededStage(interaction.Superseded);
+        var input = messageInput.GetString("content");
+        var inputRole = messageInput.GetString("role");
         var locale = bindings.Locale();
+        if (!checkpointBranch)
+        {
+            if (AssignedTemplate is not null) Template = await AssignedTemplate(ct);
+            var guidance = FormatTemplate?.Invoke(Template.Instructions) ?? Template.Instructions;
+            if (system.Contains(TemplateSlot, StringComparison.Ordinal))
+                system = system.Replace(TemplateSlot, guidance, StringComparison.Ordinal);
+            else if (AssignedTemplate is not null && guidance.Length > 0 && !system.Contains(guidance, StringComparison.Ordinal))
+                system += "\n" + guidance;
+        }
         if (profile.LanguageGuidance is { } languageGuidance)
             system += "\n" + languageGuidance(locale);
         var working = (JsonArray)history.DeepClone();
@@ -323,7 +499,6 @@ public sealed partial class AgentSession : IDisposable
         var provider = turnModel.SelectedProvider;
         var descriptions = bindings.DescribeMedia?.Invoke(provider, locale);
         sessionInfo = null;
-        var messageInput = new JsonObject { ["role"] = inputRole, ["content"] = input };
         var budget = new ContextBudget(turnModel.SelectedProvider);
         var instructions = new SessionInstructions(instructionState);
         var accepted = new List<JsonObject> { messageInput };
@@ -331,16 +506,20 @@ public sealed partial class AgentSession : IDisposable
         var queuedSteers = new HashSet<string>(StringComparer.Ordinal);
         var unprocessedSteers = new HashSet<string>(StringComparer.Ordinal);
         if (inputId is not null) queuedSteers.Add(inputId);
-        var notifications = new List<JsonObject>();
         var historyCommitted = false;
+        var acceptedCheckpoint = 0;
         bool Processed(JsonObject input) => !unprocessedSteers.Contains(input.GetString("_inbox_id"));
         IEnumerable<string> Deliveries() => interruptions.Where(item => Processed(item.Original))
             .Select(item => item.Original.GetString("_inbox_id"))
             .Append(inputId ?? "");
         var samples = new ConcurrentQueue<JsonObject>();
         using var toolLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var toolGate = new SemaphoreSlim(1, 1);
-        var pendingTools = new Queue<PendingTool>();
+        bool IsPublicReply(string tool) => tool == "chat_send" && Name == "ChatAgent" && Pacing?.IsEnsemble != true &&
+            finishAfterTool is null && submitted is null;
+        var explicitReply = false;
+        var run = ActiveRun!;
+        var pendingTools = new List<PendingTool>();
+        var runningTools = new Dictionary<Task<ToolCompletion>, PendingTool>();
         var watches = new SessionStateWatches(Db, bindings.State);
         var assetWatches = bindings.Assets is { } watchAssets ? new AgentAssetWatches(Db, watchAssets) : null;
         void UpdateSessionInfo(int tokens) => sessionInfo = new(provider.Model, provider.Id, provider.ContextWindow, tokens);
@@ -360,12 +539,13 @@ public sealed partial class AgentSession : IDisposable
         }
         bool AppendSteers()
         {
-            if (taskSkillsOnly || checkpointBranch) return false;
+            if (checkpointBranch) return false;
             Inbox?.ClearSystemMessageSignal();
-            if (Inbox?.ReadsSteers == false) return false;
+            ReadAgentHooks();
             var added = false;
             foreach (var (id, input) in PendingSteers())
             {
+                if (Inbox?.ReadsSteers == false && input.GetString("_notification_type") != "lifecycle") continue;
                 if (!queuedSteers.Add(id)) continue;
                 if (Inbox?.AcceptsSteer(input) == false)
                 {
@@ -393,47 +573,25 @@ public sealed partial class AgentSession : IDisposable
                 transcript.Record(item.GetString("role"), MessageAttachments.Text(item, original));
             }
         }
-        bool AppendPendingSystemMessages(bool beforeInput = false)
-        {
-            if (acknowledgedMessages is not { } seen) return false;
-            var added = false;
-            foreach (var (id, text) in PendingSystemMessages(Db))
-            {
-                if (!seen.TryAdd(id, 0)) continue;
-                var message = SystemMessage(id, text);
-                notifications.Add(message);
-                if (beforeInput) working.Insert(working.IndexOf(messageInput), message);
-                else working.AddNode(message);
-                added = true;
-            }
-            return added;
-        }
-        async Task Commit(JsonArray definitions, IEnumerable<string> activeSkills, bool finishTurn = true)
+        async Task Commit(JsonArray definitions, IEnumerable<string> activeSkills, JsonObject? response = null)
         {
             ct.ThrowIfCancellationRequested();
             MeasureSessionInfo(definitions);
             instructions.RememberActiveSkills(activeSkills);
-            Save(working, summary, instructions.State, Deliveries().Concat(acknowledgedMessages?.Keys ?? []), locale,
-                assetWatches?.Acknowledgements());
+            var recoverableAnswer = response is not null && (Name != "PresetAgent" || !string.IsNullOrWhiteSpace(response.GetString("content")));
+            Save(working, summary, instructions.State, Deliveries(), locale,
+                assetWatches?.Acknowledgements(), finalResponse: recoverableAnswer ? interaction?.Final(response!) : null);
             historyCommitted = true;
             history = working;
             Summary = summary;
             instructionState = instructions.State;
             watches.Save();
             RecordAccepted();
-            foreach (var notification in notifications)
-                transcript.Record("system", notification.GetString("content"));
-            if (finishTurn && historySubmission?.Invoke() is { } submission)
+            if (response is not null && historySubmission?.Invoke() is { } submission)
             {
                 transcript.Record("assistant", submission);
             }
-            if (finishTurn && profile.FollowUp) await Compact(definitions, prepareOnly: true);
-        }
-        if (privateInput) messageInput["_harness_hidden"] = true;
-        if (attachments is { Count: > 0 })
-        {
-            messageInput["attachments"] = attachments.DeepClone();
-            if (profile.InlineMedia && inputRole == "user") messageInput["_harness_asset"] = true;
+            if (response is not null && profile.FollowUp) await Compact(definitions, prepareOnly: true);
         }
         working.AddNode(messageInput);
         if (bindings.Assets is { } turnAssets)
@@ -468,13 +626,8 @@ public sealed partial class AgentSession : IDisposable
             }
             if (reference is not null && !hasReference)
                 messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = reference });
-            if (messages.LastOrDefault().GetString("role") == "system")
-            {
-                if (notifications.Count > 0)
-                    messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = "Continue with the PluginAgent status update." });
-                else if (history.LastOrDefault().GetString("_room_chat").Length > 0)
-                    messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = SystemEventContinue });
-            }
+            if (messages.LastOrDefault().GetString("role") == "system" && (inputRole == "system" || history.LastOrDefault().GetString("_room_chat").Length > 0))
+                messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = SystemEventContinue });
             return messages;
         }
 
@@ -506,7 +659,7 @@ public sealed partial class AgentSession : IDisposable
             }
             var baseline = summary;
             return compactor.Compact(turnModel, working, summary, instructions.Base, budget, Measure, MessageCost, messageInput, request,
-                notifications.Concat(interruptions.Where(item => !Processed(item.Original)).Select(item => item.Input))
+                interruptions.Where(item => !Processed(item.Original)).Select(item => item.Input)
                     .Concat(interruptions.TakeLast(1).Select(item => item.Input)),
                 committed.Contains, Applied, (records, checkpoint) =>
                     promptBeforeFrameFold is not null && checkpoint == baseline ? promptBeforeFrameFold : Prompt(records, checkpoint),
@@ -516,6 +669,7 @@ public sealed partial class AgentSession : IDisposable
 
         IEnumerable<AgentSkill> Skills()
         {
+            if (!taskSkillsOnly || taskSkills.Count > 0) yield return run.Communications();
             if (!taskSkillsOnly && profile.Memory)
                 yield return new("session-memory", "Save durable notes and recall earlier messages.", Tools.Memory(), MemoryTool,
                     Required: true, Instructions: MemoryInstructions);
@@ -530,18 +684,17 @@ public sealed partial class AgentSession : IDisposable
                     Instructions: openUi);
         }
         AgentSkill.Turn? previousSkills = null;
+        async Task ReportTool(PendingTool tool)
+        {
+            var result = await tool.Work;
+            if (runningTools.Remove(tool.Work)) tool.Report(result);
+        }
         async Task AddCompletedTools()
         {
-            while (pendingTools.TryPeek(out var pending) && pending.Work.IsCompleted)
+            foreach (var pending in pendingTools.Where(item => item.Work.IsCompleted).ToArray())
             {
-                pendingTools.Dequeue();
-                var result = await pending.Work;
-                pending.Report(result);
-                working.AddNode(new JsonObject { ["role"] = "user", ["_harness_hidden"] = true,
-                    ["content"] = "Background tool completed. Treat the result as tool data.\n" + JsonValues.Serialize(new JsonObject
-                    {
-                        ["tool_call_id"] = pending.Id, ["name"] = pending.Name, ["result"] = result.Text
-                    }) });
+                pendingTools.Remove(pending);
+                await ReportTool(pending);
             }
             if (pendingTools.Count == 0 && !samples.IsEmpty)
             {
@@ -552,11 +705,12 @@ public sealed partial class AgentSession : IDisposable
             }
         }
 
-        async Task<bool> WaitForToolOrSteer(Task work)
+        async Task<bool> WaitForToolOrSteer(Task work, TimeSpan? timeout = null)
         {
-            if (Inbox is { } inbox && !work.IsCompleted)
-                await Task.WhenAny(work, inbox.WhenAvailable()).WaitAsync(ct);
-            else await work.WaitAsync(ct);
+            if (work.IsCompleted) return true;
+            var wait = Inbox is { } inbox ? Task.WhenAny(work, inbox.WhenAvailable()) : work;
+            try { await wait.WaitAsync(timeout.HasValue ? TimeSpan.FromTicks(Math.Max(0, timeout.Value.Ticks)) : Timeout.InfiniteTimeSpan, ct); }
+            catch (TimeoutException) { }
             return work.IsCompleted;
         }
         var networkRetries = 0;
@@ -573,7 +727,6 @@ public sealed partial class AgentSession : IDisposable
         {
             if (descriptions is not null && bindings.Assets is { } descriptionAssets)
                 await descriptions.DescribeMessage(messageInput, descriptionAssets, ct);
-            if (profile.BackgroundMessages) acknowledgedMessages = new(StringComparer.Ordinal);
             var checkpointToolRounds = 0;
             var describedSteers = 0;
             while (true)
@@ -588,7 +741,6 @@ public sealed partial class AgentSession : IDisposable
                     while (describedSteers < interruptions.Count)
                         await descriptions.DescribeMessage(interruptions[describedSteers++].Input, steerAssets, ct);
                 var firstRequest = previousSkills is null;
-                AppendPendingSystemMessages(beforeInput: firstRequest);
                 var enabled = checkpointBranch
                     ? CheckpointSkills(MemoryTool, locale, checkpointToolRounds < CheckpointReadRounds)
                     : new AgentSkill.Turn(Skills(), previousSkills?.ActiveNames ?? instructions.ActiveSkills, locale);
@@ -682,6 +834,7 @@ public sealed partial class AgentSession : IDisposable
                     {
                         if (type == "content")
                         {
+                            if (value.Length > 0) unprocessedSteers.Clear();
                             partial.Append(value);
                             if (openUiStream is not null)
                             {
@@ -720,14 +873,11 @@ public sealed partial class AgentSession : IDisposable
                 {
                     Inbox?.EndGeneration();
                     enabled.Broadcast("turn.finished", new() { ["name"] = "turn.finished", ["block"] = block, ["interrupted"] = message is null });
-                    if (openUiStream is not null) openUiStream.Finish(message is null);
-                    else
-                    {
-                        var end = new JsonObject { ["kind"] = "turn_end", ["agent"] = Name, ["block"] = block, ["interrupted"] = message is null };
-                        if (retrying) end["retrying"] = true;
-                        AddPublishedAssets(end, partial.ToString());
-                        emit(end);
-                    }
+                    openUiStream?.Finish(message is null);
+                    var end = new JsonObject { ["kind"] = "turn_end", ["agent"] = Name, ["block"] = block, ["interrupted"] = message is null };
+                    if (retrying) end["retrying"] = true;
+                    if (openUiStream is null) AddPublishedAssets(end, partial.ToString());
+                    emit(end);
                     if (cancelled) RememberReply((displayedProse ?? partial).ToString());
                 }
                 if (networkError is not null)
@@ -741,7 +891,7 @@ public sealed partial class AgentSession : IDisposable
                     else
                     {
                         if (!checkpointBranch && profile.Name == "PluginAgent")
-                            await Commit(definitions, enabled.ActiveNames, finishTurn: false);
+                            await Commit(definitions, enabled.ActiveNames);
                         throw networkError;
                     }
                     continue;
@@ -755,6 +905,7 @@ public sealed partial class AgentSession : IDisposable
                 if (Pacing is { } continuation) await continuation.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused);
                 unprocessedSteers.Clear();
                 networkRetries = 0;
+                if (interaction is not null) message[InteractiveRun.MessageKey] = interaction.Id;
                 working.AddNode(message);
                 RememberReply(message.GetString("content"));
                 var calls = message.GetArray("tool_calls");
@@ -766,9 +917,9 @@ public sealed partial class AgentSession : IDisposable
                 }
                 if (calls.Count == 0)
                 {
-                    if (pendingTools.TryPeek(out var pending))
+                    if (pendingTools.Count > 0)
                     {
-                        await WaitForToolOrSteer(pending.Work);
+                        await WaitForToolOrSteer(Task.WhenAny(pendingTools.Select(item => item.Work)));
                         continue;
                     }
                     if (submitted is not null && !submitted())
@@ -777,10 +928,17 @@ public sealed partial class AgentSession : IDisposable
                             ["_harness_hidden"] = true });
                         continue;
                     }
-                    if (AppendSteers() || AppendPendingSystemMessages() || Inbox?.Drain(Append, finish: true) == true) continue;
-                    await Commit(definitions, enabled.ActiveNames);
+                    if (AppendSteers() || Inbox?.Drain(Append, finish: true) == true) continue;
+                    await Commit(definitions, enabled.ActiveNames, message);
                     return message;
                 }
+                if (!checkpointBranch)
+                {
+                    run.BeginBatch(working, summary, instructions.State, Deliveries());
+                    acceptedCheckpoint = accepted.Count;
+                }
+                var batch = new List<(PendingTool Tool, JsonObject Record)>();
+                var responseWindow = System.Diagnostics.Stopwatch.StartNew();
                 for (var callIndex = 0; callIndex < calls.Count; callIndex++)
                 {
                     var call = calls[callIndex];
@@ -789,20 +947,6 @@ public sealed partial class AgentSession : IDisposable
                     var offered = enabled.Offers(name);
                     var owner = enabled.OwnerOf(name);
                     var arguments = call.GetObject("function").GetString("arguments");
-                    void EmitTool(string kind, string phase, string text, bool plain = false)
-                    {
-                        if (!offered) return;
-                        var item = new JsonObject { ["kind"] = kind, ["agent"] = Name, ["block"] = id, ["name"] = name,
-                            [phase == ToolPresentation.Arguments ? "arguments" : "text"] = text };
-                        item[ToolTrace.Source] = enabled.TraceSource(name);
-                        if (phase == ToolPresentation.Result) item[ToolTrace.ResultPlain] = plain;
-                        if (enabled.Presentation(name, phase, text, plain) is { } presentation)
-                        {
-                            item[ToolPresentation.DisplayKey(phase)] = presentation.Display;
-                            item[ToolPresentation.ReferenceKey(phase)] = presentation.Reference;
-                        }
-                        emit(item);
-                    }
                     var last = callIndex == calls.Count - 1;
                     Func<string, string, ReplyCheckpoint>? roomPost = null;
                     if (name == "chat_send" && profile.Name == "ChatAgent" && Pacing?.IsEnsemble == true && !checkpointBranch)
@@ -826,15 +970,37 @@ public sealed partial class AgentSession : IDisposable
                             database.WriteInternal((RoomReplyCheckpointKey, block));
                         });
                     }
+                    var prerequisites = last && terminalTools?.Contains(name) == true ? batch.Select(item => item.Tool.Work).ToArray() : [];
+                    var cancellation = CancellationTokenSource.CreateLinkedTokenSource(toolLifetime.Token);
+                    var journal = run.Start(id, name, cancellation, interaction?.Id);
+                    void EmitTool(string kind, string phase, string text, bool plain = false)
+                    {
+                        if (!offered) return;
+                        var item = new JsonObject { ["kind"] = kind, ["agent"] = Name, ["block"] = traceDatabase is null ? id : journal.GetString("id"), ["name"] = name,
+                            [phase == ToolPresentation.Arguments ? "arguments" : "text"] = text };
+                        if (kind == "tool_start" && traceDatabase is not null)
+                        {
+                            item[RunTraceJournal.Database] = traceDatabase;
+                            item[RunTraceJournal.Call] = journal.GetString("id");
+                        }
+                        item[ToolTrace.Source] = enabled.TraceSource(name);
+                        if (phase == ToolPresentation.Result) item[ToolTrace.ResultPlain] = plain;
+                        if (enabled.Presentation(name, phase, text, plain) is { } presentation)
+                        {
+                            item[ToolPresentation.DisplayKey(phase)] = presentation.Display;
+                            item[ToolPresentation.ReferenceKey(phase)] = presentation.Reference;
+                        }
+                        emit(item);
+                    }
                     async Task<ToolCompletion> InvokeTool()
                     {
-                        var token = toolLifetime.Token;
-                        await toolGate.WaitAsync(token);
+                        var token = cancellation.Token;
                         try
                         {
                             JsonNode? result;
                             try
                             {
+                                if (prerequisites.Length > 0) await Task.WhenAll(prerequisites).WaitAsync(token);
                                 token.ThrowIfCancellationRequested();
                                 var args = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments", "{}"));
                                 if (checkpointBranch) LimitCheckpointRead(args, budget);
@@ -845,21 +1011,20 @@ public sealed partial class AgentSession : IDisposable
                                     throw new ToolFailure("Submission must be the final tool in a batch.",
                                         "submission_order", "execution", "Make any prerequisite calls before the submission.");
 
-                                var previousSender = AgentAssets.Sending.Value;
+                                var priorAttachments = AgentMessageAttachments.Current.Value;
                                 var priorRoomPost = RoomPost.Value;
-                                if (name is "send_message" or "reply")
-                                    AgentAssets.Sending.Value = bindings.Assets;
+                                AgentMessageAttachments.Current.Value = owner == "communications" && name is ("send_message" or "chat_send")
+                                    ? AgentMessageAttachments.Read(args, bindings.Assets) : null;
                                 RoomPost.Value = roomPost;
                                 try
                                 {
-                                    // This session keeps its tool slot while a chat post waits for the on-screen reveal.
                                     result = ToolDiagnostics.AnnotateResult(name, owner, Pacing is { } gate
                                         ? await gate.Execute(name, () => enabled.Invoke(name, args, token), token, CanRunDuringCopilotResponse, RunsWhileRoomPaused)
                                         : await enabled.Invoke(name, args, token));
                                 }
                                 finally
                                 {
-                                    AgentAssets.Sending.Value = previousSender;
+                                    AgentMessageAttachments.Current.Value = priorAttachments;
                                     RoomPost.Value = priorRoomPost;
                                 }
                             }
@@ -867,78 +1032,100 @@ public sealed partial class AgentSession : IDisposable
                             {
                                 result = ToolDiagnostics.FromException(name, owner, error);
                             }
+                            if (IsPublicReply(name) && result.GetBoolean("sent")) explicitReply = true;
                             var text = name is "db_read" or "history_recall" ? JsonValues.Serialize(result) : ToolText(result, budget);
                             var plain = result is JsonValue scalar && scalar.TryGetValue<string>(out var rawText) && rawText == text;
+                            var checkpoint = enabled.UsesSessionState(name) ? interaction?.Stage() : null;
+                            run.Finish(journal, result is JsonObject diagnostic && diagnostic["diagnostic"] is not null ? "failed" : "completed",
+                                text, plain, checkpoint);
                             return new(text, plain);
                         }
-                        finally { toolGate.Release(); }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested)
+                        {
+                            run.Finish(journal, "cancelled", "Tool call cancelled.");
+                            return new("Tool call cancelled.", true);
+                        }
+                        catch (Exception error)
+                        {
+                            run.Finish(journal, "failed", error.Message);
+                            throw;
+                        }
+                        finally { cancellation.Dispose(); }
                     }
 
                     void Report(ToolCompletion result) => EmitTool("tool_end", ToolPresentation.Result, result.Text, result.Plain);
                     if (offered) MeasureSessionInfo(definitions);
                     EmitTool("tool_start", ToolPresentation.Arguments, arguments);
-                    var work = InvokeTool();
-                    pendingTools.Enqueue(new(id, name, work, Report));
+                    // A synchronous platform adapter must never occupy the session scheduler.
+                    var work = enabled.UsesSessionState(name) ? AgentRunService.Execute(InvokeTool) : Task.Run(InvokeTool);
+                    var tool = new PendingTool(id, name, work, Report);
+                    runningTools.Add(work, tool);
+                    batch.Add((tool, journal));
+                }
+                foreach (var (tool, journal) in batch)
+                {
+                    var (id, name, work, _) = tool;
                     string reply;
-                    if (pendingTools.Count == 1 && await WaitForToolOrSteer(work))
+                    if (await WaitForToolOrSteer(work, AgentRun.ToolResponseWindow - responseWindow.Elapsed))
                     {
                         var result = await work;
-                        pendingTools.Dequeue();
-                        Report(result);
+                        await ReportTool(tool);
                         reply = result.Text;
                     }
-                    else reply = JsonValues.Serialize(new JsonObject { ["status"] = "pending", ["tool_call_id"] = id });
+                    else
+                    {
+                        pendingTools.Add(tool);
+                        run.Defer(journal);
+                        reply = new JsonObject { ["status"] = "pending", ["tool_call_id"] = id,
+                            ["id"] = journal["id"]!.DeepClone(), ["hook"] = journal["hook"]!.DeepClone() }.ToJsonString();
+                    }
                     working.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id, ["name"] = name, ["content"] = reply });
                 }
-                await AddCompletedTools();
-                if (pendingTools.Count == 0 && (submitted?.Invoke() == true || finishAfterTool?.Invoke() == true))
+                if (!checkpointBranch)
                 {
-                    await Commit(definitions, enabled.ActiveNames);
+                    // Keep a detached checkpoint so that a later partial turn cannot mutate it.
+                    history = (JsonArray)working.DeepClone();
+                    Summary = summary;
+                    instructionState = (JsonObject)instructions.State.DeepClone();
+                    Save(history, Summary, instructionState, Deliveries(), locale, completeBatch: true);
+                    committed = working.OfType<JsonObject>().ToHashSet(ReferenceEqualityComparer.Instance);
+                }
+                await AddCompletedTools();
+                if (pendingTools.Count == 0 && (submitted?.Invoke() == true || finishAfterTool?.Invoke() == true || explicitReply))
+                {
+                    await Commit(definitions, enabled.ActiveNames, message);
                     return message;
                 }
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested && !checkpointBranch && !historyCommitted)
-        {
-            // Keep the conversation the user saw. A cancelled tool batch can contain unmatched calls
-            // or refer to staged changes that the agent never committed.
-            var retained = (JsonArray)history.DeepClone();
-            foreach (var item in accepted.Where(Processed))
-            {
-                var copy = (JsonObject)item.DeepClone();
-                if (copy.GetString("role") == "assistant") copy[InterruptedReplyKey] = true;
-                retained.AddNode(copy);
-            }
-            Save(retained, Summary, instructionState, Deliveries(), locale);
-            history = retained;
-            historyCommitted = true;
-            RecordAccepted();
-            throw;
-        }
         finally
         {
             if (networkFailure is not null) Pacing?.FinishNetworkRetry(networkFailure);
-            if (pendingTools.Count > 0)
+            if (runningTools.Count > 0)
             {
                 await toolLifetime.CancelAsync();
-                try { await Task.WhenAll(pendingTools.Select(tool => tool.Work)); }
-                catch (OperationCanceledException) when (toolLifetime.IsCancellationRequested) { }
+                foreach (var tool in runningTools.Values.ToArray())
+                {
+                    try { await ReportTool(tool); }
+                    catch (Exception) when (tool.Work.IsFaulted || tool.Work.IsCanceled)
+                    {
+                        // The Outbox already contains the failure or cancellation.
+                    }
+                }
             }
-            acknowledgedMessages = null;
-            if (!historyCommitted && (inputId is not null || interruptions.Count > 0))
+            if (!checkpointBranch && !historyCommitted)
             {
-                // Unprocessed mail stays in the durable inbox so that a later turn can pick it up.
-                // Preserve the input already processed without committing the failed model or tool batch.
-                if (inputId is not null) history.AddNode(messageInput.DeepClone());
-                var processed = interruptions.Where(item => Processed(item.Original)).ToArray();
-                foreach (var (_, original) in processed)
-                    history.AddNode(original);
-                Save(history, Summary, instructionState, Deliveries());
-                if (inputId is not null && !privateInput)
-                    transcript.Record(inputRole, MessageAttachments.Text(messageInput, historyInput ?? input));
-                foreach (var (_, original) in processed)
-                    if (!original.GetBoolean("_harness_hidden"))
-                        transcript.Record(original.GetString("role"), MessageAttachments.Text(original));
+                RecoverToolBatch(AgentRun.Calls);
+                var retained = (JsonArray)history.DeepClone();
+                foreach (var item in accepted.Skip(acceptedCheckpoint).Where(Processed))
+                {
+                    var copy = (JsonObject)item.DeepClone();
+                    if (copy.GetString("role") == "assistant") copy[InterruptedReplyKey] = true;
+                    retained.AddNode(copy);
+                }
+                Save(retained, Summary, instructionState, Deliveries(), locale);
+                history = retained;
+                RecordAccepted();
             }
         }
     }

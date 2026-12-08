@@ -122,7 +122,8 @@ public sealed class MediaDescriptionTests
                     var body = JsonValues.Serialize(request);
                     Assert.IsFalse(body.Contains("Private conversation text.", StringComparison.Ordinal));
                     Assert.IsFalse(body.Contains("private", StringComparison.Ordinal));
-                    Assert.AreEqual("activate_skill", request.GetArray("tools").Single().GetObject("function").GetString("name"));
+                    CollectionAssert.AreEquivalent(new[] { "activate_skill", "watch", "unwatch", "inbox_status", "outbox_status", "cancel_call" },
+                        request.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
                 }
             }
             foreach (var request in requests.TakeLast(2))

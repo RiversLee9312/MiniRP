@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
@@ -19,7 +19,7 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAb0lEQVR42mMUyUxhoAZgYqASoJpBLHjkDlj/QRNxOMpCmkGYRiCLYzWOiXhT8CtgItUUXMqYyDAFq2IaRD9JzsHUMvgS5IgwCE8+wgWQtdDGayQ5Ck0xE/EFBX5lTMQoIkYBCx6lVCjYyAiywZcgAaKYJiJb2LsjAAAAAElFTkSuQmCC",
   "base64",
 );
-const workspace = await mkdtemp(join(tmpdir(), "minirp-avatars-"));
+const workspace = await createSmokeWorkspace("minirp-avatars-");
 let writeCalls = 0;
 let modelError;
 let finishChat;

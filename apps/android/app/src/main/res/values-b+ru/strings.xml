@@ -248,6 +248,7 @@
     <string name="copilot_idle">В режиме ожидания</string>
     <string name="copilot_waiting_for_characters">Ожидание готовности других персонажей</string>
     <string name="copilot_minimize">Свернуть Copilot</string>
+    <string name="copilot_minimize_hint">Участвуйте в истории через Copilot. Выберите плавающее окно Copilot, чтобы снова его открыть.</string>
     <string name="copilot_history">История Copilot</string>
     <string name="copilot_trace">Трассировка Copilot</string>
     <string name="copilot_showing">Показан чат %1$s</string>
@@ -299,6 +300,8 @@
     <string name="audio_play">Воспроизвести</string>
     <string name="audio_pause">Приостановить</string>
     <string name="audio_position">Позиция воспроизведения</string>
+    <string name="audio_volume">Громкость</string>
+    <string name="media_playback_speed">Скорость воспроизведения</string>
     <string name="transcript_position">Прокрутить историю чата</string>
     <string name="browser_runtime_title">Компонент браузера</string>
     <string name="browser_runtime_explanation">Для окна WebUI и получения страниц на устройстве MiniRP нужен CEF. Размер загрузки: %1$s МиБ.</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Повторно проверить готовность персонажей</string>
     <string name="room_story_advancing">Сюжет развивается</string>
     <string name="share_room">Поделиться комнатой</string>
+    <string name="model_media_input">Ввод медиа</string>
 </resources>

@@ -48,7 +48,7 @@ Linux user-mode의 `-R`는 게스트 가상 주소를 예약한다. x86-64의 �
 
 ## 빌드
 
-1. x86-64 Linux 또는 WSL에서 root로 `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image`를 실행한다. curl, cpio, kmod, squashfs-tools, C 컴파일러, make, binutils, patch가 필요하다. 양쪽 모두 같은 빌드의 이미지, 체크섬 목록, `ROOM_VM` 표시를 사용한다.
+1. x86-64 Linux 또는 WSL에서 root로 `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image`를 실행한다. curl, cpio, kmod, squashfs-tools, Python 3, C 컴파일러, make, binutils, patch가 필요하다. 양쪽 모두 같은 빌드의 이미지, 체크섬 목록, `ROOM_VM` 표시를 사용한다.
 2. Android는 서명을 검증한 Termux aarch64 패키지에서 헤드리스 QEMU와 의존성을 풀거나 `eng/container/build-qemu.sh android`로 최소 런타임을 빌드한다. 같은 QEMU 버전에 Termux 패치와 `eng/container/qemu-android-bionic.patch`을 적용하고 NDK 컴파일러와 의존 경로를 설정한다. readelf와 patchelf를 준비하고 `python3 eng/container/prepare-android.py <Termux前缀> artifacts/container-runtime/android`를 실행한다. 직접 빌드한 파일은 `--executable`로 지정한다. `eng/build-android.ps1`로 빌드한다. 이전 이미지 때문에 빈 공간이 남지 않도록 배포 APK는 깨끗한 Gradle 출력에서 만든다. SquashFS는 APK에서 직접 읽기 전용으로 열고 커널과 initrd는 회수 가능한 캐시에 둔다.
 3. Windows에서는 QEMU 프로젝트가 안내하는 배포처에서 설치하거나 압축을 푼 후 `eng/container/prepare-windows.ps1 -Qemu <QEMU目录> -Destination artifacts/container-runtime/windows`, `eng/build-desktop.ps1` 순으로 실행한다. 데스크톱 빌드에 x86-64 대상, 의존성, 이미지가 복사된다. 새 디렉터리에 풀어 실행해 PATH에 설치된 QEMU 없이 동작하는지 확인한다.
 4. `eng/curl/build.sh`로 호스트 curl을 빌드한다. curl 8.23.0, Mbed TLS 3.6.7, libssh2 1.11.1, nghttp2 1.71.0, zlib 1.4, Mozilla CA 번들을 준비한다. Android는 OpenLDAP 2.6.16과 Linux 호스트용 NDK도 필요하다. Linux는 시스템 OpenLDAP 개발 라이브러리를 쓰며 `eng/curl/build.sh linux`로 빌드할 수 있다. 대상에 맞게 `artifacts/curl-runtime/android`, `artifacts/curl-runtime/windows`, `artifacts/curl-runtime/linux`에 출력한다. `--version`로 프로토콜과 기능을 확인한다.

@@ -35,7 +35,9 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             if (!string.IsNullOrWhiteSpace(secrets.Get(PluginSecretNames.Base, service) ?? ResearchDefault(service)))
                 configured.Add(service);
         var defaults = LegacyConfiguration();
-        current["environment"] = JsonValues.Clone(defaults["provider"]);
+        var environment = defaults.GetObject("provider");
+        environment["available"] = environment.GetString("key").Length > 0 || this["DEEPSEEK_BASE_URL"].Length > 0;
+        current["environment"] = environment.DeepClone();
         var research = defaults.GetObject("settings");
         research.Remove("_research_secret_storage");
         research["configured_keys"] = configured;
@@ -70,16 +72,29 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         return hadSecrets;
     }
 
-    public void SavePreferences(JsonObject preferences)
+    public void SavePreferences(JsonObject changes)
     {
         lock (gate)
         {
             var updated = (JsonObject)desktop.DeepClone();
-            updated["preferences"] = preferences;
+            var preferences = updated.GetObject("preferences");
+            foreach (var (key, value) in changes) preferences[key] = JsonValues.Clone(value);
+            if (preferences.Parent is null) updated["preferences"] = preferences;
             AtomicFile.Write(DesktopFile, JsonValues.Serialize(updated));
             desktop = updated;
         }
     }
+
+    public bool TryMarkCopilotMinimizeHintSeen()
+    {
+        lock (gate)
+        {
+            if (desktop.GetObject("preferences").GetBoolean("copilotMinimizeHintSeen")) return false;
+            SavePreferences(new() { ["copilotMinimizeHintSeen"] = true });
+            return true;
+        }
+    }
+
     public string this[string key]
     {
         get
@@ -199,7 +214,25 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             AddDescription("image");
             AddDescription("audio");
         }
-        var routing = configured.GetObject("agents");
+        var selections = configured.GetObject("agents");
+        var routing = new JsonObject();
+        if (web && configured.GetString("model_assignment_mode") == "tiers")
+        {
+            var primary = selections["tier:primary"] ?? selections["chat"] ?? selections["default"];
+            foreach (var role in new[] { "chat", "env", "preset" }) routing[role] = JsonValues.Clone(primary);
+            foreach (var role in new[] { "search", "fetch", "plugin" })
+                routing[role] = JsonValues.Clone(selections["tier:auxiliary"] ?? primary);
+            foreach (var kind in new[] { "image", "audio" })
+            {
+                var role = kind + "_description";
+                if (selections.ContainsKey("tier:" + role)) routing[role] = JsonValues.Clone(selections["tier:" + role]);
+                else if (selections["tier:utility"] is JsonObject utility && SupportsDescription(utility, kind))
+                    routing[role] = utility.DeepClone();
+            }
+        }
+        else
+            foreach (var entry in selections.Where(entry => !entry.Key.StartsWith("tier:", StringComparison.Ordinal)))
+                routing[entry.Key] = JsonValues.Clone(entry.Value);
         foreach (var group in routing)
         {
             if (!web && group.Key is "image_description" or "audio_description") continue;
@@ -235,6 +268,17 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         var prompt = Path.Combine(AppContext.BaseDirectory, "wwwroot", "openui", "prompt.txt");
         if (web && File.Exists(prompt)) settings["android_open_ui"] = File.ReadAllText(prompt);
         return command;
+
+        bool SupportsDescription(JsonObject assignment, string kind)
+        {
+            var id = assignment.GetString("provider");
+            var model = assignment.GetString("model");
+            var source = id == "environment" ? fallback : providers.GetValueOrDefault(id);
+            if (source is null || kind == "audio" && source.GetString("protocol") is not ("openai" or "gemini")) return false;
+            var metadata = source.GetObject("model_options")[model] ?? source;
+            return metadata.GetArray("input_modalities").Select(value => JsonValues.GetText(value)).Any(modality =>
+                modality.Equals(kind, StringComparison.OrdinalIgnoreCase) || modality.StartsWith(kind + "/", StringComparison.OrdinalIgnoreCase));
+        }
 
         void AddDescription(string kind)
         {

@@ -236,6 +236,7 @@
     <string name="copilot_idle">En repòs</string>
     <string name="copilot_waiting_for_characters">Esperant que els altres personatges estiguin a punt</string>
     <string name="copilot_minimize">Minimitza Copilot</string>
+    <string name="copilot_minimize_hint">Participa en la història amb Copilot. Selecciona la finestra flotant de Copilot per tornar-la a obrir.</string>
     <string name="copilot_history">Historial de Copilot</string>
     <string name="copilot_trace">Traça de Copilot</string>
     <string name="copilot_showing">Es mostra %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Reprodueix</string>
     <string name="audio_pause">Posa en pausa</string>
     <string name="audio_position">Posició de reproducció</string>
+    <string name="audio_volume">Volum</string>
+    <string name="media_playback_speed">Velocitat de reproducció</string>
     <string name="transcript_user_message">Missatge de l’usuari</string>
     <string name="transcript_assistant_reply">Resposta de l’assistent</string>
     <string name="transcript_interjection">Intervenció</string>
@@ -324,4 +327,5 @@
     <string name="copilot_retry_readiness">Torna a demanar confirmació als personatges</string>
     <string name="room_story_advancing">La història avança</string>
     <string name="share_room">Comparteix la sala</string>
+    <string name="model_media_input">Entrada multimèdia</string>
 </resources>

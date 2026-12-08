@@ -8,6 +8,10 @@ x264=$(realpath "${5:?x264 source directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 jobs=${MINIRP_BUILD_JOBS:-8}
 test "$(cat "$source/RELEASE")" = 8.1.3 || { echo "Use FFmpeg 8.1.3 source." >&2; exit 2; }
+storage_script="$scripts/../build-storage.py"
+if [ ! -f "$storage_script" ]; then storage_script="$scripts/build-storage.py"; fi
+python3 "$storage_script" check --space 'FFmpeg build directory' "$work" 4096 \
+    --space 'runtime and source archive output' "$out" 2048 --space 'compiler temporary files' "${TMPDIR:-/tmp}" 1024
 
 case "$platform" in
     android)
@@ -125,12 +129,18 @@ fi
 cp "$source/COPYING.GPLv3" "$out/ffmpeg-license.txt"
 registry=${VCPKG_ROOT:?set VCPKG_ROOT to the registry used for the filter dependencies}
 bundle=$(mktemp -d "$work/filter-sources.XXXXXX")
-trap 'rm -rf "$bundle"' EXIT
+archive=''
+trap 'rm -rf -- "$bundle"; if [ -n "$archive" ]; then rm -f -- "$archive"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+archive=$(mktemp "$out/.ffmpeg-source.XXXXXX")
 python3 "$scripts/collect-dependencies.py" "$deps" "$registry" "${VCPKG_DOWNLOADS:-$registry/downloads}" "$bundle/filters"
 cat "$bundle/filters/notices.txt" >> "$out/ffmpeg-license.txt"
-XZ_OPT="-1 -T2" tar -cJf "$out/.ffmpeg-source.tar.xz.tmp" --exclude-vcs \
+XZ_OPT="-1 -T2" tar -cJf "$archive" --exclude-vcs \
     -C "$(dirname "$source")" "$(basename "$source")" -C "$(dirname "$x264")" "$(basename "$x264")" \
     -C "$scripts" build.sh dependencies.sh collect-dependencies.py prepare.py asset_io.c asset_io.h asset_paths.h x264_asset_io.h \
+    -C "$(dirname "$storage_script")" "$(basename "$storage_script")" \
     -C "$bundle" filters
-mv -f "$out/.ffmpeg-source.tar.xz.tmp" "$out/ffmpeg-source.tar.xz"
+chmod 644 "$archive"
+mv -f "$archive" "$out/ffmpeg-source.tar.xz"
 touch "$out/LIBX264"

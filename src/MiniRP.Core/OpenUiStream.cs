@@ -108,14 +108,14 @@ internal sealed class OpenUiStream(string agent, string firstTextId, Action<Json
     public void Finish(bool interrupted)
     {
         if (probe.Length > 0) ReadFence();
-        EndSurface();
+        EndSurface(interrupted);
         EndText(interrupted);
     }
 
-    private void EndSurface()
+    private void EndSurface(bool interrupted = false)
     {
         if (surfaceId is not null && programLength > 0)
-            emit(new() { ["kind"] = "open_ui_end", ["agent"] = agent, ["block"] = surfaceId });
+            emit(new() { ["kind"] = "open_ui_end", ["agent"] = agent, ["block"] = surfaceId, ["interrupted"] = interrupted });
         surfaceId = null;
     }
 

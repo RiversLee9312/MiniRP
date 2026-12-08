@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+打包指令碼會先檢查暫存目錄、安裝套件輸出與相依套件快取所在磁碟的可用空間，空間不足時會在建置前停止。Windows 和 Android 打包預設使用 `artifacts/.scratch`，Linux 打包預設使用 `TMPDIR` 或 `/tmp`。可以設定 `MINIRP_BUILD_SCRATCH`，把暫存移到空間更多的磁碟。此變數也適用於核心與桌面冒煙測試，這些測試預設使用系統暫存目錄。打包與核心測試結束時會清除本次暫存，下次執行時會清除超過一天且未被使用的暫存。Android 的 PowerShell 打包指令碼與核心測試建置也需要 Python 3。WSL 無法執行 Windows 程式時，可以用 `MINIRP_WSL_HOST_PATH` 指定虛擬磁碟所在的 Windows 掛載點，例如 `/mnt/c`，一併檢查主機的可用空間。
+
 <a id="topic-8"></a>
 
 ### 從原始碼直接執行

@@ -26,8 +26,15 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
             ["notices.md"] = "MiniRP.BasePlugin.notices.md",
             ["LICENSE"] = "MiniRP.BasePlugin.license"
         };
+        foreach (var url in manifest.GetArray("agentTemplates"))
+        {
+            var id = JsonValues.GetText(url).Split('/')[^1]["agent-".Length..];
+            resources.Add($"agents/{id}.json", $"MiniRP.BasePlugin.agents.{id}.json");
+        }
+        var assets = PluginPackage.ReadAssets(manifest, resources.ContainsKey);
+        AgentTemplate.ValidateDeclarations(manifest, true, assets);
         return new(manifest.GetString("id"), manifest.GetString("name"), Resource("MiniRP.BasePlugin.index.js"), manifest, BuiltIn: true,
-            Assets: PluginPackage.ReadAssets(manifest, resources.ContainsKey), Resources: resources);
+            Assets: assets, Resources: resources);
     });
 
     private sealed record LicenseProject(string Key, string Title, string Entry)
@@ -359,7 +366,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         ["permissions"] = package.Manifest.GetArray("permissions").DeepClone(),
         ["network"] = package.Manifest.GetArray("network").DeepClone(),
         ["attachments"] = package.LocalizedManifest(locale).GetArray("attachments").DeepClone(),
-        ["command"] = package.Manifest.GetObject("hooks").ContainsKey("plugin.command")
+        ["command"] = PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.command").Length > 0
     };
 
     public JsonArray Settings(string preset, string? locale = null)
@@ -463,10 +470,19 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     public void Publish(string name, JsonObject @event, JsonObject environment, string? only = null, string? exclude = null)
     {
+        if (only is null && environment.GetString("preset") is { Length: > 0 } preset && PluginEvents.Names.Contains(name))
+        {
+            var scope = new JsonObject();
+            foreach (var field in new[] { "session", "chat", "room", "participant" })
+                if (environment[field] is { } value) scope[field] = value.DeepClone();
+            // Host lifecycle notifications disclose occurrence and scope. Agent transcripts and provider data stay private.
+            PublishAgentHook(Base.Value, PluginActions.Parse(PluginActions.SystemUrl(name)), preset,
+                new() { ["name"] = name, ["_scope"] = scope });
+        }
         foreach (var package in Volatile.Read(ref packages))
         {
             if ((only is not null && package.Id != only) || package.Id == exclude || !Available(package, environment.GetString("preset"))) continue;
-            var handler = package.Bind(package.Manifest.GetObject("hooks").GetString(name));
+            var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), name));
             if (handler.Length == 0) continue;
             // Context identifiers are available to every handler; transcript payloads require permission.
             var payload = package.Has("harness.read") || name is "plugin.command" or "settings.changed" ? (JsonObject)@event.DeepClone() : new JsonObject();
@@ -477,7 +493,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     private void PublishEnabled(PluginPackage package, JsonObject environment)
     {
-        var handler = package.Bind(package.Manifest.GetObject("hooks").GetString("plugin.enabled"));
+        var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.enabled"));
         if (handler.Length == 0 || Loop(package) is not { } loop) return;
         var scope = Scope(package);
         var preset = environment.GetString("preset");
@@ -605,8 +621,8 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
                         return result;
                     },
                     Required: researchSkill, Instructions: instructions,
-                    OnActivate: () => Enqueue(package, package.Bind(declaration.GetObject("hooks").GetString("skill.activated")), new() { ["name"] = "skill.activated", ["skill"] = key }, SessionContext()),
-                    OnEvent: (name, payload) => Enqueue(package, package.Bind(declaration.GetObject("hooks").GetString(name)),
+                    OnActivate: () => Enqueue(package, package.Bind(PluginActions.Handler(declaration.GetObject("hooks"), "skill.activated")), new() { ["name"] = "skill.activated", ["skill"] = key }, SessionContext()),
+                    OnEvent: (name, payload) => Enqueue(package, package.Bind(PluginActions.Handler(declaration.GetObject("hooks"), name)),
                         name is "tool.started" or "tool.finished" || package.Has("harness.read") ? payload : new() { ["name"] = name }, SessionContext()),
                     DisplayName: researchSkill ? "" : declaration.GetString("title", package.BuiltIn ? "" : key))
                 {
@@ -703,7 +719,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         var package = Volatile.Read(ref packages).Single(plugin => plugin.BuiltIn && plugin.Id == "base");
         payload["name"] = hook;
-        return Invoke(new(package, package.Bind(package.Manifest.GetObject("hooks").GetString(hook)), payload, environment), ct);
+        return Invoke(new(package, package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), hook)), payload, environment), ct);
     }
 
     private sealed record ScriptOutput(JsonNode? Value = null, byte[]? Bytes = null);
@@ -891,6 +907,10 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
             method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
             method.StartsWith("codecs.", StringComparison.Ordinal) || method == "settings.get"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
+        if (method == "manual.read" && invocation.SkillTool && package.BuiltIn && package.Id == "base" && ctx.GetString("agent") is ("preset" or "plugin"))
+            return PluginDevelopmentDocs.Read(args, presetOnly: ctx.GetString("agent") == "preset");
+        if (method == "subagents.run" && invocation.SkillTool && package.BuiltIn && package.Id == "base")
+            return await harness(package, ctx, "subagents", args, ct);
         if (method == "development.run" && invocation.SkillTool && package.BuiltIn && package.Id == "base")
             return await harness(package, ctx, "pluginDevelopment", args, ct);
         if (invocation.Research is { } research && package.BuiltIn && package.Id == "base" &&

@@ -24,6 +24,7 @@
     <string name="setup_assistants_china">DeepSeek vagy Qwen</string>
     <string name="setup_assistants_global">ChatGPT, Grok vagy Claude</string>
     <string name="setup_unknown_region">ismeretlen</string>
+    <string name="setup_prompt_preview">Az utasítás előnézete</string>
     <string name="setup_copy_prompt">Kérés másolása</string>
     <string name="setup_help_web">Webes keresés és oldalak lekérése</string>
     <string name="setup_help_intro">Először használom az androidos MiniRP-t. Válaszolj a következő nyelven: %1$s. A készülékem régiója: %2$s. Először olvasd el a hivatalos MiniRP-útmutatót itt: %3$s. Szólj, ha nem tudod megnyitni.</string>

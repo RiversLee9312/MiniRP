@@ -12,8 +12,8 @@
 
 ## Actions
 
-- Hook URL은 `minirp://actions/<packageName>/hooks/<id>`입니다.
-- 이벤트 소스 URL은 `minirp://actions/<packageName>/events/<id>`입니다. 선언한 패키지만 발행할 수 있습니다.
+- Hook URL은 `minirp://hooks/<packageName>/<id>`입니다.
+- 이벤트 소스 URL은 `minirp://hooks/<packageName>/<id>`입니다. 선언한 패키지만 발행할 수 있습니다.
 
 MiniRP는 `minirp://` URL을 생성합니다. 기존 서명 패키지의 `minichat://` 주소도 유효하며 Actions는 두 표기 모두 같은 이벤트 소스에 매칭합니다. 서드파티 패키지는 여전히 `packageName` 및 인증서로 식별합니다.
 - 구독자와 호출 대상은 각자의 권한을 사용합니다. 호스트가 `event.sender`에 호출한 패키지 이름을 넣습니다. `event.url`는 이번 Hook 또는 이벤트 소스 URL이며 `event.name`는 각각 `actions.invoke` 또는 `actions.publish`입니다.
@@ -25,7 +25,7 @@ MiniRP는 `minirp://` URL을 생성합니다. 기존 서명 패키지의 `minich
 | `actions.publish({url, assets?})` | 자신이 선언한 이벤트를 발행합니다. `{accepted:true, subscribers}`를 반환하며 수치는 큐에 등록한 구독자 수입니다. |
 | `actions.publishOutput({text, name?, mime?})` | Skill 도구의 Action에서 텍스트 결과를 게시합니다. 유니코드 코드 포인트 8192개 이하면 `{output}`, 초과하면 `{asset_url, size, instruction}`를 반환합니다. 기본 파일명은 `tool-output.txt`, 타입은 `text/plain`입니다. |
 | `assets` 인수 | `{report:"minirp://assets/com.example.notes/report"}` 형식으로 호출당 이름 있는 URL을 최대 16개 전달합니다. |
-| 플랫폼 Action | 내장 설정에서 `minirp://actions/minirp.app/hooks/language`, `providers`, `models`, `plugins`를 열 수 있습니다. 라우팅은 클라이언트가 담당합니다. |
+| 플랫폼 Action | 내장 설정에서 `minirp://hooks/minirp.app/language`, `providers`, `models`, `plugins`를 열 수 있습니다. 라우팅은 클라이언트가 담당합니다. |
 
 Actions는 비동기 전달 방식입니다. 응답이 필요하면 두 번째 Hook 또는 이벤트 소스를 프로토콜에 정하고 데이터 Asset을 먼저 게시한 뒤 수신자에게 URL을 전달합니다. 중첩 전달은 최대 8단계입니다.
 
@@ -70,13 +70,13 @@ Asset 선언에서 `listenable: true`를 설정하고 `changeEvent`가 자기 �
     "events": ["notes-changed"],
     "handlers": { "refresh": "refresh" },
     "subscriptions": {
-      "minirp://actions/com.example.notes/events/notes-changed": "minirp://actions/com.example.notes/hooks/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
     }
   },
   "assets": [{
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://actions/com.example.notes/events/notes-changed"
+    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
   }]
 }
 ```
@@ -92,7 +92,7 @@ Hook은 `url`, `source`, `sender`, `assets.asset` 및 `reason`를 받습니다. 
 예제의 `com.example.notes`를 매니페스트의 `packageName`로 바꿉니다. `actions.handlers`에 `"summary": "summary"`를 선언한 뒤 다음 `assets` 선언을 추가합니다.
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/com.example.notes/hooks/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
 ```
 
 진입점에 핸들러를 등록합니다. 호스트는 `api`를 두 번째 인수로 전달합니다. 보조 모듈은 `api`를 인수로 받을 수 있습니다.
@@ -181,4 +181,6 @@ Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `
 
 ## 지식 라이브러리
 
-서명된 플러그인은 `libraries`에서 라이브러리를 선언합니다. `asset`과 `entries`는 공개 Asset을 가리킵니다. `access.read`와 `access.write`에 Agent 역할을 지정합니다. `"*"`는 모든 역할이고, 빈 목록은 모든 역할을 제외합니다. 읽기 목록을 생략하면 모두 읽을 수 있고, 쓰기를 생략하면 읽기 전용입니다. 편집하려면 읽기 권한, 현재 프리셋에 대해 활성화된 플러그인, Asset의 `"writable": true` 설정이 필요합니다. `search_library`는 편집 가능 여부를 보여 줍니다. `read_library_entry`로 읽고 `write_library_entry`로 수정하며, 긴 글은 `assets`의 `grep`으로 읽을 수 있습니다. `cache_library_research`는 페이지와 검색 결과를 기존 범위에 저장합니다. 세계의 사실은 Room이나 분기에 보존되며 EnvAgent가 프리셋 지식과 함께 편집할 수 있습니다. `send_message`와 `reply`로 URL을 공유해도 소유자의 권한 규칙이 적용됩니다.
+서명된 플러그인은 `libraries`에서 라이브러리를 선언합니다. `asset`과 `entries`는 공개 Asset을 가리킵니다. `access.read`와 `access.write`에 Agent 역할을 지정합니다. `"*"`는 모든 역할이고, 빈 목록은 모든 역할을 제외합니다. 읽기 목록을 생략하면 모두 읽을 수 있고, 쓰기를 생략하면 읽기 전용입니다. 편집하려면 읽기 권한, 현재 프리셋에 대해 활성화된 플러그인, Asset의 `"writable": true` 설정이 필요합니다. `search_library`는 편집 가능 여부를 보여 줍니다. `read_library_entry`로 읽고 `write_library_entry`로 수정하며, 긴 글은 `assets`의 `grep`으로 읽을 수 있습니다. `cache_library_research`는 페이지와 검색 결과를 기존 범위에 저장합니다. 세계의 사실은 Room이나 분기에 보존되며 EnvAgent가 프리셋 지식과 함께 편집할 수 있습니다.
+
+추가 지시는 `send_message`의 `to`에 하위 에이전트 ID를 지정해서 보냅니다. 채팅에는 `chat_send`로 게시합니다. 두 도구 모두 `attachments`에 승인된 Asset URL 배열을 받아 수신자에게 읽기 권한을 부여합니다.

@@ -12,8 +12,8 @@
 
 ## Actions
 
-- Hook URL は `minirp://actions/<packageName>/hooks/<id>` です。
-- イベントソース URL は `minirp://actions/<packageName>/events/<id>` です。宣言したパッケージだけが発行できます。
+- Hook URL は `minirp://hooks/<packageName>/<id>` です。
+- イベントソース URL は `minirp://hooks/<packageName>/<id>` です。宣言したパッケージだけが発行できます。
 
 MiniRP は `minirp://` URL を生成します。旧署名パッケージ内の `minichat://` 形式も使え、Actions はどちらの形式でも同じイベントソースに照合できます。サードパーティ製パッケージの識別には引き続き `packageName` と証明書を使います。
 - 購読側と呼び出し先はそれぞれの権限で動きます。ホストが `event.sender` に呼び出し元のパッケージ名を設定します。`event.url` は今回の Hook またはイベントソース URL で、`event.name` はそれぞれ `actions.invoke` または `actions.publish` です。
@@ -25,7 +25,7 @@ MiniRP は `minirp://` URL を生成します。旧署名パッケージ内の `
 | `actions.publish({url, assets?})` | 自身が宣言したイベントを発行します。`{accepted:true, subscribers}` を返し、数は正常にキューに入った購読者数です。 |
 | `actions.publishOutput({text, name?, mime?})` | Skill ツールの Action からテキスト結果を公開します。Unicode コードポイント 8192 個までは `{output}`、超過時は `{asset_url, size, instruction}` を返します。既定のファイル名は `tool-output.txt`、型は `text/plain` です。 |
 | `assets` 引数 | `{report:"minirp://assets/com.example.notes/report"}` の形で、呼び出しごとに名前付き URL を最大 16 個渡せます。 |
-| プラットフォーム Action | 組み込み設定から `minirp://actions/minirp.app/hooks/language`、`providers`、`models`、`plugins` を開けます。ルーティングはクライアントが行います。 |
+| プラットフォーム Action | 組み込み設定から `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins` を開けます。ルーティングはクライアントが行います。 |
 
 Actions は非同期配信です。返答が必要なら二つ目の Hook またはイベントソースをプロトコルに定め、まずデータ Asset を公開してから URL を受信者に渡します。ネストした転送は 8 段までです。
 
@@ -70,13 +70,13 @@ Asset 宣言で `listenable: true` を設定し、`changeEvent` を自パッケ�
     "events": ["notes-changed"],
     "handlers": { "refresh": "refresh" },
     "subscriptions": {
-      "minirp://actions/com.example.notes/events/notes-changed": "minirp://actions/com.example.notes/hooks/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
     }
   },
   "assets": [{
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://actions/com.example.notes/events/notes-changed"
+    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
   }]
 }
 ```
@@ -92,7 +92,7 @@ Hook は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取り
 例の `com.example.notes` をマニフェストの `packageName` に置き換えます。`actions.handlers` に `"summary": "summary"` を宣言し、次の `assets` 宣言を追加します。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/com.example.notes/hooks/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
 ```
 
 入口にハンドラーを登録します。ホストは `api` を第 2 引数として渡します。補助モジュールでも `api` を引数として受け取れます。
@@ -181,4 +181,6 @@ Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` 
 
 ## 知識ライブラリ
 
-署名済みプラグインは `libraries` でライブラリを宣言し、`asset` と `entries` で公開 Asset を参照します。`access.read` と `access.write` に Agent の役割を指定します。`"*"` は全役割、空の配列は許可なしです。読み取りを省略すると全役割が閲覧でき、書き込みを省略すると読み取り専用になります。編集には読み取り権限と、対象プリセットで有効なプラグイン、および `"writable": true` が必要です。`search_library` は編集の可否を返します。`read_library_entry` で読み、`write_library_entry` で更新します。長文は `assets` の `grep` で読めます。`cache_library_research` は検索結果とページを元の範囲で保存します。世界の事実は Room や分岐に保存され、EnvAgent は事実とプリセットの知識を編集できます。Asset URL を `send_message` や `reply` で共有しても所有者の権限設定が適用されます。
+署名済みプラグインは `libraries` でライブラリを宣言し、`asset` と `entries` で公開 Asset を参照します。`access.read` と `access.write` に Agent の役割を指定します。`"*"` は全役割、空の配列は許可なしです。読み取りを省略すると全役割が閲覧でき、書き込みを省略すると読み取り専用になります。編集には読み取り権限と、対象プリセットで有効なプラグイン、および `"writable": true` が必要です。`search_library` は編集の可否を返します。`read_library_entry` で読み、`write_library_entry` で更新します。長文は `assets` の `grep` で読めます。`cache_library_research` は検索結果とページを元の範囲で保存します。世界の事実は Room や分岐に保存され、EnvAgent は事実とプリセットの知識を編集できます。
+
+追加の指示は `send_message` の `to` に子の ID を指定して送ります。チャットへの投稿には `chat_send` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。

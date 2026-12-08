@@ -6,6 +6,8 @@ platform=${1:?android or windows}
 source=$(realpath "${2:?QEMU source directory}")
 build=$(realpath -m "${3:?build directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python3 "$scripts/../build-storage.py" check \
+    --space 'QEMU build directory' "$build" 4096 --space 'compiler temporary files' "${TMPDIR:-/tmp}" 1024
 case "$platform" in
     android)
         executable=qemu-system-x86_64

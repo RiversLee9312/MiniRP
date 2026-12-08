@@ -7,6 +7,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     MemoryDb db, AgentAssetStorage storage, Func<string, JsonObject, PluginRuntime.AssetContent> open)
 {
     private const string KeyPrefix = "_context/plugin-project-assets/";
+    private readonly SemaphoreSlim fileGate = new(1);
     private string Key => KeyPrefix + id;
     private string LegacySource => Path.Combine(root, "source");
 
@@ -36,6 +37,13 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             new() { ["url"] = Tools.String(), ["path"] = Tools.String() }, "url"));
 
     internal async Task<JsonNode?> Execute(string tool, JsonObject args, CancellationToken ct)
+    {
+        await fileGate.WaitAsync(ct);
+        try { return await EditFiles(tool, args, ct); }
+        finally { fileGate.Release(); }
+    }
+
+    private async Task<JsonNode?> EditFiles(string tool, JsonObject args, CancellationToken ct)
     {
         var files = await Files(ct);
         var path = args.GetString("path");
@@ -74,7 +82,10 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     internal async Task Stage(string destination, CancellationToken ct)
     {
-        var files = await Files(ct);
+        JsonObject files;
+        await fileGate.WaitAsync(ct);
+        try { files = await Files(ct); }
+        finally { fileGate.Release(); }
         if (files.Count >= 256) throw new InvalidDataException("The draft has too many files.");
         var entries = files.Select(entry =>
         {

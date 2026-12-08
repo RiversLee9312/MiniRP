@@ -1,8 +1,8 @@
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
 export type JsonObject = { [name: string]: Json };
 export type PluginUrlScheme = "minirp" | "minichat";
-export type HookUrl = `${PluginUrlScheme}://actions/${string}/hooks/${string}`;
-export type EventUrl = `${PluginUrlScheme}://actions/${string}/events/${string}`;
+export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;
+export type EventUrl = HookUrl;
 export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;
 /** Created by the host when a file is shared with an Agent. Use the URL supplied by the host. */
 export type WorkspaceAssetUrl = `minirp://assets/minirp.attachments/${string}`;
@@ -18,11 +18,18 @@ export interface PluginLibraryDeclaration {
 }
 export type UUID = `${string}-${string}-${string}-${string}-${string}`;
 export interface PluginManifestIdentity {
+    /** Public application/json template Assets owned by this plugin. */
+    agentTemplates?: readonly AssetUrl[];
     id: string;
     packageName: string;
     /** Canonical lowercase UUID of the owning preset. */
     presetId?: UUID;
     libraries?: readonly PluginLibraryDeclaration[];
+}
+export interface AgentTemplate {
+    role: LibraryAgent;
+    name: string;
+    instructions: string;
 }
 export interface RoomLoadingDeclaration {
     /** Maps ensemble character IDs to their positive integer progress ceilings, starting from zero. */

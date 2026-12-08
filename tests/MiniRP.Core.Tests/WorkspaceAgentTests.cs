@@ -113,7 +113,7 @@ public sealed class WorkspaceAgentTests
         await new PresetAgent(world, session).Run("Set prompt", CancellationToken.None);
         var loaded = new Workspace(world.Root);
         loaded.Select(world.PresetId, world.ChatId);
-        Assert.AreEqual("Date: {date}", loaded.Config.GetObject("chat_agent").GetString("system_prompt"));
+        Assert.AreEqual("Date: {date}", loaded.AgentPrompt("chat"));
         Assert.AreEqual(world.ChatId, loaded.ChatId);
     }
 
@@ -554,12 +554,13 @@ public sealed class WorkspaceAgentTests
         }
         var requests = new List<JsonObject>();
         using var resumed = TestAgentSession.Open("preset", path, Fixture(_ => new() { ["content"] = "Reply." }, requests.Add, provider), _ => { });
-        Assert.AreEqual(0, resumed.History.Count);
+        Assert.AreEqual("Uncommitted request", resumed.History.Single().GetString("content"));
         StringAssert.Contains(resumed.Summary, "The committed checkpoint.");
         await resumed.Run("Test", "Retry", CancellationToken.None);
         Assert.AreEqual(1, requests.Count);
         var sent = requests[0].GetArray("messages");
-        Assert.IsFalse(sent.Any(item => item.GetString("content") == original || item.GetString("content") == "Uncommitted request"));
+        Assert.IsFalse(sent.Any(item => item.GetString("content") == original));
+        Assert.HasCount(1, sent.Where(item => item.GetString("content") == "Uncommitted request").ToArray());
     }
 
     [TestMethod]

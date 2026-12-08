@@ -3,7 +3,6 @@ package com.minirp.app
 import android.content.ContextWrapper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ClipEntry
@@ -24,6 +23,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -36,10 +36,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
 import com.minirp.app.core.TurnProtection
 import com.minirp.app.ui.AgentModelMode
+import com.minirp.app.ui.AgentModelTier
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
@@ -109,6 +111,7 @@ class FirstRunGuideTest {
                     })[ChatViewModel::class.java]
                 }
                 var copied = ""
+                compose.runOnIdle { compose.activity.configureMiniRPWindow() }
                 compose.setContent {
                     val clipboard = LocalClipboard.current
                     val testClipboard = remember(clipboard) {
@@ -129,6 +132,11 @@ class FirstRunGuideTest {
                 fun captureModelSelection(name: String) {
                     compose.mainClock.advanceTimeBy(320)
                     compose.onRoot().captureBottomBar(name)
+                }
+                fun waitForWindow(node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+                    node.assertIsDisplayed()
+                    val view = (node.fetchSemanticsNode().root as ViewRootForTest).view
+                    compose.waitUntil(5_000) { view.hasWindowFocus() }
                 }
                 fun assertSetupGuidance() {
                     val harness = label(R.string.setup_help_harness)
@@ -168,9 +176,13 @@ class FirstRunGuideTest {
                 }
                 text(R.string.setup_per_request_warning).assertIsDisplayed()
                 compose.onRoot().captureBottomBar("onboarding-provider-warning")
-                text(R.string.setup_unsure).performClick()
+                compose.onNodeWithContentDescription(label(R.string.model_help_title)).performClick()
                 text(R.string.setup_help_title).assertIsDisplayed()
                 compose.onNode(isDialog()).captureBottomBar("onboarding-provider-help")
+                text(R.string.setup_prompt_preview).performClick()
+                compose.onNodeWithTag("setup-prompt-preview")
+                    .assertTextContains(label(R.string.setup_help_research), substring = true)
+                compose.onNode(isDialog()).captureBottomBar("onboarding-provider-help-expanded")
                 text(R.string.setup_copy_prompt).performClick()
                 text(R.string.copied).assertIsDisplayed()
                 compose.runOnIdle {
@@ -197,7 +209,9 @@ class FirstRunGuideTest {
                 text(R.string.provider_name).assertIsDisplayed()
                 compose.onNode(isDialog()).captureBottomBar("onboarding-provider-form")
                 text(R.string.provider_type).performClick()
-                compose.onNode(isPopup()).captureBottomBar("onboarding-provider-templates")
+                val templates = compose.onNode(isPopup())
+                waitForWindow(templates)
+                templates.captureBottomBar("onboarding-provider-templates")
                 systemBack()
                 compose.onNode(isPopup()).assertDoesNotExist()
                 text(R.string.provider_name).assertIsDisplayed()
@@ -225,7 +239,7 @@ class FirstRunGuideTest {
                 compose.waitUntil(10_000) { choice.isDisplayed() }
                 assertEquals("Bearer guide-key", auth.get())
                 topBarTitle(R.string.primary_agents)
-                text(R.string.setup_unsure).performClick()
+                compose.onNodeWithContentDescription(label(R.string.model_help_title)).performClick()
                 compose.onNode(isDialog()).captureBottomBar("onboarding-model-help")
                 text(R.string.setup_copy_prompt).performClick()
                 text(R.string.copied).assertIsDisplayed()
@@ -237,12 +251,13 @@ class FirstRunGuideTest {
                 systemBack()
                 text(R.string.setup_next).assertIsNotEnabled()
                 text(R.string.add_model_by_id).performClick()
-                compose.onNode(isDialog()).captureBottomBar("onboarding-add-model-by-id")
+                val modelIdDialog = compose.onNode(isDialog())
+                waitForWindow(modelIdDialog)
+                modelIdDialog.captureBottomBar("onboarding-add-model-by-id")
                 systemBack()
                 captureModelSelection("onboarding-model-no-selection")
                 choice.performClick()
                 captureModelSelection("onboarding-model-selected")
-                compose.runOnIdle { compose.activity.enableEdgeToEdge() }
                 text(R.string.search_models).performClick()
                 val window = compose.activity.window
                 compose.waitUntil(8_000) {
@@ -307,7 +322,7 @@ class FirstRunGuideTest {
                 assertEquals(AgentModelMode.Tiers, model.state.value.modelAssignmentMode)
                 assertEquals("guide-model", model.state.value.assigned(AgentRole.Preset)?.choice?.id)
                 assertEquals("aux-model", model.state.value.assigned(AgentRole.Plugin)?.choice?.id)
-                assertEquals("utility-model", model.state.value.assigned(AgentRole.Title)?.choice?.id)
+                assertEquals("utility-model", model.state.value.tierAssignments[AgentModelTier.Utility]?.choice?.id)
                 assertEquals("image-model", model.state.value.assigned(AgentRole.ImageDescription)?.choice?.id)
                 assertEquals("audio-model", model.state.value.assigned(AgentRole.AudioDescription)?.choice?.id)
                 assertTrue(model.state.value.professionalMode)

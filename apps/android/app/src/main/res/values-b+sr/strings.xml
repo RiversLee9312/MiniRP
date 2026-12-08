@@ -236,6 +236,7 @@
     <string name="copilot_idle">Мирује</string>
     <string name="copilot_waiting_for_characters">Чека се да остали ликови буду спремни</string>
     <string name="copilot_minimize">Умањи Copilot</string>
+    <string name="copilot_minimize_hint">Учествујте у причи преко Copilot-а. Изаберите плутајући прозор Copilot-а да бисте га поново отворили.</string>
     <string name="copilot_history">Историја Copilot-а</string>
     <string name="copilot_trace">Траг Copilot-а</string>
     <string name="copilot_showing">Приказује се %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Репродукуј</string>
     <string name="audio_pause">Паузирај</string>
     <string name="audio_position">Положај репродукције</string>
+    <string name="audio_volume">Јачина звука</string>
+    <string name="media_playback_speed">Брзина репродукције</string>
     <string name="transcript_user_message">Корисничка порука</string>
     <string name="transcript_assistant_reply">Одговор асистента</string>
     <string name="transcript_interjection">Упадица</string>
@@ -324,4 +327,5 @@
     <string name="copilot_retry_readiness">Ponovo proveri spremnost likova</string>
     <string name="room_story_advancing">Priča napreduje</string>
     <string name="share_room">Подели собу</string>
+    <string name="model_media_input">Медијски унос</string>
 </resources>

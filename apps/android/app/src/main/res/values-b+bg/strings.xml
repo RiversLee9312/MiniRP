@@ -236,6 +236,7 @@
     <string name="copilot_idle">В готовност</string>
     <string name="copilot_waiting_for_characters">Изчакване на готовността на другите герои</string>
     <string name="copilot_minimize">Минимизиране на Copilot</string>
+    <string name="copilot_minimize_hint">Участвайте в историята чрез Copilot. Изберете плаващия прозорец на Copilot, за да го отворите отново.</string>
     <string name="copilot_history">История на Copilot</string>
     <string name="copilot_trace">Проследяване на Copilot</string>
     <string name="copilot_showing">Показва се %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Възпроизвеждане</string>
     <string name="audio_pause">Пауза</string>
     <string name="audio_position">Позиция на възпроизвеждането</string>
+    <string name="audio_volume">Сила на звука</string>
+    <string name="media_playback_speed">Скорост на възпроизвеждане</string>
     <string name="transcript_user_message">Съобщение на потребителя</string>
     <string name="transcript_assistant_reply">Отговор на асистента</string>
     <string name="transcript_interjection">Вметнато съобщение</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Повторна проверка на готовността на героите</string>
     <string name="room_story_advancing">Историята напредва</string>
     <string name="share_room">Споделяне на стаята</string>
+    <string name="model_media_input">Мултимедиен вход</string>
 </resources>

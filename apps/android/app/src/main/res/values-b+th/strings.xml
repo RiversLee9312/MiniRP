@@ -242,6 +242,7 @@
     <string name="copilot_idle">ไม่ได้ทำงาน</string>
     <string name="copilot_waiting_for_characters">กำลังรอให้ตัวละครอื่นพร้อม</string>
     <string name="copilot_minimize">ย่อ Copilot</string>
+    <string name="copilot_minimize_hint">ร่วมดำเนินเรื่องผ่าน Copilot เลือกหน้าต่างลอยของ Copilot เพื่อเปิดอีกครั้ง</string>
     <string name="copilot_history">ประวัติ Copilot</string>
     <string name="copilot_trace">ร่องรอย Copilot</string>
     <string name="copilot_showing">กำลังแสดง %1$s</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">เล่น</string>
     <string name="audio_pause">หยุดชั่วคราว</string>
     <string name="audio_position">ตำแหน่งการเล่น</string>
+    <string name="audio_volume">ระดับเสียง</string>
+    <string name="media_playback_speed">ความเร็วในการเล่น</string>
     <string name="transcript_position">เลื่อนดูประวัติแชต</string>
     <string name="browser_runtime_title">ระบบรันไทม์ของเบราว์เซอร์</string>
     <string name="browser_runtime_explanation">MiniRP ต้องใช้ CEF เพื่อเปิดหน้าต่างเว็บและดึงหน้าเว็บบนอุปกรณ์ ขนาดดาวน์โหลดคือ %1$s MiB</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">ตรวจสอบความพร้อมของตัวละครอีกครั้ง</string>
     <string name="room_story_advancing">เรื่องราวกำลังดำเนินไป</string>
     <string name="share_room">แชร์ห้อง</string>
+    <string name="model_media_input">อินพุตสื่อ</string>
 </resources>

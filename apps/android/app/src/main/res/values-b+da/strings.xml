@@ -244,6 +244,7 @@
     <string name="copilot_idle">Inaktiv</string>
     <string name="copilot_waiting_for_characters">Venter på, at de andre figurer er klar</string>
     <string name="copilot_minimize">Minimer Copilot</string>
+    <string name="copilot_minimize_hint">Deltag i historien via Copilot. Vælg det flydende Copilot-vindue for at åbne det igen.</string>
     <string name="copilot_history">Copilots historik</string>
     <string name="copilot_trace">Copilots log</string>
     <string name="copilot_showing">Viser %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Afspil</string>
     <string name="audio_pause">Sæt på pause</string>
     <string name="audio_position">Afspilningsposition</string>
+    <string name="audio_volume">Lydstyrke</string>
+    <string name="media_playback_speed">Afspilningshastighed</string>
     <string name="transcript_position">Rul i chathistorikken</string>
     <string name="browser_runtime_title">Browserkomponent</string>
     <string name="browser_runtime_explanation">MiniRP bruger CEF til at åbne WebUI og hente websider. Downloadstørrelse: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Tjek figurernes klarstatus igen</string>
     <string name="room_story_advancing">Historien skrider frem</string>
     <string name="share_room">Del rummet</string>
+    <string name="model_media_input">Medieinput</string>
 </resources>

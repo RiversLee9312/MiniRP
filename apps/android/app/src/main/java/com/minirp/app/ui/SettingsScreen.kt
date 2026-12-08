@@ -465,6 +465,7 @@ internal class ActionsRouter(
     fun open(url: String): Boolean {
         val prefix =
             when {
+                url.startsWith("minirp://hooks/minirp.app/") -> "minirp://hooks/minirp.app/"
                 url.startsWith("minirp://actions/minirp.app/hooks/") ->
                     "minirp://actions/minirp.app/hooks/"
                 url.startsWith("minichat://actions/minichat.app/hooks/") ->

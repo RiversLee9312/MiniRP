@@ -85,11 +85,11 @@ export function defineI18n({ defaultLocale, locales, source }) {
 }
 
 export function hookUrl(packageName, id) {
-    return "minirp://actions/" + packageName + "/hooks/" + id;
+    return "minirp://hooks/" + packageName + "/" + id;
 }
 
 export function eventUrl(packageName, id) {
-    return "minirp://actions/" + packageName + "/events/" + id;
+    return hookUrl(packageName, id);
 }
 
 export function assetUrl(packageName, id) {

@@ -13,7 +13,7 @@ public sealed class AgentLocaleTests
         var locales = Directory.EnumerateDirectories(resources, "values-b+*")
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-').ToLowerInvariant()).Append("en").ToArray();
         var labels = JsonValues.ParseObject(File.ReadAllText(Path.Combine(root, "src", "MiniRP.Core", "AgentSkillNames.json")));
-        string[] builtIn = ["assets", "subagent", "plugin-docs", "plugin-dev", "preset-docs",
+        string[] builtIn = ["communications", "agents", "assets", "subagents", "plugin-dev",
             "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
             "interactive-ui", "subagent-task", "preset-editing", "room-loading", "search", "search-full", "search-workflow",
             "session-memory", "skill-management", "world-state", "library"];

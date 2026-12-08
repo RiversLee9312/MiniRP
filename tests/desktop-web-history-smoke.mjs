@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createSmokeWorkspace, smokeScratch } from "./smoke-storage.mjs";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
-const temp = await realpath(tmpdir());
-const workspace = await mkdtemp(join(temp, "minirp-history-http-"));
+const temp = await smokeScratch();
+const workspace = await createSmokeWorkspace("minirp-history-http-");
 const binary = resolve(process.argv[2] ?? ("artifacts/desktop/" + (process.platform === "win32" ? "win-x64/minirp.exe" : "linux-x64/minirp")));
 const preset = randomUUID(), room = randomUUID(), another = randomUUID(), file = randomUUID();
 const blocks = [];

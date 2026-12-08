@@ -3,14 +3,26 @@ $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $output = if ($OutputDirectory) { [System.IO.Path]::GetFullPath($OutputDirectory, $workspace) }
     else { Join-Path $workspace "artifacts/desktop/$Runtime" }
-$buildIntermediates = if ($NoSymbols) { Join-Path $workspace "artifacts/dotnet-$Runtime-package" }
-& (Join-Path $PSScriptRoot 'build-native.ps1') -Runtime $Runtime -NoSymbols:$NoSymbols -ArtifactsPath $buildIntermediates
-$publishOptions = @(if ($NoSymbols) {
-    '-p:DebugType=none'
-    "-p:PathMap=$workspace=/_/MiniRP"
-    '--artifacts-path'
-    $buildIntermediates
-})
+$stage = $env:MINIRP_MANAGED_BUILD_STAGE
+$buildIntermediates = if ($stage) { Join-Path $stage 'dotnet' }
+    elseif ($NoSymbols) { Join-Path $workspace "artifacts/dotnet-$Runtime-package" }
+$nativeOutput = if ($stage) { Join-Path $stage 'native' } else { Join-Path $workspace "artifacts/native/$Runtime" }
+$nugetRoot = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages' }
+if (!$stage) {
+    $cef = if ($env:MINIRP_CEF_SDK_CACHE) { $env:MINIRP_CEF_SDK_CACHE } else { Join-Path $workspace 'artifacts/browser-sdk' }
+    $npmCache = if ($env:npm_config_cache) { $env:npm_config_cache }
+        elseif ($IsWindows) { Join-Path $env:LOCALAPPDATA 'npm-cache' } else { Join-Path $HOME '.npm' }
+    $python = if ($IsWindows) { 'python' } else { 'python3' }
+    & $python (Join-Path $PSScriptRoot 'build-storage.py') check --space 'checkout and build intermediates' $workspace 4096 `
+        --space 'desktop output' $output 2048 --space 'compiler temporary files' ([IO.Path]::GetTempPath()) 1024 `
+        --space 'CEF SDK' $cef 3072 --space 'NuGet packages' $nugetRoot 1536 --space 'npm cache' $npmCache 512
+    if ($LASTEXITCODE -ne 0) { throw 'Desktop storage check failed.' }
+}
+& (Join-Path $PSScriptRoot 'build-native.ps1') -Runtime $Runtime -NoSymbols:$NoSymbols -ArtifactsPath $buildIntermediates -OutputDirectory $nativeOutput
+$publishOptions = @(
+    if ($NoSymbols) { '-p:DebugType=none'; "-p:PathMap=$workspace=/_/MiniRP" }
+    if ($buildIntermediates) { '--artifacts-path'; $buildIntermediates }
+)
 dotnet publish (Join-Path $workspace 'src/MiniRP.Cli') -r $Runtime -c Release --self-contained true -o $output -v minimal @publishOptions
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
 $staticRoot = Join-Path $output 'wwwroot'
@@ -38,8 +50,7 @@ if ($env:MINIRP_WEB_PREBUILT) {
 }
 $coreName = if ($Runtime.StartsWith('win-')) { 'libminirpcore.dll' } elseif ($Runtime.StartsWith('osx-')) { 'libminirpcore.dylib' } else { 'libminirpcore.so' }
 $sqliteName = if ($Runtime.StartsWith('win-')) { 'e_sqlite3.dll' } elseif ($Runtime.StartsWith('osx-')) { 'libe_sqlite3.dylib' } else { 'libe_sqlite3.so' }
-Copy-Item -LiteralPath (Join-Path $workspace "artifacts/native/$Runtime/$coreName") -Destination $output
-$nugetRoot = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages' }
+Copy-Item -LiteralPath (Join-Path $nativeOutput $coreName) -Destination $output
 $sqlite = Join-Path $nugetRoot "sqlitepclraw.lib.e_sqlite3/3.53.3/runtimes/$Runtime/native/$sqliteName"
 Copy-Item -LiteralPath $sqlite -Destination $output
 foreach ($name in @('package.json', 'package-lock.json', '.env.example', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md')) {

@@ -71,6 +71,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentModelMode
+import com.minirp.app.ui.AgentModelTier
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatViewModel
@@ -127,6 +128,7 @@ class NavigationTest {
     @Before
     fun launchPresetHome() {
         val activity = compose.activity
+        compose.runOnIdle { activity.configureMiniRPWindow() }
         val app = activity.application
         val directory = temporary.newFolder()
         val context =
@@ -253,6 +255,23 @@ class NavigationTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText("Switch target"))
             .assertIsDisplayed()
         compose.onNodeWithText("Bridge").assertDoesNotExist()
+        // Reopen immediately after the new home arrives. Paging may deliver the new list mid-animation.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription(label(R.string.open_menu)).performClick()
+            val header = compose.onNodeWithTag("library-presets")
+            val positions = List(28) {
+                compose.mainClock.advanceTimeByFrame()
+                header.fetchSemanticsNode().positionInRoot.x
+            }
+            val end = positions.last()
+            val distances = positions.map { kotlin.math.abs(it - end) }
+            assertTrue(positions.toString(), distances.first() > 5f)
+            assertTrue(positions.toString(), distances.zipWithNext().all { (before, after) -> after <= before + 1f })
+            header.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -461,7 +480,7 @@ class NavigationTest {
             val active = model.state.value
             listOf(AgentRole.Chat, AgentRole.World, AgentRole.Preset).forEach { assertEquals(primary, active.assigned(it)) }
             listOf(AgentRole.Search, AgentRole.Browser, AgentRole.Plugin).forEach { assertEquals(auxiliary, active.assigned(it)) }
-            assertEquals(utility, active.assigned(AgentRole.Title))
+            assertEquals(utility, active.tierAssignments[AgentModelTier.Utility])
             assertEquals(utility, active.assigned(AgentRole.ImageDescription))
             assertEquals(null, active.assigned(AgentRole.AudioDescription))
             fun mediaOption(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
@@ -485,7 +504,7 @@ class NavigationTest {
             mediaOption(off).performClick()
             assertEquals(null, model.state.value.assigned(AgentRole.ImageDescription))
             assertEquals(audio, model.state.value.assigned(AgentRole.AudioDescription))
-            assertEquals(utility, model.state.value.assigned(AgentRole.Title))
+            assertEquals(utility, model.state.value.tierAssignments[AgentModelTier.Utility])
             compose.waitUntil(5_000) {
                 val media = runBlocking { preferences.load().second.optJSONObject("tier_media_assignments") }
                 media?.has("image_description") == true && media.isNull("image_description") &&
@@ -502,7 +521,7 @@ class NavigationTest {
                 options.optString("model_assignment_mode") == "tiers" && options.optJSONObject("model_tiers")?.length() == 3 &&
                     options.optJSONObject("tier_media_assignments")?.optJSONObject("image_description")?.optString("id") == image.choice.id
             }
-            val help = settingRow(R.string.model_help_title)
+            val help = compose.onNodeWithContentDescription(compose.activity.getString(R.string.model_help_title))
             help.performClick()
             compose.onNodeWithTag("composer").performTextReplacement("Explain model tiers for this fixture.")
             compose.onNodeWithTag("send").performClick()
@@ -559,7 +578,7 @@ class NavigationTest {
             openSettingsCategory(R.string.model_provider_settings)
             settingRow(R.string.models).performClick()
             val title = compose.activity.getString(R.string.model_help_title)
-            val help = compose.onNode(hasText(title) and hasClickAction())
+            val help = compose.onNodeWithContentDescription(title)
             help.performClick()
             compose.onNodeWithText(compose.activity.getString(R.string.model_help_no_model)).assertIsDisplayed()
             compose.onNode(isDialog()).captureBottomBar("model-help-no-default")
@@ -1235,13 +1254,20 @@ class NavigationTest {
 
     @Test
     fun predictiveBackFinishesItsTransitionAfterReleaseAndRestoresOnCancel() {
+        val recording = InstrumentationRegistry.getArguments().getString("recordPredictiveBack") == "true"
+        fun hold(ms: Long = 350) {
+            if (recording) android.os.SystemClock.sleep(ms)
+        }
         val settings = compose.activity.getString(R.string.settings)
         val modelsAndProviders = compose.activity.getString(R.string.model_provider_settings)
         val gear = compose.onNodeWithContentDescription(settings)
         val composer = compose.onNodeWithTag("composer")
         compose.waitUntil(10_000) { composer.isDisplayed() }
+        composer.performClick()
         composer.performTextInput("Predictive back draft")
+        compose.assertComposerAboveIme(compose.activity, "predictive back")
         val chatX = gear.xInRoot()
+        hold(500)
         gear.performClick()
         val toolbar = compose.onNodeWithText(settings)
         val original = toolbar.fetchSemanticsNode().boundsInRoot
@@ -1259,17 +1285,20 @@ class NavigationTest {
             }
         }
         try {
+            hold(650)
             startGesture(NavigationEvent.EDGE_LEFT, 0.2f)
             compose.waitUntil(5_000) { gear.isDisplayed() }
             toolbar.assertIsDisplayed()
             assertTrue(toolbar.xInRoot() > original.left)
             assertTrue(gear.xInRoot() < chatX)
+            hold()
             val outgoingWhileHeld = mutableListOf(toolbar.xInRoot())
             val incomingWhileHeld = mutableListOf(gear.xInRoot())
             for (progress in listOf(0.4f, 0.6f)) {
                 drag(NavigationEvent.EDGE_LEFT, progress)
                 outgoingWhileHeld += toolbar.xInRoot()
                 incomingWhileHeld += gear.xInRoot()
+                hold()
             }
             for (positions in listOf(outgoingWhileHeld, incomingWhileHeld)) {
                 val travel = positions.zipWithNext { first, next -> next - first }
@@ -1280,11 +1309,13 @@ class NavigationTest {
             compose.onNodeWithText(modelsAndProviders).assertIsDisplayed()
             assertEquals(original, toolbar.fetchSemanticsNode().boundsInRoot)
             gear.assertDoesNotExist()
+            hold(750)
             startGesture(NavigationEvent.EDGE_RIGHT, 0.2f)
             compose.waitUntil(5_000) { gear.isDisplayed() }
             toolbar.assertIsDisplayed()
             val outgoingAtRelease = toolbar.xInRoot()
             val incomingAtRelease = gear.xInRoot()
+            hold(500)
             compose.mainClock.autoAdvance = false
             compose.runOnUiThread { input.backCompleted() }
             compose.mainClock.advanceTimeByFrame()
@@ -1297,6 +1328,7 @@ class NavigationTest {
                 compose.mainClock.advanceTimeByFrame()
                 outgoing += toolbar.xInRoot()
                 incoming += gear.xInRoot()
+                hold(80)
             }
             val exitTravel = outgoing.zipWithNext { first, next -> next - first }
             val enterTravel = incoming.zipWithNext { first, next -> next - first }
@@ -1312,6 +1344,7 @@ class NavigationTest {
             gear.assertIsDisplayed()
             toolbar.assertDoesNotExist()
             composer.assertTextContains("Predictive back draft")
+            hold(750)
         } finally {
             compose.mainClock.autoAdvance = true
             compose.runOnIdle { compose.activity.navigationEventDispatcher.removeInput(input) }
@@ -1368,6 +1401,8 @@ class NavigationTest {
     fun homePresetContainerFollowsBackAndRestoresOnCancel() {
         val heading = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasClickAction())
         val page = compose.onNodeWithTag("agent-page")
+        val home = compose.onNodeWithTag("preset-home-heading")
+        val homeNode = home.fetchSemanticsNode().id
         val source = heading.fetchSemanticsNode().boundsInRoot
         compose.mainClock.autoAdvance = false
         try {
@@ -1402,9 +1437,15 @@ class NavigationTest {
         try {
             drag(0.25f, start = true)
             compose.waitUntil(5_000) { heading.isDisplayed() && page.fetchSemanticsNode().boundsInRoot.width < full.width }
+            assertEquals(homeNode, home.fetchSemanticsNode().id)
             val quarter = page.fetchSemanticsNode().boundsInRoot.width
-            drag(0.65f)
+            drag(0.45f)
             compose.waitUntil(5_000) { page.fetchSemanticsNode().boundsInRoot.width < quarter }
+            val halfway = page.fetchSemanticsNode().boundsInRoot.width
+            drag(0.65f)
+            compose.waitUntil(5_000) { page.fetchSemanticsNode().boundsInRoot.width < halfway }
+            val last = page.fetchSemanticsNode().boundsInRoot.width
+            assertEquals("Equal drag increments must move the container equally", quarter - halfway, halfway - last, 3f)
             compose.runOnIdle { input.backCancelled() }
             compose.waitUntil(5_000) { page.fetchSemanticsNode().boundsInRoot == full }
             assertTrue(model.state.value.presetEditorOpen)

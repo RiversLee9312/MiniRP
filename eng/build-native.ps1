@@ -2,10 +2,24 @@ param(
     [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'osx-arm64', 'osx-x64', 'linux-bionic-arm64')]
     [string]$Runtime = 'win-x64',
     [switch]$NoSymbols,
-    [string]$ArtifactsPath
+    [string]$ArtifactsPath,
+    [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
+$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory, $workspace) }
+    else { Join-Path $workspace "artifacts/native/$Runtime" }
+if (!$env:MINIRP_MANAGED_BUILD_STAGE) {
+    $buildPath = if ($ArtifactsPath) { [IO.Path]::GetFullPath($ArtifactsPath, $workspace) } else { $workspace }
+    $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else {
+        Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages'
+    }
+    $python = if ($IsWindows) { 'python' } else { 'python3' }
+    & $python (Join-Path $PSScriptRoot 'build-storage.py') check --space 'NativeAOT intermediates' $buildPath 3072 `
+        --space 'NativeAOT output' $output 512 --space 'compiler temporary files' ([IO.Path]::GetTempPath()) 1024 `
+        --space 'NuGet packages' $nuget 1536
+    if ($LASTEXITCODE -ne 0) { throw 'NativeAOT storage check failed.' }
+}
 $originalPath = $env:PATH
 Push-Location $workspace
 try {
@@ -27,7 +41,6 @@ try {
         if (!$env:ANDROID_NDK_ROOT) { $env:ANDROID_NDK_ROOT = Join-Path $env:LOCALAPPDATA 'Android\Sdk\ndk\28.2.13676358' }
         $env:PATH = (Join-Path $env:ANDROID_NDK_ROOT 'toolchains\llvm\prebuilt\windows-x86_64\bin') + ';' + $env:PATH
     }
-    $output = Join-Path $workspace "artifacts/native/$Runtime"
     $publishOptions = @(
         if ($NoSymbols) { '-p:DebugType=none'; "-p:PathMap=$workspace=/_/MiniRP" }
         if ($ArtifactsPath) { '--artifacts-path'; $ArtifactsPath }
@@ -38,7 +51,8 @@ try {
         $destination = Join-Path $workspace 'apps/android/app/src/main/jniLibs/arm64-v8a'
         New-Item -ItemType Directory -Force $destination | Out-Null
         Copy-Item -LiteralPath (Join-Path $output 'libminirpcore.so') -Destination $destination
-        $sqlite = Join-Path $env:USERPROFILE '.nuget/packages/sqlitepclraw.lib.e_sqlite3/3.53.3/runtimes/android-arm64/native/libe_sqlite3.so'
+        $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget/packages' }
+        $sqlite = Join-Path $nuget 'sqlitepclraw.lib.e_sqlite3/3.53.3/runtimes/android-arm64/native/libe_sqlite3.so'
         Copy-Item -LiteralPath $sqlite -Destination $destination
     }
 } finally {

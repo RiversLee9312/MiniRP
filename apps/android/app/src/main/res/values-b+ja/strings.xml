@@ -242,6 +242,7 @@
     <string name="copilot_idle">待機中</string>
     <string name="copilot_waiting_for_characters">ほかのキャラクターの準備を待っています</string>
     <string name="copilot_minimize">Copilot を最小化</string>
+    <string name="copilot_minimize_hint">Copilotを通じて物語に参加できます。再び開くには、Copilotのフローティングウィンドウを選択してください。</string>
     <string name="copilot_history">Copilot の履歴</string>
     <string name="copilot_trace">Copilot のトレース</string>
     <string name="copilot_showing">%1$s を表示</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">再生</string>
     <string name="audio_pause">一時停止</string>
     <string name="audio_position">再生位置</string>
+    <string name="audio_volume">音量</string>
+    <string name="media_playback_speed">再生速度</string>
     <string name="transcript_position">チャット履歴をスクロール</string>
     <string name="browser_runtime_title">ブラウザー実行環境</string>
     <string name="browser_runtime_explanation">WebUIウィンドウを開いたり、端末上でウェブページを取得したりするにはCEFが必要です。ダウンロードサイズは%1$s MiBです。</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">キャラクターの準備を再試行</string>
     <string name="room_story_advancing">物語が進行中</string>
     <string name="share_room">ルームを共有</string>
+    <string name="model_media_input">メディア入力</string>
 </resources>

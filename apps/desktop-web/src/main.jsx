@@ -10,10 +10,10 @@ import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 import { EnsembleArchive, EnsembleOverview, PresenceNoteDialog, EnsembleTraceDialog, RoomActivityDialog, RoomNetworkRecovery, RoomThinking } from "./EnsembleRoom.jsx";
 import { CopilotActivity, CopilotHistoryDialog, CopilotPanel, CopilotWindow, surfaceFrameMotion } from "./CopilotWindow.jsx";
 import { OpenUi } from "./OpenUi.jsx";
-import { ComposerModelPickers } from "./ModelSettings.jsx";
+import { ComposerModelPickers, modelAssignmentKey } from "./ModelSettings.jsx";
 import { Settings } from "./Settings.jsx";
 import { Plugins, pluginAttachmentTypes, pluginAvailableIn } from "./WorkspaceTools.jsx";
-import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, Notice, Select, SettingToggle, Surface, TextDialog } from "./ui.jsx";
+import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, LinearProgress, Modal, Notice, Select, SettingToggle, Surface, TextDialog } from "./ui.jsx";
 import { ActionMenu, ToolbarActions } from "./ActionMenu.jsx";
 import { RoomLoading } from "./RoomLoading.jsx";
 import { WorkspaceBackdrop, useWallpaperContrast } from "./HomeWallpaper.jsx";
@@ -44,13 +44,23 @@ function closeSurface(motion, element, anchor) {
   return closing;
 }
 
-function useWorkspace(onError, onLink) {
+function useWorkspace(onError, onLink, modelHelpEvent) {
   const [workspace, setWorkspace] = useState(initial);
   const [connected, setConnected] = useState(false);
+  const [surface, setSurface] = useState("");
+  const revision = useRef(0);
+  useEffect(() => {
+    if (!surface) return;
+    const report = () => send("agent_foreground", { surface, revision: ++revision.current, visible: !document.hidden }).catch(onError);
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [surface, onError]);
   useEffect(() => {
     const source = new Worker(new URL("./workspace-events.js", import.meta.url), { type: "module" });
     source.onerror = () => setConnected(false);
     source.onmessage = (message) => {
+      if (message.data.surface) { setSurface(message.data.surface); return; }
       const { events, restart, connected } = message.data;
       if (!events) { setConnected(connected); return; }
       const apply = () => setWorkspace((current) => applyEvents(
@@ -59,6 +69,7 @@ function useWorkspace(onError, onLink) {
       else apply();
       if (restart) setConnected(connected);
       for (const event of events) {
+        if (event.kind === "model_help_delta" || event.kind === "model_help_done") modelHelpEvent(event);
         if (event.kind === "error" || event.kind === "plugin_error") onError(event.message);
         if (event.kind === "copilot_state" && event.notice) onError(event.notice);
         if (event.kind === "player_agent_message") onError(event.sender + "\n" + event.text);
@@ -66,7 +77,7 @@ function useWorkspace(onError, onLink) {
       }
     };
     return () => source.terminate();
-  }, [onError, onLink]);
+  }, [onError, onLink, modelHelpEvent]);
   const addHistory = useCallback((pane, version, before, page) =>
     setWorkspace((current) => prependHistory(current, pane, version, before, page)), []);
   return { workspace, connected, addHistory };
@@ -269,8 +280,7 @@ function WorkspaceInteraction({ item, t, run, theme, dark }) {
     const label = offer ? t("browser_runtime_explanation", size) : t("browser_runtime_" + item.phase);
     return <Modal title={t("browser_runtime_title")} t={t} close={() => answer(false)}>
       <p>{label}</p>
-      {!offer && <progress className="browser-runtime-progress" aria-label={label} max={bytes || 1}
-        value={progress ? Math.min(item.received || 0, bytes) : undefined} />}
+      {!offer && <LinearProgress label={label} max={bytes || 1} value={progress ? item.received || 0 : undefined} />}
       <div className="actions">
         <button className="text-button" type="button" disabled={responding} onClick={() => answer(false)}>
           {t(offer ? "browser_runtime_later" : "cancel")}
@@ -368,7 +378,13 @@ function App() {
   const t = useMemo(() => translator(locale), [locale]);
   const onError = useCallback((message) => setNotice(message), []);
   const onLink = useCallback((url) => { if (/^https?:\/\//i.test(url || "")) setLink(url); }, []);
-  const { workspace, connected, addHistory } = useWorkspace(onError, onLink);
+  const modelHelpListener = useRef(null);
+  const modelHelpEvent = useCallback((event) => modelHelpListener.current?.(event), []);
+  const subscribeModelHelp = useCallback((listener) => {
+    modelHelpListener.current = listener;
+    return () => { if (modelHelpListener.current === listener) modelHelpListener.current = null; };
+  }, []);
+  const { workspace, connected, addHistory } = useWorkspace(onError, onLink, modelHelpEvent);
   const dark = preferences.theme === "dark" || preferences.theme === "system_default" && systemDark;
   const { preset, chat, conversation, config, busy, generating, privateParticipant } = workspace;
   const setupPending = config.setup_status === "draft";
@@ -392,6 +408,7 @@ function App() {
   const ensembleRoom = pane === "ensemble";
   const inlineNetworkRecovery = role === "chat" && !loadedEnsemble && Boolean(chat && workspace.roomNetwork);
   const worldNetworkRecovery = role === "env" && chat && workspace.roomNetwork;
+  const canResumeRun = !ensembleRoom && !busy && !generating[role] && workspace.recoverableRuns[role];
   const copilot = workspace.copilot;
   const camera = ensembleRoom && workspace.ensembleCamera;
   const copilotInput = role === "chat" && copilot.enabled && (!ensembleRoom || camera);
@@ -404,6 +421,9 @@ function App() {
   const copilotReturn = useRef(null);
   const copilotFrame = useRef(null);
   const copilotMotion = useRef(null);
+  const copilotMinimizeHintSeen = useRef(false);
+  const roomVisit = useRef({ key: "", opened: false });
+  const roomVisitKey = loadedEnsemble ? JSON.stringify([preset, chat]) : "";
   useLayoutEffect(() => {
     if (camera) {
       const animation = surfaceFrameMotion(workspacePane.current, copilotFrame.current, true);
@@ -603,17 +623,26 @@ function App() {
     setOpeningScene(opening);
     try {
       setRole("chat");
-      await send("select_ensemble_chat", { preset, chat, conversation: id, locale });
+      return await send("select_ensemble_chat", { preset, chat, conversation: id, locale });
     } finally { setOpeningScene(current => current === opening ? null : current); }
   });
   const showRoomActivity = () => setDialog({ type: "roomActivity", chat });
   const retryNetwork = () => run(() => send("retry_room_network", { preset, chat }));
+  const retryRun = () => run(() => send("resume_run", { preset, chat: role === "preset" ? "" : chat, agent: role }));
   const retryReadiness = () => run(() => send("retry_copilot_readiness", { preset, chat }));
-  const openCopilot = () => run(async () => {
+  const openCopilot = useCallback(() => run(async () => {
+    roomVisit.current = { key: roomVisitKey, opened: true };
     copilotReturn.current = { chat, conversation };
     copilotFrame.current = workspacePane.current?.querySelector(".copilot-window")?.getBoundingClientRect();
     await send("show_copilot", { preset, chat });
-  });
+  }), [roomVisitKey, chat, conversation, preset, run]);
+  const autoOpenCopilot = watching && !conversation && !roomQuestion && !navigationBusy &&
+    !workspace.branchDraft?.conversation && !openingScene;
+  useEffect(() => {
+    if (roomVisit.current.key !== roomVisitKey) roomVisit.current = { key: roomVisitKey, opened: false };
+    if (camera) roomVisit.current.opened = true;
+    else if (autoOpenCopilot && !roomVisit.current.opened) openCopilot();
+  }, [roomVisitKey, camera, autoOpenCopilot, openCopilot]);
   async function closeCopilot() {
     const popup = workspacePane.current?.querySelector(".copilot-window");
     const anchor = popup?.getBoundingClientRect();
@@ -623,7 +652,12 @@ function App() {
     try {
       await closing.animation?.finished;
       if (copilotMotion.current !== closing) return;
-      await openScene(workspace.ensemble.some(scene => scene.id === previous?.conversation) ? previous.conversation : "");
+      const selected = await openScene(workspace.ensemble.some(scene => scene.id === previous?.conversation) ? previous.conversation : "");
+      if (selected && roomVisit.current.key === roomVisitKey && !copilotMinimizeHintSeen.current) {
+        const { show } = await request("/api/preferences/copilot-minimize-hint", {});
+        copilotMinimizeHintSeen.current = true;
+        if (show && roomVisit.current.key === roomVisitKey) setNotice(t("copilot_minimize_hint"));
+      }
     } catch (error) {
       if (error?.name !== "AbortError") onError(error.message);
     } finally {
@@ -747,7 +781,7 @@ function App() {
         link.href = assetUrl(action.url, scope, { mode: "display", block: block.id });
         link.download = "";
         link.click();
-      } else if (action.url?.startsWith("minirp://actions/")) run(() => send("interaction_open", { url: action.url }));
+      } else if ((action.url?.startsWith("minirp://hooks/") || action.url?.startsWith("minirp://actions/"))) run(() => send("interaction_open", { url: action.url }));
       return;
     }
     if (block.open_ui_host_action === "preset-home") {
@@ -788,7 +822,7 @@ function App() {
   const show = (type) => setDialog({ type });
   const editPrompt = () => setDialog({
     type: "text", title: t("system_prompt"), label: "system_prompt", multiline: true,
-    value: config[role + "_agent"]?.system_prompt,
+    value: config.agentTemplateAssets?.[config.agentTemplates?.[role]]?.instructions ?? config[role + "_agent"]?.system_prompt,
     submit: (text) => send("save_prompt", context({ text, agent: role })),
     returnTo: "contextSettings",
   });
@@ -868,8 +902,9 @@ function App() {
         manage={() => setDialog({ type: "settings", page: settings.providers?.length ? "models" : "providers" })}
         select={(agent, model) => run(async () => {
           const agents = { ...(settings.agents || {}) };
-          if (model) agents[agent] = model;
-          else delete agents[agent];
+          const key = modelAssignmentKey(settings, agent);
+          if (model) agents[key] = model;
+          else delete agents[key];
           setAssigningModel(true);
           try { await saveSettings({ ...settings, agents }); }
           finally { setAssigningModel(false); }
@@ -895,12 +930,11 @@ function App() {
           {role === "chat" && (conversation || camera) && <IconButton icon={camera ? "expand_more" : "arrow_back"}
             className={camera ? undefined : "directional"} label={t(camera ? "copilot_minimize" : "back")} disabled={busy}
             onClick={camera ? closeCopilot : () => openScene("")} />}
-          {!home && <h1>{canRename ? <button type="button" className="toolbar-rename" title={t("rename")} disabled={busy}
-            onClick={rename}>
-            <span className="choice-label" dir="auto">{title}</span><Icon name="edit" />
-          </button> : privateChat ? <span className="ensemble-private-title">
+          {!home && <h1>{privateChat ? <span className="ensemble-private-title">
             <small>{t("ensemble_private_messages")}</small><bdi className="choice-label">{title}</bdi>
-          </span> : title}</h1>}
+          </span> : <bdi>{title}</bdi>}</h1>}
+          {!home && canRename && <IconButton icon="edit" className="toolbar-rename" label={t("rename")}
+            aria-haspopup="dialog" disabled={busy} onClick={rename} />}
         </div>
         <div className="toolbar-actions">
           <ToolbarActions label={t("more_options")} actions={toolbarActions} groups={preset ? conversationActions : []} buttonRef={moreButton} />
@@ -940,13 +974,14 @@ function App() {
           </div> : camera && !conversation ? <p className="empty copilot-selecting" role="status">{t("copilot_selecting_chat")}</p>
           : ensembleRoom && !conversation ? <EnsembleOverview key={`overview:${chat}`} scenes={workspace.ensemble} groups={workspace.ensembleGroups}
             {...thinking} open={openScene} disabled={navigationBusy} t={t} />
-          : preset && (emptyAgent && !inlineNetworkRecovery ? <section className="agent-empty">
+          : preset && (emptyAgent && !inlineNetworkRecovery && !canResumeRun ? <section className="agent-empty">
             {!presetWorking && <><span className="welcome-emblem"><Icon name={role === "env" ? "language" : "edit"} /></span>
               <h2>{t("describe_changes")}</h2></>}
           </section> : <Transcript key={transcriptKey} blocks={mainBlocks} contextKey={transcriptKey} history={mainHistory} pane={pane}
             addHistory={addHistory} onHistoryError={onError} quoteReply={canQuote ? quoteReply : undefined}
-            latestAccessory={inlineNetworkRecovery &&
-              <RoomNetworkRecovery state={workspace.roomNetwork} retry={retryNetwork} t={t} />}
+            latestAccessory={inlineNetworkRecovery
+              ? <RoomNetworkRecovery state={workspace.roomNetwork} retry={retryNetwork} t={t} />
+              : canResumeRun && <button type="button" className="text-button" onClick={retryRun}>{t("retry")}</button>}
             openAction={watching || copilotInput || privateChat || joinChat ? undefined : openAction} {...{ scope, locale, dark, theme,
             expanded: preferences.thoughts, busy, branchBusy: busy && !ensembleRoom, t, branch,
             runExport: canExportTranscript ? runExport : undefined }} />)}
@@ -1013,7 +1048,7 @@ function App() {
         <CopilotHistoryDialog key={JSON.stringify([chat, dialog.trace, locale])} trace={dialog.trace} close={closeDialog}
           branch={loadedEnsemble ? (block, mode, scene) => { closeDialog(); branch(block, mode, scene); } : undefined}
           {...{ scope, locale, dark, theme, t }} />}
-      {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t }}
+      {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t, subscribeModelHelp }}
         initialPage={dialog.page} setPreferences={savePreferences} close={closeDialog} update={saveSettings}
         renderPlugins={(close) => <Plugins {...{ workspace, locale, t, close }} />} />}
       {dialog?.type === "text" && <TextDialog key={dialog.title} {...{ dialog, t, run }}
@@ -1026,6 +1061,7 @@ function App() {
             <span className="directional"><Icon name="chevron_right" /></span>
           </button>
           <SettingToggle label={t("agentic_search")} detail={t("agentic_search_hint")}
+            leading={<Icon name="search" />}
             disabled={busy} checked={config.agentic_search !== false}
             onChange={(enabled) => run(() => send("save_search_mode", context({ enabled })))} />
         </div>
@@ -1038,7 +1074,7 @@ function App() {
         <div className="setting-group">
           {["preset", "save"].map((type) => <button type="button" key={type} className="settings-row settings-link" disabled={busy}
             onClick={() => { exportType(type, { name: config.name || "MiniRP" }); closeDialog(); }}>
-            <Icon name="download" /><span className="setting-label">{t("export_" + type)}</span>
+            <Icon name={type === "preset" ? "auto_stories" : "archive"} /><span className="setting-label">{t("export_" + type)}</span>
           </button>)}
         </div>
         <button type="button" className="settings-row settings-link destructive" disabled={busy}

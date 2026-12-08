@@ -248,6 +248,7 @@
     <string name="copilot_idle">У режимі очікування</string>
     <string name="copilot_waiting_for_characters">Очікування готовності інших персонажів</string>
     <string name="copilot_minimize">Згорнути Copilot</string>
+    <string name="copilot_minimize_hint">Беріть участь в історії через Copilot. Виберіть плаваюче вікно Copilot, щоб відкрити його знову.</string>
     <string name="copilot_history">Історія Copilot</string>
     <string name="copilot_trace">Трасування Copilot</string>
     <string name="copilot_showing">Показано %1$s</string>
@@ -299,6 +300,8 @@
     <string name="audio_play">Відтворити</string>
     <string name="audio_pause">Призупинити</string>
     <string name="audio_position">Позиція відтворення</string>
+    <string name="audio_volume">Гучність</string>
+    <string name="media_playback_speed">Швидкість відтворення</string>
     <string name="transcript_position">Прокрутити історію чату</string>
     <string name="browser_runtime_title">Компонент браузера</string>
     <string name="browser_runtime_explanation">MiniRP потребує CEF, щоб відкривати вікно WebUI й отримувати сторінки на пристрої. Розмір завантаження: %1$s МіБ.</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Перевірити готовність персонажів знову</string>
     <string name="room_story_advancing">Сюжет розвивається</string>
     <string name="share_room">Поділитися кімнатою</string>
+    <string name="model_media_input">Мультимедійне введення</string>
 </resources>

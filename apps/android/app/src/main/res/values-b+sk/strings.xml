@@ -236,6 +236,7 @@
     <string name="copilot_idle">Nečinný</string>
     <string name="copilot_waiting_for_characters">Čaká sa, kým budú ostatné postavy pripravené</string>
     <string name="copilot_minimize">Minimalizovať Copilot</string>
+    <string name="copilot_minimize_hint">Zapojte sa do príbehu pomocou Copilota. Na opätovné otvorenie vyberte plávajúce okno Copilota.</string>
     <string name="copilot_history">História Copilota</string>
     <string name="copilot_trace">Záznam Copilota</string>
     <string name="copilot_showing">Zobrazuje sa %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Prehrať</string>
     <string name="audio_pause">Pozastaviť</string>
     <string name="audio_position">Pozícia prehrávania</string>
+    <string name="audio_volume">Hlasitosť</string>
+    <string name="media_playback_speed">Rýchlosť prehrávania</string>
     <string name="transcript_user_message">Správa používateľa</string>
     <string name="transcript_assistant_reply">Odpoveď asistenta</string>
     <string name="transcript_interjection">Vstup do hovoru</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Znovu overiť pripravenosť postáv</string>
     <string name="room_story_advancing">Príbeh napreduje</string>
     <string name="share_room">Zdieľať miestnosť</string>
+    <string name="model_media_input">Multimediálny vstup</string>
 </resources>

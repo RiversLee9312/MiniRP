@@ -236,6 +236,7 @@
     <string name="copilot_idle">Melahu</string>
     <string name="copilot_waiting_for_characters">Menunggu watak lain bersedia</string>
     <string name="copilot_minimize">Minimumkan Copilot</string>
+    <string name="copilot_minimize_hint">Sertai cerita melalui Copilot. Pilih tetingkap terapung Copilot untuk membukanya semula.</string>
     <string name="copilot_history">Sejarah Copilot</string>
     <string name="copilot_trace">Jejak Copilot</string>
     <string name="copilot_showing">Memaparkan %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Main</string>
     <string name="audio_pause">Jeda</string>
     <string name="audio_position">Kedudukan main balik</string>
+    <string name="audio_volume">Kelantangan</string>
+    <string name="media_playback_speed">Kelajuan main balik</string>
     <string name="transcript_user_message">Mesej pengguna</string>
     <string name="transcript_assistant_reply">Balasan pembantu</string>
     <string name="transcript_interjection">Sampukan</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">Semak semula kesediaan watak</string>
     <string name="room_story_advancing">Cerita sedang berjalan</string>
     <string name="share_room">Kongsi bilik</string>
+    <string name="model_media_input">Input media</string>
 </resources>

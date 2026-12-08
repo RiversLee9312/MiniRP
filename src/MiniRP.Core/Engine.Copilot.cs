@@ -32,6 +32,7 @@ public sealed partial class Engine
         var player = new RoomCopilot(this, Workspace, ensemble);
         Volatile.Write(ref copilot, player);
         player.Start();
+        Volatile.Read(ref roomActivity)?.CheckIdle();
     }
 
     private sealed partial class RoomCopilot : IDisposable
@@ -193,10 +194,18 @@ public sealed partial class Engine
             var focused = ensemble is not null && Scene.Length > 0 && CanRead(Scene) ? ensemble.Chat(Scene) : null;
             var latest = focused?.GetArray("messages").OfType<JsonObject>().LastOrDefault(EnsembleConversation.IsMessage);
             var text = latest.GetString("content");
+            var previewLength = Math.Min(300, text.Length);
+            if (previewLength < text.Length && char.IsHighSurrogate(text[previewLength - 1])) previewLength--;
+            var preview = text[..previewLength];
+            var timing = latest is null ? null : world.Pacing.AnimateMessage(new() { ["id"] = latest.GetString("id") });
             engine.Emit(new()
             {
                 ["kind"] = "copilot_state", ["chat"] = Room, ["preset"] = world.PresetId, ["enabled"] = true,
-                ["scene"] = Scene, ["scene_name"] = focused.GetString("name"), ["preview"] = text[..Math.Min(300, text.Length)],
+                ["scene"] = Scene, ["scene_name"] = focused.GetString("name"), ["preview"] = preview,
+                ["preview_id"] = latest.GetString("id"),
+                ["preview_reveal_ms"] = timing.GetInt32("reveal_ms") > 0
+                    ? Math.Min(timing.GetInt32("reveal_ms"), world.Pacing.RevealDuration(preview)) : 0,
+                ["preview_elapsed_ms"] = timing?["reveal_elapsed_ms"]?.DeepClone(),
                 ["working"] = working, ["awaiting_status"] = AwaitingStatus,
                 ["response_started"] = AwaitingStatus && ResponseId == startedResponse,
                 ["waiting_for_characters"] = WaitingForCharacters,
@@ -208,7 +217,7 @@ public sealed partial class Engine
                 ["status_reveal_ms"] = state.GetInt32("status_reveal_ms"),
                 ["status_elapsed_ms"] = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() -
                     (state["status_started_ms"]?.GetValue<long>() ?? 0)),
-                ["question"] = Question?.DeepClone(),
+                ["question"] = RoomPacing.PresentQuestion(Question),
                 ["notice"] = notice
             });
         }
@@ -348,6 +357,7 @@ public sealed partial class Engine
             {
                 await foreach (var _ in wake.Reader.ReadAllAsync(token))
                 {
+                    if (engine.agentSessions.ForegroundToken().IsCancellationRequested) continue;
                     string response;
                     string context;
                     lock (world.RoomGate)
@@ -358,8 +368,9 @@ public sealed partial class Engine
                             world.Save();
                             world.Pacing.Changed();
                         }
-                        if (!AwaitingStatus && !session.PendingSteers().Any() ||
-                            Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 }) continue;
+                        if (Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 }) continue;
+                        engine.ReadRoomHooks(session, "copilot");
+                        if (!AwaitingStatus && !session.PendingSteers().Any()) continue;
                         ended = false;
                         working = true;
                         notice = "";
@@ -389,7 +400,7 @@ public sealed partial class Engine
                             FinishResponse();
                         }
                     }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { }
                     catch (Exception error)
                     {
                         lock (world.RoomGate)
@@ -419,7 +430,7 @@ public sealed partial class Engine
                     }
                 }
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { }
         }
 
         private AgentSkill ChatSkill()
@@ -461,7 +472,7 @@ public sealed partial class Engine
                             "chat_history" when CanRead(chat) => ChatHistory.Read(chat, ensemble!.Chat(chat).GetArray("messages").OfType<JsonObject>(), args, token),
                             "chat_join" or "chat_leave" when ensemble is not null => Move(chat, tool == "chat_join", args.GetString("note")),
                             "show_chat" when ensemble is not null && CanRead(chat) => Show(chat),
-                            "chat_send" when CanRead(chat) => Post(chat, EnsembleConversation.Text(args)),
+                            "chat_send" when CanRead(chat) => Post(chat, AgentMessageAttachments.PublicText(args)),
                             "send_message" => engine.SendRoomAgentMessage(PlayerId, args.GetString("to"), EnsembleConversation.Text(args)),
                             "ask_question" => Ask(args),
                             "update_copilot_status" => UpdateStatus(args.GetString("text"),
@@ -544,7 +555,7 @@ public sealed partial class Engine
                 throw new InvalidOperationException("Finish the current response and call resume_room before asking another question.");
             if (world.Pacing.Question is not null)
                 throw new InvalidOperationException("There is already a question waiting for the player.");
-            var question = RoomPacing.CreateQuestion(args, Scene);
+            var question = world.Pacing.CreateQuestion(args, Scene);
             state["question"] = question;
             world.Save();
             world.Pacing.Changed();

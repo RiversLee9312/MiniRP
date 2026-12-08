@@ -14,6 +14,7 @@ public sealed class Workspace
     internal bool SetupPending => Config.GetString("setup_status") == "draft";
     public JsonObject State { get; private set; } = new();
     internal object RoomGate { get; } = new();
+    internal RunTraceJournal? TraceJournal { get; private set; }
     private RoomPacing? pacing;
     internal RoomPacing Pacing => LazyInitializer.EnsureInitialized(ref pacing, () => new(this));
     public JsonObject Chat { get; private set; } = new();
@@ -25,7 +26,9 @@ public sealed class Workspace
         identity.Trim() is { Length: > 0 and <= 120 } name && !name.Any(char.IsControl) ? name : "";
     internal string RequireEnvironmentChatIdentity() => EnvironmentChatIdentity is { Length: > 0 } identity
         ? identity : throw new UnauthorizedAccessException("The preset has not enabled EnvAgent chat posts.");
-    public string AgentPrompt(string role) => Config.GetObject(role + "_agent").GetString("system_prompt");
+    public string AgentPrompt(string role) => Config.GetObject("agentTemplateAssets")
+        .GetObject(Config.GetObject("agentTemplates").GetString(role)).GetString("instructions",
+            Config.GetObject(role + "_agent").GetString("system_prompt"));
     internal string ChatGreeting => Config.GetObject("chat_agent").GetString("greeting_system_message").Trim();
     public string ChatRoot => Path.Combine(Root, "conversations", PresetId, ChatId);
     public Workspace(string root, bool seedDefaultPreset = true)
@@ -37,10 +40,11 @@ public sealed class Workspace
             var id = WorkspaceIds.New();
             var preset = Default();
             preset["id"] = id;
+            AgentTemplate.Migrate(preset);
             AtomicFile.Write(Path.Combine(Root, "presets", id + ".json"), JsonValues.Serialize(preset));
         }
     }
-    public static JsonObject Default() => new() { ["name"] = "Default", ["date_mode"] = WorldCalendar.Real, ["phase"] = "", ["canon"] = new JsonArray(), ["world"] = new JsonObject { ["summary"] = "", ["rules"] = new JsonArray() }, ["chat_agent"] = new JsonObject { ["system_prompt"] = "" }, ["search_editor"] = new JsonObject(), ["page_editor"] = new JsonObject(), ["page_generator"] = new JsonObject(), ["stage"] = new JsonObject() };
+    public static JsonObject Default() => new() { ["name"] = "Default", ["date_mode"] = WorldCalendar.Real, ["phase"] = "", ["canon"] = new JsonArray(), ["world"] = new JsonObject { ["summary"] = "", ["rules"] = new JsonArray() }, ["chat_agent"] = new JsonObject(), ["search_editor"] = new JsonObject(), ["page_editor"] = new JsonObject(), ["page_generator"] = new JsonObject(), ["stage"] = new JsonObject() };
     public (string Id, string Name) InitialPreset()
     {
         var preset = PresetEntries().FirstOrDefault();
@@ -126,6 +130,8 @@ public sealed class Workspace
         }
         if (Chat["messages"] is not JsonArray) Chat["messages"] = new JsonArray();
         if (Chat["blocks"] is not JsonArray) Chat["blocks"] = new JsonArray();
+        TraceJournal = new(Path.Combine(ChatRoot, RunTraceJournal.FileName), Root);
+        TraceJournal.Restore(Chat);
         State = Chat["world"] as JsonObject is { } world ? (JsonObject)world.DeepClone()
             : (legacy ? LegacyImporter.World(Root, preset) : null)
             ?? InitialWorld();
@@ -137,7 +143,10 @@ public sealed class Workspace
     {
         var config = ReadPreset(preset);
         PresetId = preset;
+        var legacy = !config.ContainsKey("agentTemplates") || AgentTemplate.Roles.Any(role => config[role + "_agent"] is JsonObject settings && settings.ContainsKey("system_prompt"));
+        AgentTemplate.Migrate(config);
         Config = config;
+        if (legacy) AtomicFile.Write(Path.Combine(Root, "presets", preset + ".json"), config.ToJsonString());
     }
 
     internal bool PresetSetupPending(string preset) => preset.Length > 0 &&
@@ -180,6 +189,7 @@ public sealed class Workspace
             Chat["preset"] = PresetId;
             Chat["updated_at"] = DateTimeOffset.UtcNow.ToString("O");
             AtomicFile.Write(Path.Combine(Root, "conversations", PresetId, ChatId + ".json"), JsonValues.Serialize(Chat));
+            TraceJournal?.SnapshotWritten(Chat);
         }
     }
     public void Commit(JsonObject state)
@@ -192,6 +202,7 @@ public sealed class Workspace
     }
     public void CommitConfig(JsonObject config)
     {
+        AgentTemplate.Migrate(config);
         AtomicFile.Write(Path.Combine(Root, "presets", WorkspaceIds.Require(PresetId) + ".json"), JsonValues.Serialize(config));
         Config = config;
         Save();
@@ -203,6 +214,7 @@ public sealed class Workspace
         if (interview) config["setup_status"] = "draft";
         var id = WorkspaceIds.New();
         config["id"] = id;
+        AgentTemplate.Migrate(config);
         AtomicFile.Write(Path.Combine(Root, "presets", id + ".json"), JsonValues.Serialize(config));
         return id;
     }

@@ -24,6 +24,7 @@
     <string name="setup_assistants_china">DeepSeek vai Qwen</string>
     <string name="setup_assistants_global">ChatGPT, Grok vai Claude</string>
     <string name="setup_unknown_region">nezināms</string>
+    <string name="setup_prompt_preview">Uzvednes priekšskatījums</string>
     <string name="setup_copy_prompt">Kopēt uzvedni</string>
     <string name="setup_help_web">Meklēšana un tīmekļa lapu izgūšana</string>
     <string name="setup_help_intro">Pirmoreiz izmantoju MiniRP lietotnē Android. Atbildiet valodā %1$s. Manas ierīces reģions ir %2$s. Vispirms izlasiet oficiālo MiniRP ceļvedi adresē %3$s. Paziņojiet, ja to nevarat atvērt.</string>

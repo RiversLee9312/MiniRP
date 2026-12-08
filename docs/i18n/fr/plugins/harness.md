@@ -34,7 +34,7 @@ Preset, Room et Chat utilisent des UUID standard en minuscules, par exemple `784
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → insère un message système pendant la génération ordinaire et renvoie `{accepted:true}`. Au repos, le message est mis en file pour inscription dans l’historique. Pour écrire à `chat` dans une distribution, utilisez `participant` pour un personnage ou `room` pour la salle. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → modifie le titre d’un Chat ordinaire ou du Chat désigné d’un Room à plusieurs personnages. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → modifie manuellement le titre du Room. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → régénère le titre avec le modèle de titre, à partir de la session ChatAgent. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → demande à EnvAgent de renommer la salle actuelle avec l’outil `set_room_title` de `world-state`. |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → modifie l’activation de la recherche déléguée pour le scénario actuel. |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → enregistre l’invite système de l’agent, limitée à 16 000 caractères. Prend aussi en charge `search`, `fetch` et `title`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → crée une branche depuis l’identifiant d’un message utilisateur muni d’un point de contrôle, puis rejoue ce message. |

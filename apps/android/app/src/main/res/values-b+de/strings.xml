@@ -244,6 +244,7 @@
     <string name="copilot_idle">Inaktiv</string>
     <string name="copilot_waiting_for_characters">Wartet, bis die anderen Figuren bereit sind</string>
     <string name="copilot_minimize">Copilot minimieren</string>
+    <string name="copilot_minimize_hint">Nimm mit Copilot an der Geschichte teil. Wähle das schwebende Copilot-Fenster, um es wieder zu öffnen.</string>
     <string name="copilot_history">Copilot-Verlauf</string>
     <string name="copilot_trace">Copilot-Trace</string>
     <string name="copilot_showing">%1$s wird angezeigt</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Wiedergabe</string>
     <string name="audio_pause">Pause</string>
     <string name="audio_position">Wiedergabeposition</string>
+    <string name="audio_volume">Lautstärke</string>
+    <string name="media_playback_speed">Wiedergabegeschwindigkeit</string>
     <string name="transcript_position">Chatverlauf scrollen</string>
     <string name="browser_runtime_title">Browser-Laufzeit</string>
     <string name="browser_runtime_explanation">MiniRP benötigt CEF für das WebUI-Fenster und zum Abrufen von Webseiten. Downloadgröße: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Charakterbereitschaft erneut prüfen</string>
     <string name="room_story_advancing">Handlung läuft</string>
     <string name="share_room">Raum teilen</string>
+    <string name="model_media_input">Medieneingabe</string>
 </resources>

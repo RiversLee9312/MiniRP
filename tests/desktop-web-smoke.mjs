@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const program = resolve(process.argv[2] ?? ("artifacts/desktop/" + (process.platform === "win32" ? "win-x64/minirp.exe" : "linux-x64/minirp")));
-const workspace = await mkdtemp(join(tmpdir(), "minirp-desktop-qa-"));
+const workspace = await createSmokeWorkspace("minirp-desktop-qa-");
 const reply = "A reply from the local test model.";
 const mathReply = [
   "Math fixture follows.",
@@ -25,6 +25,8 @@ const generatedTitle = "灯塔巡查与夜间航道记录";
 const regeneratedTitle = "مراجعة" + "الملاحظاتالمتتابعة".repeat(3);
 const longManualTitle = "W".repeat(79) + "🧭" + " 航道与潮汐记录".repeat(9);
 const titleRequests = [];
+let nextTitle = null;
+let finishTitle = false;
 
 async function verifyTravel(surface, property, edge, rest) {
   const positions = await surface.evaluate((element, { property, edge }) => {
@@ -78,6 +80,11 @@ async function expectSignal(signal, message) {
     setTimeout(() => reject(new Error(message)), 10000).unref();
   })]);
 }
+function assertSessionControls(request) {
+  assert.deepEqual(request.tools.map(tool => tool.function.name).sort(),
+    ["activate_skill", "cancel_call", "inbox_status", "outbox_status", "unwatch", "watch"]);
+}
+
 const service = createServer(async (request, response) => {
   if (request.url.endsWith("/models")) {
     response.writeHead(200, { "content-type": "application/json" });
@@ -95,31 +102,19 @@ const service = createServer(async (request, response) => {
   let body = "";
   for await (const chunk of request) body += chunk;
   const completion = JSON.parse(body);
-  const titlePrompt = completion.messages.some((item) => item.role === "system" &&
-    typeof item.content === "string" && item.content.startsWith("Write a concise conversation title"));
-  let titleReply = "Fixture chat";
-  if (titlePrompt && body.includes("Hello from the desktop test.")) {
-    titleReply = titleRequests.length ? regeneratedTitle : generatedTitle;
-    titleRequests.push(completion);
-  }
   if (!completion.stream) {
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ choices: [{ message: { content: titleReply }, finish_reason: "stop" }] }));
+    response.end(JSON.stringify({ choices: [{ message: { content: "Fixture chat" }, finish_reason: "stop" }] }));
     return;
   }
   response.writeHead(200, { "content-type": "text/event-stream" });
   const chunk = (delta, finish_reason = null) => response.write("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
   const user = completion.messages.findLast((item) => item.role === "user");
-  if (titlePrompt) {
-    chunk({ content: titleReply }, "stop");
-    response.end("data: [DONE]\n\n");
-    return;
-  }
   if (["fixture-vision", "fixture-audio"].includes(completion.model)) {
     const image = completion.model === "fixture-vision";
     const source = user.content[1];
     assert.equal(source.type, image ? "image_url" : "input_audio");
-    assert.equal(completion.tools?.length ?? 0, 0);
+    assertSessionControls(completion);
     assert.ok(!body.includes("Hello from the desktop test."));
     chunk({ content: image ? "A small fixture image." : "A short fixture recording." }, "stop");
     response.end("data: [DONE]\n\n");
@@ -134,6 +129,24 @@ const service = createServer(async (request, response) => {
       function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
     response.end("data: [DONE]\n\n");
   };
+  if (tools.includes("set_room_title") && prompts.includes("The user chose Generate title.")) {
+    if (nextTitle !== null) {
+      const title = nextTitle;
+      nextTitle = null;
+      finishTitle = true;
+      if (title === generatedTitle || title === regeneratedTitle) {
+        assert.match(prompts, /Hello from the desktop test\./);
+        titleRequests.push(completion);
+      }
+      return call("set_room_title", { title, replace_manual: true });
+    }
+    if (finishTitle) {
+      finishTitle = false;
+      chunk({ content: "" }, "stop");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+  }
   if (tools.includes("finish_preset_setup")) {
     if (!JSON.stringify(user?.content || "").includes("Confirm this fixture preset.")) {
       await presetInterview.promise;
@@ -322,7 +335,8 @@ try {
   });
   assert.equal((await fetch(new URL(url).origin + "/api/settings")).status, 401);
   browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
-  const page = await browser.newPage({ baseURL: new URL(url).origin, locale: "en-US", acceptDownloads: true });
+  const context = await browser.newContext({ baseURL: new URL(url).origin, locale: "en-US", acceptDownloads: true });
+  const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(12000);
@@ -440,12 +454,12 @@ try {
   const modelGroup = page.getByRole("dialog", { name: "Models and providers", exact: true });
   await modelGroup.getByRole("button", { name: "Models", exact: true }).click();
   const models = page.getByRole("dialog", { name: "Models", exact: true });
-  assert.equal(await models.getByRole("button", { name: "Browser", exact: true }).isVisible(), false);
+  assert.equal(await models.getByRole("button", { name: "Browser subagent", exact: true }).isVisible(), false);
   const agentModels = models.locator("details").filter({ has: page.getByText("Agent models", { exact: true }) });
   const agentModelsSummary = agentModels.locator(":scope > summary");
   const corner = await agentModels.evaluate((details) => getComputedStyle(details).borderStartStartRadius);
   await agentModelsSummary.click();
-  await models.getByRole("button", { name: "Browser", exact: true }).waitFor();
+  await models.getByRole("button", { name: "Browser subagent", exact: true }).waitFor();
   assert.ok(parseFloat(corner) >= 16);
   assert.equal(await agentModels.evaluate((details) => getComputedStyle(details.querySelector("summary")).borderStartStartRadius), corner);
   await models.getByRole("button", { name: "Back", exact: true }).click();
@@ -500,8 +514,8 @@ try {
   await backgroundLimit.fill("65");
   await modelOptions.getByRole("button", { name: "Save", exact: true }).click();
   await agentModelsSummary.click();
-  await models.getByRole("button", { name: "Browser", exact: true }).click();
-  const assignment = page.getByRole("dialog", { name: "Browser", exact: true });
+  await models.getByRole("button", { name: "Browser subagent", exact: true }).click();
+  const assignment = page.getByRole("dialog", { name: "Browser subagent", exact: true });
   const modelSearch = assignment.getByRole("searchbox", { name: "Search models" });
   await modelSearch.fill("not a fixture model");
   await assignment.getByText("No models", { exact: true }).waitFor();
@@ -509,7 +523,7 @@ try {
   const candidate = assignment.getByRole("button", { name: new RegExp("^" + longModelName) });
   await candidate.click();
   await assignment.waitFor({ state: "hidden" });
-  assert.equal(await models.getByRole("button", { name: "Browser", exact: true })
+  assert.equal(await models.getByRole("button", { name: "Browser subagent", exact: true })
     .locator(".model-assignment-value").textContent(), longModelName);
   for (const [label, modelId, otherId] of [
     ["Image description model", "fixture-vision", "fixture-audio"],
@@ -538,19 +552,22 @@ try {
   await models.getByRole("button", { name: "Plugin subagent", exact: true }).click();
   await page.getByRole("dialog", { name: "Plugin subagent", exact: true })
     .getByRole("button", { name: "Use preset model", exact: true }).click();
-  await models.getByRole("button", { name: "Browser", exact: true }).click();
+  await models.getByRole("button", { name: "Browser subagent", exact: true }).click();
   await assignment.getByRole("button", { name: new RegExp("^" + longModelName), pressed: true }).waitFor();
   await assignment.getByRole("button", { name: "Use chat model", exact: true }).click();
   await models.getByRole("button", { name: "Chat", exact: true }).click();
   const chatAssignment = page.getByRole("dialog", { name: "Chat", exact: true });
   await chatAssignment.getByRole("searchbox", { name: "Search models" }).fill(longModel);
   await chatAssignment.getByRole("button", { name: new RegExp("^" + longModelName) }).click();
-  await models.getByRole("button", { name: "Title", exact: true }).click();
-  await page.getByRole("dialog", { name: "Title", exact: true }).getByRole("button", { name: /^fixture-model/ })
+  assert.equal(await models.getByRole("button", { name: "Title generation", exact: true }).count(), 0);
+  await models.getByRole("button", { name: "World", exact: true }).click();
+  await page.getByRole("dialog", { name: "World", exact: true }).getByRole("button", { name: /^fixture-model/ })
     .filter({ hasText: longProvider }).click();
   await models.getByRole("button", { name: "Save", exact: true }).click();
   await modelGroup.waitFor();
   assert.equal((await (await page.request.get("/api/settings")).json()).agents.fetch, undefined);
+  assert.deepEqual((await (await page.request.get("/api/settings")).json()).agents.env,
+    { provider: savedProvider.id, model: "fixture-model" });
   await modelGroup.getByRole("button", { name: "Back", exact: true }).click();
   await preferences.getByRole("button", { name: "Plugins", exact: true }).click();
   const plugins = page.getByRole("dialog", { name: "Plugins", exact: true });
@@ -667,7 +684,17 @@ try {
   assert.equal(await presetStatus.count(), 0);
   assert.equal(await presetBack.isEnabled(), false);
   assert.equal(await page.locator("#preset-select").count(), 0);
-  await page.reload();
+  // A separate visible window keeps the Run foreground-owned across navigation.
+  async function reloadWithVisibleOwner() {
+    const owner = await page.context().newPage();
+    const visible = tab => tab.waitForResponse(response => response.url().endsWith("/api/command") &&
+      response.request().postDataJSON()?.op === "agent_foreground" && response.request().postDataJSON().visible);
+    try {
+      await Promise.all([visible(owner), owner.goto(page.url())]);
+      await Promise.all([visible(page), page.reload()]);
+    } finally { await owner.close(); }
+  }
+  await reloadWithVisibleOwner();
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
   assert.equal(await presetBack.isEnabled(), false);
@@ -817,11 +844,14 @@ try {
   await message.press("Enter");
   const transcriptReply = page.locator(".transcript .assistant-reply").getByText(reply, { exact: true });
   await transcriptReply.waitFor();
-  await page.locator(".toolbar-rename").getByText(generatedTitle, { exact: true }).waitFor();
+  await page.locator(".toolbar-rename").click();
+  nextTitle = generatedTitle;
+  await page.getByRole("dialog", { name: "Rename", exact: true }).getByRole("button", { name: "Generate title" }).click();
+  await page.getByRole("heading", { name: generatedTitle, level: 1 }).waitFor();
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
   assert.equal(titleRequests[0].model, "fixture-model");
-  assert.equal(titleRequests[0].tools?.length ?? 0, 0);
+  assert.ok(titleRequests[0].tools.some(tool => tool.function.name === "set_room_title"));
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");
@@ -921,7 +951,7 @@ try {
   assert.equal(await actions.getByRole("menuitem", { name: "Return to home", exact: true }).count(), 0);
   assert.equal(await actions.getByRole("menuitem", { name: "World", exact: true }).evaluate((item) => item === document.activeElement), true);
   await page.keyboard.press("End");
-  assert.equal(await actions.getByRole("menuitem", { name: "Manage preset" }).evaluate((item) => item === document.activeElement), true);
+  assert.equal(await actions.getByRole("menuitem", { disabled: false }).last().evaluate((item) => item === document.activeElement), true);
   await page.keyboard.press("Escape");
   assert.equal(await more.evaluate((item) => item === document.activeElement), true);
   await page.setViewportSize({ width: 1080, height: 220 });
@@ -936,8 +966,9 @@ try {
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.locator(".toolbar-rename").click();
   const rename = page.getByRole("dialog", { name: "Rename", exact: true });
+  nextTitle = regeneratedTitle;
   await rename.getByRole("button", { name: "Generate title" }).click();
-  await page.locator(".toolbar-rename").getByText(regeneratedTitle, { exact: true }).waitFor();
+  await page.getByRole("heading", { name: regeneratedTitle, level: 1 }).waitFor();
   assert.equal(titleRequests.length, 2);
   const titledRoom = page.locator(".sidebar").getByRole("button", { name: regeneratedTitle, exact: true });
   const roomMenu = page.locator(".sidebar").getByRole("button", { name: "More options · " + regeneratedTitle, exact: true });
@@ -999,16 +1030,16 @@ try {
     request.postDataJSON()?.op === "rename");
   await rename.getByRole("button", { name: "Save", exact: true }).click();
   const renamedChat = (await renameRequest).postDataJSON();
-  await page.locator(".toolbar-rename").getByText(longManualTitle, { exact: true }).waitFor();
+  await page.getByRole("heading", { name: longManualTitle, level: 1 }).waitFor();
   assert.ok((await send("home", { preset: renamedChat.preset })).ok());
   await homeTitle.waitFor();
   const longTitleRoom = page.locator(".sidebar").getByRole("button", { name: longManualTitle, exact: true });
   assert.equal(await longTitleRoom.getAttribute("title"), longManualTitle);
   await longTitleRoom.click();
   await transcriptReply.waitFor();
-  await page.reload();
+  await reloadWithVisibleOwner();
   await transcriptReply.waitFor();
-  await page.locator(".toolbar-rename").getByText(longManualTitle, { exact: true }).waitFor();
+  await page.getByRole("heading", { name: longManualTitle, level: 1 }).waitFor();
   assert.equal(await longTitleRoom.getAttribute("title"), longManualTitle);
   await sentQuote.waitFor();
   assert.equal(await sentQuote.locator(".quote-preview").textContent(), reply);
@@ -1338,7 +1369,7 @@ try {
 
   await page.getByRole("button", { name: "Activity trace", exact: true }).click();
   const memberTrace = page.getByRole("dialog", { name: "Activity trace", exact: true });
-  for (const title of ["Thoughts", "Fixture tool"]) {
+  for (const title of ["1 action", "Fixture tool"]) {
     const summary = memberTrace.locator(".trace > summary").filter({ hasText: title });
     if (await summary.evaluate((header) => !header.parentElement.open)) await summary.press("Enter");
     await page.waitForFunction((header) => header.parentElement.open, await summary.elementHandle());
@@ -1366,7 +1397,7 @@ try {
   assert.equal(await memberSubagents.locator(".subagent-count").textContent(), "1");
   await memberSubagents.click();
   const topDialog = () => page.locator("dialog:modal").last();
-  assert.equal(await topDialog().getByRole("button", { name: "Browser", exact: true }).count(), 0);
+  assert.equal(await topDialog().getByRole("button", { name: "Browser subagent", exact: true }).count(), 0);
   await topDialog().getByRole("button", { name: "Search", exact: true }).click();
   const searchTrace = page.getByRole("dialog", { name: "Search", exact: true });
   await searchTrace.getByText("Search trace details.").waitFor();
@@ -1374,8 +1405,8 @@ try {
   const searchChildren = searchTrace.getByRole("button", { name: "Subagents", exact: true });
   assert.equal(await searchChildren.locator(".subagent-count").textContent(), "1");
   await searchChildren.click();
-  await topDialog().getByRole("button", { name: "Browser", exact: true }).click();
-  const browserTrace = page.getByRole("dialog", { name: "Browser", exact: true });
+  await topDialog().getByRole("button", { name: "Browser subagent", exact: true }).click();
+  const browserTrace = page.getByRole("dialog", { name: "Browser subagent", exact: true });
   await browserTrace.getByText("Browser trace details.").waitFor();
   assert.equal(await browserTrace.getByText("Search trace details.").count(), 0);
   assert.equal(await browserTrace.locator(".subagent-count").count(), 0);
@@ -1465,7 +1496,7 @@ try {
   await page.emulateMedia({ colorScheme: null, forcedColors: "none" });
   await presetSubagents.click();
   const activity = page.getByRole("dialog", { name: "Subagents", exact: true });
-  assert.equal(await activity.getByRole("button", { name: "Browser", exact: true }).count(), 0);
+  assert.equal(await activity.getByRole("button", { name: "Browser subagent", exact: true }).count(), 0);
   const workerButton = activity.getByRole("button", { name: "Fixture worker Cancelled", exact: true });
   assert.equal(await workerButton.locator(".symbol").first().textContent(), "smart_toy");
   await workerButton.click();
@@ -1477,7 +1508,7 @@ try {
   const workerChildren = workerTrace.getByRole("button", { name: "Subagents", exact: true });
   assert.equal(await workerChildren.locator(".subagent-count").textContent(), "1");
   await workerChildren.click();
-  await topDialog().getByRole("button", { name: "Browser", exact: true }).click();
+  await topDialog().getByRole("button", { name: "Browser subagent", exact: true }).click();
   await browserTrace.getByText("fixture_browser_tool", { exact: true }).waitFor();
   assert.equal(await browserTrace.getByText("Latest worker output.", { exact: true }).count(), 0);
   await browserTrace.getByRole("button", { name: "Back", exact: true }).click();
@@ -1660,6 +1691,7 @@ try {
   await page.getByRole("heading", { name: "Older prompt", level: 1 }).waitFor();
   assert.equal(await scrolling.getByText(olderPrompt, { exact: true }).count(), 0);
   await page.locator(".toolbar-rename").click();
+  nextTitle = "Fixture chat";
   await rename.getByRole("button", { name: "Generate title" }).click();
   await page.getByRole("heading", { name: "Fixture chat", level: 1 }).waitFor();
   assert.deepEqual(modelFailures, []);

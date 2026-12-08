@@ -244,6 +244,7 @@
     <string name="copilot_idle">निष्क्रिय</string>
     <string name="copilot_waiting_for_characters">अन्य पात्रों के तैयार होने का इंतज़ार है</string>
     <string name="copilot_minimize">Copilot छोटा करें</string>
+    <string name="copilot_minimize_hint">Copilot के ज़रिए कहानी में भाग लें। इसे फिर से खोलने के लिए Copilot की फ़्लोटिंग विंडो चुनें।</string>
     <string name="copilot_history">Copilot का इतिहास</string>
     <string name="copilot_trace">Copilot ट्रेस</string>
     <string name="copilot_showing">%1$s दिखाया जा रहा है</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">चलाएँ</string>
     <string name="audio_pause">रोकें</string>
     <string name="audio_position">प्लेबैक की स्थिति</string>
+    <string name="audio_volume">आवाज़ का स्तर</string>
+    <string name="media_playback_speed">प्लेबैक की गति</string>
     <string name="transcript_position">चैट के इतिहास में स्क्रोल करें</string>
     <string name="browser_runtime_title">ब्राउज़र रनटाइम</string>
     <string name="browser_runtime_explanation">वेब इंटरफ़ेस की विंडो खोलने और स्थानीय तौर पर पेज लाने के लिए MiniRP को CEF की ज़रूरत है। डाउनलोड का आकार %1$s MiB है।</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">पात्रों की तैयारी फिर जाँचें</string>
     <string name="room_story_advancing">कहानी आगे बढ़ रही है</string>
     <string name="share_room">रूम शेयर करें</string>
+    <string name="model_media_input">मीडिया इनपुट</string>
 </resources>

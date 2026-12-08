@@ -246,6 +246,7 @@
     <string name="copilot_idle">Inactiv</string>
     <string name="copilot_waiting_for_characters">Se așteaptă ca celelalte personaje să fie gata</string>
     <string name="copilot_minimize">Minimizează Copilot</string>
+    <string name="copilot_minimize_hint">Participă la poveste prin Copilot. Selectează fereastra flotantă Copilot pentru a o redeschide.</string>
     <string name="copilot_history">Istoric Copilot</string>
     <string name="copilot_trace">Jurnal Copilot</string>
     <string name="copilot_showing">Se afișează %1$s</string>
@@ -297,6 +298,8 @@
     <string name="audio_play">Redă</string>
     <string name="audio_pause">Pune pe pauză</string>
     <string name="audio_position">Poziția de redare</string>
+    <string name="audio_volume">Volum</string>
+    <string name="media_playback_speed">Viteză de redare</string>
     <string name="transcript_position">Derulează istoricul conversației</string>
     <string name="browser_runtime_title">Mediul de execuție al browserului</string>
     <string name="browser_runtime_explanation">MiniRP are nevoie de CEF pentru fereastra interfeței web și pentru preluarea locală a paginilor. Dimensiunea descărcării este de %1$s MiB.</string>
@@ -324,4 +327,5 @@
     <string name="copilot_retry_readiness">Verifică din nou dacă personajele sunt pregătite</string>
     <string name="room_story_advancing">Povestea avansează</string>
     <string name="share_room">Distribuie camera</string>
+    <string name="model_media_input">Intrare multimedia</string>
 </resources>

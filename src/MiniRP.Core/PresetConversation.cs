@@ -9,6 +9,7 @@ internal sealed class PresetConversation(Workspace workspace)
 
     public string Database => SessionFiles.PresetDatabase(root);
     private string Transcript => Path.Combine(root, "blocks.json");
+    internal RunTraceJournal Journal { get; } = new(Path.Combine(SessionFiles.PresetDirectory(workspace.Root, workspace.PresetId), RunTraceJournal.FileName), workspace.Root);
     private string DraftPath => Path.Combine(root, "draft.json");
     public JsonArray Blocks { get; private set; } = new();
     public Dictionary<string, JsonObject> WorkerTrace { get; } = new(StringComparer.Ordinal);
@@ -20,6 +21,7 @@ internal sealed class PresetConversation(Workspace workspace)
         if (File.Exists(Transcript))
         {
             Blocks = JsonNode.Parse(AtomicFile.Read(Transcript)) as JsonArray ?? new();
+            Journal.Restore(Blocks);
             if (File.Exists(DraftPath)) Draft = JsonValues.ParseObject(AtomicFile.Read(DraftPath));
             foreach (var block in Blocks.OfType<JsonObject>().Where(block => block.GetString("plugin_status") == "running"))
                 block["plugin_status"] = "interrupted";
@@ -81,7 +83,11 @@ internal sealed class PresetConversation(Workspace workspace)
         return null;
     }
 
-    public void Save() => AtomicFile.Write(Transcript, JsonValues.Serialize(Blocks));
+    public void Save()
+    {
+        AtomicFile.Write(Transcript, JsonValues.Serialize(Blocks));
+        Journal.SnapshotWritten(Blocks);
+    }
 
     public void ConsumeDraft()
     {

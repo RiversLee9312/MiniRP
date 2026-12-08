@@ -236,6 +236,7 @@
     <string name="copilot_idle">Walang ginagawa</string>
     <string name="copilot_waiting_for_characters">Hinihintay na maging handa ang iba pang tauhan</string>
     <string name="copilot_minimize">I-minimize ang Copilot</string>
+    <string name="copilot_minimize_hint">Makilahok sa kuwento sa pamamagitan ng Copilot. Piliin ang lumulutang na window ng Copilot para buksan itong muli.</string>
     <string name="copilot_history">History ng Copilot</string>
     <string name="copilot_trace">Trace ng Copilot</string>
     <string name="copilot_showing">Ipinapakita ang %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">I-play</string>
     <string name="audio_pause">I-pause</string>
     <string name="audio_position">Posisyon ng playback</string>
+    <string name="audio_volume">Volume</string>
+    <string name="media_playback_speed">Bilis ng pag-play</string>
     <string name="transcript_user_message">Mensahe ng user</string>
     <string name="transcript_assistant_reply">Sagot ng assistant</string>
     <string name="transcript_interjection">Pagsingit</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Alamin ulit kung handa na ang mga tauhan</string>
     <string name="room_story_advancing">Umuusad ang kuwento</string>
     <string name="share_room">Ibahagi ang kuwarto</string>
+    <string name="model_media_input">Input ng media</string>
 </resources>

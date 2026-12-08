@@ -54,12 +54,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentRole
+import com.minirp.app.ui.AgentSessionOpening
 import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatToolbar
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.MiniRPTheme
 import com.minirp.app.ui.PresetAppearance
+import com.minirp.app.ui.PresetBackgroundCache
+import com.minirp.app.ui.PresetBackgroundKey
 import com.minirp.app.ui.accentFromPixels
 import com.minirp.app.ui.backgroundScrim
 import com.minirp.app.ui.decodePresetBackground
@@ -68,7 +71,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -102,6 +107,62 @@ class PresetBackgroundTest {
     }
 
     @Test
+    fun cachedWallpaperIsReadyWhileTheConversationOpens() {
+        val source = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.BLUE)
+        }
+        var reads = 0
+        val cache = PresetBackgroundCache(temporary.newFolder()) { _, _, _, destination ->
+            reads++
+            destination.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            "image/png"
+        }
+        try {
+            val request = PresetBackgroundKey("fixture", "minirp://assets/test.appearance/still", "current", "portrait")
+            val media = runBlocking {
+                val first = async { cache.load(request) }
+                val second = async { cache.load(request) }
+                checkNotNull(first.await()).also { assertSame(it, second.await()) }
+            }
+            assertSame(media, cache.available(request))
+            assertSame(media, cache.available(request.copy(frame = "landscape")))
+            assertNull(cache.available(request.copy(generation = "updated")))
+            assertNull(cache.available(request.copy(preset = "other")))
+            assertEquals(1, reads)
+
+            val loaded = mutableStateOf(false)
+            compose.setContent {
+                MiniRPTheme(darkTheme = true) {
+                    AgentSessionOpening(loaded.value, cache.available(request), blurBackground = false) {
+                        androidx.compose.material3.Text("Loaded chat")
+                    }
+                }
+            }
+            val backdrop = compose.onNodeWithTag("preset-background")
+            backdrop.assertIsDisplayed()
+            compose.onNodeWithText("Loaded chat").assertDoesNotExist()
+            val before = backdrop.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+            assertTrue(before.blue > before.red && before.blue > before.green)
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { loaded.value = true }
+                repeat(16) {
+                    compose.mainClock.advanceTimeByFrame()
+                    backdrop.assertIsDisplayed()
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.onNodeWithText("Loaded chat").assertIsDisplayed()
+            val after = backdrop.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+            assertEquals(before, after)
+        } finally {
+            cache.close()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun homeTitleUsesOneInkAndACenteredHaloOnMixedWallpaper() {
         val file = File.createTempFile("background-color", ".png", compose.activity.cacheDir)
         try {
@@ -116,7 +177,7 @@ class PresetBackgroundTest {
             val dark = mutableStateOf(false)
             val override = mutableStateOf<Color?>(null)
             val role = mutableStateOf(AgentRole.Chat)
-            val state = mutableStateOf(ChatState(preset = "image", presetName = "LLLL RRRR", ready = true))
+            val state = mutableStateOf(ChatState(preset = "image", presetName = "LLLL RRRR", ready = true, professionalMode = true))
             lateinit var theme: ColorScheme
             compose.setContent {
                 MiniRPTheme(darkTheme = dark.value, seedColor = override.value ?: media.seedColor) {

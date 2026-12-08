@@ -236,6 +236,7 @@
     <string name="copilot_idle">Neaktyvus</string>
     <string name="copilot_waiting_for_characters">Laukiama, kol kiti veikėjai bus pasiruošę</string>
     <string name="copilot_minimize">Sumažinti „Copilot“ langą</string>
+    <string name="copilot_minimize_hint">Dalyvaukite istorijoje per „Copilot“. Norėdami jį vėl atverti, pasirinkite slankųjį „Copilot“ langą.</string>
     <string name="copilot_history">„Copilot“ istorija</string>
     <string name="copilot_trace">„Copilot“ pėdsakas</string>
     <string name="copilot_showing">Rodoma %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Leisti</string>
     <string name="audio_pause">Pristabdyti</string>
     <string name="audio_position">Atkūrimo vieta</string>
+    <string name="audio_volume">Garsumas</string>
+    <string name="media_playback_speed">Atkūrimo greitis</string>
     <string name="transcript_user_message">Naudotojo žinutė</string>
     <string name="transcript_assistant_reply">Asistento atsakymas</string>
     <string name="transcript_interjection">Įterpta pastaba</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Dar kartą patikrinti veikėjų pasirengimą</string>
     <string name="room_story_advancing">Istorija tęsiasi</string>
     <string name="share_room">Bendrinti kambarį</string>
+    <string name="model_media_input">Medijos įvestis</string>
 </resources>

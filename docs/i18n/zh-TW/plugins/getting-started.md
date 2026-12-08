@@ -12,7 +12,7 @@
 
 假設委派要求是「讓角色能報告值班狀態」。先選一個看得見的結果，例如輸入「已交班」後，狀態卡顯示「已交班」。圍繞這一次操作查文件、改原始碼和測試。遇到欄位或行為不確定，先查一段原文，再用一個輸入試出來。
 
-1. **查契約。** 呼叫 `activate_skill({"name":"plugin-docs"})`。從下次模型請求開始即可使用 `plugin_docs`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清單欄位，用 `{"topic":"state","query":"state.set","length":1000}` 查狀態更新。返回的 `next_offset` 可作為下次的 `offset`，繼續讀時保留 `topic`、省略 `query`。`found:false` 表示未找到這串文字，可換欄位名或主題。
+1. **查契約。** 呼叫 `activate_skill({"name":"library"})`。從下次模型請求開始即可使用 `read_manual`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清單欄位，用 `{"topic":"state","query":"state.set","length":1000}` 查狀態更新。返回的 `next_offset` 可作為下次的 `offset`，繼續讀時保留 `topic`、省略 `query`。`found:false` 表示未找到這串文字，可換欄位名或主題。
 2. **開啟分配給你的原始碼。** 啟用 `plugin-dev`，呼叫 `plugin_file_list({})`。新草稿已有 `manifest.json` 和 `index.js`，結果為每個包內路徑給出一個 Asset URL。啟用 `assets`，用 `grep` 傳入原樣的 `url`、`pattern:"^"` 和較小的 `limit` 讀檔案。再用 `text_edit` 對照讀到的 `old_string` 替換為 `new_string`。保留宿主分配的 `id`、`packageName` 和 `presetId`。每次除錯和釋出都會讀取關聯 Asset 的最新內容。
 3. **先跑一個 Action。** Action 是外掛用 URL 標識的處理函式。下面是值班範例的兩個清單欄位。把它們合入草稿的 `manifest.json`，保留原來的身分和入口欄位。將範例中的 `<packageName>` 換為本專案的包名。`agents` 指定 ChatAgent 可啟用這個技能，`parameters` 描述它可以傳給工具的參數。
 
@@ -31,7 +31,7 @@
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent 用 `create_asset` 建立這兩個原始碼檔案，選擇 `text/javascript`，再用 `plugin_file_add` 分別關聯到 `index.mjs` 和 `lib/status.js`。修改清單入口後，用 `plugin_debug` 傳入 `handler: "minirp://actions/<packageName>/hooks/report"` 和 `event: {"arguments":{"line":" 已交班 "}}`，檢查返回的 `line` 是 `已交班`。遷移舊草稿時，確認新入口可用後再解除舊入口的檔案關聯。釋出後用同一輸入檢查 `verification`。
+PluginAgent 用 `create_asset` 建立這兩個原始碼檔案，選擇 `text/javascript`，再用 `plugin_file_add` 分別關聯到 `index.mjs` 和 `lib/status.js`。修改清單入口後，用 `plugin_debug` 傳入 `handler: "minirp://hooks/<packageName>/report"` 和 `event: {"arguments":{"line":" 已交班 "}}`，檢查返回的 `line` 是 `已交班`。遷移舊草稿時，確認新入口可用後再解除舊入口的檔案關聯。釋出後用同一輸入檢查 `verification`。
 
 匯入路徑從寫下 `import` 的檔案算起。用 `./` 或 `../`、準確的大小寫和 `.js` 或 `.mjs` 副檔名。每個模組都要打進同一個簽名包。使用舊版 MiniRP 時，繼續釋出 `.js` 單檔案入口。
 
@@ -142,11 +142,11 @@ PluginAgent 用 `create_asset` 建立這兩個原始碼檔案，選擇 `text/jav
 
 ## 在預設中委派外掛開發
 
-在預設對話裡描述想從哪個入口使用外掛、應看到什麼，以及是否要部署。PresetAgent 用 `subagent` 委派任務、跟進現有專案、等待結果和存檔。每個專案由自己的 PluginAgent 閱讀開發文件、編輯原始碼、除錯和部署。原始檔、簽章身分、聊天和記憶隨預設持久化，存檔後可恢復。PresetAgent 自己要查預設分工、搜尋或群像房間時，可以啟用 `preset-docs` 並呼叫 `preset_docs`。
+PresetAgent 透過 `subagents` 的 `subagent_spawn` 建立子代理。必填的 `template` 是 JSON 範本的 Asset URL。外掛在 `agentTemplates` 列出套件內公開的 `application/json` 資源，每個範本包含 `role`、`name` 和 `instructions`。內建外掛開發範本為 `minirp://assets/minirp.base/agent-plugin`。
 
-`subagent_wait` 返回當時的狀態。如果 PluginAgent 之後才完成或失敗，結果或錯誤會作為系統訊息交給所屬預設的 PresetAgent。回合仍在進行時，通知會透過 steer 打斷正在生成的模型請求，並在同一回合繼續。回合已結束時，目前預設會自動開啟後續回合。切換到其他預設期間，通知會保留到原預設再次開啟。已經由 `subagent_wait` 帶回並處理的結果會排除重複項目。
+預設的 `agents` 技能可列出、讀取、編輯及指派範本。編輯外掛範本時會建立預設專用副本。兩種代理皆可透過 `library` 的 `read_manual` 閱讀同一份手冊。完成報告會送達父代理的 Inbox。
 
-模型連線長時間中斷時，任務狀態為 `interrupted`。恢復連線後，PresetAgent 可用 `subagent_send` 向同一個 PluginAgent ID 傳送後續指令。原有草稿、會話和已完成工具的記錄會保留。
+以子代理 ID 作為 `to`，透過 `send_message` 傳送後續指示。透過 `chat_send` 發布聊天訊息。兩者的 `attachments` 皆接受已授權的 Asset URL 陣列，並授予收件者讀取權。
 
 要給專案新增檔案，啟用 `assets` 並用 `create_asset` 以 `text` 寫入新內容，或用 `source_url` 複製已有資源。再用 `plugin_file_add` 將返回的 `url` 關聯到包內相對路徑 `path`。臨時資源可這樣複製為持久檔案。要解除單個關聯，用 `plugin_file_remove` 同時傳入 `url` 和 `path`。原 Asset 會保留。
 
@@ -156,4 +156,4 @@ PluginAgent 用 `create_asset` 建立這兩個原始碼檔案，選擇 `text/jav
 
 ## 使用內建 SDK 開發
 
-應用程式內可用 `plugin-dev` 編輯、偵錯和發佈 JavaScript 外掛。`plugin_docs` 的 `sdk` 主題提供內建型別宣告、JavaScript 輔助函式及清單 Schema。用 `plugin_file_add` 把 `minirp://assets/minirp.library/sdk-runtime` 連結至 `lib/minirp-sdk.mjs`，再從 `.mjs` 入口匯入。在開發容器內檢查型別時，可用 `export_asset` 複製 SDK 檔案至開發目錄。
+應用程式內可用 `plugin-dev` 編輯、偵錯和發佈 JavaScript 外掛。`read_manual` 的 `sdk` 主題提供內建型別宣告、JavaScript 輔助函式及清單 Schema。用 `plugin_file_add` 把 `minirp://assets/minirp.library/sdk-runtime` 連結至 `lib/minirp-sdk.mjs`，再從 `.mjs` 入口匯入。在開發容器內檢查型別時，可用 `export_asset` 複製 SDK 檔案至開發目錄。

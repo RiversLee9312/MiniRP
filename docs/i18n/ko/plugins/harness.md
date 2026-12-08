@@ -34,7 +34,7 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 일반 에이전트가 생성 중일 때 시스템 메시지를 삽입하고 `{accepted:true}`를 반환합니다. 유휴 상태에서는 큐에 넣어 기록에 씁니다. 군상극에서 `chat`에 메시지를 보낼 때는 `participant`로 한 인물을 선택하거나 `room`로 방에 알립니다. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 일반 Chat 또는 군상극 Room에서 지정한 Chat의 제목을 직접 갱신합니다. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room 제목을 직접 갱신합니다. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → 제목 모델로 ChatAgent 세션을 기반으로 제목을 다시 생성합니다. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → EnvAgent에 `world-state`의 `set_room_title` 도구를 사용해 현재 방의 제목을 바꾸도록 요청합니다. |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 현재 프리셋의 에이전트 검색 활성화 여부를 갱신합니다. |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → 해당 에이전트의 시스템 프롬프트를 최대 16000자로 저장합니다. `search`, `fetch`, `title`도 지원합니다. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → 체크포인트가 있는 사용자 메시지 ID에서 분기하고 해당 메시지를 다시 실행합니다. |

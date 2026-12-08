@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -13,18 +14,52 @@ public sealed class AgentSkill(
     Action<string, JsonObject>? OnEvent = null,
     string DisplayName = "")
 {
-    internal static AgentSkill Reply(string sender, string initiator, Func<string, string, JsonObject, bool> deliver) =>
-        new("subagent-task", "Send messages to the agent that delegated your task.",
-            new(MiniRP.Core.Tools.Define("reply", "Send a message to your initiator while you work. A successful receipt confirms delivery to their inbox.",
-                new() { ["text"] = MiniRP.Core.Tools.String() }, "text")),
+    internal static AgentSkill ParentCommunication(string sender, string initiator, Func<string, string, JsonObject, bool> deliver) =>
+        new("communications", "Send messages to your delegating agent.", new(EnsembleConversation.SendMessageTool()),
             (_, args, token) =>
             {
                 token.ThrowIfCancellationRequested();
+                if (args.GetString("to") != initiator) throw new UnauthorizedAccessException("Choose your delegating agent.");
                 return Task.FromResult<JsonNode?>(Engine.DeliverAgentMessage(sender, initiator, EnsembleConversation.Text(args), deliver));
-            }, Required: true);
+            }, Required: true, Instructions: $"Your delegating agent's address is {initiator}.");
+
+    // Room adapters retain the identity, membership and pacing checks for their endpoints.
+    // The model sees one required communications skill, including its session-local controls.
+    private static IEnumerable<AgentSkill> BindCommunications(IEnumerable<AgentSkill> skills)
+    {
+        var routes = new Dictionary<string, AgentSkill>(StringComparer.Ordinal);
+        var definitions = new JsonArray();
+        var guidance = new List<string>();
+        foreach (var skill in skills)
+        {
+            if (skill.Name is not ("communications" or "ensemble-chats") || skill.PluginToolSource is not null)
+            {
+                yield return skill;
+                continue;
+            }
+            var remaining = new JsonArray();
+            foreach (var definition in skill.tools)
+            {
+                var name = definition.GetObject("function").GetString("name");
+                if (skill.Name == "communications" || name is "send_message" or "chat_send")
+                {
+                    routes.Add(name, skill);
+                    definitions.AddNode(definition!.DeepClone());
+                }
+                else remaining.AddNode(definition!.DeepClone());
+            }
+            if (skill.Name == "communications") guidance.Add(skill.instructions);
+            else yield return new(skill.Name, skill.description, remaining, skill.execute, skill.required, skill.instructions);
+        }
+        if (routes.Count > 0)
+            yield return new("communications", "Send messages and manage notifications and ongoing tool calls.", definitions,
+                (name, args, token) => routes[name].execute(name, args, token), Required: true,
+                Instructions: string.Join("\n", guidance.Where(value => value.Length > 0)));
+    }
     public string Name { get; } = Name;
     internal static readonly AgentSkill SubagentTask = new("subagent-task", "Complete the delegated task.", new(),
         (_, _, _) => throw new InvalidOperationException(), Required: true);
+    internal bool UsesSessionState { get; init; }
     internal Func<string, string, string, bool, ToolPresentation?>? PresentTool { get; init; }
     internal Func<string, JsonObject?>? PluginToolSource { get; init; }
     private readonly string displayName = DisplayName;
@@ -46,19 +81,19 @@ public sealed class AgentSkill(
         private readonly Dictionary<string, AgentSkill> catalog;
         private readonly Dictionary<string, AgentSkill> owners = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (AgentSkill Owner, JsonObject Definition)> offered = new(StringComparer.Ordinal);
-        private readonly HashSet<string> active = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, byte> active = new(StringComparer.Ordinal);
         private readonly string locale;
 
         public Turn(IEnumerable<AgentSkill> skills, IEnumerable<string>? previouslyActive = null, string locale = AgentLanguage.Default)
         {
             this.locale = locale;
-            catalog = skills.ToDictionary(skill => skill.Name, StringComparer.Ordinal);
+            catalog = BindCommunications(skills).ToDictionary(skill => skill.Name, StringComparer.Ordinal);
             if (catalog.ContainsKey(Management) || catalog.Keys.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("Skills must have a name distinct from the runtime management skill.");
 
             var retained = previouslyActive?.Select(AvailableSkillId).ToHashSet(StringComparer.Ordinal);
             foreach (var skill in catalog.Values)
-                if (skill.required || retained?.Contains(skill.Name) == true) active.Add(skill.Name);
+                if (skill.required || retained?.Contains(skill.Name) == true) active.TryAdd(skill.Name, 0);
 
             IEnumerable<AgentSkill> all = catalog.Values;
             if (active.Count < catalog.Count)
@@ -76,23 +111,24 @@ public sealed class AgentSkill(
                     if (definition is not JsonObject function || function.GetString("type") != "function" ||
                         string.IsNullOrWhiteSpace(name) || name == Activate && skill.Name != Management || !owners.TryAdd(name, skill))
                         throw new ArgumentException("Invalid, duplicate or reserved tool in skill: " + skill.Name);
-                    if (skill.required || active.Contains(skill.Name)) offered.Add(name, (skill, function));
+                    if (skill.required || active.ContainsKey(skill.Name)) offered.Add(name, (skill, function));
                 }
             }
         }
 
-        public IEnumerable<string> ActiveNames => catalog.Keys.Where(active.Contains);
-        public bool IsActive(string skill) => active.Contains(skill);
+        public IEnumerable<string> ActiveNames => catalog.Keys.Where(active.ContainsKey);
+        public bool IsActive(string skill) => active.ContainsKey(skill);
+        public bool UsesSessionState(string tool) => owners.GetValueOrDefault(tool)?.UsesSessionState == true;
         public bool Offers(string tool) => offered.ContainsKey(tool);
         public string? OwnerOf(string tool) => owners.GetValueOrDefault(tool)?.Name;
 
         public JsonObject InstructionSections() => new(catalog.Values.Select(skill =>
             new KeyValuePair<string, JsonNode?>(skill.Name, JsonValue.Create(SkillDescription(skill) +
-                (active.Contains(skill.Name) ? " [active]\n" + skill.instructions : " [available]")))));
+                (active.ContainsKey(skill.Name) ? " [active]\n" + skill.instructions : " [available]")))));
 
         public string Prompt => catalog.Count == 0 ? "" : "\nAvailable skills (pass the exact skill ID before the colon to activate_skill as `name`):\n" +
             string.Join("\n", catalog.Values.Select(skill => $"- {skill.Name}: {SkillDescription(skill)}" +
-                (active.Contains(skill.Name) && skill.instructions.Length > 0 ? "\n" + skill.instructions : "")));
+                (active.ContainsKey(skill.Name) && skill.instructions.Length > 0 ? "\n" + skill.instructions : "")));
 
         private string SkillDescription(AgentSkill skill)
         {
@@ -117,7 +153,7 @@ public sealed class AgentSkill(
             {
                 if (owners.TryGetValue(name, out var known))
                 {
-                    var activeNow = active.Contains(known.Name);
+                    var activeNow = active.ContainsKey(known.Name);
                     throw new ToolFailure("This tool was not offered for this model request.",
                         activeNow ? "tool_not_offered" : "skill_inactive", "availability",
                         activeNow ? "Use it in the next request if it appears in the tool definitions." :
@@ -156,7 +192,7 @@ public sealed class AgentSkill(
                     "Use the exact name of an available skill.", new() { ["available_skills"] =
                         new JsonArray(catalog.Keys.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()) });
             // Activation persists into the next request. This request's offered tools are fixed.
-            if (active.Add(skill.Name)) skill.onActivate?.Invoke();
+            if (active.TryAdd(skill.Name, 0)) skill.onActivate?.Invoke();
             return Task.FromResult<JsonNode?>(new JsonObject
             {
                 ["name"] = skill.Name, ["display_name"] = skill.GetDisplayName(locale), ["instructions"] = skill.instructions,

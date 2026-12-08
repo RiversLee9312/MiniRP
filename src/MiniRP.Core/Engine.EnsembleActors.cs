@@ -118,33 +118,46 @@ public sealed partial class Engine
         }
     }
 
-    private sealed class RoomActivity(Engine engine, EnsembleConversation room, Dictionary<string, RoomCharacter> characters)
+    private sealed class RoomActivity(Engine engine, Workspace world, EnsembleConversation room, Dictionary<string, RoomCharacter> characters)
     {
+        private const int MaxIdleNotifications = 2;
         private readonly CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(engine.lifetime.Token);
         private CancellationTokenSource? turn;
         private readonly Dictionary<string, JsonObject> thinking = new(StringComparer.Ordinal);
         private readonly List<CancellationTokenSource> retired = [];
         private Task workers = Task.CompletedTask;
         private bool closing;
-        private bool idleNudgeArmed = true;
+        private int idleNotifications;
 
-        public void MarkSceneProgress() => idleNudgeArmed = true;
+        public void MarkSceneProgress()
+        {
+            lock (room.SyncRoot) idleNotifications = 0;
+        }
 
         public void CheckIdle()
         {
             lock (room.SyncRoot)
             {
-                var world = engine.Workspace;
-                if (closing || !idleNudgeArmed || world.Pacing.IsPaused ||
+                if (closing || !ReferenceEquals(this, Volatile.Read(ref engine.roomActivity)) ||
+                    idleNotifications >= MaxIdleNotifications || !world.CopilotEnabled || world.Pacing.IsPaused ||
+                    engine.agentSessions.ForegroundToken().IsCancellationRequested ||
                     Volatile.Read(ref engine.copilot)?.IsIdle != true ||
-                    Volatile.Read(ref engine.roomAgentMail)?.IsActive("env") == true ||
+                    Volatile.Read(ref engine.roomAgentMail)?.IsIdle("env") != true ||
                     Volatile.Read(ref engine.routing).For("env") is not { Url.Length: > 0, Model.Length: > 0 } ||
-                    engine.sessions["env"].PendingSteers().Any() ||
-                    characters.Values.Any(character => room.IsEnabled(character.Id) && character.HasWork)) return;
+                    characters.Values.Any(character => character.HasWork)) return;
 
-                idleNudgeArmed = false;
-                engine.SendRoomAgentMessage("Harness", EnsembleConversation.EnvironmentAgent,
-                    "The room is idle. If the story needs a next beat, use the tools available to advance it or message the appropriate character. Give the player a natural opening without inventing their decision.");
+                var environment = engine.sessions["env"];
+                if (InteractiveRun.IsPending(environment) || AgentSession.HasPendingSteers(environment.Db)) return;
+
+                // An idle notification can itself produce another quiet turn. Allow one follow-up per scene beat.
+                engine.QueueRoomAgent("env", "room-idle-" + JsonValues.NewId(), new()
+                {
+                    ["_notification_type"] = "room_idle", ["role"] = "system", ["_harness_hidden"] = true,
+                    ["content"] = idleNotifications == 0
+                        ? "The room is idle. All characters, Copilot, and EnvAgent are idle, and playback is not paused. Use a room tool to advance the current scene or send a message to a character who can take the next action. Give the player a natural opening without inventing their decision."
+                        : "The room is still idle after the previous notification. No agent is working, and nothing is pausing playback. If you were waiting for an agent or event, use a room tool to create the next playable beat or send a concrete prompt to a character. If a player decision is required, ask the player through ask_question when available."
+                });
+                idleNotifications++;
             }
         }
 
@@ -162,9 +175,10 @@ public sealed partial class Engine
             workers = Task.WhenAll(characters.Values.Select(character => Task.Run(() => character.Listen(this, stopped.Token))));
         }
 
-        public void WakeAll()
+        public void WakeAll(bool checkIdle = true)
         {
             foreach (var character in characters.Values) character.Wake();
+            if (checkIdle) CheckIdle();
         }
 
         public void Report(Workspace workspace, string scene, string participant, string name, bool running)
@@ -251,6 +265,7 @@ public sealed partial class Engine
             lock (room.SyncRoot)
             {
                 if (closing) return;
+                idleNotifications = MaxIdleNotifications;
                 if (turn is { } cancelled)
                 {
                     turn = null;
@@ -375,7 +390,7 @@ public sealed partial class Engine
             try
             {
                 await foreach (var _ in wake.Reader.ReadAllAsync(stopping))
-                while (!stopping.IsCancellationRequested)
+                while (!stopping.IsCancellationRequested && !engine.agentSessions.ForegroundToken().IsCancellationRequested)
                 {
                     if (Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 }) break;
                     JsonObject? input = null;
@@ -388,6 +403,7 @@ public sealed partial class Engine
                             controls = room.Lifecycle(Id);
                         else if (state == "enabled")
                         {
+                            engine.ReadRoomHooks(Session, "chat");
                             foreach (var (id, candidate) in Session.PendingSteers())
                             {
                                 var source = candidate.GetString("_room_chat");
@@ -399,7 +415,11 @@ public sealed partial class Engine
                                 Session.DiscardSteer(id);
                             }
                         }
-                        if (controls is null && input is null) break;
+                        if (controls is null && input is null)
+                        {
+                            activity.CheckIdle();
+                            break;
+                        }
                         inFlight = input;
                         token = activity.TurnToken();
                     }
@@ -412,7 +432,7 @@ public sealed partial class Engine
                             token, activity: activity, control: controls);
                         if (controls is null) Volatile.Read(ref engine.copilot)?.RemindReadiness(workspace, Id, Session);
                     }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested || stopping.IsCancellationRequested) { break; }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested || stopping.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { break; }
                     catch (Exception error)
                     {
                         if (controls is not null) FailLifecycle(controls);
@@ -494,7 +514,7 @@ public sealed partial class Engine
                                 ["session"] = JsonValues.Clone(block["session"]),
                                 ["name"] = block.GetString("tool"), ["text"] = finishMessage };
                             if (room.IsPrivateChat(scene)) end["private_participant"] = Id;
-                            RecordTrace(end, currentTrace, room.TraceBlocks(scene, Id));
+                            RecordTrace(end, currentTrace, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
                             if (!isOpening && (scene.Length == 0 || room.IsActive(scene))) engine.Emit(end);
                         }
                         workspace.Save();
@@ -574,8 +594,7 @@ public sealed partial class Engine
             if (room.IsPrivateChat(scene)) item["private_participant"] = Id;
             lock (room.SyncRoot)
             {
-                if (RecordTrace(item, currentTrace, room.TraceBlocks(scene, Id)) &&
-                    currentTrace.TryGetValue(item.GetString("block"), out var recorded)) room.OrderTrace(recorded);
+                RecordTrace(item, currentTrace, room.TraceBlocks(scene, Id), workspace.TraceJournal, room.OrderTrace);
                 if (!opening && (scene.Length == 0 || room.IsActive(scene)))
                 {
                     engine.RecordWebDisplay(item, currentTrace, scene, workspace);

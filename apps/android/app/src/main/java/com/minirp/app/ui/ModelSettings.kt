@@ -49,13 +49,15 @@ internal fun ModelsScreen(
         val listModifier = Modifier.weight(1f).widthIn(max = ModelSettingsWidth).fillMaxWidth().testTag("models-list")
         ModelCatalogContent(state, model, provider, query, { query = it },
             { providerId = it; query = "" }, onProviders, catalogScroll, listModifier)
-        ModelHelpButton(model::openModelHelp)
     }
     ModelSettingsHelp(model, state.assigned(AgentRole.Chat))
 }
 
 @Composable
-internal fun AgentModelsScreen(state: ChatState, model: ChatViewModel, modifier: Modifier, onAssign: (AgentRole) -> Unit) {
+internal fun AgentModelsScreen(
+    state: ChatState, model: ChatViewModel, modifier: Modifier,
+    onAssignTier: (AgentModelTier) -> Unit, onAssign: (AgentRole) -> Unit,
+) {
     val rolesScroll = rememberLazyListState()
     val tiersScroll = rememberLazyListState()
     val useTiers = state.modelAssignmentMode == AgentModelMode.Tiers
@@ -70,27 +72,19 @@ internal fun AgentModelsScreen(state: ChatState, model: ChatViewModel, modifier:
         }
         val listModifier = Modifier.weight(1f).widthIn(max = ModelSettingsWidth).fillMaxWidth().testTag("models-list")
         if (useTiers) {
-            ModelTierAssignments(state, onAssign, tiersScroll, listModifier)
+            ModelTierAssignments(state, onAssign, onAssignTier, tiersScroll, listModifier)
         } else {
             ModelAssignments(state, onAssign, rolesScroll, listModifier)
         }
-        ModelHelpButton(model::openModelHelp)
     }
     ModelSettingsHelp(model, state.assigned(AgentRole.Chat))
 }
 
 @Composable
-private fun ModelHelpButton(onClick: () -> Unit) {
-    HorizontalDivider(Modifier.widthIn(max = ModelSettingsWidth).fillMaxWidth())
-    TextButton(onClick = onClick, modifier = Modifier.padding(vertical = 4.dp)) {
-        Symbol("info", size = 18)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.model_help_title))
-    }
-}
-
-@Composable
-private fun ModelTierAssignments(state: ChatState, onAssign: (AgentRole) -> Unit, scroll: LazyListState, modifier: Modifier) {
+private fun ModelTierAssignments(
+    state: ChatState, onAssign: (AgentRole) -> Unit, onAssignTier: (AgentModelTier) -> Unit,
+    scroll: LazyListState, modifier: Modifier,
+) {
     val mediaRoles = remember { AgentRole.entries.filter { it.descriptionKind != null } }
     LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -99,14 +93,14 @@ private fun ModelTierAssignments(state: ChatState, onAssign: (AgentRole) -> Unit
             val roleLabels = roles.map { stringResource(it.modelLabel) }.joinToString(" · ")
             val fallback = if (tier == AgentModelTier.Primary) R.string.select_model else R.string.use_chat_model
             SegmentedListItem(
-                onClick = { onAssign(roles.first()) },
+                onClick = { onAssignTier(tier) },
                 modifier = Modifier.testTag("agent-tier-${tier.id}"),
                 shapes = ListItemDefaults.segmentedShapes(index, AgentModelTier.entries.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 leadingContent = { Symbol(tier.symbol, size = 20) },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(roleLabels, style = MaterialTheme.typography.bodySmall)
+                        if (roleLabels.isNotBlank()) Text(roleLabels, style = MaterialTheme.typography.bodySmall)
                         SecondaryLabel(state.tierSelection(tier)?.choice?.name ?: stringResource(fallback))
                     }
                 },
@@ -159,7 +153,6 @@ private val AgentRole.assignmentSymbol: String
         AgentRole.Search -> "search"
         AgentRole.World -> "language"
         AgentRole.Browser -> "browse"
-        AgentRole.Title -> "edit"
         AgentRole.Preset -> "auto_stories"
         AgentRole.Plugin -> "extension"
         AgentRole.ImageDescription -> "image"
@@ -238,7 +231,7 @@ private fun ModelCatalogContent(
             SegmentedListItem(
                 checked = checked,
                 onCheckedChange = { model.enableModel(SavedModel(provider.id, choice), it) },
-                shapes = ListItemDefaults.segmentedShapes(index, models.size),
+                shapes = settingSwitchShapes(index, models.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.semantics { role = Role.Switch },
                 supportingContent = choice.id.takeUnless { it == choice.name }?.let { id -> { SecondaryLabel(id) } },
@@ -415,19 +408,20 @@ private fun ModelSettingsSheet(
                 .testTag("model-editor-fields"),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(model.choice.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                Text(provider.name, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (model.choice.id != model.choice.name) SelectionContainer {
-                    Text(model.choice.id, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = { Symbol("smart_toy") },
+                overlineContent = { Text(provider.name) },
+                supportingContent = if (model.choice.id == model.choice.name) null else ({
+                    SelectionContainer { Text(model.choice.id) }
+                }),
+                content = { Text(model.choice.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge) },
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThinkingEffortField(effortLevels, effort, loadFailed) { requestedEffort = it }
             }
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                SettingsGroupLabel(stringResource(R.string.model_media_input))
                 val useImages = describeImages ?: model.choice.needsDescription("image", provider.protocol)
                 val useAudio = describeAudio ?: model.choice.needsDescription("audio", provider.protocol)
                 ModelSwitch(R.string.describe_images_for_model, useImages, { describeImages = it },
@@ -437,8 +431,7 @@ private fun ModelSettingsSheet(
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.compaction_threshold), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium)
+                    SettingsGroupLabel(stringResource(R.string.compaction_threshold))
                     Text(
                         if (context > 0) stringResource(R.string.compaction_model_context, context)
                         else stringResource(R.string.compaction_fallback_context, provider.contextWindow),
@@ -497,6 +490,19 @@ private fun ModelSettingsSheet(
     }
 }
 
+// The switch already conveys the state. Keep checked rows connected to their group.
+@Composable
+private fun settingSwitchShapes(index: Int, count: Int): ListItemShapes {
+    val segmented = ListItemDefaults.segmentedShapes(index, count)
+    return segmented.copy(selectedShape = segmented.shape)
+}
+
+@Composable
+private fun SettingsGroupLabel(text: String) {
+    Text(text, Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
 @Composable
 private fun ModelSwitch(
     label: Int,
@@ -508,7 +514,7 @@ private fun ModelSwitch(
 ) {
     SegmentedListItem(
         checked = checked, onCheckedChange = onToggle,
-        shapes = ListItemDefaults.segmentedShapes(index, count),
+        shapes = settingSwitchShapes(index, count),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.semantics { role = Role.Switch },
         leadingContent = icon?.let { name -> { Symbol(name, size = 20) } },
@@ -614,12 +620,13 @@ internal fun AssignmentSheet(
     onChoose: (SavedModel?) -> Unit,
     onManage: (() -> Unit)?,
     onUseUtility: (() -> Unit)? = null,
+    tierOverride: AgentModelTier? = null,
 ) {
     AppModalSheet(onDismiss, contentWindowInsets = { WindowInsets.safeDrawing }) { close ->
         var query by rememberSaveable { mutableStateOf("") }
         val kind = role.descriptionKind
         val useTiers = state.modelAssignmentMode == AgentModelMode.Tiers
-        val tier = role.modelTier.takeIf { useTiers && kind == null }
+        val tier = tierOverride ?: role.modelTier.takeIf { useTiers && kind == null }
         val useUtility = onUseUtility.takeIf { useTiers && kind != null }
         val followsUtility = useUtility != null && role !in state.tierMediaAssignments
         val selected = when {
@@ -632,9 +639,10 @@ internal fun AssignmentSheet(
             val keyword = query.trim()
             choices.filter { it.choice.name.contains(keyword, true) || it.choice.id.contains(keyword, true) }
         }
-        val hasDefault = role != AgentRole.Chat && tier != AgentModelTier.Primary
+        val hasDefault = if (tier != null) tier != AgentModelTier.Primary else role != AgentRole.Chat
         val defaultLabel = when {
             kind != null -> R.string.media_description_off
+            tier == AgentModelTier.Utility -> R.string.media_description_off
             tier == null && role == AgentRole.Plugin -> R.string.use_preset_model
             else -> R.string.use_chat_model
         }

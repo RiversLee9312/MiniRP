@@ -1,32 +1,44 @@
 package com.minirp.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.minirp.app.R
+
+@Composable
+internal fun HelpIconButton(onClick: () -> Unit) {
+    val label = stringResource(R.string.model_help_title)
+    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
+        Box(
+            Modifier.size(20.dp).border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 internal data class ModelHelpMessage(val id: String, val text: String, val fromUser: Boolean = false)
 
@@ -55,49 +67,37 @@ internal fun ModelSettingsHelp(model: ChatViewModel, chatModel: SavedModel?) {
                 }
                 return@Column
             }
-            val list = rememberLazyListState()
-            val activeTurn = session.turn
-            val hasFooter = activeTurn != null || session.failed
-            LaunchedEffect(session.messages.size, hasFooter) {
-                list.scrollToItem(session.messages.size + if (hasFooter) 1 else 0)
+            val guide = stringResource(R.string.model_help_intro)
+            val failed = stringResource(R.string.model_help_failed)
+            val role = AgentRole.World
+            val blocks = remember(session.messages, session.turn, session.partial, guide) {
+                buildList {
+                    add(TraceBlock("intro", agent = role.id, content = guide))
+                    session.messages.forEach { message ->
+                        add(TraceBlock(message.id, agent = role.id, user = message.fromUser, content = message.text))
+                        if (!message.fromUser)
+                            add(TraceBlock("end-${message.id}", agent = role.id, replyEnd = ReplyEnd(message.text, message.id)))
+                    }
+                    if (session.turn != null && session.partial.isNotEmpty())
+                        add(TraceBlock("assistant-${session.turn}", agent = role.id, content = session.partial, streaming = true))
+                }
             }
-            LazyColumn(
+            val running = session.turn != null
+            AgentConversation(
+                ChatState(
+                    blocks = blocks,
+                    busy = running,
+                    generating = role.takeIf { running },
+                    replyError = ReplyError(role, failed).takeIf { session.failed },
+                ),
+                role,
                 Modifier.fillMaxWidth().weight(1f).testTag("model-help-messages"),
-                state = list,
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "introduction", contentType = "intro") {
-                    Text(stringResource(R.string.model_help_intro), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                items(session.messages, key = ModelHelpMessage::id, contentType = { it.fromUser }) { message ->
-                    if (message.fromUser) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                                Text(message.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-                    } else SelectionContainer { MessageMarkdown(message.text) }
-                }
-                if (activeTurn != null) item(key = "stream-$activeTurn", contentType = "reply") {
-                    if (session.partial.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else MessageMarkdown(session.partial, streaming = true)
-                }
-                if (session.failed) item(key = "failure", contentType = "message") {
-                    Text(stringResource(R.string.model_help_failed), color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            HorizontalDivider()
-            Composer(
-                busy = activeTurn != null,
-                preparing = false,
                 onCancel = model::stopModelHelp,
-                onSubmit = { model.sendModelHelp(it.text) },
+                onSend = { model.sendModelHelp(it.text) },
+                onModels = {},
+                systemMessageMode = false,
                 allowAttachments = false,
-                steering = false,
+                allowSteering = false,
             )
         }
     }

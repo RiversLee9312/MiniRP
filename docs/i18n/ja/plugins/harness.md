@@ -34,7 +34,7 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 通常のエージェントの生成中にシステムメッセージを挿入でき、`{accepted:true}` を返します。待機中は履歴に書き込むためにキューに入ります。群像劇で `chat` に送る際は `participant` で一人の人物を選ぶか、`room` でルームに通知します。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 通常の Chat または群像劇の Room 内で指定した Chat のタイトルを手動更新します。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room のタイトルを手動更新します。 |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → ChatAgent の会話からタイトルモデルでタイトルを再生成します。 |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → EnvAgent に `world-state` の `set_room_title` で現在のルーム名の更新を依頼します。 |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 現在のプリセットのエージェント検索設定を更新します。 |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → このエージェントのシステムプロンプトを最大 16000 文字で保存します。`search`、`fetch`、`title` も利用できます。 |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → チェックポイントのあるユーザーメッセージ ID から分岐し、そのメッセージを再実行します。 |

@@ -72,7 +72,10 @@ internal fun MiniRPTheme(
         minirpColors(context, darkTheme)
     }
         else rememberDynamicColorScheme(seedColor = seedColor, isDark = darkTheme)
-    CompositionLocalProvider(LocalMiniRPDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalMiniRPDarkTheme provides darkTheme,
+        androidx.compose.foundation.LocalOverscrollFactory provides null,
+    ) {
         MaterialExpressiveTheme(colorScheme = colors, motionScheme = MiniRPMotionScheme, content = content)
     }
 }

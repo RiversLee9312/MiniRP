@@ -1,5 +1,6 @@
-const source = new EventSource("/api/events");
+const source = new EventSource("/api/events?surface=1");
 let restart = true;
+source.addEventListener("surface", ({ data }) => postMessage({ surface: data }));
 
 source.onopen = () => {
   restart = true;

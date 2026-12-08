@@ -19,8 +19,9 @@ internal static class WebDesktop
     {
         "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "create_preset", "open_preset",
         "resume_preset_interview", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused", "room_reading_speed", "select_ensemble_chat", "set_ensemble_presence", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "message", "system_message", "steer",
-        "retry_room_network", "retry_copilot_readiness",
+        "retry_room_network", "retry_copilot_readiness", "agent_foreground",
         "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset", "save_prompt", "save_search_mode",
+        "model_help_send", "model_help_stop", "model_help_close",
         "reset_world", "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
         "plugin_setting", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
     };
@@ -136,6 +137,8 @@ internal static class WebDesktop
             });
             await WriteJson(context, new() { ["ok"] = true });
         });
+        app.MapPost("/api/preferences/copilot-minimize-hint", (HttpContext context) =>
+            WriteJson(context, new() { ["show"] = session.Settings.TryMarkCopilotMinimizeHintSeen() }));
         app.MapPost("/api/command", async (HttpContext context) =>
         {
             var command = await ReadJson(context);
@@ -149,7 +152,9 @@ internal static class WebDesktop
             }
             else
             {
-                session.Send(command);
+                if (operation == "agent_foreground")
+                    session.SetSurfaceVisibility(command.GetString("surface"), command.GetInt32("revision"), command.GetBoolean("visible"));
+                else session.Send(command);
                 await WriteJson(context, new() { ["ok"] = true });
             }
         });
@@ -200,8 +205,14 @@ internal static class WebDesktop
         context.Response.ContentType = "text/event-stream";
         context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping, context.RequestAborted);
+        var surface = context.Request.Query["surface"] == "1" ? session.OpenSurface() : null;
         try
         {
+            if (surface is not null)
+            {
+                await context.Response.WriteAsync("event: surface\ndata: " + surface + "\n\n", lifetime.Token);
+                await context.Response.Body.FlushAsync(lifetime.Token);
+            }
             await foreach (var batch in session.Listen(lifetime.Token))
             {
                 var data = string.Join(',', batch.Select(JsonValues.Serialize));
@@ -210,6 +221,7 @@ internal static class WebDesktop
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { if (surface is not null) session.CloseSurface(surface); }
     }
 
     private static async Task Import(WebSession session, HttpContext context, string type)
@@ -370,7 +382,8 @@ internal static class WebDesktop
                 throw new ArgumentException("Each provider needs a unique ID and an HTTP or HTTPS base URL.");
         }
         foreach (var agent in settings.GetObject("agents"))
-            if (!ids.Contains(agent.Value.GetString("provider")))
+            if (!(agent.Value is null && agent.Key is ("tier:image_description" or "tier:audio_description")) &&
+                !ids.Contains(agent.Value.GetString("provider")))
                 throw new ArgumentException("Choose an existing provider for each model.");
     }
 

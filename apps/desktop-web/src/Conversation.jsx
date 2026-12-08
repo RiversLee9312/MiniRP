@@ -6,33 +6,42 @@ import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
 import { ToolTrace } from "./ToolTrace.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
 import { observeTraceClipping } from "./trace-clipping.js";
+import { groupTraceRows, traceOnly } from "./trace-groups.js";
 import { transcriptTurns } from "./transcript-turns.js";
+import { traceActionCount } from "./i18n.js";
 import { DisclosureChevron, FileChoice, Icon, IconButton } from "./ui.jsx";
 
 const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.jsx"));
 
-function TraceDisclosure({ title, initialOpen = false, children }) {
+function TraceDisclosure({ title, initialOpen = false, onOpenChange, className = "", children, ...props }) {
   const [open, setOpen] = useState(initialOpen);
   const ref = useRef(null);
   useLayoutEffect(() => observeTraceClipping(ref.current), []);
-  return <details ref={ref} className="trace"
-    open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+  return <details ref={ref} className={"trace " + className}
+    open={open} onToggle={(event) => {
+      if (event.target !== event.currentTarget) return;
+      setOpen(event.currentTarget.open);
+      onOpenChange?.(event.currentTarget.open);
+    }} {...props}>
     <summary><DisclosureChevron />{title}</summary>
     <div className="trace-body">{children(open)}</div>
   </details>;
 }
 
-function Trace({ block, expanded, t, view }) {
+function traceTitle(block, t) {
   const title = block.compaction ? t("compaction_threshold") : block.tool_title?.trim() || block.tool || t("reasoning");
   const skill = !block.compaction && block.skill_title?.trim();
-  return <TraceDisclosure initialOpen={expanded} title={<>
+  return <>
       <span className="trace-caption" title={block.tool && block.tool !== title ? block.tool : undefined}>
         <span className="trace-title" dir="auto">{title}</span>
         {skill && skill !== title && <small className="trace-skill" dir="auto">{skill}</small>}
       </span>
       {block.running && <span className="muted">{t("running")}</span>}
-  </>}>
-    {(open) => <>
+  </>;
+}
+
+function TraceDetails({ block, open, t, view }) {
+  return <>
       {block.reasoning && <p className="trace-reasoning" dir="auto">{block.reasoning}</p>}
       {block.arguments != null && block.arguments !== "" && <ToolTrace source={block.arguments} title={t("tool_arguments")} t={t}
         presentation={block.tool_arguments_ui} active={open} blockId={block.id} phase="arguments" view={view} />}
@@ -40,8 +49,39 @@ function Trace({ block, expanded, t, view }) {
         ? <p className="trace-reasoning" dir="auto">{block.result}</p>
         : <ToolTrace source={block.result} title={t("tool_result")} t={t}
           presentation={block.tool_result_ui} active={open} blockId={block.id} phase="result" view={view} />)}
-    </>}
+  </>;
+}
+
+function Trace({ block, expanded, ancestorOpen = true, t, view, ...props }) {
+  return <TraceDisclosure initialOpen={expanded} title={traceTitle(block, t)} {...props}>
+    {(open) => <TraceDetails {...{ block, t, view }} open={open && ancestorOpen} />}
   </TraceDisclosure>;
+}
+
+export function TraceGroup({ blocks, t, scope, locale, dark, theme, expanded, expandActivity, expansion, rowPrefix }) {
+  const first = blocks[0];
+  const anchor = rowPrefix && traceOnly(first) ? first.id : undefined;
+  const grouped = blocks.length > 1;
+  const tools = blocks.filter(block => block.tool).length;
+  const running = blocks.some(block => block.running || block.streaming);
+  const label = tools && running ? t("running") : tools ? traceActionCount(tools, locale) : t("reasoning");
+  const view = { scope: first.conversation ? { ...scope, conversation: first.conversation } : scope, locale, dark, theme };
+  const initialOpen = blocks.map(block => expansion?.get(block.id)).find(value => value !== undefined) ??
+    Boolean(grouped && expandActivity || expanded && blocks.some(block => block.reasoning));
+  return <article className="message" id={anchor && rowPrefix + anchor}
+    data-transcript-row={anchor} data-trace-rows={anchor && blocks.filter(traceOnly).map(block => block.id).join(" ")}>
+    <TraceDisclosure className={grouped ? "trace-group" : ""} title={grouped
+      ? <span className="trace-caption"><span className="trace-title">{label}</span></span>
+      : traceTitle(first, t)}
+      data-trace-step={grouped ? undefined : first.id} initialOpen={initialOpen}
+      onOpenChange={(open) => { if (expansion) for (const block of blocks) expansion.set(block.id, open); }}>
+      {(open) => grouped ? <div className="trace-group-steps">
+        {blocks.map((block) => block.tool || block.compaction
+          ? <Trace key={block.id} className="trace-step" data-trace-step={block.id} ancestorOpen={open} {...{ block, t, view }} />
+          : <p className="trace-reasoning" dir="auto" data-trace-step={block.id} key={block.id}>{block.reasoning}</p>)}
+      </div> : <TraceDetails block={first} {...{ open, t, view }} />}
+    </TraceDisclosure>
+  </article>;
 }
 
 function QuoteAttachment({ file, t, onRemove }) {
@@ -61,7 +101,7 @@ function QuoteAttachment({ file, t, onRemove }) {
 
 export function useRevealedText(text, duration, started) {
   const [sample, setSample] = useState(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!text || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const start = started ?? performance.now();
     if (performance.now() >= start + duration) return;
@@ -88,21 +128,7 @@ export function useRevealedText(text, duration, started) {
   return sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
 }
 
-function useMarkdownReveal(ref, duration, started) {
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const elapsed = Math.max(0, performance.now() - (started ?? performance.now()));
-    if (elapsed >= duration) return;
-    const animation = element.animate([
-      { gridTemplateRows: `${elapsed / duration}fr` },
-      { gridTemplateRows: "1fr" },
-    ], { duration: duration - elapsed, easing: "linear" });
-    return () => animation.cancel();
-  }, [ref, duration, started]);
-}
-
-function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true }) {
+function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true, suppressTrace = false }) {
   if (block.conversation && block.conversation !== scope.conversation)
     scope = { ...scope, conversation: block.conversation };
   const user = ["user", "system"].includes(block.kind || block.role);
@@ -113,11 +139,9 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
   const canBranch = branch && block.version && !nested;
   const edit = canBranch && ["user", "system"].includes(block.kind || block.role) && !narration && !branchBusy;
   const canCopy = user && !narration && !nested && Boolean(block.content?.trim());
-  const revealed = useRevealedText(block.content, user ? block.reveal_ms : 0, block.reveal_started);
-  const reply = useRef(null);
-  useMarkdownReveal(reply, block.reveal_ms, block.reveal_started);
-  const markdown = renderMarkdown || block.reveal_ms > 0 ?
-    <Suspense fallback={<p className="plain" style={{ visibility: block.reveal_ms > 0 ? "hidden" : undefined }}>{block.content}</p>}>
+  const revealed = useRevealedText(block.content, block.reveal_ms, block.reveal_started);
+  const markdown = renderMarkdown ?
+    <Suspense fallback={<p className="plain">{block.content}</p>}>
       <ReplyMarkdown {...{ block, openAction, display }} />
     </Suspense> : <p className="plain">{block.content}</p>;
 
@@ -129,7 +153,7 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
     </div>;
   }
 
-  const trace = block.reasoning || block.tool || block.compaction;
+  const trace = !suppressTrace && (block.reasoning || block.tool || block.compaction);
   if (!trace && !block.content && !block.open_ui && !plugin && !block.attachments?.length) return null;
 
   return <article id={row && rowPrefix ? rowPrefix + row : undefined} data-transcript-row={row}
@@ -144,11 +168,9 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
           <IconButton icon="share" label={t("export_transcript")} disabled={busy} onClick={() => runExport(block.plugin_run)} />}
       </header>}
     {trace && <Trace block={block} expanded={expanded && Boolean(block.reasoning)} t={t} view={{ scope, locale, dark, theme }} />}
-    {block.content && (user
+    {block.content && (user || revealed !== null
       ? <p className="plain" aria-label={revealed !== null ? block.content : undefined}>{revealed ?? block.content}</p>
-      : <div className="markdown assistant-reply" ref={reply} data-reveal={block.reveal_ms > 0 || undefined}>
-        {block.reveal_ms > 0 ? <div>{markdown}</div> : markdown}
-      </div>)}
+      : <div className="markdown assistant-reply">{markdown}</div>)}
     {block.open_ui && <OpenUi block={block} scope={scope} identity={JSON.stringify([scope.preset, scope.room, scope.conversation, block.id])}
       locale={locale} dark={dark} theme={theme} t={t} readOnly={!openAction}
       onAction={openAction && ((action) => openAction(block, action))} />}
@@ -179,9 +201,10 @@ function TranscriptChunk({ chunk, latest, separators, view }) {
     return () => observer.disconnect();
   }, []);
   return <div ref={ref} className="transcript-chunk" style={{ "--transcript-estimate": chunk.length * 84 + "px" }}>
-    {chunk.map((block, index) => <Fragment key={block.id}>
-      {separators.has(block.id) && <time className="transcript-time" dateTime={separators.get(block.id).iso}>{separators.get(block.id).text}</time>}
-      <MessageBlock block={block} renderMarkdown={near || latest && index >= chunk.length - 4} {...view} />
+    {chunk.map(({ id, stamp, row, trace, suppressTrace }, index) => <Fragment key={id}>
+      {separators.has(stamp) && <time className="transcript-time" dateTime={separators.get(stamp).iso}>{separators.get(stamp).text}</time>}
+      {trace ? <TraceGroup blocks={trace} {...view} />
+        : <MessageBlock block={row} suppressTrace={suppressTrace} renderMarkdown={near || latest && index >= chunk.length - 4} {...view} />}
     </Fragment>)}
   </div>;
 }
@@ -220,13 +243,13 @@ const TranscriptRows = memo(function TranscriptRows({ blocks, precedingStamp, la
   }, [blocks, precedingStamp, t, view.locale]);
   const chunks = useMemo(() => {
     const pages = [];
-    for (const row of blocks) {
+    for (const row of groupTraceRows(blocks, (block) => block, (block) => separators.has(block.id))) {
       const last = pages.at(-1);
-      if (!last || (last.length >= 12 && row.kind !== "reply_end")) pages.push([row]);
+      if (!last || (last.length >= 12 && row.row?.kind !== "reply_end")) pages.push([row]);
       else last.push(row);
     }
     return pages;
-  }, [blocks]);
+  }, [blocks, separators]);
   return chunks.map((chunk, i) => <TranscriptChunk key={chunk[0].id} chunk={chunk}
     latest={latest && i === chunks.length - 1} separators={separators} view={{ t, ...view }} />);
 });
@@ -246,7 +269,12 @@ function readingAnchor(element) {
   const top = element.getBoundingClientRect().top;
   const chunk = firstBelow(element.querySelectorAll(".transcript-chunk"), top);
   const row = chunk && firstBelow(chunk.querySelectorAll("[data-transcript-row]"), top);
-  return row && { row, offset: row.getBoundingClientRect().top - top };
+  if (!row) return null;
+  const group = row.querySelector(".trace-group[open]");
+  const step = group && firstBelow(group.querySelectorAll("[data-trace-step]"), top);
+  const anchor = step || row;
+  return { row: anchor, id: row.id, trace: row.dataset.transcriptRow, step: step?.dataset.traceStep,
+    offset: anchor.getBoundingClientRect().top - top };
 }
 
 function MessageContextMenu({ transcript, branch, t }) {
@@ -339,11 +367,13 @@ function MessageContextMenu({ transcript, branch, t }) {
 }
 
 export function Transcript({ blocks, contextKey, history, pane, addHistory, onHistoryError, t, quoteReply,
-  latestAccessory, loadPage = transcriptPage, ...view }) {
+  introduction, latestAccessory, loadPage = transcriptPage, ...view }) {
   const controls = useId();
   const rowPrefix = controls + "-row-";
   const turnPages = history?.ruler ? [history.ruler] : history?.pages;
   const turns = useMemo(() => transcriptTurns(turnPages, blocks), [history?.ruler, history?.pages, blocks]);
+  const rendered = useMemo(() => history?.pages?.length ? [...history.pages.flat(), ...blocks] : blocks, [history?.pages, blocks]);
+  const expansion = useMemo(() => new Map(), [contextKey]);
   const list = useRef(null);
   const loadButton = useRef(null);
   const pending = useRef(null);
@@ -431,9 +461,11 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
     const restore = pending.current;
     if (restore && restore.before !== before) {
       pending.current = null;
-      if (!follow.current && restore.anchor && element.contains(restore.anchor.row)) {
-        const actual = restore.anchor.row.getBoundingClientRect().top - element.getBoundingClientRect().top;
-        element.scrollTop += actual - restore.anchor.offset;
+      if (!follow.current && restore.anchor) {
+        const { row, id, trace, step, offset } = restore.anchor;
+        const target = element.contains(row) ? row : (step && element.querySelector(`[data-trace-step="${CSS.escape(step)}"]`)) ||
+          document.getElementById(id) || element.querySelector(`[data-trace-rows~="${CSS.escape(trace)}"]`);
+        if (target) element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - offset;
       }
       if (restore.focused && !before) element.focus({ preventScroll: true });
     }
@@ -453,6 +485,8 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
         const summary = event.target.closest("summary");
         const detail = summary?.parentElement;
         if (!detail?.matches("details:not([open])") || event.target.closest("a, button, input, select")) return;
+        const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
+        if (detail.matches(".trace-group, .trace-step") && scrollHeight - clientHeight - scrollTop <= 12) return;
         follow.current = false;
         setFollowing(false);
       }}
@@ -460,12 +494,10 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
         if (updateScroll(event.currentTarget, true) && !historyError) loadOlder();
       }}>
       <div className="message-column">
+        {introduction}
         {before && <button className="text-button transcript-load-older" type="button" ref={loadButton}
           aria-disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? "running" : "load_more")}</button>}
-        {history?.pages.map((page, i) => page.length > 0 && <TranscriptRows key={page[0].id} blocks={page}
-          precedingStamp={history.pages[i - 1]?.findLast(block => block.sent_at_ms)} rowPrefix={rowPrefix} t={t} {...view} />)}
-        <TranscriptRows key="latest" latest blocks={blocks} precedingStamp={history?.pages.at(-1)?.findLast(block => block.sent_at_ms)}
-          rowPrefix={rowPrefix} t={t} {...view} />
+        <TranscriptRows latest blocks={rendered} rowPrefix={rowPrefix} expansion={expansion} t={t} {...view} />
         {latestAccessory}
       </div>
     </div>
@@ -490,8 +522,8 @@ export function Composer({ draft, change, attachments, addFiles, removeFile, sub
     area.style.height = Math.min(area.scrollHeight, 160) + "px";
   }, [draft]);
   return <form className="composer" data-copilot={Boolean(activity)} onSubmit={(event) => { event.preventDefault(); if (canSend) submit(systemOnly); }}
-    onDragOver={(event) => { if (!disabled || systemOnly) event.preventDefault(); }}
-    onDrop={(event) => { event.preventDefault(); if (!disabled) addFiles(Array.from(event.dataTransfer.files)); }}>
+    onDragOver={(event) => { if (addFiles && (!disabled || systemOnly)) event.preventDefault(); }}
+    onDrop={(event) => { if (addFiles) { event.preventDefault(); if (!disabled) addFiles(Array.from(event.dataTransfer.files)); } }}>
     {header}
     <AttachmentList files={attachments} remove={removeFile} scope={scope} t={t}
       quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} onRemove={() => removeFile(file.id)} />} />
@@ -503,11 +535,11 @@ export function Composer({ draft, change, attachments, addFiles, removeFile, sub
         if (canSend) submit(systemOnly);
       }} />
     <div className="composer-actions" data-inline-models={inlineModels}>
-      <div className="composer-tools">
-        <FileChoice label={t("add_attachment")} icon="add" disabled={disabled} choose={addFiles} multiple
-          iconOnly className="icon-button tonal attach-button" />
+      {(addFiles || inlineModels && modelPicker) && <div className="composer-tools">
+        {addFiles && <FileChoice label={t("add_attachment")} icon="add" disabled={disabled} choose={addFiles} multiple
+          iconOnly className="icon-button tonal attach-button" />}
         {inlineModels && modelPicker}
-      </div>
+      </div>}
       {activity}
       <div className="composer-submit">
         {delivery === "both" && (draft.trim() || attachments.length > 0) && <button className="text-button" type="button" disabled={disabled} onClick={() => submit(true)}>

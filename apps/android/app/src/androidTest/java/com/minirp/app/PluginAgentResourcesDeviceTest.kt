@@ -57,7 +57,7 @@ class PluginAgentResourcesDeviceTest {
                     core.events.first {
                         fixture.failure.get()?.let { error -> throw AssertionError("Shared resource fixture failed", error) }
                         check(it.optString("kind") != "error") { it.toString() }
-                        it.optString("kind") == "completed"
+                        it.optString("kind") == "completed" && it.optString("text") == "Shared preset resources verified."
                     }
                 }
                 assertEquals("Shared preset resources verified.", completed.getString("text"))
@@ -100,7 +100,7 @@ class PluginAgentResourcesDeviceTest {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val messages = body.getJSONArray("messages")
                     val history = (0 until messages.length()).map(messages::getJSONObject)
-                    val result = history.lastOrNull { it.optString("role") == "tool" }?.getString("content").orEmpty()
+                    val result = history.latestToolResult()
                     val prompt = history.first().getString("content")
                     val tools = body.getJSONArray("tools")
                     val names = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
@@ -114,8 +114,9 @@ class PluginAgentResourcesDeviceTest {
                         assertTrue(names.intersect(fullSearch).isEmpty())
                     }
                     val delta = when {
+                        result == null -> obj("content" to "Waiting for the tool result.")
                         prompt.startsWith("You are PluginAgent") -> worker(result, history)
-                        prompt.startsWith("You are PresetAgent") -> parent(result)
+                        prompt.startsWith("You are PresetAgent") -> parent(result, history)
                         prompt.startsWith("You are BrowserAgent") -> browser(result)
                         else -> error("Unexpected model prompt")
                     }
@@ -129,7 +130,7 @@ class PluginAgentResourcesDeviceTest {
             MockResponse.Builder().code(500).body("Unexpected shared resource operation.").build()
         }
 
-        private fun parent(result: String): JSONObject = when (parentRound.getAndIncrement()) {
+        private fun parent(result: String, history: List<JSONObject>): JSONObject = when (parentRound.getAndIncrement()) {
             0 -> tools("activate_skill", "name" to "asset_storage")
             1 -> tools("create_asset", "name" to "parent.txt", "text" to "Parent Asset bytes")
             2 -> {
@@ -139,12 +140,13 @@ class PluginAgentResourcesDeviceTest {
             3 -> tools("shell", "command" to "printf 'Parent guest file' > parent-guest.txt")
             4 -> {
                 assertEquals(result, 0, JSONObject(result).getInt("exit_code"))
-                tools("activate_skill", "name" to "subagent")
+                tools("activate_skill", "name" to "subagents")
             }
-            5 -> tools("subagent_spawn", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
-            6 -> tools("subagent_wait", "ids" to JSONArray().put(JSONObject(result).getString("id")), "seconds" to 100)
+            5 -> tools("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
+            6 -> obj("content" to "Waiting for the worker report.")
             7 -> {
-                val worker = JSONArray(result).getJSONObject(0)
+                val report = history.last { it.optString("content").startsWith("Agent run completed.") }
+                val worker = JSONObject(report.getString("content").substringAfter('\n'))
                 assertEquals(result, "finished", worker.getString("status"))
                 assertTrue(result, worker.getString("result").contains("$curlAsset $pageAsset"))
                 tools("activate_skill", "name" to "view_asset")

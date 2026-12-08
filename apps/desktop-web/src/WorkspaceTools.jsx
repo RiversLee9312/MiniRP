@@ -21,9 +21,13 @@ function SettingAssetIcon({ source }) {
     : <img className="workspace-setting-icon" src={source} width="20" height="20" alt="" onError={() => setFailed(true)} />;
 }
 
+function SettingLeadingIcon({ icon, iconAsset }) {
+  return iconAsset ? <SettingAssetIcon key={iconAsset} source={iconAsset} /> : icon ? <Icon name={icon} /> : null;
+}
+
 function ToolEntry({ icon, iconAsset, title, detail, navigate, onClick, disabled, route }) {
   return <button type="button" className="settings-row settings-link" data-route={route} disabled={disabled} onClick={onClick}>
-    {iconAsset ? <SettingAssetIcon key={iconAsset} source={iconAsset} /> : icon && <Icon name={icon} />}
+    <SettingLeadingIcon {...{ icon, iconAsset }} />
     <span className="setting-label">
       <span dir="auto">{title}</span>
       {detail && <small dir="auto">{detail}</small>}
@@ -82,7 +86,7 @@ export function PluginMarkdown({ item, preset, settings }) {
   </div>;
 }
 
-function PluginTextSetting({ title, item, current, disabled, save, t }) {
+function PluginTextSetting({ title, item, current, disabled, save, t, leading }) {
   const original = String(current ?? "");
   const [text, setText] = useState(original);
   const Input = item.multiline ? "textarea" : "input";
@@ -90,13 +94,13 @@ function PluginTextSetting({ title, item, current, disabled, save, t }) {
     event.preventDefault();
     save(text);
   }}>
-    <label>{title}<Input value={text} disabled={disabled} maxLength={16000} rows={item.multiline ? 4 : undefined}
+    <label><span className="setting-field-label">{leading}{title}</span><Input value={text} disabled={disabled} maxLength={16000} rows={item.multiline ? 4 : undefined}
       onChange={(event) => setText(event.target.value)} /></label>
     <button type="submit" className="tonal" disabled={disabled || text === original}>{t("save")}</button>
   </form>;
 }
 
-const hostActionPrefix = "minirp://actions/minirp.app/hooks/";
+const hostActionPrefixes = ["minirp://hooks/minirp.app/", "minirp://actions/minirp.app/hooks/"];
 
 // Start the page transition as soon as its declared row is tapped. A late
 // response belongs only to that page instance, including during a quick back.
@@ -121,9 +125,10 @@ export function PluginSetting({ item, settings }) {
   const current = binding?.value ?? item.value ?? item.default;
   const keys = { id: item.plugin, key: item.key };
   const save = binding ? binding.set : (value) => update(keys, value);
+  const leading = <SettingLeadingIcon {...settingIcon(item, preset)} />;
   switch (item.type) {
     case "group":
-      return <fieldset className="workspace-plugin-group"><legend>{title}</legend>
+      return <fieldset className="workspace-plugin-group"><legend><span className="setting-field-label">{leading}{title}</span></legend>
         <div className="setting-group">
           {item.items?.map((child) => <PluginSetting key={child.key} item={child} settings={settings} />)}
         </div>
@@ -132,7 +137,8 @@ export function PluginSetting({ item, settings }) {
       return <ToolEntry title={title} {...settingIcon(item, preset)} route={item.key} navigate disabled={disabled}
         onClick={() => openPage(item)} />;
     case "link": {
-      if (item.plugin === "base" && item.url?.startsWith(hostActionPrefix)) {
+      const hostActionPrefix = hostActionPrefixes.find((prefix) => item.url?.startsWith(prefix));
+      if (item.plugin === "base" && hostActionPrefix) {
         const action = item.url.slice(hostActionPrefix.length);
         const open = Object.hasOwn(hostActions || {}, action) ? hostActions[action] : null;
         return open && <ToolEntry title={title} icon={item.icon} route={item.key} navigate disabled={disabled} onClick={() => open(item)} />;
@@ -146,15 +152,15 @@ export function PluginSetting({ item, settings }) {
     case "markdown":
       return <PluginMarkdown item={item} preset={preset} settings={settings} />;
     case "boolean":
-      return <SettingToggle label={title} checked={Boolean(current)} onChange={save} disabled={disabled} />;
+      return <SettingToggle label={title} checked={Boolean(current)} onChange={save} disabled={disabled} leading={leading} />;
     case "choice":
-      return <label className="settings-row settings-control"><span>{title}</span>
+      return <label className="settings-row settings-control">{leading}<span className="setting-label">{title}</span>
         <Select aria-label={title} value={current ?? ""} disabled={disabled} onChange={(event) => save(event.target.value)}>
           {item.options?.map((option) => <option key={option.value} value={option.value}>{settingTitle(option, locale, t)}</option>)}
         </Select>
       </label>;
     case "text":
-      return <PluginTextSetting key={String(current ?? "")} {...{ title, item, current, disabled, save, t }} />;
+      return <PluginTextSetting key={String(current ?? "")} {...{ title, item, current, disabled, save, t, leading }} />;
     default:
       return null;
   }
@@ -185,7 +191,7 @@ function PluginScopeEditor({ initial, presets, t, disabled, save }) {
   }}>
     <fieldset className="workspace-radio-group setting-group" disabled={disabled} aria-label={t("plugin_scope")}>
       {pluginScopeModes.map((choice) => <label className="settings-row" key={choice}>
-        <input type="radio" name="plugin-scope" checked={mode === choice} onChange={() => setMode(choice)} />
+        <input className="selection-control" type="radio" name="plugin-scope" checked={mode === choice} onChange={() => setMode(choice)} />
         <span>{t("plugin_scope_" + choice)}</span>
       </label>)}
     </fieldset>
@@ -193,7 +199,7 @@ function PluginScopeEditor({ initial, presets, t, disabled, save }) {
       <legend>{t("presets")}</legend>
       <div className="workspace-radio-group setting-group">
         {presets.map((preset) => <label className="settings-row" key={preset.id}>
-          <input type="checkbox" checked={chosen.includes(preset.id)} onChange={(event) => toggle(preset.id, event.target.checked)} />
+          <input className="selection-control" type="checkbox" checked={chosen.includes(preset.id)} onChange={(event) => toggle(preset.id, event.target.checked)} />
           <span dir="auto">{preset.name || t("preset")}</span>
         </label>)}
       </div>

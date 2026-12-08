@@ -24,6 +24,7 @@
     <string name="setup_assistants_china">DeepSeek 或千問</string>
     <string name="setup_assistants_global">ChatGPT、Grok 或 Claude</string>
     <string name="setup_unknown_region">未識別</string>
+    <string name="setup_prompt_preview">提示詞預覽</string>
     <string name="setup_copy_prompt">複製提示詞</string>
     <string name="setup_help_web">搜尋和讀取網頁</string>
     <string name="setup_help_intro">我第一次用 MiniRP Android 版。請用 %1$s 回答，我的裝置地區是 %2$s。先看看官方指南 %3$s，打不開就告訴我。</string>

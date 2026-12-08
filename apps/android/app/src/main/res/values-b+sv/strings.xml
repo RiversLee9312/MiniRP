@@ -244,6 +244,7 @@
     <string name="copilot_idle">Inaktiv</string>
     <string name="copilot_waiting_for_characters">Väntar på att de andra karaktärerna ska bli redo</string>
     <string name="copilot_minimize">Minimera Copilot</string>
+    <string name="copilot_minimize_hint">Delta i berättelsen via Copilot. Välj det flytande Copilot-fönstret för att öppna det igen.</string>
     <string name="copilot_history">Copilot-historik</string>
     <string name="copilot_trace">Copilot-spårning</string>
     <string name="copilot_showing">Visar %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Spela upp</string>
     <string name="audio_pause">Pausa</string>
     <string name="audio_position">Uppspelningsposition</string>
+    <string name="audio_volume">Volym</string>
+    <string name="media_playback_speed">Uppspelningshastighet</string>
     <string name="transcript_position">Rulla i chatthistoriken</string>
     <string name="browser_runtime_title">Webbläsarkomponent</string>
     <string name="browser_runtime_explanation">MiniRP behöver CEF för att öppna WebUI och hämta webbsidor. Hämtningsstorlek: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Kontrollera igen om karaktärerna är redo</string>
     <string name="room_story_advancing">Berättelsen går vidare</string>
     <string name="share_room">Dela rummet</string>
+    <string name="model_media_input">Medieinmatning</string>
 </resources>

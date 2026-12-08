@@ -236,6 +236,7 @@
     <string name="copilot_idle">Dīkstāvē</string>
     <string name="copilot_waiting_for_characters">Gaida, līdz pārējie tēli būs gatavi</string>
     <string name="copilot_minimize">Minimizēt Copilot</string>
+    <string name="copilot_minimize_hint">Piedalies stāstā, izmantojot Copilot. Lai to atkal atvērtu, atlasi Copilot peldošo logu.</string>
     <string name="copilot_history">Copilot vēsture</string>
     <string name="copilot_trace">Copilot izsekošana</string>
     <string name="copilot_showing">Rāda %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Atskaņot</string>
     <string name="audio_pause">Pauzēt</string>
     <string name="audio_position">Atskaņošanas pozīcija</string>
+    <string name="audio_volume">Skaļums</string>
+    <string name="media_playback_speed">Atskaņošanas ātrums</string>
     <string name="transcript_user_message">Lietotāja ziņojums</string>
     <string name="transcript_assistant_reply">Asistenta atbilde</string>
     <string name="transcript_interjection">Starppiezīme</string>
@@ -324,4 +327,5 @@
     <string name="copilot_retry_readiness">Vēlreiz pārbaudīt tēlu gatavību</string>
     <string name="room_story_advancing">Stāsts virzās uz priekšu</string>
     <string name="share_room">Kopīgot telpu</string>
+    <string name="model_media_input">Multivides ievade</string>
 </resources>

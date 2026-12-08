@@ -5,6 +5,7 @@
   "required": ["id", "packageName", "name", "apiVersion", "entry"],
   "not": { "required": ["tools"] },
   "properties": {
+    "agentTemplates": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" } },
     "$schema": { "type": "string" },
     "id": { "$ref": "#/$defs/id" },
     "packageName": { "type": "string", "maxLength": 150, "pattern": "^(?!(?:minirp|minichat)\\.)[a-z][a-z0-9_]{0,47}(?:\\.[a-z][a-z0-9_]{0,47})+$" },
@@ -166,8 +167,8 @@
         "result": { "$ref": "#/$defs/id" }
       }
     },
-    "hook": { "type": "string", "pattern": "^(?:minirp|minichat)://actions/[^/]+/hooks/[a-z][a-z0-9_-]{0,47}$" },
-    "event": { "type": "string", "pattern": "^(?:minirp|minichat)://actions/[^/]+/events/[a-z][a-z0-9_-]{0,47}$" },
+    "hook": { "type": "string", "pattern": "^(?:minirp://hooks/[^/]+/|(?:minirp|minichat)://actions/[^/]+/hooks/)[a-z][a-z0-9_-]{0,47}$" },
+    "event": { "type": "string", "pattern": "^(?:minirp://hooks/[^/]+/|(?:minirp|minichat)://actions/[^/]+/events/)[a-z][a-z0-9_-]{0,47}$" },
     "hooks": { "type": "object", "additionalProperties": { "$ref": "#/$defs/hook" } },
     "stateEntry": {
       "type": "object",

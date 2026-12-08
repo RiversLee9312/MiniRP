@@ -246,6 +246,7 @@
     <string name="copilot_idle">לא פעיל</string>
     <string name="copilot_waiting_for_characters">ממתינים שהדמויות האחרות יהיו מוכנות</string>
     <string name="copilot_minimize">מזעור Copilot</string>
+    <string name="copilot_minimize_hint">אפשר להשתתף בסיפור דרך Copilot. כדי לפתוח אותו שוב, בחרו בחלון הצף של Copilot.</string>
     <string name="copilot_history">היסטוריית Copilot</string>
     <string name="copilot_trace">מעקב Copilot</string>
     <string name="copilot_showing">מוצג %1$s</string>
@@ -297,6 +298,8 @@
     <string name="audio_play">הפעלה</string>
     <string name="audio_pause">השהיה</string>
     <string name="audio_position">מיקום בנגינה</string>
+    <string name="audio_volume">עוצמת קול</string>
+    <string name="media_playback_speed">מהירות הפעלה</string>
     <string name="transcript_position">גלילה בהיסטוריית השיחה</string>
     <string name="browser_runtime_title">סביבת הרצה לדפדפן</string>
     <string name="browser_runtime_explanation">נדרש CEF כדי לפתוח את חלון ממשק האינטרנט של MiniRP ולאחזר דפים באופן מקומי. גודל ההורדה הוא %1$s MiB.</string>
@@ -324,4 +327,5 @@
     <string name="copilot_retry_readiness">בדיקה חוזרת אם הדמויות מוכנות</string>
     <string name="room_story_advancing">הסיפור מתקדם</string>
     <string name="share_room">שיתוף החדר</string>
+    <string name="model_media_input">קלט מדיה</string>
 </resources>

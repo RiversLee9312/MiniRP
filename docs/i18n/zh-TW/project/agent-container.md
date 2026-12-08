@@ -48,7 +48,7 @@ Linux user-mode 的 `-R` 參數預留來賓虛擬地址區間。x86-64 的高地
 
 ## 建置
 
-1. 在 x86-64 Linux 或 WSL 中以 root 執行 `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image`。需要 curl、cpio、kmod、squashfs-tools、C 編譯器、make、binutils 和 patch。兩端使用同一次生成的映像檔、驗證清單和 `ROOM_VM` 標記。
+1. 在 x86-64 Linux 或 WSL 中以 root 執行 `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image`。需要 curl、cpio、kmod、squashfs-tools、Python 3、C 編譯器、make、binutils 和 patch。兩端使用同一次生成的映像檔、驗證清單和 `ROOM_VM` 標記。
 2. Android 從經 Termux 軟體源簽名驗證的 aarch64 軟體包中解包無圖形介面 QEMU 和依賴，也可用 `eng/container/build-qemu.sh android` 建置精簡執行時。在相同版本的 QEMU 原始碼上應用 Termux 補丁與 `eng/container/qemu-android-bionic.patch`，設定 Android NDK 編譯器與 Termux 依賴路徑。執行 `python3 eng/container/prepare-android.py <Termux前缀> artifacts/container-runtime/android`，用 `--executable` 選擇自編譯產物，需要 readelf 和 patchelf。用 `eng/build-android.ps1` 建置。分發前從乾淨的 Gradle 輸出建置 APK，以免增量打包留下舊映像檔的空洞。APK 中的 SquashFS 直接作為只讀磁碟開啟，核心和 initrd 放入可回收快取。
 3. Windows 從 QEMU 專案列出的 Windows 分發源安裝或解包 QEMU。執行 `eng/container/prepare-windows.ps1 -Qemu <QEMU目录> -Destination artifacts/container-runtime/windows`，再執行 `eng/build-desktop.ps1`。建置把 QEMU 的 x86-64 目標、依賴和映像檔複製到桌面產物。檢查軟體包時用新目錄解壓啟動，確認無需系統 PATH 中的 QEMU。
 4. 用 `eng/curl/build.sh` 建置宿主 curl。準備 curl 8.23.0、Mbed TLS 3.6.7、libssh2 1.11.1、nghttp2 1.71.0、zlib 1.4 和 Mozilla CA bundle。Android 還使用 OpenLDAP 2.6.16 和 Linux 主機版 NDK。Linux 目標使用系統 OpenLDAP 開發庫，可選 `eng/curl/build.sh linux`。建置輸出放入對應的 `artifacts/curl-runtime/android`、`artifacts/curl-runtime/windows` 或 `artifacts/curl-runtime/linux`。協議和可選特性可透過對應產物的 `--version` 檢視。

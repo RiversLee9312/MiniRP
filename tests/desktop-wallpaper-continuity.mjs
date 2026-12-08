@@ -3,14 +3,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const [binary = join(repo, "artifacts/desktop/win-x64/minirp.exe"), fixture, asset = "still"] = process.argv.slice(2);
-const root = await mkdtemp(join(tmpdir(), "minirp-wallpaper-"));
+const root = await createSmokeWorkspace("minirp-wallpaper-");
 const preset = "23924493-4bbb-46fa-b373-322eb980ebc1";
 await mkdir(join(root, "presets"));
 await mkdir(join(root, "plugins"));

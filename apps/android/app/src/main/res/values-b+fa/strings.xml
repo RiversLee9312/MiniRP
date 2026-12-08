@@ -244,6 +244,7 @@
     <string name="copilot_idle">آماده‌به‌کار</string>
     <string name="copilot_waiting_for_characters">در انتظار آماده شدن شخصیت‌های دیگر</string>
     <string name="copilot_minimize">کوچک کردن Copilot</string>
+    <string name="copilot_minimize_hint">از طریق Copilot در داستان شرکت کنید. برای باز کردن دوبارهٔ آن، پنجرهٔ شناور Copilot را انتخاب کنید.</string>
     <string name="copilot_history">تاریخچهٔ Copilot</string>
     <string name="copilot_trace">ردیابی Copilot</string>
     <string name="copilot_showing">در حال نمایش %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">پخش</string>
     <string name="audio_pause">مکث</string>
     <string name="audio_position">موقعیت پخش</string>
+    <string name="audio_volume">بلندی صدا</string>
+    <string name="media_playback_speed">سرعت پخش</string>
     <string name="transcript_position">پیمایش تاریخچهٔ گفتگو</string>
     <string name="browser_runtime_title">محیط اجرایی مرورگر</string>
     <string name="browser_runtime_explanation">MiniRP برای باز کردن پنجرهٔ رابط وب و دریافت محلی صفحه‌ها به CEF نیاز دارد. حجم بارگیری %1$s مِبی‌بایت است.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">بررسی دوباره آمادگی شخصیت‌ها</string>
     <string name="room_story_advancing">داستان در حال پیشروی است</string>
     <string name="share_room">اشتراک‌گذاری اتاق</string>
+    <string name="model_media_input">ورودی رسانه</string>
 </resources>

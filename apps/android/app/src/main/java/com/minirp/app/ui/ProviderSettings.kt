@@ -19,7 +19,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
-    var help by remember { mutableStateOf(false) }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
         items(state.providers, key = { it.id }) { provider ->
             ListItem(
@@ -38,11 +37,7 @@ internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String
                 Text(stringResource(R.string.add_provider))
             }
         }
-        item {
-            TextButton(onClick = { help = true }) { Text(stringResource(R.string.setup_help_title)) }
-        }
     }
-    if (help) SetupHelpDialog { help = false }
 }
 
 @Composable
@@ -72,15 +67,15 @@ internal fun ProviderEditor(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                var showTemplates by remember { mutableStateOf(false) }
+                val templatesMenu = rememberPopupBackState()
                 Box {
-                    OutlinedButton(onClick = { showTemplates = true }) {
+                    OutlinedButton(onClick = { templatesMenu.expanded = true }) {
                         Text(stringResource(R.string.provider_type))
-                        DisclosureChevron(showTemplates, size = 18)
+                        DisclosureChevron(templatesMenu.expanded, size = 18)
                     }
                     DropdownMenu(
-                        showTemplates,
-                        { showTemplates = false },
+                        templatesMenu.expanded,
+                        { templatesMenu.expanded = false },
                         Modifier.heightIn(max = 360.dp),
                     ) {
                         templates.forEach { template ->
@@ -100,7 +95,7 @@ internal fun ProviderEditor(
                                             url = template.url,
                                             key = provider.key.takeIf { provider.url == template.url }.orEmpty(),
                                         )
-                                    showTemplates = false
+                                    templatesMenu.expanded = false
                                 },
                             )
                         }
@@ -117,23 +112,23 @@ internal fun ProviderEditor(
                 )
             }
             item {
-                var showProtocols by remember { mutableStateOf(false) }
+                val protocolsMenu = rememberPopupBackState()
                 Box {
-                    OutlinedButton(onClick = { showProtocols = true }) {
+                    OutlinedButton(onClick = { protocolsMenu.expanded = true }) {
                         Text(
                             stringResource(R.string.protocol) +
                                 " · " +
                                 (protocols[provider.protocol] ?: provider.protocol)
                         )
-                        DisclosureChevron(showProtocols, size = 18)
+                        DisclosureChevron(protocolsMenu.expanded, size = 18)
                     }
-                    DropdownMenu(showProtocols, { showProtocols = false }) {
+                    DropdownMenu(protocolsMenu.expanded, { protocolsMenu.expanded = false }) {
                         protocols.forEach { (id, name) ->
                             DropdownMenuItem(
                                 text = { Text(name) },
                                 onClick = {
                                     provider = provider.copy(protocol = id)
-                                    showProtocols = false
+                                    protocolsMenu.expanded = false
                                 },
                             )
                         }

@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+패키징을 시작하기 전에 임시 작업 디렉터리, 설치 파일 출력 경로, 종속성 캐시가 있는 볼륨의 여유 공간을 확인합니다. Windows와 Android 패키징은 기본적으로 `artifacts/.scratch`에서 작업합니다. Linux 패키징은 `TMPDIR` 또는 `/tmp`를 사용합니다. 여유 공간이 더 많은 볼륨을 사용하려면 `MINIRP_BUILD_SCRATCH`를 설정하세요. 이 변수는 기본적으로 시스템 임시 디렉터리를 사용하는 코어 테스트와 데스크톱 스모크 테스트에도 적용됩니다. 패키징과 코어 테스트는 종료 시 이번 작업 디렉터리를 제거하고, 다음 실행에서 하루 이상 지난 사용 중이 아닌 디렉터리도 정리합니다. Android PowerShell 패키징 스크립트와 코어 테스트 빌드에도 Python 3이 필요합니다. WSL에서 Windows 프로그램을 실행할 수 없다면 `MINIRP_WSL_HOST_PATH`에 가상 디스크가 있는 Windows 볼륨의 마운트 지점(예: `/mnt/c`)을 지정해 호스트의 여유 공간도 확인할 수 있습니다.
+
 <a id="topic-8"></a>
 
 ### 소스에서 직접 실행

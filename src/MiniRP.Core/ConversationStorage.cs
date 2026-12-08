@@ -127,6 +127,10 @@ internal static class ConversationStorage
                     using var input = File.OpenRead(file);
                     KeepSnapshot(input, compressed: true);
                 }
+                else if (Path.GetFileName(file) == RunTraceJournal.FileName)
+                {
+                    foreach (var record in RunTraceJournal.ReadRecords(file)) KeepDocument(record["event"]);
+                }
                 else if (file.EndsWith(".json", StringComparison.Ordinal) && area != "versions")
                 {
                     using var input = File.OpenRead(file);
@@ -144,6 +148,17 @@ internal static class ConversationStorage
                         {
                             using var input = entry.Open();
                             KeepSnapshot(input, compressed);
+                        }
+                        else if (entry.Name == RunTraceJournal.FileName)
+                        {
+                            using var input = entry.Open();
+                            using var reader = new StreamReader(input);
+                            while (reader.ReadLine() is { } line)
+                            {
+                                if (line.Length == 0) continue;
+                                try { KeepDocument(JsonNode.Parse(line)); }
+                                catch (System.Text.Json.JsonException) { }
+                            }
                         }
                         else if (entry.Name.EndsWith(".json", StringComparison.Ordinal))
                         {

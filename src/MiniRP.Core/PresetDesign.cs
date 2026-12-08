@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 internal static class PresetDesign
 {
     internal const string Interview = """
-        This preset is in setup. Activate library and consult preset_docs, starting with preset-creation and roleplay-dialogue. Ask one question at a time in the user's language and honor decisions already made.
+        This preset is in setup. Activate library and consult read_manual, starting with preset-creation and roleplay-dialogue. Ask one question at a time in the user's language and honor decisions already made.
         """;
 
     internal const string ImportGuidance = """

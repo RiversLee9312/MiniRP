@@ -10,7 +10,7 @@ internal sealed class RoomPacing(Workspace world)
     public const int DefaultReadingSpeed = 16;
     private TaskCompletionSource changed = NewSignal();
     private long revealUntil;
-    private readonly Dictionary<string, (string Chat, long Started, int Duration)> reveals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Chat, long Started, int Duration, bool PacesPosts)> reveals = new(StringComparer.Ordinal);
     private string watched = "";
     private bool active;
     private Action<bool>? pauseObserver;
@@ -156,13 +156,13 @@ internal sealed class RoomPacing(Workspace world)
         {
             if (watched == conversation) return;
             watched = conversation;
-            revealUntil = reveals.Values.Where(reveal => reveal.Chat == conversation)
+            revealUntil = reveals.Values.Where(reveal => reveal.Chat == conversation && reveal.PacesPosts)
                 .Select(reveal => reveal.Started + reveal.Duration).DefaultIfEmpty().Max();
             Changed();
         }
     }
 
-    internal int Reveal(string chat, string text, string block = "")
+    internal int Reveal(string chat, string text, string block = "", bool pacePosts = true)
     {
         lock (world.RoomGate)
         {
@@ -171,8 +171,8 @@ internal sealed class RoomPacing(Workspace world)
             var now = Environment.TickCount64;
             foreach (var expired in reveals.Where(entry => entry.Value.Started + entry.Value.Duration <= now).Select(entry => entry.Key).ToArray())
                 reveals.Remove(expired);
-            if (block.Length > 0) reveals[block] = (chat, now, milliseconds);
-            if (chat.Length > 0 && chat == watched)
+            if (block.Length > 0) reveals[block] = (chat, now, milliseconds, pacePosts);
+            if (pacePosts && chat.Length > 0 && chat == watched)
             {
                 revealUntil = now + milliseconds;
                 Changed();
@@ -253,7 +253,7 @@ internal sealed class RoomPacing(Workspace world)
     {
         var effect = tool switch
         {
-            "chat_send" or "notify_chat" => Effect.Post,
+            "chat_send" => Effect.Post,
             "send_message" or "chat_join" or "chat_leave" or "show_chat" => Effect.Story,
             "ask_question" => Effect.Question,
             _ => Effect.None
@@ -275,7 +275,7 @@ internal sealed class RoomPacing(Workspace world)
         }
     }
 
-    internal static JsonObject CreateQuestion(JsonObject args, string conversation)
+    internal JsonObject CreateQuestion(JsonObject args, string conversation)
     {
         var text = args.GetString("question").Trim();
         var options = args.GetArray("options");
@@ -289,9 +289,30 @@ internal sealed class RoomPacing(Workspace world)
             var description = option.GetString("description").Trim();
             if (label.Length is 0 or > 160 || description.Length > 400 || !labels.Add(label))
                 throw new ArgumentException("Provide distinct short choice labels and optional descriptions.");
-            choices.AddNode(new JsonObject { ["label"] = label, ["description"] = description });
+            var choice = new JsonObject { ["label"] = label, ["description"] = description };
+            if (IsEnsemble)
+            {
+                choice["label_reveal_ms"] = RevealDuration(label);
+                choice["description_reveal_ms"] = RevealDuration(description);
+            }
+            choices.AddNode(choice);
         }
-        return new() { ["id"] = WorkspaceIds.New(), ["question"] = text, ["options"] = choices, ["conversation"] = conversation };
+        var question = new JsonObject { ["id"] = WorkspaceIds.New(), ["question"] = text,
+            ["options"] = choices, ["conversation"] = conversation };
+        if (IsEnsemble)
+        {
+            question["reveal_ms"] = RevealDuration(text);
+            question["_reveal_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        }
+        return question;
+    }
+
+    internal static JsonObject? PresentQuestion(JsonObject? question)
+    {
+        if (question?.DeepClone() is not JsonObject visible) return null;
+        if (visible.Remove("_reveal_started_ms", out var started) && started is not null)
+            visible["reveal_elapsed_ms"] = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - started.GetValue<long>());
+        return visible;
     }
 
     internal static string ReadAnswer(JsonObject input, JsonObject? question)

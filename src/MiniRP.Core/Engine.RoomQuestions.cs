@@ -36,7 +36,7 @@ public sealed partial class Engine
                 _ = world.RequireEnvironmentChatIdentity();
                 if (world.Pacing.Question is not null)
                     throw new InvalidOperationException("There is already a question waiting for the player.");
-                var question = RoomPacing.CreateQuestion(args, activeEnsembleChat);
+                var question = world.Pacing.CreateQuestion(args, activeEnsembleChat);
                 world.Chat["_room_question"] = question;
                 world.Save();
                 world.Pacing.Changed();
@@ -49,7 +49,7 @@ public sealed partial class Engine
     {
         if (ensemble is null) return;
         Emit(new() { ["kind"] = "room_question", ["chat"] = Workspace.ChatId, ["preset"] = Workspace.PresetId,
-            ["question"] = Workspace.Pacing.EnvironmentQuestion?.DeepClone(), ["speaker"] = Workspace.EnvironmentChatIdentity });
+            ["question"] = RoomPacing.PresentQuestion(Workspace.Pacing.EnvironmentQuestion), ["speaker"] = Workspace.EnvironmentChatIdentity });
     }
 
     private async Task AnswerEnvironmentWithAttachments(JsonObject command)
@@ -89,6 +89,7 @@ public sealed partial class Engine
                 { ["question"] = question.GetString("question"), ["answer"] = answer }) };
             if (files is { Count: > 0 }) input["attachments"] = files.DeepClone();
             QueueRoomAgent("env", "env-answer-" + id, input);
+            Volatile.Read(ref roomActivity)?.MarkSceneProgress();
             world.Chat.Remove("_room_question");
             world.Save();
             world.Pacing.Changed();

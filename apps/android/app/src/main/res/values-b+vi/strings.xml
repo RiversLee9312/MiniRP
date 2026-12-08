@@ -242,6 +242,7 @@
     <string name="copilot_idle">Đang rảnh</string>
     <string name="copilot_waiting_for_characters">Đang chờ các nhân vật khác sẵn sàng</string>
     <string name="copilot_minimize">Thu nhỏ Copilot</string>
+    <string name="copilot_minimize_hint">Tham gia câu chuyện qua Copilot. Chọn cửa sổ nổi của Copilot để mở lại.</string>
     <string name="copilot_history">Lịch sử Copilot</string>
     <string name="copilot_trace">Dấu vết Copilot</string>
     <string name="copilot_showing">Đang hiển thị %1$s</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">Phát</string>
     <string name="audio_pause">Tạm dừng</string>
     <string name="audio_position">Vị trí phát</string>
+    <string name="audio_volume">Âm lượng</string>
+    <string name="media_playback_speed">Tốc độ phát</string>
     <string name="transcript_position">Cuộn lịch sử trò chuyện</string>
     <string name="browser_runtime_title">Môi trường chạy trình duyệt</string>
     <string name="browser_runtime_explanation">MiniRP cần CEF để mở cửa sổ giao diện web và tải trang ngay trên thiết bị. Kích thước tải xuống là %1$s MiB.</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">Kiểm tra lại các nhân vật đã sẵn sàng chưa</string>
     <string name="room_story_advancing">Câu chuyện đang tiếp diễn</string>
     <string name="share_room">Chia sẻ phòng</string>
+    <string name="model_media_input">Đầu vào đa phương tiện</string>
 </resources>

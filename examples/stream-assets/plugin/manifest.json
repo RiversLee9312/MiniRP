@@ -9,25 +9,25 @@
     "handlers": { "announce": "announce", "consume": "consume", "produce": "produce", "sample-url": "sampleUrl", "measure": "measure", "encode-about": "encodeAbout", "about-url": "aboutUrl", "sample-changed": "sampleChanged" },
     "events": ["ready", "sample-changed"],
     "subscriptions": {
-      "minirp://actions/example.minichat.stream/events/ready": "minirp://actions/example.minichat.stream/hooks/consume",
-      "minirp://actions/example.minichat.stream/events/sample-changed": "minirp://actions/example.minichat.stream/hooks/sample-changed"
+      "minirp://hooks/example.minichat.stream/ready": "minirp://hooks/example.minichat.stream/consume",
+      "minirp://hooks/example.minichat.stream/sample-changed": "minirp://hooks/example.minichat.stream/sample-changed"
     }
   },
   "hooks": {
-    "plugin.command": "minirp://actions/example.minichat.stream/hooks/announce"
+    "minirp://hooks/minirp.app/plugin-command": "minirp://hooks/example.minichat.stream/announce"
   },
   "assets": [
     { "id": "overview", "type": "file", "path": "overview.openui", "mimeType": "text/plain", "accessibility": "public" },
     { "id": "about", "type": "file", "path": "about.md", "mimeType": "text/markdown", "accessibility": "public" },
-    { "id": "about-utf16", "type": "dynamic", "handler": "minirp://actions/example.minichat.stream/hooks/encode-about", "mimeType": "text/plain", "accessibility": "private" },
+    { "id": "about-utf16", "type": "dynamic", "handler": "minirp://hooks/example.minichat.stream/encode-about", "mimeType": "text/plain", "accessibility": "private" },
     {
       "id": "sample",
       "type": "dynamic",
       "mimeType": "application/octet-stream",
       "accessibility": "protected",
       "listenable": true,
-      "changeEvent": "minirp://actions/example.minichat.stream/events/sample-changed",
-      "handler": "minirp://actions/example.minichat.stream/hooks/produce"
+      "changeEvent": "minirp://hooks/example.minichat.stream/sample-changed",
+      "handler": "minirp://hooks/example.minichat.stream/produce"
     }
   ],
   "libraries": [{
@@ -49,21 +49,21 @@
       {
         "name": "sample_url",
         "description": "Return the URL of the generated sample.",
-        "handler": "minirp://actions/example.minichat.stream/hooks/sample-url",
+        "handler": "minirp://hooks/example.minichat.stream/sample-url",
         "parameters": { "type": "object" },
         "returnType": "asset-url"
       },
       {
         "name": "about_url",
         "description": "Return the URL of the about text encoded as UTF-16LE.",
-        "handler": "minirp://actions/example.minichat.stream/hooks/about-url",
+        "handler": "minirp://hooks/example.minichat.stream/about-url",
         "parameters": { "type": "object" },
         "returnType": "asset-url"
       },
       {
         "name": "measure",
         "description": "Count the bytes of a supplied Asset URL.",
-        "handler": "minirp://actions/example.minichat.stream/hooks/measure",
+        "handler": "minirp://hooks/example.minichat.stream/measure",
         "parameters": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] }
       }
     ]

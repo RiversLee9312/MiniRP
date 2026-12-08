@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+Avant la création des paquets, les scripts vérifient l’espace libre sur les volumes utilisés pour les fichiers temporaires, les installateurs et les caches de dépendances. L’empaquetage de Windows et d’Android utilise `artifacts/.scratch` par défaut. Sous Linux, il utilise `TMPDIR` ou `/tmp`. Définissez `MINIRP_BUILD_SCRATCH` pour choisir un volume disposant de plus d’espace. Cette variable s’applique aussi aux tests du noyau et aux tests de bon fonctionnement du bureau, qui utilisent par défaut le dossier temporaire du système. L’empaquetage et les tests du noyau nettoient leur dossier de travail à la fin, puis suppriment au lancement suivant les dossiers de plus d’un jour qui ne sont pas utilisés. Le script d’empaquetage Android pour PowerShell et la compilation des tests du noyau nécessitent aussi Python 3. Si WSL ne peut pas lancer de programmes Windows, indiquez dans `MINIRP_WSL_HOST_PATH` le point de montage du volume Windows qui contient le disque virtuel, par exemple `/mnt/c`, pour vérifier aussi l’espace disponible sur l’hôte.
+
 <a id="topic-8"></a>
 
 ### Exécuter depuis les sources

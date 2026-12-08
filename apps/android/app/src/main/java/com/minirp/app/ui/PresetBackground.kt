@@ -15,6 +15,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -25,8 +26,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,7 +42,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
@@ -50,8 +52,8 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PresetAppearance(
@@ -61,7 +63,73 @@ data class PresetAppearance(
     val characterAvatars: Map<String, String> = emptyMap(),
 )
 
-internal data class PresetBackground(val file: File, val mime: String, val poster: Bitmap, val seedColor: Color?)
+internal data class PresetBackground(val file: File, val mime: String, val poster: Bitmap, val seedColor: Color?) {
+    val animated = mime.startsWith("video/") || mime == "image/gif"
+    private var sourceUsers = 0
+    private var discarded = false
+
+    @Synchronized fun retainSource() { sourceUsers++ }
+
+    @Synchronized fun releaseSource() {
+        sourceUsers--
+        if (sourceUsers == 0 && discarded) file.delete()
+    }
+
+    @Synchronized fun discardSource() {
+        discarded = true
+        if (sourceUsers == 0) file.delete()
+    }
+}
+
+internal data class PresetBackgroundKey(val preset: String, val url: String, val generation: String, val frame: String)
+
+internal class PresetBackgroundCache(
+    private val directory: File,
+    private val save: suspend (String, String, String, File) -> String,
+) {
+    private data class Entry(val background: PresetBackground, val bytes: Int)
+
+    private val loadLock = Mutex()
+    private var closed = false
+    private val entries = object : LruCache<PresetBackgroundKey, Entry>(192 * 1024 * 1024) {
+        override fun sizeOf(key: PresetBackgroundKey, value: Entry): Int = value.bytes
+
+        override fun entryRemoved(evicted: Boolean, key: PresetBackgroundKey, oldValue: Entry, newValue: Entry?) {
+            if (oldValue.background.animated) oldValue.background.discardSource()
+        }
+    }
+
+    fun available(key: PresetBackgroundKey): PresetBackground? = (entries.get(key)
+        ?: entries.snapshot().keys.lastOrNull { it.copy(frame = key.frame) == key }?.let(entries::get))?.background
+
+    suspend fun load(key: PresetBackgroundKey): PresetBackground? = loadLock.withLock {
+        entries.get(key)?.let { return@withLock it.background }
+        withContext(Dispatchers.IO) {
+            val source = File.createTempFile("preset-background-", ".media", directory)
+            var retained = false
+            try {
+                val mime = save(key.preset, key.url, key.frame, source).lowercase()
+                val background = decodePresetBackground(source, mime)
+                val mediaBytes = if (background.animated) source.length().toInt() else 0
+                // This weight caps decoded bitmap memory at 32 MiB within the shared budget.
+                val bytes = background.poster.allocationByteCount * 6 + mediaBytes
+                synchronized(this@PresetBackgroundCache) {
+                    if (closed) return@withContext null
+                    entries.put(key, Entry(background, bytes))
+                    retained = background.animated
+                }
+                background
+            } finally {
+                if (!retained) source.delete()
+            }
+        }
+    }
+
+    @Synchronized fun close() {
+        closed = true
+        entries.evictAll()
+    }
+}
 
 @Composable
 internal fun rememberPresetBackground(model: ChatViewModel, state: ChatState): PresetBackground? {
@@ -71,7 +139,6 @@ internal fun rememberPresetBackground(model: ChatViewModel, state: ChatState): P
     val owner = state.installedPlugins.firstOrNull {
         it.presetId == state.preset && it.availableIn(state.preset) && it.packageName == packageName
     } ?: return null
-    val cache = LocalContext.current.cacheDir
     val size = LocalWindowInfo.current.containerSize
     val frame = when {
         size.width <= 0 || size.height <= 0 -> ""
@@ -79,22 +146,16 @@ internal fun rememberPresetBackground(model: ChatViewModel, state: ChatState): P
         size.height * 10 >= size.width * 11 -> "portrait"
         else -> "square"
     }
-    var result by remember(model, state.preset, url, owner.generation, frame) { mutableStateOf<PresetBackground?>(null) }
-    LaunchedEffect(model, state.preset, url, owner.generation, frame) {
-        var file: File? = null
+    val cache = model.presetBackgrounds
+    val request = PresetBackgroundKey(state.preset, url, owner.generation, frame)
+    var result by remember(cache, request) { mutableStateOf(cache.available(request)) }
+    LaunchedEffect(cache, request) {
         try {
-            result = withContext(Dispatchers.IO) {
-                val source = File.createTempFile("preset-background-", ".media", cache).also { file = it }
-                val mime = model.savePresetBackground(state.preset, url, frame, source).lowercase()
-                decodePresetBackground(source, mime)
-            }
-            awaitCancellation()
+            cache.load(request)?.let { result = it }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // A missing, disabled or undecodable Asset leaves the standard conversation surface visible.
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { file?.delete() }
         }
     }
     return result
@@ -233,6 +294,8 @@ internal fun PresetBackdropLayout(
     }
 }
 
+internal val LocalBackdropMotionEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 @Composable
 internal fun PresetBackdrop(
     background: PresetBackground?,
@@ -242,9 +305,14 @@ internal fun PresetBackdrop(
     contrast: HomeWallpaperContrast? = null,
 ) {
     if (background == null) return
+    DisposableEffect(background) {
+        if (background.animated) background.retainSource()
+        onDispose { if (background.animated) background.releaseSource() }
+    }
     val colors = MaterialTheme.colorScheme
     val dark = miniRPDarkTheme()
-    val running = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val running = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED) &&
+        LocalBackdropMotionEnabled.current
     val treatment = when {
         contrast != null -> sampleHomeWallpaper(background, contrast, colors.surface, running)
         conversation && blur -> backdropGlass(background, dark, running)
@@ -262,16 +330,18 @@ internal fun PresetBackdrop(
             remember(background) { background.poster.asImageBitmap() }, null,
             Modifier.matchParentSize(), contentScale = ContentScale.Crop,
         )
-        when {
-            background.mime.startsWith("video/") ->
-                AndroidView(
-                    factory = { context -> VideoBackground(context) },
-                    modifier = Modifier.matchParentSize(),
-                    onReset = null,
-                    onRelease = VideoBackground::release,
-                    update = { it.update(background.file, running) },
-                )
-            background.mime == "image/gif" -> GifBackground(background.file, running, Modifier.matchParentSize())
+        key(background.file) {
+            when {
+                background.mime.startsWith("video/") ->
+                    AndroidView(
+                        factory = { context -> VideoBackground(context) },
+                        modifier = Modifier.matchParentSize(),
+                        onReset = null,
+                        onRelease = VideoBackground::release,
+                        update = { it.update(background.file, running) },
+                    )
+                background.mime == "image/gif" -> GifBackground(background.file, running, Modifier.matchParentSize())
+            }
         }
     }
 }

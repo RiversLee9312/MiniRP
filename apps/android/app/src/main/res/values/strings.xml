@@ -247,6 +247,7 @@
     <string name="copilot_idle">Idle</string>
     <string name="copilot_waiting_for_characters">Waiting for the other characters to be ready</string>
     <string name="copilot_minimize">Minimize Copilot</string>
+    <string name="copilot_minimize_hint">Take part in the story through Copilot. Select the floating Copilot window to reopen it.</string>
     <string name="copilot_history">Copilot history</string>
     <string name="copilot_trace">Copilot trace</string>
     <string name="copilot_showing">Showing %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Play</string>
     <string name="audio_pause">Pause</string>
     <string name="audio_position">Playback position</string>
+    <string name="audio_volume">Volume</string>
+    <string name="media_playback_speed">Playback speed</string>
     <string name="transcript_user_message">User message</string>
     <string name="transcript_assistant_reply">Assistant reply</string>
     <string name="transcript_interjection">Interjection</string>
@@ -325,4 +328,5 @@
     <string name="copilot_retry_readiness">Retry character readiness</string>
     <string name="room_story_advancing">Story in progress</string>
     <string name="share_room">Share room</string>
+    <string name="model_media_input">Media input</string>
 </resources>

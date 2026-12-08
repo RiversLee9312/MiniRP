@@ -10,7 +10,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   parseTagValue: false,
   processEntities: true,
-  isArray: (name) => name === "string",
+  isArray: (name) => ["string", "plurals", "item"].includes(name),
 });
 
 let languages;
@@ -20,7 +20,12 @@ function loadLanguages() {
   return Object.fromEntries(directories.map((name) => {
     const locale = name === "values" ? "en" : name.slice(9).replaceAll("+", "-");
     const source = readFileSync(join(android, name, "strings.xml"), "utf8");
-    const entries = parser.parse(source).resources.string;
+    const resources = parser.parse(source).resources;
+    const entries = [...resources.string, ...(resources.plurals || [])
+      .filter((plural) => plural["@_name"] === "trace_actions")
+      .flatMap((plural) => plural.item.map((entry) => ({
+        ...entry, "@_name": plural["@_name"] + "_" + entry["@_quantity"],
+      })))];
     return [locale, Object.fromEntries(entries.map((entry) => {
       const message = String(entry["#text"] ?? "").replace(/^"|"$/g, "")
         .replace(/\\u([0-9a-fA-F]{4})|\\([nrt'"\\@?])/g, (_, hex, value) =>

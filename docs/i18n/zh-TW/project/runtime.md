@@ -10,7 +10,7 @@
 
 普通聊天有一個直接面對使用者的 ChatAgent。群像 Room 從預設的初始聊天和角色陣容開始。Room 內共享 EnvAgent 和世界狀態，每位人物獨佔自己的 ChatAgent 和可選的 SearchAgent。開啟 Room 時併發準備各角色的會話，角色透過 `room_progress` 回報滿進度即完成準備。有開場指令時，每位人物完成一次房間級開場，自行選擇是否向已加入的聊天發言。中途退出可以重新開啟並繼續未完成的開場。房間開放後，角色獨立接收已加入聊天的新訊息，按自身視角選擇發言的目的地或等待。EnvAgent 可以建立聊天、變更成員和歸檔退出劇情的聊天。選中 Chat 或回到房間概覽只改變前臺檢視。離開 Room 時取消角色工作並釋放執行資源。
 
-普通對話是只有一位 ChatAgent 和一條 Chat 的 Room。所有 Room 共用相同的生命週期。公開聊天和劇情內私訊進入角色的同一個持久會話，OOC 訊息會清楚標記。用 `chat_send` 向 Chat 發言，用 `send_message` 傳訊息給同一 Room 內的其他 Agent。私訊頁顯示角色的單一執行軌跡。
+普通對話是只有一位 ChatAgent 和一條 Chat 的 Room。所有 Room 共用相同的生命週期。公開聊天和劇情內私訊進入角色的同一個持久會話，OOC 訊息會清楚標記。`communications` 技能的 `chat_send` 向 Chat 發言，`send_message` 傳訊息給同一 Room 內的其他 Agent。私訊頁顯示角色的單一執行軌跡。
 
 ChatAgent 和 EnvAgent 可以用 `chat_history` 按 Chat 讀取歷史記錄、用關鍵字搜尋，或用 `next_before` 翻到更早的訊息。一般對話預設查詢目前的 Chat。群像中，ChatAgent 可以讀取獲准參與以來的群聊訊息和自己的玩家私訊，查看歷史記錄無須在場。EnvAgent 可以查詢 Room 中仍在使用的公開 Chat。
 
@@ -18,7 +18,9 @@ ChatAgent 和 EnvAgent 可以用 `chat_history` 按 Chat 讀取歷史記錄、�
 
 ## 智能體執行時
 
-- Chat、Env、Preset、Search、Fetch、Plugin、Temporary、Title 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。標題與外掛短生成使用當輪記憶體會話和空業務工具目錄。
+- Chat、Env、Preset、Search、Fetch、Plugin、Temporary 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。外掛短生成使用當輪記憶體會話和空業務工具目錄。EnvAgent 使用 `world-state` 的 `set_room_title` 更新房間標題，玩家要求重新產生標題時也走相同流程。
+- Session 持久化儲存對話上下文和收件匣。同一 Session 同時最多有一個 Run，由 Agent 服務執行緒處理。宿主撤銷前景執行授權時會停止執行，已記錄的輸入、軌跡和工具結果仍可復原。如果中斷時工具結果未知，請先確認它實際產生的效果，再決定是否重新呼叫。
+- 同批工具可以並行執行。若收到收件匣通知而打斷等待，或同批工具已等待五秒，尚未完成的呼叫會回傳 `status: pending`、原呼叫 ID、Outbox ID 及完成事件的 Hook URL。執行階段會自動訂閱這個 Hook，把結果與原呼叫 ID 一起投遞至同一 Session 的收件匣。`communications` 的 `watch` 和 `unwatch` 管理可存取的 Hook 訂閱，`inbox_status` 查看通知和訂閱，`outbox_status` 查看工具呼叫，`cancel_call` 請求取消仍在執行的呼叫。
 - `AgentSession` 在每次模型請求送出前重新整理 Skill 目錄，保留仍獲授權的已啟用技能，並用 `SessionInstructions` 生成系統提示詞、技能和工具定義的變更幀。隨後估算模型實際輸入，判斷並應用壓縮，再使用同一迴圈處理流式回應、工具呼叫、轉向輸入、取消和儲存。可繼續的會話在提交後可以預生成背景檢查點。單輪任務也經過請求前的用量和壓縮判斷。
 - 一次任務會持續處理模型回覆和工具呼叫，直到正常完成、收到取消或發生錯誤。模型和工具沒有按次數結束任務的固定上限。模型的上下文視窗和單次回覆上限由供應商配置決定。
 - 模型傳送方法為 `AgentSession` 私有實現。壓縮器呼叫會話提供的分支回呼，透過普通會話迴圈和原來的模型生成檢查點。臨時分支複用正常分支的資料庫快照，追加專用系統訊息，只提供會話記憶和歷史讀取工具。用量估算和傳送共用同一個協議請求建置器，宿主負責網路和平台 I/O。業務智能體提交任務定義與業務退出條件，執行時負責處理每個模型輪次。
@@ -33,4 +35,6 @@ ChatAgent 和 EnvAgent 可以用 `chat_history` 按 Chat 讀取歷史記錄、�
 
 ## Room 暫停與工具回執
 
-`RoomPacing` 分別處理手動暫停、待答問題、Copilot 處理玩家輸入和 Full 回覆閱讀時間。EnvAgent 持續運行並收到暫停及恢復通知。回答 EnvAgent 會解除問題。回答或傳訊給 Copilot 時，Room 會等待它回覆。Compact 狀態不暫停，Full 回覆提供閱讀時間並多留 750 毫秒。`resume_room` 只要求其他已啟用角色用 `ready_for_copilot` 確認。停用即退出等待，新角色下輪加入。重開 Room 可提醒仍在等待的角色。觀看中的 Chat 播放訊息時，後續 `chat_send` 和 `notify_chat` 會等待，其他工具及模型回合可以繼續。Agent 可在工具仍執行時先處理新訊息，結果以原呼叫 ID 投遞。
+`RoomPacing` 分別處理手動暫停、待答問題、Copilot 處理玩家輸入和 Full 回覆閱讀時間。EnvAgent 持續運行並收到暫停及恢復通知。回答 EnvAgent 會解除問題。回答或傳訊給 Copilot 時，Room 會等待它回覆。Compact 狀態不暫停，Full 回覆提供閱讀時間並多留 750 毫秒。`resume_room` 只要求其他已啟用角色用 `ready_for_copilot` 確認。停用即退出等待，新角色下輪加入。重開 Room 可提醒仍在等待的角色。觀看中的 Chat 播放訊息時，後續 `chat_send` 會等待，其他工具及模型回合可以繼續。
+
+啟用 Copilot 的群像 Room 若所有角色、Copilot 和 EnvAgent 均已閒置，且房間未暫停，就會向 EnvAgent 的收件匣投遞推進劇情的提醒。EnvAgent 結束後若房間仍然閒置，可再提醒一次。新的劇情互動或玩家輸入會重設計數。

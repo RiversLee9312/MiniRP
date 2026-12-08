@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+Antes de empaquetar se comprueba el espacio libre en los volúmenes de los archivos temporales, los instaladores y las cachés de dependencias. El empaquetado de Windows y Android usa `artifacts/.scratch` de forma predeterminada. En Linux se usa `TMPDIR` o `/tmp`. Puedes configurar `MINIRP_BUILD_SCRATCH` para usar un volumen con más espacio. La variable también se aplica a las pruebas del núcleo y a las pruebas de humo de escritorio, que usan el directorio temporal del sistema de forma predeterminada. El empaquetado y las pruebas del núcleo limpian su espacio de trabajo al terminar y, en la siguiente ejecución, eliminan los directorios de trabajo de más de un día que no estén en uso. El script de empaquetado de Android para PowerShell y la compilación de las pruebas del núcleo también requieren Python 3. Si WSL no puede ejecutar programas de Windows, configura `MINIRP_WSL_HOST_PATH` con el punto de montaje del volumen de Windows que contiene el disco virtual, como `/mnt/c`, para comprobar también el espacio del host.
+
 <a id="topic-8"></a>
 
 ### Ejecutar desde el código fuente

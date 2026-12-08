@@ -11,6 +11,8 @@ ssh=$(realpath "${7:?libssh2 source directory}")
 http2=$(realpath "${8:?nghttp2 source directory}")
 zlib=$(realpath "${9:?zlib source directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python3 "$scripts/../build-storage.py" check --space 'curl build directory' "$work" 2048 \
+    --space 'runtime output' "$out" 512 --space 'compiler temporary files' "${TMPDIR:-/tmp}" 1024
 case "$platform" in
     android)
         : "${ANDROID_NDK_ROOT:?point to a Linux-host Android NDK}"

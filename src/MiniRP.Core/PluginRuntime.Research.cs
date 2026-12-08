@@ -17,10 +17,10 @@ internal sealed partial class PluginRuntime
         JsonObject args, CancellationToken ct)
     {
         var turn = research.Turn;
-        return method switch
+        if (method == "request") return await research.Source.Request(args.GetString("operation"), args.GetObject("input"), ct, turn);
+        if (method == "local") return await research.Source.FetchLocal(args.GetString("url"), ct, turn);
+        return await AgentRunService.Execute(() => Task.FromResult<JsonNode?>(method switch
         {
-            "request" => await research.Source.Request(args.GetString("operation"), args.GetObject("input"), ct, turn),
-            "local" => await research.Source.FetchLocal(args.GetString("url"), ct, turn),
             "backend" => JsonValue.Create(research.Source.Backend),
             "normalize" => Normalize(args),
             "register" => turn.Register(args.GetObject("document"), args.GetBoolean("page")),
@@ -32,7 +32,7 @@ internal sealed partial class PluginRuntime
             "metadata" => new JsonObject { ["url"] = turn.Assets.DocumentAt(args.GetString("url")).GetString("url") },
             "retain" => turn.RetainCache(args),
             _ => throw new ArgumentException("Unknown research capability.")
-        };
+        }));
     }
 
     private static JsonObject Normalize(JsonObject args)

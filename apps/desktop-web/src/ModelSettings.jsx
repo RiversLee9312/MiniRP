@@ -1,17 +1,35 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { send } from "./api.js";
-import { DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
+import { DisclosureChevron, Icon, IconButton, LinearProgress, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
 
 const empty = Object.freeze({});
-const primaryRoles = { default: "system_default", chat: "chat", title: "title_model",
+const primaryRoles = { default: "system_default", chat: "chat",
   image_description: "image_description_model", audio_description: "audio_description_model" };
 const descriptionKinds = { image_description: "image", audio_description: "audio" };
 const agentRoles = { env: "world", preset: "preset", search: "search_subagent", fetch: "fetch_agent", plugin: "plugin_agent" };
+const tierRoles = { "tier:primary": "primary_agents", "tier:auxiliary": "auxiliary_agents", "tier:utility": "utility_agents",
+  "tier:image_description": "image_description_model", "tier:audio_description": "audio_description_model" };
+const roleIcons = { default: "tune", chat: "chat_bubble", env: "language", preset: "auto_stories",
+  search: "search", fetch: "browse", plugin: "extension", image_description: "image", audio_description: "graphic_eq",
+  "tier:primary": "groups", "tier:auxiliary": "smart_toy", "tier:utility": "tune" };
+const mediaKind = (role) => descriptionKinds[role?.replace(/^tier:/, "")];
 const choiceKey = (item) => item ? JSON.stringify([item.provider, item.model]) : "";
-const inheritedModel = (role) => descriptionKinds[role] ? "media_description_off" : role === "plugin" ? "use_preset_model"
-  : role === "chat" || role === "default" ? "system_default" : "use_chat_model";
+const inheritedModel = (role) => mediaKind(role) ? "media_description_off" : role === "plugin" ? "use_preset_model"
+  : ["chat", "default", "tier:primary", "tier:utility"].includes(role) ? "system_default" : "use_chat_model";
 const providerName = (provider) => provider.name || provider.url;
+
+export function modelAssignmentKey(settings, role) {
+  if (settings.model_assignment_mode !== "tiers") return role;
+  return ["chat", "env", "preset"].includes(role) ? "tier:primary" : "tier:auxiliary";
+}
+
+export function routedModel(settings, role) {
+  const agents = settings.agents || empty;
+  const primary = agents["tier:primary"] || agents.chat || agents.default;
+  const key = modelAssignmentKey(settings, role);
+  return settings.model_assignment_mode === "tiers" ? agents[key] || primary : agents[key] || agents.default;
+}
 
 function modelChoices(settings) {
   const legacy = settings.environment;
@@ -45,11 +63,11 @@ export function ComposerModelPickers({ role, settings, select, manage, t, disabl
   const roles = preset ? [role, "plugin"] : role === "chat" ? [role, "search"] : [role];
   const choices = modelChoices(settings);
   const label = (agent) => t(primaryRoles[agent] || agentRoles[agent]);
-  const current = settings.agents?.[active];
+  const current = active && routedModel(settings, active);
   return <>
     <div ref={strip} className="composer-models" data-inline={inline}>
       {roles.map((agent) => {
-        const assigned = settings.agents?.[agent];
+        const assigned = routedModel(settings, agent);
         const name = choices.find((item) => choiceKey(item) === choiceKey(assigned))?.name || assigned?.model || t("select_model");
         const title = label(agent);
         return <button key={agent} type="button" className="outlined composer-model-chip" disabled={disabled}
@@ -101,16 +119,17 @@ function ModelAssignment({ role, label, choices, current, t, choose, close, mana
     if (event.type === "pointerup" && event.clientY - drag.current > 56) close();
   }
 
-  function row(item) {
-    const key = choiceKey(item);
+  function row(item, follows = false) {
+    const key = follows ? "follow-utility" : choiceKey(item);
+    const checked = follows ? current === undefined : item ? key === selected : current === null || (!tierRoles[role] || !mediaKind(role)) && !current;
     return <button key={key} type="button" className="settings-row model-choice"
-      {...(sheet ? { role: "radio", "aria-checked": key === selected } : { "aria-pressed": key === selected })}
-      onClick={() => choose(item)}>
+      {...(sheet ? { role: "radio", "aria-checked": checked } : { "aria-pressed": checked })}
+      onClick={() => choose(follows ? undefined : item)}>
       <span className="setting-label">
-        <span dir="auto">{item?.name || t(inheritedModel(role))}</span>
+        <span dir="auto">{follows ? t("use_utility_model") : item?.name || t(inheritedModel(role))}</span>
         {item && <small dir="auto">{[item.source, !sheet && item.name !== item.model ? item.model : ""].filter(Boolean).join(" · ")}</small>}
       </span>
-      {sheet ? <span className="model-radio" aria-hidden="true" /> : key === selected && <Icon name="check" />}
+      {sheet ? <span className="model-radio" aria-hidden="true" /> : checked && <Icon name="check" />}
     </button>;
   }
   return <Modal title={label} close={close} className={sheet ? "model-sheet" : "model-dialog"}
@@ -135,8 +154,9 @@ function ModelAssignment({ role, label, choices, current, t, choose, close, mana
         onChange={(event) => setQuery(event.target.value)} onKeyDown={navigate} /></label>}
     <div className={sheet ? "model-results model-sheet-results" : "model-results setting-group"}
       role={sheet ? "radiogroup" : "group"} aria-label={t("available_models")} ref={list} onKeyDown={navigate}>
+      {tierRoles[role] && mediaKind(role) && row(null, true)}
       {row(null)}
-      {filtered.map(row)}
+      {filtered.map((item) => row(item))}
       {!filtered.length && <p className="settings-caption" role="status">{t("no_models")}</p>}
     </div>
     {!choices.length && <button type="button" className="text-button" onClick={manage}>{t("manage_models")}</button>}
@@ -321,7 +341,7 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
         <Icon name="download" />{t("refresh_models")}
       </button>
     </div>
-    {catalog.loading && <progress className="browser-runtime-progress" aria-label={t("running")} />}
+    {catalog.loading && <LinearProgress label={t("running")} />}
     {catalog.error && <p className="setting-error" role="alert">{catalog.error}</p>}
     <div className="inline-input model-add">
       <label>{t("model_id")}<input dir="ltr" value={id} onChange={(event) => setId(event.target.value)}
@@ -346,7 +366,9 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
 }
 
 export function Models({ settings, t, saving, submit, addProvider }) {
-  const [draft, setDraft] = useState({ agents: settings.agents || empty, providers: settings.providers || [] });
+  const savedMode = settings.model_assignment_mode || "roles";
+  const [draft, setDraft] = useState({ agents: settings.agents || empty, providers: settings.providers || [],
+    model_assignment_mode: savedMode });
   const [providerId, setProviderId] = useState("");
   const [role, setRole] = useState("");
   const [editing, setEditing] = useState("");
@@ -384,10 +406,12 @@ export function Models({ settings, t, saving, submit, addProvider }) {
     ...item, name: catalogs.get(item.provider)?.get(item.model)?.name || item.name,
     modalities: catalogs.get(item.provider)?.get(item.model)?.input_modalities ?? item.modalities,
   }));
-  const changed = draft.agents !== (settings.agents || empty) || draft.providers !== (settings.providers || draft.providers);
+  const changed = draft.agents !== (settings.agents || empty) || draft.providers !== (settings.providers || draft.providers) ||
+    draft.model_assignment_mode !== savedMode;
   const modelSource = (assignment) => assignment?.provider === "environment" ? settings.environment
     : draft.providers.find((item) => item.id === assignment?.provider);
   const validAgentOptions = Object.entries(draft.agents).every(([role, assignment]) => {
+    if (!assignment) return true;
     const source = modelSource(assignment);
     const inherited = { ...source, ...source?.model_options?.[assignment.model] };
     const effective = { ...inherited, ...assignment.options };
@@ -399,29 +423,31 @@ export function Models({ settings, t, saving, submit, addProvider }) {
   function assign(role, model, modalities) {
     setDraft((previous) => {
       const agents = { ...previous.agents };
-      if (model) agents[role] = model;
+      if (model || model === null && tierRoles[role] && mediaKind(role)) agents[role] = model;
       else delete agents[role];
       const providers = !model || !Array.isArray(modalities) ? previous.providers : previous.providers.map((item) => {
         if (item.id !== model.provider) return item;
         const options = item.model_options || empty;
         return { ...item, model_options: { ...options, [model.model]: { ...options[model.model], input_modalities: modalities } } };
       });
-      return { agents, providers };
+      return { ...previous, agents, providers };
     });
   }
 
   function updateProvider(transform, removeModel) {
     setDraft((previous) => ({
+      ...previous,
       providers: previous.providers.map((item) => item.id === provider.id ? transform(item) : item),
       agents: removeModel ? Object.fromEntries(Object.entries(previous.agents).filter(([, item]) =>
-        item.provider !== provider.id || item.model !== removeModel)) : previous.agents,
+        item?.provider !== provider.id || item.model !== removeModel)) : previous.agents,
     }));
   }
 
   function modelRow([id, label]) {
     const current = draft.agents[id];
     const choice = choices.find((item) => choiceKey(item) === choiceKey(current));
-    const value = choice?.name || current?.model || t(inheritedModel(id));
+    const value = choice?.name || current?.model || t(tierRoles[id] && mediaKind(id) && current === undefined
+      ? "use_utility_model" : inheritedModel(id));
     const valueId = assignmentId + "-" + id;
     const source = modelSource(current);
     const metadata = source?.model_options?.[current?.model];
@@ -429,11 +455,12 @@ export function Models({ settings, t, saving, submit, addProvider }) {
       <button type="button" className="settings-row settings-link model-assignment" aria-haspopup="dialog" disabled={saving}
         aria-label={t(label)} aria-describedby={valueId}
         onClick={() => setRole(id)}>
+        <Icon name={roleIcons[id] || roleIcons[id.replace("tier:", "")]} />
         <span className="setting-label"><span>{t(label)}</span><small className="model-assignment-value" dir="auto"
           id={valueId} title={value}>{value}</small></span>
         <span className="directional"><Icon name="chevron_right" /></span>
       </button>
-      {current && !descriptionKinds[id] && (current.options || current.provider === "environment") && <details className="settings-disclosure">
+      {current && !mediaKind(id) && (current.options || current.provider === "environment") && <details className="settings-disclosure">
         <summary className="settings-row"><span>{t("model_settings")}</span><DisclosureChevron /></summary>
         <div className="settings-disclosure-content">
           <ModelOptionFields t={t} options={{ ...source, ...metadata, ...current.options }}
@@ -449,7 +476,7 @@ export function Models({ settings, t, saving, submit, addProvider }) {
   const closeOptions = () => setEditing("");
   const storedOptions = provider?.model_options || empty;
   const editingOptions = editing && Object.hasOwn(storedOptions, editing) ? storedOptions[editing] || empty : empty;
-  const kind = descriptionKinds[role];
+  const kind = mediaKind(role);
   const assignmentChoices = kind ? choices.filter(({ protocol, modalities }) =>
     (kind !== "audio" || !protocol || ["openai", "gemini"].includes(protocol)) &&
     (!Array.isArray(modalities) || modalities.some((value) => typeof value === "string" &&
@@ -458,11 +485,20 @@ export function Models({ settings, t, saving, submit, addProvider }) {
     event.preventDefault();
     if (changed && !saving && validAgentOptions) submit(draft);
   }}>
-    <div className="setting-group">{Object.entries(primaryRoles).map(modelRow)}</div>
-    <details className="settings-disclosure">
-      <summary className="settings-row"><span>{t("agent_models")}</span><DisclosureChevron /></summary>
-      <div className="settings-disclosure-content"><div className="setting-group">{Object.entries(agentRoles).map(modelRow)}</div></div>
-    </details>
+    <div className="model-mode" role="group" aria-label={t("agent_models")}>
+      {["roles", "tiers"].map((mode) => <button type="button" key={mode} disabled={saving}
+        aria-pressed={draft.model_assignment_mode === mode}
+        onClick={() => setDraft((previous) => ({ ...previous, model_assignment_mode: mode }))}>
+        {t(mode === "roles" ? "models_by_role" : "models_by_tier")}
+      </button>)}
+    </div>
+    {draft.model_assignment_mode === "tiers" ? <div className="setting-group">{Object.entries(tierRoles).map(modelRow)}</div> : <>
+      <div className="setting-group">{Object.entries(primaryRoles).map(modelRow)}</div>
+      <details className="settings-disclosure">
+        <summary className="settings-row"><span>{t("agent_models")}</span><DisclosureChevron /></summary>
+        <div className="settings-disclosure-content"><div className="setting-group">{Object.entries(agentRoles).map(modelRow)}</div></div>
+      </details>
+    </>}
     <section className="stack model-catalog" ref={catalogSection} tabIndex={-1} aria-label={t("available_models")}>
       <h3>{t("available_models")}</h3>
       {provider ? <>
@@ -482,15 +518,16 @@ export function Models({ settings, t, saving, submit, addProvider }) {
     </section>
     <SaveBar {...{ t, saving }} changed={changed && validAgentOptions} />
     {createPortal(<>
-      <Surface>{role && <ModelAssignment key={role} role={role} label={t(primaryRoles[role] || agentRoles[role])} t={t}
+      <Surface>{role && <ModelAssignment key={role} role={role} label={t(primaryRoles[role] || agentRoles[role] || tierRoles[role])} t={t}
         current={draft.agents[role]} choices={withCurrent(assignmentChoices, draft.agents[role], draft.providers)}
         close={closeAssignment} manage={() => {
           closeAssignment();
           catalogSection.current.scrollIntoView({ block: "nearest" });
           requestAnimationFrame(() => (catalogInput.current || catalogSection.current)?.focus());
         }} choose={(item) => {
-          if (choiceKey(item) !== choiceKey(draft.agents[role]))
-            assign(role, item ? { provider: item.provider, model: item.model } : null, item?.modalities);
+          const selected = draft.agents[role];
+          if (item ? choiceKey(item) !== choiceKey(selected) : item !== selected)
+            assign(role, item ? { provider: item.provider, model: item.model } : item, item?.modalities);
           closeAssignment();
         }} />}</Surface>
       <Surface>{editing && <ModelOptionsDialog key={JSON.stringify([provider.id, editing])} model={editing} initial={editingOptions} t={t}

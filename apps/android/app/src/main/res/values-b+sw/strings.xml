@@ -236,6 +236,7 @@
     <string name="copilot_idle">Haitumiki</string>
     <string name="copilot_waiting_for_characters">Inasubiri wahusika wengine wawe tayari</string>
     <string name="copilot_minimize">Punguza dirisha la Copilot</string>
+    <string name="copilot_minimize_hint">Shiriki katika hadithi kupitia Copilot. Chagua dirisha linaloelea la Copilot ili kulifungua tena.</string>
     <string name="copilot_history">Historia ya Copilot</string>
     <string name="copilot_trace">Ufuatiliaji wa Copilot</string>
     <string name="copilot_showing">Inaonyesha %1$s</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">Cheza</string>
     <string name="audio_pause">Sitisha kwa muda</string>
     <string name="audio_position">Mahali pa uchezaji</string>
+    <string name="audio_volume">Kiwango cha sauti</string>
+    <string name="media_playback_speed">Kasi ya uchezaji</string>
     <string name="transcript_user_message">Ujumbe wa mtumiaji</string>
     <string name="transcript_assistant_reply">Jibu la msaidizi</string>
     <string name="transcript_interjection">Kauli ya kuingilia</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Angalia tena kama wahusika wako tayari</string>
     <string name="room_story_advancing">Hadithi inaendelea</string>
     <string name="share_room">Shiriki chumba</string>
+    <string name="model_media_input">Ingizo la midia</string>
 </resources>

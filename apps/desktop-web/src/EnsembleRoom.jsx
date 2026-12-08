@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { archivedChatPage, assetUrl, send } from "./api.js";
-import { MessageBlock, Transcript } from "./Conversation.jsx";
+import { MessageBlock, TraceGroup, Transcript } from "./Conversation.jsx";
+import { groupTraceRows } from "./trace-groups.js";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
@@ -257,9 +258,10 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
       : !blocks ? <p className="ensemble-trace-empty" role="status">{t("running")}</p>
         : blocks.length === 0 ? <p className="ensemble-trace-empty" role="status">{t("ensemble_no_trace")}</p> : null}
     {parentRows?.length > 0 && <div className="ensemble-trace-list">
-      {parentRows.map((block) => <section key={block.id}>
-        <MessageBlock block={block} scope={traceScope}
-          {...{ locale, dark, theme, expanded, t }} nested />
+      {groupTraceRows(parentRows).map(({ id, trace, row, suppressTrace }) => <section key={id}>
+        {trace ? <TraceGroup blocks={trace} scope={traceScope} expandActivity {...{ locale, dark, theme, expanded, t }} />
+          : <MessageBlock block={row} suppressTrace={suppressTrace} scope={traceScope}
+          {...{ locale, dark, theme, expanded, t }} nested />}
       </section>)}
     </div>}
     <Surface>{showSubagents && blocks && <SubagentActivity blocks={blocks} close={() => setShowSubagents(false)}

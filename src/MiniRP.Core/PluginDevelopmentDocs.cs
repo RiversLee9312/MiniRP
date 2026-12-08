@@ -52,8 +52,6 @@ internal static class PluginDevelopmentDocs
     public static JsonObject Read(JsonObject args, bool presetOnly = false)
     {
         var topic = args.GetString("topic", presetOnly ? "preset" : "development");
-        if (presetOnly && topic is not ("preset" or "preset-creation" or "roleplay-dialogue" or "search" or "rooms"))
-            throw new ArgumentException("Choose preset, preset-creation, roleplay-dialogue, search, or rooms.");
         if (!Topics.TryGetValue(topic, out var pages)) throw new ArgumentException("Choose " + string.Join(", ", Topics.Keys) + ".");
         var text = string.Join("\n\n", pages.Select(ReadPage));
         var start = Math.Clamp(args.GetInt32("offset"), 0, text.Length);

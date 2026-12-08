@@ -10,15 +10,24 @@ esac
 output=$(realpath -m "${1:-$workspace/artifacts/desktop/$runtime}")
 native="$workspace/artifacts/native/$runtime"
 build_intermediates="$workspace/artifacts/dotnet-$runtime"
+nuget_root=${NUGET_PACKAGES:-"$HOME/.nuget/packages"}
 set --
 if [ "${MINIRP_DESKTOP_NO_SYMBOLS:-}" = 1 ]; then
     build_intermediates="$build_intermediates-package"
     set -- -p:DebugType=none "-p:PathMap=$workspace=/_/MiniRP"
 fi
+if [ -n "${MINIRP_MANAGED_BUILD_STAGE:-}" ]; then
+    native="$MINIRP_MANAGED_BUILD_STAGE/native"
+    build_intermediates="$MINIRP_MANAGED_BUILD_STAGE/dotnet"
+else
+    python3 eng/build-storage.py check --space 'checkout and build intermediates' "$workspace" 4096 \
+        --space 'desktop output' "$output" 2048 --space 'compiler temporary files' "${TMPDIR:-/tmp}" 1024 \
+        --space 'CEF SDK' "${MINIRP_CEF_SDK_CACHE:-$workspace/artifacts/browser-sdk}" 3072 \
+        --space 'NuGet packages' "$nuget_root" 1536 --space 'npm cache' "${npm_config_cache:-$HOME/.npm}" 512
+fi
 dotnet publish src/MiniRP.Core -r "$runtime" -c Release -o "$native" --artifacts-path "$build_intermediates" "$@"
 dotnet publish src/MiniRP.Cli -r "$runtime" -c Release --self-contained true -o "$output" --artifacts-path "$build_intermediates" "$@"
 cp "$native/libminirpcore.so" "$output/"
-nuget_root=${NUGET_PACKAGES:-"$HOME/.nuget/packages"}
 cp "$nuget_root/sqlitepclraw.lib.e_sqlite3/3.53.3/runtimes/$runtime/native/libe_sqlite3.so" "$output/"
 
 if [ -n "${MINIRP_WEB_PREBUILT:-}" ]; then

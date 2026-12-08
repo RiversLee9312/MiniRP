@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
@@ -20,6 +19,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -31,14 +31,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -76,6 +78,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.intellij.markdown.MarkdownTokenTypes
@@ -100,6 +103,7 @@ internal fun AgentConversation(
     displayAssets: DisplayAssets? = null,
     onPresetHintSeen: (() -> Unit)? = null,
     onRetryPresetInterview: (() -> Unit)? = null,
+    onRetryRun: (() -> Unit)? = null,
     composerStatus: @Composable (() -> Unit)? = null,
     systemMessageMode: Boolean? = null,
     showComposer: Boolean = true,
@@ -112,8 +116,11 @@ internal fun AgentConversation(
     environmentQuestion: RoomQuestionPrompt? = null,
     onRetryNetwork: (() -> Unit)? = null,
     onRetryReadiness: (() -> Unit)? = null,
+    allowAttachments: Boolean = true,
+    allowSteering: Boolean = true,
 ) {
     val home = state.chatId.isBlank() && agent == AgentRole.Chat
+    val presetTranscript = if (agent == AgentRole.Preset) rememberSaveableStateHolder() else null
     if (home && state.preset.isBlank()) {
         if (state.ready) {
             HomeGreeting(
@@ -195,14 +202,15 @@ internal fun AgentConversation(
                         onBranchReply = onBranchReply.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
                         status = transcriptStatus,
                         replyError = state.replyError?.takeIf { it.agent == agent }?.message,
-                        onRetry = onRetryPresetInterview.takeIf {
-                            agent == AgentRole.Preset && state.presetSetupPending && !state.presetWorking &&
-                                state.replyError?.presetInterview == true
-                        },
+                        onRetry = onRetryRun.takeIf { agent in state.recoverableRuns && !state.isGenerating(agent) && !state.busy }
+                            ?: onRetryPresetInterview.takeIf {
+                                agent == AgentRole.Preset && state.presetSetupPending && !state.presetWorking &&
+                                    state.replyError?.presetInterview == true
+                            },
                         loadThumbnail = loadThumbnail,
                         openUi = openUi,
                         displayAssets = displayAssets,
-                        onQuote = addQuote.takeIf { showComposer },
+                        onQuote = addQuote.takeIf { showComposer && allowAttachments },
                         bottomOverlay = composerInset,
                         connection = state.roomNetwork.takeIf { onRetryNetwork != null && agent != AgentRole.World }
                             ?: RoomNetwork.Connected,
@@ -210,7 +218,9 @@ internal fun AgentConversation(
                         onRetryNetwork = onRetryNetwork,
                     )
                 }
-                if (sceneKey == null) transcript(blocks)
+                if (presetTranscript != null) {
+                    presetTranscript.SaveableStateProvider("transcript") { transcript(blocks) }
+                } else if (sceneKey == null) transcript(blocks)
                 else AnimatedContent(
                     targetState = sceneKey to blocks,
                     modifier = Modifier.fillMaxSize(),
@@ -262,7 +272,8 @@ internal fun AgentConversation(
                                 state.preparing,
                                 onCancel,
                                 { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
-                                steering = !copilot && environmentQuestion == null && state.isGenerating(agent),
+                                allowAttachments = allowAttachments,
+                                steering = allowSteering && !copilot && environmentQuestion == null && state.isGenerating(agent),
                                 pluginTypes = pluginTypes,
                                 draft = draft.takeIf { question == null },
                                 textState = if (question == null) draftText else answerText,
@@ -385,6 +396,20 @@ internal fun HomeGreeting(
     val hasPreset = presetName.isNotBlank()
     val recordLaunch = LocalHomePresetLaunch.current
     var titleCoordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    var showHint by remember(presetName) { mutableStateOf(false) }
+    var dismissed by remember(presetName) { mutableStateOf(false) }
+    val seen by rememberUpdatedState(onHintSeen)
+    LaunchedEffect(presetName, dismissed, onHintSeen != null) {
+        if (dismissed || onHintSeen == null) return@LaunchedEffect
+        delay(400)
+        showHint = true
+        try {
+            delay(6_000)
+            seen?.invoke()
+        } finally {
+            showHint = false
+        }
+    }
     Box(modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.testTag("preset-home-heading"), horizontalAlignment = Alignment.CenterHorizontally) {
             HomeWallpaperText(
@@ -394,7 +419,7 @@ internal fun HomeGreeting(
                 contrast = contrast,
                 style = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
             )
-            PresetEntryHint(stringResource(R.string.preset_home_hint), onHintSeen) {
+            HomePresetHint(showHint && !dismissed) {
                 HomeWallpaperText(
                     if (hasPreset) presetName else stringResource(R.string.create_preset),
                     contrast = contrast,
@@ -411,14 +436,18 @@ internal fun HomeGreeting(
                                                 else null,
                                             role = Role.Button,
                                         ) {
-                                            onHintSeen?.invoke()
-                                            titleCoordinates?.takeIf { it.isAttached }?.let { coordinates ->
+                                            dismissed = true
+                                            showHint = false
+                                            val coordinates = titleCoordinates?.takeIf { it.isAttached }
+                                            if (coordinates != null) {
                                                 val bounds = coordinates.boundsInRoot()
                                                 val root = coordinates.findRootCoordinates().size
-                                                if (!bounds.isEmpty && root.width > 0 && root.height > 0)
+                                                if (hasPreset && !bounds.isEmpty && root.width > 0 && root.height > 0 &&
                                                     recordLaunch(AppRoute.HomePreset(bounds.center.x / root.width, bounds.center.y / root.height,
                                                         bounds.width / root.width, bounds.height / root.height))
+                                                ) return@clickable
                                             }
+                                            onHintSeen?.invoke()
                                             onPresetAction()
                                         }
                                         .heightIn(min = 48.dp)
@@ -432,6 +461,27 @@ internal fun HomeGreeting(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HomePresetHint(visible: Boolean, anchor: @Composable () -> Unit) {
+    // Keep the title's hit bounds fixed while drawing the hint below it in this window.
+    Layout(content = {
+        anchor()
+        if (visible) {
+            Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.extraSmall) {
+                Text(stringResource(R.string.preset_home_hint), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }) { children, constraints ->
+        val title = children.first().measure(constraints)
+        val hint = children.getOrNull(1)?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(title.width, title.height) {
+            title.placeRelative(0, 0)
+            hint?.placeRelative((title.width - hint.width) / 2, title.height + 4.dp.roundToPx())
         }
     }
 }
@@ -603,7 +653,9 @@ private fun timeline(
             val parts =
                 block.markdown?.let { MarkdownParts(it, it.node.children) } ?: streamed[block.id]
             val nodes = parts?.nodes?.filter { it.type != MarkdownTokenTypes.EOL }
-            if (parts != null && !nodes.isNullOrEmpty()) {
+            if (block.revealMs > 0) {
+                add(TimelineItem.Message(block))
+            } else if (parts != null && !nodes.isNullOrEmpty()) {
                 nodes.forEachIndexed { index, node ->
                     add(
                         TimelineItem.Paragraph(
@@ -626,6 +678,11 @@ private fun timeline(
 }
 
 private data class PinnedTrace(val item: TimelineItem, val offset: Int, val height: Int)
+
+private const val TranscriptEnd = "latest-edge"
+private class TraceBottomAnchor(val nextRow: String, val offset: Int, val atLatest: Boolean) {
+    var placedIndex = -1
+}
 
 private fun previousTranscriptPage(blocks: List<TraceBlock>, end: Int): Int {
     var start = (end - TranscriptWindowSize).coerceAtLeast(0)
@@ -712,7 +769,7 @@ internal fun TraceLog(
             mutableStateMapOf<String, Boolean>()
         }
     val scope = rememberCoroutineScope()
-    val groupMotion = remember(list) { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
+    val traceMotion = remember(list, firstId) { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val leaving = remember(list) { mutableStateMapOf<String, Set<Any>>() }
     val closingRows = leaving.values.flatten().toSet()
     val expanded = expansion.toMap()
@@ -780,6 +837,13 @@ internal fun TraceLog(
     }
     var jumping by remember(list, firstId) { mutableStateOf(false) }
     var canReturn by remember(list, firstId) { mutableStateOf(false) }
+    var traceAnchor by remember(list, firstId) { mutableStateOf<TraceBottomAnchor?>(null) }
+    val latestRows by rememberUpdatedState(entries)
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) traceAnchor = null
+        }
+    }
     val latestIndex by rememberUpdatedState(entries.size)
     val showJumpDistance = with(LocalDensity.current) { 32.dp.roundToPx() }
     val hideJumpDistance = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -789,31 +853,40 @@ internal fun TraceLog(
         snapshotFlow {
             val index = latestIndex
             val layout = list.layoutInfo
-            val end = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.key == "latest-edge" }
+            val end = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.key == TranscriptEnd }
             val distance = when {
                 !list.canScrollForward -> 0
                 end == null -> Int.MAX_VALUE
                 else -> (end.offset + end.size + layout.afterContentPadding - layout.viewportEndOffset).coerceAtLeast(0)
             }
             TranscriptTail(index, layout.totalItemsCount, distance, list.isScrollInProgress, followingLatest, jumping,
-                layout.visibleItemsInfo.firstOrNull()?.index ?: Int.MAX_VALUE, layout.viewportSize.height)
+                layout.visibleItemsInfo.firstOrNull()?.index ?: Int.MAX_VALUE, layout.viewportSize.height,
+                traceMotion.isNotEmpty(), traceAnchor != null)
         }.collect { tail ->
+            if (tail.anchoring) {
+                previous = tail
+                return@collect
+            }
             // A seek can complete in one remeasure without a scrolling frame.
             val soughtEarlier = previous?.let {
-                tail.rows == it.rows && tail.height == it.height && tail.firstRow < it.firstRow &&
+                !tail.traceChanging && !it.traceChanging && tail.rows == it.rows &&
+                    tail.height == it.height && tail.firstRow < it.firstRow &&
                     tail.distance > showJumpDistance && it.distance <= hideJumpDistance
             } == true
             when {
                 tail.jumping -> Unit
-                soughtEarlier || tail.scrolling && tail.distance > hideJumpDistance -> followingLatest = false
-                wasScrolling && tail.distance <= hideJumpDistance -> followingLatest = true
+                soughtEarlier || tail.scrolling && tail.distance > 0 -> followingLatest = false
+                wasScrolling && tail.distance == 0 -> followingLatest = true
                 tail.following && !tail.scrolling && tail.distance > 0 && tail.rows == tail.index + 1 ->
                     list.requestScrollToItem(tail.index)
             }
             wasScrolling = tail.scrolling && !tail.jumping
             previous = tail
-            val threshold = if (canReturn) hideJumpDistance else showJumpDistance
-            canReturn = !followingLatest && !tail.jumping && tail.rows > 1 && tail.distance > threshold
+            if (followingLatest || tail.jumping || tail.rows <= 1) canReturn = false
+            else if (!tail.traceChanging || tail.scrolling) {
+                val threshold = if (canReturn) hideJumpDistance else showJumpDistance
+                canReturn = tail.distance > threshold
+            }
         }
     }
     val itemsByKey = remember(entries) { entries.associateBy { it.id } }
@@ -874,35 +947,72 @@ internal fun TraceLog(
             }
         }
     val pinnedTool = pinned.lastOrNull()?.takeIf { it.item is TimelineItem.ActivityStep }
+    fun captureTraceBottom(lastRow: Int): TraceBottomAnchor? {
+        if (lastRow !in entries.indices) return null
+        val placed = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entries[lastRow].id } ?: return null
+        return TraceBottomAnchor(entries.getOrNull(lastRow + 1)?.id ?: TranscriptEnd,
+            placed.offset + placed.size, atLatest = !list.canScrollForward)
+    }
+    fun holdTraceBottom(anchor: TraceBottomAnchor, onlyIfIndexChanged: Boolean = false) {
+        if (traceAnchor !== anchor) return
+        // LazyColumn positions the unchanged row after the trace in the same measure that
+        // changes the trace height. This also works when most of a long trace is offscreen.
+        val next = if (anchor.atLatest || anchor.nextRow == TranscriptEnd) latestRows.size
+            else latestRows.indexOfFirst { it.id == anchor.nextRow }
+        if (next >= 0 && (!onlyIfIndexChanged || anchor.placedIndex != next)) {
+            anchor.placedIndex = next
+            list.requestScrollToItem(next, if (anchor.atLatest) 0 else -anchor.offset)
+        }
+    }
+    SideEffect {
+        traceAnchor?.let { holdTraceBottom(it, onlyIfIndexChanged = true) }
+    }
+    fun animateTrace(id: String, opening: Boolean, anchor: TraceBottomAnchor?) {
+        traceAnchor = anchor
+        val progress = traceMotion.getOrPut(id) { Animatable(if (opening) 0f else 1f) }
+        expansion[id] = opening
+        scope.launch {
+            progress.animateTo(if (opening) 1f else 0f, tween(200)) {
+                anchor?.let { holdTraceBottom(it) }
+            }
+            if (expansion[id] == opening) {
+                leaving.remove(id)
+                if (!opening) {
+                    // Retained lazy rows may still be measured while their new keys are applied.
+                    // Keep their size at zero for that layout instead of briefly drawing them at full size.
+                    withFrameNanos { }
+                }
+                if (expansion[id] == opening) traceMotion.remove(id)
+            }
+            if (anchor != null && traceAnchor === anchor) {
+                withFrameNanos { }
+                if (traceAnchor === anchor) {
+                    followingLatest = !list.canScrollForward
+                    traceAnchor = null
+                }
+            }
+        }
+    }
     fun toggleTrace(header: TraceHeader, pinnedHeader: Boolean = false) {
-        if (pinnedHeader && list.canScrollForward) {
+        val opening = !header.expanded
+        val anchor = groupEnds[header.id]?.let(::captureTraceBottom)
+        if (anchor == null && pinnedHeader && list.canScrollForward) {
             val index = entries.indexOfFirst { it.id == header.id }
             if (index >= 0) list.requestScrollToItem((index - 1).coerceAtLeast(0))
         }
-        val opening = !header.expanded
-        if (opening) followingLatest = false
-        val progress = groupMotion.getOrPut(header.id) { Animatable(if (opening) 0f else 1f) }
         if (opening) leaving.remove(header.id)
         else leaving[header.id] = list.layoutInfo.visibleItemsInfo.map { it.key }.filter {
             (itemsByKey[it] as? TimelineItem.ActivityStep)?.group?.id == header.id
         }.toSet()
-        expansion[header.id] = opening
-        scope.launch {
-            progress.animateTo(if (opening) 1f else 0f, tween(200))
-            if (expansion[header.id] == opening) {
-                leaving.remove(header.id)
-                groupMotion.remove(header.id)
-            }
-        }
+        animateTrace(header.id, opening, anchor)
     }
     fun toggleStep(item: TimelineItem.ActivityStep) {
         val open = expansion[item.id] == true
-        if (!open) followingLatest = false
-        if (open && pinnedTool?.item?.id == item.id) {
-            val index = entries.indexOfFirst { it.id == item.id }
-            if (index >= 0) list.requestScrollToItem(index, -pinned.dropLast(1).sumOf { it.height })
-        }
-        expansion[item.id] = !open
+        val index = entries.indexOfFirst { it.id == item.id }
+        val anchor = captureTraceBottom(index)
+        if (anchor == null && open && pinnedTool?.item?.id == item.id && index >= 0)
+            list.requestScrollToItem(index, -pinned.dropLast(1).sumOf { it.height })
+        animateTrace(item.id, !open, anchor)
     }
     val documentScope = openUiScope + displayAssets?.documentScope.orEmpty() + if (openUi == null) "read-only" else "interactive"
     val openUiPages = remember(documentScope) { OpenUiPageCache(documentScope) }
@@ -957,7 +1067,7 @@ internal fun TraceLog(
                         is TimelineItem.Paragraph -> item.block
                         else -> null
                     }
-                    val progress = (item as? TimelineItem.ActivityStep)?.let { groupMotion[it.group.id] }
+                    val progress = (item as? TimelineItem.ActivityStep)?.let { traceMotion[it.group.id] }
                     val rowMotion = if (progress == null) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
                         val row = measurable.measure(constraints)
                         layout(row.width, (row.height * progress.value).roundToInt().coerceAtLeast(1)) {
@@ -1005,6 +1115,7 @@ internal fun TraceLog(
                                     openUiPages = openUiPages,
                                     obscureHeading = pinnedTool?.item?.id == item.id,
                                     headingModifier = measureHeading(item.id),
+                                    detailsProgress = traceMotion[item.id]?.asState(),
                                 )
                                 is TimelineItem.InteractiveReply -> OpenUiReply(item.block, openUi, openUiPages, displayAssets)
                                 is TimelineItem.Speaker -> Text(
@@ -1038,14 +1149,14 @@ internal fun TraceLog(
                         else -> row()
                     }
                 }
-                item(key = "latest-edge", contentType = "status") {
+                item(key = TranscriptEnd, contentType = "status") {
                     DisableSelection {
                         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
                             if (connection != RoomNetwork.Connected && onRetryNetwork != null) {
                                 NetworkRecoveryCard(connection, onRetryNetwork, roomPaused = false)
-                            } else if (replyError != null) {
+                            } else if (replyError != null || onRetry != null) {
                                 Column(Modifier.padding(vertical = 8.dp)) {
-                                    Text(replyError, color = MaterialTheme.colorScheme.error)
+                                    if (replyError != null) Text(replyError, color = MaterialTheme.colorScheme.error)
                                     if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
                                 }
                             } else if (status != null) ConversationStatus(status)
@@ -1092,6 +1203,7 @@ internal fun TraceLog(
         if (canReturn)
             FilledTonalIconButton(
                 onClick = {
+                    traceAnchor = null
                     scope.launch {
                         jumping = true
                         try {
@@ -1119,6 +1231,8 @@ private data class TranscriptTail(
     val jumping: Boolean,
     val firstRow: Int,
     val height: Int,
+    val traceChanging: Boolean,
+    val anchoring: Boolean,
 )
 
 @Composable
@@ -1154,7 +1268,7 @@ private fun ReplyParagraph(item: TimelineItem.Paragraph, displayAssets: DisplayA
     CompositionLocalProvider(LocalUriHandler provides links) {
         Markdown(
             item.document,
-            modifier = Modifier.fillMaxWidth().revealParagraph(item),
+            modifier = Modifier.fillMaxWidth(),
             typography = chatMarkdownTypography(),
             animations = stillMarkdown,
             annotator = chatMathAnnotator,
@@ -1162,31 +1276,6 @@ private fun ReplyParagraph(item: TimelineItem.Paragraph, displayAssets: DisplayA
             components = replyMarkdownComponents,
             success = { state, components, _ -> MarkdownElement(item.node, components, state.content) },
         )
-    }
-}
-
-@Composable
-private fun Modifier.revealParagraph(item: TimelineItem.Paragraph): Modifier {
-    val block = item.block
-    if (block.revealMs <= 0) return this
-    if (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return this
-    val timePerOffset = block.revealMs.toFloat() / block.content.length.coerceAtLeast(1)
-    val startsAt = block.revealedFrom + (item.node.startOffset * timePerOffset).toLong()
-    val endsAt = block.revealedFrom + (item.node.endOffset * timePerOffset).toLong()
-    val progress = remember(startsAt, endsAt) { Animatable(0f) }
-    LaunchedEffect(progress) {
-        val wait = startsAt - android.os.SystemClock.elapsedRealtime()
-        if (wait > 0) kotlinx.coroutines.delay(wait)
-        val remaining = (endsAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0).toInt()
-        val duration = (endsAt - startsAt).coerceAtLeast(1)
-        progress.snapTo(1f - (remaining.toFloat() / duration).coerceIn(0f, 1f))
-        if (remaining > 0) progress.animateTo(1f, tween(remaining, easing = LinearEasing))
-    }
-    // Measure with the final typography and grow only the visible portion of the row.
-    return clipToBounds().layout { measurable, constraints ->
-        val paragraph = measurable.measure(constraints.copy(minHeight = 0))
-        val height = (paragraph.height * progress.value).roundToInt().coerceAtLeast(constraints.minHeight)
-        layout(paragraph.width, height) { paragraph.placeRelative(0, 0) }
     }
 }
 

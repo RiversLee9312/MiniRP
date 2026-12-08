@@ -248,6 +248,7 @@
     <string name="copilot_idle">Nečinný</string>
     <string name="copilot_waiting_for_characters">Čeká se, až budou ostatní postavy připraveny</string>
     <string name="copilot_minimize">Minimalizovat Copilot</string>
+    <string name="copilot_minimize_hint">Zapojte se do příběhu pomocí Copilotu. Znovu ho otevřete výběrem plovoucího okna Copilotu.</string>
     <string name="copilot_history">Historie Copilota</string>
     <string name="copilot_trace">Záznam Copilota</string>
     <string name="copilot_showing">Zobrazuje se %1$s</string>
@@ -299,6 +300,8 @@
     <string name="audio_play">Přehrát</string>
     <string name="audio_pause">Pozastavit</string>
     <string name="audio_position">Pozice přehrávání</string>
+    <string name="audio_volume">Hlasitost</string>
+    <string name="media_playback_speed">Rychlost přehrávání</string>
     <string name="transcript_position">Posouvat historii chatu</string>
     <string name="browser_runtime_title">Součást prohlížeče</string>
     <string name="browser_runtime_explanation">MiniRP potřebuje CEF k otevření okna webového rozhraní a místnímu načítání stránek. Velikost stahování je %1$s MiB.</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Znovu ověřit připravenost postav</string>
     <string name="room_story_advancing">Příběh se posouvá</string>
     <string name="share_room">Sdílet místnost</string>
+    <string name="model_media_input">Multimediální vstup</string>
 </resources>

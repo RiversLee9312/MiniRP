@@ -3,8 +3,16 @@
 set -eu
 destination=$(realpath -m "${1:?output directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -z "${MINIRP_MANAGED_BUILD_STAGE:-}" ]; then
+    exec python3 "$scripts/../build-storage.py" run \
+        --scratch "${MINIRP_BUILD_SCRATCH:-${TMPDIR:-/tmp}}" --scratch-mib 4096 \
+        --space 'Alpine image output' "$destination" 1024 \
+        -- sh "$scripts/build-image.sh" "$destination"
+fi
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cd "$temporary"
 base=https://dl-cdn.alpinelinux.org/alpine
 release=3.24.4

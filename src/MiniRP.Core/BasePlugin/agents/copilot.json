@@ -1,0 +1,5 @@
+{
+  "name": "CopilotAgent",
+  "role": "copilot",
+  "instructions": "Represent the player within the authorized scene."
+}

@@ -8,6 +8,46 @@ namespace MiniRP.Core.Tests;
 public sealed class AgentRuntimeTests
 {
     [TestMethod]
+    public void ReopeningAfterToolCompletionRecoversOneResultForEveryCall()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "minirp-outbox-" + WorkspaceIds.New());
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path = Path.Combine(folder, "session.sqlite");
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            using var token = new CancellationTokenSource();
+            string longId;
+            using (var original = TestAgentSession.Open("chat", path, model, _ => { }))
+            {
+                var run = new AgentRun(original, null);
+                var frame = JsonValues.ParseObject("""
+                    {"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"long_task","arguments":"{}"}},
+                     {"id":"b","type":"function","function":{"name":"lookup","arguments":"{}"}}]}
+                    """);
+                run.BeginBatch(new JsonArray(frame), "", new(), []);
+                var slow = run.Start("a", "long_task", token);
+                longId = slow.GetString("id");
+                run.Defer(slow);
+                run.Finish(run.Start("b", "lookup", token), "completed", "917");
+            }
+            using var reopened = TestAgentSession.Open("chat", path, model, _ => { });
+            var resumed = new AgentRun(reopened, null);
+            var messages = AgentSession.ReadHistory(reopened.Db);
+            Assert.AreEqual("917", messages.Single(item => item.GetString("tool_call_id") == "b").GetString("content"));
+            var receipt = JsonValues.ParseObject(messages.Single(item => item.GetString("tool_call_id") == "a").GetString("content"));
+            Assert.AreEqual(AgentRun.HookPrefix + "tool-" + longId, receipt.GetString("hook"));
+            Assert.AreEqual(1, reopened.PendingSteers().Count(item => item.Id == "tool-" + longId));
+            resumed.End("completed");
+            var next = new AgentRun(reopened, null);
+            Assert.AreEqual(3, AgentSession.ReadHistory(reopened.Db).Count);
+            Assert.AreEqual(1, reopened.PendingSteers().Count(item => item.Id == "tool-" + longId));
+            next.End("completed");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [TestMethod]
     public void OnlyTheAgentRuntimeCanConstructSessionsAndSendModelRequests()
     {
         const BindingFlags members = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -172,8 +212,9 @@ public sealed class AgentRuntimeTests
         string[] ToolNames(int request) => requests[request].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
         string Response(string id) => requests[2].GetArray("messages").Single(item => item.GetString("tool_call_id") == id).GetString("content");
         JsonObject Diagnostic(string id) => JsonValues.ParseObject(Response(id)).GetObject("diagnostic");
-        CollectionAssert.AreEqual(new[] { "activate_skill" }, ToolNames(0));
-        CollectionAssert.AreEqual(new[] { owned }, ToolNames(1));
+        string[] controls = ["inbox_status", "outbox_status", "watch", "unwatch", "cancel_call"];
+        CollectionAssert.AreEquivalent(new[] { "activate_skill" }.Concat(controls).ToArray(), ToolNames(0));
+        CollectionAssert.AreEquivalent(new[] { owned }.Concat(controls).ToArray(), ToolNames(1));
         StringAssert.Contains(Response("too_soon"), "not offered");
         Assert.AreEqual("fixture", Diagnostic("too_soon").GetString("skill"));
         StringAssert.Contains(Response("not_offered"), "not offered");
@@ -348,7 +389,7 @@ public sealed class AgentRuntimeTests
         session.CompleteInbox();
         Assert.IsFalse(inbox.TryPost("", "plugin", new() { ["text"] = "Too late" }));
         Assert.IsNull(session.Inbox);
-        Assert.AreEqual("Queued follow-up", AgentSession.ReadHistory(session.Db).Single().GetString("content"));
+        Assert.AreEqual("Queued follow-up", session.PendingSteers().Single().Input.GetString("content"));
     }
 
     [TestMethod]
@@ -386,17 +427,23 @@ public sealed class AgentRuntimeTests
         else await Run();
         Assert.AreEqual(2, requests);
         session.CompleteInbox();
+        if (fail)
+        {
+            Assert.AreEqual("Keep the exact steer.", session.PendingSteers().Single(item => item.Id == "room-fixture").Input.GetString("content"));
+            Assert.IsFalse(AgentSession.ReadHistory(session.Db).Any(message => message.GetString("_inbox_id") == "room-fixture"));
+            return;
+        }
         session.Receive("room-fixture", "Duplicate from the Room log.");
         var saved = AgentSession.ReadHistory(session.Db);
         Assert.AreEqual(1, saved.Count(item => item.GetString("content") == "Keep the exact steer."));
         Assert.IsFalse(saved.Any(item => item.GetString("content") == "Duplicate from the Room log."));
-        if (fail) Assert.AreEqual(1, saved.Count, "Only admitted input should survive, without a partial tool exchange.");
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task DurableSteerCanRunBeforeAnOutstandingToolCompletes(bool subagentReply)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task DurableSteerCanRunBeforeAnOutstandingToolCompletes(bool subagentReply, bool synchronousTool)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -411,20 +458,23 @@ public sealed class AgentRuntimeTests
             var response = requests.Count switch
             {
                 1 => """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"work","function":{"name":"wait_for_work","arguments":"{}"}}]}}]}""",
-                2 => """{"choices":[{"delta":{"content":"I saw the new message."}}]}""",
+                2 => """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"fast","function":{"name":"lookup","arguments":"{}"}}]}}]}""",
+                3 => """{"choices":[{"delta":{"content":"The lookup returned 917."}}]}""",
                 _ => """{"choices":[{"delta":{"content":"The tool has finished."}}]}"""
             };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + response + "\n\n", ["done"] = true });
-            if (requests.Count == 2) processed.TrySetResult();
+            if (requests.Count == 3) processed.TrySetResult();
         });
         using var session = TestAgentSession.Open("chat", ":memory:",
             new(port, () => new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture")), _ => { });
         if (!subagentReply) session.Inbox = new TurnInbox("", "chat", _ => null, interruptGeneration: false);
-        var skill = new AgentSkill("fixture", "Wait for a background operation.", new(Tools.Define("wait_for_work", "Wait for work.")),
-            async (_, _, token) =>
+        var skill = new AgentSkill("fixture", "Wait for a background operation.", new(Tools.Define("wait_for_work", "Wait for work."), Tools.Define("lookup", "Read the fixture value.")),
+            async (name, _, token) =>
             {
+                if (name == "lookup") return JsonValue.Create("917");
                 started.TrySetResult();
-                await resume.Task.WaitAsync(token);
+                if (synchronousTool) resume.Task.Wait(token);
+                else await resume.Task.WaitAsync(token);
                 return JsonValue.Create("Completed fixture work.");
             }, Required: true);
         var turn = session.Run("Instructions.", "Start work.", skill, deadline.Token);
@@ -435,7 +485,7 @@ public sealed class AgentRuntimeTests
             using var worker = TestAgentSession.Open("search", ":memory:",
                 new(port, () => new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture")), _ => { });
             var tool = new AgentSkill.Turn([session.RepliesFrom(worker)]);
-            var receipt = await tool.Invoke("reply", new() { ["text"] = message }, deadline.Token);
+            var receipt = await tool.Invoke("send_message", new() { ["to"] = "ChatAgent", ["text"] = message }, deadline.Token);
             Assert.IsTrue(receipt.GetBoolean("accepted"));
             Assert.AreEqual("ChatAgent", receipt.GetString("to"));
         }
@@ -446,10 +496,12 @@ public sealed class AgentRuntimeTests
         if (subagentReply) Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains("SearchAgent", StringComparison.Ordinal)));
         var pending = requests[1].Single(message => message.GetString("role") == "tool");
         Assert.AreEqual("pending", JsonValues.ParseObject(pending.GetString("content")).GetString("status"));
+        Assert.IsTrue(requests[2].Any(item => item.GetString("tool_call_id") == "fast" && item.GetString("content") == "917"));
+        StringAssert.StartsWith(JsonValues.ParseObject(pending.GetString("content")).GetString("hook"), AgentRun.HookPrefix);
         resume.TrySetResult();
         await turn.WaitAsync(deadline.Token);
-        Assert.AreEqual(3, requests.Count);
-        Assert.IsTrue(requests[2].Any(message => message.GetString("content").Contains("Completed fixture work.", StringComparison.Ordinal)));
+        Assert.AreEqual(4, requests.Count);
+        Assert.IsTrue(requests[3].Any(message => message.GetString("content").Contains("Completed fixture work.", StringComparison.Ordinal)));
         Assert.IsFalse(session.PendingSteers().Any());
     }
 

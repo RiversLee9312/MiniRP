@@ -7,6 +7,9 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
@@ -20,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +46,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -201,6 +206,74 @@ class TraceInteractionTest {
             assertEquals(1, mounted)
             assertEquals(0, disposed)
         }
+    }
+
+    @Test
+    fun fullscreenWorkerListFollowsPredictiveBackAndKeepsTheEditorAttached() {
+        val input = DirectNavigationEventInput()
+        var disposed = 0
+        compose.setContent {
+            val dispatcher = checkNotNull(LocalNavigationEventDispatcherOwner.current).navigationEventDispatcher
+            DisposableEffect(dispatcher) {
+                dispatcher.addInput(input)
+                onDispose { dispatcher.removeInput(input) }
+            }
+            MiniRPTheme {
+                val worker = TraceBlock("worker", "BrowserAgent", content = "Worker reply", parentAgent = AgentRole.World.id)
+                AgentPanel(AgentRole.World, listOf(worker), null, onClose = {}, conversation = { modifier ->
+                    DisposableEffect(Unit) { onDispose { disposed++ } }
+                    Text("Editor stays mounted", modifier)
+                })
+            }
+        }
+        val action = compose.onNodeWithTag("subagents-action")
+        val title = compose.onNodeWithText(label(R.string.subagents))
+        val openWorkers = checkNotNull(action.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle {
+            openWorkers()
+            openWorkers()
+        }
+        val open = title.fetchSemanticsNode().positionInRoot.x
+        fun drag() = compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(NavigationEvent(progress = .45f, swipeEdge = NavigationEvent.EDGE_LEFT))
+        }
+        drag()
+        assertTrue(title.fetchSemanticsNode().positionInRoot.x > open)
+        compose.runOnIdle { input.backCancelled() }
+        assertEquals(open, title.fetchSemanticsNode().positionInRoot.x, 1f)
+        drag()
+        compose.runOnIdle { input.backCompleted() }
+        title.assertDoesNotExist()
+        compose.onNodeWithText("Editor stays mounted").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, disposed) }
+    }
+
+    @Test
+    fun pacingUsesCharacterPrefixesEvenWhenTheAssistantReplyHasMarkdown() {
+        val plain = "Character message with a visible ending."
+        val assistant = TraceBlock("assistant", content = "**Character** message with a visible ending.").finishMarkdown()
+        val terms = listOf(
+            TraceBlock("manual", user = true, content = "Player message with a visible ending."),
+            assistant,
+            TraceBlock("system", agent = "ChatAgent", speaker = "Narrator", system = true, user = true,
+                content = "Narration with a visible ending."),
+        )
+        val started = SystemClock.elapsedRealtime()
+        val paced = mutableStateOf(true)
+        compose.setContent {
+            MaterialExpressiveTheme {
+                TraceLog(terms.map { it.copy(revealMs = if (paced.value) 9_000 else 0, revealedFrom = started) },
+                    expandThoughts = false)
+            }
+        }
+        compose.waitUntil(5_000) { compose.onNodeWithText("Char", substring = true).isDisplayed() }
+        compose.onNodeWithText(plain).assertDoesNotExist()
+        compose.onNodeWithText("Player message with a visible ending.").assertDoesNotExist()
+        compose.onNodeWithText("Narration with a visible ending.").assertDoesNotExist()
+        compose.runOnIdle { paced.value = false }
+        compose.onNodeWithText(plain).assertIsDisplayed()
+        compose.onNodeWithText("Narration with a visible ending.").assertIsDisplayed()
     }
 
     @Test
@@ -577,9 +650,15 @@ class TraceInteractionTest {
         lateinit var dispatcher: NavigationEventDispatcher
         compose.setContent {
             MaterialExpressiveTheme {
-                if (panelVisible) AgentPanel(role, listOf(block), null, onClose = { panelVisible = false }, snackbarHost = {
+                if (!inSheet) {
                     val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
                     SideEffect { dispatcher = owner.navigationEventDispatcher }
+                }
+                if (panelVisible) AgentPanel(role, listOf(block), null, onClose = { panelVisible = false }, snackbarHost = {
+                    if (inSheet) {
+                        val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+                        SideEffect { dispatcher = owner.navigationEventDispatcher }
+                    }
                 }, conversation = if (inSheet) null else { modifier ->
                     androidx.compose.material3.Text("Preset conversation", modifier)
                 })
@@ -797,8 +876,14 @@ class TraceInteractionTest {
     }
 
     @Test
-    fun expandingTraceAtLatestKeepsTheJumpButtonStableAcrossFrames() {
-        val blocks = listOf(TraceBlock("bottom", reasoning = "An explanation.\n".repeat(60)))
+    fun expandingTraceAtLatestKeepsTheJumpButtonStableAcrossFrames() = checkTraceAtLatest(historySize = 0)
+
+    @Test
+    fun expandingTheLatestTraceKeepsItsPositionWithScrollableHistory() = checkTraceAtLatest(historySize = 16)
+
+    private fun checkTraceAtLatest(historySize: Int) {
+        val blocks = List(historySize) { TraceBlock("previous-$it", content = "Earlier reply $it") } +
+            TraceBlock("bottom", reasoning = "An explanation.\n".repeat(60))
         val list = LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
         compose.setContent {
             MaterialExpressiveTheme {
@@ -806,22 +891,140 @@ class TraceInteractionTest {
             }
         }
         val latest = compose.onNodeWithContentDescription(label(R.string.latest_message))
+        val heading = compose.onNodeWithText(label(R.string.reasoning))
+        val bottom = traceRowOffset(list, "latest-edge")
         latest.assertDoesNotExist()
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithText(label(R.string.reasoning)).performClick()
-            val visible = List(30) {
-                compose.mainClock.advanceTimeByFrame()
-                latest.isDisplayed()
+            repeat(2) {
+                heading.performTouchInput { click(Offset(width * 0.1f, center.y)) }
+                repeat(20) { frame ->
+                    compose.mainClock.advanceTimeByFrame()
+                    assertEquals("Trace bottom on frame $frame", bottom, traceRowOffset(list, "latest-edge"), 1f)
+                    latest.assertDoesNotExist()
+                }
             }
-            assertTrue(visible.last())
-            assertTrue(visible.dropWhile { !it }.all { it })
+            heading.performClick()
+            compose.mainClock.advanceTimeBy(400)
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        compose.onNodeWithTag("transcript").performTouchInput { swipeDown(durationMillis = 600) }
+        latest.assertIsDisplayed()
         latest.performClick()
         compose.waitUntil(5_000) { !list.canScrollForward }
         latest.assertDoesNotExist()
+    }
+
+    @Test
+    fun expandingAndCollapsingAnEarlierTraceKeepsTheFollowingReplyInPlace() {
+        val list = LazyListState()
+        val blocks = listOf(
+            TraceBlock("before", content = "Before the trace"),
+            TraceBlock("middle", reasoning = (1..7).joinToString("\n") { "Detail line $it" }),
+            TraceBlock("after", content = "The reply immediately after the trace"),
+        ) + List(24) { TraceBlock("history-$it", content = "Later reply $it") }
+        compose.setContent {
+            MaterialExpressiveTheme {
+                TraceLog(blocks, expandThoughts = false, list = list, modifier = Modifier.size(320.dp, 300.dp))
+            }
+        }
+        val heading = compose.onNodeWithText(label(R.string.reasoning))
+        val latest = compose.onNodeWithContentDescription(label(R.string.latest_message))
+        val anchor = traceRowOffset(list, "message:after:0")
+        latest.assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(2) {
+                heading.performClick()
+                repeat(20) {
+                    compose.mainClock.advanceTimeByFrame()
+                    assertEquals(anchor, traceRowOffset(list, "message:after:0"), 1f)
+                    latest.assertIsDisplayed()
+                }
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun expandingToolDetailsKeepsTheStepBottomFixed() {
+        val list = LazyListState()
+        val blocks = listOf(
+            TraceBlock("tool", tool = "lookup_fixture", result = "The saved tool result."),
+            TraceBlock("after-tool", content = "The reply after the tool"),
+        ) + List(20) { TraceBlock("later-tool-$it", content = "Later reply $it") }
+        compose.setContent {
+            MaterialExpressiveTheme {
+                TraceLog(blocks, expandThoughts = true, list = list, expandActivity = true, modifier = Modifier.size(320.dp, 300.dp))
+            }
+        }
+        val anchor = traceRowOffset(list, "message:after-tool:0")
+        compose.onNodeWithText("lookup fixture").performClick()
+        compose.onNodeWithText("The saved tool result.").assertIsDisplayed()
+        assertEquals(anchor, traceRowOffset(list, "message:after-tool:0"), 1f)
+    }
+
+    private fun traceRowOffset(list: LazyListState, key: String): Float {
+        compose.waitForIdle()
+        val rows = list.layoutInfo.visibleItemsInfo
+        return checkNotNull(rows.firstOrNull { it.key == key }) {
+            "Missing anchor $key. Visible rows: " + rows.joinToString { "${it.key}@${it.offset}" }
+        }.offset.toFloat()
+    }
+
+    @Test
+    fun recordTraceAnchoring() {
+        assumeTrue(BuildConfig.APPLICATION_ID.endsWith(".qa") &&
+            InstrumentationRegistry.getArguments().getString("traceVisual") == "true")
+        val list = LazyListState()
+        val earlier = List(14) { TraceBlock("earlier-$it", content = "Earlier reply " + (it + 1)) }
+        val blocks = earlier + listOf(
+            TraceBlock("before", content = "The reply before the trace"),
+            TraceBlock("middle", reasoning = (1..8).joinToString("\n") { "Visible trace detail $it" }),
+            TraceBlock("after", content = "The reply after the trace"),
+        ) + List(55) { TraceBlock("history-$it", content = "Later reply " + (it + 1)) } +
+            TraceBlock("latest", reasoning = (1..20).joinToString("\n") { "Latest trace detail $it" })
+        compose.setContent {
+            MiniRPTheme {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(vertical = 24.dp)) {
+                    Text("Trace expansion", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.titleLarge)
+                    TraceLog(blocks, expandThoughts = false, list = list, modifier = Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        }
+        val heading = compose.onNodeWithText(label(R.string.reasoning))
+        val latest = compose.onNodeWithContentDescription(label(R.string.latest_message))
+        val offset = with(compose.density) { 260.dp.roundToPx() }
+        compose.runOnIdle { list.requestScrollToItem(earlier.size + 1, -offset) }
+        val middleBottom = traceRowOffset(list, "message:after:0")
+        SystemClock.sleep(900)
+        fun demonstrate(anchor: String, expected: Float, atLatest: Boolean) {
+            compose.mainClock.autoAdvance = false
+            try {
+                repeat(2) {
+                    heading.performTouchInput { click(Offset(width * 0.1f, center.y)) }
+                    repeat(16) {
+                        compose.mainClock.advanceTimeByFrame()
+                        assertEquals(expected, traceRowOffset(list, anchor), 1f)
+                        if (atLatest) latest.assertDoesNotExist() else latest.assertIsDisplayed()
+                        SystemClock.sleep(35)
+                    }
+                    SystemClock.sleep(750)
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
+        demonstrate("message:after:0", middleBottom, atLatest = false)
+        latest.performClick()
+        compose.waitUntil(5_000) { !list.canScrollForward }
+        val latestBottom = traceRowOffset(list, "latest-edge")
+        SystemClock.sleep(1_000)
+        demonstrate("latest-edge", latestBottom, atLatest = true)
+        SystemClock.sleep(450)
     }
 
     @Test

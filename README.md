@@ -88,6 +88,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+打包脚本会先检查暂存目录、安装包输出和依赖缓存所在磁盘的可用空间，空间不足会在构建前停止。Windows 和 Android 打包默认使用 `artifacts/.scratch`，Linux 打包默认使用 `TMPDIR` 或 `/tmp`。可以设置 `MINIRP_BUILD_SCRATCH`，把暂存移到空间更多的磁盘。该变量也适用于核心和桌面冒烟测试，它们默认使用系统临时目录。打包和核心测试会在结束时回收本次暂存，下次运行时会清理超过一天且未被占用的暂存。Android 的 PowerShell 打包入口和核心测试构建也需要 Python 3。在 WSL 无法调用 Windows 程序时，可以用 `MINIRP_WSL_HOST_PATH` 指定虚拟磁盘所在的 Windows 挂载点，例如 `/mnt/c`，一并检查宿主空间。
+
 ### 从源码直接运行
 
 桌面版的图像和音视频转换使用 PATH 中的 `ffmpeg`、`ffprobe`，PDF 元数据和页面渲染使用 `pdfinfo`、`pdftoppm`，从图片生成 PDF 使用 `img2pdf`。文本读取和 Asset URL 传递可以独立使用。

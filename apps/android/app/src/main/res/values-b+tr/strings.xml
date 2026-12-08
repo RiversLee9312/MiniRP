@@ -242,6 +242,7 @@
     <string name="copilot_idle">Boşta</string>
     <string name="copilot_waiting_for_characters">Diğer karakterlerin hazır olması bekleniyor</string>
     <string name="copilot_minimize">Copilot’u küçült</string>
+    <string name="copilot_minimize_hint">Copilot üzerinden hikâyeye katılın. Yeniden açmak için kayan Copilot penceresini seçin.</string>
     <string name="copilot_history">Copilot geçmişi</string>
     <string name="copilot_trace">Copilot izi</string>
     <string name="copilot_showing">%1$s gösteriliyor</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">Oynat</string>
     <string name="audio_pause">Duraklat</string>
     <string name="audio_position">Oynatma konumu</string>
+    <string name="audio_volume">Ses düzeyi</string>
+    <string name="media_playback_speed">Oynatma hızı</string>
     <string name="transcript_position">Sohbet geçmişinde kaydır</string>
     <string name="browser_runtime_title">Tarayıcı çalışma ortamı</string>
     <string name="browser_runtime_explanation">MiniRP, web arayüzü penceresini açmak ve sayfaları yerel olarak getirmek için CEF kullanır. İndirme boyutu %1$s MiB.</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">Karakterlerin hazır olup olmadığını yeniden denetle</string>
     <string name="room_story_advancing">Hikâye ilerliyor</string>
     <string name="share_room">Odayı paylaş</string>
+    <string name="model_media_input">Medya girişi</string>
 </resources>

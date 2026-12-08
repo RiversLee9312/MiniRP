@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { presetActivityPage } from "./api.js";
 import { Transcript } from "./Conversation.jsx";
-import { Icon, IconButton, Modal, Select, Surface } from "./ui.jsx";
+import { Icon, IconButton, LinearProgress, Modal, Select, Surface } from "./ui.jsx";
 import { researchSubagents, subagentIcon, subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 
 export function SubagentButton({ count, hideWhenEmpty = false, t, ...props }) {
@@ -53,7 +53,7 @@ function runStatus(status, t) {
 const hasTraceContent = (block) => !block.plugin_status || Boolean(block.content);
 
 function ActivityStatus({ failed, retry, loaded, t }) {
-  if (!failed && !loaded) return <progress className="preset-activity-status" aria-label={t("subagents")} />;
+  if (!failed && !loaded) return <div className="preset-activity-status"><LinearProgress label={t("subagents")} /></div>;
   return <div className="preset-activity-status" role="status">
     <p>{t(failed ? "ensemble_trace_load_failed" : "ensemble_no_trace")}</p>
     {failed && <button className="text-button" type="button" onClick={retry}>{t("retry")}</button>}

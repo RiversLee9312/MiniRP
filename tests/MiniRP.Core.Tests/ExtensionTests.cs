@@ -213,8 +213,8 @@ public sealed class ExtensionTests
         foreach (var (role, skill, docs) in new[] { ("preset", "preset-docs", "preset_docs"), ("plugin", "plugin-docs", "plugin_docs") })
         {
             var builtIn = new AgentSkill.Turn(runtime.Skills(role, environment, builtInOnly: true), ["base-" + skill]);
-            Assert.IsTrue(builtIn.IsActive(skill));
-            Assert.IsNotNull(builtIn.Presentation(docs, ToolPresentation.Arguments, "{}"));
+            Assert.IsTrue(builtIn.IsActive("library"));
+            Assert.IsNotNull(builtIn.Presentation("read_manual", ToolPresentation.Arguments, "{}"));
             Assert.IsFalse(builtIn.Offers("plugin_base_" + docs));
             var legacy = runtime.LegacyBuiltInToolTrace(preset, "plugin_base_" + docs, role, plain: false);
             Assert.IsNotNull(legacy?.Arguments);
@@ -899,6 +899,9 @@ public sealed class ExtensionTests
 
         var ongoing = new List<JsonObject>();
         var requests = await NextModels(engine, scripts, 2, ongoing.Add);
+        var playerPost = ongoing.Single(item => item.GetString("kind") == "ensemble_message" &&
+            item.GetObject("item").GetString("content") == "Status?").GetObject("item");
+        Assert.IsGreaterThan(0, playerPost.GetInt32("reveal_ms"));
         var ada = requests.Single(request => IsCharacter(request, "Ada"));
         var bryn = requests.Single(request => IsCharacter(request, "Bryn"));
         StringAssert.Contains(ada.GetString("body"), "Your character is Ada");
@@ -928,12 +931,31 @@ public sealed class ExtensionTests
             var character = IsCharacter(request, "Ada") ? "Ada" : "Bryn";
             ReplyTool(engine, request, "search", new() { ["query"] = character + " forecast" });
         }
-        foreach (var request in await NextModels(engine, scripts, 2))
+        async Task<JsonObject[]> SearchRequests(string tool)
         {
-            Assert.IsTrue(Offers(request, "add_result"));
-            ReplyTool(engine, request, "add_result", new() { ["title"] = "Fixture forecast", ["url"] = "https://fixture.invalid/forecast" });
+            var search = new List<JsonObject>();
+            while (search.Count < 2)
+            {
+                foreach (var request in await NextModels(engine, scripts, 1))
+                {
+                    if (Offers(request, tool))
+                    {
+                        search.Add(request);
+                        continue;
+                    }
+
+                    // A room post can wake the character while its delegated search is still running.
+                    var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+                    Assert.IsTrue(Offers(request, "chat_send") && messages.Any(message => message.GetString("role") == "tool" &&
+                        message.GetString("content").Contains("\"status\":\"pending\"", StringComparison.Ordinal)));
+                    Reply(engine, request, "");
+                }
+            }
+            return search.ToArray();
         }
-        foreach (var request in await NextModels(engine, scripts, 2))
+        foreach (var request in await SearchRequests("add_result"))
+            ReplyTool(engine, request, "add_result", new() { ["title"] = "Fixture forecast", ["url"] = "https://fixture.invalid/forecast" });
+        foreach (var request in await SearchRequests("submit_search_results"))
             ReplyTool(engine, request, "submit_search_results", new());
         requests = await NextModels(engine, scripts, 2);
         Assert.IsTrue(requests.All(request => Offers(request, "chat_send")),
@@ -1205,13 +1227,8 @@ public sealed class ExtensionTests
         var personal = events.Single(item => item.GetString("kind") == "player_agent_message");
         Assert.AreEqual("Ada", personal.GetString("sender"));
         Assert.AreEqual("Check your gauges.", personal.GetString("text"));
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (true)
-        {
-            var activity = await Until(engine, "ensemble_activity", scripts);
-            if (activity.GetString("conversation") == direct && !activity.GetBoolean("running")) break;
-            deadline.Token.ThrowIfCancellationRequested();
-        }
+        await Until(engine, "ensemble_activity", scripts, match: item =>
+            item.GetString("conversation") == direct && item.GetString("participant") == "ada" && !item.GetBoolean("running"));
 
         var reopened = await OpenDirect();
         Assert.IsTrue(reopened.GetArray("blocks").Any(block => block.GetString("content") == "Fixture private answer."));
@@ -1305,14 +1322,13 @@ public sealed class ExtensionTests
         workspace.Config["env_agent"] = env;
         var on = ToolsForEnv();
         CollectionAssert.Contains(Names(on), "chat_send");
-        CollectionAssert.Contains(Names(on), "notify_chat");
+        CollectionAssert.DoesNotContain(Names(on), "notify_chat");
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => on.Invoke("chat_send",
             new() { ["chat"] = direct, ["text"] = "Private scene." }, default));
-        await on.Invoke("notify_chat", new() { ["chat"] = bridge, ["text"] = "Welcome." }, default);
+        await on.Invoke("chat_send", new() { ["chat"] = bridge, ["text"] = "Welcome." }, default);
         Assert.AreEqual("Guide", posts.Single().GetString("speaker"));
         env.Remove("chat_identity");
-        foreach (var tool in new[] { "chat_send", "notify_chat" })
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => on.Invoke(tool,
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => on.Invoke("chat_send",
                 new() { ["chat"] = bridge, ["text"] = "Disabled." }, default));
         Assert.HasCount(1, posts);
     }
@@ -1466,15 +1482,15 @@ public sealed class ExtensionTests
         engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
         await Until(engine, "preset_opened", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Delegate a status check." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "subagent" });
-        ReplyTool(engine, await NextModel(engine, scripts), "subagent_spawn", new() { ["name"] = "Status check", ["message"] = "Check the status." });
+        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "subagents" });
+        ReplyTool(engine, await NextModel(engine, scripts), "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Status check", ["message"] = "Check the status." });
         var running = await NextModels(engine, scripts, 2);
         var child = running.Single(request => request.GetString("body").Contains("You are PluginAgent working on Status check", StringComparison.Ordinal));
-        Assert.IsTrue(Offers(child, "reply"));
+        Assert.IsTrue(Offers(child, "send_message"));
         const string update = "Still working on the wiring.";
-        ReplyTool(engine, child, "reply", new() { ["text"] = update });
+        ReplyTool(engine, child, "send_message", new() { ["to"] = "PresetAgent", ["text"] = update });
         var continued = await NextModels(engine, scripts, 2);
-        var parent = continued.Single(request => Offers(request, "subagent_send"));
+        var parent = continued.Single(request => Offers(request, "subagent_spawn"));
         var messages = JsonValues.ParseObject(parent.GetString("body")).GetArray("messages");
         var delivery = messages.Single(message => message.GetString("content").Contains(update, StringComparison.Ordinal));
         StringAssert.Contains(delivery.GetString("content"), "Direct message from a room agent.");
@@ -1525,11 +1541,13 @@ public sealed class ExtensionTests
             .Select(text => body.Split(text, StringSplitOptions.None).Length - 1).ToArray());
         Assert.IsFalse(Has(env, "Conversation reference:"));
         ReplyTool(engine, env, "send_message", new() { ["to"] = "bryn", ["text"] = "The spare relay is in storage." });
-        Reply(engine, await Bryn("The relay is damaged."), "");
+        var nextBryn = await Bryn("The relay is damaged.");
+        Reply(engine, nextBryn, "");
         Reply(engine, await Model(item => Has(item, "Your character is Ada.") && Has(item, "Check the relay.")), "");
-        var delivery = await Bryn("The spare relay is in storage.");
+        // The notification can reach Bryn before its next request, or interrupt that request.
+        var delivery = Has(nextBryn, "The spare relay is in storage.") ? nextBryn : await Bryn("The spare relay is in storage.");
         StringAssert.Contains(delivery.GetString("body"), "Direct message from a room agent.");
-        Reply(engine, delivery, "");
+        if (delivery != nextBryn) Reply(engine, delivery, "");
         Reply(engine, await Model(item => Offers(item, "inspect_world") && Has(item, "The spare relay is in storage.")), "");
     }
 
@@ -1595,6 +1613,111 @@ public sealed class ExtensionTests
         Assert.IsTrue(restored.List().Single(item => item.GetString("id") == lab).GetBoolean("player_joined"));
         Assert.IsTrue(restored.ChangePresence(restored.PlayerId, lab, false, "Leaving.", delivered.Add).GetBoolean("changed"));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => restored.Post(lab, "", "user", "Outside again."));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task EnsembleIdleNotifiesOnlyWithCopilotAndRetriesAfterAQuietTurn(bool copilotEnabled)
+    {
+        const string firstNotice = "The room is idle.";
+        const string followUp = "The room is still idle after the previous notification.";
+        const string pauseNotice = "Room playback paused.";
+        const string resumeNotice = "Room playback resumed.";
+        var root = NewRoot();
+        var preset = WriteEnsemblePreset(root);
+        var workspace = new Workspace(root, seedDefaultPreset: false);
+        workspace.UsePreset(preset);
+        var config = (JsonObject)workspace.Config.DeepClone();
+        config["copilot"] = new JsonObject { ["enabled"] = copilotEnabled };
+        workspace.CommitConfig(config);
+
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var events = new List<JsonObject>();
+        static bool Has(JsonObject item, string text) => item.GetString("body").Contains(text, StringComparison.Ordinal);
+        void Poll()
+        {
+            foreach (var item in engine.Poll().OfType<JsonObject>())
+            {
+                if (item.GetString("kind") != "http_request")
+                {
+                    Process(engine, item, scripts, timeout.Token);
+                    events.Add(item);
+                }
+                else if (Offers(item, "room_progress")) CompletePreparation(engine, item);
+                else events.Add(item);
+            }
+        }
+        async Task<JsonObject> Next(string kind, Func<JsonObject, bool>? match = null)
+        {
+            while (true)
+            {
+                Poll();
+                var index = events.FindIndex(item => item.GetString("kind") == kind && (match is null || match(item)));
+                if (index >= 0)
+                {
+                    var item = events[index];
+                    events.RemoveAt(index);
+                    return item;
+                }
+                await Task.Delay(8, timeout.Token);
+            }
+        }
+        async Task NoIdleRequest()
+        {
+            var until = Environment.TickCount64 + 250;
+            do
+            {
+                Poll();
+                Assert.IsFalse(events.Any(item => Has(item, firstNotice) || Has(item, followUp)));
+                await Task.Delay(8, timeout.Token);
+            } while (Environment.TickCount64 < until);
+        }
+        async Task Silence(JsonObject request)
+        {
+            events.RemoveAll(item => item.GetString("kind") == "generating");
+            Reply(engine, request, "");
+            await Next("generating", item => item.GetString("agent") == "env" && !item.GetBoolean("value"));
+        }
+
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+        var loaded = await Next("loaded");
+        var room = loaded.GetObject("chat").GetString("id");
+        void Pause(bool paused) => engine.Dispatch(new()
+            { ["op"] = "set_room_paused", ["preset"] = preset, ["chat"] = room, ["paused"] = paused });
+        if (copilotEnabled)
+        {
+            var copilotRequest = await Next("http_request", item => Offers(item, "update_copilot_status"));
+            await NoIdleRequest();
+            Reply(engine, copilotRequest, "");
+            var first = await Next("http_request", item => Has(item, firstNotice));
+            Assert.IsTrue(Offers(first, "inspect_world"), "The notification belongs to EnvAgent.");
+
+            // Let the first reminder finish quietly while playback is paused.
+            Pause(true);
+            await Next("room_pause", item => item.GetBoolean("paused"));
+            Reply(engine, first, "");
+        }
+        else Pause(true);
+
+        var paused = await Next("http_request", item => Has(item, pauseNotice));
+        await Silence(paused);
+        await NoIdleRequest();
+        Pause(false);
+        var resumed = await Next("http_request", item => Has(item, resumeNotice));
+        Assert.IsFalse(Has(resumed, followUp), "A reminder must wait for the EnvAgent's resume turn.");
+        await Silence(resumed);
+
+        if (copilotEnabled)
+        {
+            var recovery = await Next("http_request", item => Has(item, followUp));
+            Assert.IsTrue(Offers(recovery, "inspect_world"));
+            await Silence(recovery);
+        }
+        await NoIdleRequest();
     }
 
     [TestMethod]
@@ -1720,10 +1843,16 @@ public sealed class ExtensionTests
         ReplyTool(engine, third, "ask_question", new()
         {
             ["question"] = "How should we proceed?",
-            ["options"] = JsonNode.Parse("""[{"label":"Ask the crew"},{"label":"Open the cabinet"}]""")
+            ["options"] = JsonNode.Parse("""[{"label":"Ask the crew","description":"Check who saw the map."},{"label":"Open the cabinet"}]""")
         });
         var question = await Next("copilot_state", item => item["question"] is JsonObject);
-        var questionId = question.GetObject("question").GetString("id");
+        var prompt = question.GetObject("question");
+        var questionId = prompt.GetString("id");
+        Assert.IsGreaterThan(0, prompt.GetInt32("reveal_ms"));
+        var firstOption = prompt.GetArray("options")[0];
+        Assert.IsGreaterThan(0, firstOption.GetInt32("label_reveal_ms"));
+        Assert.IsGreaterThan(0, firstOption.GetInt32("description_reveal_ms"));
+        Assert.IsFalse(prompt.ContainsKey("_reveal_started_ms"));
         var steer = new JsonObject { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset, ["text"] = "Search the lockers instead." };
         Assert.ThrowsExactly<InvalidOperationException>(() => engine.Dispatch(steer));
 
@@ -2196,7 +2325,7 @@ public sealed class ExtensionTests
         var saved = new Workspace(root, seedDefaultPreset: false);
         saved.Select(preset, room);
         using (var db = MemoryDb.ReadOnly(SessionFiles.Ensemble(saved.ChatRoot, "bryn", "chat")))
-            foreach (var key in keys) Assert.IsNotNull(db.Get("_context/steer/" + key));
+            foreach (var key in keys) Assert.IsNotNull(db.Get(AgentSession.NotificationPrefix + key));
 
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
         await Next("loaded");
@@ -3145,6 +3274,7 @@ public sealed class ExtensionTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var rounds = new Dictionary<string, int>();
         string[] children = [];
+        string? writer = null;
         string deployed = "";
         string draftAsset = "";
         var completed = false;
@@ -3152,6 +3282,8 @@ public sealed class ExtensionTests
         {
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
+                if (item.GetString("kind") == "plugin_agent_status" && item.GetString("plugin_agent_name") == "Writer")
+                    writer = item.GetString("plugin_agent");
                 if (item.GetString("kind") == "completed")
                 {
                     Assert.AreEqual("Both projects finished.", item.GetString("text"));
@@ -3192,19 +3324,25 @@ public sealed class ExtensionTests
                     Assert.IsFalse(system.Contains("plugin-docs", StringComparison.Ordinal));
                     switch (round)
                     {
-                        case 0: Tool(item, "activate_skill", new() { ["name"] = "subagent" }); break;
-                        case 1: Tool(item, "subagent_spawn", new() { ["name"] = "Writer", ["message"] = "Write and publish the project." }); break;
+                        case 0: Tool(item, "activate_skill", new() { ["name"] = "subagents" }); break;
+                        case 1: Tool(item, "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Writer", ["message"] = "Write and publish the project." }); break;
                         case 2:
                             children = [JsonValues.ParseObject(result).GetString("id")];
-                            Tool(item, "subagent_spawn", new() { ["name"] = "Reader", ["message"] = "Read the manifest schema." });
+                            Tool(item, "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Reader", ["message"] = "Read the manifest schema." });
                             break;
                         case 3:
                             children = [..children, JsonValues.ParseObject(result).GetString("id")];
-                            Tool(item, "subagent_wait", new() { ["ids"] = new JsonArray(children[0], children[1]), ["seconds"] = 10 });
+                            Tool(item, "subagent_list", new());
                             break;
                         case 4:
                             Assert.IsInstanceOfType<JsonArray>(JsonNode.Parse(result), result);
                             var statuses = (JsonArray)JsonNode.Parse(result)!;
+                            if (statuses.Any(child => child.GetString("status") == "running"))
+                            {
+                                rounds[role] = round;
+                                Tool(item, "subagent_list", new());
+                                break;
+                            }
                             CollectionAssert.AreEquivalent(new[] { "Published: " + draftAsset, "Schema read." },
                                 statuses.Select(child => child.GetString("result")).ToArray(), result);
                             Tool(item, "activate_skill", new() { ["name"] = "view_asset" });
@@ -3228,10 +3366,10 @@ public sealed class ExtensionTests
                     switch (round)
                     {
                         case 0: Tool(item, "activate_skill", new() { ["name"] = "library" }); break;
-                        case 1: Tool(item, "plugin_docs", new() { ["topic"] = "schema", ["query"] = "returnType" }); break;
+                        case 1: Tool(item, "read_manual", new() { ["topic"] = "schema", ["query"] = "returnType" }); break;
                         case 2:
                             StringAssert.Contains(result, "asset-url");
-                            Tool(item, "plugin_docs", new() { ["topic"] = "assets", ["query"] = "## Assets", ["length"] = 2400 });
+                            Tool(item, "read_manual", new() { ["topic"] = "assets", ["query"] = "## Assets", ["length"] = 2400 });
                             break;
                         case 3:
                             StringAssert.Contains(JsonValues.ParseObject(result).GetString("text"), "api.text.encode");
@@ -3247,9 +3385,9 @@ public sealed class ExtensionTests
                         case 0: Tool(item, "activate_skill", new() { ["name"] = "plugin-dev" }); break;
                         case 1:
                             var workers = SessionFiles.PluginDirectory(engine.Workspace.Root, engine.Workspace.PresetId);
-                            var folder = Directory.EnumerateDirectories(workers).Single(path =>
-                                JsonValues.ParseObject(File.ReadAllText(Path.Combine(path, "worker.json"))).GetString("name") == "Writer");
-                            var workerId = Path.GetFileName(folder);
+                            Assert.IsNotNull(writer, "The Writer must publish its identity before its first request.");
+                            var workerId = writer;
+                            var folder = Path.Combine(workers, workerId);
                             var source = Path.Combine(folder, "source");
                             AtomicFile.Write(Path.Combine(source, "manifest.json"), JsonValues.Serialize(new JsonObject
                             {
@@ -3396,7 +3534,7 @@ public sealed class ExtensionTests
         foreach (var (name, reply, tool) in new[]
         {
             ("Writer", "Published: " + draftAsset, "plugin_publish"),
-            ("Reader", "Schema read.", "plugin_docs")
+            ("Reader", "Schema read.", "read_manual")
         })
         {
             var panel = panels.Single(group => group.First().GetString("plugin_agent_name") == name);
@@ -3440,10 +3578,10 @@ public sealed class ExtensionTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["locale"] = "ja-JP", ["text"] = "Delegate." });
         var presetRequest = await NextModel(engine, scripts);
         StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "application language (ja-JP)");
-        StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "subagent: サブエージェント");
-        ReplyTool(engine, presetRequest, "activate_skill", new() { ["name"] = "subagent" });
+        StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "subagents: サブエージェント");
+        ReplyTool(engine, presetRequest, "activate_skill", new() { ["name"] = "subagents" });
         ReplyTool(engine, await NextModel(engine, scripts), "subagent_spawn",
-            new() { ["name"] = "Late worker", ["message"] = "Run the delegated task." });
+            new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         JsonObject? parent = null;
@@ -3464,10 +3602,11 @@ public sealed class ExtensionTests
         StringAssert.Contains(workerInstructions, "i18n.locales");
         var id = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"))
             .GetString("id");
-        ReplyTool(engine, parent, "subagent_wait", new() { ["ids"] = new JsonArray(id), ["seconds"] = 1 });
+        var childHook = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content")).GetString("hook");
+        ReplyTool(engine, parent, "watch", new() { ["hook"] = childHook });
         parent = await NextModel(engine, scripts);
-        var wait = (JsonArray)JsonNode.Parse(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"))!;
-        Assert.AreEqual("running", wait.Single().GetString("status"));
+        var watch = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"));
+        Assert.IsTrue(watch.GetBoolean("watching"));
         if (timing != "steer")
         {
             Reply(engine, parent, "The worker is still running.");
@@ -3537,9 +3676,9 @@ public sealed class ExtensionTests
         static JsonArray Messages(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         void AssertNotice(JsonArray messages)
         {
-            var notice = messages.Single(message => message.GetString("content").StartsWith("PluginAgent task status update.",
+            var notice = messages.Single(message => message.GetString("content").StartsWith("Agent run completed.",
                 StringComparison.Ordinal));
-            Assert.AreEqual("system", notice.GetString("role"));
+            Assert.AreEqual("user", notice.GetString("role"));
             var report = JsonValues.ParseObject(notice.GetString("content").Split('\n', 2)[1]);
             Assert.AreEqual(id, report.GetString("id"));
             Assert.AreEqual(expectedStatus, report.GetString("status"));
@@ -5030,10 +5169,11 @@ public sealed class ExtensionTests
         var owned = created.GetString("url", created.GetString("asset_url"));
         Assert.IsTrue(AgentAssetStorage.IsUrl(owned));
         var unknown = "minirp://assets/minirp.agent/" + WorkspaceIds.New();
-        var previous = AgentAssets.Sending.Value;
+        var previous = AgentMessageAttachments.Current.Value;
         try
         {
-            AgentAssets.Sending.Value = from;
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(unknown) }, from));
+            AgentMessageAttachments.Current.Value = AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(url, owned) }, from);
             _ = Engine.DeliverAgentMessage("Ada", "Bryn", $"Use {url}. Also see [{owned}]({owned}). Ignore {unknown}.",
                 (_, _, input) =>
                 {
@@ -5042,7 +5182,7 @@ public sealed class ExtensionTests
                     return true;
                 });
         }
-        finally { AgentAssets.Sending.Value = previous; }
+        finally { AgentMessageAttachments.Current.Value = previous; }
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(unknown, new()));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => unrelated.Open(owned, new()));
         Assert.IsFalse(to.Open(owned, new()).Writable);
@@ -5356,7 +5496,7 @@ public sealed class ExtensionTests
         var firstFrame = pacing.AnimateMessage(new() { ["id"] = "live-post" });
         Assert.AreEqual(4000, firstFrame.GetInt32("reveal_ms"));
         var send = pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token);
-        var announce = pacing.Execute("notify_chat", () => Task.FromResult("announced"), timeout.Token);
+        var announce = pacing.Execute("chat_send", () => Task.FromResult("announced"), timeout.Token);
         Assert.IsFalse(send.IsCompleted);
         Assert.IsFalse(announce.IsCompleted);
         Assert.IsTrue(pacing.WaitForRoom(timeout.Token).IsCompletedSuccessfully);
@@ -5380,6 +5520,8 @@ public sealed class ExtensionTests
         pacing.Watch("garden");
         Assert.AreEqual("sent", await afterReload);
         pacing.Reveal(watched, "Off-screen messages do not pause the room.");
+        pacing.Reveal("garden", "The player's message.", "player-post", pacePosts: false);
+        Assert.IsGreaterThan(0, pacing.AnimateMessage(new() { ["id"] = "player-post" }).GetInt32("reveal_ms"));
         Assert.IsTrue(pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token).IsCompletedSuccessfully);
         pacing.ReadingSpeed = 20;
         Assert.AreEqual(200, pacing.Reveal("garden", "Look"));
@@ -5702,6 +5844,55 @@ public sealed class ExtensionTests
         Assert.ThrowsExactly<InvalidDataException>(() => PluginArchive.Verify(plugin));
     }
 
+    [TestMethod]
+    public async Task DeclaredTemplateCanBeReadEditedAndAssignedWithinItsPreset()
+    {
+        var root = NewRoot();
+        var world = new Workspace(root);
+        world.UsePreset(world.InitialPreset().Id);
+        using var signer = Certificate();
+        const string url = "minirp://assets/test.templates/editor";
+        var archive = Pack(root, "templates", signer, """
+            {"id":"templates","name":"Templates","apiVersion":2,"packageName":"test.templates","entry":"index.js",
+             "agentTemplates":["minirp://assets/test.templates/editor"],
+             "assets":[{"id":"editor","type":"file","path":"editor.json","mimeType":"application/json","accessibility":"public"}]}
+            """, "globalThis.handlers = {};", dir => File.WriteAllText(Path.Combine(dir, "editor.json"),
+                """{"role":"temporary","name":"Editor","instructions":"Review the supplied draft."}"""));
+        await using var runtime = new PluginRuntime(root, new HostPort(_ => { }), _ => { },
+            (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+        runtime.Load();
+        var installed = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(world.PresetId));
+        var token = CancellationToken.None;
+        var staged = (JsonObject)world.Config.DeepClone();
+        var tools = new AgentSkill.Turn([AgentTemplate.Editing(world, staged, runtime)]);
+        var choices = (JsonArray)(await tools.Invoke("list_agent_templates", new(), token))!;
+        Assert.IsTrue(choices.Any(item => JsonValues.GetText(item) == url));
+        var custom = await tools.Invoke("edit_agent_template", new() { ["url"] = url, ["instructions"] = "Check chronology." }, token);
+        var local = custom.GetString("url");
+        Assert.AreEqual(local, staged.GetObject("agentTemplates").GetString("temporary"));
+        Assert.AreNotEqual(local, world.Config.GetObject("agentTemplates").GetString("temporary"));
+        world.CommitConfig(staged);
+        Assert.AreEqual("Check chronology.", (await AgentTemplate.Resolve(local, world, world.Config, runtime, token)).Instructions);
+        Assert.AreEqual("Review the supplied draft.", (await runtime.ReadAgentTemplate(url, world.PresetId, token)).Instructions);
+        foreach (var role in AgentTemplate.Roles)
+        {
+            var source = await runtime.ReadAgentTemplate(AgentTemplate.BaseUrl(role), world.PresetId, token);
+            Assert.AreEqual(AgentTemplate.BuiltIn(role), source);
+        }
+        var other = world.CreatePreset("Other");
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.ReadAgentTemplate(url, other, token));
+        var assigned = (JsonObject)world.Config.DeepClone();
+        assigned.GetObject("agentTemplates")["temporary"] = url;
+        Assert.AreEqual(url, (await AgentTemplate.Assigned("temporary", world, assigned, runtime, token)).Url);
+        runtime.SetEnabled(installed.Id, false, new() { ["preset"] = world.PresetId });
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.ReadAgentTemplate(url, world.PresetId, token));
+        Assert.AreEqual(AgentTemplate.BuiltIn("temporary"), await AgentTemplate.Assigned("temporary", world, assigned, runtime, token));
+        Assert.AreEqual(url, assigned.GetObject("agentTemplates").GetString("temporary"));
+        runtime.SetEnabled(installed.Id, true, new() { ["preset"] = world.PresetId });
+        Assert.AreEqual(url, (await AgentTemplate.Assigned("temporary", world, assigned, runtime, token)).Url);
+        Assert.AreEqual("Check chronology.", (await AgentTemplate.Resolve(local, world, world.Config, runtime, token)).Instructions);
+    }
+
     private static X509Certificate2 Certificate()
     {
         using var key = RSA.Create(2048);
@@ -5788,7 +5979,7 @@ public sealed class ExtensionTests
         }
     }
 
-    private static async Task<JsonObject> Until(Engine engine, string kind, PluginScripts? scripts = null, Action<JsonObject>? observe = null)
+    private static async Task<JsonObject> Until(Engine engine, string kind, PluginScripts? scripts = null, Action<JsonObject>? observe = null, Func<JsonObject, bool>? match = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (true)
@@ -5797,7 +5988,7 @@ public sealed class ExtensionTests
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
                 observe?.Invoke(item);
-                if (item.GetString("kind") == kind) found = item;
+                if (item.GetString("kind") == kind && (match is null || match(item))) found = item;
                 if (item.GetString("kind") != kind || kind != "error") Process(engine, item, scripts, timeout.Token);
             }
             if (found is not null) return found;

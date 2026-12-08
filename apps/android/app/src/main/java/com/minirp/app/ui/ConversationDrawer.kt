@@ -1,9 +1,7 @@
 package com.minirp.app.ui
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -21,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -42,7 +39,6 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import com.minirp.app.R
-import kotlinx.coroutines.CancellationException
 
 private val DrawerFabHeight = 56.dp
 private val DrawerFabInset = 16.dp
@@ -62,16 +58,8 @@ internal fun ConversationDrawer(
     onArchiveImport: (ArchiveType) -> Unit,
     presetsFirst: Boolean = false,
 ) {
-    var sheetWidth by remember { mutableIntStateOf(0) }
-    var activated by remember { mutableStateOf(false) }
-    val revealing by remember(drawer) {
-        derivedStateOf {
-            drawer.targetValue == DrawerValue.Open || (sheetWidth > 0 && drawer.currentOffset > -sheetWidth + 0.5f)
-        }
-    }
-    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.widthIn(max = 360.dp).onSizeChanged { sheetWidth = it.width }) {
-        if (!activated && !open && !revealing) return@ModalDrawerSheet
-        SideEffect { activated = true }
+    // A fixed sheet width keeps the closed and open anchors stable when paging changes the contents.
+    ModalDrawerSheet(drawerState = drawer, modifier = Modifier.width(360.dp)) {
         val library by model.chatLibrary.collectAsStateWithLifecycle()
         val preset = library.preset
         val presets = model.presets.collectAsLazyPagingItems()
@@ -151,7 +139,6 @@ internal fun ConversationDrawer(
                         onSelectPreset(item.id)
                         presetName = item.name
                         selectedEnsemble = item.ensemble
-                        choosingPreset = false
                     } else {
                         onSelect(preset, item.id)
                     }
@@ -293,21 +280,9 @@ private fun ArchiveImportMenu(
         if (!canOperate) expanded = false
         if (!active) help = false
     }
-    val backProgress = remember { Animatable(0f) }
-    val motion = MaterialTheme.motionScheme
-    LaunchedEffect(menuExpanded) {
-        if (menuExpanded) backProgress.snapTo(0f)
-    }
-    PredictiveBackHandler(enabled = menuExpanded) { events ->
-        try {
-            events.collect { backProgress.snapTo(it.progress) }
-            if (backProgress.value > 0f) backProgress.animateTo(1f, motion.fastEffectsSpec())
-            expanded = false
-        } catch (_: CancellationException) {
-            backProgress.animateTo(0f, motion.fastEffectsSpec())
-        }
-    }
-    val menuItemMotion = Modifier.graphicsLayer { alpha = 1f - backProgress.value }
+    val backMotion = rememberSurfaceDismissal(initialProgress = 1f)
+    backMotion.HandleBack(enabled = menuExpanded) { expanded = false }
+    val menuItemMotion = Modifier.graphicsLayer { alpha = backMotion.progress }
     fun choose(type: ArchiveType) {
         expanded = false
         if (canOperate) onImport(type)
@@ -319,7 +294,12 @@ private fun ArchiveImportMenu(
         button = {
             ExtendedFloatingActionButton(
                 expanded = !menuExpanded,
-                onClick = { if (canOperate) expanded = !menuExpanded },
+                onClick = {
+                    if (canOperate && !backMotion.closing) {
+                        if (!menuExpanded) backMotion.show(immediately = true)
+                        expanded = !menuExpanded
+                    }
+                },
                 modifier = Modifier.height(DrawerFabHeight)
                     .testTag("drawer-import-fab")
                     .alpha(if (enabled) 1f else 0.56f)

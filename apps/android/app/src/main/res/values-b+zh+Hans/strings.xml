@@ -242,6 +242,7 @@
     <string name="copilot_idle">空闲</string>
     <string name="copilot_waiting_for_characters">等待其他角色就绪</string>
     <string name="copilot_minimize">最小化 Copilot</string>
+    <string name="copilot_minimize_hint">通过 Copilot 参与剧情。点按 Copilot 悬浮窗即可再次打开。</string>
     <string name="copilot_history">Copilot 历史</string>
     <string name="copilot_trace">Copilot 轨迹</string>
     <string name="copilot_showing">切换到 %1$s</string>
@@ -290,6 +291,8 @@
     <string name="audio_play">播放</string>
     <string name="audio_pause">暂停</string>
     <string name="audio_position">播放进度</string>
+    <string name="audio_volume">音量</string>
+    <string name="media_playback_speed">播放速度</string>
     <string name="transcript_user_message">用户消息</string>
     <string name="transcript_assistant_reply">助手回复</string>
     <string name="transcript_interjection">插话</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">重试角色就绪</string>
     <string name="room_story_advancing">剧情推进中</string>
     <string name="share_room">分享房间</string>
+    <string name="model_media_input">媒体输入</string>
 </resources>

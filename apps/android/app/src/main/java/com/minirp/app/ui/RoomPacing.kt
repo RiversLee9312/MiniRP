@@ -130,7 +130,7 @@ private suspend fun graphemeBoundaries(text: String) = withContext(Dispatchers.D
 @Composable
 internal fun ReadAtPace(text: String, duration: Int, startedAt: Long,
     style: TextStyle = MaterialTheme.typography.bodyMedium, modifier: Modifier = Modifier,
-    maxLines: Int = Int.MAX_VALUE, onFinished: () -> Unit = {},
+    maxLines: Int = Int.MAX_VALUE, reserveSpace: Boolean = false, onFinished: () -> Unit = {},
 ) {
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor
     val finish by rememberUpdatedState(onFinished)
@@ -150,5 +150,11 @@ internal fun ReadAtPace(text: String, duration: Int, startedAt: Long,
         value = text
         finish()
     }
-    Text(visible, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    if (reserveSpace && visible != text) {
+        Box(modifier) {
+            Text(text, Modifier.alpha(0f).clearAndSetSemantics {}, style = style, maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis)
+            Text(visible, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        }
+    } else Text(visible, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }

@@ -8,6 +8,8 @@ public sealed partial class Engine
     {
         if (!ToolTrace.IsEvent(item)) return item;
         var visible = (JsonObject)item.DeepClone();
+        visible.Remove(RunTraceJournal.Database);
+        visible.Remove(RunTraceJournal.Call);
         ProjectToolTrace(item, visible, preset, null);
         return visible;
     }

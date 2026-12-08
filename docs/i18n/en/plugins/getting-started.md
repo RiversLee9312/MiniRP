@@ -12,7 +12,7 @@
 
 Suppose the delegation asks you to let a character report duty status. Choose an observable result: entering “handover complete” should show “handover complete” on the state card. Look up documentation, edit the source and test around that operation. If a field or behavior is unclear, read the relevant original passage and try one input.
 
-1. **Look up the contract.** Call `activate_skill({"name":"plugin-docs"})`. Starting with the next model request you can use `plugin_docs`. For example, use `{"topic":"schema","query":"stateEntries","length":1000}` for manifest fields and `{"topic":"state","query":"state.set","length":1000}` for state updates. Pass the returned `next_offset` as the next `offset`. To continue reading retain `topic` and omit `query`. `found:false` means the text was not found. Try another field name or topic.
+1. **Look up the contract.** Call `activate_skill({"name":"library"})`. Starting with the next model request you can use `read_manual`. For example, use `{"topic":"schema","query":"stateEntries","length":1000}` for manifest fields and `{"topic":"state","query":"state.set","length":1000}` for state updates. Pass the returned `next_offset` as the next `offset`. To continue reading retain `topic` and omit `query`. `found:false` means the text was not found. Try another field name or topic.
 2. **Open the assigned source.** Activate `plugin-dev` and call `plugin_file_list({})`. New drafts already contain `manifest.json` and `index.js`. The result gives an Asset URL for each package path. Activate `assets` and call `grep` with the unchanged `url`, `pattern:"^"` and a small `limit` to read a file. Then use `text_edit` to replace the exact `old_string` you read with `new_string`. Preserve the host-assigned `id`, `packageName` and `presetId`. Each debug or publish operation reads the latest contents of the associated Assets.
 3. **Run one Action first.** An Action is a plugin handler identified by a URL. Below are two manifest fields for the duty example. Merge them into the draft’s `manifest.json` and keep the existing identity and entry point fields. Replace `<packageName>` in the example with this project’s package name. `agents` allows ChatAgent to activate the Skill. `parameters` describes arguments it can pass to the tool.
 
@@ -31,7 +31,7 @@ Suppose the delegation asks you to let a character report duty status. Choose an
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@ Activate `plugin-dev` and call `plugin_debug`. Replace `<packageName>` in the fo
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent creates the two source files using `create_asset`, chooses `text/javascript` and uses `plugin_file_add` to associate them with `index.mjs` and `lib/status.js`. After changing the manifest entry point, call `plugin_debug` with `handler: "minirp://actions/<packageName>/hooks/report"` and `event: {"arguments":{"line":" 已交班 "}}` and check that `line` is `已交班`. When migrating older drafts, verify the new entry point before unlinking the old file. After publishing, check `verification` with the same input.
+PluginAgent creates the two source files using `create_asset`, chooses `text/javascript` and uses `plugin_file_add` to associate them with `index.mjs` and `lib/status.js`. After changing the manifest entry point, call `plugin_debug` with `handler: "minirp://hooks/<packageName>/report"` and `event: {"arguments":{"line":" 已交班 "}}` and check that `line` is `已交班`. When migrating older drafts, verify the new entry point before unlinking the old file. After publishing, check `verification` with the same input.
 
 Resolve imports relative to the file containing `import`. Use `./` or `../`, exact case and a `.js` or `.mjs` extension. Package every module in the same signed archive. For older MiniRP versions, continue publishing a single-file `.js` entry point.
 
@@ -142,11 +142,11 @@ The host loads only the manifest’s JavaScript entry point. For host-provided m
 
 ## Delegate plugin development in a preset
 
-In the preset conversation, describe where users will access the feature, what they should see and whether to deploy it. PresetAgent uses `subagent` to delegate, follow up on existing projects, wait for results and archive them. Each project has its own PluginAgent to read docs, edit source, debug and deploy. Source files, signing identity, chat and memory persist with the preset and can be restored after archiving. For preset roles, search or ensemble rooms, PresetAgent can activate `preset-docs` and call `preset_docs`.
+PresetAgent delegates through `subagent_spawn` in `subagents`. Its required `template` parameter is a JSON template Asset URL. A plugin lists public `application/json` Assets from its package in `agentTemplates`. Each template contains `role`, `name` and `instructions`. The built-in plugin development template is `minirp://assets/minirp.base/agent-plugin`.
 
-`subagent_wait` returns the status at that moment. If PluginAgent finishes or fails later, its result or error reaches the owning PresetAgent as a system message. During an active turn the notification interrupts the model request via steer and continues the same turn. After a turn has ended, the current preset automatically starts a follow-up turn. If another preset is open, the notification waits until the original preset reopens. Results already returned and handled by `subagent_wait` are deduplicated.
+The preset’s `agents` skill lists, reads, edits and assigns templates. Editing a plugin template creates a preset-owned copy. PresetAgent and PluginAgent share one manual through `read_manual` in `library`. The parent receives each completed run’s report in its Inbox.
 
-A prolonged model disconnection leaves the task in `interrupted`. Once connected, PresetAgent can use `subagent_send` to send follow-up instructions to the same PluginAgent ID. The draft, session and records of completed tools remain available.
+Send follow-up instructions with `send_message` using the subagent ID as `to`. Publish chat messages with `chat_send`. Both tools accept an `attachments` array of authorized Asset URLs and grant recipients read access.
 
 To add a file, activate `assets` and write new content via `create_asset` with `text`, or copy an existing resource via `source_url`. Then use `plugin_file_add` to associate the returned `url` with the package-relative `path`. Temporary resources can be copied into persistent files this way. To remove a single association, call `plugin_file_remove` with both `url` and `path`. The original Asset remains available.
 
@@ -156,4 +156,4 @@ The first deployment is scoped to the current preset. Updates retain the configu
 
 ## Develop with the bundled SDK
 
-In the app, use `plugin-dev` to edit, debug, and publish JavaScript plugins. Open the `sdk` topic in `plugin_docs` for the bundled declarations, JavaScript helpers, and manifest schema. Link `minirp://assets/minirp.library/sdk-runtime` to `lib/minirp-sdk.mjs` with `plugin_file_add` and import it from an `.mjs` entry. For local type checks in the development container, copy the SDK files into the development directory with `export_asset`.
+In the app, use `plugin-dev` to edit, debug, and publish JavaScript plugins. Open the `sdk` topic in `read_manual` for the bundled declarations, JavaScript helpers, and manifest schema. Link `minirp://assets/minirp.library/sdk-runtime` to `lib/minirp-sdk.mjs` with `plugin_file_add` and import it from an `.mjs` entry. For local type checks in the development container, copy the SDK files into the development directory with `export_asset`.

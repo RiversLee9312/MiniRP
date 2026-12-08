@@ -94,6 +94,7 @@ class RoomNetworkFlowTest {
         val prompt = "Check the connection to the observatory."
         val answer = "The observatory connection is back."
         val envStarted = CountDownLatch(1)
+        val idleFollowUp = CountDownLatch(1)
         val modelActivity = ConcurrentLinkedQueue<String>()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
@@ -108,6 +109,10 @@ class RoomNetworkFlowTest {
                         else -> "other"
                     })
                     return when {
+                        "inspect_world" in names && "The room is still idle after the previous notification." in text -> {
+                            idleFollowUp.countDown()
+                            responsesFixture("env-idle-follow-up", "fixture")
+                        }
                         "inspect_world" in names && "The room is idle." in text && prompt !in text -> {
                             envStarted.countDown()
                             allowEnvReply.await(16, TimeUnit.SECONDS)
@@ -157,21 +162,27 @@ class RoomNetworkFlowTest {
                 compose.setContent { MiniRP(model) }
                 compose.waitUntil(10_000) { model.state.value.ready }
                 compose.runOnIdle { model.chooseChat(preset, room) }
+                if (ensemble) {
+                    val minimize = compose.onNodeWithContentDescription(compose.activity.getString(R.string.copilot_minimize))
+                    compose.waitUntil(12_000) { minimize.isDisplayed() && model.state.value.ensembleCamera }
+                    if (worldPanel) minimize.performClick()
+                }
                 if (ensemble && !worldPanel) {
-                    val camera = compose.onNodeWithTag("copilot-window")
-                    compose.waitUntil(12_000) { camera.isDisplayed() }
                     if (!envStarted.await(12, TimeUnit.SECONDS))
                         throw AssertionError("EnvAgent did not start an idle turn. Model activity: ${modelActivity.take(12)}")
-                    camera.performClick()
                     val advancing = compose.onNodeWithText(compose.activity.getString(R.string.room_story_advancing))
                     compose.waitUntil(8_000) { advancing.isDisplayed() }
                     compose.onRoot().captureBottomBar("copilot-env-activity")
                     allowEnvReply.countDown()
+                    compose.waitUntil(8_000) { idleFollowUp.count == 0L }
                 }
                 if (worldPanel) {
                     allowEnvReply.countDown()
                     val more = compose.onNodeWithContentDescription(compose.activity.getString(R.string.more_options))
-                    compose.waitUntil(10_000) { model.state.value.chatId == room && more.isDisplayed() }
+                    compose.waitUntil(10_000) {
+                        model.state.value.chatId == room && !model.state.value.ensembleCamera && more.isDisplayed() &&
+                            (!ensemble || compose.onNodeWithTag("copilot-window").isDisplayed())
+                    }
                     more.performClick()
                     compose.onNodeWithText(compose.activity.getString(R.string.world)).performClick()
                     compose.waitUntil(5_000) { !more.isDisplayed() }

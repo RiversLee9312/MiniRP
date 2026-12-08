@@ -57,6 +57,8 @@ internal sealed partial class PluginRuntime
         {
             Fault(owner.Id, "The Asset changed, but its notification for Agent sessions could not be saved.");
         }
+        PublishAgentHook(owner, address, preset, new() { ["name"] = "asset.changed", ["url"] = url,
+            ["source"] = address.Url, ["reason"] = reason, ["size"] = size });
         var count = 0;
         foreach (var (target, source, handler) in ActionSubscriptions(address))
         {

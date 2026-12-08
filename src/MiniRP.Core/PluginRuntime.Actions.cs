@@ -27,15 +27,16 @@ internal sealed partial class PluginRuntime
         var installed = Volatile.Read(ref packages);
         if (method == "actions.invoke")
         {
-            if (address.Kind != "hooks") throw new ArgumentException("Invoke requires a Hook URL.");
+            if (address.Kind == "events") throw new ArgumentException("Invoke requires a Hook URL.");
             var target = installed.FirstOrDefault(item => item.PackageName == address.Package)
                 ?? throw new ArgumentException("Target plugin is unavailable.");
             return InvokeAction(target, target.Bind(url), payload, (JsonObject)environment.DeepClone());
         }
         if (!PluginActions.DeclaresEvent(caller.Manifest, address))
             throw new UnauthorizedAccessException("Only a declared event source can publish this event.");
-        if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent) == address) == true)
+        if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent).Url == address.Url) == true)
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");
+        PublishAgentHook(caller, address, environment.GetString("preset"), payload);
         var count = 0;
         foreach (var (target, source, handler) in ActionSubscriptions(address))
         {
@@ -52,7 +53,7 @@ internal sealed partial class PluginRuntime
         foreach (var target in Volatile.Read(ref packages))
         {
             var (source, listener) = target.Manifest.GetObject("actions").GetObject("subscriptions")
-                .FirstOrDefault(subscription => PluginActions.Parse(subscription.Key) == address);
+                .FirstOrDefault(subscription => PluginActions.Parse(subscription.Key).Url == address.Url);
             if (listener is not null) yield return (target, source, target.Bind(JsonValues.GetText(listener)));
         }
     }
@@ -66,9 +67,9 @@ internal sealed partial class PluginRuntime
 
     private JsonObject OpenAppAction(PluginActions.Address address, bool allowed)
     {
-        if (!allowed || address.Kind != "hooks" || address.Id is not ("language" or "providers" or "models" or "plugins"))
+        if (!allowed || address.Kind == "events" || address.Id is not ("language" or "providers" or "models" or "plugins"))
             throw new UnauthorizedAccessException("This app Action is unavailable.");
-        emit(new() { ["kind"] = "plugin_action", ["url"] = $"{PluginUrls.Scheme}://actions/{AppActions}/hooks/{address.Id}" });
+        emit(new() { ["kind"] = "plugin_action", ["url"] = address.Url });
         return new() { ["accepted"] = true };
     }
 }

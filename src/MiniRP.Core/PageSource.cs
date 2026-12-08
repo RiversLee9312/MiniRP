@@ -6,6 +6,9 @@ namespace MiniRP.Core;
 /// <summary>Platform I/O for the base research skill. Provider credentials stay in the host.</summary>
 public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonObject> settings)
 {
+    internal Task<JsonObject> RunBrowserTask(AgentSession session, string input, CancellationToken ct) =>
+        (browser ?? throw new InvalidOperationException("This host has no local browser.")).RunTask(session, input, ct);
+
     internal bool HasLocalBrowser => browser is not null;
     internal string Backend => HasLocalBrowser ? settings().GetString("fetch_backend", "api_then_local") : "api";
 

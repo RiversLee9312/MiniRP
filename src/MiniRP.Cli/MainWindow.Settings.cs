@@ -90,6 +90,8 @@ internal sealed partial class MainWindow
     {
         const string prefix = "minirp://actions/minirp.app/hooks/";
         var url = item.GetString("url");
+        const string canonical = "minirp://hooks/minirp.app/";
+        if (url.StartsWith(canonical, StringComparison.Ordinal)) return url[canonical.Length..];
         return url.StartsWith(prefix, StringComparison.Ordinal) ? url[prefix.Length..] : "";
     }
 

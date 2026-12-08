@@ -142,10 +142,13 @@ public sealed partial class Engine
         var narrator = message.GetString("role") == "system" && message.GetString("speaker").Length > 0;
         if (ensemble is { } room && !room.IsPrivateChat(conversation) && !narrator &&
             message.GetString("participant").Length > 0) activity?.MarkSceneProgress();
-        if (ensemble is not null && (narrator || message.GetString("participant") is { Length: > 0 } author &&
-            (author != ensemble.PlayerId || Workspace.CopilotEnabled)))
+        if (ensemble is { } group)
         {
-            Workspace.Pacing.Reveal(conversation, message.GetString("content"), message.GetString("id"));
+            // Every visible post uses the same reveal clock. A player typing a message
+            // or a system notice should not add a new pause to the room scheduler.
+            var paced = narrator || message.GetString("participant") is { Length: > 0 } author &&
+                (author != group.PlayerId || Workspace.CopilotEnabled);
+            Workspace.Pacing.Reveal(conversation, message.GetString("content"), message.GetString("id"), pacePosts: paced);
             Workspace.Pacing.AnimateMessage(visible);
         }
         var item = new JsonObject { ["kind"] = "ensemble_message", ["preset"] = Workspace.PresetId, ["chat"] = Workspace.ChatId,
@@ -161,6 +164,7 @@ public sealed partial class Engine
 
     private static void RemoveDeliveryMetadata(JsonObject block)
     {
+        block.Remove("_shared_assets");
         block.Remove("_deliver_to");
         block.Remove("_deliver_interaction");
         block.Remove("_deliver_locale");
@@ -180,7 +184,12 @@ public sealed partial class Engine
 
     private IEnumerable<AgentSkill> RoomSkills(string role)
     {
-        if (role == "env" && ensemble is { } hub)
+        if (role == "preset")
+        {
+            var owner = presetConversation;
+            yield return subagents.Communication(Workspace.PresetId, item => Record(item, workerOwner: owner));
+        }
+        else if (role == "env" && ensemble is { } hub)
         {
             yield return hub.WorldSkill((conversation, message) => PostEnsembleMessage(conversation, message), EnsembleChatsChanged,
                 (member, enable, message) => Volatile.Read(ref roomActivity)?.RequestLifecycle(member, enable, message)
@@ -209,7 +218,7 @@ public sealed partial class Engine
                         "my_chats" => new JsonArray(new JsonObject { ["id"] = id,
                             ["name"] = Workspace.Chat.GetString("name"), ["current"] = true }),
                         "chat_history" => ReadSingleChatHistory(workspace, room, args, token),
-                        "chat_send" => SendSingleChatMessage(role, args.GetString("chat"), EnsembleConversation.Text(args)),
+                        "chat_send" => SendSingleChatMessage(role, args.GetString("chat"), AgentMessageAttachments.PublicText(args)),
                         "send_message" => SendRoomAgentMessage(sender, args.GetString("to"), EnsembleConversation.Text(args)),
                         _ => throw new ArgumentException("Unknown room tool.")
                     };
@@ -249,8 +258,13 @@ public sealed partial class Engine
             else
             {
                 Record(new() { ["kind"] = "delta", ["type"] = "content", ["text"] = text, ["block"] = block, ["agent"] = "ChatAgent" });
-                Record(new() { ["kind"] = "turn_end", ["block"] = block, ["agent"] = "ChatAgent" });
-                workspace.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = "assistant", ["agent"] = role, ["content"] = text });
+                var end = new JsonObject { ["kind"] = "turn_end", ["block"] = block, ["agent"] = "ChatAgent" };
+                AgentMessageAttachments.Attach(end);
+                end.Remove("_shared_assets");
+                Record(end);
+                var post = new JsonObject { ["role"] = "assistant", ["agent"] = role, ["content"] = text, ["id"] = block };
+                AgentMessageAttachments.Attach(post);
+                workspace.Chat.GetArray("messages").AddNode(post);
                 workspace.Save();
             }
             Volatile.Read(ref copilot)?.Observe(target, new() { ["id"] = block, ["role"] = "assistant",
@@ -306,8 +320,11 @@ public sealed partial class Engine
             { ["id"] = id, ["from"] = sender, ["to"] = recipient, ["message"] = text })
         };
         input["_agent_message"] = new JsonObject { ["sender"] = sender, ["text"] = text };
-        if (AgentAssets.Sending.Value?.Forward(text) is { } shared && shared.GetObject("items").Count > 0)
-            input["_shared_assets"] = shared;
+        if (AgentMessageAttachments.Current.Value is { } files)
+        {
+            AgentMessageAttachments.Attach(input);
+            input["content"] = input.GetString("content") + "\nAttached Asset URLs: " + files.Urls.ToJsonString();
+        }
         return input;
     }
 
@@ -318,6 +335,7 @@ public sealed partial class Engine
         {
             if (!ReferenceEquals(workspace, Workspace) || workspace.ChatId.Length == 0 || !sessions.TryGetValue(role, out var session))
                 throw new InvalidOperationException("The room agent is unavailable.");
+            AgentMessageAttachments.Attach(input);
             session.QueueSteer(id, input);
             Volatile.Read(ref roomAgentMail)?.Wake(role);
         }
@@ -369,7 +387,6 @@ public sealed partial class Engine
                 Emit(new() { ["kind"] = "message_accepted", ["request"] = request, ["chat"] = Workspace.ChatId,
                     ["consumed_branch_draft"] = consumedDraft });
             Volatile.Read(ref roomActivity)?.Publish(conversation, message, interaction, locale: operationLocale.Value);
-            if (!debug) StartTitle(force: false);
         }
     }
 

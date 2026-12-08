@@ -109,6 +109,57 @@ class NativeCoreTest {
     }
 
     @Test
+    fun worldAgentUpdatesRoomTitleThroughThePackagedCore() = runBlocking<Unit> {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val directory = temporary.newFolder()
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        MockWebServer().use { server ->
+            val offered = AtomicReference<JSONArray>()
+            val requests = AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (requests.getAndIncrement() == 0) {
+                        offered.set(JSONObject(checkNotNull(request.body).utf8()).getJSONArray("tools"))
+                        responsesFixture("room-title", "fixture", listOf(
+                            MockFunctionCall("set-title", "set_room_title", """{"title":"Harbor watch"}""")
+                        ))
+                    } else responsesFixture("title-done", "fixture", text = "The title was saved.")
+            }
+            server.start()
+            val core = CoreClient(context, scope)
+            try {
+                val preset = core.query(JSONObject().put("op", "create_preset").put("name", "Title fixture")
+                    .put("open", true).put("interview", false)).getString("preset")
+                core.send(JSONObject().put("op", "configure").put("provider", JSONObject().put("model", "fixture")
+                    .put("protocol", "responses").put("url", server.url("/v1").toString())))
+                val loaded = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
+                }
+                core.send(JSONObject().put("op", "select_chat").put("preset", preset))
+                val room = loaded.await().getJSONObject("chat").getString("id")
+                val title = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10_000) { core.events.first { it.optString("kind") == "title" && it.optString("id") == room } }
+                }
+                val completed = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(10_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "env" } }
+                }
+                core.send(JSONObject().put("op", "message").put("agent", "env").put("preset", preset)
+                    .put("chat", room).put("text", "Name this room Harbor watch."))
+                assertEquals("Harbor watch", title.await().getString("name"))
+                assertEquals("The title was saved.", completed.await().getString("text"))
+                val tools = offered.get()
+                assertTrue((0 until tools.length()).any { tools.getJSONObject(it).optString("name") == "set_room_title" })
+                val saved = JSONObject(directory.resolve("workspace/conversations/$preset/$room.json").readText())
+                assertEquals("Harbor watch", saved.getString("name"))
+            } finally {
+                core.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun modelCatalogQueryWaitsForItsFinalResultAndClosedClientRejectsNewQueries() = runBlocking<Unit> {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val directory = temporary.newFolder()

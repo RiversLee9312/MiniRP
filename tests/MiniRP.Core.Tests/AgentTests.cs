@@ -113,7 +113,7 @@ public sealed class AgentTests
     }
 
     [TestMethod]
-    public async Task AQueuedChatPostHoldsOnlyItsOwnSessionsToolQueue()
+    public async Task AQueuedChatPostLetsIndependentToolsInBothSessionsProceed()
     {
         var root = Path.Combine(Path.GetTempPath(), "minirp-pacing-" + Guid.NewGuid().ToString("N"));
         var workspace = new Workspace(root, seedDefaultPreset: false);
@@ -122,7 +122,8 @@ public sealed class AgentTests
         workspace.Pacing.Reveal("atrium", new string('x', 600));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var senderWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var senderTools = new List<string>();
+        var senderTools = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var senderLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var separateLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         ModelClient FixtureModel(params string[] toolNames)
@@ -156,15 +157,16 @@ public sealed class AgentTests
         });
         using var independent = TestAgentSession.Open("chat", ":memory:", FixtureModel("lookup_fixture"), _ => { });
         sender.Pacing = independent.Pacing = workspace.Pacing;
-        var sending = sender.Run("Use the fixture tools.", "Send and then look up.", Skill(name => senderTools.Add(name)), timeout.Token);
+        var sending = sender.Run("Use the fixture tools.", "Send and then look up.", Skill(name => { senderTools.Enqueue(name); if (name == "lookup_fixture") senderLookup.TrySetResult(); }), timeout.Token);
         await senderWaiting.Task.WaitAsync(timeout.Token);
         var reading = independent.Run("Use the fixture tools.", "Look up.", Skill(_ => separateLookup.TrySetResult()), timeout.Token);
         await separateLookup.Task.WaitAsync(timeout.Token);
         Assert.IsFalse(sending.IsCompleted);
-        Assert.IsEmpty(senderTools);
+        await senderLookup.Task.WaitAsync(timeout.Token);
+        CollectionAssert.AreEqual(new[] { "lookup_fixture" }, senderTools.ToArray());
         workspace.Pacing.Watch("garden");
         await Task.WhenAll(reading, sending);
-        CollectionAssert.AreEqual(new[] { "chat_send", "lookup_fixture" }, senderTools.ToArray());
+        CollectionAssert.AreEqual(new[] { "lookup_fixture", "chat_send" }, senderTools.ToArray());
     }
 
     [TestMethod]

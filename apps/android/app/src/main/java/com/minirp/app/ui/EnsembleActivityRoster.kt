@@ -1,7 +1,5 @@
 package com.minirp.app.ui
 
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -36,11 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import com.minirp.app.R
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun EnsembleActivityRoster(
@@ -56,23 +50,18 @@ internal fun EnsembleActivityRoster(
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     var anchor by remember { mutableStateOf<Rect?>(null) }
-    val expansion = remember { Animatable(if (open) 1f else 0f) }
-    LaunchedEffect(activePage) {
-        if (!activePage) {
-            open = false
-            expansion.snapTo(0f)
-        }
-    }
+    val source = anchor
+    val motion = if (open && activePage && source != null) rememberSurfaceDismissal() else null
+    LaunchedEffect(activePage) { if (!activePage) open = false }
     EnsembleThinking(summary, avatars, images, modifier,
         onOpen = { if (activePage) open = true },
         capsuleModifier = Modifier.onGloballyPositioned { coordinates ->
             val screen = coordinates.positionOnScreen()
             if (screen.isSpecified) anchor = Rect(screen, Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
-        }.graphicsLayer { alpha = 1f - surfaceFade(expansion.value, 0f, .22f) })
+        }.graphicsLayer { alpha = 1f - surfaceFade(motion?.progress ?: 0f, 0f, .22f) })
 
-    val source = anchor
-    if (open && activePage && source != null) {
-        ActivityRosterDialog(source, expansion, { open = false }) { close ->
+    if (motion != null && source != null) {
+        ActivityRosterDialog(source, motion, { open = false }) { close ->
             ActivityRosterContent(participants, chats, activity, avatars, images, close = { close(null) },
                 debug = debug?.let { action -> { participant -> close { action(participant) } } })
         }
@@ -83,22 +72,16 @@ internal fun EnsembleActivityRoster(
 @Composable
 private fun ActivityRosterDialog(
     source: Rect,
-    expansion: Animatable<Float, *>,
+    motion: SurfaceDismissal,
     dismiss: () -> Unit,
     content: @Composable ((afterClose: (() -> Unit)?) -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<Rect?>(null) }
+    val onDismiss by rememberUpdatedState(dismiss)
 
-    fun close(after: (() -> Unit)? = null) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            expansion.animateTo(0f, surfaceTransform(enter = false, distance = expansion.value))
-            dismiss()
-            after?.invoke()
-        }
+    fun close(after: (() -> Unit)? = null) = motion.close {
+        onDismiss()
+        after?.invoke()
     }
 
     BasicAlertDialog(
@@ -113,28 +96,12 @@ private fun ActivityRosterDialog(
                 window.setWindowAnimations(0)
             }
         }
-        LaunchedEffect(target != null) {
-            if (target != null && !closing) expansion.animateTo(1f, surfaceTransform(enter = true))
-        }
-        val owner = checkNotNull(view.findViewTreeNavigationEventDispatcherOwner())
-        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
-            PredictiveBackHandler(enabled = !closing) { events ->
-                val start = expansion.value
-                try {
-                    events.collect { expansion.snapTo(start * (1f - it.progress.coerceIn(0f, 1f))) }
-                    close()
-                } catch (cancelled: CancellationException) {
-                    if (!closing) scope.launch {
-                        expansion.animateTo(1f, surfaceTransform(enter = true, distance = 1f - expansion.value))
-                    }
-                    throw cancelled
-                }
-            }
-        }
+        LaunchedEffect(target != null) { if (target != null) motion.show() }
+        WindowNavigation { motion.HandleBack(enabled = true) { onDismiss() } }
         val colors = MaterialTheme.colorScheme
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().graphicsLayer {
-                alpha = .32f * surfaceFade(expansion.value, 0f, .75f)
+                alpha = .32f * surfaceFade(motion.progress, 0f, .75f)
             }.background(colors.scrim).pointerInput(Unit) { detectTapGestures { close() } })
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp),
                 contentAlignment = Alignment.Center) {
@@ -144,7 +111,7 @@ private fun ActivityRosterDialog(
                 }) {
                     Box(Modifier.fillMaxWidth().graphicsLayer {
                         val bounds = target
-                        val t = expansion.value
+                        val t = motion.progress
                         alpha = if (bounds == null) 0f else surfaceFade(t, 0f, .25f)
                         if (bounds != null && size.width > 0f && size.height > 0f) {
                             translationX = (source.left - bounds.left) * (1f - t)
@@ -157,7 +124,7 @@ private fun ActivityRosterDialog(
                         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
                         Box(Modifier.graphicsLayer {
                             compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = surfaceFade(expansion.value, .20f, .80f)
+                            alpha = surfaceFade(motion.progress, .20f, .80f)
                         }) { content(::close) }
                     }
                 }

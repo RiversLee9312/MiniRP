@@ -54,15 +54,12 @@ public sealed partial class Engine
             {
                 if (closed) return;
                 var trace = state.GetArray("trace");
-                var first = !currentTrace.ContainsKey(id);
-                if (!RecordTrace(item, currentTrace, trace)) return;
                 if (trace.Parent is null) state["trace"] = trace;
-                if (first)
+                if (!RecordTrace(item, currentTrace, trace, world.TraceJournal, block =>
                 {
-                    var block = currentTrace[id];
                     Workspace.StampMessage(block);
                     block["_visit"] = state.GetArray("visits").LastOrDefault().GetString("id");
-                }
+                })) return;
                 traceChanged = true;
             }
         }

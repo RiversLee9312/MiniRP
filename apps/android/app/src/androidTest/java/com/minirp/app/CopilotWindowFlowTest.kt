@@ -2,9 +2,8 @@ package com.minirp.app
 
 import android.content.ContextWrapper
 import android.net.Uri
-import android.view.WindowManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -17,13 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -56,8 +58,10 @@ import com.minirp.app.data.Preferences
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.AgentRole
+import com.minirp.app.ui.CopilotChoice
 import com.minirp.app.ui.CopilotChoices
 import com.minirp.app.ui.CopilotHistorySheet
+import com.minirp.app.ui.CopilotQuestion
 import com.minirp.app.ui.CopilotState
 import com.minirp.app.ui.CopilotUpdate
 import com.minirp.app.ui.MiniRPTheme
@@ -89,6 +93,34 @@ import org.junit.rules.TemporaryFolder
 class CopilotWindowFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun ensembleQuestionRevealsTextWithoutMovingItsOptions() {
+        val label = "Check under the bench"
+        val question = mutableStateOf(CopilotQuestion("fixture", "Where should we look for the missing key?",
+            listOf(CopilotChoice(label, "Look between the bench and the wall before opening the cabinet.", 30_000, 30_000)),
+            revealMs = 30_000, startedAt = SystemClock.elapsedRealtime()))
+        var selected = -1
+        compose.setContent {
+            MiniRPTheme(darkTheme = false) {
+                CopilotChoices(CopilotState(enabled = true, question = question.value), { _, option ->
+                    selected = option
+                    true
+                })
+            }
+        }
+        val option = compose.onNodeWithTag("copilot-choice-0")
+        val prompt = compose.onNodeWithTag("copilot-question-text")
+        val before = option.fetchSemanticsNode().boundsInRoot
+        val partial = prompt.captureToImage().asAndroidBitmap()
+        compose.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        compose.runOnIdle { question.value = question.value.copy(startedAt = SystemClock.elapsedRealtime() - 30_000) }
+        val complete = prompt.captureToImage().asAndroidBitmap()
+        assertEquals(before, option.fetchSemanticsNode().boundsInRoot)
+        assertFalse(partial.sameAs(complete))
+        option.performClick()
+        compose.runOnIdle { assertEquals(0, selected) }
+    }
 
     @Test
     fun historyAndTraceUseTheSavedMessagesSceneForBranching() {
@@ -180,11 +212,7 @@ class CopilotWindowFlowTest {
     fun previewFollowsCopilotWhileSpectatingAndBackRestoresTheScene() {
         val application = compose.activity.application
         assumeTrue(application.packageName.endsWith(".qa"))
-        compose.activityRule.scenario.onActivity { activity ->
-            activity.enableEdgeToEdge()
-            @Suppress("DEPRECATION")
-            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
+        compose.activityRule.scenario.onActivity { it.configureMiniRPWindow() }
         val directory = temporary.newFolder()
         val workspace = object : ContextWrapper(application) { override fun getFilesDir() = directory }
         val preset = UUID.randomUUID().toString()
@@ -404,9 +432,29 @@ class CopilotWindowFlowTest {
                 }
                 val popup = compose.onNodeWithTag("copilot-window")
                 val composer = compose.onNodeWithTag("composer")
+                val minimize = compose.onNodeWithContentDescription(label(R.string.copilot_minimize))
+                val minimizeHint = compose.onNodeWithText(label(R.string.copilot_minimize_hint))
                 waitFor { model.state.value.ready }
                 compose.runOnIdle { model.chooseChat(preset, room) }
-                waitFor { popup.isDisplayed() && model.state.value.copilot.question != null }
+                try {
+                    waitFor { minimize.isDisplayed() && model.state.value.ensembleCamera && model.state.value.copilot.question != null }
+                } catch (timeout: ComposeTimeoutException) {
+                    val state = model.state.value
+                    throw AssertionError("Copilot failed to show the question after ${server.requestCount} model requests " +
+                        "and ${step.get()} Copilot steps (room opened=${state.chatId == room}, enabled=${state.copilot.enabled}, " +
+                        "loading=${state.roomLoading != null}, question=${state.copilot.question != null}, error=${state.error})", timeout)
+                }
+                waitFor { compose.onNodeWithTag("copilot-question").isDisplayed() }
+                assertFalse(model.state.value.copilotMinimizeHintSeen)
+                compose.onRoot().captureBottomBar("copilot-default-open")
+                minimize.performClick()
+                waitFor { popup.isDisplayed() && !model.state.value.ensembleCamera && minimizeHint.isDisplayed() }
+                assertTrue(model.state.value.copilotMinimizeHintSeen)
+                waitFor { runBlocking { preferences.load().second.optBoolean("copilot_minimize_hint_seen") } }
+                val snackbar = compose.onNodeWithTag("page-snackbar")
+                waitFor { popup.fetchSemanticsNode().boundsInRoot.bottom <= snackbar.fetchSemanticsNode().boundsInRoot.top }
+                compose.onRoot().captureBottomBar("copilot-first-minimize")
+                waitFor { !minimizeHint.isDisplayed() }
                 shareRoom(R.string.export_chat, "room-share-transcript")
                 waitFor { transcriptFile.length() > 0 && !model.state.value.archiveBusy }
                 assertEquals("room", JSONObject(transcriptFile.readLines().first()).getString("scope"))
@@ -494,7 +542,6 @@ class CopilotWindowFlowTest {
                 assertEquals(answerStatus, model.state.value.copilot.status)
                 val replyViewport = compose.onNodeWithTag("copilot-status-full-scroll")
                 val replyToggle = compose.onNodeWithTag("copilot-status-full-toggle")
-                val minimize = compose.onNodeWithContentDescription(compose.activity.getString(R.string.copilot_minimize))
                 waitFor { compose.onNodeWithText(answerStatus).isDisplayed() }
                 val replyScroll = replyViewport.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
                 assertTrue(replyScroll.maxValue() > 0f)
@@ -538,6 +585,7 @@ class CopilotWindowFlowTest {
                     startBack()
                     compose.runOnIdle { gesture.backCompleted() }
                     waitFor { popup.isDisplayed() && !model.state.value.ensembleCamera }
+                    assertFalse(minimizeHint.isDisplayed())
                 } finally {
                     compose.runOnIdle { compose.activity.navigationEventDispatcher.removeInput(gesture) }
                 }

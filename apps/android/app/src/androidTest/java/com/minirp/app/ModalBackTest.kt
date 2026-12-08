@@ -7,7 +7,6 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,7 +117,7 @@ class ModalBackTest {
         val saved = SavedModel("fixture", Choice("fixture-model", "Fixture model"))
         var visible by mutableStateOf(true)
         var dismissals = 0
-        compose.runOnIdle { compose.activity.enableEdgeToEdge() }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme {
                 Text("Model picker parent")

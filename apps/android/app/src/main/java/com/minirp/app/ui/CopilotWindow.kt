@@ -127,7 +127,11 @@ internal fun CopilotWindow(
                         else -> stringResource(R.string.copilot_idle)
                     }
                     CopilotTextTransition(status, label = "Copilot preview") { text ->
-                        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val question = info.question?.takeIf { it.text == text }
+                        val update = (if (text == info.preview) info.previewUpdate else info.update)?.takeIf { it.text == text }
+                        ReadAtPace(text, question?.revealMs ?: update?.revealMs ?: 0,
+                            question?.startedAt ?: update?.startedAt ?: 0,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     }
                 }
             }

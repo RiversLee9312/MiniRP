@@ -26,7 +26,7 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能体生成时可插入系统消息，返回 `{accepted:true}`。空闲时入队写入历史。群像模式给 `chat` 发消息时用 `participant` 选择单个角色，或用 `room` 通知房间。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 手动更新普通 Chat 或群像 Room 中指定 Chat 的标题。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → 手动更新 Room 的标题。 |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → 用标题模型根据 ChatAgent 会话重生成标题。 |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → 请 EnvAgent 通过 `world-state` 的 `set_room_title` 工具重新命名当前房间。 |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 更新当前预设的智能体搜索开关。 |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → 保存该智能体的系统提示，最多 16000 字符。另支持 `search`、`fetch`、`title`。 |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → 从带检查点的用户消息 ID 分支，并重新执行该条消息。 |

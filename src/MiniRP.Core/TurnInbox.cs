@@ -3,30 +3,21 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 /// <summary>Messages addressed to the active turn. Only the model stream is interrupted.</summary>
-internal sealed class TurnInbox(string chat, string session, Func<JsonObject, string?> accept, bool keepOpen = false,
+internal sealed class TurnInbox(string chat, string session, Func<JsonObject, string?> deliveryId, bool keepOpen = false,
     string conversation = "", string preset = "", Action<JsonObject>? queued = null, bool interruptGeneration = true,
-    Func<JsonObject, bool>? acceptsSteer = null, Func<bool>? readsSteers = null)
+    Func<JsonObject, bool>? acceptsSteer = null, Func<bool>? readsSteers = null, Action<JsonObject>? accepted = null)
 {
     internal const string QueuedBlockId = "_steer_block";
     public string Agent => session;
     internal bool ReadsSteers => readsSteers?.Invoke() ?? true;
     internal bool AcceptsSteer(JsonObject message) => acceptsSteer?.Invoke(message) ?? true;
     private readonly object gate = new();
-    private sealed record PendingInput(JsonObject Message, Lazy<string?> Accept);
-    private readonly Queue<PendingInput> queue = new();
-    private readonly List<TurnInbox> subscribers = [];
+    private MemoryDb? database;
+    internal void Bind(MemoryDb db) { lock (gate) database = db; }
     private CancellationTokenSource? generation;
     private bool sealedInbox;
     private bool systemMessagesChanged;
     private TaskCompletionSource available = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    // Each session owns its queue and generation token.
-    public TurnInbox Subscribe()
-    {
-        var subscriber = new TurnInbox(chat, session, accept, conversation: conversation, interruptGeneration: interruptGeneration);
-        lock (gate) subscribers.Add(subscriber);
-        return subscriber;
-    }
 
     public bool TryPost(string targetChat, string role, JsonObject message, string targetConversation = "", bool interrupt = false)
     {
@@ -37,50 +28,32 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
             {
                 return false;
             }
+            if (database is null) return false;
             if (queued is not null) message[QueuedBlockId] = JsonValues.NewId();
-            queued?.Invoke(message);
-            var input = new PendingInput(message, new(() => accept(message)));
-            Enqueue(input, interrupt);
-            foreach (var subscriber in subscribers) subscriber.Enqueue(input, interrupt);
-            return true;
+            var id = deliveryId(message) ?? JsonValues.NewId();
+            var input = new JsonObject { ["role"] = message.GetString("role", "user"), ["content"] = message.GetString("text") };
+            if (message.GetString("_notification_type") == "lifecycle") input["_notification_type"] = "lifecycle";
+            if (message.GetBoolean("_harness_hidden")) input["_harness_hidden"] = true;
+            if (message["attachments"] is JsonArray files) input["attachments"] = files.DeepClone();
+            AgentSession.StoreSteer(database, id, input);
         }
-    }
-
-    private void Enqueue(PendingInput input, bool interrupt)
-    {
-        lock (gate)
+        try
         {
-            if (sealedInbox) return;
-            queue.Enqueue(input);
-            available.TrySetResult();
-            if (interruptGeneration || interrupt) generation?.Cancel();
+            queued?.Invoke(message);
+            accepted?.Invoke(message);
         }
+        finally { SignalInput(interrupt); }
+        return true;
     }
 
     public bool Drain(Action<JsonObject> append, bool finish = false)
     {
-        PendingInput[] messages;
         lock (gate)
         {
-            if (queue.Count == 0)
-            {
-                sealedInbox |= finish && !keepOpen;
-                return false;
-            }
-            messages = queue.ToArray();
-            queue.Clear();
-            if (!systemMessagesChanged) available = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (systemMessagesChanged) return true;
+            sealedInbox |= finish && !keepOpen;
+            return false;
         }
-        foreach (var (message, acknowledge) in messages)
-        {
-            var delivery = acknowledge.Value;
-            var input = new JsonObject { ["role"] = message.GetString("role", "user"), ["content"] = message.GetString("text") };
-            if (delivery is not null) input["_inbox_id"] = delivery;
-            if (message["attachments"] is JsonArray files) input["attachments"] = files.DeepClone();
-            if (message.GetBoolean("_harness_hidden")) input["_harness_hidden"] = true;
-            append(input);
-        }
-        return true;
     }
 
     public void SteerSystemMessages(string owner)
@@ -99,7 +72,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
             if (sealedInbox) return false;
             systemMessagesChanged = true;
             available.TrySetResult();
-            if (interruptGeneration || interrupt) generation?.Cancel();
+            if (interruptGeneration || interrupt) _ = generation?.CancelAsync();
             return true;
         }
     }
@@ -109,7 +82,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
         lock (gate)
         {
             systemMessagesChanged = false;
-            if (queue.Count == 0) available = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            available = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
 
@@ -123,7 +96,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
         lock (gate)
         {
             generation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            if (interruptGeneration && (queue.Count > 0 || systemMessagesChanged))
+            if (interruptGeneration && systemMessagesChanged)
             {
                 generation.Cancel();
             }
@@ -143,6 +116,6 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
     public void Complete(Action<JsonObject>? append = null)
     {
         lock (gate) sealedInbox = true;
-        Drain(append ?? (_ => { }));
+
     }
 }

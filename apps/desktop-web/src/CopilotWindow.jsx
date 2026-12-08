@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DisclosureChevron, Icon, IconButton, Modal, useScrollEdgeFade } from "./ui.jsx";
-import { MessageBlock, useRevealedText } from "./Conversation.jsx";
+import { DisclosureChevron, Icon, IconButton, Modal, Slider, useScrollEdgeFade } from "./ui.jsx";
+import { MessageBlock, TraceGroup, useRevealedText } from "./Conversation.jsx";
+import { groupTraceRows } from "./trace-groups.js";
 import { send } from "./api.js";
 
 const waitingForHandoff = info => info.waiting_for_characters || info.response_queued;
@@ -15,16 +16,14 @@ export function CopilotPanel({ info, answer, disabled, t }) {
   const animating = !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     info.statusStarted + info.status_reveal_ms > performance.now();
   const revealed = visible ?? (animating ? "" : info.status);
+  const prompt = useRevealedText(question?.question, question?.reveal_ms, question?.reveal_started) ?? question?.question;
   return <section className="copilot-panel" aria-live="polite">
     {question ? <CopilotExpandedPanel key={question.id} title={question.speaker || t("copilot_question_heading")}
-      summary={question.question} t={t}>
-      <h2 dir="auto">{question.question}</h2>
+      summary={prompt} t={t}>
+      <h2 dir="auto" aria-label={question.question}><QuestionLine full={question.question}>{prompt}</QuestionLine></h2>
       <div className="copilot-question">
-        {question.options.map((option, index) => <button className="copilot-choice" type="button" key={index}
-          disabled={disabled} onClick={() => answer(index)}>
-          <span dir="auto">{option.label}</span>
-          {option.description && <small dir="auto">{option.description}</small>}
-        </button>)}
+        {question.options.map((option, index) => <CopilotOption key={index} option={option}
+          started={question.reveal_started} disabled={disabled} choose={() => answer(index)} />)}
       </div>
     </CopilotExpandedPanel> : pending ? <div className="copilot-response-placeholder" aria-hidden="true" /> :
       full ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
@@ -35,6 +34,24 @@ export function CopilotPanel({ info, answer, disabled, t }) {
         <p dir="auto">{revealed}</p>
       </div>}
   </section>;
+}
+
+function CopilotOption({ option, started, disabled, choose }) {
+  const label = useRevealedText(option.label, option.label_reveal_ms, started) ?? option.label;
+  const description = useRevealedText(option.description, option.description_reveal_ms, started) ?? option.description;
+  return <button className="copilot-choice" type="button" disabled={disabled} onClick={choose}
+    aria-label={[option.label, option.description].filter(Boolean).join(". ")}>
+    <span dir="auto"><QuestionLine full={option.label}>{label}</QuestionLine></span>
+    {option.description && <small dir="auto"><QuestionLine full={option.description}>{description}</QuestionLine></small>}
+  </button>;
+}
+
+function QuestionLine({ full, children }) {
+  if (full === children) return children;
+  return <span className="copilot-paced-line" aria-hidden="true">
+    <span>{full}</span>
+    <span>{children}</span>
+  </span>;
 }
 
 function CopilotExpandedPanel({ title, summary, t, children }) {
@@ -72,7 +89,7 @@ export function ReadingSpeedSetting({ speed, change, t }) {
   const preview = useRevealedText(sample, 1000 * Array.from(sample).length / value);
   return <div className="room-reading">
     <label>{t("room_reading_speed")}
-      <input type="range" min="4" max="80" value={value} onChange={event => setValue(Number(event.target.value))}
+      <Slider min={4} max={80} value={value} onChange={event => setValue(Number(event.target.value))}
         onPointerUp={() => { if (speed !== value) change(value); }}
         onKeyUp={() => { if (speed !== value) change(value); }} />
     </label>
@@ -138,7 +155,9 @@ export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close,
     {page?.items.length === 0 && <p className="ensemble-trace-empty">{t("ensemble_archive_empty_history")}</p>}
     {page?.items.length > 0 && <div className="ensemble-trace-list" ref={list} aria-busy={loading}>
       <div className="copilot-history-edge" ref={edge} aria-hidden="true" />
-      {page.items.map(item => {
+      {groupTraceRows(page.items, (item) => item.block).map(({ id, row: item, trace: group, conversation, suppressTrace }) => {
+        if (group) return <div key={id}><TraceGroup blocks={group} scope={{ ...scope, conversation }} expandActivity={trace}
+          {...{ locale, dark, theme, t }} /></div>;
         if (item.kind === "copilot_status") return <section key={item.id} className="copilot-history-status" data-style={item.style}>
           {item.style === "full" && <h3>{t("copilot_response")}</h3>}
           <p dir="auto">{item.text || t("copilot_status_cleared")}</p>
@@ -147,7 +166,7 @@ export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close,
           const scene = item.branch_conversation;
           const after = ["assistant", "reply_end"].includes(item.block.kind || item.block.role);
           return <div key={item.id}>
-            <MessageBlock block={item.block} nested scope={{ ...scope, conversation: scene || "" }} {...{ locale, dark, theme, t }} />
+            <MessageBlock block={item.block} suppressTrace={suppressTrace} nested scope={{ ...scope, conversation: scene || "" }} {...{ locale, dark, theme, t }} />
             {branch && scene && item.block.version && <div className="message-actions">
               <IconButton icon="fork_right" label={t(after ? "branch_chat" : "branch_edit_message")}
                 onClick={() => branch(item.block.id, after ? "reply" : "edit", scene)} />
@@ -255,6 +274,10 @@ export function CopilotWindow({ info, open, visible, t }) {
   const text = info.question?.question || (replying(info) && t("copilot_replying")) ||
     info.preview || info.status || (waiting && t("copilot_waiting_for_characters")) ||
     t(showingWork(info) ? info.scene_name ? "running" : "copilot_selecting_chat" : "copilot_idle");
+  const [revealMs, started] = info.question ? [info.question.reveal_ms, info.question.reveal_started]
+    : text === info.preview ? [info.preview_reveal_ms, info.previewStarted]
+    : text === info.status ? [info.status_reveal_ms, info.statusStarted] : [];
+  const preview = useRevealedText(text, revealMs, started) ?? text;
   return <button type="button" className="copilot-window" hidden={!visible} data-right={corner.right} data-bottom={corner.bottom}
     data-dragging={Boolean(position)} style={position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined}
     onClick={event => { if (!ignoreClick.current || event.detail === 0) open(); }}
@@ -273,6 +296,6 @@ export function CopilotWindow({ info, open, visible, t }) {
         <span className="copilot-window-working" role="img" aria-label={t(replying(info) ? "copilot_replying" : "running")} />}
     </span>
     {info.scene_name && <strong key={info.scene_name} className="copilot-changing-text" dir="auto">{info.scene_name}</strong>}
-    <span key={text} className="copilot-window-preview copilot-changing-text" dir="auto">{text}</span>
+    <span key={text} className="copilot-window-preview copilot-changing-text" dir="auto" aria-label={text}>{preview}</span>
   </button>;
 }

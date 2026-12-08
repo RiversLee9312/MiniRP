@@ -1,5 +1,10 @@
 package com.minirp.app.ui
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import com.minirp.app.core.TurnForegroundService
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.FrameLayout
@@ -18,6 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -26,6 +33,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +96,30 @@ private class EnsembleChatPreview : ViewModel() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
+    val serviceContext = LocalContext.current.applicationContext
+    androidx.lifecycle.compose.LifecycleStartEffect(model, serviceContext) {
+        var started = true
+        var controller: TurnForegroundService.RunController? = null
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (!started) return
+                controller = binder as TurnForegroundService.RunController
+                controller?.attach(this, model::setAgentForeground)
+            }
+            override fun onServiceDisconnected(name: ComponentName) {
+                controller?.detach(this)
+                controller = null
+            }
+        }
+        val bound = serviceContext.bindService(
+            Intent(serviceContext, TurnForegroundService::class.java), connection, android.content.Context.BIND_AUTO_CREATE,
+        )
+        onStopOrDispose {
+            started = false
+            controller?.detach(connection)
+            if (bound) serviceContext.unbindService(connection)
+        }
+    }
     val state by model.state.collectAsStateWithLifecycle()
     val appLocale = LocalConfiguration.current.locales[0].toLanguageTag()
     LaunchedEffect(model, appLocale) { model.refreshPluginLocale(appLocale) }
@@ -115,20 +147,19 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         onDispose { model.setPreviewWindow(null) }
     }
     val background = rememberPresetBackground(model, state)
-    MiniRPTheme(darkTheme = darkTheme, seedColor = state.appearance.themeColor?.let(::Color) ?: background?.seedColor) {
-        if (state.showOnboarding) {
+    WorkspaceEntry(
+        showOnboarding = state.showOnboarding,
+        darkTheme = darkTheme,
+        seedColor = state.appearance.themeColor?.let(::Color) ?: background?.seedColor,
+    ) { onboarding ->
+        if (onboarding) {
             FirstRunGuide(state, model, authorizeBackgroundTurns.takeIf { protection != null })
-            return@MiniRPTheme
+            return@WorkspaceEntry
         }
         if (state.ready && protection?.prompt != null && !requestingNotifications) {
             BackgroundTurnsPrompt(protection.prompt, authorizeBackgroundTurns)
         }
         val navigation = rememberNavController()
-        LaunchedEffect(navigation, model) {
-            for (page in model.branchPages) navigation.navigate(page) {
-                popUpTo<AppRoute.Chat>()
-            }
-        }
         val settingPages = remember(appLocale, state.preset, state.installedPlugins, state.pluginSettings) {
             android.util.LruCache<Pair<String, String>, PluginSetting>(8)
         }
@@ -137,6 +168,8 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         val isChat = active?.hasRoute<AppRoute.Chat>() != false
         var panel by rememberSaveable { mutableStateOf("") }
         var copilotLog by rememberSaveable(state.chatId) { mutableStateOf<Boolean?>(null) }
+        var copilotOpenedThisVisit by rememberSaveable(state.preset, state.chatId) { mutableStateOf(false) }
+        var pendingCopilotHint by rememberSaveable { mutableStateOf("") }
         var roomShare by rememberSaveable(state.chatId) { mutableStateOf(false) }
         val sceneFooter = remember(state.chatId) { mutableIntStateOf(0) }
         val roomActivityHeight = remember(state.chatId) { mutableIntStateOf(0) }
@@ -162,16 +195,27 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         } else null
         var showSubagents by rememberSaveable(state.preset, state.chatId, state.ensembleChatId) { mutableStateOf(false) }
         val isConversation = isChat || active.hasRoute<AppRoute.EnsembleChat>() || active.hasRoute<AppRoute.Copilot>()
-        val activePanel = if (state.presetEditorOpen && isConversation) "preset" else panel
-        var homeLaunch by remember { mutableStateOf<AppRoute.HomePreset?>(null) }
+        val homePreset = remember(state.preset, state.chatId) { HomePresetMotion() }
+        val activePanel = if (isConversation && state.presetEditorOpen) "preset" else panel
         DisposableEffect(navigation, model) {
             var previous = navigation.currentBackStackEntry
+            var copilotParent = navigation.previousBackStackEntry?.id
             val listener = NavController.OnDestinationChangedListener { controller, current, _ ->
                 val leavingPreset = previous?.let { entry ->
                     entry.destination.hasRoute<AppRoute.HomePreset>() ||
                         entry.destination.hasRoute<AppRoute.AgentChat>() && entry.toRoute<AppRoute.AgentChat>().role == "preset"
                 } == true
-                previous = controller.currentBackStackEntry
+                val currentEntry = controller.currentBackStackEntry
+                val previousCamera = previous?.takeIf { it.destination.hasRoute<AppRoute.Copilot>() }
+                if (previousCamera != null && copilotParent != null && copilotParent == currentEntry?.id) {
+                    val room = previousCamera.toRoute<AppRoute.Copilot>().room
+                    val live = model.state.value
+                    if (live.chatId == room && live.copilot.enabled && !live.copilotMinimizeHintSeen) {
+                        pendingCopilotHint = room
+                    }
+                }
+                if (current.hasRoute<AppRoute.Copilot>()) copilotParent = controller.previousBackStackEntry?.id
+                previous = currentEntry
                 if (leavingPreset && (current.hasRoute<AppRoute.Chat>() || current.hasRoute<AppRoute.EnsembleChat>() || current.hasRoute<AppRoute.Copilot>()) &&
                     model.state.value.presetEditorOpen) {
                     model.closePresetEditor()
@@ -181,7 +225,10 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             onDispose { navigation.removeOnDestinationChangedListener(listener) }
         }
         fun exitAgentPage(toHome: Boolean): Boolean {
-            if (model.state.value.presetEditorOpen && !model.closePresetEditor()) return false
+            if ((homePreset.presented || model.state.value.presetEditor != PresetEditorPhase.Closed) &&
+                !model.closePresetEditor()
+            ) return false
+            if (homePreset.presented) homePreset.hide()
             panel = ""
             val current = navigation.currentDestination
             if (current?.hasRoute<AppRoute.AgentChat>() == true || current?.hasRoute<AppRoute.HomePreset>() == true) {
@@ -193,12 +240,13 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         fun closePanel(): Boolean = exitAgentPage(false)
         var editTitle by rememberSaveable { mutableStateOf(false) }
         var modelPicker by rememberSaveable { mutableStateOf<AgentRole?>(null) }
+        var tierPicker by rememberSaveable { mutableStateOf<AgentModelTier?>(null) }
         var language by rememberSaveable { mutableStateOf(false) }
         val screens = rememberSaveableStateHolder()
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val showPresetHints = state.ready && state.preset.isNotBlank() && !state.presetSetupPending &&
             !state.busy && !state.preparing && activePanel.isBlank() && drawer.isClosed &&
-            modelPicker == null && !editTitle
+            modelPicker == null && tierPicker == null && !editTitle
         val homeHint: (() -> Unit)? =
             if (showPresetHints && isChat && state.chatId.isBlank() && !state.presetHomeHintSeen)
                 ({ model.markPresetHintSeen(inChat = false) }) else null
@@ -207,17 +255,14 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 ({ model.markPresetHintSeen(inChat = true) }) else null
         val scope = rememberCoroutineScope()
         val snackbars = remember { SnackbarHostState() }
-        fun open(route: AppRoute) {
-            navigation.navigate(route) {
-                // Nested declared pages share a destination type and need distinct back-stack entries.
-                launchSingleTop = route !is AppRoute.PluginPage
-            }
+        fun open(route: AppRoute, from: NavBackStackEntry? = null) {
+            navigation.pushPage(route, from)
         }
         val context = LocalContext.current
         val archives = rememberArchivePicker(model)
         val assetDownloader = rememberAssetDownloader(model, snackbars)
         val actions =
-            remember(context, navigation) { ActionsRouter(context, ::open) { language = true } }
+            remember(context, navigation) { ActionsRouter(context, { open(it) }) { language = true } }
         fun openLink(setting: PluginSetting) {
             if (setting.plugin != "base" || !actions.open(setting.url))
                 model.openSettingLink(setting)
@@ -227,40 +272,11 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             for (message in model.playerMessages) snackbars.showSnackbar(message)
         }
         if (language) LegacyLanguageSheet { language = false }
-        val sceneRoute = destination?.takeIf { it.destination.hasRoute<AppRoute.EnsembleChat>() }?.toRoute<AppRoute.EnsembleChat>()
-        val requestedScene = sceneRoute?.let { route ->
-            state.ensembleChats?.firstOrNull { it.id == route.id ||
-                route.id.isBlank() && route.privateParticipant.isNotBlank() && it.privateParticipant == route.privateParticipant }?.id
-        }
-        val ensembleSelected = state.ensembleChats != null
-        LaunchedEffect(destination?.id, state.chatId, ensembleSelected, requestedScene, state.copilot.enabled) {
-            val entry = destination ?: return@LaunchedEffect
-            if (entry.id != navigation.currentBackStackEntry?.id || !ensembleSelected) return@LaunchedEffect
-            when {
-                entry.destination.hasRoute<AppRoute.Chat>() -> model.leaveEnsembleChat()
-                entry.destination.hasRoute<AppRoute.Copilot>() -> model.showCopilotCamera(entry.toRoute<AppRoute.Copilot>().room)
-                sceneRoute != null && requestedScene != null -> model.openEnsembleChat(sceneRoute.room, requestedScene)
-            }
-        }
+        RoomPageNavigation(navigation, destination, state, model)
         fun debugCharacter(participant: String) {
             if (!state.professionalMode) return
             val direct = state.ensembleChats?.firstOrNull { it.privateParticipant == participant } ?: return
             open(AppRoute.EnsembleChat(state.chatId, direct.id, participant))
-        }
-        LaunchedEffect(destination, state.ready, state.chatId, state.ensembleChats) {
-            val entry = destination ?: return@LaunchedEffect
-            val ensembleChat = entry.takeIf { it.destination.hasRoute<AppRoute.EnsembleChat>() }
-                ?.toRoute<AppRoute.EnsembleChat>()
-            val room = ensembleChat?.room ?: entry.destination.takeIf { it.hasRoute<AppRoute.EnsembleTrace>() }
-                ?.let { entry.toRoute<AppRoute.EnsembleTrace>().room }
-                ?: entry.takeIf { it.destination.hasRoute<AppRoute.ArchivedChat>() }?.toRoute<AppRoute.ArchivedChat>()?.room
-                ?: entry.takeIf { it.destination.hasRoute<AppRoute.Copilot>() }?.toRoute<AppRoute.Copilot>()?.room
-            val missingScene = ensembleChat?.id?.takeIf { it.isNotBlank() }?.let { id ->
-                state.ensembleChats?.none { it.id == id }
-            } == true
-            if (state.ready && room != null && (room != state.chatId || missingScene)) {
-                if (navigation.currentBackStackEntry == entry) navigation.popBackStack<AppRoute.Chat>(inclusive = false)
-            }
         }
         PluginPickerHost(model.picker)
         LaunchedEffect(state.error, activePanel) {
@@ -283,18 +299,24 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 sheet,
                 sheet.currentValue == DrawerValue.Open,
                 onSelect = { preset, id ->
-                    if (!presetsFirst && canNavigate()) model.chooseChat(preset, id)
-                    scope.launch { sheet.close() }
+                    scope.launch {
+                        sheet.close()
+                        if (!presetsFirst && canNavigate()) model.chooseChat(preset, id)
+                    }
                 },
                 onSelectPreset = { preset ->
-                    if (canNavigate()) model.selectPreset(preset)
-                    scope.launch { sheet.close() }
+                    scope.launch {
+                        sheet.close()
+                        if (canNavigate()) model.selectPreset(preset)
+                    }
                 },
                 onCreateConversation = { preset, ensemble ->
-                    if (!presetsFirst && canNavigate()) {
-                        if (ensemble) model.createEnsembleRoom(preset) else model.createChat(preset)
+                    scope.launch {
+                        sheet.close()
+                        if (!presetsFirst && canNavigate()) {
+                            if (ensemble) model.createEnsembleRoom(preset) else model.createChat(preset)
+                        }
                     }
-                    scope.launch { sheet.close() }
                 },
                 onCreatePreset = {
                     scope.launch {
@@ -319,21 +341,26 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
         }
         LaunchedEffect(state.presetEditor, state.ready, destination) {
             if (!state.ready || destination == null) return@LaunchedEffect
-            val launchingHome = homeLaunch != null && state.presetEditor == PresetEditorPhase.Opening &&
-                state.preset.isNotBlank()
-            if ((state.presetEditorOpen || launchingHome) && isConversation) {
-                // Reuse the session state only after a departing instance has left composition.
-                destination?.lifecycle?.currentStateFlow?.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-                val route = homeLaunch ?: AppRoute.AgentChat("preset")
-                homeLaunch = null
-                open(route)
-            } else if (state.presetEditor == PresetEditorPhase.Closed && (active?.hasRoute<AppRoute.HomePreset>() == true ||
-                destination?.takeIf { it.destination.hasRoute<AppRoute.AgentChat>() }?.toRoute<AppRoute.AgentChat>()?.role == "preset")) {
+            if (state.presetEditorOpen && isConversation && !homePreset.presented) {
+                val entry = destination ?: return@LaunchedEffect
+                entry.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                if (model.state.value.presetEditorOpen) open(AppRoute.AgentChat("preset"), from = entry)
+            } else if (state.presetEditor == PresetEditorPhase.Closed &&
+                (active?.hasRoute<AppRoute.HomePreset>() == true ||
+                    destination?.takeIf { it.destination.hasRoute<AppRoute.AgentChat>() }?.toRoute<AppRoute.AgentChat>()?.role == "preset")) {
                 destination?.let(navigation::popPage)
             }
         }
         val agentPage: @Composable (AgentRole, NavBackStackEntry, Boolean) -> Unit = { role, entry, showTranscript ->
-            val activePage = destination == entry
+            val homeMotion = homePreset.takeIf { role == AgentRole.Preset && entry.destination.hasRoute<AppRoute.Chat>() }
+            val activePage = destination == entry && (homeMotion == null || homeMotion.presented && !homeMotion.closing)
+            fun closeEditor(toHome: Boolean = false): Boolean {
+                if (navigation.currentBackStackEntry != entry) return false
+                if (homeMotion == null) return exitAgentPage(toHome)
+                if (model.state.value.presetExitLocked) return false
+                dismissKeyboard()
+                return homeMotion.requestClose()
+            }
             val session = if (role == AgentRole.Preset) state.preset else state.chatId
             val assets = remember(model, assetDownloader, state.preset, state.chatId, role) {
                 DisplayAssets(model, assetDownloader, state.preset, if (role == AgentRole.Preset) "" else state.chatId)
@@ -352,7 +379,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             else -> null
                         }
                         if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        if (result == PresetHomeResult.Available && exitAgentPage(toHome = true)) {
+                        if (result == PresetHomeResult.Available && closeEditor(toHome = true)) {
                             // The toolbar and the card pop the same navigation entry.
                             // Reloading an already visible home would replace the
                             // conversation while the container is still shrinking.
@@ -365,7 +392,8 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 )
             } else null
             val renderConversation: @Composable (Modifier) -> Unit = { modifier ->
-                screens.SaveableStateProvider("${role.id}:$session") {
+                if (homeMotion?.composerMounted == false) Spacer(modifier)
+                else screens.SaveableStateProvider("${role.id}:$session") {
                     val draft = if (role == AgentRole.Preset) state.presetBranchDraft else state.branchDraft?.takeIf { it.agent == role }
                     AgentConversation(
                         state,
@@ -376,7 +404,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             if (!draft.system && draft.text.trim() == "/close" &&
                                 draft.files.isEmpty() && draft.quotes.isEmpty()
                             ) {
-                                navigation.currentBackStackEntry == entry && closePanel()
+                                navigation.currentBackStackEntry == entry && closeEditor()
                             } else model.sendFromPanel(role, draft)
                         },
                         { modelPicker = it },
@@ -386,6 +414,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         displayAssets = assets,
                         openUi = presetActions,
                         onRetryPresetInterview = model::retryPresetInterview,
+                        onRetryRun = { model.retryRun(role) },
                         onRetryNetwork = (model::retryRoomNetwork).takeIf {
                             role == AgentRole.World
                         },
@@ -400,7 +429,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                     role,
                     if (showTranscript) state.blocks else emptyList(),
                     assets,
-                    { if (navigation.currentBackStackEntry == entry) closePanel() },
+                    { if (navigation.currentBackStackEntry == entry) closeEditor() },
                     active = activePage,
                     locked = role == AgentRole.Preset && state.presetExitLocked,
                     canSwitchPreset = role != AgentRole.Preset || !state.presetWorking,
@@ -418,12 +447,13 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                     },
                     onSettings = { open(AppRoute.Settings) },
                     library = { library(it, true) },
-                    snackbarHost = { SnackbarHost(snackbars) },
+                    snackbarHost = { if (homeMotion?.presented != false) SnackbarHost(snackbars) },
                     conversation = renderConversation,
                 )
             }
         }
-        MiniRPDrawer(
+        WorkspaceDrawer(
+            homePreset = homePreset,
             drawerState = drawer,
             gesturesEnabled = isChat && activePanel.isBlank(),
             drawerContent = { library(drawer, false) },
@@ -431,11 +461,18 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             Surface(Modifier.fillMaxSize()) {
                 val copilotBounds = remember(state.chatId) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                 var copilotSurface by remember { mutableStateOf<String?>(null) }
+                val roomSnackbarHeight = remember { mutableIntStateOf(0) }
+                val roomSnackbar: @Composable (NavBackStackEntry) -> Unit = { entry ->
+                    SnackbarHost(snackbars, Modifier.onSizeChanged {
+                        if (navigation.currentBackStackEntry == entry) roomSnackbarHeight.intValue = it.height
+                    })
+                }
                 PageNavHost(
                     navigation,
                     startDestination = AppRoute.Chat,
                     modifier = Modifier.fillMaxSize(),
-                    backEnabled = drawer.targetValue == DrawerValue.Closed,
+                    backEnabled = !drawer.coversPage,
+                    isContainer = { it.hasRoute<AppRoute.Copilot>() },
                 ) {
                     page<AppRoute.Settings> { entry ->
                         SettingsPage(stringResource(R.string.settings), backFrom(entry), snackbars) {
@@ -443,9 +480,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                 state.pluginSettings.filter { it.plugin == "base" },
                                 state,
                                 model,
-                                onPage = {
-                                    if (navigation.currentBackStackEntry == entry) open(it)
-                                },
+                                onPage = { open(it, from = entry) },
                                 onLink = {
                                     if (navigation.currentBackStackEntry == entry) openLink(it)
                                 },
@@ -453,9 +488,12 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                     }
                     page<AppRoute.Providers> { entry ->
-                        SettingsPage(stringResource(R.string.providers), backFrom(entry), snackbars) {
-                            ProvidersScreen(state, Modifier.fillMaxSize()) { open(AppRoute.Provider(it)) }
+                        var help by rememberSaveable { mutableStateOf(false) }
+                        SettingsPage(stringResource(R.string.providers), backFrom(entry), snackbars,
+                            actions = { HelpIconButton { help = true } }) {
+                            ProvidersScreen(state, Modifier.fillMaxSize()) { open(AppRoute.Provider(it), from = entry) }
                         }
+                        if (help) SetupHelpDialog { help = false }
                     }
                     page<AppRoute.Provider> { entry ->
                         val back = backFrom(entry)
@@ -501,7 +539,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                     page<AppRoute.Plugins> { entry ->
                         SettingsPage(stringResource(R.string.plugins), backFrom(entry), snackbars) {
                             PluginsScreen(state, model, Modifier.fillMaxSize()) { plugin ->
-                                navigation.navigate(AppRoute.PluginDetails(plugin.id)) { launchSingleTop = true }
+                                open(AppRoute.PluginDetails(plugin.id), from = entry)
                             }
                         }
                     }
@@ -520,9 +558,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     state,
                                     model,
                                     onExport = { archives.export(ArchiveType.Plugin, plugin.name, "", plugin.id) },
-                                    onPage = {
-                                        if (navigation.currentBackStackEntry == entry) open(it)
-                                    },
+                                    onPage = { open(it, from = entry) },
                                     onLink = {
                                         if (navigation.currentBackStackEntry == entry) openLink(it)
                                     },
@@ -540,6 +576,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             produceState(
                                 initial, pageKey, settingPages,
                             ) {
+                                value = initial
                                 try {
                                     value = settingPages.get(pageKey)?.takeIf { plugin == "base" && (key == "notices" || key.startsWith("license-")) }
                                         ?: model.pluginPage(plugin, key).also {
@@ -563,9 +600,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     state,
                                     model,
                                     licenseIndex = plugin == "base" && key == "notices",
-                                    onPage = {
-                                        if (navigation.currentBackStackEntry == entry) open(it)
-                                    },
+                                    onPage = { open(it, from = entry) },
                                     onLink = {
                                         if (navigation.currentBackStackEntry == entry) openLink(it)
                                     },
@@ -574,7 +609,8 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                     }
                     page<AppRoute.Models> { entry ->
-                        SettingsPage(stringResource(R.string.models), backFrom(entry), snackbars) {
+                        SettingsPage(stringResource(R.string.models), backFrom(entry), snackbars,
+                            actions = { HelpIconButton(model::openModelHelp) }) {
                             ModelsScreen(
                                 state,
                                 model,
@@ -584,184 +620,224 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                     }
                     page<AppRoute.Agents> { entry ->
-                        SettingsPage(stringResource(R.string.agents_settings), backFrom(entry), snackbars) {
-                            AgentModelsScreen(state, model, Modifier.fillMaxSize()) { modelPicker = it }
+                        SettingsPage(stringResource(R.string.agents_settings), backFrom(entry), snackbars,
+                            actions = { HelpIconButton(model::openModelHelp) }) {
+                            AgentModelsScreen(state, model, Modifier.fillMaxSize(),
+                                onAssignTier = { tierPicker = it }) { modelPicker = it }
                         }
                     }
                     page<AppRoute.AgentChat> { entry ->
                         agentPage(if (entry.toRoute<AppRoute.AgentChat>().role == "env") AgentRole.World else AgentRole.Preset, entry, true)
                     }
-                    homePresetPage(navigation, title = { state.presetName }) { entry, settled ->
-                        agentPage(AgentRole.Preset, entry, settled && state.presetEditor != PresetEditorPhase.Opening)
-                    }
-                    chatHomePage({ homeLaunch = it }) { entry ->
+                    // Saved navigation state from an older version may still contain this route.
+                    page<AppRoute.HomePreset> { entry -> agentPage(AgentRole.Preset, entry, true) }
+                    page<AppRoute.Chat> { entry ->
                         val focus = LocalFocusManager.current
                         val roomLifecycle by entry.lifecycle.currentStateAsState()
                         var archiveOpen by rememberSaveable(state.chatId) { mutableStateOf(false) }
                         val archiveScroll = key(state.chatId) { rememberLazyListState() }
-                        PageScaffold(
-                            drawBehindNavigation = true,
-                            toolbarOnBackground = background != null,
-                            topBar = {
-                                ChatToolbar(
-                                    state,
-                                    onMenu = { scope.launch { drawer.open() } },
-                                    onSettings = {
-                                        focus.clearFocus()
-                                        open(AppRoute.Settings)
-                                    },
-                                    onRename = { editTitle = true },
-                                    onPanel = {
-                                        when (it) { "preset" -> model.openPresetEditor(); "env" -> open(AppRoute.AgentChat("env")); else -> panel = it }
-                                    },
-                                    onExportTranscript = {
-                                        archives.exportTranscript(state.chatName, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId))
-                                    }.takeIf { state.chatId.isNotBlank() && state.ensembleChats == null },
-                                    onShareRoom = ({ roomShare = true }).takeIf { state.ensembleChats != null },
-                                    onPresetHintSeen = chatHint.takeIf { isChat },
-                                    onBackground = background != null,
-                                    onArchive = ({ archiveOpen = true }).takeIf { state.ensembleChats != null },
-                                    onSubagents = ({ showSubagents = true }).takeIf {
-                                        state.chatId.isNotBlank() && state.ensembleChats == null
-                                    },
-                                    subagents = remember(state.blocks) { subagentCount(AgentRole.Chat, state.blocks) },
-                                    onCopilotHistory = { showCopilotLog(false) }.takeIf {
-                                        state.copilot.enabled && state.ensembleChats == null
-                                    },
-                                    onCopilotTrace = { showCopilotLog(true) }.takeIf {
-                                        state.copilot.enabled && state.ensembleChats == null && state.professionalMode
-                                    },
-                                    pauseAction = roomPauseAction,
-                                )
-                            },
-                            snackbarHost = { if (activePanel.isBlank()) SnackbarHost(snackbars) },
-                        ) {
-                            if (state.ensembleChats != null) {
-                                Box(Modifier.fillMaxSize()) {
-                                    EnsembleRoom(
-                                        state.chatId,
-                                        state.ensembleChats.orEmpty(),
-                                        state.participants,
-                                        state.ensembleActivity,
-                                        background = background,
-                                        blurBackground = state.appearance.blurBackground,
-                                        openChat = { open(AppRoute.EnsembleChat(state.chatId, it)) },
-                                        openDebug = ::debugCharacter.takeIf { state.professionalMode },
-                                        groups = state.ensembleGroups,
-                                        showActivity = environmentQuestion == null,
-                                        avatars = state.appearance.characterAvatars,
-                                        avatarImages = avatarImages,
-                                        onActivityHeight = { roomActivityHeight.intValue = it },
+                        val presetMotion = homePreset.takeIf { state.preset.isNotBlank() && state.chatId.isBlank() }
+                        val homeCovered by remember(presetMotion) {
+                            derivedStateOf { presetMotion?.progress == 1f }
+                        }
+                        val home: @Composable () -> Unit = {
+                            PageScaffold(
+                                drawBehindNavigation = true,
+                                toolbarOnBackground = background != null,
+                                topBar = {
+                                    ChatToolbar(
+                                        state,
+                                        onMenu = { scope.launch { drawer.open() } },
+                                        onSettings = {
+                                            focus.clearFocus()
+                                            open(AppRoute.Settings, from = entry)
+                                        },
+                                        onRename = { editTitle = true },
+                                        onPanel = {
+                                            if (navigation.currentBackStackEntry == entry) {
+                                                when (it) {
+                                                    "preset" -> model.openPresetEditor()
+                                                    "env" -> open(AppRoute.AgentChat("env"), from = entry)
+                                                    else -> panel = it
+                                                }
+                                            }
+                                        },
+                                        onExportTranscript = {
+                                            archives.exportTranscript(state.chatName, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId))
+                                        }.takeIf { state.chatId.isNotBlank() && state.ensembleChats == null },
+                                        onShareRoom = ({ roomShare = true }).takeIf { state.ensembleChats != null },
+                                        onPresetHintSeen = chatHint.takeIf { isChat },
+                                        onBackground = background != null,
+                                        onArchive = ({ archiveOpen = true }).takeIf { state.ensembleChats != null },
+                                        onSubagents = ({ showSubagents = true }).takeIf {
+                                            state.chatId.isNotBlank() && state.ensembleChats == null
+                                        },
+                                        subagents = remember(state.blocks) { subagentCount(AgentRole.Chat, state.blocks) },
+                                        onCopilotHistory = { showCopilotLog(false) }.takeIf {
+                                            state.copilot.enabled && state.ensembleChats == null
+                                        },
+                                        onCopilotTrace = { showCopilotLog(true) }.takeIf {
+                                            state.copilot.enabled && state.ensembleChats == null && state.professionalMode
+                                        },
+                                        pauseAction = roomPauseAction,
                                     )
-                                    AgentConversation(state.copy(copilot = CopilotState()), AgentRole.Chat, Modifier.fillMaxSize(),
-                                        model::cancel, { false }, {}, showComposer = false, showTranscript = false,
-                                        environmentQuestion = environmentQuestion)
-                                }
-                            } else if (state.chatId.isBlank() && state.presetSetupPending) {
-                                HomeGreeting(
-                                    state.presetName,
-                                    Modifier.fillMaxSize().windowInsetsPadding(
-                                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
-                                    ),
-                                    { model.openPresetEditor() },
-                                    enabled = state.ready && !state.busy && !state.preparing,
-                                )
-                            } else if (
-                                state.chatId.isBlank() &&
-                                    (state.chatMode == "ensemble" || state.chatGreeting || state.copilotPreset)
+                                },
+                                snackbarHost = { if (activePanel.isBlank()) roomSnackbar(entry) },
                             ) {
-                                val ensemble = state.chatMode == "ensemble"
-                                PresetBackdropLayout(background, Modifier.fillMaxSize(), home = true) { contrast ->
-                                    Column(
-                                        Modifier.fillMaxSize()
-                                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                                            .padding(
-                                                horizontal = if (contrast == null) 24.dp else 0.dp,
-                                                vertical = 24.dp,
-                                            ),
-                                        verticalArrangement =
-                                            Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        HomeGreeting(
-                                            state.presetName,
-                                            Modifier.fillMaxWidth(),
-                                            { model.openPresetEditor() },
-                                            enabled = state.ready && !state.busy && !state.preparing,
-                                            contrast = contrast,
-                                            onHintSeen = homeHint,
+                                if (state.ensembleChats != null) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        EnsembleRoom(
+                                            state.chatId,
+                                            state.ensembleChats.orEmpty(),
+                                            state.participants,
+                                            state.ensembleActivity,
+                                            background = background,
+                                            blurBackground = state.appearance.blurBackground,
+                                            openChat = { open(AppRoute.EnsembleChat(state.chatId, it), from = entry) },
+                                            openDebug = ::debugCharacter.takeIf { state.professionalMode },
+                                            groups = state.ensembleGroups,
+                                            showActivity = environmentQuestion == null,
+                                            avatars = state.appearance.characterAvatars,
+                                            avatarImages = avatarImages,
+                                            onActivityHeight = { roomActivityHeight.intValue = it },
                                         )
-                                        Button(
-                                            onClick = {
-                                                if (ensemble) model.createEnsembleRoom()
-                                                else model.createChat()
-                                            },
-                                            enabled = state.ready && !state.busy && !state.preparing,
+                                        AgentConversation(state.copy(copilot = CopilotState()), AgentRole.Chat, Modifier.fillMaxSize(),
+                                            model::cancel, { false }, {}, showComposer = false, showTranscript = false,
+                                            environmentQuestion = environmentQuestion)
+                                    }
+                                } else if (state.chatId.isBlank() && state.presetSetupPending) {
+                                    HomeGreeting(
+                                        state.presetName,
+                                        Modifier.fillMaxSize().windowInsetsPadding(
+                                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                                        ),
+                                        { model.openPresetEditor() },
+                                        enabled = state.ready && !state.busy && !state.preparing,
+                                    )
+                                } else if (
+                                    state.chatId.isBlank() &&
+                                        (state.chatMode == "ensemble" || state.chatGreeting || state.copilotPreset)
+                                ) {
+                                    val ensemble = state.chatMode == "ensemble"
+                                    PresetBackdropLayout(background, Modifier.fillMaxSize(), home = true) { contrast ->
+                                        Column(
+                                            Modifier.fillMaxSize()
+                                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                                .padding(
+                                                    horizontal = if (contrast == null) 24.dp else 0.dp,
+                                                    vertical = 24.dp,
+                                                ),
+                                            verticalArrangement =
+                                                Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
-                                            Text(
-                                                stringResource(
-                                                    if (ensemble) R.string.new_room
-                                                    else R.string.new_chat
-                                                )
+                                            HomeGreeting(
+                                                state.presetName,
+                                                Modifier.fillMaxWidth(),
+                                                { model.openPresetEditor() },
+                                                enabled = state.ready && !state.busy && !state.preparing,
+                                                contrast = contrast,
+                                                onHintSeen = homeHint,
                                             )
+                                            Button(
+                                                onClick = {
+                                                    if (ensemble) model.createEnsembleRoom()
+                                                    else model.createChat()
+                                                },
+                                                enabled = state.ready && !state.busy && !state.preparing,
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        if (ensemble) R.string.new_room
+                                                        else R.string.new_chat
+                                                    )
+                                                )
+                                            }
                                         }
                                     }
+                                } else
+                                    screens.SaveableStateProvider("chat:${state.conversationViewKey}") {
+                                        AgentConversation(
+                                            state,
+                                            AgentRole.Chat,
+                                            Modifier.fillMaxSize(),
+                                            model::cancel,
+                                            { draft ->
+                                                if (state.copilot.enabled) model.sendCopilot(state.chatId, state.copilot.question?.id.orEmpty(), draft)
+                                                else model.send(draft, AgentRole.Chat)
+                                            },
+                                            { modelPicker = it },
+                                            modelPicker = modelPicker,
+                                            onBranch = { model.branch(it) },
+                                            onBranchReply = { model.branch(it, afterReply = true) },
+                                            loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
+                                            onOpenPreset = { model.openPresetEditor() },
+                                            onPresetHintSeen = homeHint,
+                                            onCreatePreset = { model.openPresetEditor(create = true) },
+                                            background = background,
+                                            onCopilotAnswer = { question, option, draft ->
+                                                model.sendCopilot(state.chatId, question.id, draft, option)
+                                            },
+                                            onRetryNetwork = model::retryRoomNetwork,
+                                            onRetryRun = { model.retryRun(AgentRole.Chat) },
+                                            onRetryReadiness = model::retryCopilotReadiness,
+                                            displayAssets = remember(model, assetDownloader, state.preset, state.chatId) {
+                                                DisplayAssets(model, assetDownloader, state.preset, state.chatId)
+                                            },
+                                            openUi =
+                                                remember(model, state.chatId) {
+                                                    val chatId = state.chatId
+                                                    OpenUiInteractions(
+                                                        reply = { id, text, data ->
+                                                            model.respondToOpenUi(
+                                                                chatId,
+                                                                id,
+                                                                text,
+                                                                data,
+                                                            )
+                                                        },
+                                                        restore = { id ->
+                                                            model.openUiDraft(chatId, id)
+                                                        },
+                                                        save = { id, value ->
+                                                            model.saveOpenUiDraft(chatId, id, value)
+                                                        },
+                                                    )
+                                                }.takeUnless { state.copilot.enabled },
+                                        )
+                                    }
+                            }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(
+                                LocalHomePresetLaunch provides { launch ->
+                                    if (!isChat || drawer.coversPage || homePreset.presented ||
+                                        state.chatId.isNotBlank() || state.presetEditor != PresetEditorPhase.Closed) false
+                                    else {
+                                        presetTrace("Preset editor show requested") { homePreset.show(launch) }
+                                        true
+                                    }
+                                },
+                                LocalBackdropMotionEnabled provides (presetMotion?.presented != true),
+                            ) {
+                                Box(Modifier.then(
+                                    if (presetMotion == null) Modifier else Modifier.graphicsLayer { alpha = presetMotion.homeAlpha() }
+                                ).then(if (homeCovered) Modifier.clearAndSetSemantics {} else Modifier)) { home() }
+                            }
+                            if (presetMotion != null) {
+                                HomePresetSurface(presetMotion, state.presetName,
+                                    active = destination == entry && !drawer.coversPage, locked = state.presetExitLocked,
+                                    openEditor = { model.openPresetEditor(fromHome = true, onFailure = presetMotion::abandon) },
+                                    onClose = ::closePanel, onDismissed = presetMotion::hide) {
+                                    agentPage(AgentRole.Preset, entry,
+                                        presetMotion.transcriptReady && state.presetEditor != PresetEditorPhase.Opening)
                                 }
-                            } else
-                                screens.SaveableStateProvider("chat:${state.conversationViewKey}") {
-                                    AgentConversation(
-                                        state,
-                                        AgentRole.Chat,
-                                        Modifier.fillMaxSize(),
-                                        model::cancel,
-                                        { draft ->
-                                            if (state.copilot.enabled) model.sendCopilot(state.chatId, state.copilot.question?.id.orEmpty(), draft)
-                                            else model.send(draft, AgentRole.Chat)
-                                        },
-                                        { modelPicker = it },
-                                        modelPicker = modelPicker,
-                                        onBranch = { model.branch(it) },
-                                        onBranchReply = { model.branch(it, afterReply = true) },
-                                        loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
-                                        onOpenPreset = { model.openPresetEditor() },
-                                        onPresetHintSeen = homeHint,
-                                        onCreatePreset = { model.openPresetEditor(create = true) },
-                                        background = background,
-                                        onCopilotAnswer = { question, option, draft ->
-                                            model.sendCopilot(state.chatId, question.id, draft, option)
-                                        },
-                                        onRetryNetwork = model::retryRoomNetwork,
-                                        onRetryReadiness = model::retryCopilotReadiness,
-                                        displayAssets = remember(model, assetDownloader, state.preset, state.chatId) {
-                                            DisplayAssets(model, assetDownloader, state.preset, state.chatId)
-                                        },
-                                        openUi =
-                                            remember(model, state.chatId) {
-                                                val chatId = state.chatId
-                                                OpenUiInteractions(
-                                                    reply = { id, text, data ->
-                                                        model.respondToOpenUi(
-                                                            chatId,
-                                                            id,
-                                                            text,
-                                                            data,
-                                                        )
-                                                    },
-                                                    restore = { id ->
-                                                        model.openUiDraft(chatId, id)
-                                                    },
-                                                    save = { id, value ->
-                                                        model.saveOpenUiDraft(chatId, id, value)
-                                                    },
-                                                )
-                                            }.takeUnless { state.copilot.enabled },
-                                    )
-                                }
+                            }
                         }
                         if (archiveOpen && roomLifecycle == Lifecycle.State.RESUMED && state.ensembleChats != null) {
                             ArchivedChatPicker(load = { model.archivedChats(state.preset, state.chatId) }, scroll = archiveScroll,
                                 close = { archiveOpen = false }, open = { chat ->
-                                    open(AppRoute.ArchivedChat(state.preset, state.chatId, chat.id, chat.name))
+                                    open(AppRoute.ArchivedChat(state.preset, state.chatId, chat.id, chat.name), from = entry)
                                 })
                         }
                     }
@@ -771,6 +847,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             onDispose { if (copilotSurface == entry.id) copilotSurface = null }
                         }
                         val room = entry.toRoute<AppRoute.Copilot>().room
+                        if (destination == entry && state.chatId == room) SideEffect { copilotOpenedThisVisit = true }
                         var previousCamera by remember(entry.id) { mutableStateOf<ChatState?>(null) }
                         val liveCamera = state.takeIf { it.chatId == room && it.ensembleCamera }
                         if (liveCamera != null) SideEffect { previousCamera = liveCamera }
@@ -795,7 +872,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                 },
                                 snackbarHost = { SnackbarHost(snackbars) },
                             ) {
-                                AgentSessionOpening(cameraSnapshot != null) {
+                                AgentSessionOpening(cameraSnapshot != null, background, state.appearance.blurBackground) {
                                 screens.SaveableStateProvider("copilot:$room") {
                                     AgentConversation(
                                         state.copy(blocks = cameraSnapshot?.ensembleBlocks.orEmpty()),
@@ -809,7 +886,6 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                         onBranch = { id: String -> model.branch(id, conversation = scene) }.takeIf { scene.isNotBlank() },
                                         onBranchReply = { id: String -> model.branch(id, afterReply = true, conversation = scene) }.takeIf { scene.isNotBlank() },
                                         loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
-                                        background = background,
                                         displayAssets = remember(model, assetDownloader, state.preset, room, scene) {
                                             DisplayAssets(model, assetDownloader, state.preset, room, scene)
                                         },
@@ -838,7 +914,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         PageScaffold(
                             drawBehindNavigation = true,
                             topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.chat) }, backFrom(entry)) },
-                            snackbarHost = { SnackbarHost(snackbars) },
+                            snackbarHost = { roomSnackbar(entry) },
                         ) {
                             if (state.preset == route.preset && state.chatId == route.room) {
                                 ArchivedChatHistory(
@@ -852,11 +928,9 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                     }
                     page<AppRoute.EnsembleChat> { entry ->
-                        val (room, chatId, previousPrivatePeer) = entry.toRoute<AppRoute.EnsembleChat>()
-                        val info = state.ensembleChats?.firstOrNull {
-                            if (chatId.isNotBlank()) it.id == chatId
-                            else previousPrivatePeer.isNotBlank() && it.privateParticipant == previousPrivatePeer
-                        }
+                        val route = entry.toRoute<AppRoute.EnsembleChat>()
+                        val room = route.room
+                        val info = state.ensembleScene(route)
                         val conversation = info?.id.orEmpty()
                         val privateParticipant = info?.privateParticipant.orEmpty()
                         val privateChat = privateParticipant.isNotBlank()
@@ -871,7 +945,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         var presenceNote by rememberSaveable(room, sceneId) { mutableStateOf(false) }
                         val sceneScope = rememberCoroutineScope()
                         val setPresence: (Boolean) -> Unit = { join ->
-                            if (!presenceUpdating) {
+                            if (navigation.currentBackStackEntry == entry && !presenceUpdating) {
                                 presenceUpdating = true
                                 sceneScope.launch {
                                     try { model.setEnsemblePresence(room, sceneId, join, "") }
@@ -903,7 +977,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     onMenu = {},
                                     onBack = backFrom(entry),
                                     conversationTitle = info?.name.orEmpty(),
-                                    onTrace = ({ open(AppRoute.EnsembleTrace(room, privateParticipant)) }).takeIf { privateChat },
+                                    onTrace = ({ open(AppRoute.EnsembleTrace(room, privateParticipant), from = entry) }).takeIf { privateChat },
                                     pauseAction = roomPauseAction,
                                     onLeave = ({
                                         focus.clearFocus()
@@ -913,19 +987,25 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                     onPresenceNote = ({ presenceNote = true }).takeIf { selectionLoaded && presence != null && !presenceUpdating },
                                     onSettings = {
                                         focus.clearFocus()
-                                        open(AppRoute.Settings)
+                                        open(AppRoute.Settings, from = entry)
                                     },
                                     onRename = {},
                                     onPanel = {
-                                        when (it) { "preset" -> model.openPresetEditor(); "env" -> open(AppRoute.AgentChat("env")); else -> panel = it }
+                                        if (navigation.currentBackStackEntry == entry) {
+                                            when (it) {
+                                                "preset" -> model.openPresetEditor()
+                                                "env" -> open(AppRoute.AgentChat("env"), from = entry)
+                                                else -> panel = it
+                                            }
+                                        }
                                     },
                                     onPresetHintSeen = chatHint.takeUnless { isChat },
                                     onBackground = background != null,
                                 )
                             },
-                            snackbarHost = { if (activePanel.isBlank()) SnackbarHost(snackbars) },
+                            snackbarHost = { if (activePanel.isBlank()) roomSnackbar(entry) },
                         ) {
-                            AgentSessionOpening(selectedBlocks != null) {
+                            AgentSessionOpening(selectedBlocks != null, background, state.appearance.blurBackground) {
                                 screens.SaveableStateProvider("ensemble:$room:$sceneId") {
                                     AgentConversation(
                                         state.copy(blocks = selectedBlocks.orEmpty(), copilot = if (privateChat || editingBranch) CopilotState() else state.copilot),
@@ -939,7 +1019,6 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                                         loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
                                         onBranch = { model.branch(it, conversation = sceneId) },
                                         onBranchReply = { model.branch(it, afterReply = true, conversation = sceneId) },
-                                        background = background,
                                         displayAssets = remember(model, assetDownloader, state.preset, room, sceneId) {
                                             DisplayAssets(model, assetDownloader, state.preset, room, sceneId)
                                         },
@@ -988,7 +1067,7 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                             EnsembleMemberTrace(
                                 back = backFrom(entry),
                                 subtitle = name,
-                                snackbarHost = { SnackbarHost(snackbars) },
+                                snackbarHost = { roomSnackbar(entry) },
                                 load = { model.loadEnsembleTrace(room, participant) },
                                 active = state.ensembleActivity.any { it.participant == participant },
                                 displayAssets = DisplayAssets(model, assetDownloader, state.preset, room),
@@ -1005,7 +1084,28 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                     copilotReturnPage?.hasRoute<AppRoute.ArchivedChat>() == true || copilotReturnPage?.hasRoute<AppRoute.EnsembleTrace>() == true
                 val activeScenes = state.ensembleChats
                 if (roomPage && activeScenes != null && state.copilot.enabled) {
-                    val sceneRoute = if (sceneReturn) copilotReturnEntry?.toRoute<AppRoute.EnsembleChat>() else null
+                    val canShowWindow = !copilotPageOpen && copilotSurface == null && drawer.isClosed &&
+                        activePanel.isBlank() && environmentQuestion == null
+                    val autoOpen = roomReturn && canShowWindow && !copilotOpenedThisVisit && state.chatId.isNotBlank() &&
+                        !state.preparing && state.branchDraft?.conversation.isNullOrEmpty()
+                    val hint = stringResource(R.string.copilot_minimize_hint)
+                    fun openCopilot() {
+                        if (navigation.pushPage(AppRoute.Copilot(state.chatId), from = copilotReturnEntry)) {
+                            copilotOpenedThisVisit = true
+                            snackbars.currentSnackbarData?.takeIf { it.visuals.message == hint }?.dismiss()
+                        }
+                    }
+                    LaunchedEffect(state.preset, state.chatId, autoOpen) { if (autoOpen) openCopilot() }
+                    if (canShowWindow && !autoOpen && pendingCopilotHint.isNotBlank() &&
+                        pendingCopilotHint == state.chatId && !state.copilotMinimizeHintSeen
+                    ) {
+                        LaunchedEffect(state.chatId) {
+                            pendingCopilotHint = ""
+                            model.markCopilotMinimizeHintSeen()
+                            scope.launch { snackbars.showSnackbar(hint, withDismissAction = true, duration = SnackbarDuration.Long) }
+                        }
+                    }
+                    val sceneRoute = if (sceneReturn) copilotReturnEntry.toRoute<AppRoute.EnsembleChat>() else null
                     val debugReturn = sceneRoute != null && (sceneRoute.privateParticipant.isNotBlank() ||
                         activeScenes.any { it.id == sceneRoute.id && it.privateParticipant.isNotBlank() })
                     val windowClearance = when {
@@ -1019,13 +1119,14 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                         }
                         else -> 0.dp
                     }
+                    val snackbarClearance = with(LocalDensity.current) { roomSnackbarHeight.intValue.toDp() }
                     CopilotWindow(
                         room = state.chatId,
                         info = state.copilot,
-                        visible = !copilotPageOpen && copilotSurface == null && drawer.isClosed && activePanel.isBlank() && environmentQuestion == null,
+                        visible = canShowWindow && !autoOpen,
                         covered = copilotPageOpen || copilotSurface != null,
-                        open = { open(AppRoute.Copilot(state.chatId)) },
-                        bottomClearance = windowClearance,
+                        open = ::openCopilot,
+                        bottomClearance = if (sceneReturn) windowClearance + snackbarClearance else maxOf(windowClearance, snackbarClearance),
                         onBounds = { if (!it.isEmpty) copilotBounds.value = it },
                     )
                 }
@@ -1077,25 +1178,29 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
                 assets, onClose = { showSubagents = false },
             )
         }
-        modelPicker?.let { role ->
+        val selectedTier = tierPicker
+        (modelPicker ?: AgentRole.Chat.takeIf { selectedTier != null })?.let { role ->
+            fun dismissPicker() { modelPicker = null; tierPicker = null }
             AssignmentSheet(
                 role,
                 state,
-                onDismiss = { modelPicker = null },
+                onDismiss = ::dismissPicker,
                 onChoose = {
-                    model.assign(role, it)
-                    modelPicker = null
+                    if (selectedTier != null) model.assignTier(selectedTier, it) else model.assign(role, it)
+                    dismissPicker()
                 },
                 onUseUtility = {
                     model.inheritTierMedia(role)
-                    modelPicker = null
+                    dismissPicker()
                 },
                 onManage = {
-                    modelPicker = null
+                    dismissPicker()
+                    val fromWorkspace = isChat && !homePreset.presented
                     closePanel()
-                    if (isChat) open(AppRoute.Settings)
+                    if (fromWorkspace) open(AppRoute.Settings)
                     open(if (state.providers.isEmpty()) AppRoute.Providers else AppRoute.Models)
                 },
+                tierOverride = selectedTier,
             )
         }
         val inspectingWorld = destination?.takeIf { it.destination.hasRoute<AppRoute.AgentChat>() }
@@ -1104,6 +1209,17 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             RoomNetworkScreen(state.roomNetwork, model::retryRoomNetwork) { model.chooseChat(state.preset) }
         }
     }
+}
+
+@Composable
+private fun WorkspaceDrawer(
+    homePreset: HomePresetMotion,
+    drawerState: DrawerState,
+    gesturesEnabled: Boolean,
+    drawerContent: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    MiniRPDrawer(drawerState, gesturesEnabled && !homePreset.presented, drawerContent, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1212,6 +1328,7 @@ private fun SettingsPage(
     title: String,
     onBack: () -> Unit,
     snackbars: SnackbarHostState,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     PageScaffold(
@@ -1223,6 +1340,7 @@ private fun SettingsPage(
                         Symbol("arrow_back", stringResource(R.string.back))
                     }
                 },
+                actions = actions,
             )
         },
         snackbarHost = { SnackbarHost(snackbars) },
@@ -1301,8 +1419,8 @@ private fun TitleDialog(
                 TextButton(
                     onClick = onGenerate,
                     enabled =
-                        state.assigned(AgentRole.Title) != null &&
-                            state.blocks.any { it.user && it.role == AgentRole.Chat },
+                        state.assigned(AgentRole.World) != null &&
+                            (state.ensembleChats != null || state.blocks.any { it.user && it.role == AgentRole.Chat }),
                 ) {
                     Text(stringResource(R.string.generate_title))
                 }
@@ -1365,6 +1483,7 @@ internal fun SheetHeading(
     onBack: (() -> Unit)?,
     actions: @Composable () -> Unit,
     close: () -> Unit,
+    titleMaxLines: Int = 1,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = if (onBack == null) 12.dp else 4.dp, end = 8.dp),
@@ -1379,7 +1498,7 @@ internal fun SheetHeading(
             title,
             Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
+            maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,
         )
         actions()

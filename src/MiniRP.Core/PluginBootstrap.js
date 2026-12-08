@@ -85,6 +85,8 @@
                     state: bind("state", ["get", "set"]),
                     ...(info.development ? {
                         development: bind("development", ["run"]),
+                        manual: bind("manual", ["read"]),
+                        subagents: bind("subagents", ["run"]),
                         assetEdit: bind("assetEdit", ["binPatch", "textEdit"]),
                         research: bind("research", ["request", "local", "normalize", "backend", "register", "registerAll", "cached",
                             "recall", "selection", "metadata", "retain"]),

@@ -1,0 +1,5 @@
+{
+  "name": "Generation agent",
+  "role": "plugin-generation",
+  "instructions": "Complete the requested text generation."
+}

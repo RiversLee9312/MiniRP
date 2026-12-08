@@ -12,8 +12,8 @@ Plugins stellen aufrufbare Einstiege über Action-URLs und Ressourcen über Asse
 
 ## Actions
 
-- Eine Hook-URL hat die Form `minirp://actions/<packageName>/hooks/<id>`.
-- Eine Ereignisquellen-URL hat die Form `minirp://actions/<packageName>/events/<id>`. Nur das deklarierende Paket darf dort veröffentlichen.
+- Eine Hook-URL hat die Form `minirp://hooks/<packageName>/<id>`.
+- Eine Ereignisquellen-URL hat die Form `minirp://hooks/<packageName>/<id>`. Nur das deklarierende Paket darf dort veröffentlichen.
 
 MiniRP erzeugt `minirp://`-URLs. Adressen mit `minichat://` in älteren signierten Paketen funktionieren weiter. Actions erkennen dieselbe Ereignisquelle in beiden Schreibweisen. Die Identität eines Drittanbieterpakets ergibt sich weiterhin aus `packageName` und Zertifikat.
 - Abonnenten und aufgerufene Plugins verwenden ihre eigenen Berechtigungen. Der Host setzt `event.sender` auf den Paketnamen des Aufrufers. `event.url` ist die Hook- oder Ereignisquellen-URL dieses Aufrufs. `event.name` ist entsprechend `actions.invoke` oder `actions.publish`.
@@ -25,7 +25,7 @@ MiniRP erzeugt `minirp://`-URLs. Adressen mit `minichat://` in älteren signiert
 | `actions.publish({url, assets?})` | Veröffentlicht ein vom eigenen Plugin deklariertes Ereignis. `{accepted:true, subscribers}` enthält die Zahl der erfolgreich eingereihten Abonnenten. |
 | `actions.publishOutput({text, name?, mime?})` | Veröffentlicht das Textergebnis der Action eines Skill-Werkzeugs. Bei bis zu 8.192 Unicode-Codepunkten wird `{output}` zurückgegeben, sonst `{asset_url, size, instruction}`. Standarddateiname ist `tool-output.txt`, Typ `text/plain`. |
 | Parameter `assets` | Form: `{report:"minirp://assets/com.example.notes/report"}`. Höchstens 16 benannte URLs pro Aufruf. |
-| Plattform-Actions | Integrierte Einstellungen können `minirp://actions/minirp.app/hooks/language`, `providers`, `models` und `plugins` öffnen. Das Routing übernimmt der Client. |
+| Plattform-Actions | Integrierte Einstellungen können `minirp://hooks/minirp.app/language`, `providers`, `models` und `plugins` öffnen. Das Routing übernimmt der Client. |
 
 Actions werden asynchron zugestellt. Vereinbare für eine Antwort im Protokoll einen zweiten Hook oder eine Ereignisquelle. Veröffentliche zuerst das Daten-Asset und übergib seine URL dem Empfänger. Verschachtelte Weiterleitungen sind auf acht Ebenen begrenzt.
 
@@ -70,13 +70,13 @@ Setze `listenable: true` in der Asset-Deklaration und verweise mit `changeEvent`
     "events": ["notes-changed"],
     "handlers": { "refresh": "refresh" },
     "subscriptions": {
-      "minirp://actions/com.example.notes/events/notes-changed": "minirp://actions/com.example.notes/hooks/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
     }
   },
   "assets": [{
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://actions/com.example.notes/events/notes-changed"
+    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
   }]
 }
 ```
@@ -92,7 +92,7 @@ Der Hook erhält `url`, `source`, `sender`, `assets.asset` und `reason`. Beim Sc
 Ersetze `com.example.notes` im Beispiel durch `packageName` aus dem Manifest. Deklariere in `actions.handlers` den Eintrag `"summary": "summary"` und füge diese `assets`-Deklaration hinzu.
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/com.example.notes/hooks/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
 ```
 
 Registriere den Handler im Einstiegspunkt. Der Host übergibt `api` als zweites Argument des Handlers. Hilfsmodule können `api` als Parameter entgegennehmen.
@@ -181,4 +181,6 @@ Anhangtypen deklarieren `{id,name,mimeTypes,handler,thumbnail?}`. Der Handler be
 
 ## Wissensbibliotheken
 
-Signierte Plugins deklarieren Bibliotheken in `libraries`. `asset` und `entries` verweisen auf öffentliche Assets. `access.read` und `access.write` bestimmen die Agent-Rollen. `"*"` erlaubt alle Rollen, eine leere Liste gewährt keinen Zugriff. Fehlt die Leseliste, dürfen alle lesen. Fehlt die Schreibliste, bleibt die Bibliothek schreibgeschützt. Zum Bearbeiten sind auch Lesezugriff, ein im Preset aktives Plugin und `"writable": true` am Asset erforderlich. `search_library` zeigt an, was bearbeitet werden kann. Verwende `read_library_entry` zum Lesen und `write_library_entry` zum Ändern. Lange Texte lassen sich mit `grep` in `assets` lesen. `cache_library_research` speichert Webseiten und Suchergebnisse im bisherigen Bereich. Weltfakten bleiben beim Room oder Zweig. EnvAgent kann diese Fakten und das Preset-Wissen bearbeiten. Beim Teilen einer Asset-URL per `send_message` oder `reply` gelten weiter die Rechte des Eigentümers.
+Signierte Plugins deklarieren Bibliotheken in `libraries`. `asset` und `entries` verweisen auf öffentliche Assets. `access.read` und `access.write` bestimmen die Agent-Rollen. `"*"` erlaubt alle Rollen, eine leere Liste gewährt keinen Zugriff. Fehlt die Leseliste, dürfen alle lesen. Fehlt die Schreibliste, bleibt die Bibliothek schreibgeschützt. Zum Bearbeiten sind auch Lesezugriff, ein im Preset aktives Plugin und `"writable": true` am Asset erforderlich. `search_library` zeigt an, was bearbeitet werden kann. Verwende `read_library_entry` zum Lesen und `write_library_entry` zum Ändern. Lange Texte lassen sich mit `grep` in `assets` lesen. `cache_library_research` speichert Webseiten und Suchergebnisse im bisherigen Bereich. Weltfakten bleiben beim Room oder Zweig. EnvAgent kann diese Fakten und das Preset-Wissen bearbeiten.
+
+Mit `send_message` gehen weitere Anweisungen an die Agenten-ID in `to`. `chat_send` veröffentlicht Nachrichten im Chat. Beide Werkzeuge akzeptieren autorisierte Asset-URLs in `attachments` und erteilen Leserechte.

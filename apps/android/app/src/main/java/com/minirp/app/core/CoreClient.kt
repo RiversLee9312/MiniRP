@@ -411,9 +411,9 @@ class CoreClient(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun query(command: JSONObject, timeoutMillis: Long? = 20_000): JSONObject {
+    suspend fun query(command: JSONObject, timeoutMillis: Long? = 20_000, requestId: String = java.util.UUID.randomUUID().toString()): JSONObject {
         val asset = command.optString("op") in setOf("asset_open", "display_asset_open", "preset_background_open", "preset_avatar_open", "asset_pull")
-        val id = (if (asset) "asset:" else "") + java.util.UUID.randomUUID()
+        val id = (if (asset) "asset:" else "") + requestId
         val reply = CompletableDeferred<JSONObject>()
         replies[id] = reply
         var delivered = false

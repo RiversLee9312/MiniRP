@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const program = resolve(process.argv[2] ?? "artifacts/desktop/win-x64/minirp.exe");
 const screenshots = process.argv[3] && resolve(process.argv[3]);
-const workspace = await mkdtemp(join(tmpdir(), "minirp-attachment-fixture-"));
+const workspace = await createSmokeWorkspace("minirp-attachment-fixture-");
 const preset = "e6b38588-48ee-4404-833e-4255b7aedd97";
 const chat = "38cdeb50-c833-4a7d-b928-5167b4031765";
 const doc = "314159260001";
 const photo = "314159260002";
 const pdf = "314159260003";
 const wav = "314159260004";
+const video = "314159260005";
+const videoFixture = process.env.MINIRP_WEB_TEST_VIDEO;
 const report = Array.from({ length: 280 }, (_, i) => "Field note " + (i + 1)).join("\n") + "\nEnd of report.";
 const root = new URL("../", import.meta.url);
 const png = await readFile(new URL("assets/branding/launcher.png", root));
@@ -66,6 +68,10 @@ const attachments = [
   { id: pdf, name: "Two pages.pdf", mime: "application/pdf" },
   { id: wav, name: "Audio sample.wav", mime: "audio/wav" },
 ];
+if (videoFixture) {
+  await writeFile(join(workspace, "attachments", video), await readFile(videoFixture));
+  attachments.push({ id: video, name: "Video sample.mp4", mime: "video/mp4" });
+}
 const prompt = "Check these attachments.";
 await writeFile(join(conversationPath, chat + ".json"), JSON.stringify({
   id: chat, name: "Attachment preview fixture", preset, updated_at: new Date().toISOString(),
@@ -190,6 +196,22 @@ try {
   const audioBounds = await audioViewer.boundingBox();
   assert.ok(audioBounds.width <= 532 && audioBounds.height < 280, "Audio playback uses a compact dialog.");
   await shot("web-attachment-audio.png", audioViewer);
+  if (videoFixture) {
+    await audioViewer.getByRole("button", { name: "Next", exact: true }).click();
+    const videoViewer = page.getByRole("dialog", { name: "Video sample.mp4" });
+    const media = videoViewer.locator("video");
+    await page.waitForFunction((element) => element.readyState >= 1 && element.duration > 0, await media.elementHandle());
+    assert.equal(await media.getAttribute("controls"), null);
+    await videoViewer.getByRole("slider", { name: "Volume", exact: true }).fill("0.3");
+    assert.equal(await media.evaluate(element => element.volume), 0.3);
+    await videoViewer.getByRole("combobox", { name: "Playback speed" }).selectOption("1.5");
+    assert.equal(await media.evaluate(element => element.playbackRate), 1.5);
+    await videoViewer.getByRole("slider", { name: "Playback position" }).fill("0.25");
+    await videoViewer.getByRole("button", { name: "Play", exact: true }).click();
+    await page.waitForFunction((element) => !element.paused && element.currentTime > 0.3, await media.elementHandle());
+    await videoViewer.getByRole("button", { name: "Pause", exact: true }).click();
+    await shot("web-attachment-video.png", videoViewer);
+  }
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Audio sample.wav" }).waitFor({ state: "hidden" });
   const wideCode = page.locator(".assistant-reply pre");

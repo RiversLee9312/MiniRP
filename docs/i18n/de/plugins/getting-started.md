@@ -12,7 +12,7 @@
 
 Angenommen, eine Figur soll ihren Dienststatus melden können. Wähle ein sichtbares Ergebnis: Nach der Eingabe „Übergabe abgeschlossen“ soll genau das auf der Zustandskarte stehen. Richte Dokumentationssuche, Quelltextänderung und Test an diesem Vorgang aus. Ist ein Feld oder Verhalten unklar, lies die betreffende Originalstelle und probiere eine Eingabe aus.
 
-1. **Vertrag nachschlagen.** Rufe `activate_skill({"name":"plugin-docs"})` auf. Ab der nächsten Modellanfrage steht `plugin_docs` bereit. Verwende etwa `{"topic":"schema","query":"stateEntries","length":1000}` für Manifestfelder und `{"topic":"state","query":"state.set","length":1000}` für Zustandsänderungen. Das zurückgegebene `next_offset` dient beim nächsten Aufruf als `offset`. Behalte zum Weiterlesen `topic` bei und lasse `query` weg. `found:false` bedeutet, dass der Text nicht gefunden wurde. Versuche einen anderen Feldnamen oder ein anderes Thema.
+1. **Vertrag nachschlagen.** Rufe `activate_skill({"name":"library"})` auf. Ab der nächsten Modellanfrage steht `read_manual` bereit. Verwende etwa `{"topic":"schema","query":"stateEntries","length":1000}` für Manifestfelder und `{"topic":"state","query":"state.set","length":1000}` für Zustandsänderungen. Das zurückgegebene `next_offset` dient beim nächsten Aufruf als `offset`. Behalte zum Weiterlesen `topic` bei und lasse `query` weg. `found:false` bedeutet, dass der Text nicht gefunden wurde. Versuche einen anderen Feldnamen oder ein anderes Thema.
 2. **Zugewiesenen Quelltext öffnen.** Aktiviere `plugin-dev` und rufe `plugin_file_list({})` auf. Neue Entwürfe enthalten bereits `manifest.json` und `index.js`. Das Ergebnis nennt für jeden Paketpfad eine Asset-URL. Aktiviere `assets` und lies die Datei mit `grep` unter Angabe des unveränderten `url`, von `pattern:"^"` und eines kleinen `limit`. Ersetze dann mit `text_edit` das gerade gelesene `old_string` durch `new_string`. Erhalte die vom Host zugewiesenen `id`, `packageName` und `presetId`. Debugging und Veröffentlichung lesen jeweils die neuesten Inhalte der verknüpften Assets.
 3. **Zunächst eine Action ausführen.** Eine Action ist ein Plugin-Handler mit eigener URL. Es folgen zwei Manifestfelder des Dienststatus-Beispiels. Übernimm sie in `manifest.json` des Entwurfs, ohne Identität und Einstiegspunkt zu ändern. Ersetze `<packageName>` im Beispiel durch den Paketnamen des Projekts. `agents` erlaubt ChatAgent die Aktivierung des Skills, `parameters` beschreibt die zulässigen Werkzeugargumente.
 
@@ -31,7 +31,7 @@ Angenommen, eine Figur soll ihren Dienststatus melden können. Wähle ein sichtb
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@ Angenommen, eine Figur soll ihren Dienststatus melden können. Wähle ein sichtb
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent erstellt beide Quelldateien mit `create_asset`, wählt `text/javascript` und verknüpft sie mit `plugin_file_add` jeweils mit `index.mjs` und `lib/status.js`. Rufe nach Änderung des Manifest-Einstiegs `plugin_debug` mit `handler: "minirp://actions/<packageName>/hooks/report"` und `event: {"arguments":{"line":" 已交班 "}}` auf und prüfe, dass `line` den Wert `已交班` hat. Löse beim Migrieren älterer Entwürfe die alte Dateizuordnung erst nach erfolgreicher Prüfung des neuen Einstiegs. Prüfe nach der Veröffentlichung mit derselben Eingabe `verification`.
+PluginAgent erstellt beide Quelldateien mit `create_asset`, wählt `text/javascript` und verknüpft sie mit `plugin_file_add` jeweils mit `index.mjs` und `lib/status.js`. Rufe nach Änderung des Manifest-Einstiegs `plugin_debug` mit `handler: "minirp://hooks/<packageName>/report"` und `event: {"arguments":{"line":" 已交班 "}}` auf und prüfe, dass `line` den Wert `已交班` hat. Löse beim Migrieren älterer Entwürfe die alte Dateizuordnung erst nach erfolgreicher Prüfung des neuen Einstiegs. Prüfe nach der Veröffentlichung mit derselben Eingabe `verification`.
 
 Löse Importpfade relativ zur Datei mit `import` auf. Verwende `./` oder `../`, exakte Groß- und Kleinschreibung und die Endung `.js` oder `.mjs`. Alle Module müssen im selben signierten Paket liegen. Für ältere MiniRP-Versionen veröffentliche weiterhin einen einzelnen `.js`-Einstieg.
 
@@ -142,11 +142,11 @@ Der Host lädt nur den im Manifest angegebenen JavaScript-Einstieg. Nutze für M
 
 ## Plugin-Entwicklung in einer Vorlage delegieren
 
-Beschreibe im Vorlagengespräch den gewünschten Einstieg, das sichtbare Ergebnis und ob das Plugin bereitgestellt werden soll. Mit `subagent` delegiert PresetAgent Aufgaben, verfolgt bestehende Projekte weiter, wartet auf Ergebnisse und archiviert sie. Ein eigener PluginAgent liest je Projekt die Dokumentation, bearbeitet Quelltext, debuggt und stellt bereit. Quelldateien, Signaturidentität, Gespräch und Erinnerungen bleiben mit der Vorlage erhalten und sind nach Archivierung wiederherstellbar. Für Rollenverteilung, Suche oder Ensemble-Räume kann PresetAgent `preset-docs` aktivieren und `preset_docs` aufrufen.
+PresetAgent erstellt mit `subagents` und `subagent_spawn` einen Agenten. `template` enthält die Asset-URL einer JSON-Vorlage. Plugins deklarieren öffentliche JSON-Assets in `agentTemplates`. Jede Vorlage enthält `role`, `name` und `instructions`. Für die Plugin-Entwicklung gibt es `minirp://assets/minirp.base/agent-plugin`.
 
-`subagent_wait` liefert den momentanen Stand. Wird PluginAgent später fertig oder schlägt die Aufgabe fehl, erreicht das Ergebnis oder der Fehler den zuständigen PresetAgent als Systemnachricht. Während einer laufenden Runde unterbricht sie per steer die Modellanfrage und setzt dieselbe Runde fort. Ist die Runde beendet, startet die aktuelle Vorlage automatisch eine Folgerunde. Bei geöffneter anderer Vorlage wartet die Meldung auf das erneute Öffnen der ursprünglichen. Bereits von `subagent_wait` zurückgelieferte und verarbeitete Ergebnisse werden dedupliziert.
+Der Skill `agents` liest, bearbeitet und weist Vorlagen zu. Änderungen an Plugin-Vorlagen erzeugen eine Kopie im Preset. Beide Agenten lesen dasselbe Handbuch mit `library` und `read_manual`. Der Abschlussbericht erreicht die Inbox des übergeordneten Agenten.
 
-Bei längerer Unterbrechung der Modellverbindung erreicht die Aufgabe den Zustand `interrupted`. Nach Wiederherstellung kann PresetAgent mit `subagent_send` Folgeanweisungen an dieselbe PluginAgent-ID senden. Entwurf, Sitzung und Aufzeichnungen abgeschlossener Werkzeugaufrufe bleiben erhalten.
+Mit `send_message` gehen weitere Anweisungen an die Agenten-ID in `to`. `chat_send` veröffentlicht Nachrichten im Chat. Beide Werkzeuge akzeptieren autorisierte Asset-URLs in `attachments` und erteilen Leserechte.
 
 Aktiviere zum Hinzufügen einer Datei `assets` und schreibe neue Inhalte mit `create_asset` und `text`, oder kopiere eine vorhandene Ressource mit `source_url`. Verknüpfe das zurückgegebene `url` anschließend per `plugin_file_add` mit dem paketrelativen Pfad `path`. So werden aus temporären Ressourcen persistente Dateien. Um eine Zuordnung zu lösen, übergib `plugin_file_remove` sowohl `url` als auch `path`. Das ursprüngliche Asset bleibt erhalten.
 
@@ -156,4 +156,4 @@ Die erste Bereitstellung gilt nur für die aktuelle Vorlage. Updates behalten de
 
 ## Mit dem integrierten SDK entwickeln
 
-In der App dient `plugin-dev` zum Bearbeiten, Debuggen und Veröffentlichen von JavaScript-Plugins. Das Thema `sdk` in `plugin_docs` enthält Typdeklarationen, JavaScript-Hilfsfunktionen und das Manifest-Schema. Verknüpfe `minirp://assets/minirp.library/sdk-runtime` per `plugin_file_add` mit `lib/minirp-sdk.mjs` und importiere es im `.mjs`-Einstiegspunkt. Für die Typprüfung im Entwicklungscontainer kopierst du die SDK-Dateien mit `export_asset` ins Entwicklungsverzeichnis.
+In der App dient `plugin-dev` zum Bearbeiten, Debuggen und Veröffentlichen von JavaScript-Plugins. Das Thema `sdk` in `read_manual` enthält Typdeklarationen, JavaScript-Hilfsfunktionen und das Manifest-Schema. Verknüpfe `minirp://assets/minirp.library/sdk-runtime` per `plugin_file_add` mit `lib/minirp-sdk.mjs` und importiere es im `.mjs`-Einstiegspunkt. Für die Typprüfung im Entwicklungscontainer kopierst du die SDK-Dateien mit `export_asset` ins Entwicklungsverzeichnis.

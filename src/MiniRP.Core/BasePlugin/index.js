@@ -38,10 +38,16 @@ async function searchResearch(args, api) {
 globalThis.handlers = {
     presetCreated(event) {
         return {
-            text: "Activate the library skill and read preset_docs topics preset-creation and roleplay-dialogue to help the user create their preset. " +
+            text: "Activate the library skill and use read_manual for topics preset-creation and roleplay-dialogue to help the user create their preset. " +
                 "Speak plainly and naturally in the user's language, or the app language (" + String(event.locale || "en") +
                 ") before they write. Ask one question at a time.",
         };
+    },
+    manual(event, api) {
+        return api.manual.read(event.arguments);
+    },
+    coordinate(event, api) {
+        return api.subagents.run({ ...event.arguments, action: event.tool });
     },
     develop(event, api) {
         return api.development.run({ ...event.arguments, action: event.tool });

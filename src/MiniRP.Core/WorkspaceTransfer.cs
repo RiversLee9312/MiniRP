@@ -72,15 +72,31 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
                 var id = Stem(path);
                 if (!WorkspaceIds.IsValid(id)) continue;
                 var document = ReadObject(path);
+                var roomJournal = Path.Combine(parent, id, RunTraceJournal.FileName);
+                if (File.Exists(roomJournal))
+                {
+                    EnsureUnlinked(roomJournal, workspace.Root);
+                    new RunTraceJournal(roomJournal, workspace.Root).Restore(document);
+                    AddRecovered(path, document);
+                }
+                else Add(path);
                 contents.Room(id, document);
-                Add(path);
                 foreach (var child in Files(Path.Combine(parent, id), "*", recursive: true))
                     if (RoomFile(Relative(child).Split('/'))) Add(child);
             }
             if (kind == "save")
             {
+                var presetJournal = At("preset_sessions", preset, RunTraceJournal.FileName);
                 foreach (var path in Files(At("preset_sessions", preset), "*"))
-                    if (Path.GetFileName(path) is "agent.sqlite" or "blocks.json" or "draft.json") Add(path);
+                {
+                    if (Path.GetFileName(path) == "blocks.json" && File.Exists(presetJournal) && ReadJson(path) is JsonArray blocks)
+                    {
+                        EnsureUnlinked(presetJournal, workspace.Root);
+                        new RunTraceJournal(presetJournal, workspace.Root).Restore(blocks);
+                        AddRecovered(path, blocks);
+                    }
+                    else if (Path.GetFileName(path) is "agent.sqlite" or "blocks.json" or "draft.json") Add(path);
+                }
                 var overlays = At("plugins", PluginRuntime.WritableAssetArea);
                 if (Directory.Exists(overlays))
                     foreach (var package in Directory.EnumerateDirectories(overlays, "*", SafeFiles))
@@ -158,6 +174,15 @@ internal sealed class WorkspaceTransfer(Workspace workspace, PluginRuntime plugi
                         contents.Research(json);
                 }
             }
+        }
+
+        void AddRecovered(string path, JsonNode document)
+        {
+            EnsureUnlinked(path, workspace.Root);
+            var snapshot = Path.Combine(stage.Path, JsonValues.NewId() + ".json");
+            AtomicFile.Write(snapshot, JsonValues.Serialize(document));
+            sources.Add(Relative(path), snapshot);
+            contents.Collect(document);
         }
 
         void AddCompressed(string path)

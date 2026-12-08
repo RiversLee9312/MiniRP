@@ -187,7 +187,7 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
         var received = false;
         try
         {
-            var reply = await channel.Reader.ReadAsync(deadline?.Token ?? ct);
+            var reply = await channel.Reader.ReadAsync(deadline?.Token ?? ct).ConfigureAwait(false);
             received = true;
             if (reply.GetString("error") is { Length: > 0 } error) throw new PlatformError(kind, error);
             var result = reply.GetObject("result");

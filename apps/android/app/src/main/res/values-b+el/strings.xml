@@ -244,6 +244,7 @@
     <string name="copilot_idle">Σε αδράνεια</string>
     <string name="copilot_waiting_for_characters">Αναμονή μέχρι να είναι έτοιμοι οι άλλοι χαρακτήρες</string>
     <string name="copilot_minimize">Ελαχιστοποίηση του Copilot</string>
+    <string name="copilot_minimize_hint">Πάρε μέρος στην ιστορία μέσω του Copilot. Επίλεξε το αιωρούμενο παράθυρο του Copilot για να το ανοίξεις ξανά.</string>
     <string name="copilot_history">Ιστορικό Copilot</string>
     <string name="copilot_trace">Ίχνος Copilot</string>
     <string name="copilot_showing">Εμφανίζεται %1$s</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Αναπαραγωγή</string>
     <string name="audio_pause">Παύση</string>
     <string name="audio_position">Θέση αναπαραγωγής</string>
+    <string name="audio_volume">Ένταση ήχου</string>
+    <string name="media_playback_speed">Ταχύτητα αναπαραγωγής</string>
     <string name="transcript_position">Κύλιση ιστορικού συνομιλίας</string>
     <string name="browser_runtime_title">Περιβάλλον εκτέλεσης προγράμματος περιήγησης</string>
     <string name="browser_runtime_explanation">Το MiniRP χρειάζεται το CEF για το παράθυρο της διεπαφής ιστού και την τοπική ανάκτηση σελίδων. Μέγεθος λήψης: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">Νέος έλεγχος ετοιμότητας χαρακτήρων</string>
     <string name="room_story_advancing">Η ιστορία εξελίσσεται</string>
     <string name="share_room">Κοινοποίηση δωματίου</string>
+    <string name="model_media_input">Είσοδος πολυμέσων</string>
 </resources>

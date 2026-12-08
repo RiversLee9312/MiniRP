@@ -252,6 +252,7 @@
     <string name="copilot_idle">خامل</string>
     <string name="copilot_waiting_for_characters">بانتظار جاهزية الشخصيات الأخرى</string>
     <string name="copilot_minimize">تصغير Copilot</string>
+    <string name="copilot_minimize_hint">شارك في القصة عبر Copilot. اختر نافذة Copilot العائمة لفتحها مجددًا.</string>
     <string name="copilot_history">سجل Copilot</string>
     <string name="copilot_trace">تتبّع Copilot</string>
     <string name="copilot_showing">عرض %1$s</string>
@@ -303,6 +304,8 @@
     <string name="audio_play">تشغيل</string>
     <string name="audio_pause">إيقاف مؤقت</string>
     <string name="audio_position">موضع التشغيل</string>
+    <string name="audio_volume">مستوى الصوت</string>
+    <string name="media_playback_speed">سرعة التشغيل</string>
     <string name="transcript_position">تمرير سجل المحادثة</string>
     <string name="browser_runtime_title">بيئة تشغيل المتصفح</string>
     <string name="browser_runtime_explanation">يحتاج MiniRP إلى CEF لفتح نافذة واجهة الويب وجلب الصفحات محليًا. حجم التنزيل %1$s ميبيبايت.</string>
@@ -330,4 +333,5 @@
     <string name="copilot_retry_readiness">إعادة طلب تأكيد جاهزية الشخصيات</string>
     <string name="room_story_advancing">القصة تتقدم</string>
     <string name="share_room">مشاركة الغرفة</string>
+    <string name="model_media_input">إدخال الوسائط</string>
 </resources>

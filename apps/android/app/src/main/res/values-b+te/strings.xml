@@ -236,6 +236,7 @@
     <string name="copilot_idle">నిష్క్రియం</string>
     <string name="copilot_waiting_for_characters">ఇతర పాత్రలు సిద్ధమయ్యే వరకు వేచి ఉంది</string>
     <string name="copilot_minimize">Copilotను చిన్నది చేయండి</string>
+    <string name="copilot_minimize_hint">Copilot ద్వారా కథలో పాల్గొనండి. మళ్లీ తెరవడానికి Copilot తేలియాడే విండోను ఎంచుకోండి.</string>
     <string name="copilot_history">Copilot చరిత్ర</string>
     <string name="copilot_trace">Copilot ట్రేస్</string>
     <string name="copilot_showing">%1$s చూపిస్తోంది</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">ప్లే చేయండి</string>
     <string name="audio_pause">పాజ్ చేయండి</string>
     <string name="audio_position">ప్లేబ్యాక్ స్థానం</string>
+    <string name="audio_volume">శబ్ద స్థాయి</string>
+    <string name="media_playback_speed">ప్లేబ్యాక్ వేగం</string>
     <string name="transcript_user_message">వినియోగదారు సందేశం</string>
     <string name="transcript_assistant_reply">సహాయకుడి జవాబు</string>
     <string name="transcript_interjection">మధ్యలో పంపిన సందేశం</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">పాత్రలు సిద్ధంగా ఉన్నాయో మళ్లీ చూడండి</string>
     <string name="room_story_advancing">కథ ముందుకు సాగుతోంది</string>
     <string name="share_room">గదిని షేర్ చేయండి</string>
+    <string name="model_media_input">మీడియా ఇన్‌పుట్</string>
 </resources>

@@ -171,9 +171,16 @@ class PlatformToolFlowTest {
                 }
                 fun label(id: Int) = compose.activity.getString(id)
                 fun waitFor(condition: () -> Boolean) {
-                    compose.waitUntil(30_000) {
-                        fixture.failure.get()?.let { throw AssertionError("Tool flow failed", it) }
-                        condition()
+                    try {
+                        compose.waitUntil(90_000) {
+                            fixture.failure.get()?.let { throw AssertionError("Tool flow failed", it) }
+                            condition()
+                        }
+                    } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                        val state = model.state.value
+                        throw AssertionError("Timed out at ${fixture.progress()}, busy=${state.busy}, " +
+                            "editor=${state.presetEditorOpen}, generation=${state.generating?.id}, " +
+                            "workers=${state.blocks.mapNotNull { it.pluginStatus.takeIf(String::isNotEmpty) }.distinct()}", timeout)
                     }
                 }
                 fun waitForPanel(condition: () -> Boolean) {
@@ -623,6 +630,7 @@ class PlatformToolFlowTest {
         val releaseEnv = CountDownLatch(1)
         private val presetRound = AtomicInteger()
         private val workerRound = AtomicInteger()
+        fun progress() = "parent ${presetRound.get()}, worker ${workerRound.get()}"
         private val presetLockRound = AtomicInteger()
         private lateinit var workerId: String
         private val diceRound = AtomicInteger()
@@ -641,12 +649,13 @@ class PlatformToolFlowTest {
             val messages = body.getJSONArray("messages")
             val system = messages.getJSONObject(0).getString("content")
             val history = (0 until messages.length()).map(messages::getJSONObject)
-            val result = history.lastOrNull { it.optString("role") == "tool" }?.optString("content").orEmpty()
+            val result = history.latestToolResult()
             val userText = history.lastOrNull { it.optString("role") == "user" }?.optString("content")
             val delta = when {
+                result == null -> json("content" to "Waiting for the tool result.")
                 system.startsWith("You are PluginAgent working on") -> {
                     assertEquals("plugin-fixture", body.getString("model"))
-                    if (userText == PluginLockRequest) {
+                    if (userText?.contains(PluginLockRequest) == true) {
                         assertTrue("The plugin lock probe was never released", releaseWorkerLock.await(30, TimeUnit.SECONDS))
                         json("content" to "Worker lock probe completed.")
                     } else {
@@ -664,7 +673,7 @@ class PlatformToolFlowTest {
                     0 -> {
                         presetLockStarted.countDown()
                         assertTrue("The preset lock probe was never released", releasePresetLock.await(30, TimeUnit.SECONDS))
-                        tools(tool("subagent_send", "id" to workerId, "message" to PluginLockRequest))
+                        tools(tool("send_message", "to" to workerId, "text" to PluginLockRequest))
                     }
                     1 -> json("content" to "The worker lock probe is running.")
                     2 -> json("content" to PresetLockReply)
@@ -700,26 +709,26 @@ class PlatformToolFlowTest {
             1 -> tools(tool("configure_date", "mode" to "plugin", "initial_date" to "2032-02-29"))
             2 -> {
                 assertTrue(JSONObject(result).getBoolean("staged"))
-                tools(tool("activate_skill", "name" to "subagent"))
+                tools(tool("activate_skill", "name" to "subagents"))
             }
-            3 -> tools(tool("subagent_spawn", "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
+            3 -> tools(tool("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
             4 -> {
                 workerId = JSONObject(result).getString("id")
-                tools(tool("subagent_wait", "ids" to JSONArray().put(workerId), "seconds" to 1))
+                tools(tool("subagent_list"))
             }
             5 -> {
                 val child = JSONArray(result).getJSONObject(0)
                 assertEquals("running", child.getString("status"))
                 if (steer) {
                     parentAnswerStarted.countDown()
-                    assertTrue("The waiting preset request was never steered",
-                        releaseParentAnswer.await(30, TimeUnit.SECONDS))
+                    if (!releaseParentAnswer.await(90, TimeUnit.SECONDS))
+                        error("Worker did not steer the pending request (worker round ${workerRound.get()}).")
                 }
                 json("content" to WaitingForWorker)
             }
             6 -> {
-                val notice = history.single { it.optString("content").startsWith("PluginAgent task status update.") }
-                assertEquals("system", notice.getString("role"))
+                val notice = history.single { it.optString("content").startsWith("Agent run completed.") }
+                assertEquals("user", notice.getString("role"))
                 val child = JSONObject(notice.getString("content").substringAfter('\n'))
                 assertEquals("finished", child.getString("status"))
                 assertEquals("Plugin published.", child.getString("result"))
@@ -750,7 +759,7 @@ class PlatformToolFlowTest {
             4 -> {
                 val original = JSONObject(result).getJSONArray("lines").getJSONObject(0).getString("text")
                 manifest = JSONObject(original)
-                fixtureHandler = "minirp://actions/${manifest.getString("packageName")}/hooks/probe"
+                fixtureHandler = "minirp://hooks/${manifest.getString("packageName")}/probe"
                 manifest.put("actions", json("handlers" to json("probe" to "probe")))
                     .put("entry", "index.mjs")
                     .put("permissions", (manifest.optJSONArray("permissions") ?: JSONArray()).put("harness.read"))

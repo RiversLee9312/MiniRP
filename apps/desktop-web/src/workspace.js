@@ -1,7 +1,7 @@
 import { subagentKind } from "./subagent-traces.js";
 
 export const initial = {
-  ready: false, busy: false, generating: {}, preset: "", chat: "", conversation: "",
+  ready: false, busy: false, generating: {}, recoverableRuns: {}, preset: "", chat: "", conversation: "",
   roomLoading: null, roomNetwork: "", copilot: {}, ensembleCamera: false,
   config: {}, title: "", presets: [], chats: [], ensemble: null, participants: [],
   privateParticipant: "", ensembleActivity: {},
@@ -41,7 +41,10 @@ function publicMessages(blocks) {
   return blocks.filter(publicMessage).map(block => startReveal(withoutTrace(block)));
 }
 
-function startReveal(message) {
+function startReveal(message, previous) {
+  if (!message) return message;
+  if (previous?.reveal_started !== undefined && previous.id === message.id)
+    return { ...message, reveal_started: previous.reveal_started };
   return message.reveal_ms > 0
     ? { ...message, reveal_started: performance.now() - (message.reveal_elapsed_ms || 0) }
     : message;
@@ -203,19 +206,19 @@ function applyEvent(state, event, editing) {
     case "home":
       return { ...state, chats: state.preset === event.preset ? state.chats : [], preset: event.preset,
         config: event.config, chat: "", title: "", conversation: "", ensemble: null, participants: [], copilot: {}, ensembleCamera: false,
-        privateParticipant: "", ensembleActivity: {}, roomNetwork: "",
+        privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: split(), history: {}, draft: null, presetDraft: null };
     case "loaded":
       return { ...state, preset: event.preset, config: event.config, chat: event.chat.id, title: event.chat.name,
         conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: event.ensemble_chats, ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
-        privateParticipant: "", roomNetwork: "",
+        privateParticipant: "", roomNetwork: "", recoverableRuns: {},
         ensembleActivity: (event.activity || []).reduce(updateEnsembleActivity, {}),
         panes: split(event.chat.blocks), ...snapshotHistory(state, event, ["chat", "env", "preset"], true),
         draft: event.draft || null, presetDraft: null };
     case "preset_opened": {
       const selected = event.selected || event.created;
       const current = selected ? { ...state, chat: "", conversation: "", ensemble: null, participants: [], title: "", draft: null, copilot: {}, ensembleCamera: false,
-        privateParticipant: "", ensembleActivity: {}, roomNetwork: "",
+        privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: split(), chats: state.preset === event.preset ? state.chats : [] } : state;
       return { ...current, preset: event.preset, config: event.config || state.config, opened: state.opened + 1,
         presetDraft: event.draft || null,
@@ -224,8 +227,11 @@ function applyEvent(state, event, editing) {
     case "copilot_state":
       if (event.chat !== state.chat || event.preset !== state.preset) return state;
       return { ...state, copilot: { ...event,
+        question: startReveal(event.question, state.copilot.question),
         statusStarted: event.status_id && event.status_id === state.copilot.status_id
           ? state.copilot.statusStarted : performance.now() - (event.status_elapsed_ms || 0),
+        previewStarted: event.preview_id && event.preview_id === state.copilot.preview_id
+          ? state.copilot.previewStarted : performance.now() - (event.preview_elapsed_ms || 0),
       }, ensembleCamera: event.enabled && state.ensembleCamera };
     case "ensemble_branch_opened":
       return event.chat === state.chat && state.draft ? { ...state, draft: { ...state.draft, conversation: event.conversation } } : state;
@@ -233,10 +239,15 @@ function applyEvent(state, event, editing) {
       return event.chat === state.chat && event.consumed_branch_draft ? { ...state, draft: null } : state;
     case "room_question":
       if (event.chat !== state.chat || event.preset !== state.preset) return state;
-      return { ...state, roomQuestion: event.question ? { ...event.question, speaker: event.speaker, room: event.chat } : null };
+      return { ...state, roomQuestion: event.question
+        ? { ...startReveal(event.question, state.roomQuestion), speaker: event.speaker, room: event.chat }
+        : null };
     case "room_pause":
       return event.chat === state.chat && event.preset === state.preset
         ? { ...state, roomPause: { room: event.chat, paused: event.paused } } : state;
+    case "run_recovery":
+      return event.preset === state.preset && (event.agent === "preset" || event.chat === state.chat)
+        ? { ...state, recoverableRuns: { ...state.recoverableRuns, [event.agent]: event.available === true } } : state;
     case "room_network":
       return event.chat === state.chat && event.preset === state.preset
         ? { ...state, roomNetwork: event.state } : state;

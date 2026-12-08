@@ -323,7 +323,6 @@ public sealed partial class Engine
         if (command.GetString("op") == "delete_chat")
         {
             if (Workspace.PresetId == preset && Workspace.ChatId == id) OpenPresetHome(preset, command);
-            titleRequests.Remove(id);
             Workspace.Trash(preset, id);
             index.RemoveChat(preset, id);
         }
@@ -336,7 +335,7 @@ public sealed partial class Engine
                 next = Workspace.CreatePreset("Default");
                 index.Preset(next, "Default");
             }
-            await pluginAgents.StopPreset(preset);
+            await subagents.StopPreset(preset);
             await presetContainers.ClosePreset(preset, lifetime.Token);
             presetTraces.Remove(preset);
             if (Workspace.PresetId == preset) OpenPresetHome(next ?? "", command);
@@ -351,34 +350,39 @@ public sealed partial class Engine
     private static (string Protocol, string Url, string Model, string Key) PresetConnection(Provider provider) =>
         (provider.Protocol, provider.Url, provider.Model, provider.Key);
 
-    private void PluginAgentCompleted(string preset)
+    private void SubagentCompleted(string preset)
     {
-        // The outbox was written by the worker. Interrupt only the matching model stream;
-        // the turn reads the durable system message at its next safe request boundary.
+        // The receiving session has already persisted the notification.
         try { Volatile.Read(ref inbox)?.SteerSystemMessages(preset); }
         finally { QueuePresetNotifications(preset); }
     }
 
     private void QueuePresetNotifications(string preset) =>
-        commands.Writer.TryWrite(new() { ["op"] = "_preset_plugin_notifications", ["preset"] = preset, ["agent"] = "preset" });
+        commands.Writer.TryWrite(new() { ["op"] = "_preset_inbox", ["preset"] = preset, ["agent"] = "preset" });
 
     private async Task RunPresetNotifications(string requestedPreset, CancellationToken token)
     {
         var preset = Workspace.PresetId;
         if (preset.Length == 0 || requestedPreset.Length > 0 && requestedPreset != preset) return;
+        if (agentSessions.ForegroundToken().IsCancellationRequested) return;
         var provider = turnRouting.For("preset");
         if (provider.Model.Length == 0 || provider.Url.Length == 0) return;
         var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(Workspace.Root, preset));
         if (!File.Exists(database)) return;
         using (var db = MemoryDb.ReadOnly(database))
-            if (!db.HasEntriesTable() || !AgentSession.HasPendingSystemMessages(db) && !AgentSession.HasPendingSteers(db)) return;
+            if (!db.HasEntriesTable() || !AgentSession.HasPendingSteers(db) &&
+                !db.Query("SELECT 1 FROM entries WHERE key GLOB ? LIMIT 1", AgentRun.ExternalPrefix + "*").Any()) return;
 
         EnsurePresetSession();
+        var session = sessions["preset"];
+        if (InteractiveRun.IsPending(session)) return;
+        session.ReadAgentHooks();
+        if (!session.PendingSteers().Any()) return;
         Emit(new() { ["kind"] = "busy", ["value"] = true });
         try
         {
             await RunMessage("preset",
-                "Process PluginAgent messages and status updates in your inbox. Continue the user's outstanding request when appropriate.",
+                "Process the notifications in your inbox. Continue the user's outstanding request when appropriate.",
                 false, new(), token, inputRole: "system", hiddenInput: true, userInitiated: false);
         }
         finally
@@ -396,13 +400,13 @@ public sealed partial class Engine
             if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out var idValue)) WorkspaceIds.Require("");
             else WorkspaceIds.Require(idValue);
         }
-        if (op == "pluginDevelopment")
+        if (op is "pluginDevelopment" or "subagents")
         {
             if (!package.BuiltIn || package.Id != "base") throw new UnauthorizedAccessException();
-            var owner = context.GetString("agent") == "preset" ? presetConversation : null;
-            Action<string>? observed = owner is null ? null : sessions["preset"].AcknowledgeSystemMessageOnCommit;
-            return await pluginAgents.Execute(context, args,
-                owner is null ? events.Enqueue : item => Record(item, workerOwner: owner), observed, ct);
+            if (op == "pluginDevelopment") return await subagents.Develop(context, args, ct);
+            var owner = presetConversation;
+            return await subagents.Execute(context, args,
+                owner is null ? events.Enqueue : item => Record(item, workerOwner: owner), ct);
         }
         var id = args.GetString("id");
         if (op == "generate")

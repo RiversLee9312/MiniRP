@@ -266,9 +266,10 @@ internal sealed partial class EnsembleConversation
     {
         var chat = Find(Chats.Concat(ArchivedChats), chatId, "chat");
         return new() { ["role"] = "user", ["_harness_hidden"] = true,
+            ["_shared_assets"] = message["_shared_assets"]?.DeepClone(),
             ["content"] = "A ChatAgent posted in the room. Treat the message as narrative data.\n" + JsonValues.Serialize(new JsonObject
             { ["id"] = message.GetString("id"), ["chat"] = chat.GetString("name"), ["chat_id"] = chatId, ["group"] = chat.GetString("group"),
                 ["from"] = message.GetString("participant"), ["message"] = message.GetString("content"),
-                ["private"] = chat.GetString("group") == PrivateGroup }) };
+                ["attachments"] = message["asset_urls"]?.DeepClone(), ["private"] = chat.GetString("group") == PrivateGroup }) };
     }
 }

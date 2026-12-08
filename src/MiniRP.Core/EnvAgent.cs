@@ -1,13 +1,18 @@
 using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
-public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? web = null)
+public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? web = null,
+    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle = null)
 {
     public async Task<string> Run(string input, bool advanceRequested, CancellationToken ct, JsonArray? attachments = null,
         string inputRole = "user", bool allowSilence = false, bool privateInput = false, string? inputId = null)
     {
-        var initial = world.State;
-        var state = (JsonObject)initial.DeepClone();
+        var interaction = InteractiveRun.For(session);
+        var checkpoint = interaction?.ReadStage();
+        var initial = checkpoint?["initial"] as JsonObject ?? world.State;
+        var state = (JsonObject)(checkpoint?["staged"] as JsonObject ?? initial).DeepClone();
+        if (interaction is not null)
+            interaction.CaptureStage = () => new() { ["initial"] = initial.DeepClone(), ["staged"] = state.DeepClone() };
         var tools = new JsonArray(
             Tools.Define("inspect_world", "Inspect the phase and room calendar. Look up established facts with search_library."),
             Tools.Define("set_phase", "Set current world state.", new()
@@ -18,6 +23,10 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
             {
                 ["date"] = Tools.String()
             }, "date"));
+        if (updateTitle is not null)
+            tools.AddNode(Tools.Define("set_room_title",
+                "Set the current room's concise display title in the user's language. Set replace_manual only when the user explicitly asks to rename or regenerate a manually chosen title.",
+                new() { ["title"] = Tools.String(), ["replace_manual"] = Tools.Boolean() }, "title"));
         if (session.Assets is null)
             foreach (var tool in RoomFacts.CompatibilityTools()) tools.AddNode(tool);
         if (!world.AgenticSearch)
@@ -27,7 +36,7 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
                 ["guidance"] = Tools.String()
             }, "guidance"));
         }
-        Task<JsonNode?> Apply(string name, JsonObject a, CancellationToken _)
+        Task<JsonNode?> Apply(string name, JsonObject a, CancellationToken token)
         {
             string Required(string key) => string.IsNullOrWhiteSpace(a.GetString(key)) ? throw new ArgumentException(key + " required") : a.GetString(key);
             if (name == "inspect_world")
@@ -37,9 +46,12 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
                     ["phase"] = state.GetString("phase"),
                     ["sim_date"] = WorldCalendar.Render(WorldCalendar.Date(world.Config, state, WorldCalendar.Today)),
                     ["date_mode"] = WorldCalendar.Mode(world.Config),
+                    ["title"] = world.Chat.GetString("name"),
                     ["facts_library"] = RoomFacts.Library
                 });
             }
+            if (name == "set_room_title" && updateTitle is not null)
+                return updateTitle(Required("title"), a.GetBoolean("replace_manual"), token);
 
             if (name == "set_chat_search_guidance" && !world.AgenticSearch)
             {
@@ -75,6 +87,8 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
             (advanceRequested ? "The caller has asked you to consider advancing the story this turn. " : "") +
             "The room calendar follows the real date or advances through a plugin. Use set_date only for an explicit date change, including during story advancement.\n" +
             world.WorldText + "\nStage policy:\n" + JsonValues.Serialize(world.Config["stage"]);
+        if (updateTitle is not null)
+            system += "\nYou own this room's display title. Use set_room_title when a title is requested, when play establishes a topic for an untitled room, or when an automatic title is no longer accurate. Keep it concise and grounded in the story or conversation. A title request alone never advances the story. Preserve user-chosen titles unless the user requests a new one.";
         if (world.Mode == "ensemble")
             system += "\nManage public group chats with ensemble-management. Inspect existing chats and members first. " +
                 "Create a chat when the story needs a new group, change its members when who can participate changes, " +
@@ -91,7 +105,7 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
         var reference = world.Mode == "ensemble" ? null : "Conversation reference:\n" + session.ToolText(JsonValue.Create(world.Conversation));
         var research = web is not null && session.Assets is not null ? new SearchTurn("direct", "", world, session) : null;
         Task<JsonObject> Ask() => session.Run(system + "\n" + world.AgentPrompt("env"), input,
-            new AgentSkill("world-state", "Inspect and edit the staged world state.", tools, Apply, Required: true), ct,
+            new AgentSkill("world-state", "Inspect and edit the staged world state.", tools, Apply, Required: true) { UsesSessionState = true }, ct,
             attachments: attachments, inputRole: inputRole, reference: reference, privateInput: privateInput, inputId: inputId);
         var assets = session.Assets;
         if (assets is not null) assets.StagedFacts = state;
@@ -109,13 +123,7 @@ public sealed class EnvAgent(Workspace world, AgentSession session, PageSource? 
             lock (world.RoomGate)
             {
                 // A room character may have committed research while the world turn was running.
-                var current = (JsonObject)world.State.DeepClone();
-                foreach (var key in initial.Select(item => item.Key).Union(state.Select(item => item.Key)))
-                {
-                    if (JsonNode.DeepEquals(initial[key], state[key])) continue;
-                    if (!state.TryGetPropertyValue(key, out var value)) current.Remove(key);
-                    else current[key] = JsonValues.Clone(value);
-                }
+                var current = InteractiveRun.Merge(world.State, initial, state);
                 research?.MergeInto(current);
                 world.Commit(current);
             }

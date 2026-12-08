@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
 import { Confirm, DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
-import { modelMetadata, Models } from "./ModelSettings.jsx";
+import { modelMetadata, Models, routedModel } from "./ModelSettings.jsx";
+import { ModelHelp } from "./ModelHelp.jsx";
 import { PluginMarkdown, PluginSetting, settingTitle, useSettingPageRequest } from "./WorkspaceTools.jsx";
 import { ReadingSpeedSetting } from "./CopilotWindow.jsx";
 
@@ -46,15 +47,34 @@ function Language({ preferences, change, t }) {
   </div>;
 }
 
+function providerUrlError(value) {
+  if (!value.trim()) return "required_field";
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return "";
+  } catch { /* The field renders the localized message. */ }
+  return "invalid_url";
+}
+
 function ProviderEditor({ value, change, templates, t, submit, remove, saving }) {
   const [showKey, setShowKey] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [model, setModel] = useState("");
   const [failure, setFailure] = useState("");
+  const [urlError, setUrlError] = useState("");
+  const urlField = useRef(null);
+  const urlErrorId = useId();
+  const urlMessage = providerUrlError(value.url);
   const catalogRequest = useRef(null);
   useEffect(() => () => catalogRequest.current?.abort(), []);
   const patch = (key, field) => change((current) => ({ ...current, [key]: field }));
+  function verifyUrl() {
+    setUrlError(urlMessage);
+    if (urlMessage) urlField.current.focus();
+    return !urlMessage;
+  }
   async function fetchModels() {
+    if (!verifyUrl()) return;
     catalogRequest.current?.abort();
     const controller = new AbortController();
     catalogRequest.current = controller;
@@ -81,7 +101,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
       if (!controller.signal.aborted) setFetching(false);
     }
   }
-  return <form className="settings-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+  return <form className="settings-form" noValidate onSubmit={(event) => { event.preventDefault(); if (verifyUrl()) submit(); }}>
     <fieldset className="settings-fields stack" disabled={saving || fetching}>
       {templates.length > 0 && <label>{t("provider_type")}
         <Select value="" onChange={(event) => {
@@ -103,7 +123,10 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
           </Select>
         </label>
       </div>
-      <label>{t("base_url")}<input dir="ltr" type="url" required value={value.url} onChange={(event) => patch("url", event.target.value)} /></label>
+      <label>{t("base_url")}<input ref={urlField} dir="ltr" type="url" required value={value.url}
+        aria-invalid={Boolean(urlError && urlMessage)} aria-describedby={urlError && urlMessage ? urlErrorId : undefined}
+        onChange={(event) => patch("url", event.target.value)} />
+        {urlError && urlMessage && <span className="setting-error" id={urlErrorId} role="alert">{t(urlMessage)}</span>}</label>
       <label>{t("api_key")}<span className="inline-input credential-input">
         <input dir="ltr" type={showKey ? "text" : "password"} value={value.key} autoComplete="off" onChange={(event) => patch("key", event.target.value)} />
         <IconButton icon={showKey ? "visibility_off" : "visibility"} label={t(showKey ? "hide_key" : "show_key")}
@@ -171,13 +194,14 @@ function Research({ value, defaults, change, submit, t, saving, changed, backend
 }
 
 const withoutProvider = (agents, id) =>
-  Object.fromEntries(Object.entries(agents).filter(([, model]) => model.provider !== id));
+  Object.fromEntries(Object.entries(agents).filter(([, model]) => model?.provider !== id));
 
-export function Settings({ settings, workspace, preferences, setPreferences, update, locale, t, close, renderPlugins, initialPage }) {
+export function Settings({ settings, workspace, preferences, setPreferences, update, locale, t, close, renderPlugins, initialPage, subscribeModelHelp }) {
   const [route, setRoute] = useState(() => [{ kind: "home", key: "home" },
     ...(initialPage ? [{ kind: initialPage, key: initialPage }] : [])]);
   const [direction, setDirection] = useState();
   const [plugins, setPlugins] = useState(false);
+  const [help, setHelp] = useState("");
   const [draftProvider, setDraftProvider] = useState(null);
   const [draftResearch, setDraftResearch] = useState({});
   const [saving, setSaving] = useState(false);
@@ -283,6 +307,8 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   return <Modal title={title} t={t} close={() => { if (!saving) close(); }}
     back={route.length > 1 ? () => { if (!saving) back(); } : undefined} closeDisabled={saving}
+    actions={kind === "models" && <IconButton label={t("model_help_title")} aria-haspopup="dialog"
+      onClick={() => setHelp(crypto.randomUUID())}><span className="help-symbol" aria-hidden="true">?</span></IconButton>}
     className="settings-modal" pageKey={key} pageDirection={direction}>
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
       {problem && <p className="setting-error" role="alert">{problem}</p>}
@@ -303,7 +329,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
         submit={(draft) => persist({ ...settings, ...draft })} />}
       {kind === "providers" && <>
         {providers.length > 0 ? <div className="setting-group">
-          {providers.map((provider) => <SettingsLink key={provider.id} icon="tune" label={provider.name || t("custom_provider")}
+          {providers.map((provider) => <SettingsLink key={provider.id} icon="cloud" label={provider.name || t("custom_provider")}
             detail={provider.url} route={provider.id}
             onClick={() => beginProvider(provider)} />)}
         </div> : <p className="settings-caption">{t("no_provider_configured")}</p>}
@@ -333,5 +359,8 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       await action();
     })} />}</Surface>
     <Surface>{plugins && renderPlugins(() => setPlugins(false))}</Surface>
+    <Surface>{help && <ModelHelp key={help} session={help} close={() => setHelp("")} subscribe={subscribeModelHelp} {...{ t, locale }}
+      available={Boolean(routedModel(settings, "chat")?.model || settings.environment?.available)}
+      configure={() => { setHelp(""); if (!providers.length) beginProvider(null); }} />}</Surface>
   </Modal>;
 }

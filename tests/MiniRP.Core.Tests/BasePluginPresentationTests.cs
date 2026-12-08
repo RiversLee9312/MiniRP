@@ -15,8 +15,8 @@ public sealed class BasePluginPresentationTests
         var locales = manifest.GetObject("i18n").GetObject("locales");
         var supported = Directory.GetDirectories(Path.Combine(TestWorkspace.Root, "apps", "android", "app", "src", "main", "res"), "values-b+*")
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-')).ToArray();
-        Assert.AreEqual(6, skills.Length);
-        Assert.AreEqual(35, skills.Sum(skill => skill.GetArray("tools").Count));
+        Assert.AreEqual(5, skills.Length);
+        Assert.AreEqual(32, skills.Sum(skill => skill.GetArray("tools").Count));
         CollectionAssert.AreEquivalent(supported, locales.Select(pair => pair.Key).ToArray());
 
         var root = Path.Combine(Path.GetTempPath(), "minirp-base-card-test-" + WorkspaceIds.New());

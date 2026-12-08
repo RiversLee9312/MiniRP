@@ -5,13 +5,12 @@ namespace MiniRP.Core;
 
 internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string directory,
     Func<JsonObject> environment, Func<Workspace>? workspace = null, PresetResearch? presetResearch = null,
-    bool protectDraftAssets = false, string role = "")
+    bool protectDraftAssets = false, string role = "", Workspace? templateWorkspace = null)
 {
     private const string Grants = "_context/asset-grants";
     private const string FileGrants = "_context/asset-file/";
     private const string ResearchGrants = "_context/research-asset/";
     private const string ReceivedGrants = "_context/received-asset/";
-    internal static readonly AsyncLocal<AgentAssets?> Sending = new();
     private readonly MessageAttachments files = new(directory);
     private readonly AgentAssetStorage storage = new(runtime, db, directory, protectDraftAssets);
     private static readonly Regex AssetLinks = new(@"minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+", RegexOptions.NonBacktracking);
@@ -116,19 +115,23 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     {
         var role = message.GetString("role");
         if (message.GetBoolean("_harness_asset") || role is not ("user" or "system")) return;
-        if (role == "user") RegisterForwarded(message.GetObject("_shared_assets"));
+        RegisterForwarded(message.GetObject("_shared_assets"));
         foreach (var file in message.GetArray("attachments").OfType<JsonObject>())
             if (!MessageAttachments.IsQuote(file)) file["url"] = StoreFile(file);
     }
 
-    internal JsonObject Forward(string text)
+    internal JsonObject Forward(JsonArray attachments)
     {
         var shared = new JsonObject();
         var grants = Load();
-        foreach (var candidate in PublishedUrls(text).Distinct(StringComparer.Ordinal).Take(32))
+        if (attachments.Count > 32) throw new ArgumentException("Use up to 32 Asset URLs.");
+        foreach (var item in attachments)
         {
-            Add(candidate);
-            if (!shared.ContainsKey(candidate) && candidate.EndsWith('.')) Add(candidate.TrimEnd('.'));
+            if (item is not JsonValue value || !value.TryGetValue<string>(out var url) ||
+                PluginUrls.Route(url, "assets").Length == 0)
+                throw new ArgumentException("Each attachment must be an Asset URL.");
+            Add(url);
+            if (!shared.ContainsKey(url)) throw MissingGrant();
         }
         return new() { ["preset"] = environment().GetString("preset"), ["items"] = shared };
 
@@ -142,6 +145,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                 shared[url] = new JsonObject { ["research"] = true };
             else if (grants[url] is JsonObject grant)
             {
+                _ = Open(url, new());
                 var copy = (JsonObject)grant.DeepClone();
                 copy["read_only"] = true;
                 shared[url] = copy;
@@ -245,6 +249,9 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal PluginRuntime.AssetContent Open(string url, JsonObject options)
     {
+        if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) && templateWorkspace is { } owner &&
+            owner.PresetId == environment().GetString("preset") && owner.Config.GetObject("agentTemplateAssets")[url] is JsonObject document)
+            return AgentTemplate.AsAsset(document);
         if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal)) return PluginDevelopmentDocs.Open(url);
         if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal))
         {

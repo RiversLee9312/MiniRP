@@ -34,7 +34,7 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → insert a system message while an ordinary agent is generating, returning `{accepted:true}`. When idle, queue it for the history. For `chat` in an ensemble, target one character with `participant` or notify the room with `room`. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → manually update the title of an ordinary Chat or a specified Chat in an ensemble Room. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → manually update a Room title. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → regenerate the title from the ChatAgent session using the title model. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → ask EnvAgent to rename the current room with the `world-state` skill’s `set_room_title` tool. |
 | `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → update the current preset’s agent search toggle. |
 | `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → save the agent’s system prompt, up to 16,000 characters. Also supports `search`, `fetch` and `title`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → branch from the ID of a user message with a checkpoint and replay that message. |

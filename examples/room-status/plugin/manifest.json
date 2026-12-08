@@ -5,7 +5,9 @@
   "packageName": "example.minichat.roomstatus",
   "entry": "index.js",
   "permissions": ["harness.write"],
+  "agentTemplates": ["minirp://assets/example.minichat.roomstatus/status-editor"],
   "assets": [
+    { "id": "status-editor", "type": "file", "path": "status-editor.json", "mimeType": "application/json", "accessibility": "public" },
     { "id": "settings-icon", "type": "file", "path": "settings-icon.png", "mimeType": "image/png" }
   ],
   "settings": [
@@ -66,7 +68,7 @@
       "scope": "room",
       "description": "Current station status. Update through report, after verifying a change.",
       "initial": { "line": "No change reported." },
-      "onChange": "minirp://actions/example.minichat.roomstatus/hooks/status-changed"
+      "onChange": "minirp://hooks/example.minichat.roomstatus/status-changed"
     }
   ],
   "cards": [
@@ -109,7 +111,7 @@
             "properties": { "line": { "type": "string", "minLength": 1, "maxLength": 180 } },
             "required": ["line"]
           },
-          "handler": "minirp://actions/example.minichat.roomstatus/hooks/report",
+          "handler": "minirp://hooks/example.minichat.roomstatus/report",
           "presentation": { "arguments": "report-input", "result": "report-output" }
         }
       ]
@@ -129,7 +131,7 @@
             "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 16000 } },
             "required": ["text"]
           },
-          "handler": "minirp://actions/example.minichat.roomstatus/hooks/notify-status"
+          "handler": "minirp://hooks/example.minichat.roomstatus/notify-status"
         }
       ]
     }

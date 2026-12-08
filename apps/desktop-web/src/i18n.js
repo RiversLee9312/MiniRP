@@ -35,6 +35,15 @@ export function translator(locale) {
   };
 }
 
+export function traceActionCount(count, locale) {
+  const language = locale || "en";
+  const category = new Intl.PluralRules(language).select(count);
+  const labels = messages[language] || messages.en;
+  const message = labels["trace_actions_" + category] || labels.trace_actions_other ||
+    messages.en[count === 1 ? "trace_actions_one" : "trace_actions_other"];
+  return message?.replace(/%(?:1\$)?d/, new Intl.NumberFormat(language).format(count)) ?? String(count);
+}
+
 export function languageName(locale) {
   return names[locale] ?? locale;
 }

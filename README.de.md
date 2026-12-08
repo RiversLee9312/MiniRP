@@ -102,6 +102,8 @@ sh eng/package-linux.sh deb
 sh eng/package-linux.sh rpm
 ```
 
+Vor dem Paketbau wird der freie Speicher auf den Volumes für temporäre Dateien, Installationspakete und Abhängigkeits-Caches geprüft. Windows- und Android-Pakete werden standardmäßig in `artifacts/.scratch` vorbereitet. Unter Linux wird `TMPDIR` oder `/tmp` verwendet. Mit `MINIRP_BUILD_SCRATCH` lässt sich ein Volume mit mehr freiem Speicher wählen. Die Variable gilt auch für Core-Tests und Desktop-Smoke-Tests, die standardmäßig das temporäre Systemverzeichnis verwenden. Paketbau und Core-Tests löschen ihre temporären Dateien beim Beenden und räumen beim nächsten Lauf ungenutzte Arbeitsverzeichnisse auf, die älter als einen Tag sind. Das Android-Paketierungsskript für PowerShell und der Build der Core-Tests benötigen ebenfalls Python 3. Wenn WSL keine Windows-Programme ausführen kann, lässt sich mit `MINIRP_WSL_HOST_PATH` das eingehängte Windows-Volume mit der virtuellen Festplatte angeben, etwa `/mnt/c`. So wird der freie Speicher auf dem Host ebenfalls geprüft.
+
 <a id="topic-8"></a>
 
 ### Aus dem Quellcode starten

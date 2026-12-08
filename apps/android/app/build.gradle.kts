@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
 import javax.inject.Inject
 import java.io.DataInputStream
+import java.nio.file.Files
 import java.util.zip.GZIPInputStream
 
 plugins {
@@ -10,6 +11,44 @@ plugins {
 }
 
 val openUiSource = rootProject.layout.projectDirectory.dir("genui")
+val managedStage = providers.environmentVariable("MINIRP_MANAGED_BUILD_STAGE").orNull?.let(::file)
+if (managedStage != null) layout.buildDirectory.set(managedStage.resolve("android"))
+
+abstract class CheckBuildStorage : DefaultTask() {
+    @get:Input abstract val directories: MapProperty<String, String>
+    @get:Input abstract val requiredMiB: MapProperty<String, Long>
+
+    @TaskAction
+    fun checkVolumes() {
+        val volumes = directories.get().entries.groupBy { (_, path) ->
+            val directory = generateSequence(File(path).canonicalFile) { it.parentFile }
+                .first(File::isDirectory)
+            Files.getFileStore(directory.toPath())
+        }
+        val required = requiredMiB.get()
+        volumes.forEach { (volume, entries) ->
+            val minimum = (1024 + entries.sumOf { required.getValue(it.key) }) * 1024 * 1024
+            val available = volume.usableSpace
+            check(available >= minimum) {
+                val locations = entries.joinToString { (label, path) -> "$label: $path" }
+                "Insufficient disk space before Android build. $locations. " +
+                    "${available / (1024 * 1024)} MiB free, ${minimum / (1024 * 1024)} MiB required."
+            }
+        }
+    }
+}
+
+if (managedStage == null) {
+    val gradleCache = gradle.gradleUserHomeDir
+    val compilerTemp = System.getProperty("java.io.tmpdir")
+    val checkBuildStorage by tasks.registering(CheckBuildStorage::class) {
+        directories.put("Android build outputs", layout.buildDirectory.map { it.asFile.absolutePath })
+        directories.put("Gradle cache", gradleCache.absolutePath)
+        directories.put("compiler temporary files", compilerTemp)
+        requiredMiB.putAll(mapOf("Android build outputs" to 4096L, "Gradle cache" to 2560L, "compiler temporary files" to 1024L))
+    }
+    tasks.named("preBuild") { dependsOn(checkBuildStorage) }
+}
 val optimizeDebug = providers.gradleProperty("minirp.optimizeDebug").orNull == "true"
 val containerRuntime = providers.gradleProperty("minirp.containerRuntime").orNull?.let(::file)
     ?: file("../../../artifacts/container-runtime/android").takeIf { it.isDirectory }
@@ -131,8 +170,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.3.7"
+        versionCode = 27
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")
@@ -155,6 +194,7 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+            if (managedStage != null) buildStagingDirectory = managedStage.resolve("android-native")
         }
     }
     packaging {

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
@@ -11,7 +11,7 @@ const program = resolve(process.argv[2]);
 const existingRuntime = process.env.MINIRP_TEST_CEF_CACHE;
 const scenarios = existingRuntime ? ["reuse"] : process.argv.includes("--consent-only") ? ["later", "cancel"]
   : process.argv.includes("--cef") ? ["later", "download", "reuse"] : ["system"];
-const fixture = await mkdtemp(join(tmpdir(), "minirp-runtime-test-"));
+const fixture = await createSmokeWorkspace("minirp-runtime-test-");
 const workspace = join(fixture, "workspace");
 const preset = "4f6145d1-dcad-4477-8c43-7bf8f632cc5b";
 const revealed = "Full fixture article revealed.";

@@ -18,7 +18,12 @@ public sealed partial class Engine
         private JsonObject? inFlight;
         private TurnInbox? activeInbox;
         private string confirmedLifecycle = "";
-        public bool HasWork => inFlight is not null || activeInbox is not null || Session.PendingSteers().Any();
+        public bool HasWork => room.CharacterState(Id) switch
+        {
+            "starting" or "stopping" => true,
+            "enabled" => inFlight is not null || activeInbox is not null || AgentSession.HasPendingSteers(Session.Db),
+            _ => false
+        };
 
         public void Steer(string id, JsonObject input)
         {
@@ -56,7 +61,7 @@ public sealed partial class Engine
             room.SaveLifecycle(Id, change);
             activeInbox?.TryPost(workspace.ChatId, "chat", new()
             {
-                ["role"] = "system", ["text"] = StopNotice(change), ["_harness_hidden"] = true,
+                ["_notification_type"] = "lifecycle", ["role"] = "system", ["text"] = StopNotice(change), ["_harness_hidden"] = true,
             }, interrupt: true);
             Volatile.Read(ref engine.copilot)?.CharacterAvailabilityChanged(workspace);
         }

@@ -39,7 +39,7 @@ internal static class ChatHistory
                 break;
             }
             var item = new JsonObject { ["role"] = message.GetString("role"), ["content"] = content };
-            foreach (var key in new[] { "id", "participant", "speaker", "sent_at_ms" })
+            foreach (var key in new[] { "id", "participant", "speaker", "sent_at_ms", "asset_urls" })
                 if (message[key] is { } value) item[key] = value.DeepClone();
             matches.Add(item);
         }

@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const program = resolve(process.argv[2] ?? "artifacts/desktop/win-x64/minirp.exe");
-const workspace = await mkdtemp(join(tmpdir(), "minirp-catalog-"));
+const workspace = await createSmokeWorkspace("minirp-catalog-");
 let mode = "initial";
+let helpModel;
 const fixture = createServer((request, response) => {
   const url = new URL(request.url, "http://fixture.invalid");
+  if (url.pathname === "/v1/chat/completions") {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      helpModel = JSON.parse(Buffer.concat(chunks)).model;
+      response.writeHead(200, { "Content-Type": "text/event-stream" })
+        .end('data: {"choices":[{"delta":{"content":"Context compaction summarizes earlier messages."}}]}\n\ndata: [DONE]\n\n');
+    });
+    return;
+  }
   if (url.pathname === "/v1/models/fresh") {
     return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
       reasoning: { supported_efforts: ["max", "high", "low"] },
@@ -74,6 +85,10 @@ try {
   const models = dialog("Models");
   const catalog = models.getByRole("region", { name: "Available models" });
   await catalog.getByRole("switch", { name: "Saved model", exact: true }).waitFor();
+  await button(models, "What is this?").click();
+  const help = dialog("What is this?");
+  await help.getByText("Select a default chat model to ask questions.").waitFor();
+  await button(help, "Close").click();
 
   mode = "refresh";
   await button(catalog, "Refresh models").click();
@@ -100,7 +115,58 @@ try {
   assert.match(await catalog.getByRole("alert").textContent(), /503/);
   assert.equal(await catalog.getByText("partial-only").count(), 0);
   assert.equal(await catalog.getByRole("switch", { name: "New page model" }).count(), 1);
-  console.log("Desktop model refresh and partial-page recovery passed");
+
+  await button(models, "By capability tier").click();
+  await button(models, "Primary agents").click();
+  await dialog("Primary agents").getByRole("button", { name: /New page model|fresh/ }).click();
+  const savedTiers = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/settings" &&
+    response.request().method() === "POST" && response.ok());
+  await button(models, "Save").click();
+  await savedTiers;
+  const stored = await (await page.request.get(new URL("/api/settings", page.url()).href)).json();
+  assert.equal(stored.model_assignment_mode, "tiers");
+  assert.equal(stored.agents["tier:primary"].model, "fresh");
+  await button(menus, "Models").click();
+  assert.equal(await button(models, "By capability tier").getAttribute("aria-pressed"), "true");
+  if (process.env.MINIRP_VISUAL_CAPTURE) {
+    await mkdir(process.env.MINIRP_VISUAL_CAPTURE, { recursive: true });
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-model-help-entry.png"), animations: "disabled" });
+  }
+  await button(models, "What is this?").click();
+  await help.getByRole("textbox").fill("What does compaction do?");
+  await button(help, "Send").click();
+  await help.getByText("Context compaction summarizes earlier messages.").waitFor();
+  assert.equal(helpModel, "fresh");
+  if (process.env.MINIRP_VISUAL_CAPTURE) {
+    const directory = process.env.MINIRP_VISUAL_CAPTURE;
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: join(directory, "web-model-help.png"), animations: "disabled" });
+  }
+  await button(help, "Close").click();
+  await button(models, "What is this?").click();
+  await help.getByText("Ask about any model setting. This chat is temporary.").waitFor();
+  assert.equal(await help.getByText("Context compaction summarizes earlier messages.").count(), 0);
+
+  const compact = await browser.newPage({ locale: "en-US", viewport: { width: 460, height: 760 } });
+  await compact.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...args) => args[0] === "appearance" && args[1] === "base-select" ? false : supports(...args);
+  });
+  await compact.goto(url);
+  await button(compact, "Settings").click();
+  await button(compact.getByRole("dialog", { name: "Settings" }), "Appearance and behavior").click();
+  const choice = compact.getByRole("button", { name: "Appearance", exact: true });
+  await choice.press("ArrowDown");
+  const variants = compact.getByRole("listbox", { name: "Appearance" });
+  await variants.getByRole("option", { name: "System default" }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await compact.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-themed-select.png"), animations: "disabled" });
+  await compact.keyboard.press("End");
+  await compact.keyboard.press("Enter");
+  await variants.waitFor({ state: "hidden" });
+  assert.equal(await choice.textContent().then((text) => text.includes("Dark")), true);
+  await compact.close();
+  console.log("Desktop model catalog, tier routing and model help passed");
 } finally {
   await browser?.close();
   host.kill();

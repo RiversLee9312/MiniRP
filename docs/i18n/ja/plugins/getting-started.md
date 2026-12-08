@@ -12,7 +12,7 @@
 
 「人物が当番の状態を報告できるように」という依頼を考えます。「引き継ぎ完了」と入力したらカードにもそう表示される、という目に見える結果を一つ決めます。その操作を軸に仕様を調べ、ソースを編集し、テストします。フィールドや動作が曖昧なら原文の該当箇所を読み、一つの入力で確かめます。
 
-1. **契約を確認する。** `activate_skill({"name":"plugin-docs"})` を呼ぶと次のモデルリクエストから `plugin_docs` が使えます。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.set","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
+1. **契約を確認する。** `activate_skill({"name":"library"})` を呼ぶと次のモデルリクエストから `read_manual` が使えます。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.set","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
 2. **割り当てられたソースを開く。** `plugin-dev` を有効化して `plugin_file_list({})` を呼びます。新規草稿にはすでに `manifest.json` と `index.js` があり、各パッケージ内パスに対応する Asset URL が返ります。`assets` を有効化し、`grep` にそのままの `url`、`pattern:"^"`、小さめの `limit` を渡して読みます。`text_edit` で読み取った `old_string` と照合し、`new_string` に置換します。ホストが割り当てた `id`、`packageName`、`presetId` を保持してください。デバッグと公開は毎回、関連付けた Asset の最新内容を読みます。
 3. **Action を一つ実行する。** Action は URL で識別するプラグインのハンドラーです。以下は当番の例のマニフェストフィールドです。草稿の `manifest.json` に統合し、既存の識別情報と入口を残します。例の `<packageName>` は自身のパッケージ名に置き換えます。`agents` は ChatAgent がこのスキルを有効にできることを示し、`parameters` はツールに渡せる引数を定義します。
 
@@ -31,7 +31,7 @@
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent は `create_asset` で二つのソースを作り、`text/javascript` を選び、`plugin_file_add` で `index.mjs` と `lib/status.js` にそれぞれ関連付けます。マニフェストの入口変更後、`plugin_debug` に `handler: "minirp://actions/<packageName>/hooks/report"` と `event: {"arguments":{"line":" 已交班 "}}` を渡し、`line` が `已交班` であることを確認します。旧草稿の移行時は新しい入口の動作を確認してから古い関連付けを解除してください。公開後は同じ入力で `verification` をチェックします。
+PluginAgent は `create_asset` で二つのソースを作り、`text/javascript` を選び、`plugin_file_add` で `index.mjs` と `lib/status.js` にそれぞれ関連付けます。マニフェストの入口変更後、`plugin_debug` に `handler: "minirp://hooks/<packageName>/report"` と `event: {"arguments":{"line":" 已交班 "}}` を渡し、`line` が `已交班` であることを確認します。旧草稿の移行時は新しい入口の動作を確認してから古い関連付けを解除してください。公開後は同じ入力で `verification` をチェックします。
 
 インポートパスは `import` を記述したファイルを基準にします。`./` または `../`、正確な大文字・小文字、`.js` または `.mjs` 拡張子を使います。全モジュールを同じ署名パッケージに含めてください。旧版の MiniRP 向けには `.js` 単一ファイル入口を使います。
 
@@ -142,11 +142,11 @@ TypeScript や npm の依存をまとめるには ECMAScript 2022、IIFE 出力�
 
 ## プリセットからプラグイン開発を委任する
 
-プリセットの会話で、使いたい入口、期待する結果、デプロイの要否を伝えます。PresetAgent は `subagent` で委任、既存プロジェクトのフォロー、結果待ち、アーカイブを行います。プロジェクト専用の PluginAgent が文書を読み、編集、デバッグ、デプロイします。ソース、署名 ID、会話、記憶はプリセットに保存され、アーカイブ後も復元できます。PresetAgent 自身が分担、検索、群像劇を調べる場合は `preset-docs` を有効化して `preset_docs` を呼べます。
+PresetAgent は `subagents` の `subagent_spawn` で子エージェントを作成します。必須の `template` に JSON テンプレートの Asset URL を指定します。プラグインは公開 JSON Asset を `agentTemplates` に宣言します。各テンプレートに `role`、`name`、`instructions` を指定します。プラグイン開発用は `minirp://assets/minirp.base/agent-plugin` です。
 
-`subagent_wait` は呼び出した時点の状態を返します。その後 PluginAgent が完了または失敗すると、結果やエラーが該当プリセットの PresetAgent にシステムメッセージとして届きます。ターン中なら steer で生成中のリクエストに割り込み同じターンを継続し、終了済みなら現在のプリセットが次のターンを自動開始します。別のプリセットを開いているときは元のプリセットを開くまで通知が保持されます。`subagent_wait` が取得・処理済みの結果は重複しません。
+プリセットの `agents` スキルでテンプレートを一覧表示、閲覧、編集、割り当てできます。プラグインのテンプレートを編集するとプリセット内にコピーが保存されます。両エージェントは `library` の `read_manual` で同じマニュアルを読みます。完了報告は親の Inbox に届きます。
 
-モデルとの接続が長時間途絶えると状態は `interrupted` になります。復旧後、PresetAgent は `subagent_send` で同じ PluginAgent ID に追加の指示を送れます。草稿、会話、完了済みツールの履歴は保持されます。
+追加の指示は `send_message` の `to` に子の ID を指定して送ります。チャットへの投稿には `chat_send` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。
 
 ファイル追加時は `assets` を有効化し、`create_asset` で `text` として新しく書くか、`source_url` で既存リソースを複製します。続いて `plugin_file_add` で返された `url` をパッケージ内相対パス `path` に関連付けます。この方法で一時リソースを永続ファイルにコピーできます。一つの関連付けを外すには `plugin_file_remove` に `url` と `path` を同時に渡します。元の Asset は残ります。
 
@@ -156,4 +156,4 @@ TypeScript や npm の依存をまとめるには ECMAScript 2022、IIFE 出力�
 
 ## 同梱 SDK で開発する
 
-アプリ内では `plugin-dev` で JavaScript プラグインを編集、デバッグ、公開できます。`plugin_docs` の `sdk` では型定義、JavaScript ヘルパー、マニフェストのスキーマを取得できます。`plugin_file_add` で `minirp://assets/minirp.library/sdk-runtime` を `lib/minirp-sdk.mjs` に登録し、`.mjs` のエントリからインポートします。コンテナで型を確認する時は `export_asset` で SDK を開発用ディレクトリへコピーできます。
+アプリ内では `plugin-dev` で JavaScript プラグインを編集、デバッグ、公開できます。`read_manual` の `sdk` では型定義、JavaScript ヘルパー、マニフェストのスキーマを取得できます。`plugin_file_add` で `minirp://assets/minirp.library/sdk-runtime` を `lib/minirp-sdk.mjs` に登録し、`.mjs` のエントリからインポートします。コンテナで型を確認する時は `export_asset` で SDK を開発用ディレクトリへコピーできます。

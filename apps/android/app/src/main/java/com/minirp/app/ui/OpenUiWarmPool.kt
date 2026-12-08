@@ -57,7 +57,7 @@ internal class OpenUiWarmPool(private val context: Activity) {
                         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                     staging = it
                 }
-                pool.prime(host, surface)
+                presetTrace("OpenUI prime spare WebView") { pool.prime(host, surface) }
             }
             if (nextSurface() != null) handler.postDelayed(replenish, 750)
             false

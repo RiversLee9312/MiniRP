@@ -12,7 +12,7 @@
 
 Pour un mandat tel que « permettre aux personnages de signaler l’état du service », choisissez d’abord un résultat observable : saisir « relève effectuée » doit afficher ce texte sur la carte. Consultez la documentation, modifiez les sources et testez cette opération précise. En cas de doute sur un champ ou un comportement, lisez le passage d’origine et essayez une entrée.
 
-1. **Consulter le contrat.** Appelez `activate_skill({"name":"plugin-docs"})`. Dès la requête suivante au modèle, `plugin_docs` est disponible. Cherchez par exemple les champs du manifeste avec `{"topic":"schema","query":"stateEntries","length":1000}` et les mises à jour d’état avec `{"topic":"state","query":"state.set","length":1000}`. Le `next_offset` renvoyé sert de `offset` à la lecture suivante. Conservez `topic` et omettez `query` pour poursuivre. `found:false` signale que le texte est introuvable ; changez de nom de champ ou de rubrique.
+1. **Consulter le contrat.** Appelez `activate_skill({"name":"library"})`. Dès la requête suivante au modèle, `read_manual` est disponible. Cherchez par exemple les champs du manifeste avec `{"topic":"schema","query":"stateEntries","length":1000}` et les mises à jour d’état avec `{"topic":"state","query":"state.set","length":1000}`. Le `next_offset` renvoyé sert de `offset` à la lecture suivante. Conservez `topic` et omettez `query` pour poursuivre. `found:false` signale que le texte est introuvable ; changez de nom de champ ou de rubrique.
 2. **Ouvrir les sources attribuées.** Activez `plugin-dev` et appelez `plugin_file_list({})`. Le brouillon contient déjà `manifest.json` et `index.js`. Le résultat indique une Asset URL par chemin dans le paquet. Activez `assets` et lisez le fichier avec `grep` en transmettant `url` sans modification, `pattern:"^"` et un petit `limit`. Utilisez ensuite `text_edit` pour remplacer le `old_string` lu par `new_string`. Conservez `id`, `packageName` et `presetId` attribués par l’hôte. Le débogage et la publication lisent toujours la dernière version des Assets associés.
 3. **Essayer une Action.** C’est un gestionnaire identifié par une URL. Intégrez les deux champs de manifeste ci-dessous dans le `manifest.json` du brouillon, en conservant les champs d’identité et d’entrée. Remplacez `<packageName>` par le nom de votre paquet. `agents` autorise ChatAgent à activer la compétence ; `parameters` décrit les arguments de l’outil.
 
@@ -31,7 +31,7 @@ Pour un mandat tel que « permettre aux personnages de signaler l’état du ser
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@ Pour un mandat tel que « permettre aux personnages de signaler l’état du ser
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent crée ces deux fichiers avec `create_asset`, choisit `text/javascript` et utilise `plugin_file_add` pour les associer respectivement à `index.mjs` et `lib/status.js`. Après modification de l’entrée du manifeste, appelez `plugin_debug` avec `handler: "minirp://actions/<packageName>/hooks/report"` et `event: {"arguments":{"line":" 已交班 "}}` et vérifiez que le champ `line` renvoyé vaut `已交班`. Pour migrer un ancien brouillon, ne dissociez son ancienne entrée qu’après avoir validé la nouvelle. Après publication, vérifiez `verification` avec la même entrée.
+PluginAgent crée ces deux fichiers avec `create_asset`, choisit `text/javascript` et utilise `plugin_file_add` pour les associer respectivement à `index.mjs` et `lib/status.js`. Après modification de l’entrée du manifeste, appelez `plugin_debug` avec `handler: "minirp://hooks/<packageName>/report"` et `event: {"arguments":{"line":" 已交班 "}}` et vérifiez que le champ `line` renvoyé vaut `已交班`. Pour migrer un ancien brouillon, ne dissociez son ancienne entrée qu’après avoir validé la nouvelle. Après publication, vérifiez `verification` avec la même entrée.
 
 Les chemins sont relatifs au fichier contenant `import`. Utilisez `./` ou `../`, respectez la casse et précisez l’extension `.js` ou `.mjs`. Incluez tous les modules dans le même paquet signé. Pour les anciennes versions de MiniRP, continuez de publier un seul point d’entrée `.js`.
 
@@ -142,11 +142,11 @@ L’hôte charge uniquement l’entrée JavaScript du manifeste. Pour les modèl
 
 ## Déléguer le développement dans un scénario
 
-Dans la conversation du scénario, décrivez le point d’entrée voulu, le résultat visible et le déploiement souhaité. PresetAgent utilise `subagent` pour déléguer, suivre les projets existants, attendre les résultats et archiver. Chaque projet a son PluginAgent, qui consulte la documentation, modifie les sources, débogue et déploie. Les sources, l’identité de signature, la conversation et la mémoire persistent avec le scénario et peuvent être restaurées depuis sa sauvegarde. Pour consulter lui-même les rôles du scénario, la recherche ou les salles à plusieurs personnages, PresetAgent peut activer `preset-docs` et appeler `preset_docs`.
+PresetAgent crée un agent avec `subagent_spawn` dans `subagents`. Le paramètre obligatoire `template` est l’URL d’un Asset JSON. Les extensions déclarent leurs Assets JSON publics dans `agentTemplates`. Chaque modèle contient `role`, `name` et `instructions`. Le modèle de développement est `minirp://assets/minirp.base/agent-plugin`.
 
-`subagent_wait` renvoie l’état à cet instant. Si PluginAgent termine ou échoue plus tard, son résultat ou son erreur est livré comme message système au PresetAgent du scénario. Pendant un tour actif, la notification interrompt la génération par steer et le tour reprend. Une fois le tour terminé, un nouveau tour se lance automatiquement pour le scénario courant. Si un autre scénario est ouvert, la notification attend la réouverture du premier. Les résultats déjà renvoyés par `subagent_wait` et traités sont dédupliqués.
+La compétence `agents` permet de consulter, modifier et affecter les modèles. Modifier un modèle d’extension crée une copie dans le préréglage. Les deux agents utilisent `read_manual` dans `library` pour lire le même manuel. Le rapport final arrive dans la boîte de réception du parent.
 
-Après une longue interruption de la connexion au modèle, la tâche passe à `interrupted`. Lorsque la connexion revient, PresetAgent peut utiliser `subagent_send` pour envoyer la suite au même identifiant de PluginAgent. Le brouillon, la session et l’historique des outils déjà exécutés sont conservés.
+Envoyez les instructions avec `send_message` en indiquant l’identifiant dans `to`. Publiez dans la conversation avec `chat_send`. Ces deux outils acceptent dans `attachments` une liste d’URL d’Assets autorisés et accordent un accès en lecture.
 
 Pour ajouter un fichier, activez `assets` et utilisez `create_asset` pour écrire le nouveau contenu avec `text`, ou `source_url` pour copier une ressource existante. Utilisez ensuite `plugin_file_add` pour associer le `url` renvoyé au chemin relatif `path` du paquet. Cela permet de rendre un Asset temporaire persistant. Pour dissocier un fichier, appelez `plugin_file_remove` avec `url` et `path`. L’Asset original est conservé.
 
@@ -156,4 +156,4 @@ Le premier déploiement limite la portée au scénario courant. Les mises à jou
 
 ## Développer avec le SDK intégré
 
-Dans l’application, `plugin-dev` permet de modifier, déboguer et publier un plugin JavaScript. La rubrique `sdk` de `plugin_docs` fournit les types, les fonctions auxiliaires et le schéma du manifeste. Associez `minirp://assets/minirp.library/sdk-runtime` à `lib/minirp-sdk.mjs` avec `plugin_file_add`, puis importez-le depuis le point d’entrée `.mjs`. Pour vérifier les types dans le conteneur, copiez le SDK dans le dossier de développement avec `export_asset`.
+Dans l’application, `plugin-dev` permet de modifier, déboguer et publier un plugin JavaScript. La rubrique `sdk` de `read_manual` fournit les types, les fonctions auxiliaires et le schéma du manifeste. Associez `minirp://assets/minirp.library/sdk-runtime` à `lib/minirp-sdk.mjs` avec `plugin_file_add`, puis importez-le depuis le point d’entrée `.mjs`. Pour vérifier les types dans le conteneur, copiez le SDK dans le dossier de développement avec `export_asset`.

@@ -242,6 +242,7 @@
     <string name="copilot_idle">Menganggur</string>
     <string name="copilot_waiting_for_characters">Menunggu karakter lain siap</string>
     <string name="copilot_minimize">Minimalkan Copilot</string>
+    <string name="copilot_minimize_hint">Ikuti cerita melalui Copilot. Pilih jendela mengambang Copilot untuk membukanya kembali.</string>
     <string name="copilot_history">Riwayat Copilot</string>
     <string name="copilot_trace">Jejak Copilot</string>
     <string name="copilot_showing">Menampilkan %1$s</string>
@@ -293,6 +294,8 @@
     <string name="audio_play">Putar</string>
     <string name="audio_pause">Jeda</string>
     <string name="audio_position">Posisi pemutaran</string>
+    <string name="audio_volume">Volume</string>
+    <string name="media_playback_speed">Kecepatan pemutaran</string>
     <string name="transcript_position">Gulir riwayat obrolan</string>
     <string name="browser_runtime_title">Runtime browser</string>
     <string name="browser_runtime_explanation">MiniRP memerlukan CEF untuk membuka jendela WebUI dan mengambil halaman secara lokal. Ukuran unduhan %1$s MiB.</string>
@@ -320,4 +323,5 @@
     <string name="copilot_retry_readiness">Periksa kembali kesiapan karakter</string>
     <string name="room_story_advancing">Cerita berlanjut</string>
     <string name="share_room">Bagikan ruang</string>
+    <string name="model_media_input">Input media</string>
 </resources>

@@ -236,6 +236,7 @@
     <string name="copilot_idle">செயலற்றது</string>
     <string name="copilot_waiting_for_characters">மற்ற கதாபாத்திரங்கள் தயாராகக் காத்திருக்கிறது</string>
     <string name="copilot_minimize">Copilot ஐச் சிறிதாக்கு</string>
+    <string name="copilot_minimize_hint">Copilot மூலம் கதையில் பங்கேற்கவும். மீண்டும் திறக்க Copilot இன் மிதக்கும் சாளரத்தைத் தேர்ந்தெடுக்கவும்.</string>
     <string name="copilot_history">Copilot வரலாறு</string>
     <string name="copilot_trace">Copilot தடம்</string>
     <string name="copilot_showing">%1$s காட்டப்படுகிறது</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">இயக்கு</string>
     <string name="audio_pause">இடைநிறுத்து</string>
     <string name="audio_position">இயக்க நிலை</string>
+    <string name="audio_volume">ஒலி அளவு</string>
+    <string name="media_playback_speed">இயக்க வேகம்</string>
     <string name="transcript_user_message">பயனரின் செய்தி</string>
     <string name="transcript_assistant_reply">உதவியாளரின் பதில்</string>
     <string name="transcript_interjection">இடைச்செய்தி</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">கதாபாத்திரங்கள் தயாரா என மீண்டும் சரிபார்க்கவும்</string>
     <string name="room_story_advancing">கதை முன்னேறுகிறது</string>
     <string name="share_room">அறையைப் பகிர்</string>
+    <string name="model_media_input">ஊடக உள்ளீடு</string>
 </resources>

@@ -48,7 +48,7 @@ Linux user-mode の `-R` はゲスト仮想アドレスを予約する。x86-64 
 
 ## ビルド
 
-1. x86-64 の Linux または WSL で root として `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image` を実行する。curl、cpio、kmod、squashfs-tools、C コンパイラ、make、binutils、patch が必要。両端末で同じビルドのイメージ、チェックサム一覧、`ROOM_VM` マーカーを使う。
+1. x86-64 の Linux または WSL で root として `sh eng/container/build-image.sh <仓库路径>/artifacts/container-image` を実行する。curl、cpio、kmod、squashfs-tools、Python 3、C コンパイラ、make、binutils、patch が必要。両端末で同じビルドのイメージ、チェックサム一覧、`ROOM_VM` マーカーを使う。
 2. Android では署名検証済みの Termux aarch64 パッケージからヘッドレス QEMU と依存物を展開するか、`eng/container/build-qemu.sh android` で軽量版をビルドする。同じ QEMU 版に Termux のパッチと `eng/container/qemu-android-bionic.patch` を適用し、NDK コンパイラと依存先を設定する。readelf と patchelf を用意して `python3 eng/container/prepare-android.py <Termux前缀> artifacts/container-runtime/android` を実行し、独自ビルドは `--executable` で選ぶ。`eng/build-android.ps1` でビルドする。古いイメージによる空隙を防ぐため配布 APK はクリーンな Gradle 出力から作る。SquashFS は APK から直接読み取り専用で開き、カーネルと initrd は再利用可能なキャッシュに置く。
 3. Windows では QEMU 公式が案内する Windows 配布元からインストールまたは展開し、`eng/container/prepare-windows.ps1 -Qemu <QEMU目录> -Destination artifacts/container-runtime/windows`、`eng/build-desktop.ps1` の順に実行する。x86-64 ターゲット、依存物、イメージがデスクトップ版に含まれる。新しいディレクトリに展開して起動し、PATH 上の QEMU に依存しないことを確認する。
 4. `eng/curl/build.sh` でホスト用 curl をビルドする。curl 8.23.0、Mbed TLS 3.6.7、libssh2 1.11.1、nghttp2 1.71.0、zlib 1.4 と Mozilla CA バンドルを用意する。Android は OpenLDAP 2.6.16 と Linux ホスト用 NDK も必要。Linux はシステムの OpenLDAP 開発ライブラリを使い、`eng/curl/build.sh linux` でビルドできる。対象に合わせ `artifacts/curl-runtime/android`、`artifacts/curl-runtime/windows`、`artifacts/curl-runtime/linux` に出力する。プロトコルと機能は `--version` で確認する。

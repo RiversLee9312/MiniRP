@@ -236,6 +236,7 @@
     <string name="copilot_idle">निष्क्रिय</string>
     <string name="copilot_waiting_for_characters">इतर पात्रे तयार होण्याची वाट पाहत आहे</string>
     <string name="copilot_minimize">Copilot लहान करा</string>
+    <string name="copilot_minimize_hint">Copilot द्वारे कथेत सहभागी व्हा. ते पुन्हा उघडण्यासाठी Copilot ची तरंगती विंडो निवडा.</string>
     <string name="copilot_history">Copilot इतिहास</string>
     <string name="copilot_trace">Copilot ट्रेस</string>
     <string name="copilot_showing">%1$s दाखवत आहे</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">प्ले करा</string>
     <string name="audio_pause">विराम द्या</string>
     <string name="audio_position">प्लेबॅकमधील स्थान</string>
+    <string name="audio_volume">आवाजाची पातळी</string>
+    <string name="media_playback_speed">प्लेबॅकचा वेग</string>
     <string name="transcript_user_message">वापरकर्त्याचा संदेश</string>
     <string name="transcript_assistant_reply">सहाय्यकाचे उत्तर</string>
     <string name="transcript_interjection">मधला हस्तक्षेप</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">पात्रांची तयारी पुन्हा तपासा</string>
     <string name="room_story_advancing">कथा पुढे जात आहे</string>
     <string name="share_room">रूम शेअर करा</string>
+    <string name="model_media_input">मीडिया इनपुट</string>
 </resources>

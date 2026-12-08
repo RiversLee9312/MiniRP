@@ -69,7 +69,12 @@ class BackgroundTurnsTest {
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val input = request.body?.utf8().orEmpty()
+                    val messages = JSONObject(request.body?.utf8().orEmpty()).getJSONArray("messages")
+                    // Earlier failed inputs remain in the recovered history.
+                    val input = (messages.length() - 1 downTo 0).asSequence()
+                        .map(messages::getJSONObject)
+                        .first { it.optString("role") == "user" }
+                        .optString("content")
                     if (input.contains(cancelled)) {
                         cancellableStarted.countDown()
                         releaseCancelled.await(30, TimeUnit.SECONDS)

@@ -21,9 +21,14 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
     public async Task<string> Run(string input, CancellationToken ct, JsonArray? attachments = null, string inputRole = "user",
         bool privateInput = false)
     {
-        var config = (JsonObject)world.Config.DeepClone();
+        var interaction = InteractiveRun.For(session);
+        var checkpoint = interaction?.ReadStage();
+        var initial = checkpoint?["initial"] as JsonObject ?? world.Config;
+        var config = (JsonObject)(checkpoint?["staged"] as JsonObject ?? initial).DeepClone();
+        if (interaction is not null)
+            interaction.CaptureStage = () => new() { ["initial"] = initial.DeepClone(), ["staged"] = config.DeepClone() };
         var setupPending = config.GetString("setup_status") == "draft";
-        var tools = new JsonArray(Tools.Define("inspect_preset", "Inspect current staged preset."), Tools.Define("set_value", "Set one supported dot path, including name, chat_agent.system_prompt, chat_agent.greeting_system_message and agentic_search (true or false). An empty greeting disables the opening message.", new()
+        var tools = new JsonArray(Tools.Define("inspect_preset", "Inspect current staged preset."), Tools.Define("set_value", "Set one supported dot path, including name, chat_agent.greeting_system_message and agentic_search (true or false). An empty greeting disables the opening message.", new()
         {
             ["path"] = Tools.String(),
             ["value"] = Tools.String()
@@ -218,14 +223,14 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
 
             return Task.FromResult<JsonNode?>(new JsonObject { ["staged"] = true });
         }
-        var guidance = "You are PresetAgent. Edit the preset with precise tool calls. Keep unrelated settings. Give new presets a short descriptive name. Set a tailored chat_agent.system_prompt and search_agent.system_prompt. Chat instructions support {date}. Use an empty prompt to restore defaults. " +
+        var guidance = "You are PresetAgent. Edit the preset with precise tool calls. Keep unrelated settings. Give new presets a short descriptive name. Use agents to list, read and edit the chat and search template Asset URLs. Chat instructions support {date}. Use an empty prompt to restore defaults. " +
             "Set chat_agent.greeting_system_message to private scene and voice instructions for a requested opening or welcome. For a single-character or tabletop conversation, leave it empty when the conversation should wait for the user's first message. Explain changes briefly.\n" +
             "When asked to set a chat background, call list_chat_backgrounds, then configure_chat_appearance with an Asset declared by an installed plugin owned by this preset. Leave chat blur enabled unless the user requests clear playback. The theme normally follows the Asset; use theme_color for an explicit override.\n" +
             "When choosing an ensemble character avatar, use set_character_avatar and the exact image Asset URL supplied by the user or available to this session. Ask before using a personal image as a character avatar if the user's intent is unclear.\n" +
-            "Use configure_env_chat when the experience calls for EnvAgent to speak in Chat. A tabletop GM, an off-screen narrator, or a status announcer can post under a display name in the user's language. Define its responsibilities in env_agent.system_prompt and coordinate them with chat_agent.system_prompt. Leave posting disabled when the user wants EnvAgent to work in the background.\n" +
+            "Use configure_env_chat when the experience calls for EnvAgent to speak in Chat. A tabletop GM, an off-screen narrator, or a status announcer can post under a display name in the user's language. Use the agents skill to edit the env and chat templates and coordinate their responsibilities. Leave posting disabled when the user wants EnvAgent to work in the background.\n" +
             "Use configure_copilot when the user wants automatic play. Give Copilot the player's role, preferences, opening objective, and what the player knows. Keep other characters and unrevealed outcomes in their own instructions.\n" +
             "Manage the calendar for the preset with configure_date. Use the real calendar for experiences that follow the device date. If the story advances on its own timeline, offer a plugin-managed calendar and agree on when its date advances and where new rooms start. Honor the user's preference and keep the existing calendar when dates are unrelated to the request. A scoped plugin can call harness.getWorldDate and harness.setWorldDate. EnvAgent can manually set the date of an existing room with its world-state skill.\n" +
-            "Use inspect_preset to read the current staged preset before relying on existing settings. It reflects changes made by tools during this turn.\n" +
+            "Use the agents skill to list, read, edit, and assign template Assets. Use inspect_preset to read the current staged preset before relying on existing settings. It reflects changes made by tools during this turn.\n" +
             "When delegating plugin work, pass exact Asset URLs and specify the user's preferred language for progress updates and reports. State any content languages the preset or plugin should support. PluginAgent shares this preset's Assets and container. You can inspect draft Asset URLs it returns with the assets skill.\n" +
             "Ask PluginAgent to localize display text using manifest i18n and runtime translations, including skill and tool titles and all card labels. Verify the requested languages and the fallback. When a card refreshes after a locale change, verify its current state is retained. For structured tool arguments or results that people need to inspect, delegate read-only tool trace cards and ask for checks of the card, raw data copy, and fallback.\n" +
             PresetDesign.EnsembleGuidance + "\n" +
@@ -233,9 +238,10 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
             PresetDesign.Practice + "\n" + PresetDesign.ImportGuidance + "\n" +
             (setupPending ? PresetDesign.Interview + "\n" : "") +
             world.AgentPrompt("preset");
-        Task<JsonObject> Ask() => session.Run(guidance, input,
-            new AgentSkill("preset-editing", "Inspect and edit the staged preset.", tools, Apply, Required: true), ct,
-            attachments: attachments, inputRole: inputRole, privateInput: privateInput);
+        Task<JsonObject> Ask() => session.RunTurn(guidance, input,
+            [new AgentSkill("preset-editing", "Inspect and edit the staged preset.", tools, Apply, Required: true) { UsesSessionState = true },
+                AgentTemplate.Editing(world, config, plugins)], ct,
+            attachments: attachments, inputRole: inputRole, privateInput: privateInput, inputId: interaction?.Delivery);
         var answer = await (web is not null && session.Assets?.PresetResearch is { } research
             ? research.Run(session, web, Ask) : Ask());
         ct.ThrowIfCancellationRequested();
@@ -244,7 +250,7 @@ public sealed class PresetAgent(Workspace world, AgentSession session)
             throw new IOException("Empty response. Preset not saved.");
         }
 
-        world.CommitConfig(config);
+        world.CommitConfig(InteractiveRun.Merge(world.Config, initial, config));
         if (setupPending && config.GetString("setup_status") == "complete")
             session.ShowCard(new()
             {

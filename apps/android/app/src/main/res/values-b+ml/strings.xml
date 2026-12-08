@@ -236,6 +236,7 @@
     <string name="copilot_idle">നിഷ്ക്രിയം</string>
     <string name="copilot_waiting_for_characters">മറ്റ് കഥാപാത്രങ്ങൾ തയ്യാറാകാൻ കാത്തിരിക്കുന്നു</string>
     <string name="copilot_minimize">Copilot ചെറുതാക്കുക</string>
+    <string name="copilot_minimize_hint">Copilot വഴി കഥയിൽ പങ്കെടുക്കൂ. വീണ്ടും തുറക്കാൻ Copilot-ന്റെ ഫ്ലോട്ടിങ് ജാലകം തിരഞ്ഞെടുക്കൂ.</string>
     <string name="copilot_history">Copilot ചരിത്രം</string>
     <string name="copilot_trace">Copilot ട്രേസ്</string>
     <string name="copilot_showing">%1$s കാണിക്കുന്നു</string>
@@ -284,6 +285,8 @@
     <string name="audio_play">പ്ലേ ചെയ്യുക</string>
     <string name="audio_pause">താൽക്കാലികമായി നിർത്തുക</string>
     <string name="audio_position">പ്ലേബാക്കിന്റെ സ്ഥാനം</string>
+    <string name="audio_volume">ശബ്ദനില</string>
+    <string name="media_playback_speed">പ്ലേബാക്ക് വേഗം</string>
     <string name="transcript_user_message">ഉപയോക്താവിന്റെ സന്ദേശം</string>
     <string name="transcript_assistant_reply">സഹായിയുടെ മറുപടി</string>
     <string name="transcript_interjection">ഇടപെടൽ</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">കഥാപാത്രങ്ങൾ തയ്യാറാണോ എന്ന് വീണ്ടും പരിശോധിക്കുക</string>
     <string name="room_story_advancing">കഥ മുന്നേറുന്നു</string>
     <string name="share_room">റൂം പങ്കിടുക</string>
+    <string name="model_media_input">മീഡിയ ഇൻപുട്ട്</string>
 </resources>

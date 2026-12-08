@@ -5,9 +5,23 @@ cd "$workspace"
 format=${1:-deb}
 output=$(realpath -m "${2:-artifacts/installers}")
 case "$format" in
+    deb|rpm) ;;
+    *) echo "Usage: sh eng/package-linux.sh [deb|rpm] [output directory]" >&2; exit 2 ;;
+esac
+if [ -z "${MINIRP_MANAGED_BUILD_STAGE:-}" ]; then
+    case "$format" in deb) scratch_mib=6144 ;; rpm) scratch_mib=8192 ;; esac
+    exec python3 "$workspace/eng/build-storage.py" run \
+        --scratch "${MINIRP_BUILD_SCRATCH:-${TMPDIR:-/tmp}}" --scratch-mib "$scratch_mib" \
+        --space 'checkout and web dependencies' "$workspace" 1024 \
+        --space 'CEF SDK' "${MINIRP_CEF_SDK_CACHE:-$workspace/artifacts/browser-sdk}" 3072 \
+        --space 'NuGet packages' "${NUGET_PACKAGES:-$HOME/.nuget/packages}" 1536 \
+        --space 'npm cache' "${npm_config_cache:-$HOME/.npm}" 512 \
+        --space 'package output' "$output" 1024 \
+        -- sh "$workspace/eng/package-linux.sh" "$format" "$output"
+fi
+case "$format" in
     deb) command -v dpkg-deb >/dev/null ;;
     rpm) command -v rpmbuild >/dev/null ;;
-    *) echo "Usage: sh eng/package-linux.sh [deb|rpm] [output directory]" >&2; exit 2 ;;
 esac
 case "$(uname -m)" in
     x86_64) deb_arch=amd64; rpm_arch=x86_64; node_arch=x64 ;;
@@ -28,8 +42,7 @@ if ! test -x "$node_binary" || ! test -f "$node_license" ||
     exit 2
 fi
 version=$(dotnet msbuild src/MiniRP.Cli/MiniRP.Cli.csproj -getProperty:Version)
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+stage=$MINIRP_MANAGED_BUILD_STAGE
 payload="$stage/payload"
 PATH="$MINIRP_NODE_RUNTIME/bin:$PATH" MINIRP_DESKTOP_NO_SYMBOLS=1 sh eng/build-desktop.sh "$payload/usr/lib/minirp"
 if ! test -x "$payload/usr/lib/minirp/ffmpeg/ffmpeg" || ! test -x "$payload/usr/lib/minirp/ffmpeg/ffprobe"; then
@@ -59,10 +72,14 @@ Recommends: xdg-utils, zenity, libgtk-3-0t64 | libgtk-3-0, libnss3, libnspr4, li
 Description: MiniRP chat workspace
  Local terminal and browser interfaces for MiniRP.
 EOF
-    dpkg-deb --root-owner-group --build "$payload" "$output/minirp_${version}_${deb_arch}.deb"
+    name="minirp_${version}_${deb_arch}.deb"
+    dpkg-deb --root-owner-group --build "$payload" "$stage/$name"
+    cp "$stage/$name" "$output/"
 else
     install -D -m 644 LICENSE "$payload/usr/share/licenses/minirp/LICENSE"
     rpmbuild -bb --target "$rpm_arch" --buildroot "$stage/rpm-root" \
-        --define "_topdir $stage/rpm" --define "_rpmdir $output" \
+        --define "_topdir $stage/rpm" --define "_rpmdir $stage/rpm-output" \
+        --define "_tmppath $stage/temp" \
         --define "minirp_version $version" --define "minirp_payload $payload" eng/packaging/MiniRP.spec
+    cp -R "$stage/rpm-output/." "$output/"
 fi

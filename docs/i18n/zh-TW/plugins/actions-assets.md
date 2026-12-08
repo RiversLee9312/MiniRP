@@ -12,8 +12,8 @@
 
 ## Actions
 
-- Hook URL 為 `minirp://actions/<packageName>/hooks/<id>`。
-- 事件源 URL 為 `minirp://actions/<packageName>/events/<id>`。只有宣告它的包可以釋出。
+- Hook URL 為 `minirp://hooks/<packageName>/<id>`。
+- 事件源 URL 為 `minirp://hooks/<packageName>/<id>`。只有宣告它的包可以釋出。
 
 MiniRP 生成 `minirp://` URL。舊簽名包中的 `minichat://` 地址仍可用，Actions 可以跨這兩種寫法匹配同一個事件源。第三方包的 `packageName` 和憑證仍是其身分。
 - 訂閱者和被呼叫方各用自己的權限。`event.sender` 由宿主填寫，值為發起方包名。`event.url` 是本次呼叫的 Hook 或事件源 URL，`event.name` 分別為 `actions.invoke` 或 `actions.publish`。
@@ -25,7 +25,7 @@ MiniRP 生成 `minirp://` URL。舊簽名包中的 `minichat://` 地址仍可用
 | `actions.publish({url, assets?})` | 釋出自己宣告的事件。返回 `{accepted:true, subscribers}`，計數是成功加入佇列的訂閱者數。 |
 | `actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中釋出文字結果。最多 8192 個 Unicode 碼點時返回 `{output}`，更長時返回 `{asset_url, size, instruction}`。預設檔名為 `tool-output.txt`，型別為 `text/plain`。 |
 | `assets` 參數 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 個命名 URL。 |
-| 平台 Action | 內建設定可開啟 `minirp://actions/minirp.app/hooks/language`、`providers`、`models`、`plugins`，由用戶端路由。 |
+| 平台 Action | 內建設定可開啟 `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins`，由用戶端路由。 |
 
 Actions 是非同步投遞。需要回復時在協議里約定第二個 Hook 或事件源，先發布資料 Asset，再把 URL 傳給接收方。巢狀轉發最多 8 層。
 
@@ -70,13 +70,13 @@ Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`�
     "events": ["notes-changed"],
     "handlers": { "refresh": "refresh" },
     "subscriptions": {
-      "minirp://actions/com.example.notes/events/notes-changed": "minirp://actions/com.example.notes/hooks/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
     }
   },
   "assets": [{
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://actions/com.example.notes/events/notes-changed"
+    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
   }]
 }
 ```
@@ -92,7 +92,7 @@ Hook 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入�
 把範例裡的 `com.example.notes` 換成清單裡的 `packageName`。在 `actions.handlers` 宣告 `"summary": "summary"`，再新增這項 `assets` 宣告。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/com.example.notes/hooks/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
 ```
 
 在入口登記處理器。宿主將 `api` 作為處理器的第二個參數傳入。輔助模組可把 `api` 作為參數接收。
@@ -181,4 +181,6 @@ Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。C
 
 ## 知識庫
 
-簽名外掛可用 `libraries` 宣告知識庫，`asset` 與 `entries` 引用公開 Asset。用 `access.read` 和 `access.write` 設定 Agent 角色。 `"*"` 允許所有角色，空清單拒絕所有角色。省略讀取清單即開放讀取，省略寫入清單即唯讀。編輯還需有讀取權限、外掛已啟用並涵蓋目前預設，且 Asset 宣告 `"writable": true`。 `search_library` 顯示條目是否可編輯，`read_library_entry` 和 `write_library_entry` 可讀寫正文。長文可在 `assets` 用 `grep` 讀取。 `cache_library_research` 在原作用域儲存網頁及搜尋結果。世界事實由 Room 或分支保存，EnvAgent 可更新世界事實與預設知識。用 `send_message` 或 `reply` 傳送 Asset URL 仍須遵守擁有者的規則。
+簽名外掛可用 `libraries` 宣告知識庫，`asset` 與 `entries` 引用公開 Asset。用 `access.read` 和 `access.write` 設定 Agent 角色。 `"*"` 允許所有角色，空清單拒絕所有角色。省略讀取清單即開放讀取，省略寫入清單即唯讀。編輯還需有讀取權限、外掛已啟用並涵蓋目前預設，且 Asset 宣告 `"writable": true`。 `search_library` 顯示條目是否可編輯，`read_library_entry` 和 `write_library_entry` 可讀寫正文。長文可在 `assets` 用 `grep` 讀取。 `cache_library_research` 在原作用域儲存網頁及搜尋結果。世界事實由 Room 或分支保存，EnvAgent 可更新世界事實與預設知識。
+
+以子代理 ID 作為 `to`，透過 `send_message` 傳送後續指示。透過 `chat_send` 發布聊天訊息。兩者的 `attachments` 皆接受已授權的 Asset URL 陣列，並授予收件者讀取權。

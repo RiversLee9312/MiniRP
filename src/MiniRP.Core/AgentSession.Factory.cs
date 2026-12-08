@@ -24,6 +24,7 @@ public sealed partial class AgentSession
             }, null, _ => new((_, _, _, _, _) => [], _ => null, null, () => "", () => locale))
         {
             history = history,
+            ForegroundToken = ForegroundToken,
             // The parent's first prompt message already includes its previous checkpoint.
             instructionState = new() { ["base"] = guide },
             Summary = "",
@@ -36,6 +37,30 @@ public sealed partial class AgentSession
         AgentContainer.Rooms? presetContainers = null, Func<string?>? requestedLocale = null, Func<bool>? mediaAvailable = null,
         Func<(Provider? Image, Provider? Audio)>? descriptionModels = null)
     {
+        private readonly object foregroundGate = new();
+        private CancellationTokenSource foreground = new();
+        private bool visible = true;
+        internal CancellationToken ForegroundToken()
+        {
+            lock (foregroundGate) return visible ? foreground.Token : new CancellationToken(canceled: true);
+        }
+
+        internal void SetForeground(bool visible, bool keepActiveRuns = false)
+        {
+            CancellationTokenSource? expired = null;
+            lock (foregroundGate)
+            {
+                this.visible = visible;
+                if (visible && foreground.IsCancellationRequested)
+                {
+                    expired = foreground;
+                    foreground = new();
+                }
+                else if (!visible && !keepActiveRuns) _ = foreground.CancelAsync();
+            }
+            expired?.Dispose();
+        }
+
         public AgentSession Open(string role, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
@@ -77,7 +102,7 @@ public sealed partial class AgentSession
                 var assetWorkspace = conversationWorkspace is null ? workspace : () => conversationWorkspace;
                 var assets = plugins is not null && attachmentRoot is not null
                     ? new AgentAssets(plugins, assetDb, attachmentRoot, context, role is "preset" or "plugin" ? null : assetWorkspace,
-                        presetResearch, protectDraftAssets: role == "preset", role: role) : null;
+                        presetResearch, protectDraftAssets: role == "preset", role: role, templateWorkspace: presetWorkspace ?? conversationWorkspace) : null;
                 MediaDescriptions? DescribeMedia(Provider selected, string locale)
                 {
                     if (assets is null || profile.Plugins == PluginAccess.None || descriptionModels is null) return null;
@@ -88,6 +113,7 @@ public sealed partial class AgentSession
                 IEnumerable<AgentSkill> ResolveSkills(Provider selected, Action<JsonObject> attach, string locale,
                     MediaDescriptions? descriptions, AgentAssetWatches? watches)
                 {
+                    AgentSkill? manual = null;
                     var persistent = database != ":memory:";
                     if (assets is not null && profile.Plugins != PluginAccess.None)
                     {
@@ -106,10 +132,11 @@ public sealed partial class AgentSession
                         foreach (var skill in plugins.Skills(pluginRole, environment, builtInOnly: !scoped,
                                      assets: assets, showCard: profile.Cards ? session.ShowCard : null, provider: selected, attach: attach,
                                      sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions, watches: watches))
-                            if (skill.Name is not ("plugin-docs" or "preset-docs")) yield return skill;
+                            if (skill.Name == "library") manual = skill;
+                            else yield return skill;
                     }
                     if (plugins is not null && assets is not null)
-                        yield return new AgentLibrary(plugins, assets, context, role).Skill();
+                        yield return new AgentLibrary(plugins, assets, context, role).Skill(manual);
                     var container = role switch { "chat" or "copilot" => containers, "preset" or "plugin" => presetContainers, _ => null };
                     if (container is not null && assets is not null && database != ":memory:")
                     {
@@ -129,6 +156,21 @@ public sealed partial class AgentSession
                         AgentLanguage.Normalize(session.Db.Get(LocaleKey)) ?? AgentLanguage.Normalize(context().GetString("locale")) ?? AgentLanguage.Default,
                     attachmentRoot is null ? null : Path.Combine(Path.GetDirectoryName(attachmentRoot)!, "checkpoint-runs"), DescribeMedia);
             });
+            result.Template = AgentTemplate.BuiltIn(role);
+            if ((presetWorkspace ?? conversationWorkspace) is { } templateOwner)
+                result.AssignedTemplate = token => AgentTemplate.Assigned(role, templateOwner, templateOwner.Config, plugins, token);
+            if (database != ":memory:" && (presetWorkspace ?? conversationWorkspace ?? workspace?.Invoke()) is { } traceOwner)
+            {
+                var relative = Path.GetRelativePath(traceOwner.Root, database);
+                if (!Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    result.traceDatabase = relative.Replace(Path.DirectorySeparatorChar, '/');
+            }
+            result.ForegroundToken = ForegroundToken;
+            if (profile.Plugins != PluginAccess.None)
+            {
+                result.HookBus = plugins;
+                result.HookPreset = () => context().GetString("preset");
+            }
             if (role is "chat" or "copilot" or "env" or "search" or "fetch")
                 result.Pacing = conversationWorkspace?.Pacing;
             result.RunsWhileRoomPaused = role == "env";

@@ -24,6 +24,7 @@
     <string name="setup_assistants_china">DeepSeek au Qwen</string>
     <string name="setup_assistants_global">ChatGPT, Grok au Claude</string>
     <string name="setup_unknown_region">halijulikani</string>
+    <string name="setup_prompt_preview">Onyesho la awali la kidokezo</string>
     <string name="setup_copy_prompt">Nakili agizo</string>
     <string name="setup_help_web">Kutafuta na kuleta kurasa za wavuti</string>
     <string name="setup_help_intro">Naanza kutumia MiniRP ya Android. Jibu kwa lugha ya %1$s. Eneo la kifaa changu ni %2$s. Soma mwongozo rasmi wa MiniRP kwenye %3$s kwanza. Niambie ikiwa huwezi kuufungua.</string>

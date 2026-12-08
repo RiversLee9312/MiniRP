@@ -14,6 +14,10 @@ internal sealed partial class WebSession : IAsyncDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> interactions = new();
     private readonly ConcurrentDictionary<string, JsonObject> interactionEvents = new();
     private readonly object publication = new();
+    private readonly object visibility = new();
+    private readonly Dictionary<string, (long Revision, bool Visible)> surfaces = new();
+    private bool foreground;
+
     private readonly List<Channel<JsonObject[]>> listeners = [];
     private readonly List<JsonObject> journal = [];
     private readonly Task pump;
@@ -31,6 +35,7 @@ internal sealed partial class WebSession : IAsyncDisposable
         Root = root;
         platform.Picker = AskBrowser;
         platform.OpenUi = OpenUi;
+        Send(new() { ["op"] = "agent_foreground", ["visible"] = false });
         Send(settings.Configure(web: true));
         if (ready is not null) journal.Add(ready);
         Send(new() { ["op"] = "list_presets" });
@@ -48,6 +53,39 @@ internal sealed partial class WebSession : IAsyncDisposable
     }
 
     public void Send(JsonObject command) => core.Send(command);
+    internal string OpenSurface()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        lock (visibility) surfaces.Add(id, (0, false));
+        return id;
+    }
+
+    internal void SetSurfaceVisibility(string id, long revision, bool visible)
+    {
+        lock (visibility)
+        {
+            if (!surfaces.TryGetValue(id, out var current) || current.Revision >= revision) return;
+            surfaces[id] = (revision, visible);
+            UpdateForeground();
+        }
+    }
+
+    internal void CloseSurface(string id)
+    {
+        lock (visibility)
+        {
+            surfaces.Remove(id);
+            UpdateForeground();
+        }
+    }
+
+    private void UpdateForeground()
+    {
+        var any = surfaces.Values.Any(surface => surface.Visible);
+        if (foreground == any) return;
+        foreground = any;
+        Send(new() { ["op"] = "agent_foreground", ["visible"] = any });
+    }
     public byte[] TakeBinary(string transfer) => core.TakeBinary(transfer);
 
     public async Task<JsonObject> Query(JsonObject command, CancellationToken ct)
@@ -325,6 +363,7 @@ internal sealed partial class WebSession : IAsyncDisposable
     private void Retain(JsonObject item)
     {
         var kind = item.GetString("kind");
+        if (kind is "model_help_delta" or "model_help_done") return;
         if (kind == "transcript_checkpoint")
         {
             RetainTranscriptCheckpoint(item);

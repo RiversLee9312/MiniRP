@@ -7,9 +7,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,8 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -47,6 +49,7 @@ import com.minirp.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private val tracePayloadMaxHeight = 280.dp
 private const val traceJsonPreviewLines = 12
@@ -96,6 +99,18 @@ private fun TraceExpansion(expanded: Boolean, content: @Composable ColumnScope.(
 }
 
 @Composable
+private fun TraceStepDetails(expanded: Boolean, progress: State<Float>?, content: @Composable ColumnScope.() -> Unit) {
+    if (!expanded && progress == null) return
+    val motion = if (progress == null) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
+        val details = measurable.measure(constraints)
+        layout(details.width, (details.height * progress.value).roundToInt()) {
+            details.placeRelativeWithLayer(0, 0) { alpha = progress.value }
+        }
+    }
+    Column(motion, content = content)
+}
+
+@Composable
 private fun TraceChevron(expanded: Boolean) {
     DisclosureChevron(expanded, size = 18, closedDirection = ChevronDirection.End)
 }
@@ -139,6 +154,7 @@ internal fun TraceStep(
     openUiPages: OpenUiPageCache? = null,
     obscureHeading: Boolean = false,
     headingModifier: Modifier = Modifier,
+    detailsProgress: State<Float>? = null,
 ) {
     Column(Modifier.fillMaxWidth().traceQuote(quoteDepth)) {
         if (step.tool.isBlank() && !step.compaction) {
@@ -160,7 +176,7 @@ internal fun TraceStep(
             val headerModifier = if (obscureHeading) Modifier.alpha(0f).clearAndSetSemantics {}
                 else Modifier
             TraceStepHeading(step, details, headingModifier.then(headerModifier), toggleDetails)
-            TraceExpansion(details) {
+            TraceStepDetails(details, detailsProgress) {
                 if (step.compaction) {
                     SelectionContainer {
                         Text(

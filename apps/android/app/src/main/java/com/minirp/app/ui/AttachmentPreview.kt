@@ -1,5 +1,8 @@
 package com.minirp.app.ui
 
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -114,14 +117,28 @@ internal fun AttachmentChip(
 }
 
 @Composable
-internal fun AttachmentPreviewDialog(file: AttachmentFile, close: () -> Unit) {
+internal fun AttachmentPreviewDialog(file: AttachmentFile, close: () -> Unit) = key(file.uri) {
     val context = LocalContext.current
     val audioOnly = file.mime.startsWith("audio/")
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val motion = rememberSurfaceDismissal()
+    val onClose by rememberUpdatedState(close)
+    fun dismiss() = motion.close { onClose() }
+    LaunchedEffect(motion) { motion.show() }
+    Dialog(onDismissRequest = ::dismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false)) {
+        val view = LocalView.current
+        SideEffect { (view.parent as? DialogWindowProvider)?.window?.setWindowAnimations(0) }
+        WindowNavigation { motion.HandleBack(enabled = true) { onClose() } }
         Surface(
             Modifier.widthIn(max = if (audioOnly) 460.dp else 880.dp).fillMaxWidth()
                 .then(if (audioOnly) Modifier.height(180.dp) else Modifier.fillMaxHeight(.90f))
-                .padding(horizontal = 12.dp).testTag("attachment-preview"),
+                .padding(horizontal = 12.dp).testTag("attachment-preview").graphicsLayer {
+                    val progress = motion.progress
+                    translationY = 24.dp.toPx() * (1f - progress)
+                    scaleX = .96f + .04f * progress
+                    scaleY = scaleX
+                    alpha = surfaceFade(progress, 0f, .92f)
+                },
             shape = MaterialTheme.shapes.extraLarge,
         ) {
             Column {
@@ -140,7 +157,7 @@ internal fun AttachmentPreviewDialog(file: AttachmentFile, close: () -> Unit) {
                             Toast.makeText(context, R.string.attachment_preview_unavailable, Toast.LENGTH_SHORT).show()
                         }
                     }) { Symbol("arrow_forward", stringResource(R.string.open_attachment_external)) }
-                    IconButton(onClick = close) { Symbol("close", stringResource(R.string.close)) }
+                    IconButton(onClick = ::dismiss) { Symbol("close", stringResource(R.string.close)) }
                 }
                 Surface(
                     Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),

@@ -12,7 +12,7 @@
 
 ‘인물이 당번 상태를 보고하게 해 달라’는 의뢰를 예로 들어 보겠습니다. ‘인계 완료’라고 입력하면 카드에도 그렇게 표시되는 등 눈으로 확인할 결과를 정합니다. 이 작업을 중심으로 문서를 찾아보고 소스를 수정한 뒤 테스트합니다. 필드나 동작이 불확실하면 원문의 해당 부분을 읽고 입력 하나로 확인하세요.
 
-1. **계약 확인.** `activate_skill({"name":"plugin-docs"})`를 호출하면 다음 모델 요청부터 `plugin_docs`를 사용할 수 있습니다. 예를 들어 `{"topic":"schema","query":"stateEntries","length":1000}`로 매니페스트 필드를, `{"topic":"state","query":"state.set","length":1000}`로 상태 갱신을 확인합니다. 반환된 `next_offset`를 다음 `offset`로 전달할 수 있습니다. 이어 읽을 때는 `topic`를 유지하고 `query`를 생략합니다. `found:false`이면 해당 문자열을 찾지 못한 것이므로 다른 필드명이나 주제로 검색하세요.
+1. **계약 확인.** `activate_skill({"name":"library"})`를 호출하면 다음 모델 요청부터 `read_manual`를 사용할 수 있습니다. 예를 들어 `{"topic":"schema","query":"stateEntries","length":1000}`로 매니페스트 필드를, `{"topic":"state","query":"state.set","length":1000}`로 상태 갱신을 확인합니다. 반환된 `next_offset`를 다음 `offset`로 전달할 수 있습니다. 이어 읽을 때는 `topic`를 유지하고 `query`를 생략합니다. `found:false`이면 해당 문자열을 찾지 못한 것이므로 다른 필드명이나 주제로 검색하세요.
 2. **배정된 소스 열기.** `plugin-dev`를 활성화하고 `plugin_file_list({})`를 호출합니다. 새 초안에는 `manifest.json`와 `index.js`가 이미 있고 결과에 각 패키지 경로에 해당하는 Asset URL이 나옵니다. `assets`를 활성화하고 `grep`에 받은 그대로의 `url`, `pattern:"^"` 및 작은 `limit`를 전달해 읽습니다. `text_edit`로 읽은 `old_string`와 대조하여 `new_string`로 교체합니다. 호스트가 지정한 `id`, `packageName`, `presetId`를 보존하세요. 디버깅 및 배포 때마다 연결된 Asset의 최신 내용을 읽습니다.
 3. **Action 하나 실행하기.** Action은 URL로 식별하는 플러그인 핸들러입니다. 아래는 당번 예제의 매니페스트 필드 두 개입니다. 초안의 `manifest.json`에 병합하고 기존 식별 정보와 진입점은 유지합니다. 예제의 `<packageName>`를 자신의 패키지 이름으로 바꾸세요. `agents`는 ChatAgent가 이 스킬을 활성화할 수 있음을 지정하고 `parameters`는 도구에 전달할 인수를 설명합니다.
 
@@ -31,7 +31,7 @@
            "properties": { "line": { "type": "string" } },
            "required": ["line"]
          },
-         "handler": "minirp://actions/<packageName>/hooks/report"
+         "handler": "minirp://hooks/<packageName>/report"
        }]
      }]
    }
@@ -51,7 +51,7 @@
 
    ```json
    {
-     "handler": "minirp://actions/<packageName>/hooks/report",
+     "handler": "minirp://hooks/<packageName>/report",
      "event": { "arguments": { "line": " 已交班 " } }
    }
    ```
@@ -96,7 +96,7 @@ export function formatStatus(line) {
 }
 ```
 
-PluginAgent는 `create_asset`로 두 소스를 만들고 `text/javascript`를 선택한 뒤 `plugin_file_add`로 각각 `index.mjs`와 `lib/status.js`에 연결합니다. 매니페스트의 진입점을 바꾸고 `plugin_debug`에 `handler: "minirp://actions/<packageName>/hooks/report"`와 `event: {"arguments":{"line":" 已交班 "}}`를 전달해 반환된 `line`가 `已交班` 인지 확인합니다. 이전 초안을 옮길 때는 새 진입점 작동을 확인한 뒤 옛 진입점의 연결을 해제합니다. 배포 후 같은 입력으로 `verification`를 확인하세요.
+PluginAgent는 `create_asset`로 두 소스를 만들고 `text/javascript`를 선택한 뒤 `plugin_file_add`로 각각 `index.mjs`와 `lib/status.js`에 연결합니다. 매니페스트의 진입점을 바꾸고 `plugin_debug`에 `handler: "minirp://hooks/<packageName>/report"`와 `event: {"arguments":{"line":" 已交班 "}}`를 전달해 반환된 `line`가 `已交班` 인지 확인합니다. 이전 초안을 옮길 때는 새 진입점 작동을 확인한 뒤 옛 진입점의 연결을 해제합니다. 배포 후 같은 입력으로 `verification`를 확인하세요.
 
 가져오기 경로는 `import`를 작성한 파일을 기준으로 합니다. `./` 또는 `../`, 정확한 대소문자, `.js` 또는 `.mjs` 확장자를 사용합니다. 모든 모듈을 같은 서명 패키지에 포함하세요. 구버전 MiniRP용은 `.js` 단일 파일 진입점으로 계속 배포합니다.
 
@@ -142,11 +142,11 @@ TypeScript나 npm 의존성을 번들링하려면 ECMAScript 2022와 IIFE 출력
 
 ## 프리셋에서 플러그인 개발 위임
 
-프리셋 대화에서 원하는 진입점과 기대하는 화면·결과, 배포 여부를 설명합니다. PresetAgent는 `subagent`로 위임, 기존 프로젝트 후속 작업, 결과 대기 및 보관을 수행합니다. 프로젝트마다 전담 PluginAgent가 문서를 읽고 소스를 편집하고 디버깅 및 배포합니다. 소스, 서명 ID, 대화, 기억은 프리셋에 영구 저장되고 보관 후 복원할 수 있습니다. PresetAgent가 직접 프리셋 역할 분담, 검색, 군상극 방을 확인할 때는 `preset-docs`를 활성화하고 `preset_docs`를 호출할 수 있습니다.
+PresetAgent는 `subagents`의 `subagent_spawn`으로 하위 에이전트를 만듭니다. 필수 `template` 값은 JSON 템플릿의 Asset URL입니다. 플러그인은 공개 JSON Asset을 `agentTemplates`에 선언합니다. 템플릿에는 `role`, `name`, `instructions`가 필요합니다. 플러그인 개발용 템플릿은 `minirp://assets/minirp.base/agent-plugin`입니다.
 
-`subagent_wait`는 호출 당시 상태를 반환합니다. 이후 PluginAgent가 완료되거나 실패하면 해당 프리셋의 PresetAgent에 결과나 오류가 시스템 메시지로 전달됩니다. 진행 중인 턴에서는 steer로 생성 중인 모델 요청에 끼어든 뒤 같은 턴을 이어 가고, 턴이 끝났다면 현재 프리셋이 후속 턴을 자동으로 엽니다. 다른 프리셋으로 전환하면 원래 프리셋을 다시 열 때까지 알림을 보관합니다. `subagent_wait`로 이미 받았고 처리한 결과는 중복 제거합니다.
+프리셋의 `agents` 스킬에서 템플릿을 조회하고 편집하거나 지정할 수 있습니다. 플러그인 템플릿을 편집하면 프리셋에 사본이 저장됩니다. 두 에이전트는 `library`의 `read_manual`로 같은 설명서를 읽습니다. 완료 보고서는 상위 에이전트의 Inbox로 전달됩니다.
 
-모델 연결이 장시간 끊기면 작업 상태는 `interrupted`가 됩니다. 연결 복구 후 PresetAgent는 `subagent_send`로 같은 PluginAgent ID에 후속 지침을 보낼 수 있습니다. 기존 초안, 세션, 완료한 도구 기록은 유지됩니다.
+추가 지시는 `send_message`의 `to`에 하위 에이전트 ID를 지정해서 보냅니다. 채팅에는 `chat_send`로 게시합니다. 두 도구 모두 `attachments`에 승인된 Asset URL 배열을 받아 수신자에게 읽기 권한을 부여합니다.
 
 파일을 추가하려면 `assets`를 활성화하고 `create_asset`로 `text` 형식의 새 내용을 쓰거나 `source_url`로 기존 리소스를 복사합니다. 이어 `plugin_file_add`로 반환된 `url`를 패키지 안의 상대 경로 `path`에 연결합니다. 이 방법으로 임시 리소스를 영구 파일로 복사할 수 있습니다. 한 연결을 해제하려면 `plugin_file_remove`에 `url`와 `path`를 함께 전달합니다. 원본 Asset은 유지됩니다.
 
@@ -156,4 +156,4 @@ TypeScript나 npm 의존성을 번들링하려면 ECMAScript 2022와 IIFE 출력
 
 ## 내장 SDK로 개발하기
 
-앱에서는 `plugin-dev`로 JavaScript 플러그인을 편집하고 디버깅하고 게시합니다. `plugin_docs`의 `sdk` 주제에서 형식 선언, JavaScript 도우미, 매니페스트 스키마를 찾을 수 있습니다. `plugin_file_add`로 `minirp://assets/minirp.library/sdk-runtime`을 `lib/minirp-sdk.mjs`에 연결하고 `.mjs` 진입점에서 가져옵니다. 컨테이너에서 형식을 검사하려면 `export_asset`으로 SDK 파일을 개발 디렉터리에 복사합니다.
+앱에서는 `plugin-dev`로 JavaScript 플러그인을 편집하고 디버깅하고 게시합니다. `read_manual`의 `sdk` 주제에서 형식 선언, JavaScript 도우미, 매니페스트 스키마를 찾을 수 있습니다. `plugin_file_add`로 `minirp://assets/minirp.library/sdk-runtime`을 `lib/minirp-sdk.mjs`에 연결하고 `.mjs` 진입점에서 가져옵니다. 컨테이너에서 형식을 검사하려면 `export_asset`으로 SDK 파일을 개발 디렉터리에 복사합니다.

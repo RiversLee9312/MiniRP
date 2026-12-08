@@ -244,6 +244,7 @@
     <string name="copilot_idle">Tétlen</string>
     <string name="copilot_waiting_for_characters">Várakozás a többi karakterre, amíg készen állnak</string>
     <string name="copilot_minimize">Copilot kis méretre váltása</string>
+    <string name="copilot_minimize_hint">A Copilot segítségével részt vehetsz a történetben. Az újbóli megnyitáshoz válaszd a Copilot lebegő ablakát.</string>
     <string name="copilot_history">Copilot-előzmények</string>
     <string name="copilot_trace">Copilot-nyomkövetés</string>
     <string name="copilot_showing">A(z) %1$s megjelenítése</string>
@@ -295,6 +296,8 @@
     <string name="audio_play">Lejátszás</string>
     <string name="audio_pause">Szünet</string>
     <string name="audio_position">Lejátszási pozíció</string>
+    <string name="audio_volume">Hangerő</string>
+    <string name="media_playback_speed">Lejátszási sebesség</string>
     <string name="transcript_position">Beszélgetési előzmények görgetése</string>
     <string name="browser_runtime_title">Böngésző-futtatókörnyezet</string>
     <string name="browser_runtime_explanation">A MiniRP-nek a webes felület ablakához és a helyi oldalbetöltéshez szüksége van a CEF-re. Letöltési méret: %1$s MiB.</string>
@@ -322,4 +325,5 @@
     <string name="copilot_retry_readiness">A szereplők készenlétének újbóli ellenőrzése</string>
     <string name="room_story_advancing">A történet halad</string>
     <string name="share_room">Szoba megosztása</string>
+    <string name="model_media_input">Médiabemenet</string>
 </resources>

@@ -8,7 +8,7 @@ globalThis.handlers = {
         sampleByte = sampleByte === 42 ? 43 : 42;
         await api.assets.notifyChanged(url);
         await api.actions.publish({
-            url: "minirp://actions/example.minichat.stream/events/ready",
+            url: "minirp://hooks/example.minichat.stream/ready",
             assets: { sample: url },
         });
     },

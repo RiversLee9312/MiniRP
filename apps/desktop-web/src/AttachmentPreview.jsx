@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { assetUrl, attachmentUrl } from "./api.js";
-import AttachmentAudioPreview from "./AttachmentAudioPreview.jsx";
+import AttachmentMediaPreview from "./AttachmentMediaPreview.jsx";
 import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
 
 const ImagePreview = lazy(() => import("./AttachmentImagePreview.jsx"));
@@ -68,8 +68,8 @@ function PreviewContent({ file, t }) {
   if (failed || !kind) return <div className="attachment-preview-empty"><Icon name="browse" />
     <p role="status">{t(failed ? "attachment_read_failed" : "attachment_preview_unavailable")}</p>
   </div>;
-  if (kind === "video") return <video controls playsInline preload="metadata" src={src} aria-label={file.name} onError={() => setFailed(true)} />;
-  if (kind === "audio") return <AttachmentAudioPreview src={src} t={t} onError={() => setFailed(true)} />;
+  if (kind === "video" || kind === "audio")
+    return <AttachmentMediaPreview src={src} name={file.name} video={kind === "video"} t={t} onError={() => setFailed(true)} />;
   if (kind === "text") return <TextPreview src={src} t={t} />;
   return <Suspense fallback={<p role="status">{t("attachment_loading")}</p>}>
     {kind === "pdf" ? <PdfPreview src={src} t={t} /> : <ImagePreview src={src} name={file.name} t={t} onError={() => setFailed(true)} />}

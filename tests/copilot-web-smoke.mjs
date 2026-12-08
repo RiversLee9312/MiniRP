@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const program = resolve(process.argv[2] ?? "artifacts/desktop/win-x64/minirp.exe");
 const screenshots = process.env.MINIRP_VISUAL_CAPTURE;
 if (screenshots) await mkdir(screenshots, { recursive: true });
-const workspace = await mkdtemp(join(tmpdir(), "minirp-copilot-"));
+const workspace = await createSmokeWorkspace("minirp-copilot-");
 const [preset, room, bridge, lab] = Array.from({ length: 4 }, randomUUID);
 const agents = [{ id: "ada", name: "Ada" }, { id: "bryn", name: "Bryn" }, { id: "off-duty", name: "Off-duty" }];
 const groups = [{ id: "places", name: "Places", singleThreaded: true }];
@@ -49,6 +49,7 @@ let outageRequests = 0;
 let restoreConnection;
 const restored = new Promise(resolve => { restoreConnection = resolve; });
 let turn = 0;
+let titleRequests = 0;
 const modelErrors = [];
 
 const endpoint = createServer(async (request, response) => {
@@ -65,7 +66,10 @@ const endpoint = createServer(async (request, response) => {
       await restored;
     }
     let call;
-    if (tools.includes("room_progress")) call = ["room_progress", { percent: 100 }];
+    if (tools.includes("set_room_title") && JSON.stringify(body.messages).includes("The user chose Generate title") && titleRequests === 0) {
+      titleRequests++;
+      call = ["set_room_title", { title: "The lookout", replace_manual: true }];
+    } else if (tools.includes("room_progress")) call = ["room_progress", { percent: 100 }];
     else if (tools.includes("ask_question") && tools.includes("inspect_world")) {
       const text = JSON.stringify(body.messages);
       if (text.includes("The player answered your story question.")) {
@@ -207,20 +211,43 @@ try {
     await page.getByRole("button", { name: "Test room", exact: true }).click();
   }
   const preview = page.locator(".copilot-window");
+  await page.locator('main[data-copilot-camera="true"] .composer').getByText(scenePrompt).waitFor();
+  await capture("web-copilot-default-open");
+  const hint = page.locator(".notice").filter({ hasText: "Take part in the story through Copilot." });
+  await page.getByRole("button", { name: "Minimize Copilot", exact: true }).click();
   await preview.getByText(scenePrompt).waitFor();
+  await hint.waitFor();
+  await capture("web-copilot-first-minimize");
+  await hint.getByRole("button", { name: "Close", exact: true }).click();
+  await hint.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Test room", exact: true }).click();
+  assert.equal(await page.getByRole("dialog", { name: "Rename", exact: true }).count(), 0);
+  await page.locator(".toolbar-title").getByRole("button", { name: "Rename", exact: true }).click();
+  const rename = page.getByRole("dialog", { name: "Rename", exact: true });
+  await rename.getByRole("textbox").fill("Renamed room");
+  await rename.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("heading", { name: "Renamed room", exact: true }).waitFor();
+  await page.locator(".toolbar-title").getByRole("button", { name: "Rename", exact: true }).click();
+  await rename.getByRole("button", { name: "Generate title", exact: true }).click();
+  await page.getByRole("heading", { name: "The lookout", exact: true }).waitFor();
+  assert.equal(titleRequests, 1);
   const roomActivity = page.locator(".ensemble-footer .room-thinking-bubble");
   await roomActivity.click();
   const roomRoster = page.getByRole("dialog", { name: "Character activity", exact: true });
   await roomRoster.getByText("Ada", { exact: true }).waitFor();
   assert.equal(await roomRoster.getByRole("button", { name: "Debug Ada", exact: true }).count(), 0);
   await roomRoster.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const toolbarMenu = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
+  await toolbarMenu.click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Appearance and behavior" }).click();
   const professional = page.getByRole("switch", { name: "Professional mode" });
   assert.equal(await professional.isChecked(), false);
   const saved = page.waitForResponse(response => new URL(response.url()).pathname === "/api/preferences" && response.ok());
   await professional.check();
   await saved;
+  const stored = JSON.parse((await readFile(join(workspace, ".minirp-desktop.json"), "utf8")).trimStart());
+  assert.equal(stored.preferences.copilotMinimizeHintSeen, true);
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await roomActivity.click();
   await roomRoster.getByRole("button", { name: "Debug Ada", exact: true }).waitFor();
@@ -341,6 +368,7 @@ try {
   await page.getByRole("button", { name: "Minimize Copilot", exact: true }).click();
   await selectedTab.getByText(bridgeName).waitFor();
   await preview.getByText("Ada, where is the key?", { exact: true }).waitFor();
+  assert.equal(await hint.isVisible(), false);
   await capture("web-copilot-minimized");
   assert.equal(await preview.getAttribute("data-right"), "true");
 
@@ -402,7 +430,8 @@ try {
   await scrollToOlder(dialog);
   await capture("web-copilot-history-paged");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Copilot trace", exact: true }).click();
+  await toolbarMenu.click();
+  await page.getByRole("menuitem", { name: "Copilot trace", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Copilot trace" });
   await dialog.getByText("Ask the player", { exact: true }).waitFor();
   await scrollToOlder(dialog);

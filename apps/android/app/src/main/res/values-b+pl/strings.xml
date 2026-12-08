@@ -248,6 +248,7 @@
     <string name="copilot_idle">Bezczynny</string>
     <string name="copilot_waiting_for_characters">Oczekiwanie na gotowość pozostałych postaci</string>
     <string name="copilot_minimize">Zminimalizuj Copilot</string>
+    <string name="copilot_minimize_hint">Weź udział w historii za pomocą Copilota. Wybierz jego pływające okno, aby otworzyć je ponownie.</string>
     <string name="copilot_history">Historia Copilota</string>
     <string name="copilot_trace">Ślad Copilota</string>
     <string name="copilot_showing">Wyświetlanie %1$s</string>
@@ -299,6 +300,8 @@
     <string name="audio_play">Odtwórz</string>
     <string name="audio_pause">Wstrzymaj</string>
     <string name="audio_position">Pozycja odtwarzania</string>
+    <string name="audio_volume">Głośność</string>
+    <string name="media_playback_speed">Szybkość odtwarzania</string>
     <string name="transcript_position">Przewijaj historię rozmowy</string>
     <string name="browser_runtime_title">Środowisko uruchomieniowe przeglądarki</string>
     <string name="browser_runtime_explanation">MiniRP potrzebuje CEF do otwarcia okna interfejsu WWW i lokalnego pobierania stron. Rozmiar pobierania to %1$s MiB.</string>
@@ -326,4 +329,5 @@
     <string name="copilot_retry_readiness">Sprawdź ponownie gotowość postaci</string>
     <string name="room_story_advancing">Historia się rozwija</string>
     <string name="share_room">Udostępnij pokój</string>
+    <string name="model_media_input">Dane multimedialne</string>
 </resources>

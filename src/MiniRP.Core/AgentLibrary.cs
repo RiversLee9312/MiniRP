@@ -7,7 +7,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
 {
     private const string Name = "library";
 
-    internal AgentSkill Skill()
+    internal AgentSkill Skill(AgentSkill? manual = null)
     {
         var tools = new JsonArray(
             Tools.Define("search_library", "Search the libraries you may read. Use a library Asset URL to browse it or search its text. Filter by category and use next_offset for more results.",
@@ -23,7 +23,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
         if (role == "env" && Allows(RoomFacts.Key, write: true))
             foreach (var tool in RoomFacts.CompatibilityTools()) tools.AddNode(tool);
         if (role is "preset" or "plugin")
-            tools.AddNode(Tools.Define(role == "preset" ? "preset_docs" : "plugin_docs",
+            tools.AddNode(Tools.Define("read_manual",
                 "Read or search within the bundled MiniRP documentation. Each result includes its Asset URL.",
                 new() { ["topic"] = Tools.String(), ["query"] = Tools.String(), ["offset"] = Tools.Integer(), ["length"] = Tools.Integer() }));
         return new(Name, "Read and edit knowledge, world facts, cached web research, and plugin libraries. Each library owner sets its access rules.", tools,
@@ -38,10 +38,11 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
                     "delete_library_entry" => await Task.Run(() => Delete(args.GetString("asset_url")), ct),
                     "cache_library_research" => await RetainResearch(args, ct),
                     "add_fact" or "replace_fact" or "remove_fact" => LegacyFactEdit(name, args),
-                    "preset_docs" or "plugin_docs" => PluginDevelopmentDocs.Read(args, presetOnly: role == "preset"),
+                    "read_manual" => PluginDevelopmentDocs.Read(args, presetOnly: role == "preset"),
                     _ => throw new UnauthorizedAccessException("That library tool is unavailable to this Agent.")
                 };
-            }, Required: role == "env");
+            }, Required: role == "env") { PresentTool = manual?.PresentTool,
+                PluginToolSource = tool => tool == "read_manual" ? manual?.PluginToolSource?.Invoke(tool) : null };
     }
 
     private bool Allows(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, role, write);

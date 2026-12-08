@@ -52,6 +52,7 @@ internal constructor(
     private val mutableModelHelp = MutableStateFlow<ModelHelpState?>(null)
     internal val modelHelp = mutableModelHelp.asStateFlow()
     private val attachments = AttachmentStore(workspace)
+    internal val presetBackgrounds = PresetBackgroundCache(application.cacheDir, ::savePresetBackground)
     private val browser = BrowserHost(application)
     private var previewWindow: WeakReference<FrameLayout>? = null
     internal fun setPreviewWindow(window: FrameLayout?) {
@@ -62,12 +63,21 @@ internal constructor(
     private val openUiDrafts = android.util.LruCache<Pair<String, String>, String>(40)
     internal val actions =
         kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
-    internal val branchPages = kotlinx.coroutines.channels.Channel<AppRoute.EnsembleChat>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    internal val roomBranches = kotlinx.coroutines.channels.Channel<RoomBranch>(kotlinx.coroutines.channels.Channel.BUFFERED)
     internal val playerMessages = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
     private val engine = CompletableDeferred<CoreClient>()
     @Volatile private var core: CoreClient? = null
+    private var agentForeground = false
+    private var agentRunProtected = false
+
+    internal fun setAgentForeground(visible: Boolean, protectedRun: Boolean) {
+        agentForeground = visible
+        agentRunProtected = protectedRun
+        core?.send(JSONObject().put("op", "agent_foreground").put("visible", visible).put("protected_run", protectedRun))
+    }
     private var saveJob: Job? = null
     private var presetEditorToRestore: String? = null
+    private var openingHomePreset: String? = null
 
     internal class LibraryFeed(
         val preset: String,
@@ -151,6 +161,7 @@ internal constructor(
                         tierMediaAssignments = tierMedia,
                         presetHomeHintSeen = options.optBoolean("preset_home_hint_seen"),
                         presetChatHintSeen = options.optBoolean("preset_chat_hint_seen"),
+                        copilotMinimizeHintSeen = options.optBoolean("copilot_minimize_hint_seen"),
                         expandThoughts = options.optBoolean("cot"),
                         professionalMode = options.optBoolean("professional_mode"),
                         readingSpeed = options.optInt("reading_speed", 16).coerceIn(4, 80),
@@ -174,6 +185,7 @@ internal constructor(
                 client.picker = picker::request
                 client.previewWindow = { previewWindow?.get() }
                 core = client
+                setAgentForeground(agentForeground, agentRunProtected)
                 engine.complete(client)
                 configure()
                 command("room_reading_speed") { put("characters_per_second", state.value.readingSpeed) }
@@ -209,7 +221,9 @@ internal constructor(
                                 }
                                 showHome(event.getString("preset"), event.getJSONObject("config"), blocks, editPreset = true,
                                     presetDraft = event.optJSONObject("draft")?.branchDraft())
-                            } else if (state.value.presetEditor == PresetEditorPhase.Opening) {
+                            } else if (state.value.presetEditor == PresetEditorPhase.Opening ||
+                                openingHomePreset == event.optString("request")
+                            ) {
                                 applyPresetEditorSnapshot(event)
                             }
                         }
@@ -352,6 +366,15 @@ internal constructor(
                     it.copy(generating = it.generating?.takeIf(active::contains) ?: active.firstOrNull(), activeTurns = active)
                 }
             }
+            "run_recovery" -> {
+                val role = AgentRole.entries.find { it.id == event.optString("agent") } ?: return
+                mutableState.update {
+                    if (it.preset != event.optString("preset") ||
+                        (role != AgentRole.Preset && it.chatId != event.optString("chat"))) return@update it
+                    val recovery = if (event.optBoolean("available")) it.recoverableRuns + role else it.recoverableRuns - role
+                    it.copy(recoverableRuns = recovery)
+                }
+            }
             "room_loading" -> {
                 val messages = event.optJSONArray("messages")?.let { List(it.length(), it::getString) }.orEmpty()
                 val loading = if (event.optBoolean("value")) RoomLoading(
@@ -412,6 +435,7 @@ internal constructor(
                         branchDraft = event.optJSONObject("draft")?.branchDraft(),
                         presetBranchDraft = it.presetBranchDraft.takeUnless { changedPreset },
                         replyError = null,
+                        recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
                         agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
                     )
                 }
@@ -420,7 +444,7 @@ internal constructor(
             }
             "copilot_state" -> mutableState.update {
                 if (it.chatId != event.optString("chat") || it.preset != event.optString("preset")) return@update it
-                val question = event.roomQuestion()
+                val question = event.roomQuestion(it.copilot.question)
                 val notice = event.optString("notice").ifBlank { null }
                 val now = android.os.SystemClock.elapsedRealtime()
                 val status = event.optString("status")
@@ -428,18 +452,26 @@ internal constructor(
                 val update = if (status.isBlank()) null else it.copilot.update?.takeIf { prior -> prior.id == id && prior.text == status }
                     ?: CopilotUpdate(id, status, event.optString("status_style") == "full", event.optInt("status_reveal_ms"),
                         now - event.optLong("status_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
+                val preview = event.optString("preview")
+                val previewId = event.optString("preview_id")
+                val previewUpdate = it.copilot.previewUpdate?.takeIf { prior -> prior.id == previewId && prior.text == preview }
+                    ?: event.optInt("preview_reveal_ms").takeIf { duration -> duration > 0 }?.let { duration ->
+                        CopilotUpdate(previewId, preview, false, duration,
+                            now - event.optLong("preview_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
+                    }
                 it.copy(copilot = CopilotState(
                     event.optBoolean("enabled"), question, event.optString("scene_name"),
-                    event.optString("preview"), event.optBoolean("working"), status,
+                    preview, event.optBoolean("working"), status,
                     event.optBoolean("awaiting_status"), update, event.optBoolean("response_acknowledged"),
                     waitingForCharacters = event.optBoolean("waiting_for_characters"),
                     responseQueued = event.optBoolean("response_queued"),
                     responseStarted = event.optBoolean("response_started", true),
+                    previewUpdate = previewUpdate,
                 ), readinessStalled = event.optBoolean("readiness_stalled"), error = notice ?: it.error)
             }
             "room_question" -> mutableState.update {
                 if (it.chatId == event.optString("chat") && it.preset == event.optString("preset"))
-                    it.copy(roomQuestion = event.roomQuestion(), roomQuestionSpeaker = event.optString("speaker"))
+                    it.copy(roomQuestion = event.roomQuestion(it.roomQuestion), roomQuestionSpeaker = event.optString("speaker"))
                 else it
             }
             "room_pause" -> mutableState.update {
@@ -501,7 +533,7 @@ internal constructor(
                         it.copy(replyError = ReplyError(agent, message, event.optBoolean("preset_interview")))
                     else it.copy(error = message)
                 }
-            "ensemble_branch_opened" -> branchPages.trySend(AppRoute.EnsembleChat(event.getString("chat"), event.getString("conversation")))
+            "ensemble_branch_opened" -> roomBranches.trySend(RoomBranch(event.getString("chat"), event.getString("conversation")))
             "player_agent_message" -> {
                 if (state.value.chatId == event.optString("chat") && state.value.preset == event.optString("preset"))
                     playerMessages.trySend(event.getString("sender") + "\n" + event.getString("text"))
@@ -983,13 +1015,16 @@ internal constructor(
         }
     }
 
-    fun leaveEnsembleChat() {
+    fun displayEnsemblePage(room: String, conversation: String = "", followCopilot: Boolean = false) {
         val current = state.value
-        if (current.ensembleChats == null) return
-        command("select_ensemble_chat") {
+        val scenes = current.ensembleChats ?: return
+        if (current.chatId != room || followCopilot && !current.copilot.enabled ||
+            conversation.isNotBlank() && scenes.none { it.id == conversation }
+        ) return
+        command(if (followCopilot) "show_copilot" else "select_ensemble_chat") {
             put("preset", current.preset)
-            put("chat", current.chatId)
-            put("conversation", "")
+            put("chat", room)
+            if (!followCopilot) put("conversation", conversation)
         }
     }
 
@@ -1041,35 +1076,15 @@ internal constructor(
         persist()
     }
 
-    private fun JSONObject.roomQuestion() = optJSONObject("question")?.let { question ->
-        CopilotQuestion(question.getString("id"), question.getString("question"),
+    private fun JSONObject.roomQuestion(previous: CopilotQuestion?) = optJSONObject("question")?.let { question ->
+        val id = question.getString("id")
+        val now = android.os.SystemClock.elapsedRealtime()
+        previous?.takeIf { it.id == id } ?: CopilotQuestion(id, question.getString("question"),
             question.getJSONArray("options").objects().map { option ->
-                CopilotChoice(option.getString("label"), option.optString("description"))
-            })
-    }
-
-    fun showCopilotCamera(room: String) {
-        val current = state.value
-        if (current.chatId != room || !current.copilot.enabled) return
-        command("show_copilot") {
-            put("preset", current.preset)
-            put("chat", room)
-        }
-    }
-
-    suspend fun openEnsembleChat(room: String, conversation: String) {
-        val current = state.value
-        if (current.chatId != room) return
-        if (current.ensembleChats?.none { it.id == conversation } != false) return
-        try {
-            // Consume each snapshot and subsequent posts from the same event stream.
-            engine.await().send(JSONObject().put("op", "select_ensemble_chat")
-                .put("preset", current.preset).put("chat", room).put("conversation", conversation))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            report(error)
-        }
+                CopilotChoice(option.getString("label"), option.optString("description"),
+                    option.optInt("label_reveal_ms"), option.optInt("description_reveal_ms"))
+            }, question.optInt("reveal_ms"),
+            now - question.optLong("reveal_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
     }
 
     internal suspend fun setEnsemblePresence(room: String, conversation: String, join: Boolean, note: String): Boolean {
@@ -1171,6 +1186,7 @@ internal constructor(
                 readinessStalled = false,
                 presetBranchDraft = presetDraft,
                 replyError = null,
+                recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
                 preset = preset,
                 presetSetupPending = config.presetSetupPending(),
                 presetName = config.optString("name", preset),
@@ -1183,13 +1199,17 @@ internal constructor(
         persist()
     }
 
-    fun openPresetEditor(create: Boolean = false) {
+    fun openPresetEditor(create: Boolean = false, fromHome: Boolean = false, onFailure: () -> Unit = {}) {
         val current = state.value
-        if (!current.ready || current.busy || current.preparing || current.presetEditor == PresetEditorPhase.Opening ||
+        if (!current.ready || current.busy || current.preparing || openingHomePreset != null ||
             (!create && current.presetEditorOpen)
-        ) return
-        if (!create && current.preset.isBlank()) return
-        mutableState.update { it.copy(presetEditor = PresetEditorPhase.Opening) }
+        ) return onFailure()
+        if (!create && current.preset.isBlank()) return onFailure()
+        val request = UUID.randomUUID().toString()
+        if (fromHome) openingHomePreset = request
+        else presetTrace("Preset editor set opening") {
+            mutableState.update { it.copy(presetEditor = PresetEditorPhase.Opening) }
+        }
         viewModelScope.launch {
             try {
                 val command =
@@ -1207,16 +1227,28 @@ internal constructor(
                             .put("preset", current.preset)
                             .put("chat", current.chatId)
                 val locale = getApplication<Application>().resources.configuration.locales[0]
-                val result = engine.await().query(command.put("locale", locale.toLanguageTag()))
-                if (result.optString("kind") != "preset_opened") restorePresetEditorPhase(current.presetEditor)
+                val result = engine.await().query(command.put("locale", locale.toLanguageTag()), requestId = request)
+                if (result.optString("kind") != "preset_opened") {
+                    if (fromHome) cancelHomePresetRequest(request) else restorePresetEditorPhase(current.presetEditor)
+                    onFailure()
+                }
             } catch (cancelled: CancellationException) {
-                restorePresetEditorPhase(current.presetEditor)
+                if (fromHome) cancelHomePresetRequest(request) else restorePresetEditorPhase(current.presetEditor)
                 throw cancelled
             } catch (error: Exception) {
-                restorePresetEditorPhase(current.presetEditor)
-                report(error)
+                if (!fromHome || cancelHomePresetRequest(request)) {
+                    if (!fromHome) restorePresetEditorPhase(current.presetEditor)
+                    onFailure()
+                    report(error)
+                }
             }
         }
+    }
+
+    private fun cancelHomePresetRequest(request: String): Boolean {
+        if (openingHomePreset != request) return false
+        openingHomePreset = null
+        return true
     }
 
     private fun restorePresetEditorPhase(previous: PresetEditorPhase) {
@@ -1229,24 +1261,30 @@ internal constructor(
         val preset = event.getString("preset")
         val config = event.getJSONObject("config")
         val draft = event.optJSONObject("draft")?.branchDraft()
+        val request = event.optString("request")
+        val fromHome = openingHomePreset == request
         val blocks = withContext(Dispatchers.Default) {
-            event.getJSONArray("blocks").decodeTranscript()
+            presetTrace("Preset editor decode transcript") { event.getJSONArray("blocks").decodeTranscript() }
         }
         if (event.optBoolean("created")) {
             showHome(preset, config, blocks, editPreset = state.value.presetEditor == PresetEditorPhase.Opening, presetDraft = draft)
         } else {
-            mutableState.update {
-                if (it.presetEditor != PresetEditorPhase.Opening) return@update it
-                it.copy(
-                    blocks = it.blocks.filterNot { block -> block.role == AgentRole.Preset } + blocks,
-                    replyError = it.replyError?.takeUnless { error -> error.agent == AgentRole.Preset },
-                    presetName = config.optString("name", preset),
-                    presetSetupPending = config.presetSetupPending(),
-                    appearance = config.presetAppearance(),
-                    presetEditor = PresetEditorPhase.Open,
-                    presetBranchDraft = draft,
-                    agenticSearch = config.optBoolean("agentic_search", true),
-                )
+            if (fromHome && !cancelHomePresetRequest(request)) return
+            presetTrace("Preset editor publish snapshot") {
+                mutableState.update {
+                    if (it.preset != preset || !fromHome && it.presetEditor != PresetEditorPhase.Opening) return@update it
+                    it.copy(
+                        blocks = it.blocks.filterNot { block -> block.role == AgentRole.Preset } + blocks,
+                        replyError = it.replyError?.takeUnless { error -> error.agent == AgentRole.Preset },
+                        presetName = config.optString("name", preset),
+                        presetSetupPending = config.presetSetupPending(),
+                        appearance = config.presetAppearance(),
+                        presetEditor = PresetEditorPhase.Open,
+                        presetHomeHintSeen = fromHome || it.presetHomeHintSeen,
+                        presetBranchDraft = draft,
+                        agenticSearch = config.optBoolean("agentic_search", true),
+                    )
+                }
             }
             if (state.value.presetEditorOpen) persist()
         }
@@ -1254,9 +1292,23 @@ internal constructor(
 
     fun closePresetEditor(): Boolean {
         if (state.value.presetExitLocked) return false
+        openingHomePreset = null
+        if (state.value.presetEditor == PresetEditorPhase.Closed) return true
         mutableState.update { it.copy(presetEditor = PresetEditorPhase.Closed) }
         persist()
         return true
+    }
+
+    internal fun retryRun(role: AgentRole) {
+        val current = state.value
+        if (role !in current.recoverableRuns || current.busy || current.isGenerating(role)) return
+        mutableState.update { it.copy(replyError = it.replyError?.takeUnless { error -> error.agent == role }) }
+        command("resume_run") {
+            put("agent", role.id)
+            put("preset", current.preset)
+            if (role != AgentRole.Preset) put("chat", current.chatId)
+            put("locale", workspace.resources.configuration.locales[0].toLanguageTag())
+        }
     }
 
     internal fun retryPresetInterview() {
@@ -1289,6 +1341,12 @@ internal constructor(
         mutableState.update {
             if (inChat) it.copy(presetChatHintSeen = true) else it.copy(presetHomeHintSeen = true)
         }
+        persist()
+    }
+
+    fun markCopilotMinimizeHintSeen() {
+        if (state.value.copilotMinimizeHintSeen) return
+        mutableState.update { it.copy(copilotMinimizeHintSeen = true) }
         persist()
     }
 
@@ -1749,6 +1807,15 @@ internal constructor(
         persistConfiguration()
     }
 
+    internal fun assignTier(tier: AgentModelTier, model: SavedModel?) {
+        val previous = state.value
+        mutableState.update {
+            it.copy(tierAssignments = if (model == null) it.tierAssignments - tier else it.tierAssignments + (tier to model))
+        }
+        persistConfiguration()
+        notifyAgentModelChanges(previous)
+    }
+
     internal fun setAgentModelMode(mode: AgentModelMode) {
         val previous = state.value
         if (previous.modelAssignmentMode == mode) return
@@ -1875,6 +1942,7 @@ internal constructor(
                             .put("onboarding_complete", !current.showOnboarding)
                             .put("preset_home_hint_seen", current.presetHomeHintSeen)
                             .put("preset_chat_hint_seen", current.presetChatHintSeen)
+                            .put("copilot_minimize_hint_seen", current.copilotMinimizeHintSeen)
                             .put("search_provider", current.research.search.id)
                             .put("fetch_provider", current.research.fetch.id)
                             .put("fetch", current.fetchMode),
@@ -1900,6 +1968,7 @@ internal constructor(
     }
 
     override fun onCleared() {
+        presetBackgrounds.close()
         core?.close()
         browser.close()
     }

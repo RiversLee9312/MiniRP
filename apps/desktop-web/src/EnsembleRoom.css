@@ -508,6 +508,9 @@
 .copilot-choice:hover:not(:disabled) { background: var(--surface-highest); }
 .copilot-choice:focus-visible { outline-offset: -3px; }
 .copilot-choice small { color: var(--variant); font-size: .875rem; }
+.copilot-paced-line { display: grid; grid-template-columns: minmax(0, 1fr); }
+.copilot-paced-line > span { grid-area: 1 / 1; }
+.copilot-paced-line > span:first-child { visibility: hidden; }
 
 .ensemble-join { width: 100%; }
 .ensemble-footer-state, .ensemble-leave {
