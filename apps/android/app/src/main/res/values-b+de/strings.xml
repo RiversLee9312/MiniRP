@@ -142,11 +142,11 @@
     <string name="agentic_search">Agentensuche</string>
     <string name="agentic_search_hint">Wenn sie deaktiviert ist, übernimmt das Chatmodell die Suche direkt.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d Aktionen</item>
+        <item quantity="one">%1$d Aktion</item>
         <item quantity="other">%1$d Aktionen</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d Modelle</item>
+        <item quantity="one">%1$d Modell</item>
         <item quantity="other">%1$d Modelle</item>
     </plurals>
     <string name="latest_message">Letzte Nachricht</string>

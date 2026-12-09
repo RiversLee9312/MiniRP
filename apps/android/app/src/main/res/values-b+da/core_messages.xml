@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Samtalen er blevet skiftet.</string>
+    <string name="core_error_choose_chat">Vælg først en chat.</string>
+    <string name="core_error_preset_changed">Der er skiftet til et andet preset.</string>
+    <string name="core_error_choose_preset">Vælg først et preset.</string>
+    <string name="core_error_no_run">Der er ingen afbrudt kørsel at genoptage.</string>
+    <string name="core_error_empty_reply">Modellen blev færdig uden at vise et svar.</string>
+    <string name="core_error_prompt">Vælg en understøttet agent, og skriv højst 16.000 tegn.</string>
+    <string name="core_error_empty_message">Skriv tekst, eller tilføj understøttede vedhæftede filer.</string>
+    <string name="core_error_copilot_unavailable">Copilot er ikke tilgængelig.</string>
+    <string name="core_error_interaction_unavailable">Det interaktive svar er ikke længere tilgængeligt.</string>
+    <string name="core_error_interaction_size">Dataene i det interaktive svar fylder for meget.</string>
+    <string name="core_error_preset_setup">Færdiggør opsætningen af dit preset med PresetAgent, før du starter en chat.</string>
+    <string name="core_error_attachment_limit">Vælg op til 20 filer med en samlet størrelse på højst 16 MB.</string>
+    <string name="core_error_request_expired">Anmodningen er udløbet.</string>
+    <string name="core_error_language">Vælg et visningssprog.</string>
+    <string name="core_error_operation">MiniRP kunne ikke fuldføre handlingen.</string>
+    <string name="provider_authorization_failed">Udbyderen afviste anmodningen. Kontrollér API-nøglen og adgangen til modellen.</string>
+</resources>

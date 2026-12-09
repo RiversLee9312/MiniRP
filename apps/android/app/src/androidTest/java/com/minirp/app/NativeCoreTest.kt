@@ -1043,23 +1043,26 @@ class NativeCoreTest {
             var thoughts = false
             var original = ""
             var source = ""
-            val completed =
-                withTimeout(30_000) {
-                    core.events.first { event ->
-                        check(event.optString("kind") != "error") { event.toString() }
-                        if (event.optString("kind") == "tool_end") toolFinished = true
-                        if (event.optString("type") == "reasoning") thoughts = true
-                        if (event.optString("kind") == "loaded")
-                            original = event.getJSONObject("chat").getString("id")
-                        if (event.optString("kind") == "user") source = event.getString("block")
-                        event.optString("kind") == "completed"
+            var completion: JSONObject? = null
+            var replyFooter: JSONObject? = null
+            withTimeout(30_000) {
+                core.events.first { event ->
+                    if (event.optString("type") == "reasoning") thoughts = true
+                    when (event.optString("kind")) {
+                        "error" -> error(event.toString())
+                        "tool_end" -> toolFinished = true
+                        "loaded" -> original = event.getJSONObject("chat").getString("id")
+                        "user" -> source = event.getString("block")
+                        "completed" -> completion = event
+                        "reply_end" -> replyFooter = event
                     }
+                    completion != null && replyFooter != null
                 }
-            assertEquals("已保存🙂", completed.getString("text"))
+            }
+            assertEquals("已保存🙂", checkNotNull(completion).getString("text"))
             assertTrue(toolFinished)
             assertTrue(thoughts)
-            val footer =
-                withTimeout(10_000) { core.events.first { it.optString("kind") == "reply_end" } }
+            val footer = checkNotNull(replyFooter)
             assertEquals("已保存🙂", footer.getString("reply"))
             core.send(
                 JSONObject()

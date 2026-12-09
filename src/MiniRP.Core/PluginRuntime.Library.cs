@@ -54,7 +54,7 @@ internal sealed partial class PluginRuntime
 
     internal IEnumerable<(PluginPackage Package, JsonNode? Declaration)> Libraries(string preset)
     {
-        foreach (var package in Volatile.Read(ref packages))
+        foreach (var package in catalog.Current)
             if (Available(package, preset))
                 foreach (var library in package.Manifest.GetArray("libraries"))
                     yield return (package, library);

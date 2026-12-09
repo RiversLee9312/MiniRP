@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Rozmowa się zmieniła.</string>
+    <string name="core_error_choose_chat">Najpierw wybierz czat.</string>
+    <string name="core_error_preset_changed">Preset się zmienił.</string>
+    <string name="core_error_choose_preset">Najpierw wybierz preset.</string>
+    <string name="core_error_no_run">Nie ma przerwanego zadania, które można wznowić.</string>
+    <string name="core_error_empty_reply">Model zakończył pracę bez wyświetlenia odpowiedzi.</string>
+    <string name="core_error_prompt">Wybierz obsługiwanego agenta i wpisz maksymalnie 16 000 znaków.</string>
+    <string name="core_error_empty_message">Wpisz tekst lub dodaj obsługiwane załączniki.</string>
+    <string name="core_error_copilot_unavailable">Copilot jest niedostępny.</string>
+    <string name="core_error_interaction_unavailable">Interaktywna odpowiedź nie jest już dostępna.</string>
+    <string name="core_error_interaction_size">Dane interaktywnej odpowiedzi są za duże.</string>
+    <string name="core_error_preset_setup">Przed rozpoczęciem rozmowy dokończ konfigurację presetu przy użyciu PresetAgent.</string>
+    <string name="core_error_attachment_limit">Wybierz do 20 plików o łącznym rozmiarze do 16 MB.</string>
+    <string name="core_error_request_expired">To żądanie wygasło.</string>
+    <string name="core_error_language">Wybierz język wyświetlania.</string>
+    <string name="core_error_operation">MiniRP nie mógł ukończyć tej czynności.</string>
+    <string name="provider_authorization_failed">Dostawca odrzucił żądanie. Sprawdź klucz API i dostęp do modelu.</string>
+</resources>

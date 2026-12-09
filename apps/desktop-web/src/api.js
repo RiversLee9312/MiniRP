@@ -1,14 +1,25 @@
+import { interfaceMessage } from "./interfaceMessages.js";
+
+export const workspaceClient = crypto.randomUUID();
+let interfaceLocale = "en";
+
+export function setInterfaceLocale(locale) { interfaceLocale = locale; }
+
 async function check(response) {
   if (response.ok) return response;
   const error = await response.json().catch(() => ({}));
-  throw new Error(error.error || error.message || response.statusText);
+  const detail = error.error || error.message || response.statusText;
+  const failure = new Error(interfaceMessage(interfaceLocale, error, detail), { cause: detail });
+  failure.code = error.code;
+  throw failure;
 }
 
 export async function request(path, body, signal) {
   const response = await check(await fetch(path, body === undefined ? { signal } : {
     signal,
     method: "POST",
-    headers: body instanceof FormData ? undefined : { "Content-Type": "application/json" },
+    headers: { "X-MiniRP-Client": workspaceClient,
+      ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
     body: body instanceof FormData ? body : JSON.stringify(body),
   }));
   return response.json();

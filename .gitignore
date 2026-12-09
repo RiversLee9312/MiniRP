@@ -1,5 +1,6 @@
 .env
 .minirp-desktop.json
+.minirp-desktop-host.lock
 .env.*
 !.env.example
 /AGENTS.md
@@ -28,6 +29,7 @@ playwright-output/
 **/obj/
 **/.gradle/
 **/build/
+!/src/MiniRP.Cli/Build/
 **/local.properties
 artifacts/
 .codex-attachments/

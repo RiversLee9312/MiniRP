@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">گفت‌وگو تغییر کرده است.</string>
+    <string name="core_error_choose_chat">ابتدا یک گفت‌وگو انتخاب کنید.</string>
+    <string name="core_error_preset_changed">قالب تغییر کرده است.</string>
+    <string name="core_error_choose_preset">ابتدا یک قالب انتخاب کنید.</string>
+    <string name="core_error_no_run">اجرای متوقف‌شده‌ای برای ازسرگیری وجود ندارد.</string>
+    <string name="core_error_empty_reply">مدل بدون نمایش پاسخی کار را به پایان رساند.</string>
+    <string name="core_error_prompt">یک عامل پشتیبانی‌شده انتخاب کنید و حداکثر ۱۶٬۰۰۰ نویسه وارد کنید.</string>
+    <string name="core_error_empty_message">متنی بنویسید یا پیوست‌های پشتیبانی‌شده اضافه کنید.</string>
+    <string name="core_error_copilot_unavailable">Copilot در دسترس نیست.</string>
+    <string name="core_error_interaction_unavailable">این پاسخ تعاملی دیگر در دسترس نیست.</string>
+    <string name="core_error_interaction_size">حجم داده‌های پاسخ تعاملی بیش از حد است.</string>
+    <string name="core_error_preset_setup">پیش از آغاز گفت‌وگو، تنظیم قالب را با PresetAgent کامل کنید.</string>
+    <string name="core_error_attachment_limit">حداکثر ۲۰ پرونده با حجم کلی تا ۱۶ مگابایت انتخاب کنید.</string>
+    <string name="core_error_request_expired">مهلت این درخواست به پایان رسیده است.</string>
+    <string name="core_error_language">زبان نمایش را انتخاب کنید.</string>
+    <string name="core_error_operation">MiniRP نتوانست این کار را کامل کند.</string>
+    <string name="provider_authorization_failed">ارائه‌دهنده درخواست را رد کرد. کلید API و دسترسی به مدل را بررسی کنید.</string>
+</resources>

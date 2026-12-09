@@ -69,6 +69,60 @@ public sealed class AgentRuntimeTests
     }
 
     [TestMethod]
+    public async Task RecordsModelUsageAndRunDurationWithoutChangingTheReplay()
+    {
+        var requests = new List<JsonObject>();
+        var trace = new List<JsonObject>();
+        var usage = """{"prompt_tokens":2400,"prompt_cache_hit_tokens":1800,"completion_tokens":42,"completion_tokens_details":{"reasoning_tokens":0}}""";
+        HostPort? port = null;
+        port = new(request =>
+        {
+            if (request.GetString("kind") != "http_request") return;
+            requests.Add(JsonValues.ParseObject(request.GetString("body")));
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
+                ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"Reply.\"}}]}\n\ndata: {\"usage\":" + usage + "}\n\n" });
+        });
+        var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+        using var session = TestAgentSession.Open("plugin", ":memory:", model, trace.Add);
+        await session.Run("Follow the fixture.", "First input.", CancellationToken.None);
+        await session.Run("Follow the fixture.", "Second input.", CancellationToken.None);
+
+        var firstPrompt = requests[0].GetArray("messages");
+        var nextPrompt = requests[1].GetArray("messages");
+        Assert.IsTrue(firstPrompt.Zip(nextPrompt).All(pair => JsonNode.DeepEquals(pair.First, pair.Second)));
+        Assert.IsTrue(JsonNode.DeepEquals(requests[0]["tools"], requests[1]["tools"]));
+        var metrics = trace.Last(item => item.GetString("kind") == "turn_end").GetObject("metrics");
+        var measured = metrics.GetObject("usage");
+        Assert.AreEqual(2400, measured.GetInt32("input_tokens"));
+        Assert.AreEqual(1800, measured.GetInt32("cached_input_tokens"));
+        Assert.AreEqual(42, measured.GetInt32("output_tokens"));
+        Assert.AreEqual(0, measured["reasoning_tokens"]!.GetValue<int>());
+        Assert.IsNull(metrics["first_reasoning_ms"]);
+        Assert.IsNotNull(metrics["first_text_ms"]);
+        var records = session.Db.Query("SELECT content FROM entries WHERE key GLOB ?", AgentRun.Prefix + "runs/*");
+        Assert.HasCount(2, records);
+        Assert.IsTrue(records.Select(row => JsonValues.ParseObject(row["content"]))
+            .All(run => run.GetInt32("model_requests") == 1 && run["elapsed_ms"] is not null));
+        Assert.HasCount(2, session.Db.Query("SELECT key FROM entries WHERE key GLOB ?", AgentRun.Measurements + "*"));
+    }
+
+    [TestMethod]
+    public void ModelUsagePreservesPartialProviderReportsAndUnknownCounts()
+    {
+        var anthropic = default(ModelUsage)
+            .Observe("anthropic", JsonValues.ParseObject("""{"usage":{},"message":{"usage":{"input_tokens":100}}}"""))
+            .Observe("anthropic", JsonValues.ParseObject("""{"usage":{"cache_read_input_tokens":800,"cache_creation_input_tokens":100}}"""))
+            .Observe("anthropic", JsonValues.ParseObject("""{"usage":{"output_tokens":60,"output_tokens_details":{"thinking_tokens":19}}}"""));
+        Assert.AreEqual(new ModelUsage(1000, 800, 100, 60, 19), anthropic);
+        var gemini = default(ModelUsage)
+            .Observe("gemini", JsonValues.ParseObject("""{"usageMetadata":{"promptTokenCount":900,"cachedContentTokenCount":0,"candidatesTokenCount":20}}"""))
+            .Observe("gemini", JsonValues.ParseObject("""{"usageMetadata":{"thoughtsTokenCount":8}}"""));
+        Assert.AreEqual(new ModelUsage(900, 0, null, 28, 8), gemini);
+        var responses = default(ModelUsage).Observe("responses", JsonValues.ParseObject("""{"usage":{"input_tokens":800,"input_tokens_details":{"cached_tokens":0},"output_tokens":50,"output_tokens_details":{"reasoning_tokens":30}}}"""));
+        Assert.AreEqual(new ModelUsage(800, 0, null, 50, 30), responses);
+    }
+
+    [TestMethod]
     [DataRow("chat")]
     [DataRow("env")]
     [DataRow("preset")]

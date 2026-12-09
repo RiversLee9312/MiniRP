@@ -142,7 +142,7 @@
     <string name="agentic_search">एजेंट खोज</string>
     <string name="agentic_search_hint">बंद होने पर, चैट मॉडल सीधे खोज करता है।</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d कार्रवाइयाँ</item>
+        <item quantity="one">%1$d कार्रवाई</item>
         <item quantity="other">%1$d कार्रवाइयाँ</item>
     </plurals>
     <plurals name="model_count">

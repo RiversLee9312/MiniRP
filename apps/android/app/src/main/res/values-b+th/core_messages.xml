@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">การสนทนาเปลี่ยนแล้ว</string>
+    <string name="core_error_choose_chat">เลือกแชตก่อน</string>
+    <string name="core_error_preset_changed">พรีเซ็ตเปลี่ยนแล้ว</string>
+    <string name="core_error_choose_preset">เลือกพรีเซ็ตก่อน</string>
+    <string name="core_error_no_run">ไม่มีงานที่หยุดชะงักให้ทำต่อ</string>
+    <string name="core_error_empty_reply">โมเดลทำงานเสร็จโดยไม่แสดงคำตอบ</string>
+    <string name="core_error_prompt">เลือกเอเจนต์ที่รองรับและป้อนข้อความไม่เกิน 16,000 อักขระ</string>
+    <string name="core_error_empty_message">ป้อนข้อความหรือเพิ่มไฟล์แนบที่รองรับ</string>
+    <string name="core_error_copilot_unavailable">Copilot ไม่พร้อมใช้งาน</string>
+    <string name="core_error_interaction_unavailable">การตอบกลับแบบโต้ตอบนี้ใช้ไม่ได้แล้ว</string>
+    <string name="core_error_interaction_size">ข้อมูลของการตอบกลับแบบโต้ตอบมีขนาดใหญ่เกินไป</string>
+    <string name="core_error_preset_setup">ตั้งค่าพรีเซ็ตด้วย PresetAgent ให้เสร็จก่อนเริ่มแชท</string>
+    <string name="core_error_attachment_limit">เลือกได้ไม่เกิน 20 ไฟล์ โดยขนาดรวมไม่เกิน 16 MB</string>
+    <string name="core_error_request_expired">คำขอนี้หมดอายุแล้ว</string>
+    <string name="core_error_language">เลือกภาษาที่ใช้แสดงผล</string>
+    <string name="core_error_operation">MiniRP ทำการดำเนินการนี้ไม่สำเร็จ</string>
+    <string name="provider_authorization_failed">ผู้ให้บริการปฏิเสธคำขอ ตรวจสอบคีย์ API และสิทธิ์เข้าถึงโมเดล</string>
+</resources>

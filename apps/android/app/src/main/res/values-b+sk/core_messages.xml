@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Konverzácia sa zmenila.</string>
+    <string name="core_error_choose_chat">Najprv vyberte čet.</string>
+    <string name="core_error_preset_changed">Predvoľba sa zmenila.</string>
+    <string name="core_error_choose_preset">Najprv vyberte predvoľbu.</string>
+    <string name="core_error_no_run">Nie je k dispozícii žiadne prerušené spustenie, v ktorom možno pokračovať.</string>
+    <string name="core_error_empty_reply">Model skončil bez zobrazenia odpovede.</string>
+    <string name="core_error_prompt">Vyberte podporovaného agenta a zadajte najviac 16 000 znakov.</string>
+    <string name="core_error_empty_message">Zadajte text alebo pridajte podporované prílohy.</string>
+    <string name="core_error_copilot_unavailable">Copilot nie je dostupný.</string>
+    <string name="core_error_interaction_unavailable">Interaktívna odpoveď už nie je dostupná.</string>
+    <string name="core_error_interaction_size">Údaje interaktívnej odpovede sú príliš veľké.</string>
+    <string name="core_error_preset_setup">Pred začatím četu dokončite nastavenie predvoľby pomocou PresetAgent.</string>
+    <string name="core_error_attachment_limit">Vyberte najviac 20 súborov s celkovou veľkosťou do 16 MB.</string>
+    <string name="core_error_request_expired">Platnosť tejto požiadavky vypršala.</string>
+    <string name="core_error_language">Vyberte jazyk zobrazenia.</string>
+    <string name="core_error_operation">MiniRP túto akciu nedokázal dokončiť.</string>
+    <string name="provider_authorization_failed">Poskytovateľ zamietol požiadavku. Skontrolujte kľúč API a prístup k modelu.</string>
+</resources>

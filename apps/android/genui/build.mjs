@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cardPrompt, prompt } from "./catalog.mjs";
@@ -53,14 +53,20 @@ function toolPage(source) {
         .replace("worker-src 'self' blob:", "worker-src 'none'");
 }
 if (process.argv.includes("--desktop")) {
+    await build({
+        ...options,
+        entryPoints: ["desktop-bridge.js"],
+        outfile: join(output, "desktop-bridge.js"),
+        format: "iife",
+        nodePaths: [resolve(here, "../../desktop-web/node_modules")],
+    });
     const desktop = index.replace("<html>", '<html data-host="desktop">')
-        .replace('    <link rel="stylesheet"', '    <link rel="stylesheet" href="/fonts/typography.css">\n    <link rel="stylesheet"')
+        .replace('    <link rel="stylesheet"', '    <link rel="stylesheet" crossorigin="anonymous" href="/fonts/typography.css">\n    <link rel="stylesheet" crossorigin="anonymous"')
         .replace('    <script type="module"', '    <script src="desktop-bridge.js"></script>\n    <script type="module"');
     await writeFile(join(output, "index.html"), desktop);
     await writeFile(join(output, "tool.html"), toolPage(desktop));
     await writeFile(join(output, "preview.html"), desktop.replace("img-src 'self' https: data: blob:", "img-src 'self' data: blob:")
-        .replace("connect-src 'self' https://tiles.openfreemap.org", "connect-src 'none'"));
-    await copyFile(join(here, "desktop-bridge.js"), join(output, "desktop-bridge.js"));
+        .replace("connect-src 'self' https://tiles.openfreemap.org", "connect-src 'self'"));
 } else {
     // Embedded Android surfaces follow the native layout width when a warm view is reparented.
     const android = index.replace("initial-scale=1", "initial-scale=1, minimum-scale=1");

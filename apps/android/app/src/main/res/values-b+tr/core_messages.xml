@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Sohbet değişti.</string>
+    <string name="core_error_choose_chat">Önce bir sohbet seçin.</string>
+    <string name="core_error_preset_changed">Hazır ayar değişti.</string>
+    <string name="core_error_choose_preset">Önce bir hazır ayar seçin.</string>
+    <string name="core_error_no_run">Sürdürülebilecek yarıda kalmış bir işlem yok.</string>
+    <string name="core_error_empty_reply">Model görünür bir yanıt vermeden tamamlandı.</string>
+    <string name="core_error_prompt">Desteklenen bir aracı seçin ve en fazla 16.000 karakter girin.</string>
+    <string name="core_error_empty_message">Metin girin veya desteklenen ekler ekleyin.</string>
+    <string name="core_error_copilot_unavailable">Copilot kullanılamıyor.</string>
+    <string name="core_error_interaction_unavailable">Etkileşimli yanıt artık kullanılamıyor.</string>
+    <string name="core_error_interaction_size">Etkileşimli yanıtın verileri çok büyük.</string>
+    <string name="core_error_preset_setup">Sohbet başlatmadan önce hazır ayarın kurulumunu PresetAgent ile tamamlayın.</string>
+    <string name="core_error_attachment_limit">Toplam boyutu 16 MB’ı geçmeyen en fazla 20 dosya seçin.</string>
+    <string name="core_error_request_expired">Bu isteğin süresi doldu.</string>
+    <string name="core_error_language">Bir görüntüleme dili seçin.</string>
+    <string name="core_error_operation">MiniRP bu işlemi tamamlayamadı.</string>
+    <string name="provider_authorization_failed">Sağlayıcı isteği reddetti. API anahtarını ve modele erişiminizi kontrol edin.</string>
+</resources>

@@ -142,11 +142,11 @@
     <string name="agentic_search">Agenttihaku</string>
     <string name="agentic_search_hint">Kun se ei ole käytössä, keskustelumalli hoitaa haun suoraan.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d toimintoa</item>
+        <item quantity="one">%1$d toiminto</item>
         <item quantity="other">%1$d toimintoa</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d mallia</item>
+        <item quantity="one">%1$d malli</item>
         <item quantity="other">%1$d mallia</item>
     </plurals>
     <string name="latest_message">Viimeisin viesti</string>

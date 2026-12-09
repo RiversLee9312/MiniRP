@@ -64,6 +64,12 @@ internal static class ToolDiagnostics
             ToolFailure failure => (failure.Message, failure.Code, failure.Phase, failure.NextStep, failure.Details),
             HostPort.HttpError http => ($"HTTP {http.Status} from the remote service.", "http_error", "execution",
                 HttpGuidance(http.Status), new JsonObject { ["http_status"] = http.Status }),
+            HostPort.PlatformError { Operation: var operation } plugin when
+                operation.StartsWith("plugin_", StringComparison.Ordinal) &&
+                (plugin.TimedOut || plugin.Message.Contains("interrupted", StringComparison.OrdinalIgnoreCase)) =>
+                (plugin.Message, "timeout", "execution",
+                    "Check the plugin handler for long-running synchronous work and whether it made changes before retrying.",
+                    new JsonObject { ["operation"] = operation }),
             HostPort.PlatformError platform => (platform.Message, platform.TimedOut ? "timeout" : "platform_error", "platform",
                 platform.TimedOut ? "Check whether the operation completed before retrying." :
                     "Check that this platform supports the operation and that any required app or system access is available.",

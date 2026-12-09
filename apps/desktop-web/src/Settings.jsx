@@ -112,7 +112,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
           }));
         }}>
           <option value="">{t("custom_provider")}</option>
-          {templates.map((item, index) => <option key={index} value={index}>{item.name || t("custom_provider")}</option>)}
+          {templates.map((item, index) => item.url && <option key={index} value={index}>{item.name || t("custom_provider")}</option>)}
         </Select>
       </label>}
       <div className="field-grid">
@@ -128,9 +128,12 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
         onChange={(event) => patch("url", event.target.value)} />
         {urlError && urlMessage && <span className="setting-error" id={urlErrorId} role="alert">{t(urlMessage)}</span>}</label>
       <label>{t("api_key")}<span className="inline-input credential-input">
-        <input dir="ltr" type={showKey ? "text" : "password"} value={value.key} autoComplete="off" onChange={(event) => patch("key", event.target.value)} />
+        <input dir="ltr" type={showKey ? "text" : "password"} value={value.key ?? ""} placeholder={value.key === undefined && value.key_configured ? t("api_key_saved") : undefined}
+          autoComplete="new-password" onChange={(event) => patch("key", event.target.value)} />
         <IconButton icon={showKey ? "visibility_off" : "visibility"} label={t(showKey ? "hide_key" : "show_key")}
           aria-pressed={showKey} onClick={() => setShowKey(!showKey)} />
+        {value.key === undefined && value.key_configured &&
+          <IconButton icon="delete" label={t("remove_saved_key")} onClick={() => patch("key", "")} />}
       </span></label>
     </fieldset>
     <Disclosure label={t("manage_models")}>
@@ -208,6 +211,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
   const [problem, setProblem] = useState("");
   const [confirm, setConfirm] = useState(null);
   const pane = useRef(null);
+  const modelsDirty = useRef(false);
   const returnFocus = useRef(null);
   const scrollPositions = useRef(new Map());
   const { kind, key, item } = route.at(-1);
@@ -252,6 +256,17 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     setProblem("");
     setConfirm(null);
     setRoute((current) => current.slice(0, -1));
+  }
+
+  function leave(action) {
+    if (saving) return;
+    if (kind !== "models" || !modelsDirty.current) { action(); return; }
+    setConfirm({
+      title: t("discard_model_changes"),
+      label: t("discard"),
+      danger: true,
+      submit: async () => { modelsDirty.current = false; action(); },
+    });
   }
 
   async function work(operation) {
@@ -305,8 +320,8 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
     },
   };
 
-  return <Modal title={title} t={t} close={() => { if (!saving) close(); }}
-    back={route.length > 1 ? () => { if (!saving) back(); } : undefined} closeDisabled={saving}
+  return <Modal title={title} t={t} close={() => leave(close)}
+    back={route.length > 1 ? () => leave(back) : undefined} closeDisabled={saving}
     actions={kind === "models" && <IconButton label={t("model_help_title")} aria-haspopup="dialog"
       onClick={() => setHelp(crypto.randomUUID())}><span className="help-symbol" aria-hidden="true">?</span></IconButton>}
     className="settings-modal" pageKey={key} pageDirection={direction}>
@@ -325,7 +340,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       {kind === "declared" && item?.plugin === "base" && key === "behavior" &&
         <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
           change={readingSpeed => setPreferences({ ...preferences, readingSpeed })} />}
-      {kind === "models" && <Models {...{ settings, t, saving }} addProvider={() => beginProvider(null)}
+      {kind === "models" && <Models {...{ settings, t, saving }} dirtyRef={modelsDirty} addProvider={() => leave(() => beginProvider(null))}
         submit={(draft) => persist({ ...settings, ...draft })} />}
       {kind === "providers" && <>
         {providers.length > 0 ? <div className="setting-group">

@@ -142,11 +142,13 @@
     <string name="agentic_search">Recherche par l’agent</string>
     <string name="agentic_search_hint">Désactivée, la recherche est gérée directement par le modèle de discussion.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d actions</item>
+        <item quantity="one">%1$d action</item>
+        <item quantity="many">%1$d actions</item>
         <item quantity="other">%1$d actions</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modèles</item>
+        <item quantity="one">%1$d modèle</item>
+        <item quantity="many">%1$d modèles</item>
         <item quantity="other">%1$d modèles</item>
     </plurals>
     <string name="latest_message">Dernier message</string>

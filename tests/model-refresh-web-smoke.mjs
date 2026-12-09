@@ -95,7 +95,7 @@ try {
   await catalog.getByRole("switch", { name: "New page model", exact: true }).waitFor();
   await button(catalog, "Model settings · Saved model").click();
   const options = dialog("Model settings");
-  await options.getByText("Model context window (32768 tokens)", { exact: true }).waitFor();
+  await options.getByText("Model context window (32,768 tokens)", { exact: true }).waitFor();
   assert.equal(await options.getByRole("combobox", { name: /Thinking effort/ }).inputValue(), "high");
   await button(options, "Close").click();
   await catalog.getByRole("switch", { name: "New page model", exact: true }).click();

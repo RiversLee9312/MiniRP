@@ -80,7 +80,7 @@ Los agentes pueden activar `ffprobe` y `ffmpeg` por separado para leer metadatos
 
 ## Ejecutar la versión de escritorio
 
-El mismo programa `minirp` ofrece terminal y WebUI. Al ejecutarlo directamente se abre el terminal; introduzca `/web` para pasar al navegador. `minirp --web` abre directamente la WebUI. Añada `--no-open` para mostrar solo el enlace. En cada arranque se generan un puerto de bucle local y un enlace; Ctrl+C detiene el anfitrión. TUI y WebUI comparten el espacio de trabajo indicado.
+El mismo programa `minirp` ofrece terminal y WebUI. Al ejecutarlo directamente se abre el terminal; introduzca `/web` para pasar al navegador. `minirp --web` abre directamente la WebUI. Añada `--no-open` para mostrar solo el enlace. En cada arranque se generan un puerto de bucle local y un enlace; Ctrl+C detiene el anfitrión. La interfaz de terminal y la WebUI usan un backend de escritorio independiente. Cada espacio de trabajo admite una sola interfaz activa a la vez.
 
 La compilación requiere .NET SDK 10.0.400, Node.js 24, Python 3 y CMake. En Windows añada las herramientas de compilación de escritorio C++ de Visual Studio. Linux o WSL requieren clang, el paquete de desarrollo de zlib y el enlazador estándar de C/C++. Los scripts compilan un anfitrión ligero con una versión fija del SDK CEF y lo incluyen en el paquete. El uso de API o caché no inicia el navegador de recuperación.
 
@@ -253,7 +253,7 @@ Los chats del antiguo formato Python se importan automáticamente y se crea una 
 - El JSONL usa UTF-8. La primera línea indica tipo y origen de la transcripción. Cada línea siguiente registra un mensaje, razonamiento, llamada de herramienta y resultado, tarjeta o estado de subagente. Los adjuntos solo incluyen nombre y tipo de medio. Revise antes de compartir: el archivo puede contener conversaciones privadas.
 - En la lista de Android, mantenga pulsado un Room para exportarlo. Si es de elenco se incluyen todos sus chats.
 - En la lista de escenarios Android, mantenga pulsado un escenario para exportarlo o guardar la partida. El escenario contiene configuración y complementos propios. La partida añade Room, sesiones, adjuntos, instantáneas de ramas y datos de complementos dentro del ámbito.
-- En Android o WebUI abra el selector de escenarios y use «Importar…» al pie para elegir el tipo o consultar las instrucciones.
+- En Android o WebUI abra el selector de escenarios y use «Importar…» al pie para elegir el tipo o consultar las instrucciones. La WebUI de escritorio importa directamente los archivos de chat `.minirp-room`.
 - En escritorio, seleccione el escenario o Room y use `/export-room <文件>`, `/export-preset <文件>` o `/export-save <文件>`. Para recuperar: `/import-preset <文件>` o `/import-save <文件>`.
 
 La importación conserva UUID y firmas. Si coincide el identificador y difiere el contenido, se detiene y conserva los datos locales. Compartir una partida puede revelar chats y adjuntos privados. No se exportan credenciales de proveedores, claves privadas de firma ni borradores sin publicar.

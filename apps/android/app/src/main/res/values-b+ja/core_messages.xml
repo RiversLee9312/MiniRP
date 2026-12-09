@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">会話が切り替わりました。</string>
+    <string name="core_error_choose_chat">先にチャットを選択してください。</string>
+    <string name="core_error_preset_changed">プリセットが切り替わりました。</string>
+    <string name="core_error_choose_preset">先にプリセットを選択してください。</string>
+    <string name="core_error_no_run">再開できる中断中の実行はありません。</string>
+    <string name="core_error_empty_reply">モデルは表示できる返信を返さずに終了しました。</string>
+    <string name="core_error_prompt">対応するエージェントを選び、16,000文字以内で入力してください。</string>
+    <string name="core_error_empty_message">テキストを入力するか、対応する添付ファイルを追加してください。</string>
+    <string name="core_error_copilot_unavailable">Copilotを利用できません。</string>
+    <string name="core_error_interaction_unavailable">このインタラクティブな返信は利用できなくなりました。</string>
+    <string name="core_error_interaction_size">インタラクティブな返信のデータが大きすぎます。</string>
+    <string name="core_error_preset_setup">チャットを開始する前に、PresetAgentでプリセットの設定を完了してください。</string>
+    <string name="core_error_attachment_limit">合計16 MB以内で、最大20個のファイルを選択してください。</string>
+    <string name="core_error_request_expired">このリクエストの有効期限が切れました。</string>
+    <string name="core_error_language">表示言語を選択してください。</string>
+    <string name="core_error_operation">MiniRPでこの操作を完了できませんでした。</string>
+    <string name="provider_authorization_failed">プロバイダがリクエストを拒否しました。APIキーとモデルへのアクセス権を確認してください。</string>
+</resources>

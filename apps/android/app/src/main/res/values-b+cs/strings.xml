@@ -144,14 +144,14 @@
     <plurals name="trace_actions">
         <item quantity="one">%1$d akce</item>
         <item quantity="few">%1$d akce</item>
-        <item quantity="many">%1$d akcí</item>
-        <item quantity="other">%1$d akce</item>
+        <item quantity="many">%1$d akce</item>
+        <item quantity="other">%1$d akcí</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modely</item>
+        <item quantity="one">%1$d model</item>
         <item quantity="few">%1$d modely</item>
-        <item quantity="many">%1$d modely</item>
-        <item quantity="other">%1$d modely</item>
+        <item quantity="many">%1$d modelu</item>
+        <item quantity="other">%1$d modelů</item>
     </plurals>
     <string name="latest_message">Nejnovější zpráva</string>
     <string name="steer">Navést</string>

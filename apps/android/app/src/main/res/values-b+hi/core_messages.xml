@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">बातचीत बदल गई है।</string>
+    <string name="core_error_choose_chat">पहले कोई चैट चुनें।</string>
+    <string name="core_error_preset_changed">प्रीसेट बदल गया है।</string>
+    <string name="core_error_choose_preset">पहले कोई प्रीसेट चुनें।</string>
+    <string name="core_error_no_run">जारी रखने के लिए कोई रुका हुआ रन नहीं है।</string>
+    <string name="core_error_empty_reply">मॉडल का काम पूरा हुआ, लेकिन उसने कोई जवाब नहीं दिखाया।</string>
+    <string name="core_error_prompt">कोई समर्थित एजेंट चुनें और ज़्यादा से ज़्यादा 16,000 वर्ण लिखें।</string>
+    <string name="core_error_empty_message">कुछ लिखें या समर्थित अटैचमेंट जोड़ें।</string>
+    <string name="core_error_copilot_unavailable">Copilot उपलब्ध नहीं है।</string>
+    <string name="core_error_interaction_unavailable">यह इंटरैक्टिव जवाब अब उपलब्ध नहीं है।</string>
+    <string name="core_error_interaction_size">इंटरैक्टिव जवाब का डेटा बहुत बड़ा है।</string>
+    <string name="core_error_preset_setup">चैट शुरू करने से पहले PresetAgent की मदद से प्रीसेट का सेटअप पूरा करें।</string>
+    <string name="core_error_attachment_limit">ज़्यादा से ज़्यादा 20 फ़ाइलें चुनें। उनका कुल आकार 16 एमबी से अधिक न हो।</string>
+    <string name="core_error_request_expired">इस अनुरोध की समय सीमा समाप्त हो गई है।</string>
+    <string name="core_error_language">इंटरफ़ेस की भाषा चुनें।</string>
+    <string name="core_error_operation">MiniRP यह काम पूरा नहीं कर सका।</string>
+    <string name="provider_authorization_failed">प्रदाता ने अनुरोध अस्वीकार कर दिया। API कुंजी और मॉडल तक पहुँच जाँचें।</string>
+</resources>

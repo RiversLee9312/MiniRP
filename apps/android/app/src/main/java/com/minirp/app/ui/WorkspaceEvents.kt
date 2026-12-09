@@ -1,0 +1,273 @@
+package com.minirp.app.ui
+
+import com.minirp.app.core.TurnProtection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+internal class WorkspaceEvents(
+    private val mutableState: MutableStateFlow<ChatState>,
+    private val library: WorkspaceLibrary,
+    private val presetEditor: PresetWorkspaceEditor,
+    private val modelHelpSession: ModelHelpSession,
+    private val modelSettings: WorkspaceModelSettings,
+    turnProtection: TurnProtection?,
+    defaultError: () -> String,
+    private val command: (String, JSONObject.() -> Unit) -> Unit,
+    private val persist: () -> Unit,
+    private val report: (Exception) -> Unit,
+) {
+    private val turns = WorkspaceTurnEvents(mutableState, turnProtection, defaultError)
+    private val room = WorkspaceRoomEvents(mutableState)
+
+    val actions =
+        Channel<String>(Channel.BUFFERED)
+    val roomBranches = Channel<RoomBranch>(Channel.BUFFERED)
+    val playerMessages = Channel<String>(Channel.BUFFERED)
+
+    suspend fun receiveFromCore(event: JSONObject, options: JSONObject) {
+        turns.trackProtection(event)
+        val savedPreset = options.optString("preset")
+        when (event.optString("kind")) {
+            "ready" -> {
+                val showOnboarding = !options.optBoolean(
+                    "onboarding_complete",
+                    mutableState.value.providers.isNotEmpty() || savedPreset.isNotBlank() ||
+                        event.optString("preset").isNotBlank(),
+                )
+                receiveReady(event, showOnboarding)
+                val initial = event.optString("preset")
+                val preferred = savedPreset.ifBlank { initial }
+                if (savedPreset.isNotBlank() && options.optBoolean("preset_editor_open")) {
+                    presetEditor.restoreOnHome(savedPreset)
+                }
+                if (preferred != initial || event.optJSONObject("config").presetSetupPending()) {
+                    command("home") {
+                        put("preset", preferred)
+                        put("restore", true)
+                    }
+                } else {
+                    presetEditor.restorePresetEditor(initial)
+                }
+            }
+            "preset_opened" -> presetEditor.receiveOpened(event)
+            "loaded" -> {
+                val decoded =
+                    withContext(Dispatchers.Default) {
+                        event
+                            .getJSONObject("chat")
+                            .optJSONArray("blocks")
+                            .decodeTranscript()
+                            .withLegacyReplyActions()
+                    }
+                receive(event, decoded)
+            }
+            "ensemble_chat_loaded" -> {
+                val decoded = withContext(Dispatchers.Default) {
+                    val private = event.optString("private_participant").takeUnless { event.isNull("private_participant") }
+                    event.getJSONArray("blocks").decodeTranscript { !private.isNullOrBlank() || it.isEnsembleMessage() }
+                }
+                receive(event, decoded)
+            }
+            else -> receive(event)
+        }
+    }
+
+    private fun receiveReady(event: JSONObject, showOnboarding: Boolean) {
+        val initial = event.optString("preset")
+        val config = event.optJSONObject("config")
+        library.selectPreset(initial)
+        mutableState.update {
+            it.copy(
+                ready = true,
+                showOnboarding = showOnboarding,
+                preset = initial,
+                presetSetupPending = config.presetSetupPending(),
+                presetName = event.optString("preset_name", initial),
+                appearance = config.presetAppearance(),
+                chatMode = config?.optString("chat_mode", "character") ?: "character",
+                chatGreeting = config.hasChatGreeting(),
+                copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
+                agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
+                catalog = event.optJSONArray("catalog")?.objects()?.map(::decodeProvider).orEmpty(),
+            )
+        }
+        command("plugins_list") {}
+        command("plugin_settings") {}
+    }
+
+    suspend fun receive(event: JSONObject, loadedBlocks: List<TraceBlock>? = null) {
+        if (turns.receive(event) || room.receive(event, loadedBlocks)) return
+        when (event.optString("kind")) {
+            "model_help_delta", "model_help_done" -> modelHelpSession.receive(event)
+            "library_changed" -> library.invalidate(event.optString("preset"), event.optBoolean("presets_changed"))
+            "preset_removed" -> library.removePreset(event.optString("id"), event.optString("fallback", mutableState.value.preset))
+            "home" -> {
+                val preset = event.getString("preset")
+                presetEditor.showHome(preset, event.getJSONObject("config"))
+                presetEditor.restorePresetEditor(preset)
+            }
+            "plugin_action" -> actions.trySend(event.getString("url"))
+            "plugin_settings" ->
+                mutableState.update {
+                    if (event.optString("preset") != it.preset) return@update it
+                    it.copy(
+                        pluginSettings =
+                            event.getJSONArray("items").objects().map(::decodePluginSetting)
+                    )
+                }
+            "plugins" ->
+                mutableState.update {
+                    it.copy(
+                        installedPlugins = event.getJSONArray("items").objects().map(::decodePlugin)
+                    )
+                }
+            "plugin_error" ->
+                if (event.optString("plugin") != "base")
+                    report(IllegalStateException(event.optString("message")))
+            "loaded" -> receiveLoaded(event, loadedBlocks)
+            "title" ->
+                mutableState.update {
+                    if (it.chatId == event.optString("id"))
+                        it.copy(chatName = event.optString("name"))
+                    else it
+                }
+            "preset_config" ->
+                mutableState.update {
+                    val config = event.getJSONObject("config")
+                    it.copy(
+                        presetName = config.optString("name", it.presetName),
+                        presetSetupPending = config.presetSetupPending(),
+                        appearance = config.presetAppearance(),
+                        agenticSearch = config.optBoolean("agentic_search", true),
+                        chatMode = config.optString("chat_mode", "character"),
+                        chatGreeting = config.hasChatGreeting(),
+                        copilotPreset = config.optJSONObject("copilot")?.optBoolean("enabled") == true,
+                    )
+                }
+            "ensemble_branch_opened" -> roomBranches.trySend(RoomBranch(event.getString("chat"), event.getString("conversation")))
+            "player_agent_message" -> {
+                if (mutableState.value.chatId == event.optString("chat") && mutableState.value.preset == event.optString("preset"))
+                    playerMessages.trySend(event.getString("sender") + "\n" + event.getString("text"))
+            }
+            "models", "models_error" -> modelSettings.receive(event)
+            "steer_queued",
+            "ensemble_message" -> receiveEnsembleMessage(event)
+            "reply_end" -> mutableState.update { it.copy(blocks = it.blocks + decodeBlock(event)) }
+            "user",
+            "system" ->
+                mutableState.update {
+                    it.copy(
+                        blocks =
+                            it.blocks.withMessage(
+                                TraceBlock(
+                                    event.getString("block"),
+                                    event.getString("agent"),
+                                    user = true,
+                                    content = event.optString("text"),
+                                    speaker = event.optString("speaker").takeUnless { event.isNull("speaker") }.orEmpty(),
+                                    sentAtMs = event.optLong("sent_at_ms"),
+                                    version = event.optString("version"),
+                                    attachments = event.messageAttachments(),
+                                    system = event.optString("kind") == "system",
+                                    quotes = event.quoteAttachments(),
+                                )
+                            )
+                    )
+                }
+            "delta",
+            "turn_end",
+            "open_ui_delta",
+            "open_ui_end",
+            "open_ui_card",
+            "open_ui_card_update",
+            "context_trace",
+            "plugin_agent_status",
+            "tool_start",
+            "tool_end",
+            "tool_trace_update" -> withContext(Dispatchers.Default) { applyTrace(event) }
+        }
+    }
+
+    private suspend fun receiveLoaded(event: JSONObject, loadedBlocks: List<TraceBlock>?) {
+        val chat = event.getJSONObject("chat")
+        val preset = event.getString("preset")
+        val changedPreset = preset != mutableState.value.preset
+        val config = event.optJSONObject("config")
+        library.selectPreset(preset)
+        mutableState.update {
+            it.copy(
+                preset = preset,
+                presetSetupPending = config.presetSetupPending(),
+                presetName = config?.optString("name", preset) ?: preset,
+                appearance = config.presetAppearance(),
+                chatName = chat.optString("name"),
+                chatId = chat.optString("id"),
+                copilot = CopilotState(event.optBoolean("copilot_enabled")),
+                roomQuestion = null,
+                roomQuestionSpeaker = "",
+                roomPaused = false,
+                roomNetwork = RoomNetwork.Connected,
+                readinessStalled = false,
+                ensembleCamera = false,
+                conversationViewKey =
+                    if (event.optBoolean("from_home_send")) it.conversationViewKey
+                    else chat.optString("id"),
+                blocks = loadedBlocks.orEmpty(),
+                ensembleBlocks = emptyList(),
+                ensembleChatId = "",
+                ensemblePrivateParticipant = "",
+                ensembleActivity = event.optJSONArray("activity")?.objects()?.mapNotNull(::decodeEnsembleActivity).orEmpty(),
+                ensembleChats =
+                    event
+                        .optJSONArray("ensemble_chats")
+                        ?.objects()
+                        ?.map(::decodeEnsembleChat),
+                ensembleGroups = event.optJSONArray("ensemble_groups")?.objects()?.map(::decodeEnsembleGroup).orEmpty(),
+                participants =
+                    event
+                        .optJSONArray("participants")
+                        ?.objects()
+                        ?.map(::decodeChoice)
+                        .orEmpty(),
+                chatMode = config?.optString("chat_mode", "character") ?: "character",
+                chatGreeting = config.hasChatGreeting(),
+                copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
+                branchDraft = event.optJSONObject("draft")?.branchDraft(),
+                presetBranchDraft = it.presetBranchDraft.takeUnless { changedPreset },
+                replyError = null,
+                recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
+                agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
+            )
+        }
+        if (changedPreset) command("plugin_settings") {}
+        persist()
+    }
+
+    private suspend fun receiveEnsembleMessage(event: JSONObject) {
+        val conversation = event.optString("conversation")
+        val sourcePreset = event.optString("preset")
+        val room = event.optString("chat")
+        fun ChatState.showsMessage() = chatId == room && (sourcePreset.isEmpty() || preset == sourcePreset) &&
+            (conversation.isEmpty() || conversation == ensembleChatId)
+        if (!mutableState.value.showsMessage()) return
+        val item = event.getJSONObject("item")
+        val message = if (conversation.isNotEmpty() && item.optInt("reveal_ms") > 0) {
+            withContext(Dispatchers.Default) { decodeBlock(item).finishMarkdown() }
+        } else decodeBlock(item)
+        mutableState.update {
+            when {
+                !it.showsMessage() -> it
+                conversation.isEmpty() -> it.copy(
+                    blocks = it.blocks.withMessage(message)
+                )
+                else -> it.copy(ensembleBlocks = it.ensembleBlocks.withMessage(message))
+            }
+        }
+    }
+
+    private fun applyTrace(event: JSONObject) = mutableState.update { projectTrace(it, event) }
+}

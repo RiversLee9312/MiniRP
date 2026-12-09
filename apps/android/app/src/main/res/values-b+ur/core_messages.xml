@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">گفتگو بدل گئی ہے۔</string>
+    <string name="core_error_choose_chat">پہلے گفتگو منتخب کریں۔</string>
+    <string name="core_error_preset_changed">پیش سیٹ بدل گیا ہے۔</string>
+    <string name="core_error_choose_preset">پہلے پیش سیٹ منتخب کریں۔</string>
+    <string name="core_error_no_run">دوبارہ شروع کرنے کے لیے کوئی رکا ہوا عمل نہیں ہے۔</string>
+    <string name="core_error_empty_reply">ماڈل نے کوئی واضح جواب دکھائے بغیر کام ختم کر دیا۔</string>
+    <string name="core_error_prompt">کوئی معاونت یافتہ ایجنٹ منتخب کریں اور زیادہ سے زیادہ ۱۶٬۰۰۰ حروف درج کریں۔</string>
+    <string name="core_error_empty_message">متن درج کریں یا معاونت یافتہ منسلکات شامل کریں۔</string>
+    <string name="core_error_copilot_unavailable">Copilot دستیاب نہیں ہے۔</string>
+    <string name="core_error_interaction_unavailable">انٹرایکٹو جواب اب دستیاب نہیں ہے۔</string>
+    <string name="core_error_interaction_size">انٹرایکٹو جواب کا ڈیٹا بہت بڑا ہے۔</string>
+    <string name="core_error_preset_setup">گفتگو شروع کرنے سے پہلے PresetAgent سے پیش سیٹ کی تیاری مکمل کریں۔</string>
+    <string name="core_error_attachment_limit">زیادہ سے زیادہ 20 فائلیں منتخب کریں، جن کا مجموعی سائز 16 ایم بی سے زیادہ نہ ہو۔</string>
+    <string name="core_error_request_expired">اس درخواست کی مدت ختم ہو چکی ہے۔</string>
+    <string name="core_error_language">ڈسپلے کی زبان منتخب کریں۔</string>
+    <string name="core_error_operation">MiniRP یہ کارروائی مکمل نہیں کر سکا۔</string>
+    <string name="provider_authorization_failed">فراہم کنندہ نے درخواست مسترد کر دی۔ API کلید اور ماڈل تک رسائی چیک کریں۔</string>
+</resources>

@@ -450,6 +450,43 @@ public sealed class WorkspaceAgentTests
     }
 
     [TestMethod]
+    public async Task CopilotRepliesWhileItsCheckpointIsStillGenerating()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var summaryRequest = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        HostPort? port = null;
+        void Reply(JsonObject request, string text)
+        {
+            var data = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["content"] = text } }) };
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(data) + "\n\n", ["done"] = true });
+        }
+        port = new(request =>
+        {
+            if (request.GetString("kind") == "cancel_io") return;
+            var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+            if (IsCheckpointRequest(messages)) summaryRequest.TrySetResult(request);
+            else Reply(request, "The gate is open.");
+        });
+        var provider = new Provider("test", "Test", "openai", "http://fixture.invalid", "", "test",
+            ContextWindow: 32768, MaxOutput: 1024);
+        using var session = TestAgentSession.Open("copilot", Path.Combine(NewWorld().ChatRoot, "copilot-compaction.sqlite"),
+            new ModelClient(port, () => provider), _ => { });
+        session.Restore(new JsonArray(Enumerable.Range(0, 27).Select(index => (JsonNode)new JsonObject
+        {
+            ["role"] = index % 2 == 0 ? "user" : "assistant", ["content"] = $"Scene event {index} " + new string('s', 2900)
+        }).ToArray()));
+
+        var answer = session.Run("Continue the room", "Is the gate open?", timeout.Token);
+        var checkpoint = await summaryRequest.Task.WaitAsync(timeout.Token);
+        Assert.AreEqual("The gate is open.", (await answer.WaitAsync(timeout.Token)).GetString("content"));
+        Reply(checkpoint, "The gate opened during the scene.");
+        while (session.Db.Get("_context/prepared-compaction") is null)
+            await Task.Delay(10, timeout.Token);
+        await session.Run("Continue the room", "What happened?", timeout.Token);
+        StringAssert.Contains(session.Summary, "The gate opened during the scene.");
+    }
+
+    [TestMethod]
     public async Task PresetEditsReadTheCurrentConfigWithoutFeedingHistoricalSnapshots()
     {
         var world = NewWorld();

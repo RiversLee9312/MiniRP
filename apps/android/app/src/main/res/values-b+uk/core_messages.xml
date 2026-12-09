@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Розмову змінено.</string>
+    <string name="core_error_choose_chat">Спочатку виберіть чат.</string>
+    <string name="core_error_preset_changed">Пресет змінено.</string>
+    <string name="core_error_choose_preset">Спочатку виберіть пресет.</string>
+    <string name="core_error_no_run">Немає перерваного запуску, який можна відновити.</string>
+    <string name="core_error_empty_reply">Модель завершила роботу, не показавши відповіді.</string>
+    <string name="core_error_prompt">Виберіть підтримуваного агента й введіть щонайбільше 16 000 символів.</string>
+    <string name="core_error_empty_message">Введіть текст або додайте підтримувані вкладення.</string>
+    <string name="core_error_copilot_unavailable">Copilot недоступний.</string>
+    <string name="core_error_interaction_unavailable">Інтерактивна відповідь більше недоступна.</string>
+    <string name="core_error_interaction_size">Дані інтерактивної відповіді завеликі.</string>
+    <string name="core_error_preset_setup">Перш ніж почати розмову, завершіть налаштування пресета за допомогою PresetAgent.</string>
+    <string name="core_error_attachment_limit">Виберіть до 20 файлів загальним розміром не більше 16 МБ.</string>
+    <string name="core_error_request_expired">Термін дії запиту минув.</string>
+    <string name="core_error_language">Виберіть мову інтерфейсу.</string>
+    <string name="core_error_operation">MiniRP не вдалося виконати цю дію.</string>
+    <string name="provider_authorization_failed">Постачальник відхилив запит. Перевірте ключ API та доступ до моделі.</string>
+</resources>

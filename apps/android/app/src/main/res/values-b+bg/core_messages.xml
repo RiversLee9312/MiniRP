@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Разговорът е сменен.</string>
+    <string name="core_error_choose_chat">Първо изберете разговор.</string>
+    <string name="core_error_preset_changed">Предварителната настройка е сменена.</string>
+    <string name="core_error_choose_preset">Първо изберете предварителна настройка.</string>
+    <string name="core_error_no_run">Няма прекъснато изпълнение за възобновяване.</string>
+    <string name="core_error_empty_reply">Моделът приключи, без да покаже отговор.</string>
+    <string name="core_error_prompt">Изберете поддържан агент и въведете до 16 000 знака.</string>
+    <string name="core_error_empty_message">Въведете текст или добавете поддържани прикачени файлове.</string>
+    <string name="core_error_copilot_unavailable">Copilot в момента не е наличен.</string>
+    <string name="core_error_interaction_unavailable">Интерактивният отговор вече не е наличен.</string>
+    <string name="core_error_interaction_size">Данните на интерактивния отговор са прекалено големи.</string>
+    <string name="core_error_preset_setup">Завършете предварителната настройка с PresetAgent, преди да започнете чат.</string>
+    <string name="core_error_attachment_limit">Изберете до 20 файла с общ размер до 16 MB.</string>
+    <string name="core_error_request_expired">Срокът на тази заявка изтече.</string>
+    <string name="core_error_language">Изберете език на интерфейса.</string>
+    <string name="core_error_operation">MiniRP не можа да изпълни това действие.</string>
+    <string name="provider_authorization_failed">Доставчикът отхвърли заявката. Проверете API ключа и достъпа до модела.</string>
+</resources>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -27,6 +28,7 @@ internal sealed class TracePane : View
     private bool rendering;
     private bool disposed;
     private bool dirty;
+    private readonly TerminalLanguage language;
 
     public event Action<string>? Submitted;
     public event Action<string, string>? Download;
@@ -39,9 +41,10 @@ internal sealed class TracePane : View
         get;
     }
 
-    public TracePane(string role)
+    public TracePane(string role, TerminalLanguage language)
     {
         Role = role;
+        this.language = language;
         CanFocus = true;
         Width = Dim.Fill();
         Height = Dim.Fill();
@@ -96,6 +99,13 @@ internal sealed class TracePane : View
         };
     }
 
+    public void LanguageChanged()
+    {
+        loadVersion++;
+        dirty = true;
+        Flush();
+    }
+
     public void FocusInput() => composer.SetFocus();
 
     public void Load(IEnumerable<JsonObject> history)
@@ -121,9 +131,11 @@ internal sealed class TracePane : View
         var history = blocks.ToArray();
         var disclosure = new Dictionary<string, bool>(expanded, StringComparer.Ordinal);
         var defaultExpanded = DefaultExpanded;
+        var thoughts = language.Text("reasoning");
+        var compaction = language.Text("compaction_threshold");
         _ = Task.Run(() =>
         {
-            var display = BuildRows(history, width, disclosure, defaultExpanded);
+            var display = BuildRows(history, width, disclosure, defaultExpanded, thoughts, compaction);
             app.Invoke(() =>
             {
                 rendering = false;
@@ -239,7 +251,8 @@ internal sealed class TracePane : View
     private sealed record Display(string Text, int Lines, Dictionary<int, string> Headers,
         Dictionary<int, (string Block, string Url)> Links);
 
-    private static Display BuildRows(JsonObject[] blocks, int width, Dictionary<string, bool> expanded, bool defaultExpanded)
+    private static Display BuildRows(JsonObject[] blocks, int width, Dictionary<string, bool> expanded,
+        bool defaultExpanded, string thoughts, string compaction)
     {
         var rows = new List<string>();
         var headers = new Dictionary<int, string>();
@@ -253,9 +266,9 @@ internal sealed class TracePane : View
             }
             else
             {
-                Fold(block, "reasoning", "Thoughts", block.GetString("reasoning"));
+                Fold(block, "reasoning", thoughts, block.GetString("reasoning"));
                 if (block.GetBoolean("compaction") || block.GetString("tool") == "compact_context")
-                    Fold(block, "compaction", "Context compaction", block.GetString("result"));
+                    Fold(block, "compaction", compaction, block.GetString("result"));
                 else
                 {
                     var label = block.GetString("tool_title").Trim();
@@ -332,16 +345,18 @@ internal sealed class TracePane : View
         {
             var current = new StringBuilder();
             var columns = 0;
-            foreach (var rune in line.EnumerateRunes())
+            var textElements = StringInfo.GetTextElementEnumerator(line);
+            while (textElements.MoveNext())
             {
-                var size = Math.Max(0, rune.GetColumns());
+                var element = textElements.GetTextElement();
+                var size = element.GetColumns(ignoreLessThanZero: true);
                 if (columns + size > width && current.Length > 0)
                 {
                     yield return current.ToString();
                     current.Clear();
                     columns = 0;
                 }
-                current.Append(rune);
+                current.Append(element);
                 columns += size;
             }
             yield return current.ToString();

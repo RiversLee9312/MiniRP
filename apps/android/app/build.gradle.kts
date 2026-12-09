@@ -150,6 +150,7 @@ val buildOpenUiAssets by tasks.registering(BuildOpenUiAssets::class) {
     dependsOn(installOpenUiDependencies)
     sourceDirectory.set(openUiSource)
     sourceFiles.from(fileTree(openUiSource).matching { exclude("node_modules/**", "dist/**") })
+    sourceFiles.from(rootProject.layout.projectDirectory.file("../../sdk/javascript/index.js"))
     outputDirectory.set(layout.buildDirectory.dir("generated/openui/assets"))
 }
 

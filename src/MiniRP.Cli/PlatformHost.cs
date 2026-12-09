@@ -118,6 +118,8 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
                 catch (Exception error)
                 {
                     var reply = new JsonObject { ["error"] = error.Message };
+                    if (message.GetString("kind") == "plugin_script" && error is TimeoutException)
+                        reply["timed_out"] = true;
                     if (message.GetString("kind") == "http_request" && IsHttpTransportFailure(error, source.Token))
                         reply["network_error"] = true;
                     Reply(id, reply);
@@ -169,9 +171,11 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
         }
         foreach (var header in message.GetObject("headers"))
         {
-            if (!request.Headers.TryAddWithoutValidation(header.Key, JsonValues.GetText(header.Value)))
+            var value = JsonValues.GetText(header.Value);
+            if (!request.Headers.TryAddWithoutValidation(header.Key, value) && request.Content is { } content)
             {
-                request.Content?.Headers.TryAddWithoutValidation(header.Key, JsonValues.GetText(header.Value));
+                content.Headers.Remove(header.Key);
+                content.Headers.TryAddWithoutValidation(header.Key, value);
             }
         }
         request.Headers.Remove("User-Agent");

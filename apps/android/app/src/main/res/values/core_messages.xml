@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">The conversation has changed.</string>
+    <string name="core_error_choose_chat">Choose a chat first.</string>
+    <string name="core_error_preset_changed">The preset has changed.</string>
+    <string name="core_error_choose_preset">Select a preset first.</string>
+    <string name="core_error_no_run">There is no interrupted run to resume.</string>
+    <string name="core_error_empty_reply">The model finished without a visible reply.</string>
+    <string name="core_error_prompt">A supported agent and up to 16,000 characters are required.</string>
+    <string name="core_error_empty_message">A message must contain text or supported attachments.</string>
+    <string name="core_error_copilot_unavailable">Copilot is unavailable.</string>
+    <string name="core_error_interaction_unavailable">The interactive reply is no longer available.</string>
+    <string name="core_error_interaction_size">The interactive reply data is too large.</string>
+    <string name="core_error_preset_setup">Finish setting up the preset with PresetAgent before starting a chat.</string>
+    <string name="core_error_attachment_limit">Choose up to 20 files with a combined size of 16 MB.</string>
+    <string name="core_error_request_expired">This request has expired.</string>
+    <string name="core_error_language">Choose a display language.</string>
+    <string name="core_error_operation">MiniRP couldn\'t complete this action.</string>
+    <string name="provider_authorization_failed">The provider rejected the request. Check the API key and model access.</string>
+</resources>

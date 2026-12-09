@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DisclosureChevron, Icon } from "./ui.jsx";
 import { isRightToLeft } from "./i18n.js";
+import { assetUrl } from "./api.js";
 
 const savedState = new Map();
 const frameMessages = new WeakMap();
@@ -10,7 +11,7 @@ const offscreenCapacity = 10;
 const foldHeight = 360;
 
 window.addEventListener("message", (event) => {
-  if (event.origin === location.origin && event.data?.minirp) frameMessages.get(event.source)?.(event.data.minirp);
+  if (event.origin === "null" && event.data?.minirp) frameMessages.get(event.source)?.(event.data.minirp);
 });
 
 const viewportObserver = new IntersectionObserver((entries) => {
@@ -38,30 +39,6 @@ function rememberCard(identity, values) {
   if (savedState.size > 96) savedState.delete(savedState.keys().next().value);
 }
 
-async function previewImage(document, result, request) {
-  const host = document?.getElementById("surface");
-  if (!result.rendered || !host) return { captured: false, reason: "The card did not render." };
-  const source_width = Math.ceil(host.clientWidth);
-  const source_height = Math.min(1500, Math.ceil(host.getBoundingClientRect().height));
-  const { x = 0, y = 0, width = source_width, height = source_height } = request.viewport || {};
-  if (x < 0 || y < 0 || width < 1 || height < 1 || x + width > source_width || y + height > source_height)
-    return { captured: false, reason: "The viewport is outside the card." };
-  try {
-    const { toCanvas } = await import("html-to-image");
-    await document.fonts.ready;
-    const source = await toCanvas(host, { width: source_width, height: source_height, pixelRatio: 1, preferredFontFormat: "woff2" });
-    const frame = document.createElement("canvas");
-    frame.width = width;
-    frame.height = height;
-    frame.getContext("2d").drawImage(source, x, y, width, height, 0, 0, width, height);
-    const image = frame.toDataURL("image/png").split(",")[1];
-    if (image.length > 2_666_668) return { captured: false, reason: "The screenshot exceeded the image limit." };
-    return { captured: true, width, height, source_width, source_height, cropped: Boolean(request.viewport), image };
-  } catch {
-    return { captured: false, reason: "The browser could not capture the card." };
-  }
-}
-
 export function OpenUi({ block, scope, identity, locale, dark, theme, t, onAction, preview, onPreview, toolPresentation, onRenderStatus,
   readOnly = false }) {
   const iframe = useRef(null);
@@ -82,8 +59,8 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
   const long = !preview && !failed && (toolPresentation ? height > foldHeight : block.open_ui_collapsed);
   const expanded = long && expandedCard === identity;
   const collapsed = long && !expanded;
-  const callbacks = useRef({ onAction, onPreview, onRenderStatus });
-  callbacks.current = { onAction, onPreview, onRenderStatus };
+  const callbacks = useRef(null);
+  callbacks.current = { onAction, onPreview, onRenderStatus, scope, block };
   useLayoutEffect(() => {
     if (preview) return;
     const element = viewport.current;
@@ -99,6 +76,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
     const frame = iframe.current;
     const source = frame?.contentWindow;
     if (!source) return;
+    const assets = new AbortController();
     function receive(message) {
       switch (message.type) {
         case "ready": setReady((seen) => seen + 1); break;
@@ -116,12 +94,18 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
           break;
         case "rendered": setPainted(identity); setFailed(false); callbacks.current.onRenderStatus?.(true); break;
         case "error": setFailed(true); callbacks.current.onRenderStatus?.(false); break;
-        case "preview_result": {
-          const data = message.result;
-          if (preview?.capture_image) {
-            previewImage(frame.contentDocument, data, preview).then(({ image, ...screenshot }) =>
-              callbacks.current.onPreview?.({ ...data, screenshot, image_base64: image }));
-          } else callbacks.current.onPreview?.(data);
+        case "preview_result": callbacks.current.onPreview?.(message.result); break;
+        case "asset": {
+          const { url } = message;
+          if (preview || toolPresentation || typeof url !== "string" ||
+            !/^minirp:\/\/assets\/[a-z0-9._]+\/[A-Za-z0-9_.-]+$/.test(url)) break;
+          const { scope, block } = callbacks.current;
+          fetch(assetUrl(url, scope, { mode: "display", block: block.id, inline: "1" }), { signal: assets.signal })
+            .then((response) => response.ok && /^image\//.test(response.headers.get("content-type") || "") ? response.blob() : null)
+            .catch(() => null)
+            .then((blob) => {
+              if (!assets.signal.aborted) source.postMessage({ minirpAsset: { url, blob } }, "*");
+            });
           break;
         }
         case "link":
@@ -129,7 +113,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       }
     }
     frameMessages.set(source, receive);
-    return () => frameMessages.delete(source);
+    return () => { assets.abort(); frameMessages.delete(source); };
   }, [identity, resident, preview, toolPresentation]);
   useEffect(() => {
     if (!resident) {
@@ -150,10 +134,13 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       managedState: block.open_ui_state, managedRevision: block.open_ui_revision,
       initialState: savedState.get(identity)?.form,
     };
-    if (preview) state.previewSteps = preview.steps || [];
+    if (preview) {
+      state.previewSteps = preview.steps || [];
+      if (preview.capture_image) state.captureImage = { viewport: preview.viewport };
+    }
     iframe.current?.contentWindow.postMessage({ minirpRender: {
       scope: { preset, room, conversation, agent, mode: "display", block: block.id }, state,
-    } }, location.origin);
+    } }, "*");
   }, [resident, ready, identity, locale, dark, theme, preset, room, conversation, agent,
     block.id, program, expanded, block.streaming, block.open_ui_state, block.open_ui_revision, preview]);
   return <div className="open-ui-card" data-card-expanded={expanded || undefined}
@@ -171,7 +158,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       data-inline-reply={!toolPresentation && !preview || undefined} data-collapse-preview={collapsed || undefined}>
       {resident ? <iframe ref={iframe} id={frameId} className="open-ui" src={toolPresentation ? "/openui/tool.html" : preview ? "/openui/preview.html" : "/openui/index.html"}
         title={title} inert={collapsed || readOnly} aria-hidden={collapsed || undefined}
-        data-expanded={expanded || undefined} sandbox="allow-scripts allow-same-origin" />
+        data-expanded={expanded || undefined} sandbox="allow-scripts" />
         : <div className="open-ui" id={frameId} data-expanded={expanded || undefined} aria-hidden="true" />}
     </div>
     {failed && !preview && !toolPresentation && <p className="muted">{t("interactive_reply_unavailable")}</p>}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Mazungumzo yamebadilika.</string>
+    <string name="core_error_choose_chat">Chagua mazungumzo kwanza.</string>
+    <string name="core_error_preset_changed">Mpangilio wa awali umebadilika.</string>
+    <string name="core_error_choose_preset">Chagua mpangilio wa awali kwanza.</string>
+    <string name="core_error_no_run">Hakuna kazi iliyokatizwa ya kuendelea nayo.</string>
+    <string name="core_error_empty_reply">Modeli ilimaliza bila kuonyesha jibu.</string>
+    <string name="core_error_prompt">Chagua wakala anayekubalika na uandike hadi herufi 16,000.</string>
+    <string name="core_error_empty_message">Andika maandishi au ongeza viambatisho vinavyokubalika.</string>
+    <string name="core_error_copilot_unavailable">Copilot haipatikani.</string>
+    <string name="core_error_interaction_unavailable">Jibu shirikishi halipatikani tena.</string>
+    <string name="core_error_interaction_size">Data ya jibu shirikishi ni kubwa mno.</string>
+    <string name="core_error_preset_setup">Maliza kuweka mpangilio wa awali ukitumia PresetAgent kabla ya kuanza mazungumzo.</string>
+    <string name="core_error_attachment_limit">Chagua hadi faili 20 zenye ukubwa wa jumla usiozidi MB 16.</string>
+    <string name="core_error_request_expired">Muda wa ombi hili umeisha.</string>
+    <string name="core_error_language">Chagua lugha ya kuonyesha.</string>
+    <string name="core_error_operation">MiniRP haikuweza kukamilisha kitendo hiki.</string>
+    <string name="provider_authorization_failed">Mtoa huduma alikataa ombi. Kagua ufunguo wa API na ruhusa ya kufikia modeli.</string>
+</resources>

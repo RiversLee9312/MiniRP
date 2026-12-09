@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">对话已切换。</string>
+    <string name="core_error_choose_chat">请先选择对话。</string>
+    <string name="core_error_preset_changed">预设已切换。</string>
+    <string name="core_error_choose_preset">请先选择预设。</string>
+    <string name="core_error_no_run">没有可恢复的运行。</string>
+    <string name="core_error_empty_reply">模型没有返回可见回复。</string>
+    <string name="core_error_prompt">请选择受支持的智能体，并输入不超过 16,000 个字符。</string>
+    <string name="core_error_empty_message">请输入文字或添加支持的附件。</string>
+    <string name="core_error_copilot_unavailable">Copilot 暂不可用。</string>
+    <string name="core_error_interaction_unavailable">这条互动回复已不可用。</string>
+    <string name="core_error_interaction_size">互动回复的数据过大。</string>
+    <string name="core_error_preset_setup">请先用 PresetAgent 完成预设设置，再开始对话。</string>
+    <string name="core_error_attachment_limit">最多可选择 20 个文件，总大小不能超过 16 MB。</string>
+    <string name="core_error_request_expired">此请求已过期。</string>
+    <string name="core_error_language">请选择显示语言。</string>
+    <string name="core_error_operation">MiniRP 未能完成这项操作。</string>
+    <string name="provider_authorization_failed">供应商拒绝了请求。请检查 API 密钥和模型访问权限。</string>
+</resources>

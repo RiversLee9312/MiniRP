@@ -26,10 +26,23 @@ internal sealed class InteractiveRun(AgentSession session, JsonObject plan, bool
     internal static InteractiveRun? Read(AgentSession session) => session.Db.Get(Pending) is { } value
         ? new(session, JsonValues.ParseObject(value), resuming: true) : null;
 
+    internal static InteractiveRun Create(AgentSession session, string input, string modelInput, string role,
+        JsonArray attachments, bool advance, bool editorTurn, JsonObject? openUiAction) => new(session, new()
+    {
+        ["id"] = WorkspaceIds.New(), ["reply"] = WorkspaceIds.New(),
+        ["text"] = input, ["model_input"] = modelInput, ["role"] = role,
+        ["attachments"] = attachments.DeepClone(), ["advance"] = advance, ["editor_turn"] = editorTurn,
+        ["open_ui_action"] = openUiAction?.DeepClone()
+    }, resuming: false);
+
     internal void Begin()
     {
-        if (Read(session) is { } earlier && earlier.Id != Id && earlier.ReadStage() is not null)
+        if (Read(session) is { } earlier && earlier.Id != Id && earlier.ReadFinal() is null)
+        {
             plan["supersedes"] = earlier.Id;
+            plan["superseded_input"] = earlier.Plan.GetString("model_input");
+            plan["superseded_delivered"] = earlier.InputDelivered;
+        }
         session.Db.WriteInternal((Pending, plan.ToJsonString()));
     }
     internal void Complete() => session.Db.WriteInternal((Pending, null), (StageKey, null), (FinalKey, null));

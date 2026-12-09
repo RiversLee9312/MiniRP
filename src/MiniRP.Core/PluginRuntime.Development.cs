@@ -47,7 +47,7 @@ internal sealed partial class PluginRuntime
             draft =>
             {
                 using var stream = File.OpenRead(draft);
-                return ReadPackage(stream, ct: ct).Signer;
+                return catalog.ReadPackage(stream, ct: ct).Signer;
             }, ct);
 
     internal Task<JsonObject> OpenUiCatalog(JsonObject args, CancellationToken ct) =>
@@ -61,7 +61,7 @@ internal sealed partial class PluginRuntime
         CancellationToken ct, string? card = null, JsonObject? options = null, string imageOutput = "")
     {
         using var stream = File.OpenRead(path);
-        var package = ReadPackage(stream, path, ct: ct);
+        var package = catalog.ReadPackage(stream, path, ct: ct);
         return await Debug(package, workspace, preset, url, input, ct, card, options, imageOutput);
     }
 
@@ -93,7 +93,7 @@ internal sealed partial class PluginRuntime
         JsonNode? result;
         if (url.Length == 0)
         {
-            await runtime.Loop(package)!.EnsureIsolate(package).Ready.WaitAsync(ct);
+            await runtime.isolates.For(package)!.EnsureIsolate(package).Ready.WaitAsync(ct);
             result = new JsonObject { ["loaded"] = true, ["packageName"] = package.PackageName };
         }
         else
@@ -142,7 +142,7 @@ internal sealed partial class PluginRuntime
 
     internal AssetContent OpenDevelopmentPublicAsset(string id, string signer, string url, JsonObject options, string preset)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             var package = DevelopmentDeployment(id, signer);
             var (packageName, assetId) = ParseAssetUrl(url);
@@ -154,15 +154,15 @@ internal sealed partial class PluginRuntime
             if (asset.Accessibility != "public")
                 throw new UnauthorizedAccessException(
                     "Choose a public Asset declared by this project's deployed package. This Asset requires an access grant.");
-            return OpenAsset(url, null, options, new() { ["preset"] = preset }) with { Writable = false };
+            return assets.OpenAsset(url, null, options, new() { ["preset"] = preset }) with { Writable = false };
         }
     }
 
     public void RemoveDevelopment(string id, string signer)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
-            var package = Volatile.Read(ref packages).FirstOrDefault(item => item.Id == id);
+            var package = catalog.Current.FirstOrDefault(item => item.Id == id);
             if (package is null) return;
             RequireDevelopmentSigner(package, signer);
             Uninstall(id);

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Разговор изменился.</string>
+    <string name="core_error_choose_chat">Сначала выберите чат.</string>
+    <string name="core_error_preset_changed">Пресет изменился.</string>
+    <string name="core_error_choose_preset">Сначала выберите пресет.</string>
+    <string name="core_error_no_run">Нет прерванного запуска, который можно продолжить.</string>
+    <string name="core_error_empty_reply">Модель завершила работу, не показав ответа.</string>
+    <string name="core_error_prompt">Выберите поддерживаемого агента и введите не более 16 000 символов.</string>
+    <string name="core_error_empty_message">Введите текст или добавьте поддерживаемые вложения.</string>
+    <string name="core_error_copilot_unavailable">Copilot недоступен.</string>
+    <string name="core_error_interaction_unavailable">Интерактивный ответ больше недоступен.</string>
+    <string name="core_error_interaction_size">Данные интерактивного ответа слишком велики.</string>
+    <string name="core_error_preset_setup">Прежде чем начать беседу, завершите настройку пресета с помощью PresetAgent.</string>
+    <string name="core_error_attachment_limit">Выберите до 20 файлов общим размером не более 16 МБ.</string>
+    <string name="core_error_request_expired">Срок действия запроса истёк.</string>
+    <string name="core_error_language">Выберите язык интерфейса.</string>
+    <string name="core_error_operation">MiniRP не удалось выполнить это действие.</string>
+    <string name="provider_authorization_failed">Поставщик отклонил запрос. Проверьте ключ API и доступ к модели.</string>
+</resources>

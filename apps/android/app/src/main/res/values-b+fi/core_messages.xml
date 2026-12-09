@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Keskustelu on vaihtunut.</string>
+    <string name="core_error_choose_chat">Valitse ensin keskustelu.</string>
+    <string name="core_error_preset_changed">Esiasetus on vaihtunut.</string>
+    <string name="core_error_choose_preset">Valitse ensin esiasetus.</string>
+    <string name="core_error_no_run">Jatkettavaa keskeytynyttä suoritusta ei ole.</string>
+    <string name="core_error_empty_reply">Malli lopetti näyttämättä vastausta.</string>
+    <string name="core_error_prompt">Valitse tuettu agentti ja kirjoita enintään 16 000 merkkiä.</string>
+    <string name="core_error_empty_message">Kirjoita tekstiä tai lisää tuettuja liitteitä.</string>
+    <string name="core_error_copilot_unavailable">Copilot ei ole käytettävissä.</string>
+    <string name="core_error_interaction_unavailable">Vuorovaikutteinen vastaus ei ole enää käytettävissä.</string>
+    <string name="core_error_interaction_size">Vuorovaikutteisen vastauksen tiedot ovat liian suuret.</string>
+    <string name="core_error_preset_setup">Viimeistele esiasetuksen määritys PresetAgentin avulla ennen keskustelun aloittamista.</string>
+    <string name="core_error_attachment_limit">Valitse enintään 20 tiedostoa, joiden yhteiskoko on enintään 16 Mt.</string>
+    <string name="core_error_request_expired">Tämän pyynnön voimassaolo on päättynyt.</string>
+    <string name="core_error_language">Valitse näytön kieli.</string>
+    <string name="core_error_operation">MiniRP ei voinut suorittaa toimintoa loppuun.</string>
+    <string name="provider_authorization_failed">Palveluntarjoaja hylkäsi pyynnön. Tarkista API-avain ja mallin käyttöoikeus.</string>
+</resources>

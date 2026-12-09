@@ -1,0 +1,56 @@
+import { send } from "./api.js";
+
+export function conversationSubmission({
+  sending, setSending, connected, draft, clearSentDraft, context, preset, chat, locale, role, roomQuestion,
+  question, copilotInput, privateChat, ensembleRoom, generating, setNotice, run, t,
+}) {
+  function sendCopilot(text, option, attachments = []) {
+    if (sending || !connected || (!text && option === undefined && !attachments.length)) return;
+    setSending(true);
+    return run(async () => {
+      try {
+        await send("copilot_input", { preset, chat, text, option, attachments, question: question?.id || "", locale });
+        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, files: attachments, action: null });
+      } finally { setSending(false); }
+    });
+  }
+  function submit(asSystem = false, reply = null) {
+    if (sending || !connected) return;
+    const text = (reply?.text || draft.text).trim();
+    if (roomQuestion) { if (text || draft.files.length) sendRoomAnswer(text); return; }
+    if (copilotInput) { if (!asSystem && !reply) sendCopilot(text, undefined, draft.files); return; }
+    if (privateChat) {
+      if ((!text && !draft.files.length) || reply) return;
+      asSystem = true;
+    }
+    if (!text && !draft.files.length) return;
+    const steering = !ensembleRoom && Boolean(generating);
+    const attachments = reply ? [] : draft.files;
+    const operation = steering ? "steer" : asSystem && !attachments.length ? "system_message" : "message";
+    if (attachments.length > 20) {
+      setNotice(t("attachment_too_large"));
+      return;
+    }
+    setSending(true);
+    run(async () => {
+      try {
+        await send(operation, context({
+          text, agent: role, role: asSystem ? "system" : "user",
+          editor_turn: role === "preset", attachments, open_ui_action: asSystem ? undefined : reply?.action || draft.action, locale,
+        }));
+        if (!reply) clearSentDraft();
+      } finally { setSending(false); }
+    });
+  }
+  function sendRoomAnswer(text, option) {
+    if (sending || !connected) return;
+    setSending(true);
+    run(async () => {
+      try {
+        await send("answer_room_question", { chat, preset, question: roomQuestion.id, text, option, attachments: draft.files });
+        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, action: null });
+      } finally { setSending(false); }
+    });
+  }
+  return { submit, sendRoomAnswer, sendCopilot };
+}

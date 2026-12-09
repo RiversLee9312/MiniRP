@@ -80,7 +80,7 @@ Agenten können `ffprobe` und `ffmpeg` getrennt aktivieren, um Medienmetadaten z
 
 ## Desktop-App starten
 
-Dasselbe Programm `minirp` bietet Terminaloberfläche und WebUI. Beim direkten Start öffnet sich das Terminal. Mit `/web` in der Eingabe wechselst du zum Browser. `minirp --web` startet direkt die WebUI. Mit `--no-open` wird nur der Zugriffslink ausgegeben. Bei jedem Start werden ein lokaler Loopback-Port und ein Zugriffslink erzeugt. Strg+C beendet den Host. Beide Oberflächen verwenden den angegebenen Arbeitsbereich.
+Dasselbe Programm `minirp` bietet Terminaloberfläche und WebUI. Beim direkten Start öffnet sich das Terminal. Mit `/web` in der Eingabe wechselst du zum Browser. `minirp --web` startet direkt die WebUI. Mit `--no-open` wird nur der Zugriffslink ausgegeben. Bei jedem Start werden ein lokaler Loopback-Port und ein Zugriffslink erzeugt. Strg+C beendet den Host. Beide Oberflächen verwenden ein separates Desktop-Backend. Pro Arbeitsbereich kann jeweils nur eine Oberfläche aktiv sein.
 
 Zum Bauen brauchst du .NET SDK 10.0.400, Node.js 24, Python 3 und CMake. Unter Windows kommen die Visual-Studio-Buildtools für Desktop-C++ hinzu. Linux und WSL benötigen clang, zlib-Entwicklungspakete und die üblichen C/C++-Linkerwerkzeuge. Die Buildskripte kompilieren einen schlanken Host mit einer festgelegten CEF-SDK-Version. Installationspakete enthalten das Hostprogramm. Bei API- oder Cache-Zugriffen startet der Abrufbrowser nicht.
 
@@ -253,7 +253,7 @@ Gespräche im alten Python-Format werden automatisch importiert. Die Originale w
 - JSONL verwendet UTF-8. Die erste Zeile enthält Transkripttyp und Herkunft. Jede weitere enthält eine Nachricht, Denkspur, einen Werkzeugaufruf oder Rückgabewert, eine Karte oder einen Unteragentenstatus. Für Anhänge werden nur Dateiname und Medientyp angegeben. Prüfe Transkripte vor dem Teilen auf private Gespräche.
 - Halte in der Android-Chatliste einen Room gedrückt, um ihn zu exportieren. Ein Ensemble-Room enthält dabei alle zugehörigen Chats.
 - Halte in der Android-Vorlagenliste eine Vorlage gedrückt, um sie oder einen Spielstand zu exportieren. Die Vorlagendatei enthält Konfiguration und zugehörige Plugins. Ein Spielstand enthält zusätzlich Rooms, Sitzungen, Anhänge, Verzweigungs-Snapshots und Plugin-Daten des Geltungsbereichs.
-- Öffne unter Android oder in der Desktop-WebUI die Vorlagenauswahl. Mit „Importieren…“ am unteren Rand kannst du Dateityp oder Anleitung auswählen.
+- Öffne unter Android oder in der Desktop-WebUI die Vorlagenauswahl. Mit „Importieren…“ am unteren Rand kannst du Dateityp oder Anleitung auswählen. Die Desktop-WebUI kann Chatarchive im Format `.minirp-room` direkt importieren.
 - Wähle am Desktop eine Vorlage oder einen Room und verwende `/export-room <文件>`, `/export-preset <文件>` oder `/export-save <文件>`. Zur Wiederherstellung dienen `/import-preset <文件>` oder `/import-save <文件>`.
 
 Der Import bewahrt ursprüngliche UUIDs und Plugin-Signaturen. Gleiche Kennung bei widersprüchlichem Inhalt stoppt den Import und erhält die lokalen Daten. Geteilte Spielstände können private Chats und Anhänge enthalten. Anbieterzugangsdaten der App, private Plugin-Signaturschlüssel und unveröffentlichte Entwürfe sind vom Export ausgenommen.

@@ -8,7 +8,7 @@ public sealed partial class AgentSession
 
     private sealed record Profile(string Name, PluginAccess Plugins = PluginAccess.Scoped,
         bool Cards = false, bool InteractiveUi = false, bool Memory = true, bool FollowUp = true, bool BackgroundMessages = false,
-        Func<string, string>? LanguageGuidance = null, bool InlineMedia = false);
+        Func<string, string>? LanguageGuidance = null, bool InlineMedia = false, bool DeferCheckpoint = false);
 
     private sealed record Bindings(Func<Provider, Action<JsonObject>, string, MediaDescriptions?, AgentAssetWatches?, IEnumerable<AgentSkill>> Skills,
         Func<string, JsonObject?> State, AgentAssets? Assets, Func<string> OpenUi, Func<string> Locale,
@@ -76,7 +76,7 @@ public sealed partial class AgentSession
             var profile = role switch
             {
                 "chat" => new Profile("ChatAgent", Cards: true, InteractiveUi: true),
-                "copilot" => new Profile("CopilotAgent", Cards: true, InteractiveUi: true),
+                "copilot" => new Profile("CopilotAgent", Cards: true, InteractiveUi: true, DeferCheckpoint: true),
                 "env" => new Profile("EnvAgent", Cards: true),
                 "preset" => new Profile("PresetAgent", Cards: true, BackgroundMessages: true, LanguageGuidance: PresetAgent.LanguageGuidance),
                 "search" => new Profile("SearchAgent"),

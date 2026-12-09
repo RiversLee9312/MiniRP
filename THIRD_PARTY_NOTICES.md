@@ -76,6 +76,10 @@ Multiplatform Markdown Renderer: [Apache-2.0](https://github.com/mikepenz/multip
 
 Android chat formulas use the [Compose LaTeX renderer and KaTeX fonts](https://github.com/huarangmeng/latex) under MIT. The Android app bundles both notices.
 
+## Prism
+
+WebUI code highlighting uses [Prism](https://github.com/PrismJS/prism/tree/v1.30.0) under MIT. The WebUI bundles its license.
+
 ## KaTeX · rehype-katex · remark-math-extended
 
 WebUI chat formulas use [KaTeX](https://katex.org/), [rehype-katex](https://github.com/remarkjs/remark-math/tree/main/packages/rehype-katex), and [remark-math-extended](https://github.com/duz52/remark-math-extended) under MIT. Their notices are bundled with the WebUI.

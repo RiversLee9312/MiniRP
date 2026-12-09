@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Pokalbis pasikeitė.</string>
+    <string name="core_error_choose_chat">Pirmiausia pasirinkite pokalbį.</string>
+    <string name="core_error_preset_changed">Išankstinė nuostata pasikeitė.</string>
+    <string name="core_error_choose_preset">Pirmiausia pasirinkite išankstinę nuostatą.</string>
+    <string name="core_error_no_run">Nėra nutrauktos užduoties, kurią būtų galima tęsti.</string>
+    <string name="core_error_empty_reply">Modelis baigė darbą nepateikęs matomo atsakymo.</string>
+    <string name="core_error_prompt">Pasirinkite palaikomą agentą ir įveskite iki 16 000 ženklų.</string>
+    <string name="core_error_empty_message">Įveskite tekstą arba pridėkite palaikomų priedų.</string>
+    <string name="core_error_copilot_unavailable">„Copilot“ nepasiekiamas.</string>
+    <string name="core_error_interaction_unavailable">Interaktyvus atsakymas nebepasiekiamas.</string>
+    <string name="core_error_interaction_size">Interaktyvaus atsakymo duomenys per dideli.</string>
+    <string name="core_error_preset_setup">Prieš pradėdami pokalbį baikite nustatyti išankstinę nuostatą naudodami „PresetAgent“.</string>
+    <string name="core_error_attachment_limit">Pasirinkite iki 20 failų, kurių bendras dydis neviršija 16 MB.</string>
+    <string name="core_error_request_expired">Baigėsi šios užklausos galiojimas.</string>
+    <string name="core_error_language">Pasirinkite rodymo kalbą.</string>
+    <string name="core_error_operation">„MiniRP“ nepavyko atlikti šio veiksmo.</string>
+    <string name="provider_authorization_failed">Teikėjas atmetė užklausą. Patikrinkite API raktą ir prieigą prie modelio.</string>
+</resources>

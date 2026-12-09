@@ -167,7 +167,7 @@ data class ModelCatalog(
     val request: String = "",
 )
 
-data class ReplyError(val agent: AgentRole, val message: String, val presetInterview: Boolean = false)
+data class ReplyError(val agent: AgentRole, val message: String, val presetInterview: Boolean = false, val details: String? = null)
 
 data class EnsembleChat(
     val id: String,

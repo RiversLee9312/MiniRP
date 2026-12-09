@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Saruna ir mainījusies.</string>
+    <string name="core_error_choose_chat">Vispirms izvēlieties sarunu.</string>
+    <string name="core_error_preset_changed">Priekšiestatījums ir mainījies.</string>
+    <string name="core_error_choose_preset">Vispirms izvēlieties priekšiestatījumu.</string>
+    <string name="core_error_no_run">Nav pārtrauktas izpildes, ko atsākt.</string>
+    <string name="core_error_empty_reply">Modelis pabeidza darbu, neparādot atbildi.</string>
+    <string name="core_error_prompt">Izvēlieties atbalstītu aģentu un ievadiet ne vairāk kā 16 000 rakstzīmju.</string>
+    <string name="core_error_empty_message">Ievadiet tekstu vai pievienojiet atbalstītus pielikumus.</string>
+    <string name="core_error_copilot_unavailable">Copilot nav pieejams.</string>
+    <string name="core_error_interaction_unavailable">Interaktīvā atbilde vairs nav pieejama.</string>
+    <string name="core_error_interaction_size">Interaktīvās atbildes dati ir pārāk lieli.</string>
+    <string name="core_error_preset_setup">Pirms sākat sarunu, pabeidziet priekšiestatījuma iestatīšanu ar PresetAgent.</string>
+    <string name="core_error_attachment_limit">Izvēlieties līdz 20 failiem, kuru kopējais lielums nepārsniedz 16 MB.</string>
+    <string name="core_error_request_expired">Šis pieprasījums vairs nav spēkā.</string>
+    <string name="core_error_language">Izvēlieties saskarnes valodu.</string>
+    <string name="core_error_operation">MiniRP nevarēja pabeigt šo darbību.</string>
+    <string name="provider_authorization_failed">Pakalpojuma sniedzējs noraidīja pieprasījumu. Pārbaudiet API atslēgu un piekļuvi modelim.</string>
+</resources>

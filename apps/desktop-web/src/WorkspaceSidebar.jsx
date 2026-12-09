@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import appIcon from "../../../assets/branding/launcher.png";
+import { ActionMenu } from "./ActionMenu.jsx";
+import { send } from "./api.js";
+import { ArchiveImport } from "./ArchiveImport.jsx";
+import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
+
+function PresetChoices({ workspace, t, open, busy }) {
+  return <div className="room-list preset-list">
+    {workspace.presets.map((item) => {
+      const title = item.name || t("preset");
+      return <button type="button" className="room-select" key={item.id} title={title}
+        aria-current={item.id === workspace.preset ? "true" : undefined} disabled={busy}
+        onClick={() => open(item.id)}>
+        <Icon name={item.ensemble ? "auto_awesome" : "chat_bubble"} />
+        <span className="choice-label" dir="auto">{title}</span>
+        {item.id === workspace.preset && <Icon name="check" />}
+      </button>;
+    })}
+  </div>;
+}
+
+function LibraryActions({ presets, chatLabel, createPreset, startConversation, t, busy, setupPending, run, notify }) {
+  const createLabel = t("create_preset");
+  return <footer className="preset-actions library-footer" data-presets={presets}>
+    <div className="library-import-slot" inert={!presets} data-visible={presets}>
+      <div><ArchiveImport notify={notify} t={t} disabled={busy} run={run} visible={presets} /></div>
+    </div>
+    <button className="filled create-preset-fab" type="button" disabled={busy || !presets && setupPending}
+      aria-label={presets ? createLabel : chatLabel} onClick={presets ? createPreset : startConversation}>
+      <Icon name="add" />
+      <span className="library-action-labels" aria-hidden="true">
+        <span data-current={presets}>{createLabel}</span>
+        <span data-current={!presets}>{chatLabel}</span>
+      </span>
+    </button>
+  </footer>;
+}
+
+export function Sidebar({ workspace, t, visible, compact, close, select, createPreset, startConversation, roomActions, busy, setupPending, presetsOnly, run, notify }) {
+  const [filter, setFilter] = useState("");
+  const [limit, setLimit] = useState(40);
+  const [choosingPreset, setChoosing] = useState(false);
+  const choosing = presetsOnly || choosingPreset;
+  const presetTitle = (workspace.preset && workspace.config.name) || t("choose_preset");
+  const [matches, setMatches] = useState(null);
+  const query = filter.trim();
+  useEffect(() => {
+    if (!query || !workspace.preset) return;
+    const controller = new AbortController();
+    const preset = workspace.preset;
+    const timer = setTimeout(() => {
+      send("search_chats", { preset, query }, controller.signal).then(
+        ({ items }) => setMatches({ preset, query, items }),
+        () => { if (!controller.signal.aborted) setMatches({ preset, query, failed: true, items: [] }); },
+      );
+    }, 220);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [workspace.preset, workspace.chats, query]);
+  const currentMatches = matches?.preset === workspace.preset && matches.query === query ? matches : null;
+  const rooms = query ? currentMatches?.items || [] : workspace.chats;
+  useEffect(() => { setLimit(40); }, [workspace.preset, filter]);
+  function switchPreset(id) {
+    setChoosing(false);
+    select("home", { preset: id });
+    if (compact) close();
+  }
+  function roomOp(item) {
+    if (presetsOnly) return;
+    select("select_chat", { preset: workspace.preset, id: item.id });
+    if (compact) close();
+  }
+  return <aside className={visible ? "sidebar visible" : "sidebar"} id="library" inert={compact && !visible} aria-label={t("conversations")}>
+    <header className="sidebar-header">
+      <span className="wordmark"><img className="app-mark" src={appIcon} alt="" />MiniRP</span>
+      <IconButton icon="close" className="mobile-only drawer-close" label={t("close")} onClick={close} />
+    </header>
+    <div className="sidebar-body">
+      <div className="row sidebar-heading">
+        {presetsOnly ? <h2>{t("choose_preset")}</h2> : <button id="preset-select" type="button" className="preset-select text-button" title={choosing ? undefined : presetTitle}
+          aria-expanded={choosing} aria-controls="sidebar-preset-choices" disabled={busy}
+          onClick={() => setChoosing(!choosing)}>
+          <span className="choice-label" dir="auto">{choosing ? t("choose_preset") : presetTitle}</span>
+          <DisclosureChevron />
+        </button>}
+      </div>
+      <div id="sidebar-preset-choices" className="sidebar-preset-choices" data-open={choosing} inert={!choosing}>
+        <div><PresetChoices workspace={workspace} t={t} open={switchPreset} busy={busy} /></div>
+      </div>
+      {workspace.preset && !choosing && <>
+        <div className="row sidebar-heading">
+          <h2>{t("conversations")}</h2>
+        </div>
+        <div className="library-search">
+          <Icon name="search" />
+          <input placeholder={t("search_chats")} aria-label={t("search_chats")} type="search" maxLength={256} value={filter} onChange={(event) => setFilter(event.target.value)} />
+        </div>
+        {query && !currentMatches && <p role="status">{t("running")}</p>}
+        {currentMatches?.failed && <p role="alert">{t("chat_search_failed")}</p>}
+        <nav className="room-list" aria-label={t("conversations")}>
+          {rooms.slice(0, limit).map((item) => {
+            const name = item.name || t(item.ensemble ? "new_room" : "new_chat");
+            const title = item.untitled_branch ? t("branch_title", name) : name;
+            return <div key={item.id} className="room-row" data-current={item.id === workspace.chat}>
+              <button className="room-select" type="button" title={title}
+                aria-current={item.id === workspace.chat ? "page" : undefined} disabled={busy} onClick={() => roomOp(item)}>
+                <Icon name={item.ensemble ? "auto_awesome" : "chat_bubble"} />
+                <span className="choice-label" dir="auto">{title}</span>
+              </button>
+              <ActionMenu label={t("more_options") + " · " + title} disabled={busy} groups={roomActions(item)} />
+            </div>;
+          })}
+        </nav>
+        {rooms.length > limit && <button type="button" className="text-button" onClick={() => setLimit(limit + 40)}>{t("load_more")}</button>}
+      </>}
+    </div>
+    <LibraryActions notify={notify} presets={choosing || !workspace.preset} chatLabel={t(workspace.config.chat_mode === "ensemble" ? "new_room" : "new_chat")}
+      {...{ t, run, createPreset, startConversation, busy, setupPending }} />
+  </aside>;
+}

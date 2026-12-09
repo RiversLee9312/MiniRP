@@ -88,9 +88,15 @@ internal sealed class PluginScripts : IDisposable
                         using var interrupt = active.Register(runtime.Interrupt);
                         using var watchdog = timeout.Token.Register(runtime.Interrupt);
                         active.ThrowIfCancellationRequested();
-                        var result = work();
+                        T result;
+                        try { result = work(); }
+                        catch (Exception error) when (timeout.IsCancellationRequested && !active.IsCancellationRequested)
+                        {
+                            throw new TimeoutException("The plugin script exceeded its execution time limit.", error);
+                        }
                         active.ThrowIfCancellationRequested();
-                        timeout.Token.ThrowIfCancellationRequested();
+                        if (timeout.IsCancellationRequested)
+                            throw new TimeoutException("The plugin script exceeded its execution time limit.");
                         return result;
                     }
                     WithRuntime(() =>

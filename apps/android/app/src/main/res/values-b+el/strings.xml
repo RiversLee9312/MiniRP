@@ -142,11 +142,11 @@
     <string name="agentic_search">Αναζήτηση μέσω πράκτορα</string>
     <string name="agentic_search_hint">Όταν είναι απενεργοποιημένη, το μοντέλο συνομιλίας αναλαμβάνει απευθείας την αναζήτηση.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d ενέργειες</item>
+        <item quantity="one">%1$d ενέργεια</item>
         <item quantity="other">%1$d ενέργειες</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d μοντέλα</item>
+        <item quantity="one">%1$d μοντέλο</item>
         <item quantity="other">%1$d μοντέλα</item>
     </plurals>
     <string name="latest_message">Τελευταίο μήνυμα</string>

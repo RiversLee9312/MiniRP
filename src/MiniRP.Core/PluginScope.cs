@@ -46,12 +46,12 @@ internal sealed partial class PluginRuntime
 
     public void SetScope(string id, PluginScope scope)
     {
-        lock (packageGate) SaveScope(Installed(id), scope);
+        lock (PackageGate) SaveScope(Installed(id), scope);
     }
 
     public void SetEnabled(string id, bool enabled, JsonObject environment)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             var package = Installed(id);
             if (package.BuiltIn) throw new InvalidOperationException("Built-in plugins are always enabled.");
@@ -59,7 +59,7 @@ internal sealed partial class PluginRuntime
             using (var db = SettingsDb(package))
                 db.Write("host/enabled", enabled ? "true" : "false", internalWrite: true);
             var updated = package with { Enabled = enabled, Generation = JsonValues.NewId() };
-            SetPackages(packages.Select(item => item.Id == id ? updated : item).ToArray());
+            SetPackages(catalog.Current.Select(item => item.Id == id ? updated : item).ToArray());
             if (enabled) PublishEnabled(updated, environment);
         }
     }
@@ -81,13 +81,13 @@ internal sealed partial class PluginRuntime
         scopes[package.StorageKey] = scope;
     }
 
-    private PluginPackage Installed(string id) => Volatile.Read(ref packages).FirstOrDefault(item => item.Id == id)
+    private PluginPackage Installed(string id) => catalog.Current.FirstOrDefault(item => item.Id == id)
         ?? throw new ArgumentException("Unknown plugin.");
 
     public void RequireScope(string id, string preset) => RequireScope(Installed(id), preset);
 
     private bool IsCurrent(PluginPackage package) =>
-        Volatile.Read(ref packages).Any(item => item.Generation == package.Generation);
+        catalog.Current.Any(item => item.Generation == package.Generation);
 
     private void RequireCurrent(PluginPackage package)
     {
@@ -109,7 +109,7 @@ internal sealed partial class PluginRuntime
 
     public T WhileCurrent<T>(PluginPackage package, string preset, Func<T> operation)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             RequireScope(package, preset);
             return operation();

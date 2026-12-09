@@ -1,4 +1,5 @@
 import { english, loaders, names } from "virtual:minirp-languages";
+import { formatMessage, matchLocale } from "./locale-format.js";
 
 const messages = { en: english };
 export async function loadLanguage(locale) {
@@ -6,17 +7,7 @@ export async function loadLanguage(locale) {
 }
 export const locales = ["en", ...Object.keys(loaders)].sort((a, b) => a.localeCompare(b));
 const rightToLeft = new Set(["ar", "fa", "he", "ur"]);
-export function resolveLocale(requested = []) {
-  for (const value of requested) {
-    const exact = locales.find((locale) => locale.toLowerCase() === value.toLowerCase());
-    if (exact) return exact;
-    const [language, region] = value.toLowerCase().split("-");
-    if (language === "zh") return ["tw", "hk", "mo", "hant"].includes(region) ? "zh-Hant" : "zh-Hans";
-    const base = locales.find((locale) => locale.split("-")[0] === language);
-    if (base) return base;
-  }
-  return "en";
-}
+export const resolveLocale = (requested = []) => matchLocale(requested, locales);
 
 export function setDocumentLocale(locale) {
   document.documentElement.lang = locale;
@@ -30,8 +21,7 @@ export function isRightToLeft(locale) {
 export function translator(locale) {
   return (key, ...values) => {
     const message = messages[locale]?.[key] || messages.en[key] || key;
-    let next = 0;
-    return message.replace(/%(?:(\d+)\$)?[sd]/g, (match, index) => values[index ? Number(index) - 1 : next++] ?? match);
+    return formatMessage(message, locale, values);
   };
 }
 
@@ -41,7 +31,7 @@ export function traceActionCount(count, locale) {
   const labels = messages[language] || messages.en;
   const message = labels["trace_actions_" + category] || labels.trace_actions_other ||
     messages.en[count === 1 ? "trace_actions_one" : "trace_actions_other"];
-  return message?.replace(/%(?:1\$)?d/, new Intl.NumberFormat(language).format(count)) ?? String(count);
+  return formatMessage(message ?? "%d", language, [count]);
 }
 
 export function languageName(locale) {

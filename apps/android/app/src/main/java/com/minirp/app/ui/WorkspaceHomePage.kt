@@ -1,0 +1,148 @@
+package com.minirp.app.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WorkspaceHomePage(
+    state: ChatState,
+    model: ChatViewModel,
+    navigation: NavHostController,
+    entry: NavBackStackEntry,
+    visible: Boolean,
+    isChat: Boolean,
+    homePreset: HomePresetMotion,
+    drawer: DrawerState,
+    background: PresetBackground?,
+    screens: SaveableStateHolder,
+    assetDownloader: AssetDownloader,
+    avatarImages: CharacterAvatars,
+    environmentQuestion: RoomQuestionPrompt?,
+    homeHint: (() -> Unit)?,
+    chatHint: (() -> Unit)?,
+    modelPicker: AgentRole?,
+    pickModel: (AgentRole) -> Unit,
+    archives: ArchivePicker,
+    agentPage: @Composable (AgentRole, NavBackStackEntry, Boolean) -> Unit,
+    openPanel: (String) -> Unit,
+    rename: () -> Unit,
+    share: () -> Unit,
+    showSubagents: () -> Unit,
+    showCopilotLog: (Boolean) -> Unit,
+    pauseAction: (@Composable () -> Unit)?,
+    onActivityHeight: (Int) -> Unit,
+    openDebug: ((String) -> Unit)?,
+    onClosePreset: () -> Boolean,
+    snackbar: @Composable () -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val roomLifecycle by entry.lifecycle.currentStateAsState()
+    var archiveOpen by rememberSaveable(state.chatId) { mutableStateOf(false) }
+    val archiveScroll = key(state.chatId) { rememberLazyListState() }
+    val presetMotion = homePreset.takeIf { state.preset.isNotBlank() && state.chatId.isBlank() }
+    val homeCovered by remember(presetMotion) {
+        derivedStateOf { presetMotion?.progress == 1f }
+    }
+    val home: @Composable () -> Unit = {
+        PageScaffold(
+            drawBehindNavigation = true,
+            toolbarOnBackground = background != null,
+            topBar = {
+                ChatToolbar(
+                    state,
+                    onMenu = { scope.launch { drawer.open() } },
+                    onSettings = {
+                        focus.clearFocus()
+                        navigation.pushPage(AppRoute.Settings, entry)
+                    },
+                    onRename = rename,
+                    onPanel = {
+                        if (navigation.currentBackStackEntry == entry) {
+                            when (it) {
+                                "preset" -> model.openPresetEditor()
+                                "env" -> navigation.pushPage(AppRoute.AgentChat("env"), entry)
+                                else -> openPanel(it)
+                            }
+                        }
+                    },
+                    onExportTranscript = {
+                        archives.exportTranscript(state.chatName, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId))
+                    }.takeIf { state.chatId.isNotBlank() && state.ensembleChats == null },
+                    onShareRoom = share.takeIf { state.ensembleChats != null },
+                    onPresetHintSeen = chatHint.takeIf { isChat },
+                    onBackground = background != null,
+                    onArchive = ({ archiveOpen = true }).takeIf { state.ensembleChats != null },
+                    onSubagents = showSubagents.takeIf {
+                        state.chatId.isNotBlank() && state.ensembleChats == null
+                    },
+                    subagents = remember(state.blocks) { subagentCount(AgentRole.Chat, state.blocks) },
+                    onCopilotHistory = { showCopilotLog(false) }.takeIf {
+                        state.copilot.enabled && state.ensembleChats == null
+                    },
+                    onCopilotTrace = { showCopilotLog(true) }.takeIf {
+                        state.copilot.enabled && state.ensembleChats == null && state.professionalMode
+                    },
+                    pauseAction = pauseAction,
+                )
+            },
+            snackbarHost = snackbar,
+        ) {
+            ChatPageContent(
+                state, model, screens, background, assetDownloader, avatarImages, environmentQuestion,
+                homeHint, modelPicker, pickModel,
+                openScene = { navigation.pushPage(AppRoute.EnsembleChat(state.chatId, it), entry) },
+                openDebug = openDebug,
+                onActivityHeight = onActivityHeight,
+            )
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalHomePresetLaunch provides { launch ->
+                if (!isChat || drawer.coversPage || homePreset.presented ||
+                    state.chatId.isNotBlank() || state.presetEditor != PresetEditorPhase.Closed) false
+                else {
+                    presetTrace("Preset editor show requested") { homePreset.show(launch) }
+                    true
+                }
+            },
+            LocalBackdropMotionEnabled provides (presetMotion?.presented != true),
+        ) {
+            Box(Modifier.then(
+                if (presetMotion == null) Modifier else Modifier.graphicsLayer { alpha = presetMotion.homeAlpha() }
+            ).then(if (homeCovered) Modifier.clearAndSetSemantics {} else Modifier)) { home() }
+        }
+        if (presetMotion != null) {
+            HomePresetSurface(presetMotion, state.presetName,
+                active = visible && !drawer.coversPage, locked = state.presetExitLocked,
+                openEditor = { model.openPresetEditor(fromHome = true, onFailure = presetMotion::abandon) },
+                onClose = onClosePreset, onDismissed = presetMotion::hide) {
+                agentPage(AgentRole.Preset, entry,
+                    presetMotion.transcriptReady && state.presetEditor != PresetEditorPhase.Opening)
+            }
+        }
+    }
+    if (archiveOpen && roomLifecycle == Lifecycle.State.RESUMED && state.ensembleChats != null) {
+        ArchivedChatPicker(load = { model.roomActions.archivedChats(state.preset, state.chatId) }, scroll = archiveScroll,
+            close = { archiveOpen = false }, open = { chat ->
+                navigation.pushPage(AppRoute.ArchivedChat(state.preset, state.chatId, chat.id, chat.name), entry)
+            })
+    }
+}

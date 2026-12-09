@@ -46,13 +46,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     public static PluginPackage Read(Stream stream, string archivePath = "", bool allowLegacy = false,
         Func<byte[], byte[], string>? platformVerifier = null)
     {
-        if (stream.Length > MaxPackageBytes) throw new InvalidDataException("Plugin package is too large.");
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
-        if (archive.Entries.Count is 0 or > 256 || archive.Entries.Sum(item => item.Length) > MaxPackageBytes)
-            throw new InvalidDataException("Plugin archive exceeds its limits.");
-        if (archive.Entries.Any(entry => !SafePath(entry.FullName.TrimEnd('/')) || (entry.ExternalAttributes & 0xF0000000) == 0xA0000000) ||
-            archive.Entries.Select(entry => entry.FullName.TrimEnd('/')).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
-            throw new InvalidDataException("Plugin archive contains duplicate entries.");
+        using var archive = OpenArchive(stream);
         var manifest = JsonValues.ParseObject(ReadEntry(archive, "manifest.json", 64 * 1024));
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
@@ -78,6 +72,43 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         PluginRuntime.ValidateToolPresentations(manifest, signed);
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
+        ValidateSkills(manifest, id, signed);
+        ValidateAttachments(manifest, assets, signed);
+        ValidateAccess(manifest);
+        var pages = ReadSettings(archive, manifest, assets, signed);
+        if (signed && manifest.GetObject("routes").Count > 0) throw new InvalidDataException("Declare plugin endpoints in actions.handlers.");
+        foreach (var (route, handler) in manifest.GetObject("routes"))
+        {
+            Identifier(route);
+            Handler(JsonValues.GetText(handler));
+        }
+        var modules = isModule ? ReadModules(archive, entry) : null;
+        return new(id, name, isModule ? "" : ReadEntry(archive, entry, MaxScriptBytes), manifest, Pages: pages,
+            Signer: certificate, ArchivePath: archivePath, Hashes: hashes, Assets: assets, Modules: modules);
+    }
+
+    private static ZipArchive OpenArchive(Stream stream)
+    {
+        if (stream.Length > MaxPackageBytes) throw new InvalidDataException("Plugin package is too large.");
+        var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        try
+        {
+            if (archive.Entries.Count is 0 or > 256 || archive.Entries.Sum(item => item.Length) > MaxPackageBytes)
+                throw new InvalidDataException("Plugin archive exceeds its limits.");
+            if (archive.Entries.Any(entry => !SafePath(entry.FullName.TrimEnd('/')) || (entry.ExternalAttributes & 0xF0000000) == 0xA0000000) ||
+                archive.Entries.Select(entry => entry.FullName.TrimEnd('/')).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
+                throw new InvalidDataException("Plugin archive contains duplicate entries.");
+            return archive;
+        }
+        catch
+        {
+            archive.Dispose();
+            throw;
+        }
+    }
+
+    private static void ValidateSkills(JsonObject manifest, string id, bool signed)
+    {
         var skillIds = new HashSet<string>(StringComparer.Ordinal);
         var packageTools = new HashSet<string>(StringComparer.Ordinal);
         foreach (var skill in manifest.GetArray("skills"))
@@ -116,6 +147,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                     throw new InvalidDataException("Tool returnType must be json or asset-url.");
             }
         }
+    }
+
+    private static void ValidateAttachments(JsonObject manifest, IReadOnlyDictionary<string, PluginAsset> assets, bool signed)
+    {
         var types = new HashSet<string>(StringComparer.Ordinal);
         foreach (var type in manifest.GetArray("attachments"))
         {
@@ -132,6 +167,10 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                     throw new InvalidDataException("An attachment thumbnail must reference a private image asset.");
             }
         }
+    }
+
+    private static void ValidateAccess(JsonObject manifest)
+    {
         foreach (var permission in manifest.GetArray("permissions").Select(item => JsonValues.GetText(item)))
         {
             if (permission is not ("harness.read" or "harness.write" or "db" or "http" or "picker" or "settings" or "model" or "secrets"))
@@ -142,6 +181,11 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             if (!TryHttp(origin, out var uri) || uri.GetLeftPart(UriPartial.Authority) != origin)
                 throw new InvalidDataException("Network access must declare exact HTTP(S) origins.");
         }
+    }
+
+    private static Dictionary<string, string> ReadSettings(ZipArchive archive, JsonObject manifest,
+        IReadOnlyDictionary<string, PluginAsset> assets, bool signed)
+    {
         var settings = new HashSet<string>(StringComparer.Ordinal);
         var pages = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var setting in Settings(manifest.GetArray("settings")))
@@ -186,15 +230,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                     throw new InvalidDataException("Links must use a registered MiniRP Action.");
             }
         }
-        if (signed && manifest.GetObject("routes").Count > 0) throw new InvalidDataException("Declare plugin endpoints in actions.handlers.");
-        foreach (var (route, handler) in manifest.GetObject("routes"))
-        {
-            Identifier(route);
-            Handler(JsonValues.GetText(handler));
-        }
-        var modules = isModule ? ReadModules(archive, entry) : null;
-        return new(id, name, isModule ? "" : ReadEntry(archive, entry, MaxScriptBytes), manifest, Pages: pages,
-            Signer: certificate, ArchivePath: archivePath, Hashes: hashes, Assets: assets, Modules: modules);
+        return pages;
     }
 
     public static IEnumerable<JsonObject> Settings(JsonArray items, int depth = 0)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Samtalet har ändrats.</string>
+    <string name="core_error_choose_chat">Välj en chatt först.</string>
+    <string name="core_error_preset_changed">Förinställningen har ändrats.</string>
+    <string name="core_error_choose_preset">Välj en förinställning först.</string>
+    <string name="core_error_no_run">Det finns ingen avbruten körning att återuppta.</string>
+    <string name="core_error_empty_reply">Modellen avslutades utan att visa något svar.</string>
+    <string name="core_error_prompt">Välj en agent som stöds och ange högst 16 000 tecken.</string>
+    <string name="core_error_empty_message">Skriv text eller lägg till bilagor som stöds.</string>
+    <string name="core_error_copilot_unavailable">Copilot är inte tillgänglig.</string>
+    <string name="core_error_interaction_unavailable">Det interaktiva svaret är inte längre tillgängligt.</string>
+    <string name="core_error_interaction_size">Data i det interaktiva svaret är för stora.</string>
+    <string name="core_error_preset_setup">Konfigurera förinställningen med PresetAgent innan du startar en chatt.</string>
+    <string name="core_error_attachment_limit">Välj upp till 20 filer med en sammanlagd storlek på högst 16 MB.</string>
+    <string name="core_error_request_expired">Begäran har upphört att gälla.</string>
+    <string name="core_error_language">Välj ett visningsspråk.</string>
+    <string name="core_error_operation">MiniRP kunde inte slutföra åtgärden.</string>
+    <string name="provider_authorization_failed">Leverantören avvisade begäran. Kontrollera API-nyckeln och åtkomsten till modellen.</string>
+</resources>

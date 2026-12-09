@@ -45,8 +45,7 @@ function* localeParents(locale) {
 
 function platformLocaleAlias(locale) {
     const parts = locale.split("-");
-    if (parts[0] === "pt") return "pt-br";
-    if (parts[0] !== "zh") return;
+    if (parts[0] !== "zh") return ({ pt: "pt-br", iw: "he", in: "id", no: "nb", tl: "fil" })[parts[0]];
     let index = 1;
     while (/^[a-z]{3}$/.test(parts[index] ?? "")) index++;
     return ["hant", "tw", "hk", "mo"].includes(parts[index]) ? "zh-hant" : "zh-hans";

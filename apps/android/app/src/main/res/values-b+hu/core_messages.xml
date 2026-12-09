@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">A csevegés megváltozott.</string>
+    <string name="core_error_choose_chat">Először válasszon csevegést.</string>
+    <string name="core_error_preset_changed">Az előbeállítás megváltozott.</string>
+    <string name="core_error_choose_preset">Először válasszon előbeállítást.</string>
+    <string name="core_error_no_run">Nincs folytatható megszakított futás.</string>
+    <string name="core_error_empty_reply">A modell látható válasz nélkül fejezte be a futást.</string>
+    <string name="core_error_prompt">Válasszon támogatott ügynököt, és írjon be legfeljebb 16 000 karaktert.</string>
+    <string name="core_error_empty_message">Írjon be szöveget, vagy adjon hozzá támogatott mellékleteket.</string>
+    <string name="core_error_copilot_unavailable">A Copilot nem érhető el.</string>
+    <string name="core_error_interaction_unavailable">Az interaktív válasz már nem érhető el.</string>
+    <string name="core_error_interaction_size">Az interaktív válasz adatai túl nagyok.</string>
+    <string name="core_error_preset_setup">A beszélgetés megkezdése előtt fejezd be az előbeállítás beállítását a PresetAgent segítségével.</string>
+    <string name="core_error_attachment_limit">Legfeljebb 20 fájlt választhatsz, összesen legfeljebb 16 MB méretben.</string>
+    <string name="core_error_request_expired">Ez a kérés lejárt.</string>
+    <string name="core_error_language">Válassz megjelenítési nyelvet.</string>
+    <string name="core_error_operation">A MiniRP nem tudta végrehajtani ezt a műveletet.</string>
+    <string name="provider_authorization_failed">A szolgáltató elutasította a kérést. Ellenőrizd az API-kulcsot és a modellhez való hozzáférést.</string>
+</resources>

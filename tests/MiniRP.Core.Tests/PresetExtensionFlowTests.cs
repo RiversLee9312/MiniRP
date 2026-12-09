@@ -1,0 +1,611 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.ClearScript;
+using MiniRP.Cli;
+using MiniRP.Core;
+
+using static MiniRP.Core.Tests.ExtensionTestFixtures;
+
+namespace MiniRP.Core.Tests;
+
+[TestClass]
+public sealed class PresetExtensionFlowTests
+{
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task PresetOpeningRunsAsPrivateSystemInputOnceForNewChats(bool agenticSearch)
+    {
+        var root = NewRoot();
+        var workspace = new Workspace(root);
+        var preset = workspace.InitialPreset().Id;
+        workspace.UsePreset(preset);
+        const string privateSetup = "Greet the user as the keeper of the lunar greenhouse.";
+        var config = (JsonObject)workspace.Config.DeepClone();
+        config["agentic_search"] = agenticSearch;
+        config.GetObject("chat_agent")["greeting_system_message"] = privateSetup;
+        workspace.CommitConfig(config);
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
+        Configure(engine);
+        await Until(engine, "ready", scripts);
+        Assert.AreEqual(0, engine.Workspace.Chats(preset).Count, "Opening the app does not create a conversation.");
+
+        var chat = "";
+        engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = preset });
+        var openingRequest = await NextModel(engine, scripts, item =>
+        {
+            if (item.GetString("kind") == "loaded") chat = item.GetObject("chat").GetString("id");
+            Assert.IsFalse(item.GetString("kind") is "system" or "user", "The setup must stay hidden.");
+        });
+        var opening = JsonValues.ParseObject(openingRequest.GetString("body")).GetArray("messages");
+        Assert.IsTrue(opening.Any(message => message.GetString("role") == "system" &&
+            message.GetString("content").Contains(privateSetup, StringComparison.Ordinal)));
+        Reply(engine, openingRequest, "Welcome to the greenhouse.");
+        await Until(engine, "completed", scripts);
+        AssertCanonicalUuid(chat);
+
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = chat });
+        var loaded = (await Until(engine, "loaded", scripts)).GetObject("chat").GetArray("blocks");
+        Assert.IsTrue(loaded.Any(block => block.GetString("content") == "Welcome to the greenhouse."));
+        Assert.IsFalse(loaded.Any(block => block.GetString("content").Contains(privateSetup, StringComparison.Ordinal)));
+        engine.Dispatch(new() { ["op"] = "message", ["preset"] = preset, ["chat"] = chat, ["text"] = "Show me the plants." });
+        var followUp = await NextModel(engine, scripts);
+        var messages = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages");
+        Assert.AreEqual("Show me the plants.", messages.Last().GetString("content"), "Reopening did not start another greeting.");
+        Assert.AreEqual(1, messages.Count(message => message.GetString("content").Contains(privateSetup, StringComparison.Ordinal)));
+        Reply(engine, followUp, "Follow me.");
+        await Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
+    public async Task HomeStartsWithoutConversationAndDeletionRemovesChatAndPresetFromCatalog()
+    {
+        var root = NewRoot();
+        await using var engine = new Engine(root);
+        var preset = engine.Workspace.PresetId;
+        AssertCanonicalUuid(preset);
+        engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
+        await Until(engine, "home");
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, "conversations")));
+
+        engine.Dispatch(new() { ["op"] = "system_message", ["text"] = "System note" });
+        await Until(engine, "system");
+        var chat = engine.Workspace.ChatId;
+        AssertCanonicalUuid(chat);
+        engine.Dispatch(new() { ["op"] = "delete_chat", ["preset"] = preset, ["id"] = chat });
+        await Until(engine, "deleted");
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.IsFalse(File.Exists(Path.Combine(root, "conversations", preset, chat + ".json")));
+        engine.Dispatch(new() { ["op"] = "delete_preset", ["preset"] = preset, ["id"] = preset });
+        await Until(engine, "deleted");
+        Assert.AreNotEqual(preset, engine.Workspace.PresetId);
+        AssertCanonicalUuid(engine.Workspace.PresetId);
+        engine.Dispatch(new() { ["op"] = "library_page" });
+        Assert.AreEqual(1, (await Until(engine, "library_page")).GetArray("items").Count);
+    }
+
+    [TestMethod]
+    public async Task CreatingAPresetStartsAnInvisibleBaseHookTurn()
+    {
+        await using var engine = new Engine(NewRoot(), seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "create_preset", ["open"] = true, ["name"] = "Draft", ["locale"] = "zh-Hans" });
+        var opened = await Until(engine, "preset_opened", scripts);
+        Assert.AreEqual(0, opened.GetArray("blocks").Count);
+        var request = await NextModel(engine, scripts, item =>
+        {
+            Assert.AreNotEqual("system", item.GetString("kind"), "Setup is private.");
+            Assert.AreNotEqual("user", item.GetString("kind"), "No synthetic user bubble.");
+        });
+        var body = JsonValues.ParseObject(request.GetString("body"));
+        var instruction = body.GetArray("messages").Skip(1).First();
+        Assert.AreEqual("system", instruction.GetString("role"));
+        StringAssert.Contains(instruction.GetString("content"), "zh-Hans");
+        StringAssert.Contains(instruction.GetString("content"), "Ask one question at a time");
+        StringAssert.Contains(instruction.GetString("content"), "preset-creation and roleplay-dialogue");
+        Assert.DoesNotContain("SillyTavern", instruction.GetString("content"));
+        Reply(engine, request, "你想创造一个什么样的世界？");
+        await Until(engine, "completed", scripts);
+        engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = opened.GetString("preset") });
+        var reopened = await Until(engine, "preset_opened", scripts);
+        var blocks = reopened.GetArray("blocks");
+        var reply = blocks.Single(block => block.GetString("kind") != "reply_end");
+        var boundary = blocks.Single(block => block.GetString("kind") == "reply_end");
+        Assert.AreEqual("你想创造一个什么样的世界？", reply.GetString("content"));
+        Assert.AreEqual(reply.GetString("id"), boundary.GetString("first_block"));
+        Assert.AreEqual(reply.GetString("content"), boundary.GetString("reply"));
+        Assert.AreNotEqual("", boundary.GetString("version"));
+        Assert.AreEqual("", engine.Workspace.ChatId);
+    }
+
+    [TestMethod]
+    public async Task ReopeningADraftRequiresPresetAgentToCompleteSetup()
+    {
+        await using var engine = new Engine(NewRoot(), seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "create_preset", ["open"] = true, ["name"] = "Draft" });
+        var preset = (await Until(engine, "preset_opened", scripts)).GetString("preset");
+        Reply(engine, await NextModel(engine, scripts), "What would you like to create?");
+        await Until(engine, "completed", scripts);
+
+        async Task AssertOpensDraft(string operation)
+        {
+            engine.Dispatch(new() { ["op"] = operation, ["preset"] = preset });
+            var opened = await Until(engine, "preset_opened", scripts);
+            Assert.IsTrue(opened.GetBoolean("selected"));
+            Assert.AreEqual("draft", opened.GetObject("config").GetString("setup_status"));
+            Assert.IsTrue(opened.GetArray("blocks").Any(item => item.GetString("content") == "What would you like to create?"));
+            Assert.AreEqual("", engine.Workspace.ChatId);
+        }
+
+        foreach (var operation in new[] { "home", "select_chat", "start_chat" }) await AssertOpensDraft(operation);
+        engine.Dispatch(new() { ["op"] = "message", ["preset"] = preset, ["text"] = "Try to start a chat." });
+        StringAssert.Contains((await Until(engine, "error", scripts)).GetString("message"), "Finish setting up the preset");
+        Assert.AreEqual("", engine.Workspace.ChatId);
+
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Use a single character and delegated search." });
+        ReplyTool(engine, await NextModel(engine, scripts), "configure_experience",
+            new() { ["mode"] = "character", ["agentic_search"] = true });
+        Reply(engine, await NextModel(engine, scripts), "The experience is ready to review.");
+        await Until(engine, "completed", scripts);
+        await AssertOpensDraft("home");
+
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Complete the setup." });
+        ReplyTool(engine, await NextModel(engine, scripts), "finish_preset_setup", new());
+        var finished = await NextModel(engine, scripts);
+        StringAssert.Contains(finished.GetString("body"), "completed");
+        Reply(engine, finished, "The preset is ready.");
+        await Until(engine, "completed", scripts);
+        engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
+        Assert.AreEqual("complete", (await Until(engine, "home", scripts)).GetObject("config").GetString("setup_status"));
+        engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
+        var card = (await Until(engine, "preset_opened", scripts)).GetArray("blocks")
+            .Single(block => block.GetString("open_ui_host_action") == "preset-home");
+        StringAssert.Contains(card.GetString("open_ui"), "@ToAssistant(\"preset-home\")");
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+        Assert.AreNotEqual("", (await Until(engine, "loaded", scripts)).GetObject("chat").GetString("id"));
+    }
+
+    [TestMethod]
+    public async Task PresetReadsAnAttachedCardAndResearchesWithoutCreatingARoom()
+    {
+        var root = NewRoot();
+        var id = Guid.NewGuid().ToString("D");
+        Directory.CreateDirectory(Path.Combine(root, "attachments"));
+        File.WriteAllText(Path.Combine(root, "attachments", id), """{"name":"Mira","description":"Keeps a blue lantern."}""");
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
+        var preset = engine.Workspace.PresetId;
+        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
+            { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["settings"] = new JsonObject { ["search_key"] = "test", ["search_url"] = "https://research.fixture.invalid" } });
+        engine.Dispatch(new() { ["op"] = "_curl_available" });
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Import my card.",
+            ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "character.json", ["mime"] = "application/json" }) });
+
+        var model = await NextModel(engine, scripts);
+        var request = JsonValues.ParseObject(model.GetString("body"));
+        var tools = request.GetArray("tools");
+        var names = tools.Select(tool => tool.GetObject("function").GetString("name")).ToArray();
+        CollectionAssert.Contains(names, "search");
+        CollectionAssert.Contains(names, "open_url");
+        CollectionAssert.DoesNotContain(names, "real_search");
+        CollectionAssert.DoesNotContain(names, "real_fetch");
+        StringAssert.Contains(model.GetString("body"), MessageAttachments.AssetPrefix + id);
+
+        ReplyTool(engine, model, "activate_skill", new() { ["name"] = "container" });
+        var withContainer = await NextModel(engine, scripts);
+        Assert.IsTrue(JsonValues.ParseObject(withContainer.GetString("body")).GetArray("tools")
+            .Any(tool => tool.GetObject("function").GetString("name") == "export_asset"));
+        ReplyTool(engine, withContainer, "activate_skill", new() { ["name"] = "curl" });
+        var withCurl = await NextModel(engine, scripts);
+        Assert.IsTrue(JsonValues.ParseObject(withCurl.GetString("body")).GetArray("tools")
+            .Any(tool => tool.GetObject("function").GetString("name") == "curl"));
+        ReplyTool(engine, withCurl, "activate_skill", new() { ["name"] = "view_asset" });
+        ReplyTool(engine, await NextModel(engine, scripts), "grep",
+            new() { ["url"] = MessageAttachments.AssetPrefix + id, ["pattern"] = "blue lantern" });
+        var card = await NextModel(engine, scripts);
+        StringAssert.Contains(card.GetString("body"), "Keeps a blue lantern");
+
+        const string url = "https://lore.fixture.invalid/lantern";
+        ReplyTool(engine, card, "search", new() { ["query"] = "Lantern lore" });
+        var apiSearch = await NextModel(engine, scripts);
+        Assert.AreEqual("https://research.fixture.invalid/v1/tools/search", apiSearch.GetString("url"));
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = apiSearch.GetString("id"), ["done"] = true,
+            ["data"] = """{"results":[{"url":"https://lore.fixture.invalid/lantern","title":"Lantern lore","snippet":"Harbor signal"}]}""" });
+        var hits = await NextModel(engine, scripts);
+        StringAssert.Contains(hits.GetString("body"), "Harbor signal");
+        ReplyTool(engine, hits, "open_url", new() { ["url"] = url });
+        var apiFetch = await NextModel(engine, scripts);
+        Assert.AreEqual("https://research.fixture.invalid/v1/tools/fetch", apiFetch.GetString("url"));
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = apiFetch.GetString("id"), ["done"] = true,
+            ["data"] = """{"title":"Lantern lore","content":"Blue lanterns signal safe harbor."}""" });
+        var page = await NextModel(engine, scripts);
+        var lastTool = JsonValues.ParseObject(page.GetString("body")).GetArray("messages").Last(item => item.GetString("role") == "tool");
+        var document = JsonValues.ParseObject(lastTool.GetString("content"));
+        StringAssert.Contains(document.GetString("content"), "Blue lanterns signal safe harbor");
+        ReplyTool(engine, page, "open_url", new() { ["url"] = url });
+        var cached = await NextModel(engine, scripts);
+        StringAssert.EndsWith(cached.GetString("url"), "/chat/completions");
+        StringAssert.Contains(cached.GetString("body"), document.GetString("asset_url"));
+        ReplyTool(engine, cached, "set_value",
+            new() { ["path"] = "chat_agent.system_prompt", ["value"] = "You are Mira and carry a blue lantern." });
+        Reply(engine, await NextModel(engine, scripts), "I imported Mira.");
+        await Until(engine, "completed", scripts);
+
+        Assert.AreEqual("You are Mira and carry a blue lantern.", engine.Workspace.AgentPrompt("chat"));
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, "conversations")));
+        using var database = MemoryDb.ReadOnly(SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root, preset)));
+        StringAssert.Contains(database.Get(PresetResearch.StateKey) ?? "", url);
+    }
+
+    [TestMethod]
+    public async Task NewPresetCanBeNamedAndReopenedWithoutCreatingAChat()
+    {
+        var root = NewRoot();
+        await using var engine = new Engine(root);
+        var initialPreset = engine.Workspace.PresetId;
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "create_preset", ["name"] = "New preset", ["open"] = true, ["interview"] = false });
+        var created = await Until(engine, "preset_opened");
+        var preset = created.GetString("preset");
+        Assert.IsTrue(created.GetBoolean("created"));
+        Assert.AreNotEqual(initialPreset, preset);
+        AssertCanonicalUuid(preset);
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.AreEqual(0, created.GetArray("blocks").Count);
+
+        engine.Dispatch(new() { ["op"] = "message", ["preset"] = preset, ["agent"] = "preset",
+            ["text"] = "Create an undersea research station preset called Pelagic." });
+        var first = await Until(engine, "http_request");
+        var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject
+        {
+            ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "name", ["type"] = "function",
+                ["function"] = new JsonObject { ["name"] = "set_value", ["arguments"] = """{"path":"name","value":"Pelagic"}""" }
+            }) }
+        }) };
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = first.GetString("id"), ["done"] = true,
+            ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
+        var second = await Until(engine, "http_request");
+        StringAssert.Contains(second.GetString("body"), "staged");
+        Reply(engine, second, "Pelagic is ready.");
+        var changed = await Until(engine, "preset_config");
+        Assert.AreEqual("Pelagic", changed.GetObject("config").GetString("name"));
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, "conversations")));
+
+        engine.Dispatch(new() { ["op"] = "library_page", ["limit"] = 30 });
+        var presetRows = (await Until(engine, "library_page")).GetArray("items");
+        Assert.AreEqual("Pelagic", presetRows.Single(row => row.GetString("id") == preset).GetString("name"));
+        engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
+        await Until(engine, "home");
+        engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
+        var reopened = await Until(engine, "preset_opened");
+        Assert.IsTrue(reopened.GetArray("blocks").Any(block => block.GetString("content") == "Pelagic is ready."));
+        Assert.AreEqual("", engine.Workspace.ChatId);
+        Assert.IsFalse(Directory.Exists(Path.Combine(root, "conversations")));
+
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+        var loaded = await Until(engine, "loaded");
+        Assert.IsTrue(loaded.GetObject("chat").GetArray("blocks").Any(block =>
+            block.GetString("content") == "Pelagic is ready."));
+        engine.Dispatch(new() { ["op"] = "home", ["preset"] = initialPreset });
+        await Until(engine, "home");
+        engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = initialPreset });
+        Assert.AreEqual(0, (await Until(engine, "preset_opened")).GetArray("blocks").Count);
+    }
+
+    [TestMethod]
+    public async Task PresetProcessesPersistedWorkerReportsAfterRestart()
+    {
+        var root = NewRoot();
+        var preset = new Workspace(root).InitialPreset().Id;
+        var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(root, preset));
+        using (var db = new MemoryDb(database))
+        {
+            AgentSession.QueueSystemMessage(db, "plugin-agent-finished", "PluginAgent task status update. Worker A finished.");
+            AgentSession.QueueSystemMessage(db, "plugin-agent-failed", "PluginAgent task status update. Worker B failed.");
+        }
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
+        Configure(engine);
+        var request = await NextModel(engine, scripts);
+        var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+        var reports = messages.Where(message => message.GetString("role") == "system" &&
+            message.GetString("content").StartsWith("PluginAgent task status update.", StringComparison.Ordinal)).ToArray();
+        Assert.HasCount(2, reports);
+        Assert.IsTrue(reports.Any(message => message.GetString("content").EndsWith("Worker A finished.", StringComparison.Ordinal)));
+        Assert.IsTrue(reports.Any(message => message.GetString("content").EndsWith("Worker B failed.", StringComparison.Ordinal)));
+        Reply(engine, request, "I received both reports.");
+        await Until(engine, "completed", scripts);
+        using var saved = MemoryDb.ReadOnly(database);
+        Assert.IsFalse(AgentSession.HasPendingSystemMessages(saved));
+    }
+
+    [TestMethod]
+    public async Task PresetAppearanceOnlyAcceptsOwnedMediaAndPersistsTheStagedConfiguration()
+    {
+        var root = NewRoot();
+        await using var engine = new Engine(root);
+        using var signer = Certificate();
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "create_preset", ["name"] = "Backdrop", ["open"] = true, ["interview"] = false });
+        var preset = (await Until(engine, "preset_opened")).GetString("preset");
+
+        string PackBackground(string id, string owner) => Pack(root, id, signer, $$"""
+            {"id":"{{id}}","packageName":"test.{{id}}","name":"Backdrop","apiVersion":2,"presetId":"{{owner}}","entry":"index.js",
+             "assets":[{"id":"scene","type":"file","path":"scene.bin","mimeType":"image/png",
+                        "backgroundVariants":{"square":"square","landscape":"wide","portrait":"tall"} },
+                       {"id":"square","type":"file","path":"square.bin","mimeType":"image/png"},
+                       {"id":"wide","type":"file","path":"wide.bin","mimeType":"image/jpeg"},
+                       {"id":"tall","type":"file","path":"tall.bin","mimeType":"image/webp"},
+                       {"id":"text","type":"file","path":"scene.bin","mimeType":"text/plain"}]}
+            """, "globalThis.handlers = {};", folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "scene.bin"), "backdrop");
+            File.WriteAllText(Path.Combine(folder, "square.bin"), "square");
+            File.WriteAllText(Path.Combine(folder, "wide.bin"), "landscape");
+            File.WriteAllText(Path.Combine(folder, "tall.bin"), "portrait");
+        });
+        const string background = "minirp://assets/test.owned/scene";
+        foreach (var archive in new[] { PackBackground("owned", preset), PackBackground("foreign", Guid.NewGuid().ToString()) })
+        {
+            engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
+            await Until(engine, "plugin");
+        }
+
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Set my chat background." });
+        var request = await Until(engine, "http_request");
+        string Result(JsonObject response) => JsonValues.ParseObject(response.GetString("body")).GetArray("messages")
+            .Last(message => message.GetString("role") == "tool").GetString("content");
+        async Task<JsonObject> Call(string tool, JsonObject args)
+        {
+            ReplyTool(engine, request, tool, args);
+            return request = await Until(engine, "http_request");
+        }
+        var listed = Result(await Call("list_chat_backgrounds", new()));
+        StringAssert.Contains(listed, background);
+        Assert.IsFalse(listed.Contains("test.foreign", StringComparison.Ordinal));
+        Assert.IsFalse(listed.Contains("/text", StringComparison.Ordinal));
+        var choice = JsonNode.Parse(listed)!.AsArray().Single()!.AsObject();
+        Assert.AreEqual("minirp://assets/test.owned/tall", choice.GetObject("variants").GetString("portrait"));
+        StringAssert.Contains(Result(await Call("configure_chat_appearance", new() { ["background_url"] = "minirp://assets/test.foreign/scene" })),
+            "owned by this preset");
+        StringAssert.Contains(Result(await Call("configure_chat_appearance", new() { ["background_url"] = "minirp://assets/test.owned/text" })),
+            "Choose a declared image");
+        var staged = JsonValues.ParseObject(Result(await Call("configure_chat_appearance", new() { ["background_url"] = background })));
+        Assert.IsFalse(staged.ContainsKey("background_blur"));
+        var edited = JsonValues.ParseObject(Result(await Call("configure_chat_appearance", new() { ["background_blur"] = false, ["theme_color"] = "#2277bc" })));
+        Assert.AreEqual(background, edited.GetString("background_url"));
+        Assert.IsFalse(edited.GetBoolean("background_blur", true));
+        Assert.AreEqual("#2277BC", edited.GetString("theme_color"));
+        Reply(engine, request, "Backdrop saved.");
+        await Until(engine, "preset_config");
+
+        engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
+        var restored = (await Until(engine, "home")).GetObject("config").GetObject("appearance");
+        Assert.AreEqual(background, restored.GetString("background_url"));
+        foreach (var (frame, mime, content) in new[]
+        {
+            ("", "image/png", "backdrop"), ("square", "image/png", "square"),
+            ("landscape", "image/jpeg", "landscape"), ("portrait", "image/webp", "portrait"),
+        })
+        {
+            engine.Dispatch(new() { ["op"] = "preset_background_open", ["preset"] = preset, ["url"] = background, ["frame"] = frame });
+            var source = (await Until(engine, "asset_result")).GetObject("result");
+            Assert.AreEqual(mime, source.GetString("mimeType"));
+            var handle = source.GetString("handle");
+            engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = handle });
+            var part = (await Until(engine, "asset_result")).GetObject("result");
+            CollectionAssert.AreEqual(System.Text.Encoding.UTF8.GetBytes(content), engine.Port.TakeBinary(part.GetString("transfer")));
+            engine.Dispatch(new() { ["op"] = "asset_close", ["handle"] = handle });
+            await Until(engine, "asset_result");
+        }
+    }
+
+    [TestMethod]
+    public async Task SendingAsSystemFromHomeAcknowledgesTheInputAndRequestsAReply()
+    {
+        await using var engine = new Engine(NewRoot());
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "message", ["role"] = "system",
+            ["text"] = "Answer in French.", ["request"] = "send-from-home" });
+        JsonObject? receipt = null;
+        JsonObject? request = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (request is null)
+        {
+            foreach (var item in engine.Poll().OfType<JsonObject>())
+            {
+                var kind = item.GetString("kind");
+                Assert.AreNotEqual("error", kind, item.GetString("message"));
+                if (kind == "message_accepted") receipt = item;
+                if (kind == "http_request") request = item;
+            }
+            if (request is null) await Task.Delay(8, timeout.Token);
+        }
+        Assert.IsNotNull(receipt);
+        Assert.AreEqual("send-from-home", receipt.GetString("request"));
+        Assert.AreEqual(engine.Workspace.ChatId, receipt.GetString("chat"));
+        var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+        Assert.AreEqual("system", messages[^2].GetString("role"));
+        Assert.AreEqual("Answer in French.", messages[^2].GetString("content"));
+        Assert.AreEqual("user", messages[^1].GetString("role"));
+        Reply(engine, request, "Bonjour");
+        Assert.AreEqual("Bonjour", (await Until(engine, "completed")).GetString("text"));
+        Assert.AreEqual("system", engine.Workspace.Chat.GetArray("messages")[0].GetString("role"));
+    }
+
+    [TestMethod]
+    public void ReopeningRoomNotifiesEnvironmentIfReadingEndedWhileClosed()
+    {
+        var world = new Workspace(NewRoot(), seedDefaultPreset: false);
+        world.Config["copilot"] = new JsonObject { ["enabled"] = true };
+        world.Chat["_copilot"] = new JsonObject { ["status_read_until_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1 };
+        var transitions = new List<bool>();
+        try
+        {
+            world.Pacing.ObservePause(transitions.Add, lastReportedPause: true);
+            world.Pacing.Changed();
+            CollectionAssert.AreEqual(new[] { false }, transitions);
+        }
+        finally { world.Pacing.StopObserving(); }
+    }
+
+    [TestMethod]
+    public async Task PluginPresetScopeFiltersSettingsAndHarnessAndPersistsAcrossRestarts()
+    {
+        var root = NewRoot();
+        var workspace = new Workspace(root);
+        var initialPreset = workspace.InitialPreset().Id;
+        var outpost = workspace.CreatePreset("Outpost");
+        workspace.Select(outpost, null);
+        workspace.Save();
+        var room = workspace.ChatId;
+        using (var sessionDb = new MemoryDb(SessionFiles.Conversation(workspace.ChatRoot, "chat")))
+            sessionDb.Write("_context/history", """
+                [{"role":"user","content":"Visible message"},
+                 {"role":"system","_harness_delta":true,"content":"Internal change"},
+                 {"role":"user","content":"No result submitted. Complete with a submission tool or fail_request."}]
+                """, internalWrite: true);
+        using var signer = Certificate();
+        using var scripts = new PluginScripts();
+        var path = Pack(root, "scoped", signer, """
+            {"id":"scoped","packageName":"test.scoped","name":"Scoped","apiVersion":2,"entry":"index.js",
+             "permissions":["db","harness.read"], "actions":{"handlers":{"run":"run"}},
+             "hooks":{"plugin.command":"minirp://actions/test.scoped/hooks/run"},
+             "settings":[{"key":"preview","type":"boolean","title":"Preview","default":true}]}
+            """, """
+            globalThis.handlers = { async run(event, api) {
+              const presets = await api.harness.listPresets({limit: 10});
+              let denied = false;
+              try { await api.harness.getPreset({preset: event.excludedPreset}); } catch { denied = true; }
+              const badIds = [
+                ["getPreset", {preset: "default"}],
+                ["readRoom", {room: "old-room"}],
+                ["readChat", {chat: "bridge"}],
+                ["listRooms", {preset: "00000000-0000-0000-0000-000000000000"}]
+              ];
+              const malformed = [];
+              for (const [method, args] of badIds) {
+                try { await api.harness[method](args); }
+                catch (error) { if (String(error.message).includes("UUID")) malformed.push(method); }
+              }
+              const session = await api.harness.readSession({room:event.room});
+              let roomConflict = false, participantDenied = false;
+              try { await api.harness.readSession({room:event.room, chat:event.otherRoom}); }
+              catch (error) { roomConflict = String(error.message).includes("same."); }
+              try { await api.harness.readSession({room:event.room, participant:"ada"}); }
+              catch (error) { participantDenied = String(error.message).includes("no character sessions"); }
+              await api.db.put({scope: "preset", key: "result", content: JSON.stringify({presets, denied, malformed, session, roomConflict, participantDenied})});
+            } };
+            """);
+
+        await using (var engine = new Engine(root))
+        {
+            engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = path });
+            await Until(engine, "plugin", scripts);
+            engine.Dispatch(new() { ["op"] = "plugin_scope", ["id"] = "scoped",
+                ["scope"] = new JsonObject { ["mode"] = "include", ["presets"] = new JsonArray(outpost) } });
+            var plugins = await Until(engine, "plugins", scripts);
+            Assert.IsFalse(plugins.GetArray("items").Where(item => item.GetBoolean("builtIn"))
+                .Any(item => item.GetObject("scope").GetString("mode") != "global"));
+            engine.Dispatch(new() { ["op"] = "home", ["preset"] = initialPreset });
+            await Until(engine, "home", scripts);
+            engine.Dispatch(new() { ["op"] = "plugin_settings" });
+            Assert.IsFalse((await Until(engine, "plugin_settings", scripts)).GetArray("items")
+                .Any(item => item.GetString("plugin") == "scoped"));
+        }
+
+        await using var reloaded = new Engine(root);
+        reloaded.Dispatch(new() { ["op"] = "plugins_list" });
+        var installed = (await Until(reloaded, "plugins", scripts)).GetArray("items")
+            .Single(item => item.GetString("id") == "scoped");
+        Assert.AreEqual("include", installed.GetObject("scope").GetString("mode"));
+        reloaded.Dispatch(new() { ["op"] = "home", ["preset"] = outpost });
+        await Until(reloaded, "home", scripts);
+        reloaded.Dispatch(new() { ["op"] = "plugin_settings" });
+        Assert.IsTrue((await Until(reloaded, "plugin_settings", scripts)).GetArray("items")
+            .Any(item => item.GetString("plugin") == "scoped"));
+
+        reloaded.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "scoped",
+            ["arguments"] = new JsonObject { ["excludedPreset"] = initialPreset, ["room"] = room, ["otherRoom"] = WorkspaceIds.New() } });
+        var database = Path.Combine(root, "plugins", "data", "test.scoped." + signer.GetCertHashString(HashAlgorithmName.SHA256),
+            "preset", outpost + ".sqlite");
+        using var db = new MemoryDb(database);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string? text;
+        while ((text = db.Get("result")) is null)
+        {
+            foreach (var item in reloaded.Poll().OfType<JsonObject>()) Process(reloaded, item, scripts, deadline.Token);
+            await Task.Delay(8, deadline.Token);
+        }
+        var result = JsonValues.ParseObject(text);
+        Assert.IsTrue(result.GetBoolean("denied"));
+        Assert.IsTrue(result.GetBoolean("roomConflict"));
+        Assert.IsTrue(result.GetBoolean("participantDenied"));
+        Assert.AreEqual("Visible message", result.GetArray("session").Single().GetString("text"));
+        Assert.AreEqual(outpost, result.GetArray("presets").Single().GetString("id"));
+        CollectionAssert.AreEquivalent(new[] { "getPreset", "readRoom", "readChat", "listRooms" },
+            result.GetArray("malformed").Select(item => JsonValues.GetText(item)).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DeclaredTemplateCanBeReadEditedAndAssignedWithinItsPreset()
+    {
+        var root = NewRoot();
+        var world = new Workspace(root);
+        world.UsePreset(world.InitialPreset().Id);
+        using var signer = Certificate();
+        const string url = "minirp://assets/test.templates/editor";
+        var archive = Pack(root, "templates", signer, """
+            {"id":"templates","name":"Templates","apiVersion":2,"packageName":"test.templates","entry":"index.js",
+             "agentTemplates":["minirp://assets/test.templates/editor"],
+             "assets":[{"id":"editor","type":"file","path":"editor.json","mimeType":"application/json","accessibility":"public"}]}
+            """, "globalThis.handlers = {};", dir => File.WriteAllText(Path.Combine(dir, "editor.json"),
+                """{"role":"temporary","name":"Editor","instructions":"Review the supplied draft."}"""));
+        await using var runtime = new PluginRuntime(root, new HostPort(_ => { }), _ => { },
+            (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+        runtime.Load();
+        var installed = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(world.PresetId));
+        var token = CancellationToken.None;
+        var staged = (JsonObject)world.Config.DeepClone();
+        var tools = new AgentSkill.Turn([AgentTemplate.Editing(world, staged, runtime)]);
+        var choices = (JsonArray)(await tools.Invoke("list_agent_templates", new(), token))!;
+        Assert.IsTrue(choices.Any(item => JsonValues.GetText(item) == url));
+        var custom = await tools.Invoke("edit_agent_template", new() { ["url"] = url, ["instructions"] = "Check chronology." }, token);
+        var local = custom.GetString("url");
+        Assert.AreEqual(local, staged.GetObject("agentTemplates").GetString("temporary"));
+        Assert.AreNotEqual(local, world.Config.GetObject("agentTemplates").GetString("temporary"));
+        world.CommitConfig(staged);
+        Assert.AreEqual("Check chronology.", (await AgentTemplate.Resolve(local, world, world.Config, runtime, token)).Instructions);
+        Assert.AreEqual("Review the supplied draft.", (await runtime.ReadAgentTemplate(url, world.PresetId, token)).Instructions);
+        foreach (var role in AgentTemplate.Roles)
+        {
+            var source = await runtime.ReadAgentTemplate(AgentTemplate.BaseUrl(role), world.PresetId, token);
+            Assert.AreEqual(AgentTemplate.BuiltIn(role), source);
+        }
+        var other = world.CreatePreset("Other");
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.ReadAgentTemplate(url, other, token));
+        var assigned = (JsonObject)world.Config.DeepClone();
+        assigned.GetObject("agentTemplates")["temporary"] = url;
+        Assert.AreEqual(url, (await AgentTemplate.Assigned("temporary", world, assigned, runtime, token)).Url);
+        runtime.SetEnabled(installed.Id, false, new() { ["preset"] = world.PresetId });
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.ReadAgentTemplate(url, world.PresetId, token));
+        Assert.AreEqual(AgentTemplate.BuiltIn("temporary"), await AgentTemplate.Assigned("temporary", world, assigned, runtime, token));
+        Assert.AreEqual(url, assigned.GetObject("agentTemplates").GetString("temporary"));
+        runtime.SetEnabled(installed.Id, true, new() { ["preset"] = world.PresetId });
+        Assert.AreEqual(url, (await AgentTemplate.Assigned("temporary", world, assigned, runtime, token)).Url);
+        Assert.AreEqual("Check chronology.", (await AgentTemplate.Resolve(local, world, world.Config, runtime, token)).Instructions);
+    }
+}

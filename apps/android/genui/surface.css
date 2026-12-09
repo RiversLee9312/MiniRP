@@ -107,6 +107,36 @@ html:not(.expanded) {
 }
 
 .tool-facts { font-size: .875rem; }
+.card-date-field {
+    display: grid;
+    gap: var(--openui-space-2xs, 4px);
+    min-inline-size: 0;
+}
+
+.card-date-field > button,
+.card-date-calendar select {
+    border: 1px solid var(--openui-border-interactive, currentColor);
+    border-radius: var(--openui-radius-m, 8px);
+    background: var(--openui-foreground, Canvas);
+    color: inherit;
+    padding: var(--openui-space-s, 8px);
+    font: inherit;
+    text-align: start;
+}
+
+.card-date-field > button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--openui-space-s, 8px);
+    cursor: pointer;
+}
+
+.card-date-field > [role="alert"] { color: var(--openui-text-danger-default, #b3261e); }
+.card-date-calendar { overflow-x: auto; }
+.card-date-calendar .openui-calendar-content { padding: clamp(6px, 2vw, 16px); }
+.card-date-calendar [dir="rtl"] .openui-calendar-chevron { scale: -1 1; }
+
 .tool-facts-list { margin: 0; }
 .tool-fact-row {
     display: grid;

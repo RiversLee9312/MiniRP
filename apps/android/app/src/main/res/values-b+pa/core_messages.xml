@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">ਗੱਲਬਾਤ ਬਦਲ ਗਈ ਹੈ।</string>
+    <string name="core_error_choose_chat">ਪਹਿਲਾਂ ਕੋਈ ਚੈਟ ਚੁਣੋ।</string>
+    <string name="core_error_preset_changed">ਪ੍ਰੀਸੈੱਟ ਬਦਲ ਗਿਆ ਹੈ।</string>
+    <string name="core_error_choose_preset">ਪਹਿਲਾਂ ਕੋਈ ਪ੍ਰੀਸੈੱਟ ਚੁਣੋ।</string>
+    <string name="core_error_no_run">ਮੁੜ ਸ਼ੁਰੂ ਕਰਨ ਲਈ ਕੋਈ ਰੁਕਿਆ ਹੋਇਆ ਕੰਮ ਨਹੀਂ ਹੈ।</string>
+    <string name="core_error_empty_reply">ਮਾਡਲ ਨੇ ਕੋਈ ਦਿਸਣ ਵਾਲਾ ਜਵਾਬ ਦਿੱਤੇ ਬਿਨਾਂ ਕੰਮ ਮੁਕਾ ਦਿੱਤਾ।</string>
+    <string name="core_error_prompt">ਸਮਰਥਿਤ ਏਜੰਟ ਚੁਣੋ ਅਤੇ ਵੱਧ ਤੋਂ ਵੱਧ ੧੬,੦੦੦ ਅੱਖਰ ਲਿਖੋ।</string>
+    <string name="core_error_empty_message">ਲਿਖਤ ਦਾਖਲ ਕਰੋ ਜਾਂ ਸਮਰਥਿਤ ਨੱਥੀਆਂ ਜੋੜੋ।</string>
+    <string name="core_error_copilot_unavailable">Copilot ਉਪਲਬਧ ਨਹੀਂ ਹੈ।</string>
+    <string name="core_error_interaction_unavailable">ਇਹ ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।</string>
+    <string name="core_error_interaction_size">ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਦਾ ਡਾਟਾ ਬਹੁਤ ਵੱਡਾ ਹੈ।</string>
+    <string name="core_error_preset_setup">ਚੈਟ ਸ਼ੁਰੂ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ PresetAgent ਨਾਲ ਪ੍ਰੀਸੈੱਟ ਦਾ ਸੈੱਟਅੱਪ ਪੂਰਾ ਕਰੋ।</string>
+    <string name="core_error_attachment_limit">ਵੱਧ ਤੋਂ ਵੱਧ 20 ਫਾਈਲਾਂ ਚੁਣੋ, ਜਿਨ੍ਹਾਂ ਦਾ ਕੁੱਲ ਆਕਾਰ 16 ਐੱਮਬੀ ਤੋਂ ਵੱਧ ਨਾ ਹੋਵੇ।</string>
+    <string name="core_error_request_expired">ਇਸ ਬੇਨਤੀ ਦੀ ਮਿਆਦ ਪੁੱਗ ਗਈ ਹੈ।</string>
+    <string name="core_error_language">ਡਿਸਪਲੇਅ ਦੀ ਭਾਸ਼ਾ ਚੁਣੋ।</string>
+    <string name="core_error_operation">MiniRP ਇਹ ਕਾਰਵਾਈ ਪੂਰੀ ਨਹੀਂ ਕਰ ਸਕਿਆ।</string>
+    <string name="provider_authorization_failed">ਸੇਵਾ ਪ੍ਰਦਾਤਾ ਨੇ ਬੇਨਤੀ ਰੱਦ ਕਰ ਦਿੱਤੀ। API ਕੁੰਜੀ ਅਤੇ ਮਾਡਲ ਤੱਕ ਪਹੁੰਚ ਜਾਂਚੋ।</string>
+</resources>

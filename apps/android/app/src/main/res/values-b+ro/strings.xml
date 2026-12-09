@@ -147,9 +147,9 @@
         <item quantity="other">%1$d de acțiuni</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modele</item>
+        <item quantity="one">%1$d model</item>
         <item quantity="few">%1$d modele</item>
-        <item quantity="other">%1$d modele</item>
+        <item quantity="other">%1$d de modele</item>
     </plurals>
     <string name="latest_message">Cel mai recent mesaj</string>
     <string name="steer">Ghidează</string>

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using MiniRP.Cli;
 using MiniRP.Core;
 
 namespace MiniRP.Core.Tests;
@@ -7,6 +8,38 @@ namespace MiniRP.Core.Tests;
 [TestClass]
 public sealed class ProviderTests
 {
+    [TestMethod]
+    public void ExplicitCopilotModelDoesNotReplaceTheExistingChatProvider()
+    {
+        var folder = Directory.CreateTempSubdirectory("minirp-copilot-route-");
+        try
+        {
+            var settings = new EnvironmentSettings(folder.FullName);
+            settings.SaveDesktop(JsonValues.ParseObject("""
+                {
+                  "model_assignment_mode": "tiers",
+                  "providers": [
+                    {"id": "primary", "url": "https://primary.fixture.invalid", "protocol": "anthropic"},
+                    {"id": "alternate", "url": "https://alternate.fixture.invalid", "protocol": "responses"}
+                  ],
+                  "agents": {
+                    "tier:primary": {"provider": "primary", "model": "primary-model", "options": {"reasoning_effort": "high"}},
+                    "copilot": {"provider": "alternate", "model": "copilot-model", "options": {"reasoning_effort": "low"}}
+                  }
+                }
+                """));
+            var configuration = settings.Configure(web: true);
+            var agents = configuration.GetObject("agents");
+            Assert.AreEqual("primary-model", configuration.GetObject("provider").GetString("model"));
+            Assert.AreEqual("anthropic", agents.GetObject("chat").GetString("protocol"));
+            Assert.AreEqual("high", agents.GetObject("chat").GetString("reasoning_effort"));
+            Assert.AreEqual("copilot-model", agents.GetObject("copilot").GetString("model"));
+            Assert.AreEqual("responses", agents.GetObject("copilot").GetString("protocol"));
+            Assert.AreEqual("low", agents.GetObject("copilot").GetString("reasoning_effort"));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [TestMethod]
     [DataRow("openai", "after", "{\"data\":[{\"id\":\"accounts/vendor/models/a\"}],\"has_more\":true,\"last_id\":\"a/b+\"}")]
     [DataRow("responses", "after", "{\"data\":[{\"id\":\"accounts/vendor/models/a\"}],\"has_more\":true,\"last_id\":\"a/b+\"}")]

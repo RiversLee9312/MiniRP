@@ -15,7 +15,7 @@ internal sealed record SessionModelInfo(string Model, string Provider, int Conte
 }
 
 /// <summary>Measures the model prompt, after the protocol adapter has removed storage-only fields.</summary>
-internal sealed class ContextBudget(Provider provider)
+internal sealed class ContextBudget(Provider provider, bool deferCheckpoint = false)
 {
     public int Capacity { get; } = Math.Max(1, provider.ContextWindow - provider.MaxOutput);
     public int Hard { get; } = Limit(provider, provider.CompactAtPercent is { } percent
@@ -23,6 +23,9 @@ internal sealed class ContextBudget(Provider provider)
         : provider.CompactAt > 0 ? provider.CompactAt : provider.ContextWindow * 80L / 100);
     public int Soft { get; } = Limit(provider, provider.ContextWindow * (long)provider.BackgroundCompactAtPercent / 100);
     public bool Background => provider.BackgroundCompaction && Soft < Hard;
+    public bool PrepareAfterReply => Background && deferCheckpoint && provider.CompactAtPercent is null &&
+        provider.CompactAt == 0 && provider.BackgroundCompactAtPercent == 70;
+    public int BlockingThreshold => PrepareAfterReply ? Capacity : Hard;
 
     private static int Limit(Provider provider, long tokens) =>
         (int)Math.Clamp(tokens, 1, Math.Max(1, provider.ContextWindow - provider.MaxOutput));
@@ -88,7 +91,19 @@ internal sealed class ContextUsage(MemoryDb db)
             messages.Skip(count).Any(message => message.GetArray("attachments").Count > 0) ||
             anchor.GetString("prefix") != Prefix(messages, tools, count))
             return estimate;
-        return (int)Math.Min(int.MaxValue, (long)anchor.GetInt32("actual") + Math.Max(0, estimate - anchor.GetInt32("estimate")));
+        var previousEstimate = anchor.GetInt32("estimate");
+        var actual = anchor.GetInt32("actual");
+        var growth = Math.Max(0, estimate - previousEstimate);
+        var capacity = Math.Max(1, model.SelectedProvider.ContextWindow - model.SelectedProvider.MaxOutput);
+        if (growth > 0 && previousEstimate >= 2048 && actual > 0 && (long)estimate * 10 < capacity * 8L &&
+            anchor.GetBoolean("text_only"))
+        {
+            // Rate new text using this provider's own count. Leave a margin for a change
+            // in language or content, and keep the full estimate when close to capacity.
+            var scale = Math.Clamp(1.10 * actual / previousEstimate, 0.75, 1.25);
+            growth = (int)Math.Ceiling(growth * scale);
+        }
+        return (int)Math.Min(int.MaxValue, (long)actual + growth);
     }
 
     public void Observe(ModelClient model, JsonArray messages, JsonArray tools, int estimate, int actual)
@@ -96,7 +111,8 @@ internal sealed class ContextUsage(MemoryDb db)
         anchor = new()
         {
             ["route"] = Route(model.SelectedProvider), ["prefix"] = Prefix(messages, tools, messages.Count),
-            ["count"] = messages.Count, ["estimate"] = estimate, ["actual"] = actual
+            ["count"] = messages.Count, ["estimate"] = estimate, ["actual"] = actual,
+            ["text_only"] = messages.All(message => message.GetArray("attachments").Count == 0)
         };
     }
 

@@ -3,6 +3,7 @@ import { defineComponent, reactive, useStateField } from "@openuidev/react-lang"
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ToolFacts } from "./ToolFacts.mjs";
+import { LocalizedDatePicker } from "./DatePicker.mjs";
 
 const place = z.object({
     label: z.string(),
@@ -132,11 +133,12 @@ export const library = intelligentUi.extend({
         add: [MapView],
         remove: ["HtmlView", "YouTube"],
         override: [
+            defineComponent({ ...intelligentUi.components.DatePicker, component: LocalizedDatePicker }),
             assetComponent("Image", "src", hostAssetUrl, "Photo from an HTTPS URL or an Asset URL supplied to the session. aspectRatio is 0.2 to 5 (default 1.5)."),
-            assetComponent("Link", "url", hostAssetUrl, "Opens an HTTPS link or downloads a shared Asset URL."),
+            assetComponent("Link", "url", (url, ready) => document.documentElement.dataset.host === "desktop" ? url : hostAssetUrl(url, ready), "Opens an HTTPS link or downloads a shared Asset URL."),
             assetComponent("Markdown", "text", (text, ready) => (text ?? "").replace(
                 /\]\((minirp:\/\/assets\/[a-z0-9._]+\/[A-Za-z0-9_.-]+)\)/g,
-                (_, url) => "](" + hostAssetUrl(url, ready) + ")",
+                (_, url) => "](" + (document.documentElement.dataset.host === "desktop" ? url : hostAssetUrl(url, ready)) + ")",
             )),
         ],
     },

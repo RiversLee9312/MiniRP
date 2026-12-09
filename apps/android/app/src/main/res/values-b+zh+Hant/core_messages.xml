@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">對話已切換。</string>
+    <string name="core_error_choose_chat">請先選擇對話。</string>
+    <string name="core_error_preset_changed">預設已切換。</string>
+    <string name="core_error_choose_preset">請先選擇預設。</string>
+    <string name="core_error_no_run">沒有可恢復的執行。</string>
+    <string name="core_error_empty_reply">模型沒有傳回可見回覆。</string>
+    <string name="core_error_prompt">請選擇支援的代理程式，並輸入不超過 16,000 個字元。</string>
+    <string name="core_error_empty_message">請輸入文字或加入支援的附件。</string>
+    <string name="core_error_copilot_unavailable">Copilot 目前無法使用。</string>
+    <string name="core_error_interaction_unavailable">這則互動回覆已無法使用。</string>
+    <string name="core_error_interaction_size">互動回覆的資料過大。</string>
+    <string name="core_error_preset_setup">請先用 PresetAgent 完成預設設定，再開始對話。</string>
+    <string name="core_error_attachment_limit">最多可選擇 20 個檔案，總大小不得超過 16 MB。</string>
+    <string name="core_error_request_expired">此要求已過期。</string>
+    <string name="core_error_language">請選擇顯示語言。</string>
+    <string name="core_error_operation">MiniRP 無法完成這項操作。</string>
+    <string name="provider_authorization_failed">供應商拒絕了請求。請檢查 API 金鑰及模型的存取權限。</string>
+</resources>

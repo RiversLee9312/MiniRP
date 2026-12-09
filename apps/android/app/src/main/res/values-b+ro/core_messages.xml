@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Conversația s-a schimbat.</string>
+    <string name="core_error_choose_chat">Mai întâi alegeți un chat.</string>
+    <string name="core_error_preset_changed">Presetarea s-a schimbat.</string>
+    <string name="core_error_choose_preset">Mai întâi alegeți o presetare.</string>
+    <string name="core_error_no_run">Nu există nicio execuție întreruptă care să poată fi reluată.</string>
+    <string name="core_error_empty_reply">Modelul a terminat fără să afișeze un răspuns.</string>
+    <string name="core_error_prompt">Alegeți un agent compatibil și introduceți cel mult 16.000 de caractere.</string>
+    <string name="core_error_empty_message">Introduceți text sau adăugați atașamente compatibile.</string>
+    <string name="core_error_copilot_unavailable">Copilot nu este disponibil.</string>
+    <string name="core_error_interaction_unavailable">Răspunsul interactiv nu mai este disponibil.</string>
+    <string name="core_error_interaction_size">Datele răspunsului interactiv sunt prea mari.</string>
+    <string name="core_error_preset_setup">Înainte de a începe o conversație, termină configurarea presetării cu PresetAgent.</string>
+    <string name="core_error_attachment_limit">Alege până la 20 de fișiere, în limita a 16 MB în total.</string>
+    <string name="core_error_request_expired">Această solicitare a expirat.</string>
+    <string name="core_error_language">Alege o limbă de afișare.</string>
+    <string name="core_error_operation">MiniRP nu a putut finaliza această acțiune.</string>
+    <string name="provider_authorization_failed">Furnizorul a respins cererea. Verifică cheia API și accesul la model.</string>
+</resources>

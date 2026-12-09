@@ -7,6 +7,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./surface.css";
 import { AssetMedia, library, originalAssetUrl, toolLibrary } from "./catalog.mjs";
 import { createPreview } from "./preview.mjs";
+import { SurfaceLocale } from "./DatePicker.mjs";
 
 const host = window.MiniRPSurface;
 const container = document.getElementById("surface");
@@ -89,6 +90,7 @@ window.renderOpenUi = (state) => {
         <RenderBoundary>
             <ThemeProvider mode={state.dark ? "dark" : "light"} lightTheme={theme}>
                 <AssetMedia.Provider value={!state.streaming}>
+                <SurfaceLocale.Provider value={{ locale: state.locale || "en", rtl: state.rtl === true }}>
                 <Renderer
                     library={toolPresentation ? toolLibrary : library}
                     response={state.program}
@@ -108,6 +110,7 @@ window.renderOpenUi = (state) => {
                     onStateUpdate={preparing || toolPresentation ? undefined : preview?.state ?? ((value) => post("state", { value }))}
                     publishObservability={false}
                 />
+                </SurfaceLocale.Provider>
                 </AssetMedia.Provider>
             </ThemeProvider>
         </RenderBoundary>,

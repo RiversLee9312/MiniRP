@@ -196,5 +196,5 @@ try {
   const path = await realpath(workspace);
   assert.equal(dirname(path).toLowerCase(),temp.toLowerCase());
   assert.ok(basename(path).startsWith("minirp-history-http-"));
-  await rm(path,{recursive:true,force:true});
+  await rm(path, { recursive: true, force: true, maxRetries: 10 });
 }

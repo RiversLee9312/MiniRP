@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">কথোপকথন বদলে গেছে।</string>
+    <string name="core_error_choose_chat">আগে একটি চ্যাট বেছে নিন।</string>
+    <string name="core_error_preset_changed">প্রিসেট বদলে গেছে।</string>
+    <string name="core_error_choose_preset">আগে একটি প্রিসেট বেছে নিন।</string>
+    <string name="core_error_no_run">আবার শুরু করার মতো কোনো অসমাপ্ত কাজ নেই।</string>
+    <string name="core_error_empty_reply">মডেলটি কোনো দৃশ্যমান উত্তর না দিয়েই কাজ শেষ করেছে।</string>
+    <string name="core_error_prompt">সমর্থিত একটি এজেন্ট বেছে নিন এবং সর্বোচ্চ ১৬,০০০ অক্ষর লিখুন।</string>
+    <string name="core_error_empty_message">লেখা লিখুন অথবা সমর্থিত সংযুক্তি যোগ করুন।</string>
+    <string name="core_error_copilot_unavailable">Copilot ব্যবহার করা যাচ্ছে না।</string>
+    <string name="core_error_interaction_unavailable">ইন্টার‌্যাক্টিভ উত্তরটি আর পাওয়া যাচ্ছে না।</string>
+    <string name="core_error_interaction_size">ইন্টার‌্যাক্টিভ উত্তরের ডেটা খুব বড়।</string>
+    <string name="core_error_preset_setup">চ্যাট শুরু করার আগে PresetAgent দিয়ে প্রিসেট সেটআপ শেষ করুন।</string>
+    <string name="core_error_attachment_limit">মোট ১৬ এমবির মধ্যে সর্বোচ্চ ২০টি ফাইল বেছে নিন।</string>
+    <string name="core_error_request_expired">এই অনুরোধের মেয়াদ শেষ হয়েছে।</string>
+    <string name="core_error_language">প্রদর্শনের ভাষা বেছে নিন।</string>
+    <string name="core_error_operation">MiniRP এই কাজটি সম্পূর্ণ করতে পারেনি।</string>
+    <string name="provider_authorization_failed">পরিষেবা প্রদানকারী অনুরোধটি প্রত্যাখ্যান করেছে। API কী ও মডেলে প্রবেশাধিকার পরীক্ষা করুন।</string>
+</resources>

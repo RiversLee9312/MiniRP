@@ -120,6 +120,51 @@ class OpenUiRendererTest {
     }
 
     @Test
+    fun datePickerUsesArabicControlsAndWritesTheSelectedIsoDate() {
+        val id = "arabic-date-picker"
+        var page: OpenUiPage? = null
+        val program = "root = Col([DatePicker(\$date, \"موعد\", \"2027-02-10\", \"2027-02-25\"), Text(\$date)])\n\$date = \"\""
+        try {
+            compose.activityRule.scenario.onActivity { activity ->
+                val view = OpenUiPage(activity, ownsVerticalScroll = false).also { page = it }
+                view.tag = id
+                activity.findViewById<ViewGroup>(android.R.id.content)
+                    .addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                view.render(JSONObject().put("program", program).put("theme", JSONObject())
+                    .put("locale", "ar-EG").put("rtl", true).put("expanded", true).toString()) { null }
+            }
+            val trigger = ".card-date-field > button"
+            compose.waitUntil(15_000) { textContains("اختر تاريخًا", cardId = id) }
+            assertEquals("\"rtl\"", js("document.documentElement.dir", cardId = id))
+            click(cardId = id, selector = trigger)
+            compose.waitUntil(5_000) {
+                js("Boolean(document.querySelector('[aria-label=\"الشهر التالي\"]'))", cardId = id) == "true"
+            }
+            assertEquals("true", js("""
+                (() => {
+                  const grid = document.querySelector('.card-date-calendar [dir=rtl][lang=ar-EG]');
+                  return Boolean(grid && /فبراير/.test(grid.querySelector('select').selectedOptions[0].text) &&
+                    /السَّبْت|السبت/.test(grid.querySelector('th').getAttribute('aria-label')) &&
+                    grid.querySelector('[data-day="2027-02-09"] button').disabled);
+                })()
+                """.trimIndent(), cardId = id))
+            click(cardId = id, selector = "[data-day='2027-02-15'] button")
+            compose.waitUntil(5_000) { textContains("2027-02-15", cardId = id) }
+            assertEquals("true", js("""
+                document.querySelector('.card-date-field > button').textContent.includes(
+                  new Intl.DateTimeFormat('ar-EG', { calendar: 'gregory', dateStyle: 'medium' }).format(new Date(2027, 1, 15)))
+                """.trimIndent(), cardId = id))
+        } finally {
+            compose.activityRule.scenario.onActivity { activity ->
+                page?.let { view ->
+                    activity.findViewById<ViewGroup>(android.R.id.content).removeView(view)
+                    view.destroy()
+                }
+            }
+        }
+    }
+
+    @Test
     fun openCardFollowsPresetPaletteAndThemeWithoutReloading() {
         val seed = mutableStateOf(Color(0xFFB93554))
         val dark = mutableStateOf(false)

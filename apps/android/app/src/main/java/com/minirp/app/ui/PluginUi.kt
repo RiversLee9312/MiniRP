@@ -39,254 +39,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class SettingOption(val value: String, val title: String, val label: String, val localizedTitle: String = "")
-
-data class PluginSetting(
-    val plugin: String,
-    val key: String,
-    val title: String,
-    val titles: JSONObject?,
-    val value: Any?,
-    val type: String,
-    val markdown: String,
-    val label: String,
-    val binding: String,
-    val multiline: Boolean,
-    val options: List<SettingOption>,
-    val children: List<PluginSetting>,
-    val assetUrl: String = "",
-    val url: String = "",
-    val icon: String = "",
-    val localizedTitle: String = "",
-    val localizedMarkdown: String = "",
-) {
-    val listKey
-        get() = "$plugin/$key"
-
-    fun localized(locale: java.util.Locale): String = localizedTitle.ifBlank {
-        titles
-            ?.let {
-                it.optString(locale.toLanguageTag()).ifBlank {
-                    val chinese =
-                        if (locale.country in setOf("HK", "TW", "MO")) "zh-Hant" else "zh-Hans"
-                    if (locale.language == "zh") it.optString(chinese)
-                    else it.optString(locale.language)
-                }
-            }
-            .orEmpty()
-            .ifBlank { title }
-    }
-}
-
-data class PluginAttachmentType(
-    val plugin: String,
-    val id: String,
-    val name: String,
-    val mimeTypes: List<String>,
-) {
-    val key
-        get() = "$plugin/$id"
-}
-
-data class PluginInfo(
-    val id: String,
-    val name: String,
-    val builtIn: Boolean,
-    val command: Boolean,
-    val permissions: List<String>,
-    val network: List<String>,
-    val attachments: List<PluginAttachmentType>,
-    val packageName: String = "",
-    val signer: String = "",
-    val scope: PluginScope = PluginScope(),
-    val presetId: String = "",
-    val generation: String = "",
-    val enabled: Boolean = true,
-) {
-    fun availableIn(preset: String): Boolean = enabled && scope.allows(preset)
-
-    val status: Int
-        get() = when {
-            builtIn -> R.string.built_in
-            enabled -> R.string.plugin_enabled
-            else -> R.string.plugin_disabled
-        }
-}
-
-enum class PluginScopeMode(val id: String, val label: Int) {
-    Global("global", R.string.plugin_scope_global),
-    Include("include", R.string.plugin_scope_include),
-    Exclude("exclude", R.string.plugin_scope_exclude),
-}
-
-data class PluginScope(
-    val mode: PluginScopeMode = PluginScopeMode.Global,
-    val presets: Set<String> = emptySet(),
-) {
-    fun allows(preset: String): Boolean =
-        when (mode) {
-            PluginScopeMode.Global -> true
-            PluginScopeMode.Include -> preset in presets
-            PluginScopeMode.Exclude -> preset !in presets
-        }
-
-    internal fun encode(): JSONObject =
-        JSONObject().put("mode", mode.id).put("presets", JSONArray(presets.sorted()))
-}
-
-private fun JSONObject.strings(key: String) =
-    optJSONArray(key)?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
-
-internal fun decodePluginSetting(value: JSONObject): PluginSetting =
-    PluginSetting(
-        value.getString("plugin"),
-        value.getString("key"),
-        value.optString("title"),
-        value.optJSONObject("titles"),
-        value.opt("value"),
-        value.optString("type"),
-        value.optString("markdown"),
-        value.optString("label"),
-        value.optString("binding"),
-        value.optBoolean("multiline"),
-        value
-            .optJSONArray("options")
-            ?.objects()
-            ?.map {
-                SettingOption(it.getString("value"), it.getString("title"), it.optString("label"), it.optString("localizedTitle"))
-            }
-            .orEmpty(),
-        value.optJSONArray("items")?.objects()?.map { decodePluginSetting(it) }.orEmpty(),
-        assetUrl = value.optString("assetUrl"),
-        url = value.optString("url"),
-        icon = value.optString("icon"),
-        localizedTitle = value.optString("localizedTitle"),
-        localizedMarkdown = value.optString("localizedMarkdown"),
-    )
-
-internal fun decodePlugin(value: JSONObject): PluginInfo {
-    val id = value.getString("id")
-    val scope = value.optJSONObject("scope")
-    return PluginInfo(
-        id,
-        value.getString("name"),
-        value.optBoolean("builtIn"),
-        value.optBoolean("command"),
-        value.strings("permissions"),
-        value.strings("network"),
-        value
-            .optJSONArray("attachments")
-            ?.objects()
-            ?.map {
-                PluginAttachmentType(
-                    id,
-                    it.getString("id"),
-                    it.getString("name"),
-                    it.strings("mimeTypes"),
-                )
-            }
-            .orEmpty(),
-        packageName = value.optString("packageName"),
-        signer = value.optString("signer"),
-        presetId = value.optString("presetId"),
-        generation = value.optString("generation"),
-        enabled = value.optBoolean("enabled", true),
-        scope =
-            PluginScope(
-                PluginScopeMode.entries.firstOrNull { it.id == scope?.optString("mode") }
-                    ?: PluginScopeMode.Global,
-                scope?.strings("presets").orEmpty().toSet(),
-            ),
-    )
-}
-
-internal class PluginPicker {
-    data class Request(val event: JSONObject, val answer: CompletableDeferred<JSONObject>)
-
-    val pending = MutableStateFlow<Request?>(null)
-
-    suspend fun request(event: JSONObject): JSONObject {
-        val request = Request(event, CompletableDeferred())
-        check(pending.compareAndSet(null, request)) { "A picker is already in use." }
-        return try {
-            request.answer.await()
-        } finally {
-            pending.compareAndSet(request, null)
-        }
-    }
-}
-
-@Composable
-internal fun PluginPickerHost(picker: PluginPicker) {
-    val request by picker.pending.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    fun complete(uris: List<android.net.Uri>) {
-        val active = request ?: return
-        scope.launch {
-            try {
-                val items = AttachmentStore(context).import(uris.map { it.toString() })
-                active.answer.complete(JSONObject().put("files", items))
-            } catch (failure: Exception) {
-                active.answer.completeExceptionally(failure)
-            }
-        }
-    }
-    val file =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenMultipleDocuments(),
-            ::complete,
-        )
-    val media =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.PickMultipleVisualMedia(20),
-            ::complete,
-        )
-    var approved by remember { mutableStateOf(false) }
-    LaunchedEffect(request) { approved = false }
-    val active = request ?: return
-    if (!approved)
-        AlertDialog(
-            onDismissRequest = { active.answer.complete(JSONObject().put("files", JSONArray())) },
-            title = {
-                Text(
-                    stringResource(R.string.plugin_resource_request, active.event.getString("name"))
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { active.answer.complete(JSONObject().put("files", JSONArray())) }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        approved = true
-                        val args = active.event.optJSONObject("arguments") ?: JSONObject()
-                        if (active.event.optString("picker") == "media") {
-                            val type =
-                                when (args.optString("type")) {
-                                    "image" -> ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    "video" -> ActivityResultContracts.PickVisualMedia.VideoOnly
-                                    else -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
-                                }
-                            media.launch(PickVisualMediaRequest(type))
-                        } else
-                            file.launch(
-                                args.strings("mimeTypes").take(16).toTypedArray().ifEmpty {
-                                    arrayOf("*/*")
-                                }
-                            )
-                    }
-                ) {
-                    Text(stringResource(R.string.choose_files))
-                }
-            },
-        )
-}
-
 @Composable
 internal fun PluginsScreen(
     state: ChatState,
@@ -304,7 +56,7 @@ internal fun PluginsScreen(
                     var file: File? = null
                     try {
                         file = stagePlugin(context, uri)
-                        candidate = file to model.inspectPlugin(file)
+                        candidate = file to model.plugins.inspect(file)
                     } catch (failure: Exception) {
                         file?.delete()
                         model.pluginFailure(failure)
@@ -358,7 +110,7 @@ internal fun PluginsScreen(
                         candidate = null
                         scope.launch {
                             try {
-                                model.installPlugin(file)
+                                model.plugins.install(file)
                             } catch (failure: Exception) {
                                 model.pluginFailure(failure)
                             } finally {
@@ -418,7 +170,7 @@ internal fun PluginDetailsScreen(
                     },
                     modifier = if (plugin.builtIn) Modifier else Modifier.testTag("plugin-enabled:${plugin.id}")
                         .toggleable(plugin.enabled, enabled = enabled, role = Role.Switch) { next ->
-                            update { model.setPluginEnabled(plugin.id, next) }
+                            update { model.plugins.setEnabled(plugin.id, next) }
                         },
                     colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
                 )
@@ -429,7 +181,7 @@ internal fun PluginDetailsScreen(
                 Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
                     Column {
                         if (canRun) {
-                            PluginDetailAction(R.string.run_plugin, "play_arrow", enabled) { model.runPlugin(plugin.id) }
+                            PluginDetailAction(R.string.run_plugin, "play_arrow", enabled) { model.plugins.run(plugin.id) }
                         }
                         if (!plugin.builtIn) {
                             if (canRun) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -479,7 +231,7 @@ internal fun PluginDetailsScreen(
                 Button(
                     onClick = {
                         dismiss()
-                        update { model.removePlugin(plugin.id) }
+                        update { model.plugins.remove(plugin.id) }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                 ) { Text(stringResource(R.string.remove_plugin)) }
@@ -565,7 +317,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
                 saving = true
                 scope.launch {
                     try {
-                        model.setPluginScope(plugin.id, PluginScope(mode, checked.toSet()))
+                        model.plugins.setScope(plugin.id, PluginScope(mode, checked.toSet()))
                         onDismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled

@@ -1,15 +1,19 @@
-const source = new EventSource("/api/events?surface=1");
-let restart = true;
-source.addEventListener("surface", ({ data }) => postMessage({ surface: data }));
+self.addEventListener("message", ({ data: client }) => connect(client), { once: true });
 
-source.onopen = () => {
-  restart = true;
-};
+function connect(client) {
+  const source = new EventSource("/api/events?" + new URLSearchParams({ surface: "1", client }));
+  let restart = true;
+  source.addEventListener("surface", ({ data }) => postMessage({ surface: data }));
 
-source.onerror = () => postMessage({ connected: false });
+  source.onopen = () => {
+    restart = true;
+  };
 
-source.onmessage = ({ data }) => {
-  const events = JSON.parse(data);
-  postMessage({ events, restart, ...(restart && { connected: true }) });
-  restart = false;
-};
+  source.onerror = () => postMessage({ connected: false });
+
+  source.onmessage = ({ data }) => {
+    const events = JSON.parse(data);
+    postMessage({ events, restart, ...(restart && { connected: true }) });
+    restart = false;
+  };
+}

@@ -148,10 +148,10 @@
         <item quantity="other">%1$d działania</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modely</item>
-        <item quantity="few">%1$d modely</item>
-        <item quantity="many">%1$d modely</item>
-        <item quantity="other">%1$d modely</item>
+        <item quantity="one">%1$d model</item>
+        <item quantity="few">%1$d modele</item>
+        <item quantity="many">%1$d modeli</item>
+        <item quantity="other">%1$d modelu</item>
     </plurals>
     <string name="latest_message">Ostatnia wiadomość</string>
     <string name="steer">Pokieruj</string>

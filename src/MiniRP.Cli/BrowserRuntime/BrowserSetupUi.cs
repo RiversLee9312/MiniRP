@@ -102,18 +102,19 @@ internal static class BrowserSetupUi
         }
     }
 
-    public static async Task<string> Terminal(IApplication app, CefRuntimeRelease release,
+    public static async Task<string> Terminal(IApplication app, TerminalLanguage language, long downloadBytes,
         Func<Action<CefInstallProgress>, CancellationToken, Task<string>> install, CancellationToken token)
     {
         var accepted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         app.Invoke(() =>
         {
             if (token.IsCancellationRequested) return;
-            using var dialog = new Dialog { Title = Title, Width = Dim.Percent(85), Height = 10 };
+            using var dialog = new Dialog { Title = language.Text("browser_runtime_title"), ButtonAlignment = language.ButtonAlignment, Width = Dim.Percent(85), Height = 10 };
             var choice = false;
-            var text = new Label { X = 1, Y = 1, Width = Dim.Fill(1), Height = 4, Text = Describe(release) };
-            var later = new Button { Text = Later };
-            var download = new Button { Text = Continue };
+            var text = new Label { X = 1, Y = 1, Width = Dim.Fill(1), Height = 4, TextAlignment = language.TextAlignment,
+                Text = language.Text("browser_runtime_explanation", (downloadBytes / 1048576d).ToString("F0", language.Culture)) };
+            var later = new Button { Text = language.Text("browser_runtime_later") };
+            var download = new Button { Text = language.Text("browser_runtime_continue") };
             later.Accepted += (_, _) => app.RequestStop(dialog);
             download.Accepted += (_, _) => { choice = true; app.RequestStop(dialog); };
             dialog.Add(text);
@@ -130,9 +131,10 @@ internal static class BrowserSetupUi
         {
             if (token.IsCancellationRequested) return;
             var stopping = CancellationTokenSource.CreateLinkedTokenSource(token);
-            using var dialog = new Dialog { Title = Title, Width = Dim.Percent(75), Height = 7 };
-            var label = new Label { X = 1, Y = 1, Width = Dim.Fill(1), Text = "Preparing CEF…" };
-            var cancel = new Button { Text = "Cancel" };
+            using var dialog = new Dialog { Title = language.Text("browser_runtime_title"), ButtonAlignment = language.ButtonAlignment, Width = Dim.Percent(75), Height = 7 };
+            var label = new Label { X = 1, Y = 1, Width = Dim.Fill(1), Text = language.Text("browser_runtime_checking"),
+                TextAlignment = language.TextAlignment };
+            var cancel = new Button { Text = language.Text("cancel") };
             cancel.Accepted += (_, _) => app.RequestStop(dialog);
             dialog.Add(label);
             dialog.AddButton(cancel);
@@ -142,7 +144,7 @@ internal static class BrowserSetupUi
                 {
                     var path = await install(update => app.Invoke(() =>
                     {
-                        if (!stopping.IsCancellationRequested) label.Text = Describe(update);
+                        if (!stopping.IsCancellationRequested) label.Text = DescribeTerminal(language, update);
                     }), stopping.Token);
                     result.TrySetResult(path);
                 }
@@ -156,6 +158,15 @@ internal static class BrowserSetupUi
         });
         return await result.Task.WaitAsync(token);
     }
+
+    private static string DescribeTerminal(TerminalLanguage language, CefInstallProgress progress) => progress.Phase switch
+    {
+        "downloading" => language.LabelValue(language.Text("browser_runtime_downloading"),
+            (Percent(progress) / 100d).ToString("P0", language.Culture)),
+        "verifying" => language.Text("browser_runtime_verifying"),
+        "extracting" => language.Text("browser_runtime_extracting"),
+        _ => language.Text("browser_runtime_checking")
+    };
 
     internal static BrowserSetupDeferredException Deferred() => new();
     private static string Describe(CefRuntimeRelease release) =>

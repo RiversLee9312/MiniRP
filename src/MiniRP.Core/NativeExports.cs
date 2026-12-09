@@ -37,7 +37,12 @@ public static class NativeExports
             Engines[id].Dispatch(JsonValues.ParseObject(Marshal.PtrToStringUTF8(json)!));
             return Marshal.StringToCoTaskMemUTF8("{}");
         }
-        catch (Exception error) { return Marshal.StringToCoTaskMemUTF8(JsonValues.Serialize(JsonValues.Error(error.Message))); }
+        catch (Exception error)
+        {
+            var failure = JsonValues.Error(error.Message);
+            InterfaceError.Describe(failure, error, field: "error");
+            return Marshal.StringToCoTaskMemUTF8(JsonValues.Serialize(failure));
+        }
     }
 
     [UnmanagedCallersOnly(EntryPoint = "mc_poll", CallConvs = [typeof(CallConvCdecl)])]

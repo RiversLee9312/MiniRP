@@ -37,7 +37,7 @@ public sealed partial class Engine
                 var source = presetConversation!.Blocks.OfType<JsonObject>();
                 if (role == "plugin")
                 {
-                    source = source.Where(block => PluginRunId(block) == run);
+                    source = source.Where(block => TranscriptProjection.PluginRunId(block) == run);
                     header["run"] = run;
                 }
                 var snapshot = source.Select(block => (JsonObject)block.DeepClone()).ToArray();

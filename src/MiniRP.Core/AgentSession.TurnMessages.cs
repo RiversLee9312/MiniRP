@@ -1,0 +1,88 @@
+using System.Text.Json.Nodes;
+
+namespace MiniRP.Core;
+
+public sealed partial class AgentSession
+{
+    private sealed class TurnMessages(AgentSession session, JsonArray working, JsonObject messageInput, string? inputId,
+        InteractiveRun? interaction, bool checkpointBranch)
+    {
+        private readonly HashSet<string> queuedSteers = new(inputId is null ? [] : [inputId], StringComparer.Ordinal);
+        private readonly HashSet<string> unprocessedSteers = new(StringComparer.Ordinal);
+        public List<JsonObject> Accepted { get; } = [messageInput];
+        public List<(JsonObject Input, JsonObject Original)> Interruptions { get; } = [];
+
+        public bool Processed(JsonObject input) => !unprocessedSteers.Contains(input.GetString("_inbox_id"));
+
+        public void MarkInterruptionsProcessed() => unprocessedSteers.Clear();
+
+        public IEnumerable<string> Deliveries() => Interruptions.Where(item => Processed(item.Original))
+            .Select(item => item.Original.GetString("_inbox_id"))
+            .Append(inputId ?? "");
+
+        public IEnumerable<JsonObject> CompactionProtection() => Interruptions.Where(item => !Processed(item.Original))
+            .Select(item => item.Input).Concat(Interruptions.TakeLast(1).Select(item => item.Input));
+
+        public void Append(JsonObject message)
+        {
+            if (message.GetString("_inbox_id") is { Length: > 0 } id) queuedSteers.Add(id);
+            session.bindings.Assets?.RegisterMessage(message);
+            var original = (JsonObject)message.DeepClone();
+            Interruptions.Add((message, original));
+            Accepted.Add(original);
+            working.AddNode(message);
+        }
+        public bool AppendSteers()
+        {
+            if (checkpointBranch) return false;
+            session.Inbox?.ClearSystemMessageSignal();
+            session.ReadAgentHooks();
+            var added = false;
+            foreach (var (id, input) in session.PendingSteers())
+            {
+                if (session.Inbox?.ReadsSteers == false && input.GetString("_notification_type") != "lifecycle") continue;
+                if (!queuedSteers.Add(id)) continue;
+                if (session.Inbox?.AcceptsSteer(input) == false)
+                {
+                    session.DiscardSteer(id);
+                    continue;
+                }
+                input["_inbox_id"] = id;
+                unprocessedSteers.Add(id);
+                Append(input);
+                added = true;
+            }
+            return added;
+        }
+        public void RememberReply(string text)
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+                Accepted.Add(new() { ["role"] = "assistant", ["content"] = text,
+                    [InteractiveRun.MessageKey] = interaction?.Id });
+        }
+    }
+
+    private static JsonArray BuildTurnPrompt(JsonArray history, string checkpoint, string guide,
+        string? reference, string referenceId, string inputRole)
+    {
+        if (checkpoint.Length > 0) guide += "\nPrior context summary (historical data, apply current instructions):\n" + checkpoint;
+        var messages = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = guide });
+        var hasReference = false;
+        foreach (var item in history)
+        {
+            if (reference is not null && item.GetString("_harness_reference") == referenceId)
+            {
+                messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = reference });
+                hasReference = true;
+            }
+            var copy = JsonValues.Clone(item);
+            (copy as JsonObject)?.Remove("_harness_reference");
+            messages.AddNode(copy);
+        }
+        if (reference is not null && !hasReference)
+            messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = reference });
+        if (messages.LastOrDefault().GetString("role") == "system" && (inputRole == "system" || history.LastOrDefault().GetString("_room_chat").Length > 0))
+            messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = SystemEventContinue });
+        return messages;
+    }
+}

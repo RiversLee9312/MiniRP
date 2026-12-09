@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">વાતચીત બદલાઈ ગઈ છે.</string>
+    <string name="core_error_choose_chat">પહેલાં એક ચૅટ પસંદ કરો.</string>
+    <string name="core_error_preset_changed">પ્રીસેટ બદલાઈ ગયું છે.</string>
+    <string name="core_error_choose_preset">પહેલાં એક પ્રીસેટ પસંદ કરો.</string>
+    <string name="core_error_no_run">ફરી શરૂ કરી શકાય તેવી કોઈ અટકેલી પ્રક્રિયા નથી.</string>
+    <string name="core_error_empty_reply">મૉડેલે કોઈ દેખાતો જવાબ આપ્યા વિના કામ પૂરું કર્યું.</string>
+    <string name="core_error_prompt">સમર્થિત એજન્ટ પસંદ કરો અને વધુમાં વધુ ૧૬,૦૦૦ અક્ષરો દાખલ કરો.</string>
+    <string name="core_error_empty_message">લખાણ દાખલ કરો અથવા સમર્થિત જોડાણો ઉમેરો.</string>
+    <string name="core_error_copilot_unavailable">Copilot ઉપલબ્ધ નથી.</string>
+    <string name="core_error_interaction_unavailable">ઇન્ટરેક્ટિવ જવાબ હવે ઉપલબ્ધ નથી.</string>
+    <string name="core_error_interaction_size">ઇન્ટરેક્ટિવ જવાબનો ડેટા ખૂબ મોટો છે.</string>
+    <string name="core_error_preset_setup">ચેટ શરૂ કરતાં પહેલાં PresetAgent વડે પ્રીસેટ સેટ કરવાનું પૂરું કરો.</string>
+    <string name="core_error_attachment_limit">કુલ ૧૬ એમબી સુધીની વધુમાં વધુ ૨૦ ફાઇલો પસંદ કરો.</string>
+    <string name="core_error_request_expired">આ વિનંતીની સમયમર્યાદા પૂરી થઈ ગઈ છે.</string>
+    <string name="core_error_language">ડિસ્પ્લેની ભાષા પસંદ કરો.</string>
+    <string name="core_error_operation">MiniRP આ ક્રિયા પૂરી કરી શક્યું નથી.</string>
+    <string name="provider_authorization_failed">સેવા પ્રદાતાએ વિનંતી નકારી. API કી અને મોડલની ઍક્સેસ તપાસો.</string>
+</resources>

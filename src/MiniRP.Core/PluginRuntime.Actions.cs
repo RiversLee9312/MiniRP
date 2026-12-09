@@ -21,10 +21,10 @@ internal sealed partial class PluginRuntime
         foreach (var item in assets)
         {
             PluginPackage.Identifier(item.Key);
-            OpenAsset(JsonValues.GetText(item.Value), caller, new(), environment);
+            this.assets.OpenAsset(JsonValues.GetText(item.Value), caller, new(), environment);
         }
         var payload = new JsonObject { ["name"] = method, ["url"] = url, ["sender"] = caller.PackageName, ["assets"] = assets.DeepClone() };
-        var installed = Volatile.Read(ref packages);
+        var installed = catalog.Current;
         if (method == "actions.invoke")
         {
             if (address.Kind == "events") throw new ArgumentException("Invoke requires a Hook URL.");
@@ -36,7 +36,7 @@ internal sealed partial class PluginRuntime
             throw new UnauthorizedAccessException("Only a declared event source can publish this event.");
         if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent).Url == address.Url) == true)
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");
-        PublishAgentHook(caller, address, environment.GetString("preset"), payload);
+        agentHooks.Publish(caller, address, environment.GetString("preset"), payload);
         var count = 0;
         foreach (var (target, source, handler) in ActionSubscriptions(address))
         {
@@ -50,7 +50,7 @@ internal sealed partial class PluginRuntime
 
     private IEnumerable<(PluginPackage Target, string Source, string Handler)> ActionSubscriptions(PluginActions.Address address)
     {
-        foreach (var target in Volatile.Read(ref packages))
+        foreach (var target in catalog.Current)
         {
             var (source, listener) = target.Manifest.GetObject("actions").GetObject("subscriptions")
                 .FirstOrDefault(subscription => PluginActions.Parse(subscription.Key).Url == address.Url);

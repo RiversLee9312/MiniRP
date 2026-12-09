@@ -13,6 +13,7 @@
     "jsonc-parser": "3.3.1",
     "katex": "0.16.47",
     "pdfjs-dist": "6.5.438",
+    "prismjs": "1.30.0",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "react-markdown": "10.1.0",

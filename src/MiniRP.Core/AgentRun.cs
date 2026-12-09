@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -9,6 +10,7 @@ internal sealed class AgentRun
     internal const string Calls = Prefix + "calls/";
     internal const string Active = Prefix + "active";
     private const string Input = Prefix + "input";
+    internal const string Measurements = Prefix + "measurements/";
     private const string WatchPrefix = Prefix + "watches/";
     internal const string ExternalPrefix = Prefix + "subscriptions/";
     internal const string HookPrefix = "minirp://hooks/minirp.app/";
@@ -20,6 +22,10 @@ internal sealed class AgentRun
     public string Id { get; }
     public string SessionId { get; }
     private string batch = "";
+    private readonly long started = Stopwatch.GetTimestamp();
+    private int requestCount;
+    private int toolBatchCount;
+    private long? firstTextMs;
 
     internal AgentRun(AgentSession session, string? requestedId, JsonObject? input = null, string? delivery = null)
     {
@@ -47,11 +53,30 @@ internal sealed class AgentRun
         db.WriteInternal((Input, null), (Active, null), (Prefix + "runs/" + run, Record(run, status)));
     }
 
-    private string Record(string id, string status) => new JsonObject
-        { ["id"] = id, ["session"] = SessionId, ["status"] = status }.ToJsonString();
+    private string Record(string id, string status)
+    {
+        var record = new JsonObject { ["id"] = id, ["session"] = SessionId, ["status"] = status };
+        if (id == Id && status != "running")
+        {
+            record["elapsed_ms"] = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            record["model_requests"] = requestCount;
+            record["tool_batches"] = toolBatchCount;
+            record["first_text_ms"] = firstTextMs;
+        }
+        return record.ToJsonString();
+    }
+
+    internal void RecordModelRequest(string block, JsonObject measurement)
+    {
+        if (measurement["dispatch_wait_ms"] is not null) requestCount++;
+        db.WriteInternal((Measurements + Id + "/" + block, measurement.ToJsonString()));
+    }
+
+    internal void MarkVisibleText() => firstTextMs ??= (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
     internal void BeginBatch(JsonArray history, string summary, JsonObject instructions, IEnumerable<string> deliveries)
     {
+        toolBatchCount++;
         batch = WorkspaceIds.New();
         db.WriteInternal((Prefix + "batch", new JsonObject { ["id"] = batch, ["history"] = history.DeepClone(),
             ["summary"] = summary, ["instructions"] = instructions.DeepClone(),
@@ -111,7 +136,7 @@ internal sealed class AgentRun
             if (checkpoint is { } staged) changes.Add(staged);
             notify = db.Get(WatchPrefix + url) is not null && db.Get("_inbox/tool-" + id) is null;
             if (notify)
-                changes.Add((AgentSession.NotificationPrefix + "tool-" + id, Notification(record).ToJsonString()));
+                changes.Add((SessionNotifications.NotificationPrefix + "tool-" + id, Notification(record).ToJsonString()));
             db.WriteInternal(changes.ToArray());
             executing.Remove(id);
         }
@@ -133,7 +158,7 @@ internal sealed class AgentRun
         input["hook"] = HookPrefix + id;
         var data = input.ToJsonString();
         db.WriteInternal((Prefix + "children/" + run, data),
-            (AgentSession.NotificationPrefix + id, db.Get("_inbox/" + id) is null ? data : null));
+            (SessionNotifications.NotificationPrefix + id, db.Get("_inbox/" + id) is null ? data : null));
     }
 
     private void Replay(string url)

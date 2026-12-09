@@ -3,50 +3,55 @@ using MiniRP.Cli;
 using MiniRP.Protocol;
 using Terminal.Gui.App;
 
+if (args is ["--desktop-backend", var backendRoot, var pipeName, var browserData, var initialFrontend])
+{
+    try { await DesktopBackendHost.Run(backendRoot, pipeName, browserData, initialFrontend == "web"); }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 var graphicalHost = OperatingSystem.IsWindows() && string.Equals(Path.GetFileName(Environment.ProcessPath), "MiniRP.Web.exe", StringComparison.OrdinalIgnoreCase);
 var windowed = graphicalHost || (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && args.Contains("--web-window", StringComparer.Ordinal);
 var root = Path.GetFullPath(args.FirstOrDefault(value => !value.StartsWith("--", StringComparison.Ordinal)) ??
     (graphicalHost || args.Contains("--user-workspace", StringComparer.Ordinal) ? UserWorkspace() : Directory.GetCurrentDirectory()));
 var web = windowed || args.Contains("--web", StringComparer.Ordinal);
 var noOpen = args.Contains("--no-open", StringComparer.Ordinal);
-using var core = new NativeCore(root, seedDefaultPreset: false);
-var secrets = new DesktopSecretStorage(root);
-var settings = new EnvironmentSettings(root, secrets);
-settings.Load();
-await using var browser = new BrowserHost(root, new DesktopBrowserRuntime(root, BrowserData(), settings["MINIRP_BROWSER"]));
-await using var platform = new PlatformHost(core.Send, core.TakeBinary, core.WriteBinary, browser, root, secrets, settings.ResearchDefault);
-core.Send(settings.Configure(web));
-var containerImage = Environment.GetEnvironmentVariable("MINIRP_CONTAINER_IMAGE") ?? Path.Combine(AppContext.BaseDirectory, "container-image");
-if (File.Exists(Path.Combine(containerImage, "ROOM_VM"))) core.Send(new() { ["op"] = "_container_available" });
-if (File.Exists(AssetCommandHost.Executable("curl"))) core.Send(new() { ["op"] = "_curl_available" });
-if (File.Exists(AssetCommandHost.Executable("ffmpeg")) && File.Exists(AssetCommandHost.Executable("ffprobe")))
-    core.Send(new() { ["op"] = "_ffmpeg_available" });
+var stdio = args.Contains("--stdio", StringComparer.Ordinal);
+DesktopBackendProcess backend;
+try { backend = await DesktopBackendProcess.Start(root, BrowserData(), web && !stdio, CancellationToken.None); }
+catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception)
+{
+    if (windowed && !noOpen) await BrowserWindow.ShowError(error.Message);
+    else Console.Error.WriteLine(error.Message);
+    Environment.ExitCode = 1;
+    return;
+}
+await using var connection = backend;
 
-if (args.Contains("--stdio", StringComparer.Ordinal))
+if (stdio)
 {
     // Automation/debugging host for the exact same native core, with no alternate agent runtime.
     using var cancellation = new CancellationTokenSource();
     var pump = Task.Run(async () =>
     {
-        while (!cancellation.IsCancellationRequested)
+        try
         {
-            foreach (var node in core.Poll())
-            {
-                var message = node!.AsObject();
-                if (!platform.Handle(message))
-                {
-                    Console.WriteLine(JsonValues.Serialize(message));
-                }
-            }
-            await Task.Delay(16);
+            await foreach (var batch in backend.Listen(cancellation.Token))
+                foreach (var message in batch) Console.WriteLine(JsonValues.Serialize(message));
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
     });
     while (await Console.In.ReadLineAsync() is { } line)
     {
         try
         {
-            core.Send(JsonValues.ParseObject(line));
+            backend.Send(JsonValues.ParseObject(line));
         }
+        catch (DesktopCommandException error) { Console.WriteLine(JsonValues.Serialize(error.Error)); }
         catch (Exception error) { Console.WriteLine(JsonValues.Serialize(JsonValues.Error(error.Message))); }
     }
     cancellation.Cancel();
@@ -58,11 +63,15 @@ if (args.Contains("--stdio", StringComparer.Ordinal))
 JsonObject? ready = null;
 if (!web)
 {
+    var settings = new EnvironmentSettings(root);
+    settings.Load();
+    var language = new TerminalLanguage(settings.Desktop().GetObject("preferences").GetString("locale"));
+    Terminal.Gui.Resources.Strings.Culture = language.Culture;
     using IApplication application = Application.Create().Init();
-    var pluginFiles = new PluginFiles(root);
-    platform.Picker = (message, ct) => pluginFiles.Choose(application, message, ct);
-    browser.Setup = (release, install, ct) => BrowserSetupUi.Terminal(application, release, install, ct);
-    var window = new MainWindow(core, platform, settings, pluginFiles);
+    var pluginFiles = new PluginFiles(root, language);
+    backend.Picker = (message, ct) => pluginFiles.Choose(application, message, ct);
+    backend.BrowserSetup = (size, install, ct) => BrowserSetupUi.Terminal(application, language, size, install, ct);
+    var window = new MainWindow(backend, settings, pluginFiles, language);
     using (window)
     {
         application.Run(window);
@@ -71,20 +80,24 @@ if (!web)
         ready = window.Ready;
     }
     await window.PumpCompletion;
-    if (web) core.Send(settings.Configure(web: true));
+    backend.Picker = null;
+    backend.BrowserSetup = null;
 }
 if (web)
 {
-    await using var session = new WebSession(core, platform, settings, root, ready, selection);
-    browser.Setup = session.InstallBrowser;
     if (windowed && OperatingSystem.IsWindows() && !noOpen) BrowserWindow.DetachConsole();
-    try { await WebDesktop.Run(session, noOpen, windowed ? browser : null); }
+    using var shutdown = new CancellationTokenSource();
+    ConsoleCancelEventHandler stop = (_, signal) => { signal.Cancel = true; shutdown.Cancel(); };
+    Console.CancelKeyPress += stop;
+    try { await backend.OpenWeb(noOpen, windowed, ready, selection, shutdown.Token); }
+    catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
     catch (BrowserSetupDeferredException) when (windowed && !noOpen) { }
     catch (Exception error) when (windowed && !noOpen)
     {
         await BrowserWindow.ShowError(error.Message);
         Environment.ExitCode = 1;
     }
+    finally { Console.CancelKeyPress -= stop; }
 }
 
 static string UserWorkspace()

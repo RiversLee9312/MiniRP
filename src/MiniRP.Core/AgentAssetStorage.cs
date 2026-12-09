@@ -109,7 +109,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
         }
     }
 
-    internal async Task<JsonObject> Create(JsonObject args, PluginRuntime.AssetContent source, CancellationToken ct)
+    internal async Task<JsonObject> Create(JsonObject args, PluginRuntime.AssetContent source, CancellationToken ct,
+        Func<string, (string Key, string? Content)>? link = null)
     {
         var name = Name(args);
         var mime = MessageAttachments.Mime(new JsonObject { ["mime"] = args.GetString("mime", source.MimeType) });
@@ -120,7 +121,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
             ct.ThrowIfCancellationRequested();
             var file = new JsonObject { ["id"] = Path.GetFileName(path), ["name"] = name,
                 ["mime"] = mime, ["size"] = new FileInfo(path).Length };
-            Save(url, file);
+            if (link is null) Save(url, file);
+            else db.WriteInternal((EntryPrefix + url[Prefix.Length..], JsonValues.Serialize(file)), link(url));
             return Describe(url, file);
         }
         catch { File.Delete(path); throw; }

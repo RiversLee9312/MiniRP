@@ -7,40 +7,41 @@ namespace MiniRP.Cli;
 
 internal sealed partial class WebSession : IAsyncDisposable
 {
-    private readonly NativeCore core;
-    private readonly PlatformHost platform;
+    private readonly IDesktopBackend backend;
     private readonly CancellationTokenSource stop = new();
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> queries = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> interactions = new();
     private readonly ConcurrentDictionary<string, JsonObject> interactionEvents = new();
     private readonly object publication = new();
     private readonly object visibility = new();
-    private readonly Dictionary<string, (long Revision, bool Visible)> surfaces = new();
+    private readonly Dictionary<string, (long Revision, bool Visible, string Client)> surfaces = new();
     private bool foreground;
+    private bool restoreInitial;
+    private JsonObject savedSelection = new();
 
     private readonly List<Channel<JsonObject[]>> listeners = [];
-    private readonly List<JsonObject> journal = [];
-    private readonly Task pump;
+    private readonly WebReplayJournal journal;
+    private Task pump = Task.CompletedTask;
     public readonly EnvironmentSettings Settings;
     public readonly string Root;
     public readonly DirectoryInfo Staging = Directory.CreateTempSubdirectory("minirp-web-");
     public static string StaticRoot => Path.Combine(AppContext.BaseDirectory, "wwwroot");
 
-    public WebSession(NativeCore core, PlatformHost platform, EnvironmentSettings settings, string root,
+    public WebSession(IDesktopBackend backend, EnvironmentSettings settings, string root,
         JsonObject? ready, (string Preset, string Chat, string Conversation) selection)
     {
-        this.core = core;
-        this.platform = platform;
+        this.backend = backend;
         Settings = settings;
         Root = root;
-        platform.Picker = AskBrowser;
-        platform.OpenUi = OpenUi;
         Send(new() { ["op"] = "agent_foreground", ["visible"] = false });
-        Send(settings.Configure(web: true));
-        if (ready is not null) journal.Add(ready);
+        journal = new(ready, () => Send(new() { ["op"] = "_transcript_checkpoint" }));
         Send(new() { ["op"] = "list_presets" });
         Send(new() { ["op"] = "plugins_list" });
         Send(new() { ["op"] = "plugin_settings" });
+        if (ready is null)
+        {
+            savedSelection = settings.Desktop().GetObject("preferences").GetObject("webSelection");
+            restoreInitial = true;
+        }
         if (selection.Chat.Length > 0)
         {
             Send(new() { ["op"] = "select_chat", ["preset"] = selection.Preset, ["id"] = selection.Chat });
@@ -49,15 +50,21 @@ internal sealed partial class WebSession : IAsyncDisposable
         }
         else if (ready is not null)
             Send(new() { ["op"] = "home", ["preset"] = selection.Preset });
-        pump = Pump();
     }
 
-    public void Send(JsonObject command) => core.Send(command);
-    internal string OpenSurface()
+    internal void Start() => pump = Pump();
+
+    public void Send(JsonObject command) => backend.Send(command);
+    internal string OpenSurface(string client = "")
     {
         var id = Guid.NewGuid().ToString("N");
-        lock (visibility) surfaces.Add(id, (0, false));
+        lock (visibility) surfaces.Add(id, (0, false, client));
         return id;
+    }
+
+    internal bool HasSurface(string client)
+    {
+        lock (visibility) return surfaces.Values.Any(surface => surface.Client == client);
     }
 
     internal void SetSurfaceVisibility(string id, long revision, bool visible)
@@ -65,7 +72,7 @@ internal sealed partial class WebSession : IAsyncDisposable
         lock (visibility)
         {
             if (!surfaces.TryGetValue(id, out var current) || current.Revision >= revision) return;
-            surfaces[id] = (revision, visible);
+            surfaces[id] = (revision, visible, current.Client);
             UpdateForeground();
         }
     }
@@ -74,7 +81,9 @@ internal sealed partial class WebSession : IAsyncDisposable
     {
         lock (visibility)
         {
-            surfaces.Remove(id);
+            if (surfaces.Remove(id, out var closing) && closing.Client.Length > 0 &&
+                !surfaces.Values.Any(surface => surface.Client == closing.Client))
+                Send(new() { ["op"] = "_web_client_closed", ["client"] = closing.Client });
             UpdateForeground();
         }
     }
@@ -84,30 +93,11 @@ internal sealed partial class WebSession : IAsyncDisposable
         var any = surfaces.Values.Any(surface => surface.Visible);
         if (foreground == any) return;
         foreground = any;
-        Send(new() { ["op"] = "agent_foreground", ["visible"] = any });
+        Send(new() { ["op"] = "agent_foreground", ["visible"] = any, ["protected_run"] = true });
     }
-    public byte[] TakeBinary(string transfer) => core.TakeBinary(transfer);
+    public byte[] TakeBinary(string transfer) => backend.TakeBinary(transfer);
 
-    public async Task<JsonObject> Query(JsonObject command, CancellationToken ct)
-    {
-        var id = Guid.NewGuid().ToString("N");
-        if (command.GetString("op") is "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or "asset_pull")
-            id = "asset:" + id;
-        var completion = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
-        queries[id] = completion;
-        command["request"] = id;
-        try
-        {
-            Send(command);
-            using var cancellation = ct.Register(() => completion.TrySetCanceled(ct));
-            var result = await completion.Task;
-            if (result.GetString("kind") == "cancelled") throw new OperationCanceledException();
-            if (result.GetString("kind") is "error" or "models_error" || result.GetString("error").Length > 0)
-                throw new InvalidOperationException(result.GetString("message", result.GetString("error")));
-            return result;
-        }
-        finally { queries.TryRemove(id, out _); }
-    }
+    public Task<JsonObject> Query(JsonObject command, CancellationToken ct) => backend.Query(command, ct);
 
     public async IAsyncEnumerable<JsonObject[]> Listen(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
@@ -116,7 +106,7 @@ internal sealed partial class WebSession : IAsyncDisposable
         JsonObject[] initial;
         lock (publication)
         {
-            initial = [.. journal, .. interactionEvents.Values];
+            initial = [.. journal.Snapshot(), .. interactionEvents.Values];
             listeners.Add(channel);
         }
         try
@@ -192,7 +182,7 @@ internal sealed partial class WebSession : IAsyncDisposable
         });
     }
 
-    private async Task<JsonObject> AskBrowser(JsonObject request, CancellationToken ct)
+    internal async Task<JsonObject> AskBrowser(JsonObject request, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N");
         var item = (JsonObject)request.DeepClone();
@@ -265,7 +255,7 @@ internal sealed partial class WebSession : IAsyncDisposable
         }
     }
 
-    private async Task<JsonObject> OpenUi(JsonObject request, CancellationToken ct)
+    internal async Task<JsonObject> OpenUi(JsonObject request, CancellationToken ct)
     {
         var catalog = Path.Combine(StaticRoot, "openui", "card-prompt.txt");
         if (!File.Exists(catalog))
@@ -289,64 +279,72 @@ internal sealed partial class WebSession : IAsyncDisposable
 
     private async Task Pump()
     {
-        while (!stop.IsCancellationRequested)
+        try
         {
-            var batch = new List<JsonObject>();
-            foreach (var item in core.Poll().OfType<JsonObject>())
+            await foreach (var batch in backend.Listen(stop.Token))
             {
-                if (platform.Handle(item)) continue;
-                var kind = item.GetString("kind");
-                var request = item.GetString("request");
-                // An HTTP reader can disconnect between dispatch and the native reply.
-                // Keep that private result out of the event stream and release its payload.
-                if (request.StartsWith("asset:", StringComparison.Ordinal))
-                {
-                    if (queries.TryGetValue(request, out var reader) && reader.TrySetResult(item)) continue;
-                    if (item["result"] is JsonObject asset)
-                    {
-                        if (asset.GetString("handle") is { Length: > 0 } handle)
-                            Send(new() { ["op"] = "asset_close", ["handle"] = handle });
-                        if (asset.GetString("transfer") is { Length: > 0 } transfer) core.DiscardBinary(transfer);
-                    }
-                    continue;
-                }
-                if (request.Length > 0 && queries.TryGetValue(request, out var completion))
-                {
-                    if (kind is not ("models_loading" or "busy")) completion.TrySetResult(item);
-                    if (kind is "error" or "asset_result" or "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace" or "ensemble_presence_updated" or "memory" or "models" or "models_error" or "model_effort_levels" or "plugin_page" or "plugin")
-                        continue;
-                }
-                if (kind is "transcript_page" or "preset_activity" or "ensemble_archive" or "ensemble_member_trace" or "ensemble_presence_updated") continue;
-                if (kind == "ready")
-                {
-                    var preset = item.GetString("preset");
-                    if (preset.Length > 0) Send(new() { ["op"] = "home", ["preset"] = preset });
-                }
-                if (kind is "home" or "loaded" or "preset_opened")
-                {
-                    Send(new() { ["op"] = "list_chats", ["preset"] = item.GetString("preset") });
-                    Send(new() { ["op"] = "plugin_settings" });
-                }
-                if (kind == "library_changed")
-                {
-                    Send(new() { ["op"] = "list_presets" });
-                    if (item.GetString("preset") is { Length: > 0 } preset)
-                        Send(new() { ["op"] = "list_chats", ["preset"] = preset });
-                }
-                batch.Add(item);
-            }
-            if (batch.Count > 0)
-            {
+                foreach (var item in batch) Observe(item);
                 lock (publication)
                 {
-                    foreach (var item in batch) Retain(item);
+                    foreach (var item in batch) journal.Record(item);
                     var live = batch.Where(item => item.GetString("kind") != "transcript_checkpoint").ToArray();
                     if (live.Length > 0) Publish(live);
                 }
             }
-            try { await Task.Delay(24, stop.Token); }
-            catch (OperationCanceledException) { break; }
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+
+    private void Observe(JsonObject item)
+    {
+        var kind = item.GetString("kind");
+        if (kind == "ready" && restoreInitial)
+        {
+            restoreInitial = false;
+            var preset = savedSelection.GetString("preset", item.GetString("preset"));
+            var chat = savedSelection.GetString("chat");
+            var scene = savedSelection.GetString("conversation");
+            if (chat.Length > 0 && File.Exists(Path.Combine(Root, "conversations", preset, chat + ".json")))
+            {
+                Send(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = chat, ["restore"] = true });
+                if (scene.Length > 0) Send(new() { ["op"] = "select_ensemble_chat",
+                    ["preset"] = preset, ["chat"] = chat, ["conversation"] = scene });
+            }
+            else if (preset.Length > 0)
+            {
+                if (!File.Exists(Path.Combine(Root, "presets", preset + ".json"))) preset = item.GetString("preset");
+                Send(new() { ["op"] = "home", ["preset"] = preset });
+            }
+        }
+        if (kind is "home" or "loaded" or "ensemble_chat_loaded" || kind == "preset_opened" &&
+            (item.GetBoolean("selected") || item.GetBoolean("created")))
+            SaveSelection(item, kind);
+        if (kind is "home" or "loaded" or "preset_opened")
+        {
+            Send(new() { ["op"] = "list_chats", ["preset"] = item.GetString("preset") });
+            Send(new() { ["op"] = "plugin_settings" });
+        }
+        if (kind == "library_changed")
+        {
+            Send(new() { ["op"] = "list_presets" });
+            if (item.GetString("preset") is { Length: > 0 } preset)
+                Send(new() { ["op"] = "list_chats", ["preset"] = preset });
+        }
+    }
+
+    private void SaveSelection(JsonObject item, string kind)
+    {
+        var preset = item.GetString("preset", savedSelection.GetString("preset"));
+        var chat = kind == "loaded" ? item["chat"].GetString("id") : kind == "ensemble_chat_loaded" ? item.GetString("chat") : "";
+        var conversation = kind == "ensemble_chat_loaded" ? item.GetString("conversation") : "";
+        var next = new JsonObject { ["preset"] = preset, ["chat"] = chat, ["conversation"] = conversation };
+        if (JsonNode.DeepEquals(savedSelection, next)) return;
+        try
+        {
+            Settings.SavePreferences(new() { ["webSelection"] = next });
+            savedSelection = next;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private void Publish(JsonObject[] batch)
@@ -360,71 +358,10 @@ internal sealed partial class WebSession : IAsyncDisposable
         }
     }
 
-    private void Retain(JsonObject item)
-    {
-        var kind = item.GetString("kind");
-        if (kind is "model_help_delta" or "model_help_done") return;
-        if (kind == "transcript_checkpoint")
-        {
-            RetainTranscriptCheckpoint(item);
-            return;
-        }
-        if (IsTrace(item) || kind == "ensemble_message") RequestTranscriptCheckpoint();
-        switch (kind)
-        {
-            case "home" or "loaded":
-            case "preset_opened" when item.GetBoolean("selected") || item.GetBoolean("created"):
-                journal.RemoveAll(entry => entry.GetString("kind") is not ("ready" or "presets" or "plugins" or "busy"));
-                break;
-            case "preset_opened":
-                journal.RemoveAll(entry => entry.GetString("kind") == "preset_opened" || IsTrace(entry) &&
-                    entry.GetString("agent") is "preset" or "PresetAgent" or "PluginAgent");
-                break;
-            case "ensemble_chat_loaded":
-                journal.RemoveAll(entry => entry.GetString("kind") is "ensemble_chat_loaded" or "ensemble_message" ||
-                    IsTrace(entry) && entry.GetString("conversation").Length > 0);
-                break;
-            case "ensemble_activity":
-                journal.RemoveAll(entry => entry.GetString("kind") == kind &&
-                    entry.GetString("preset") == item.GetString("preset") && entry.GetString("chat") == item.GetString("chat") &&
-                    entry.GetString("conversation") == item.GetString("conversation") && entry.GetString("participant") == item.GetString("participant"));
-                break;
-            case "ready" or "presets" or "chats" or "plugins" or "plugin_settings" or "preset_config" or
-                "ensemble_chats" or "world_changed" or "title" or "generating" or "busy" or "copilot_state" or "room_pause":
-                journal.RemoveAll(entry => entry.GetString("kind") == kind);
-                break;
-            case "room_loading":
-                journal.RemoveAll(entry => entry.GetString("kind") == kind);
-                if (!item.GetBoolean("value")) return;
-                break;
-            case "delta" or "open_ui_delta":
-                if (journal.LastOrDefault() is { } previous && previous.GetString("kind") == kind &&
-                    previous.GetString("block") == item.GetString("block") && previous.GetString("type") == item.GetString("type"))
-                {
-                    var joined = (JsonObject)previous.DeepClone();
-                    joined["text"] = previous.GetString("text") + item.GetString("text");
-                    journal[^1] = joined;
-                    return;
-                }
-                break;
-            case "error" or "plugin_error" or "library_changed" or "message_accepted" or "plugin_action" or "deleted" or
-                "archive_imported" or "archive_exported" or "models" or "memory":
-                return;
-        }
-        journal.Add(item);
-    }
-
-    private static bool IsTrace(JsonObject item) => item.GetString("kind") is "user" or "system" or "delta" or
-        "turn_start" or "turn_end" or "steer_queued" or "context_trace" or "tool_start" or "tool_end" or "tool_trace_update" or
-        "open_ui_delta" or "open_ui_end" or "open_ui_card" or "open_ui_card_update" or "plugin_agent_status" or "reply_end";
-
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
-        platform.Picker = null;
-        platform.OpenUi = null;
         foreach (var item in interactions.Values) item.TrySetCanceled();
-        foreach (var item in queries.Values) item.TrySetCanceled();
         await pump;
         stop.Dispose();
         Staging.Delete(recursive: true);

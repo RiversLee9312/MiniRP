@@ -11,6 +11,55 @@ namespace MiniRP.Core.Tests;
 public sealed class ModelRecoveryTests
 {
     [TestMethod]
+    [DataRow("openai", "Authorization: Bearer fixture")]
+    [DataRow("responses", "Authorization: Bearer fixture")]
+    [DataRow("anthropic", "x-api-key: fixture")]
+    [DataRow("gemini", "x-goog-api-key: fixture")]
+    [DataRow("ollama", "Authorization: Bearer fixture")]
+    public async Task DesktopTransportSendsOneContentTypeAndPreservesProtocolAuthentication(string protocol, string authorization)
+    {
+        var directory = Directory.CreateTempSubdirectory("minirp-model-headers-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var destination = (IPEndPoint)listener.LocalEndpoint;
+            var fixture = Task.Run(async () =>
+            {
+                using var client = await listener.AcceptTcpClientAsync(token);
+                await using var connection = client.GetStream();
+                using var reader = new StreamReader(connection, Encoding.ASCII, leaveOpen: true);
+                var headers = new List<string>();
+                while (await reader.ReadLineAsync(token) is { Length: > 0 } line) headers.Add(line);
+                await connection.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), token);
+                return headers;
+            }, token);
+            var replies = Channel.CreateUnbounded<JsonObject>();
+            await using var browser = new BrowserHost(directory.FullName);
+            await using var platform = new PlatformHost(item => replies.Writer.TryWrite(item), _ => null, (_, _) => { },
+                browser, directory.FullName);
+            var provider = new Provider("test", "Fixture", protocol, "http://127.0.0.1:" + destination.Port, "fixture", "fixture");
+            var request = new ModelClient(new HostPort(_ => { }), () => provider).Request(provider,
+                new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Fixture" }), null);
+            request["kind"] = "http_request";
+            request["id"] = "fixture";
+            Assert.IsTrue(platform.Handle(request));
+            var headers = await fixture;
+            CollectionAssert.AreEqual(new[] { "Content-Type: application/json" },
+                headers.Where(header => header.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase)).ToArray());
+            Assert.IsTrue(headers.Contains(authorization, StringComparer.OrdinalIgnoreCase));
+            Assert.AreEqual(200, (await replies.Reader.ReadAsync(token)).GetInt32("status"));
+        }
+        finally
+        {
+            listener.Stop();
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ManualRetryResumesTheSameTurnAndDoesNotReplayAnExecutedTool(bool ensemble)
@@ -353,7 +402,7 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual(id, interrupted.GetString("plugin_agent"));
             using (var owner = MemoryDb.ReadOnly(presetDatabase))
             {
-                var report = owner.Get(AgentSession.NotificationPrefix + "run-" + interrupted.GetString("plugin_run"));
+                var report = owner.Get(SessionNotifications.NotificationPrefix + "run-" + interrupted.GetString("plugin_run"));
                 StringAssert.Contains(report, id);
             }
             var workers = (JsonArray)(await Execute(new() { ["action"] = "subagent_list" }))!;

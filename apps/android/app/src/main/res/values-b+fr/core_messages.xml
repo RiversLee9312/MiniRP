@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">La discussion a changé.</string>
+    <string name="core_error_choose_chat">Choisissez d’abord une discussion.</string>
+    <string name="core_error_preset_changed">Le préréglage a changé.</string>
+    <string name="core_error_choose_preset">Choisissez d’abord un préréglage.</string>
+    <string name="core_error_no_run">Il n’y a aucune exécution interrompue à reprendre.</string>
+    <string name="core_error_empty_reply">Le modèle a terminé sans afficher de réponse.</string>
+    <string name="core_error_prompt">Choisissez un agent pris en charge et saisissez au maximum 16 000 caractères.</string>
+    <string name="core_error_empty_message">Saisissez du texte ou ajoutez des pièces jointes prises en charge.</string>
+    <string name="core_error_copilot_unavailable">Copilot est indisponible.</string>
+    <string name="core_error_interaction_unavailable">La réponse interactive n’est plus disponible.</string>
+    <string name="core_error_interaction_size">Les données de la réponse interactive sont trop volumineuses.</string>
+    <string name="core_error_preset_setup">Terminez la configuration du préréglage avec PresetAgent avant de démarrer une discussion.</string>
+    <string name="core_error_attachment_limit">Choisissez jusqu’à 20 fichiers d’une taille totale de 16 Mo maximum.</string>
+    <string name="core_error_request_expired">Cette requête a expiré.</string>
+    <string name="core_error_language">Choisissez une langue d’affichage.</string>
+    <string name="core_error_operation">MiniRP n’a pas pu terminer cette action.</string>
+    <string name="provider_authorization_failed">Le fournisseur a refusé la requête. Vérifiez la clé API et l’accès au modèle.</string>
+</resources>

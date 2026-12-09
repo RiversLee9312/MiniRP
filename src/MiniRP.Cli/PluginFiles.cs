@@ -5,7 +5,7 @@ using Terminal.Gui.Views;
 
 namespace MiniRP.Cli;
 
-internal sealed class PluginFiles(string root)
+internal sealed class PluginFiles(string root, TerminalLanguage language)
 {
     internal async Task<JsonObject> Choose(IApplication app, JsonObject message, CancellationToken ct)
     {
@@ -17,9 +17,11 @@ internal sealed class PluginFiles(string root)
             {
                 using var dialog = new OpenDialog
                 {
-                    Title = "Choose files for " + message.GetString("name"),
-                    OpenMode = OpenMode.File, MustExist = true, AllowsMultipleSelection = true
+                    Title = language.Text("plugin_resource_request", message.GetString("name")),
+                    OpenMode = OpenMode.File, MustExist = true, AllowsMultipleSelection = true,
+                    ButtonAlignment = language.ButtonAlignment,
                 };
+                SetFileDialogLanguage(dialog.Style);
                 app.Run(dialog);
                 selection.TrySetResult(dialog.Canceled ? [] : dialog.MultiSelected.Take(20).ToArray());
             }
@@ -45,13 +47,30 @@ internal sealed class PluginFiles(string root)
             if (filters.Count > 0 && !filters.Any(item => Matches(JsonValues.GetText(item), mime))) continue;
             await using var input = File.OpenRead(path);
             remaining -= input.Length;
-            if (remaining < 0) throw new IOException("Selected files exceed 16 MB.");
+            if (remaining < 0) throw new IOException(language.Text("attachment_too_large"));
             var id = JsonValues.NewId();
             await using var destination = File.Create(Path.Combine(directory, id));
             await input.CopyToAsync(destination, ct);
             files.AddNode(new JsonObject { ["id"] = id, ["mime"] = mime, ["name"] = Path.GetFileName(path) });
         }
         return new() { ["files"] = files };
+    }
+
+    private void SetFileDialogLanguage(FileDialogStyle style)
+    {
+        style.Culture = language.Culture;
+        style.OkButtonText = language.Text("terminal_open");
+        style.CancelButtonText = language.Text("cancel");
+        style.PathCaption = language.Text("terminal_path");
+        style.SearchCaption = language.Text("search_agent");
+        style.FilenameColumnName = language.Text("terminal_filename");
+        style.ModifiedColumnName = language.Text("terminal_modified");
+        style.SizeColumnName = language.Text("terminal_size");
+        style.TypeColumnName = language.Text("terminal_type");
+        var missingPath = language.Text("terminal_missing_path");
+        style.FileMustExistFeedback = missingPath;
+        style.DirectoryMustExistFeedback = missingPath;
+        style.FileOrDirectoryMustExistFeedback = missingPath;
     }
 
     private static bool Matches(string filter, string mime) => filter == mime || filter == "*/*" ||

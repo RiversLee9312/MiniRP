@@ -11,8 +11,20 @@ public sealed partial class Engine
         visible.Remove(RunTraceJournal.Database);
         visible.Remove(RunTraceJournal.Call);
         ProjectToolTrace(item, visible, preset, null);
+        if (WebHistory && !item.ContainsKey("web_client")) AddToolLocales(item, visible, preset);
         return visible;
     }
+
+    private void AddToolLocales(JsonObject source, JsonObject visible, string preset, bool clearMissing = false) =>
+        webPresentation.AddLocales(visible, locale =>
+        {
+            var translation = new JsonObject();
+            ProjectToolTrace(source, translation, preset, locale);
+            if (clearMissing)
+                foreach (var key in ToolTrace.DisplayFields)
+                    if (!translation.ContainsKey(key)) translation[key] = null;
+            return translation;
+        });
 
     private void ProjectToolTrace(JsonObject source, JsonObject visible, string preset, string? requestedLocale)
     {
@@ -21,7 +33,7 @@ public sealed partial class Engine
         var tool = ToolTrace.IsEvent(source) ? source.GetString("name") : source.GetString("tool");
         if (tool.Length == 0) return;
         var locale = AgentLanguage.Normalize(requestedLocale) ??
-            AgentLanguage.Normalize(Volatile.Read(ref pluginLocale)) ?? AgentLanguage.Default;
+            AgentLanguage.Normalize(pluginCommands.Locale) ?? AgentLanguage.Default;
         var origin = source[ToolTrace.Source] as JsonObject;
         var legacy = !source.ContainsKey(ToolTrace.Source);
         var agent = ToolTrace.Role(source.GetString("agent"));
@@ -72,34 +84,36 @@ public sealed partial class Engine
         PluginUrls.CanonicalPackage(origin.GetString("package")) == PluginUrls.CanonicalPackage(reference.GetString("package")) &&
         origin.GetString("signer") == reference.GetString("signer") && origin.GetString("skill") == reference.GetString("skill");
 
-    private void RefreshToolTraces(Workspace workspace)
+    private void RefreshToolTraces(Workspace workspace, string? locale, string? client)
     {
         if (WebHistory)
         {
-            foreach (var trace in TrackedWebToolTraces(workspace))
-                EmitToolTraceUpdate(trace.Block, trace.Id, trace.Conversation, workspace);
+            foreach (var trace in transcriptProjection.ToolTraces(workspace))
+                EmitToolTraceUpdate(trace.Block, trace.Id, trace.Conversation, workspace, locale, client);
             return;
         }
         void Update(JsonArray blocks, string conversation = "")
         {
             foreach (var block in blocks.OfType<JsonObject>().Where(item => item.GetString("tool").Length > 0))
-                EmitToolTraceUpdate(block, block.GetString("id"), conversation, workspace);
+                EmitToolTraceUpdate(block, block.GetString("id"), conversation, workspace, locale, client);
         }
         Update(workspace.Chat.GetArray("blocks"));
         if (presetConversation is { } preset) Update(preset.Blocks);
         if (activeEnsembleChat.Length > 0 && ensemble is { } room) Update(room.Blocks(activeEnsembleChat), activeEnsembleChat);
     }
 
-    private void EmitToolTraceUpdate(JsonObject block, string id, string conversation, Workspace workspace)
+    private void EmitToolTraceUpdate(JsonObject block, string id, string conversation, Workspace workspace, string? locale, string? client)
     {
         if (id.Length == 0) return;
         var agent = block.GetString("agent");
         var update = new JsonObject { ["kind"] = "tool_trace_update", ["block"] = id, ["agent"] = agent,
             ["chat"] = workspace.ChatId, ["preset"] = workspace.PresetId, ["conversation"] = conversation };
         if (block["plugin_run"] is { } run) update["plugin_run"] = run.DeepClone();
-        ProjectToolTrace(block, update, workspace.PresetId, null);
+        ProjectToolTrace(block, update, workspace.PresetId, locale);
         foreach (var key in ToolTrace.DisplayFields)
             if (!update.ContainsKey(key)) update[key] = null;
+        WebPresentation.Address(update, client, locale);
+        if (WebHistory && client is null) AddToolLocales(block, update, workspace.PresetId, clearMissing: true);
         Emit(update);
     }
 }

@@ -3,8 +3,17 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed class RoomPacing(Workspace world)
+internal sealed class RoomPacing
 {
+    private readonly Workspace world;
+    private readonly RoomNetworkRecovery network;
+
+    public RoomPacing(Workspace world)
+    {
+        this.world = world;
+        network = new(world.RoomGate, Changed);
+    }
+
     private enum Effect { None, Story, Post, Question }
 
     public const int DefaultReadingSpeed = 16;
@@ -14,16 +23,13 @@ internal sealed class RoomPacing(Workspace world)
     private string watched = "";
     private bool active;
     private Action<bool>? pauseObserver;
-    private Action<string>? networkObserver;
-    private readonly Dictionary<object, TaskCompletionSource?> networkFailures = new();
-    private bool pauseForNetwork;
     private Timer? readingTimer;
     private bool reportedPause;
 
     internal JsonObject? EnvironmentQuestion => world.Chat["_room_question"] as JsonObject;
     internal JsonObject? Question => EnvironmentQuestion ??
         (world.CopilotEnabled ? world.Chat["_copilot"]?["question"] as JsonObject : null);
-    private bool ResponsePending => world.CopilotEnabled && world.Chat["_copilot"].GetBoolean("awaiting_status");
+    private bool ResponsePending => world.CopilotEnabled && CopilotResponse.BlocksRoom(world.Chat["_copilot"]);
     internal bool PlayerPaused => world.Chat.GetBoolean("_paused_by_player");
     internal bool IsEnsemble => world.Mode == "ensemble";
 
@@ -43,7 +49,7 @@ internal sealed class RoomPacing(Workspace world)
         : 0;
     internal bool IsPaused
     {
-        get { lock (world.RoomGate) return Paused(copilotResponse: false) || NetworkPaused; }
+        get { lock (world.RoomGate) return Paused(copilotResponse: false) || network.PausesRoom; }
     }
     internal int ReadingSpeed { get; set; } = DefaultReadingSpeed;
 
@@ -69,63 +75,16 @@ internal sealed class RoomPacing(Workspace world)
         lock (world.RoomGate)
         {
             pauseObserver = null;
-            networkObserver = null;
+            network.StopObserving();
             readingTimer?.Dispose();
             readingTimer = null;
         }
     }
 
-    private bool NetworkPaused => pauseForNetwork && networkFailures.Count > 0;
-    internal bool SupportsNetworkRecovery { get { lock (world.RoomGate) return networkObserver is not null; } }
-    internal bool IsNetworkRecovering { get { lock (world.RoomGate) return networkFailures.Count > 0; } }
-    private string NetworkState => networkFailures.Count == 0 ? "" :
-        networkFailures.Values.Any(waiter => waiter is not null) ? "failed" : "retrying";
-
-    internal void ObserveNetwork(bool ensemble, Action<string> observer)
-    {
-        lock (world.RoomGate)
-        {
-            pauseForNetwork = ensemble;
-            networkObserver = observer;
-            observer(NetworkState);
-        }
-    }
-
-    internal Task WaitForNetworkRetry(object source, CancellationToken token)
-    {
-        lock (world.RoomGate)
-        {
-            var waiter = NewSignal();
-            networkFailures[source] = waiter;
-            networkObserver?.Invoke(NetworkState);
-            Changed();
-            return waiter.Task.WaitAsync(token);
-        }
-    }
-
-    internal void RetryNetwork()
-    {
-        lock (world.RoomGate)
-        {
-            foreach (var (source, waiter) in networkFailures.ToArray())
-            {
-                if (waiter is null) continue;
-                networkFailures[source] = null;
-                waiter.TrySetResult();
-            }
-            networkObserver?.Invoke(NetworkState);
-        }
-    }
-
-    internal void FinishNetworkRetry(object source)
-    {
-        lock (world.RoomGate)
-        {
-            if (!networkFailures.Remove(source)) return;
-            networkObserver?.Invoke(NetworkState);
-            Changed();
-        }
-    }
+    internal RoomNetworkRecovery Network => network;
+    internal bool IsNetworkRecovering => network.IsActive;
+    internal void ObserveNetwork(bool ensemble, Action<string> observer) => network.Observe(ensemble, observer);
+    internal void RetryNetwork() => network.Retry();
 
     private void PublishPause()
     {
@@ -212,7 +171,7 @@ internal sealed class RoomPacing(Workspace world)
     private long WaitRemaining(bool copilotResponse, bool environment, Effect effect)
     {
         if (!active) return 0;
-        if (NetworkPaused) return Timeout.Infinite;
+        if (network.PausesRoom) return Timeout.Infinite;
         var remaining = environment ? 0 : PauseRemaining(copilotResponse);
         if (remaining != 0) return remaining;
         if (copilotResponse && (effect == Effect.Question || effect is (Effect.Story or Effect.Post) && !ResponsePending) &&

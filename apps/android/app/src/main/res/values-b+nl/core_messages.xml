@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Het gesprek is gewijzigd.</string>
+    <string name="core_error_choose_chat">Kies eerst een chat.</string>
+    <string name="core_error_preset_changed">De preset is gewijzigd.</string>
+    <string name="core_error_choose_preset">Kies eerst een preset.</string>
+    <string name="core_error_no_run">Er is geen onderbroken uitvoering om te hervatten.</string>
+    <string name="core_error_empty_reply">Het model is gestopt zonder een zichtbaar antwoord.</string>
+    <string name="core_error_prompt">Kies een ondersteunde agent en voer maximaal 16.000 tekens in.</string>
+    <string name="core_error_empty_message">Voer tekst in of voeg ondersteunde bijlagen toe.</string>
+    <string name="core_error_copilot_unavailable">Copilot is niet beschikbaar.</string>
+    <string name="core_error_interaction_unavailable">Het interactieve antwoord is niet meer beschikbaar.</string>
+    <string name="core_error_interaction_size">De gegevens van het interactieve antwoord zijn te groot.</string>
+    <string name="core_error_preset_setup">Rond de configuratie van de preset af met PresetAgent voordat je een gesprek begint.</string>
+    <string name="core_error_attachment_limit">Kies maximaal 20 bestanden met een gezamenlijke grootte van hoogstens 16 MB.</string>
+    <string name="core_error_request_expired">Dit verzoek is verlopen.</string>
+    <string name="core_error_language">Kies een weergavetaal.</string>
+    <string name="core_error_operation">MiniRP kon deze actie niet voltooien.</string>
+    <string name="provider_authorization_failed">De aanbieder heeft het verzoek geweigerd. Controleer de API-sleutel en toegang tot het model.</string>
+</resources>

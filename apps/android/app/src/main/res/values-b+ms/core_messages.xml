@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Sembang telah berubah.</string>
+    <string name="core_error_choose_chat">Pilih sembang dahulu.</string>
+    <string name="core_error_preset_changed">Pratetap telah berubah.</string>
+    <string name="core_error_choose_preset">Pilih pratetap dahulu.</string>
+    <string name="core_error_no_run">Tiada proses yang terhenti untuk disambung semula.</string>
+    <string name="core_error_empty_reply">Model selesai tanpa memaparkan balasan.</string>
+    <string name="core_error_prompt">Pilih ejen yang disokong dan masukkan sehingga 16,000 aksara.</string>
+    <string name="core_error_empty_message">Masukkan teks atau tambah lampiran yang disokong.</string>
+    <string name="core_error_copilot_unavailable">Copilot tidak tersedia.</string>
+    <string name="core_error_interaction_unavailable">Balasan interaktif ini tidak lagi tersedia.</string>
+    <string name="core_error_interaction_size">Data balasan interaktif terlalu besar.</string>
+    <string name="core_error_preset_setup">Selesaikan penyediaan pratetap dengan PresetAgent sebelum memulakan sembang.</string>
+    <string name="core_error_attachment_limit">Pilih sehingga 20 fail dengan jumlah saiz maksimum 16 MB.</string>
+    <string name="core_error_request_expired">Permintaan ini telah tamat tempoh.</string>
+    <string name="core_error_language">Pilih bahasa paparan.</string>
+    <string name="core_error_operation">MiniRP tidak dapat menyelesaikan tindakan ini.</string>
+    <string name="provider_authorization_failed">Penyedia menolak permintaan. Semak kunci API dan akses kepada model.</string>
+</resources>

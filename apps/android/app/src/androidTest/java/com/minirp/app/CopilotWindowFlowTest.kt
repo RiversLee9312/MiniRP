@@ -661,7 +661,7 @@ class CopilotWindowFlowTest {
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                 assertTrue(layouts.single().isLineEllipsized(0))
                 compose.onNodeWithText(compose.activity.getString(R.string.copilot_location, bridgeName)).assertDoesNotExist()
-                val rows = runBlocking { model.loadCopilotHistory(room, trace = false, before = null) }.getJSONArray("items")
+                val rows = runBlocking { model.roomActions.copilotHistory(room, trace = false, before = null) }.getJSONArray("items")
                 val history = List(rows.length()) { rows.getJSONObject(it) }
                 val labIndex = history.indexOfFirst { it.optString("kind") == "copilot_scene" && it.optString("name") == "Lab" }
                 val adaIndex = history.indexOfFirst { it.optJSONObject("block")?.optString("content") == adaReply }

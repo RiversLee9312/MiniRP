@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 import com.minirp.app.MainActivity
 import com.minirp.app.MiniRPApplication
 import com.minirp.app.R
@@ -62,7 +61,7 @@ class TurnForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val requested = protection.serviceStarted(this)
         try {
-            val strings = ContextCompat.getContextForLanguage(this)
+            val strings = localizedAppContext()
             notifications.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL, strings.getString(R.string.background_turns), NotificationManager.IMPORTANCE_LOW
@@ -96,7 +95,7 @@ class TurnForegroundService : Service() {
     }
 
     private fun notification(immediate: Boolean = true): Notification {
-        val strings = ContextCompat.getContextForLanguage(this)
+        val strings = localizedAppContext()
         val openApp = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java)

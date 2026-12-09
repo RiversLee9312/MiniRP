@@ -201,6 +201,10 @@ public sealed class WorkspaceTransferTests
             targetPlugins.RequireScope(package.Id, preset);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => targetPlugins.RequireScope(package.Id, WorkspaceIds.New()));
 
+            Assert.AreEqual((preset, room, true), await restore.ImportWithResult("room", roomArchive, ct));
+            Assert.AreEqual((preset, room, false), await restore.ImportWithResult("room", roomArchive, ct));
+            Assert.AreEqual(1, target.Chats(preset).Count);
+
             var saveArchive = Path.Combine(root, "save.minirp-save");
             await transfer.Export("save", preset, "", "", saveArchive, ct);
             Assert.AreEqual(preset, await restore.Import("save", saveArchive, ct));

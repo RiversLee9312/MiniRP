@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">La conversa ha canviat.</string>
+    <string name="core_error_choose_chat">Primer tria un xat.</string>
+    <string name="core_error_preset_changed">La preconfiguració ha canviat.</string>
+    <string name="core_error_choose_preset">Primer tria una preconfiguració.</string>
+    <string name="core_error_no_run">No hi ha cap execució interrompuda per reprendre.</string>
+    <string name="core_error_empty_reply">El model ha acabat sense mostrar cap resposta.</string>
+    <string name="core_error_prompt">Tria un agent compatible i introdueix com a màxim 16.000 caràcters.</string>
+    <string name="core_error_empty_message">Introdueix text o afegeix fitxers adjunts compatibles.</string>
+    <string name="core_error_copilot_unavailable">El Copilot no està disponible.</string>
+    <string name="core_error_interaction_unavailable">La resposta interactiva ja no està disponible.</string>
+    <string name="core_error_interaction_size">Les dades de la resposta interactiva són massa grans.</string>
+    <string name="core_error_preset_setup">Acaba de configurar la preconfiguració amb PresetAgent abans d’iniciar un xat.</string>
+    <string name="core_error_attachment_limit">Tria fins a 20 fitxers amb una mida total de 16 MB com a màxim.</string>
+    <string name="core_error_request_expired">Aquesta sol·licitud ha caducat.</string>
+    <string name="core_error_language">Tria un idioma de visualització.</string>
+    <string name="core_error_operation">El MiniRP no ha pogut completar aquesta acció.</string>
+    <string name="provider_authorization_failed">El proveïdor ha rebutjat la sol·licitud. Comprova la clau d’API i l’accés al model.</string>
+</resources>

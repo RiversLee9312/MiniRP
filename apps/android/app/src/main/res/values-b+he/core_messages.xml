@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">השיחה השתנתה.</string>
+    <string name="core_error_choose_chat">יש לבחור צ׳אט תחילה.</string>
+    <string name="core_error_preset_changed">התבנית השתנתה.</string>
+    <string name="core_error_choose_preset">יש לבחור תבנית תחילה.</string>
+    <string name="core_error_no_run">אין הרצה שנקטעה ואפשר להמשיך.</string>
+    <string name="core_error_empty_reply">המודל סיים בלי להציג תשובה.</string>
+    <string name="core_error_prompt">יש לבחור סוכן נתמך ולהזין עד 16,000 תווים.</string>
+    <string name="core_error_empty_message">יש להזין טקסט או להוסיף קבצים מצורפים נתמכים.</string>
+    <string name="core_error_copilot_unavailable">Copilot לא זמין.</string>
+    <string name="core_error_interaction_unavailable">התשובה האינטראקטיבית אינה זמינה עוד.</string>
+    <string name="core_error_interaction_size">נפח הנתונים של התשובה האינטראקטיבית גדול מדי.</string>
+    <string name="core_error_preset_setup">יש להשלים את הגדרת התבנית באמצעות PresetAgent לפני שמתחילים שיחה.</string>
+    <string name="core_error_attachment_limit">יש לבחור עד 20 קבצים בנפח כולל של עד 16 מגה־בייט.</string>
+    <string name="core_error_request_expired">תוקף הבקשה פג.</string>
+    <string name="core_error_language">יש לבחור שפת תצוגה.</string>
+    <string name="core_error_operation">MiniRP לא הצליח להשלים את הפעולה.</string>
+    <string name="provider_authorization_failed">הספק דחה את הבקשה. יש לבדוק את מפתח ה־API ואת הגישה למודל.</string>
+</resources>

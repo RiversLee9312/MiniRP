@@ -150,11 +150,11 @@
         <item quantity="other">%1$d إجراء</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="zero">%1$d نموذج</item>
-        <item quantity="one">%1$d نموذج</item>
-        <item quantity="two">%1$d نموذج</item>
-        <item quantity="few">%1$d نموذج</item>
-        <item quantity="many">%1$d نموذج</item>
+        <item quantity="zero">%1$d نماذج</item>
+        <item quantity="one">نموذج واحد (%1$d)</item>
+        <item quantity="two">نموذجان (%1$d)</item>
+        <item quantity="few">%1$d نماذج</item>
+        <item quantity="many">%1$d نموذجًا</item>
         <item quantity="other">%1$d نموذج</item>
     </plurals>
     <string name="latest_message">أحدث رسالة</string>

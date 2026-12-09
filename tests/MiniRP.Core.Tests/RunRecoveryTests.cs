@@ -38,7 +38,7 @@ public sealed class RunRecoveryTests
             var transcript = new JsonArray();
             var snapshot = new JsonObject { ["scenes"] = new JsonArray(new JsonObject { ["id"] = sceneId, ["blocks"] = transcript }) };
             var blocks = new Dictionary<string, JsonObject>();
-            void Record(JsonObject item) => Assert.IsTrue(Engine.RecordTrace(item, blocks, transcript, journal));
+            void Record(JsonObject item) => Assert.IsTrue(TranscriptTrace.Record(item, blocks, transcript, journal));
             JsonObject Delta(string text) => new() { ["kind"] = "delta", ["agent"] = "PresetAgent", ["block"] = "thought",
                 ["type"] = "reasoning", ["text"] = text };
             Record(Delta("before"));
@@ -162,6 +162,38 @@ public sealed class RunRecoveryTests
             Assert.HasCount(1, after.History.Where(item => item.GetString("content") == "Original user input.").ToArray());
             reopened.Complete();
             Assert.IsNull(InteractiveRun.Read(after));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task FreshChatInputSupersedesAStoppedReplyAndItsQueuedUserInput()
+    {
+        var directory = Directory.CreateTempSubdirectory("minirp-superseded-chat-");
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            await using var engine = new Engine(directory.FullName);
+            Configure(engine);
+            engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+            var chat = (await Wait(engine, "loaded", timeout.Token)).GetObject("chat").GetString("id");
+
+            engine.Dispatch(new() { ["op"] = "message", ["chat"] = chat, ["text"] = "Write a long story." });
+            var request = await Wait(engine, "http_request", timeout.Token);
+            Reply(engine, request, new() { ["content"] = "A partial opening." }, done: false);
+            await Wait(engine, "delta", timeout.Token);
+            engine.Dispatch(new() { ["op"] = "steer", ["chat"] = chat, ["text"] = "Add a second chapter.", ["request"] = "steer" });
+            engine.Dispatch(new() { ["op"] = "cancel", ["agent"] = "chat" });
+            await Wait(engine, "cancelled", timeout.Token);
+
+            engine.Dispatch(new() { ["op"] = "message", ["chat"] = chat, ["text"] = "Name three fruits." });
+            var fresh = await Wait(engine, "http_request", timeout.Token);
+            var prompt = JsonValues.ParseObject(fresh.GetString("body")).GetArray("messages");
+            CollectionAssert.AreEqual(new[] { "Name three fruits." },
+                prompt.Where(item => item.GetString("role") is "user" or "assistant")
+                    .Select(item => item.GetString("content")).ToArray());
+            Reply(engine, fresh, new() { ["content"] = "Apple, pear, plum." }, done: true);
+            await Wait(engine, "completed", timeout.Token);
         }
         finally { directory.Delete(recursive: true); }
     }

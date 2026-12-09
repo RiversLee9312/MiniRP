@@ -28,3 +28,10 @@ test("a timestamp, room, character or visible reply ends an activity group", () 
   assert.deepEqual(rows[3].trace.map(block => block.id), ["d", "e"]);
   assert.equal(rows[4].row.id, "mixed");
 });
+
+test("an empty live turn does not split activity after replay", () => {
+  const first = { id: "first", agent: "chat", tool: "search" };
+  const second = { id: "second", agent: "chat", tool: "fetch" };
+  assert.deepEqual(groupTraceRows([first, { id: "blank", agent: "chat", streaming: false }, second]),
+    groupTraceRows([first, second]));
+});

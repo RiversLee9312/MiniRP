@@ -23,7 +23,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     internal const string Instructions = """
         Start with plugin_file_list. Read and edit existing files through their listed Asset URLs using assets.
-        To add a file, call create_asset, then link the returned URL to a relative package path with plugin_file_add.
+        Create a new text file with plugin_file_add(path, text). To link an existing Asset, use plugin_file_add(path, url).
         Link each module at the path its import resolves to. To replace a file association, unlink it first.
         Unlinking a path keeps the original Asset.
         """;
@@ -31,8 +31,9 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal static JsonArray Definitions() => new(
         Tools.Define("plugin_file_list", "List draft paths and their Asset URLs. Use next_offset for more files.",
             new() { ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }),
-        Tools.Define("plugin_file_add", "Associate an existing Asset URL with a new relative path in the draft.",
-            new() { ["path"] = Tools.String(), ["url"] = Tools.String() }, "path", "url"),
+        Tools.Define("plugin_file_add", "Create a text file or link an existing Asset at a new relative draft path. Supply text or url.",
+            new() { ["path"] = Tools.String(), ["url"] = Tools.String(), ["text"] = Tools.String(),
+                ["mime"] = Tools.String("Optional for new text files.") }, "path"),
         Tools.Define("plugin_file_remove", "Unlink an Asset URL from the draft. Omit path to unlink all occurrences. The Asset is kept.",
             new() { ["url"] = Tools.String(), ["path"] = Tools.String() }, "url"));
 
@@ -61,14 +62,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
                     ["next_offset"] = page.Length > limit ? JsonValue.Create(offset + limit) : null
                 };
             case "plugin_file_add":
-                ValidatePath(path);
-                _ = open(url, new());
-                if (files.GetString(path) == url) return FileReference(path, url);
-                if (files.Any(item => PathsConflict(item.Key, path)))
-                    throw new ArgumentException("The draft path conflicts with an existing path. Remove the existing association first.");
-                files[path] = url;
-                Save(files);
-                return FileReference(path, url);
+                return await AddFile(files, path, url, args, ct);
             case "plugin_file_remove":
                 var matches = files.Where(item => JsonValues.GetText(item.Value) == url &&
                     (path.Length == 0 || item.Key == path)).Select(item => item.Key).ToArray();
@@ -78,6 +72,43 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             default:
                 throw new InvalidOperationException("Unknown plugin draft file tool.");
         }
+    }
+
+    private async Task<JsonObject> AddFile(JsonObject files, string path, string url, JsonObject args, CancellationToken ct)
+    {
+        ValidatePath(path);
+        var create = args.ContainsKey("text");
+        if (create == (url.Length > 0)) throw new ArgumentException("Supply either text or an existing Asset URL.");
+        if (!create)
+        {
+            _ = open(url, new());
+            if (files.GetString(path) == url) return FileReference(path, url);
+        }
+        if (files.Any(item => PathsConflict(item.Key, path)))
+            throw new ArgumentException("The draft path conflicts with an existing path. Remove the existing association first.");
+        if (!create)
+        {
+            files[path] = url;
+            Save(files);
+            return FileReference(path, url);
+        }
+
+        if (args["text"] is not JsonValue value || !value.TryGetValue<string>(out var text))
+            throw new ArgumentException("A new draft file needs UTF-8 text.");
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var mime = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".json" => "application/json",
+            ".js" or ".mjs" => "text/javascript",
+            _ => "text/plain"
+        };
+        var asset = await storage.Create(new() { ["name"] = Path.GetFileName(path), ["mime"] = args.GetString("mime", mime) },
+            new(mime, bytes.Length, token => PluginRuntime.ReadBytes(bytes, token)), ct, created =>
+            {
+                files[path] = created;
+                return (Key, FileState(files, initialized: true));
+            });
+        return FileReference(path, asset.GetString("url"));
     }
 
     internal async Task Stage(string destination, CancellationToken ct)
@@ -134,7 +165,10 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     }
 
     private void Save(JsonObject files, bool initialized = true) =>
-        db.Write(Key, JsonValues.Serialize(new JsonObject { ["initialized"] = initialized, ["files"] = files.DeepClone() }), internalWrite: true);
+        db.Write(Key, FileState(files, initialized), internalWrite: true);
+
+    private static string FileState(JsonObject files, bool initialized) =>
+        JsonValues.Serialize(new JsonObject { ["initialized"] = initialized, ["files"] = files.DeepClone() });
 
     private IEnumerable<(string Path, PluginRuntime.AssetContent Asset)> StarterFiles()
     {

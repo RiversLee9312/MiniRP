@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">La conversación ha cambiado.</string>
+    <string name="core_error_choose_chat">Elige primero un chat.</string>
+    <string name="core_error_preset_changed">El preajuste ha cambiado.</string>
+    <string name="core_error_choose_preset">Elige primero un preajuste.</string>
+    <string name="core_error_no_run">No hay ninguna ejecución interrumpida que se pueda reanudar.</string>
+    <string name="core_error_empty_reply">El modelo terminó sin mostrar una respuesta.</string>
+    <string name="core_error_prompt">Elige un agente compatible y escribe como máximo 16 000 caracteres.</string>
+    <string name="core_error_empty_message">Escribe texto o añade archivos adjuntos compatibles.</string>
+    <string name="core_error_copilot_unavailable">Copilot no está disponible.</string>
+    <string name="core_error_interaction_unavailable">La respuesta interactiva ya no está disponible.</string>
+    <string name="core_error_interaction_size">Los datos de la respuesta interactiva son demasiado grandes.</string>
+    <string name="core_error_preset_setup">Termina de configurar el preajuste con PresetAgent antes de iniciar un chat.</string>
+    <string name="core_error_attachment_limit">Elige hasta 20 archivos que sumen como máximo 16 MB.</string>
+    <string name="core_error_request_expired">Esta solicitud ha caducado.</string>
+    <string name="core_error_language">Elige un idioma de visualización.</string>
+    <string name="core_error_operation">MiniRP no pudo completar esta acción.</string>
+    <string name="provider_authorization_failed">El proveedor rechazó la solicitud. Comprueba la clave de API y el acceso al modelo.</string>
+</resources>

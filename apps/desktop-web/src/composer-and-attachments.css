@@ -1,0 +1,316 @@
+.composer-deck { inline-size: min(100%, var(--measure)); margin-inline: auto; padding: 0 var(--body-inset) max(clamp(10px, 2.5vh, 24px), env(safe-area-inset-bottom)); display: grid; gap: 7px; }
+.composer {
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-extra);
+  background: var(--surface-low);
+  padding: 11px 12px 9px;
+  display: grid;
+  gap: 7px;
+  transition: border-color var(--effect), background-color var(--effect), box-shadow var(--effect);
+}
+.composer:focus-within { border-color: var(--primary); background: var(--surface-lowest); box-shadow: var(--shadow-1); }
+.composer-region .room-thinking { inline-size: min(100%, var(--measure)); margin-inline: auto; padding-inline: var(--body-inset); }
+.composer > textarea { resize: none; width: 100%; min-block-size: 48px; max-block-size: 160px; border: 0; background: transparent; outline: 0; padding: 9px 8px 6px; line-height: 1.55; overscroll-behavior: contain; }
+.composer > textarea::placeholder { color: var(--variant); }
+.composer-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: center; min-inline-size: 0; }
+.composer-tools, .composer-submit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.composer-submit { margin-inline-start: auto; }
+.composer-actions .attach-button { color: var(--on-surface); }
+.composer-actions[data-inline-models="true"] .composer-tools { flex: 1 1 0; flex-wrap: nowrap; }
+.composer-models {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px), black calc(100% - var(--fade-end, 0px)), transparent);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  overflow-x: auto;
+  padding: 3px;
+}
+.composer-model-chip {
+  --control-shape: 8px;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-block-size: 44px;
+  text-align: start;
+  max-inline-size: min(100%, 290px);
+  padding: 4px 8px 4px 12px;
+  color: var(--on-surface);
+  font-weight: 500;
+}
+.composer-model-chip:focus-visible { outline-offset: -3px; }
+.composer-model-chip > .symbol { color: var(--variant); font-size: 16px; }
+.composer-models[data-inline="true"] .composer-model-chip { max-inline-size: 164px; }
+.composer-models[data-inline="false"] .composer-model-chip { flex: 1 0 min(100%, 10rem); }
+.composer-model-label { display: grid; min-inline-size: 0; }
+.composer-model-label > :is(span, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-model-label > small { color: var(--variant); font-size: .6875rem; }
+.composer .send-action:disabled { background: var(--surface-highest); color: var(--variant); }
+.composer-actions .text-button { padding-inline: 10px; }
+.model-picker { display: flex; align-items: center; flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; gap: 6px; font-size: var(--label); color: var(--variant); }
+.model-picker > :is(select, .select-trigger) { min-block-size: 36px; max-inline-size: min(100%, 28rem); padding-block: 4px; }
+.plugin-attachment-type { justify-self: start; padding-inline: 10px; }
+.stop-action { background: var(--error-container); color: var(--on-error-container); animation: surface-in var(--surface-motion-fast); }
+.attachments { display: flex; flex-wrap: wrap; gap: 7px; }
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-medium);
+  background: var(--surface-low);
+  padding: 5px 9px;
+  color: var(--on-surface);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--label);
+}
+.attachment img { inline-size: 34px; block-size: 34px; object-fit: cover; border-radius: var(--radius-small); }
+.attachment > button { inline-size: 36px; block-size: 36px; min-block-size: 36px; }
+.quote-attachment { align-items: start; inline-size: min(100%, 24rem); padding: 0; gap: 0; }
+.quote-attachment > details { flex: 1; min-inline-size: 0; }
+.quote-attachment > .icon-button { flex: none; margin: 2px; }
+.quote-attachment summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-block-size: 40px;
+  padding-inline: 10px;
+  border-radius: var(--radius-medium);
+  cursor: pointer;
+}
+.quote-attachment summary::-webkit-details-marker { display: none; }
+.quote-attachment summary:hover { background: var(--surface-container); }
+.quote-attachment summary:focus-visible { outline-offset: -2px; }
+.quote-attachment summary > .symbol { color: var(--primary); flex: none; }
+.quote-label { font-weight: 620; }
+.quote-preview { flex: 1; min-inline-size: 0; color: var(--variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-attachment blockquote {
+  margin: 0 10px 10px;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--outline-variant);
+  max-block-size: min(13rem, 40vh);
+  overflow: auto;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.composer .attachments {
+  max-block-size: min(32dvh, 13rem);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+.composer .quote-attachment blockquote { max-block-size: min(20vh, 8rem); }
+
+.attachment-file { padding: 0; gap: 0; }
+.attachment-open {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 5px 9px;
+  border-radius: inherit;
+  background: transparent;
+  border: 0;
+  text-align: start;
+}
+.attachment-open:hover { background: var(--surface-container); }
+.attachment-open:focus-visible { outline-offset: -2px; }
+.attachment-open > :is(img, .symbol) { flex: none; }
+.attachment-open > span:not(.symbol) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-file > .icon-button { flex: none; margin-inline-end: 3px; }
+.attachment-preview.modal {
+  inline-size: min(calc(100vw - 24px), 920px);
+  block-size: min(86dvh, 760px);
+}
+.attachment-preview > .dialog-header .icon-button { text-decoration: none; }
+.attachment-preview > .dialog-content { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.attachment-preview-stage {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: clip;
+  border-radius: var(--radius-large);
+  background: var(--surface-low);
+}
+.attachment-preview-stage > p { margin: auto; max-inline-size: 100%; max-block-size: 100%; }
+.attachment-preview-empty { display: grid; justify-items: center; gap: 8px; margin: auto; padding: 16px; text-align: center; }
+.attachment-preview-empty .symbol { font-size: 36px; color: var(--variant); }
+.modal.attachment-preview.attachment-preview-audio {
+  inline-size: min(calc(100vw - 24px), 530px);
+  block-size: fit-content;
+}
+.audio-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  color: var(--on-surface);
+}
+.media-preview-audio > audio { display: none; }
+.media-preview-video { flex: 1; min-block-size: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.media-preview-video > video { inline-size: 100%; block-size: 100%; object-fit: contain; background: var(--surface-lowest); }
+.media-preview-video:fullscreen { background: var(--surface); }
+.media-video-options { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.media-video-options > label { flex: 1; min-inline-size: 0; grid-template-columns: auto minmax(32px, 1fr); align-items: center; }
+.media-video-options > :is(select, .select-trigger) { min-block-size: 40px; padding-block: 4px; }
+.media-video-options > .icon-button { flex: none; }
+.media-fullscreen-icon { display: grid; grid-template-columns: repeat(2, 6px); gap: 5px; }
+.media-fullscreen-icon > span { block-size: 6px; border-block-start: 2px solid; border-inline-start: 2px solid; }
+.media-fullscreen-icon > span:nth-child(2) { scale: -1 1; }
+.media-fullscreen-icon > span:nth-child(3) { scale: 1 -1; }
+.media-fullscreen-icon > span:nth-child(4) { scale: -1; }
+.media-fullscreen-icon[data-fullscreen="true"] > span { rotate: 180deg; }
+.audio-preview .audio-preview-play {
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border-radius: var(--radius-full);
+}
+.audio-preview-pause { inline-size: 12px; block-size: 16px; border-inline: 4px solid currentColor; border-radius: 1px; }
+.audio-preview-times {
+  display: flex;
+  justify-content: space-between;
+  color: var(--variant);
+  font-size: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.attachment-preview-scroll {
+  flex: 1;
+  min-block-size: 0;
+  margin: 4px;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.attachment-preview-text pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.attachment-preview-pdf canvas { display: block; max-inline-size: 100%; block-size: auto; margin-inline: auto; }
+.attachment-preview-pager, .attachment-zoom { display: flex; justify-content: center; align-items: center; gap: 8px; }
+.attachment-preview-pager { flex: none; padding: 4px; }
+.attachment-image-viewport.react-transform-wrapper { flex: 1; inline-size: 100%; block-size: 0; }
+.attachment-image-viewport > .react-transform-component { inline-size: 100%; block-size: 100%; }
+.attachment-image-viewport img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+
+input:not([type="checkbox"]), textarea, select, .select-trigger {
+  border: 1px solid var(--outline);
+  min-block-size: 46px;
+  border-radius: var(--radius-medium);
+  background: var(--surface-lowest);
+  padding: 9px 11px;
+  transition: border-color var(--effect-fast), background-color var(--effect-fast);
+}
+:where(input:not([type="checkbox"]), textarea, select):hover:not(:disabled) { border-color: var(--outline); }
+:where(input:not([type="checkbox"]), textarea, select):focus-visible { outline-offset: 1px; }
+select { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline: 12px 14px; cursor: pointer; }
+select:disabled { cursor: default; opacity: .55; }
+.select-trigger { display: flex; align-items: center; gap: 10px; max-inline-size: 100%; text-align: start; }
+.select-trigger > .select-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger > .symbol { flex: none; font-size: 20px; color: var(--variant); transition: rotate var(--effect); }
+.select-trigger[aria-expanded="true"] > .symbol { rotate: 180deg; }
+.select-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-medium);
+  background: var(--surface-container);
+  color: var(--on-surface);
+  box-shadow: var(--shadow-2);
+}
+.select-popover [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.select-popover [role="option"]:not(:disabled):hover { background: var(--surface-highest); }
+.select-popover [role="option"] > .symbol { visibility: hidden; font-size: 20px; }
+.select-popover [aria-selected="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+.select-popover [aria-selected="true"] > .symbol { visibility: visible; }
+.select-popover [role="option"]:disabled, .select-trigger:disabled { opacity: .55; }
+option { background: var(--surface-lowest); color: var(--on-surface); }
+@supports (appearance: base-select) {
+  select, select::picker(select) { appearance: base-select; }
+  select {
+    --picker-max-block-size: min(320px, 50dvh);
+    align-items: center;
+    gap: 10px;
+    padding-inline: 12px 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  select > button, select selectedcontent { display: block; flex: 1; min-inline-size: 0; }
+  select > button { padding: 0; border: 0; background: transparent; text-align: start; }
+  select selectedcontent .select-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select::picker-icon, option::checkmark {
+    flex: none;
+    color: var(--variant);
+    font: 400 20px/1 "Material Symbols Rounded";
+    font-feature-settings: "liga";
+    font-variation-settings: "FILL" 0;
+    direction: ltr;
+    letter-spacing: normal;
+  }
+  select::picker-icon { content: "expand_more"; margin-inline-start: auto; transition: rotate var(--effect); }
+  select:open::picker-icon { rotate: 180deg; }
+  select::picker(select) {
+    margin-block: 5px;
+    inline-size: max(anchor-size(width), min(18rem, calc(100dvw - 24px)));
+    min-inline-size: 0;
+    max-inline-size: calc(100dvw - 24px);
+    padding: 5px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-medium);
+    background: var(--surface-container);
+    color: var(--on-surface);
+    box-shadow: var(--shadow-2);
+    overflow: clip;
+    opacity: 0;
+    scale: .97;
+    transition: opacity var(--effect), scale var(--effect), display var(--effect) allow-discrete,
+      overlay var(--effect) allow-discrete;
+  }
+  .select-scroll {
+    max-block-size: calc(var(--picker-max-block-size) - 12px);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  select:open::picker(select) { opacity: 1; scale: 1; }
+  @starting-style {
+    select:open::picker(select) { opacity: 0; scale: .97; }
+  }
+  option {
+    gap: 9px;
+    min-block-size: 40px;
+    padding: 7px 10px;
+    border-radius: var(--radius-small);
+    background: transparent;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  option::checkmark { content: "check"; display: inline-block; inline-size: 1em; visibility: hidden; }
+  option > .select-label { flex: 1; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+  option:checked { background: var(--secondary-container); color: var(--on-secondary-container); }
+  option:checked::checkmark { visibility: visible; color: inherit; }
+  option:hover:not(:disabled), option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  option:disabled { opacity: .55; }
+}
+::placeholder { color: var(--variant); opacity: 1; }
+input[type="checkbox"] { accent-color: var(--primary); inline-size: 19px; block-size: 19px; margin: 0; flex: none; }
+.checkbox { display: inline-flex; align-items: center; gap: 9px; min-block-size: 44px; }

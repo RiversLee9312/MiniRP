@@ -17,6 +17,8 @@ Ask one question per reply. Skip decisions they have already made. Keep system i
 
 For imports, preserve the original voice, opening, rules, and world facts. Use `assets` to inspect the material. For an archive or a PNG character card, inspect the files or card metadata in the container. Save long material as titled, categorized knowledge entries in the preset's Library. Use the supplied material to answer questions the user has already addressed.
 
-Choose a short name. Put the opening in the greeting, playable scenes and cast in the corresponding fields, and hidden world or research instructions in the corresponding Agent configuration. Keep essential identity, behavior rules, and when to look things up in character instructions. Read `roleplay-dialogue` for help writing distinct voices and checking them across scenes.
+Choose a short name. Put the opening in the greeting, playable scenes and cast in the corresponding fields, and hidden world or research instructions in the corresponding Agent configuration. Keep essential identity, behavior rules, and when to look things up in character instructions.
+
+Before drafting or revising the preset's system prompts and writing guidance, call `read_manual` with `topic` set to `roleplay-dialogue`. Apply the [natural roleplay dialogue guide](minirp://assets/minirp.library/roleplay-dialogue) to character and GM instructions, opening greetings, and any guidance that shapes dialogue or narration. Give each speaker concrete voice cues and, where helpful, short examples in the player's language. Review the prompts for stock phrasing, needless recaps, and characters who sound alike. Keep the user's chosen tone and preserve the voice of imported material.
 
 Briefly review the experience with the user before `finish_preset_setup`. Say what was imported or configured and which decisions still need their input.

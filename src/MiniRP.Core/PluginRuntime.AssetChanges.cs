@@ -11,9 +11,9 @@ internal sealed partial class PluginRuntime
 
     internal AssetWatchState WatchAgentAsset(string url, string publisher, string signer, string preset)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
-            var (owner, asset) = ResolveAssetDeclaration(url, AssetPublisher(publisher, signer, preset), preset);
+            var (owner, asset) = assets.ResolveAssetDeclaration(url, assets.AssetPublisher(publisher, signer, preset), preset);
             if (!asset.Listenable) throw new InvalidOperationException("This Asset does not declare a change event.");
             var address = PluginActions.Parse(asset.ChangeEvent);
             var key = AssetChangeKey(preset, asset, address);
@@ -57,12 +57,12 @@ internal sealed partial class PluginRuntime
         {
             Fault(owner.Id, "The Asset changed, but its notification for Agent sessions could not be saved.");
         }
-        PublishAgentHook(owner, address, preset, new() { ["name"] = "asset.changed", ["url"] = url,
+        agentHooks.Publish(owner, address, preset, new() { ["name"] = "asset.changed", ["url"] = url,
             ["source"] = address.Url, ["reason"] = reason, ["size"] = size });
         var count = 0;
         foreach (var (target, source, handler) in ActionSubscriptions(address))
         {
-            if (!CanReadAsset(owner, asset, target)) continue;
+            if (!PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
             var payload = new JsonObject
             {
                 ["name"] = "asset.changed", ["url"] = url, ["source"] = source, ["sender"] = owner.PackageName,

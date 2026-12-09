@@ -1,0 +1,312 @@
+using System.Text.Json.Nodes;
+
+namespace MiniRP.Core;
+
+public sealed partial class AgentSession
+{
+    // Owns the working history until the turn commits or restores its last durable checkpoint.
+    private sealed class TurnContext
+    {
+        private readonly AgentSession session;
+        private readonly JsonObject messageInput;
+        private readonly JsonObject request;
+        private readonly string input;
+        private readonly string inputRole;
+        private readonly string? historyInput;
+        private readonly Func<string?>? historySubmission;
+        private readonly string? reference;
+        private readonly string referenceId;
+        private readonly bool checkpointBranch;
+        private readonly InteractiveRun? interaction;
+        private readonly CancellationToken ct;
+        private readonly SessionInstructions instructions;
+        private readonly TurnMessages messagesInTurn;
+        private readonly SessionStateWatches watches;
+        private HashSet<JsonObject> committed;
+        private string summary;
+        private bool summaryCommitted = true;
+        private bool historyCommitted;
+        private int acceptedCheckpoint;
+        private int describedSteers;
+
+        public TurnContext(AgentSession session, JsonObject messageInput, string? inputId, InteractiveRun? interaction,
+            string locale, string? reference, bool checkpointBranch, string? historyInput, Func<string?>? historySubmission,
+            CancellationToken ct)
+        {
+            this.session = session;
+            this.messageInput = messageInput;
+            this.historyInput = historyInput;
+            this.historySubmission = historySubmission;
+            this.reference = reference;
+            this.checkpointBranch = checkpointBranch;
+            this.interaction = interaction;
+            this.ct = ct;
+            Locale = locale;
+            input = messageInput.GetString("content");
+            inputRole = messageInput.GetString("role");
+            Working = (JsonArray)session.history.DeepClone();
+            committed = Working.OfType<JsonObject>().ToHashSet<JsonObject>(ReferenceEqualityComparer.Instance);
+            summary = session.Summary;
+            Model = session.model.Bind(session.model.SelectedProvider);
+            Descriptions = session.bindings.DescribeMedia?.Invoke(Model.SelectedProvider, Locale);
+            session.sessionInfo = null;
+            Budget = new ContextBudget(Model.SelectedProvider, session.profile.DeferCheckpoint);
+            instructions = new SessionInstructions(session.instructionState);
+            messagesInTurn = new TurnMessages(session, Working, messageInput, inputId, interaction, checkpointBranch);
+            watches = new SessionStateWatches(session.Db, session.bindings.State);
+            AssetWatches = session.bindings.Assets is { } assets ? new AgentAssetWatches(session.Db, assets) : null;
+            Working.AddNode(messageInput);
+            if (session.bindings.Assets is { } turnAssets)
+                foreach (var entry in Working.OfType<JsonObject>()) turnAssets.RegisterMessage(entry);
+            request = messageInput;
+            // Some providers require a user message to request a completion even after a system event.
+            if (inputRole == "system")
+            {
+                request = new() { ["role"] = "user", ["content"] = SystemEventContinue,
+                    ["_harness_hidden"] = true };
+                Working.AddNode(request);
+            }
+            referenceId = reference is null ? "" : JsonValues.NewId();
+            if (reference is not null) request["_harness_reference"] = referenceId;
+        }
+
+        public JsonArray Working { get; }
+        public ModelClient Model { get; }
+        public ContextBudget Budget { get; }
+        public string Locale { get; }
+        public MediaDescriptions? Descriptions { get; }
+        public AgentAssetWatches? AssetWatches { get; }
+        public IEnumerable<string> ActiveSkills => instructions.ActiveSkills;
+
+        public async Task DescribeInput()
+        {
+            if (Descriptions is not null && session.bindings.Assets is { } assets)
+                await Descriptions.DescribeMessage(messageInput, assets, ct);
+        }
+
+        public async Task DrainSteers()
+        {
+            messagesInTurn.AppendSteers();
+            session.Inbox?.Drain(messagesInTurn.Append);
+            if (Descriptions is not null && session.bindings.Assets is { } steerAssets)
+                while (describedSteers < messagesInTurn.Interruptions.Count)
+                    await Descriptions.DescribeMessage(messagesInTurn.Interruptions[describedSteers++].Input, steerAssets, ct);
+        }
+
+        public void MarkInterruptionsProcessed() => messagesInTurn.MarkInterruptionsProcessed();
+
+        public bool AcceptSteersBeforeFinish() => messagesInTurn.AppendSteers() || session.Inbox?.Drain(messagesInTurn.Append, finish: true) == true;
+
+        public void RequestSubmission() =>
+            Working.AddNode(new JsonObject { ["role"] = "user", ["content"] = SessionHistory.RetrySubmission, ["_harness_hidden"] = true });
+
+        public void AcceptReply(JsonObject message)
+        {
+            if (interaction is not null) message[InteractiveRun.MessageKey] = interaction.Id;
+            Working.AddNode(message);
+            messagesInTurn.RememberReply(message.GetString("content"));
+        }
+
+        public async Task<(JsonArray Messages, int EstimatedInput)> PreparePrompt(string system, AgentSkill.Turn enabled,
+            JsonArray definitions, bool firstRequest)
+        {
+            if (!checkpointBranch && instructions.Update(system, enabled, definitions) is { } update)
+            {
+                if (firstRequest) Working.Insert(Working.IndexOf(messageInput), update);
+                else Working.AddNode(update);
+            }
+            if (!checkpointBranch)
+            {
+                watches.AppendUpdates(Working);
+                AssetWatches?.AppendUpdates(Working, firstRequest ? messageInput : null);
+            }
+            var messages = Prompt(Working, summary);
+            var estimatedInput = Model.EstimateInput(messages, definitions);
+            var used = session.usage.Forecast(Model, messages, definitions, estimatedInput);
+            JsonArray? promptBeforeFrameFold = null;
+            if (!checkpointBranch && Working.Any(SessionInstructions.IsFrame) &&
+                used >= (Budget.Background ? Budget.Soft : Budget.Hard))
+            {
+                promptBeforeFrameFold = messages;
+                for (var i = Working.Count - 1; i >= 0; i--)
+                    if (SessionInstructions.IsFrame(Working[i])) Working.RemoveAt(i);
+                instructions.Reset();
+                instructions.Update(system, enabled, definitions);
+                session.usage.Invalidate();
+                session.compactor.Invalidate();
+                messages = Prompt(Working, summary);
+                used = estimatedInput = Model.EstimateInput(messages, definitions);
+            }
+            UpdateSessionInfo(used);
+            if (checkpointBranch)
+            {
+                if (estimatedInput > Budget.Capacity) throw IncompleteCheckpoint();
+            }
+            else if (await Compact(definitions, initialTokens: used, promptBeforeFrameFold: promptBeforeFrameFold) is { } compacted && compacted != summary)
+            {
+                summary = compacted;
+                messages = Prompt(Working, summary);
+                estimatedInput = Model.EstimateInput(messages, definitions);
+            }
+            return (messages, estimatedInput);
+        }
+
+        public Task<(JsonObject? Message, ModelEvents.Interrupted? NetworkError)> ReceiveReply(JsonArray messages, AgentSkill.Turn enabled,
+            JsonArray definitions, int estimatedInput, bool recovering) =>
+            session.ReceiveModelReply(Model, messages, enabled, checkpointBranch,
+                recovering, messagesInTurn.Interruptions.Select(interruption => interruption.Original),
+                messagesInTurn.MarkInterruptionsProcessed, text =>
+                {
+                    Working.AddNode(new JsonObject { ["role"] = "assistant", ["content"] = text });
+                    messagesInTurn.RememberReply(text);
+                }, messagesInTurn.RememberReply, estimatedInput, tokens =>
+                {
+                    session.usage.Observe(Model, messages, definitions, estimatedInput, tokens);
+                    UpdateSessionInfo(tokens);
+                }, ct);
+
+        public void BeginBatch(AgentRun run)
+        {
+            if (checkpointBranch) return;
+            run.BeginBatch(Working, summary, instructions.State, messagesInTurn.Deliveries());
+            acceptedCheckpoint = messagesInTurn.Accepted.Count;
+        }
+
+        public void CompleteBatch()
+        {
+            if (checkpointBranch) return;
+            // Keep a detached checkpoint so that a later partial turn cannot mutate it.
+            session.history = (JsonArray)Working.DeepClone();
+            session.Summary = summary;
+            session.instructionState = (JsonObject)instructions.State.DeepClone();
+            session.Save(session.history, session.Summary, session.instructionState, messagesInTurn.Deliveries(), Locale, completeBatch: true);
+            committed = Working.OfType<JsonObject>().ToHashSet<JsonObject>(ReferenceEqualityComparer.Instance);
+        }
+
+        public void Recover()
+        {
+            if (checkpointBranch || historyCommitted) return;
+            session.RecoverToolBatch(AgentRun.Calls);
+            var retained = (JsonArray)session.history.DeepClone();
+            foreach (var item in messagesInTurn.Accepted.Skip(acceptedCheckpoint).Where(messagesInTurn.Processed))
+            {
+                var copy = (JsonObject)item.DeepClone();
+                if (copy.GetString("role") == "assistant") copy[InterruptedReplyKey] = true;
+                retained.AddNode(copy);
+            }
+            session.Save(retained, session.Summary, session.instructionState, messagesInTurn.Deliveries(), Locale);
+            session.history = retained;
+            RecordAccepted();
+        }
+
+        private void UpdateSessionInfo(int tokens)
+        {
+            var provider = Model.SelectedProvider;
+            session.sessionInfo = new(provider.Model, provider.Id, provider.ContextWindow, tokens);
+        }
+        public void MeasureSessionInfo(JsonArray definitions)
+        {
+            var messages = Prompt(Working, summary);
+            UpdateSessionInfo(session.usage.Forecast(Model, messages, definitions, Model.EstimateInput(messages, definitions)));
+        }
+        private void RecordAccepted()
+        {
+            foreach (var item in messagesInTurn.Accepted)
+            {
+                if (item.GetBoolean("_harness_hidden") || !messagesInTurn.Processed(item)) continue;
+                var original = ReferenceEquals(item, messageInput) ? historyInput ?? input : null;
+                session.transcript.Record(item.GetString("role"), MessageAttachments.Text(item, original));
+            }
+        }
+        public async Task Commit(JsonArray definitions, IEnumerable<string> activeSkills, JsonObject? response = null)
+        {
+            ct.ThrowIfCancellationRequested();
+            MeasureSessionInfo(definitions);
+            instructions.RememberActiveSkills(activeSkills);
+            var recoverableAnswer = response is not null && (session.Name != "PresetAgent" || !string.IsNullOrWhiteSpace(response.GetString("content")));
+            session.Save(Working, summary, instructions.State, messagesInTurn.Deliveries(), Locale,
+                AssetWatches?.Acknowledgements(), finalResponse: recoverableAnswer ? interaction?.Final(response!) : null);
+            historyCommitted = true;
+            session.history = Working;
+            session.Summary = summary;
+            session.instructionState = instructions.State;
+            watches.Save();
+            RecordAccepted();
+            if (response is not null && historySubmission?.Invoke() is { } submission)
+            {
+                session.transcript.Record("assistant", submission);
+            }
+            if (response is not null && session.profile.FollowUp) await Compact(definitions, prepareOnly: true);
+        }
+        private JsonArray Prompt(JsonArray records, string checkpoint) =>
+            BuildTurnPrompt(records, checkpoint, instructions.Base, reference, referenceId, inputRole);
+
+        private Task<string> Compact(JsonArray definitions, bool prepareOnly = false, int? initialTokens = null,
+            JsonArray? promptBeforeFrameFold = null)
+        {
+            int Measure(JsonArray records, string checkpoint, bool useProviderUsage)
+            {
+                var messages = Prompt(records, checkpoint);
+                var estimate = Model.EstimateInput(messages, definitions);
+                return useProviderUsage ? session.usage.Forecast(Model, messages, definitions, estimate) : estimate;
+            }
+            int MessageCost(JsonObject message) => Model.EstimateInput(new JsonArray(message.DeepClone()), new()) - 4;
+            void Applied(string checkpoint, bool committedOnly)
+            {
+                session.usage.Invalidate();
+                UpdateSessionInfo(Measure(Working, checkpoint, useProviderUsage: false));
+                summaryCommitted &= committedOnly;
+                if (!summaryCommitted) return;
+                // A failed or cancelled current turn must not roll a valid compaction
+                // of earlier committed messages back to the already oversized history.
+                var retained = new JsonArray(Working.OfType<JsonObject>().Where(committed.Contains)
+                    .Select(message => message.DeepClone()).ToArray());
+                var savedInstructions = new JsonObject();
+                session.Save(retained, checkpoint, savedInstructions);
+                session.history = retained;
+                session.Summary = checkpoint;
+                session.instructionState = savedInstructions;
+            }
+            var baseline = summary;
+            return session.compactor.Compact(Model, Working, summary, instructions.Base, Budget, Measure, MessageCost, messageInput, request,
+                messagesInTurn.CompactionProtection(),
+                committed.Contains, Applied, (records, checkpoint) =>
+                    promptBeforeFrameFold is not null && checkpoint == baseline ? promptBeforeFrameFold : Prompt(records, checkpoint),
+                (prompt, outputBudget, reasoning, token) => session.ForkCheckpoint(Model, prompt, Locale, outputBudget, reasoning, token),
+                ct, prepareOnly, initialTokens);
+        }
+
+        public Func<string, string, ReplyCheckpoint>? RoomPostCheckpoint(JsonObject message, string name, string id, int callIndex)
+        {
+            if (name != "chat_send" || session.profile.Name != "ChatAgent" || session.Pacing?.IsEnsemble != true || checkpointBranch)
+                return null;
+
+            // A visible post can be versioned before this tool batch commits. Preserve
+            // this request and its processed deliveries through the posted reply.
+            var prefix = (JsonArray)Working.DeepClone();
+            var capturedCalls = prefix[Working.IndexOf(message)].GetArray("tool_calls");
+            while (capturedCalls.Count > callIndex + 1) capturedCalls.RemoveAt(capturedCalls.Count - 1);
+            var processed = messagesInTurn.Deliveries().ToArray();
+            var capturedSummary = summary;
+            var capturedInstructions = (JsonObject)instructions.State.DeepClone();
+            var capturedAssets = AssetWatches?.Acknowledgements();
+            return (scene, block) => new(session.Db.Path, database =>
+            {
+                var historyAtReply = (JsonArray)prefix.DeepClone();
+                var receipt = new JsonObject { ["sent"] = true, ["chat"] = scene, ["id"] = block };
+                historyAtReply.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id,
+                    ["name"] = name, ["content"] = JsonValues.Serialize(receipt) });
+                session.Save(historyAtReply, capturedSummary, capturedInstructions, processed, Locale, capturedAssets, database);
+                database.WriteInternal((RoomReplyCheckpointKey, block));
+            });
+        }
+
+        public Task<JsonNode?> MemoryTool(string name, JsonObject args, CancellationToken _) => Task.FromResult<JsonNode?>(name switch
+        {
+            "history_search" => session.transcript.Search(args),
+            "history_recall" => session.transcript.Recall(args),
+            "db_watch" => watches.Set(args),
+            _ => checkpointBranch ? session.ReadCheckpointMemory(name, args) : session.CallMemory(name, args)
+        });
+    }
+}

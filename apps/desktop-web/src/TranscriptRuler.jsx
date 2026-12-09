@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRulerPointer } from "./useRulerPointer.js";
 import "./TranscriptRuler.css";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -65,15 +66,11 @@ function Preview({ turn, t }) {
 export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, loadingOlder, historyError, loadOlder, t }) {
   const track = useRef(null);
   const viewport = useRef(null);
-  const pointer = useRef(null);
-  const pointerFrame = useRef(0);
   const navigationFrame = useRef(0);
-  const dragging = useRef(null);
   const selected = useRef(null);
   const requestMeasure = useRef(null);
   const turnsRef = useRef(turns);
   const [position, setPosition] = useState({ visible: false, current: 0, first: 0, last: 0, height: 0, railStart: 0, railTop: 0 });
-  const [hover, setHover] = useState(null);
   const [seek, setSeek] = useState(null);
   const rowFor = (turn) => document.getElementById(rowPrefix + turn.id) ??
     scroller.current?.querySelector(`[data-trace-rows~="${CSS.escape(turn.id)}"]`);
@@ -87,6 +84,8 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
     if (!draggingOutside && (relativeY < 0 || relativeY >= rail.clientHeight || offset >= tickTrackHeight(count))) return null;
     return clamp(Math.round((offset - tickInset) / tickGap), 0, count - 1);
   }
+
+  const pointer = useRulerPointer(track, pointerIndex, goTo, index => selected.current?.id === turnsRef.current[index]?.id);
 
   useLayoutEffect(() => {
     turnsRef.current = turns;
@@ -117,7 +116,7 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
         previous.first === first && previous.last === last && previous.height === height &&
         previous.railStart === railStart && previous.railTop === railTop ? previous :
         { visible, current, first, last, height, railStart, railTop });
-      setHover(visible && pointer.current?.preview ? pointerIndex(pointer.current.y) : null);
+      pointer.remeasure(visible);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
     requestMeasure.current = schedule;
@@ -138,7 +137,7 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
     return () => {
       requestMeasure.current = null;
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(pointerFrame.current);
+      pointer.cancelFrame();
       cancelAnimationFrame(navigationFrame.current);
       observer.disconnect();
       element.removeEventListener("scroll", schedule);
@@ -156,7 +155,7 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
   }
 
   useLayoutEffect(() => {
-    if (position.visible && !pointer.current) revealTurn(position.current);
+    if (position.visible && !pointer.hasPreview()) revealTurn(position.current);
   }, [position.visible, position.current, position.height, turns.length]);
 
   function goTo(index, start = false) {
@@ -192,44 +191,12 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
     else if (!loadingOlder) void loadOlder();
   }, [seek, turns, before, loadingOlder, historyError, loadOlder]);
 
-  function clearPreview() {
-    pointer.current = null;
-    setHover(null);
-  }
-
-  function movePointer(event) {
-    if (event.pointerType === "touch") return;
-    pointer.current = { y: event.clientY, preview: true };
-    if (pointerFrame.current) return;
-    pointerFrame.current = requestAnimationFrame(() => {
-      pointerFrame.current = 0;
-      if (!pointer.current) return;
-      const index = pointerIndex(pointer.current.y, dragging.current !== null);
-      if (index === null) {
-        clearPreview();
-        return;
-      }
-      if (dragging.current !== null && selected.current?.id !== turnsRef.current[index]?.id) goTo(index);
-      if (pointer.current.preview) setHover(index);
-    });
-  }
-
-  function releasePointer(event) {
-    if (dragging.current !== event.pointerId) return;
-    if (event.type === "pointerup") goTo(pointerIndex(event.clientY, true));
-    dragging.current = null;
-    const bounds = track.current.getBoundingClientRect();
-    if (event.pointerType === "touch" || event.type === "pointercancel" ||
-      event.clientX < bounds.left || event.clientX > bounds.right || pointerIndex(event.clientY) === null)
-      clearPreview();
-  }
-
   function navigate(event) {
     const element = scroller.current;
     const page = element.clientHeight * .9;
     if (event.key === "Escape") {
       setSeek(null);
-      clearPreview();
+      pointer.clearPreview();
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -253,13 +220,13 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
       }
       requestMeasure.current?.();
     }
-    clearPreview();
+    pointer.clearPreview();
     event.preventDefault();
   }
 
   const count = turns.length;
   const current = clamp(position.current, 0, Math.max(0, count - 1));
-  const hovered = hover !== null && hover < count ? hover : null;
+  const hovered = pointer.hover !== null && pointer.hover < count ? pointer.hover : null;
   const hoveredTurn = hovered === null ? null : turns[hovered];
   const trackHeight = tickTrackHeight(count);
   return <div className="transcript-ruler" ref={track} hidden={!position.visible} role="scrollbar" tabIndex={0}
@@ -271,15 +238,7 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
     onFocus={(event) => { if (event.target === event.currentTarget) revealTurn(current); }}>
     <div className="transcript-ruler-viewport" ref={viewport} tabIndex={-1}>
       <div className="transcript-ruler-ticks" aria-hidden="true" style={{ blockSize: trackHeight }}
-        onPointerMove={movePointer} onPointerLeave={() => { if (dragging.current === null) clearPreview(); }}
-        onPointerDown={(event) => {
-          if (event.pointerType === "touch" || !event.isPrimary || event.button !== 0) return;
-          event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          dragging.current = event.pointerId;
-          movePointer(event);
-        }} onPointerUp={releasePointer} onPointerCancel={releasePointer} onLostPointerCapture={releasePointer}
-        onClick={(event) => { if (event.nativeEvent.pointerType === "touch") goTo(pointerIndex(event.clientY)); }}>
+        {...pointer.handlers}>
         {visibleTicks(count, position.railTop, position.height).map((index) => <span key={turns[index].id}
           data-turn={turns[index].id} data-current={index === current}
           data-active={index >= position.first && index <= position.last} data-hover={index === hovered}

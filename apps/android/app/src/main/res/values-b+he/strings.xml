@@ -147,8 +147,8 @@
         <item quantity="other">%1$d פעולות</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d מודלים</item>
-        <item quantity="two">%1$d מודלים</item>
+        <item quantity="one">מודל אחד (%1$d)</item>
+        <item quantity="two">שני מודלים (%1$d)</item>
         <item quantity="other">%1$d מודלים</item>
     </plurals>
     <string name="latest_message">ההודעה האחרונה</string>

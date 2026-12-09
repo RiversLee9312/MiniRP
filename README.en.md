@@ -80,7 +80,7 @@ Agents can separately activate `ffprobe` and `ffmpeg` to read media metadata or 
 
 ## Run the desktop app
 
-The same `minirp` program provides a terminal UI and WebUI. Start it directly for the terminal, then enter `/web` in the input box to switch to the browser. Run `minirp --web` to open WebUI directly. Add `--no-open` to print only the access link. Each launch generates a loopback port and access link. Press Ctrl+C to stop the host. Both interfaces share the specified workspace.
+The same `minirp` program provides a terminal UI and WebUI. Start it directly for the terminal, then enter `/web` in the input box to switch to the browser. Run `minirp --web` to open WebUI directly. Add `--no-open` to print only the access link. Each launch generates a loopback port and access link. Press Ctrl+C to stop the host. Both interfaces use a separate desktop backend. Each workspace allows one active interface at a time.
 
 Builds require .NET SDK 10.0.400, Node.js 24, Python 3 and CMake. Windows also requires Visual Studio desktop C++ build tools. Linux and WSL need clang, zlib development headers and standard C/C++ linker tools. Build scripts compile a thin host with a pinned CEF SDK. Installers include the host program. Fetching through an API or cache does not launch the retrieval browser.
 
@@ -253,7 +253,7 @@ Conversations in the old Python format are imported automatically. Originals are
 - JSONL uses UTF-8. The first line records the transcript type and source. Each following line records one message, reasoning trace, tool call or receipt, card or subagent status. Attachments include only filename and media type. Check transcripts before sharing as they may contain private conversations.
 - Long-press a Room in the Android chat list to export it. Ensemble exports include every chat in the Room.
 - Long-press a preset in Android’s preset list to export the preset or a save. A preset file includes configuration and its owned plugins. A save also includes Rooms, sessions, attachments, branch snapshots and scoped plugin data.
-- In Android or desktop WebUI, open the preset selector and choose Import… at the bottom to select a file type or view instructions.
+- In Android or desktop WebUI, open the preset selector and choose Import… at the bottom to select a file type or view instructions. Desktop WebUI can import `.minirp-room` chat archives directly.
 - On desktop, select a preset or Room and run `/export-room <文件>`, `/export-preset <文件>` or `/export-save <文件>`. Restore with `/import-preset <文件>` or `/import-save <文件>`.
 
 Import preserves original UUIDs and plugin signatures. Conflicting contents with the same identifier stop the import and leave local data intact. Sharing a save can share private chats and attachments. App provider credentials, plugin signing keys and unpublished drafts are excluded.

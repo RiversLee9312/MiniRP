@@ -7,7 +7,7 @@ internal sealed partial class PluginRuntime
     internal async Task<JsonNode?> CacheResearch(JsonObject environment, AgentAssets.ResearchScope research,
         JsonObject input, CancellationToken ct)
     {
-        var package = Volatile.Read(ref packages).Single(item => item.BuiltIn && item.Id == "base");
+        var package = catalog.Current.Single(item => item.BuiltIn && item.Id == "base");
         var handler = package.Bind("minirp://actions/minirp.base/hooks/research-cache");
         return await Invoke(new(package, handler, new() { ["name"] = "research.cache", ["input"] = input }, environment,
             Research: research), ct);

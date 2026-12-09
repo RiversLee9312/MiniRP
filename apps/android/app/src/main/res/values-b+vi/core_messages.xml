@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Cuộc trò chuyện đã thay đổi.</string>
+    <string name="core_error_choose_chat">Trước tiên hãy chọn một cuộc trò chuyện.</string>
+    <string name="core_error_preset_changed">Preset đã thay đổi.</string>
+    <string name="core_error_choose_preset">Trước tiên hãy chọn một preset.</string>
+    <string name="core_error_no_run">Không có lượt chạy bị gián đoạn nào để tiếp tục.</string>
+    <string name="core_error_empty_reply">Mô hình đã hoàn tất mà không hiển thị câu trả lời.</string>
+    <string name="core_error_prompt">Chọn một tác tử được hỗ trợ và nhập tối đa 16.000 ký tự.</string>
+    <string name="core_error_empty_message">Nhập văn bản hoặc thêm tệp đính kèm được hỗ trợ.</string>
+    <string name="core_error_copilot_unavailable">Copilot hiện không khả dụng.</string>
+    <string name="core_error_interaction_unavailable">Phản hồi tương tác không còn khả dụng.</string>
+    <string name="core_error_interaction_size">Dữ liệu của phản hồi tương tác quá lớn.</string>
+    <string name="core_error_preset_setup">Hoàn tất thiết lập preset bằng PresetAgent trước khi bắt đầu cuộc trò chuyện.</string>
+    <string name="core_error_attachment_limit">Chọn tối đa 20 tệp với tổng dung lượng không quá 16 MB.</string>
+    <string name="core_error_request_expired">Yêu cầu này đã hết hạn.</string>
+    <string name="core_error_language">Chọn ngôn ngữ hiển thị.</string>
+    <string name="core_error_operation">MiniRP không thể hoàn tất thao tác này.</string>
+    <string name="provider_authorization_failed">Nhà cung cấp từ chối yêu cầu. Hãy kiểm tra khóa API và quyền truy cập mô hình.</string>
+</resources>

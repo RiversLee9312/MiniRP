@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Razgovor je promijenjen.</string>
+    <string name="core_error_choose_chat">Prvo odaberite razgovor.</string>
+    <string name="core_error_preset_changed">Predložak je promijenjen.</string>
+    <string name="core_error_choose_preset">Prvo odaberite predložak.</string>
+    <string name="core_error_no_run">Nema prekinutog izvođenja koje se može nastaviti.</string>
+    <string name="core_error_empty_reply">Model je završio bez prikazanog odgovora.</string>
+    <string name="core_error_prompt">Odaberite podržanog agenta i unesite najviše 16 000 znakova.</string>
+    <string name="core_error_empty_message">Unesite tekst ili dodajte podržane privitke.</string>
+    <string name="core_error_copilot_unavailable">Copilot nije dostupan.</string>
+    <string name="core_error_interaction_unavailable">Interaktivni odgovor više nije dostupan.</string>
+    <string name="core_error_interaction_size">Podaci interaktivnog odgovora preveliki su.</string>
+    <string name="core_error_preset_setup">Dovršite postavljanje predloška uz PresetAgent prije nego što započnete razgovor.</string>
+    <string name="core_error_attachment_limit">Odaberite najviše 20 datoteka ukupne veličine do 16 MB.</string>
+    <string name="core_error_request_expired">Ovaj je zahtjev istekao.</string>
+    <string name="core_error_language">Odaberite jezik prikaza.</string>
+    <string name="core_error_operation">MiniRP nije mogao dovršiti ovu radnju.</string>
+    <string name="provider_authorization_failed">Pružatelj usluge odbio je zahtjev. Provjerite API ključ i pristup modelu.</string>
+</resources>

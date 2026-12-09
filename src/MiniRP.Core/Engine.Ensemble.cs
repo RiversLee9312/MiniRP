@@ -136,7 +136,7 @@ public sealed partial class Engine
     private void PostEnsembleMessage(string conversation, JsonObject message, bool notifyCharacters = true)
     {
         var activity = Volatile.Read(ref roomActivity);
-        IndexDisplayAssets(message, message.GetString("id"), conversation);
+        displayAssets.Index(Workspace, message, message.GetString("id"), conversation);
         var visible = (JsonObject)message.DeepClone();
         RemoveDeliveryMetadata(visible);
         var narrator = message.GetString("role") == "system" && message.GetString("speaker").Length > 0;

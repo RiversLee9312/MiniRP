@@ -18,6 +18,16 @@ internal static class ConversationTitle
         }
     }
 
+    public static string Display(JsonObject chat)
+    {
+        var name = chat.GetString("name", chat.GetString("title"));
+        if (name.Length > 0) return name;
+        var preview = chat.GetArray("messages").FirstOrDefault(item => item.GetString("role") == "user").GetString("content");
+        var end = Math.Min(preview.Length, 80);
+        if (end < preview.Length && char.IsHighSurrogate(preview[end - 1])) end--;
+        return preview[..end].Trim();
+    }
+
     public static string Transcript(JsonArray messages)
     {
         var chat = messages.Where(message => message.GetString("agent", "chat") == "chat" &&

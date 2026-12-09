@@ -12,26 +12,26 @@ using MiniRP.Protocol;
 
 namespace MiniRP.Cli;
 
-internal static class WebDesktop
+internal static partial class WebDesktop
 {
     private static readonly FileExtensionContentTypeProvider Types = new();
     private static readonly HashSet<string> Operations = new(StringComparer.Ordinal)
     {
-        "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "create_preset", "open_preset",
+        "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "search_chats", "create_preset", "open_preset",
         "resume_preset_interview", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused", "room_reading_speed", "select_ensemble_chat", "set_ensemble_presence", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "message", "system_message", "steer",
-        "retry_room_network", "retry_copilot_readiness", "agent_foreground",
+        "retry_room_network", "retry_copilot_readiness", "resume_run", "agent_foreground",
         "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset", "save_prompt", "save_search_mode",
         "model_help_send", "model_help_stop", "model_help_close",
         "reset_world", "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
         "plugin_setting", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
-        { "library_page", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
+        { "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
 
     public static string ContentType(string name) =>
         Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
 
-    public static async Task Run(WebSession session, bool noOpen, BrowserHost? windowBrowser)
+    public static async Task Run(WebSession session, bool noOpen, BrowserHost? windowBrowser, CancellationToken token)
     {
         if (!File.Exists(Path.Combine(WebSession.StaticRoot, "index.html")))
             throw new FileNotFoundException("Build the bundled Web UI with the desktop build script.");
@@ -50,144 +50,24 @@ internal static class WebDesktop
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 17_000_000);
         builder.Logging.ClearProviders();
         await using var app = builder.Build();
-        var host = "";
-        var sessionCookie = "";
-        app.Use(async (context, next) =>
-        {
-            if (context.Request.Host.Value != host ||
-                context.Request.Headers.Origin is { Count: > 0 } origin && origin.ToString() != "http://" + host)
-            {
-                context.Response.StatusCode = 403;
-                return;
-            }
-            context.Response.Headers.CacheControl = "no-store";
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            context.Response.Headers["Referrer-Policy"] = "no-referrer";
-            context.Response.Headers["Content-Security-Policy"] = context.Request.Path.StartsWithSegments("/openui")
-                ? "frame-ancestors 'self'"
-                : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-            if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Value == "/connect/" + secret)
-            {
-                context.Response.Cookies.Append(sessionCookie, secret,
-                    new CookieOptions { HttpOnly = true, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict, Path = "/" });
-                context.Response.Redirect("/");
-                return;
-            }
-            if (!context.Request.Cookies.TryGetValue(sessionCookie, out var cookie) || cookie != secret)
-            {
-                context.Response.StatusCode = 401;
-                await context.Response.WriteAsync("Open MiniRP using the URL printed in its terminal.");
-                return;
-            }
-            try { await next(context); }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
-            catch (Exception error) when (!context.Response.HasStarted &&
-                error is ArgumentException or InvalidOperationException or IOException or System.Text.Json.JsonException or OperationCanceledException)
-            {
-                context.Response.Clear();
-                context.Response.StatusCode = error is OperationCanceledException ? 408 : 400;
-                await WriteJson(context, JsonValues.Error(error is OperationCanceledException ? "The request timed out." : error.Message));
-            }
-        });
+        var access = new WebDesktopAccess(secret);
+        app.Use(access.Invoke);
 
         app.UseDefaultFiles();
         app.UseStaticFiles();
-        app.MapGet("/api/events", (HttpContext context) => Events(session, context, app.Lifetime.ApplicationStopping));
-        async Task Transcript(HttpContext context, string operation)
-        {
-            var command = new JsonObject { ["op"] = operation };
-            foreach (var key in new[] { "agent", "preset", "room", "conversation", "before", "after", "run" })
-                command[key] = context.Request.Query[key].ToString();
-            var locale = context.Request.Query["locale"].ToString();
-            if (locale.Length > 128 || locale.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-'))
-                throw new ArgumentException("Choose a display language.");
-            if (locale.Length > 0) command["locale"] = locale;
-            using var limit = Timeout(context, 30);
-            var page = await session.Query(command, limit.Token);
-            page.Remove("kind");
-            page.Remove("request");
-            await WriteJson(context, page);
-        }
-        app.MapGet("/api/transcript", (HttpContext context) => Transcript(context, "transcript_page"));
-        app.MapGet("/api/preset/activity", (HttpContext context) => Transcript(context, "preset_activity"));
-        app.MapGet("/api/ensemble/archive", (HttpContext context) => Transcript(context, "ensemble_archive"));
-        app.MapGet("/api/settings", (HttpContext context) => WriteJson(context, session.Settings.DesktopForSettings()));
-        app.MapPost("/api/settings", async (HttpContext context) =>
-        {
-            var settings = await ReadJson(context);
-            ValidateSettings(settings);
-            session.Settings.SaveDesktop(settings);
-            session.Send(session.Settings.Configure(web: true));
-            await WriteJson(context, new() { ["ok"] = true, ["settings"] = session.Settings.DesktopForSettings() });
-        });
-        app.MapPost("/api/preferences", async (HttpContext context) =>
-        {
-            var input = await ReadJson(context);
-            var theme = input.GetString("theme");
-            if (theme is not ("system_default" or "light" or "dark"))
-                throw new ArgumentException("Choose a display theme.");
-            var locale = input.GetString("locale");
-            if (locale.Length > 20 || locale.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
-                throw new ArgumentException("Choose a display language.");
-            session.Settings.SavePreferences(new()
-            {
-                ["locale"] = locale, ["theme"] = theme, ["thoughts"] = input.GetBoolean("thoughts"),
-                ["professionalMode"] = input.GetBoolean("professionalMode"),
-                ["readingSpeed"] = Math.Clamp(input.GetInt32("readingSpeed", 16), 4, 80)
-            });
-            await WriteJson(context, new() { ["ok"] = true });
-        });
-        app.MapPost("/api/preferences/copilot-minimize-hint", (HttpContext context) =>
-            WriteJson(context, new() { ["show"] = session.Settings.TryMarkCopilotMinimizeHintSeen() }));
-        app.MapPost("/api/command", async (HttpContext context) =>
-        {
-            var command = await ReadJson(context);
-            var operation = command.GetString("op");
-            if (!Operations.Contains(operation) || command.Any(pair => pair.Key.StartsWith('_') || pair.Key == "path"))
-                throw new ArgumentException("That workspace operation is unavailable.");
-            if (Queries.Contains(operation) || operation == "create_preset" && command.GetBoolean("open"))
-            {
-                using var limit = Timeout(context, operation == "models" ? 90 : 30);
-                await WriteJson(context, await session.Query(command, limit.Token));
-            }
-            else
-            {
-                if (operation == "agent_foreground")
-                    session.SetSurfaceVisibility(command.GetString("surface"), command.GetInt32("revision"), command.GetBoolean("visible"));
-                else session.Send(command);
-                await WriteJson(context, new() { ["ok"] = true });
-            }
-        });
-        app.MapPost("/api/attachments", async (HttpContext context) =>
-            await WriteJson(context, await session.StageAttachments((await context.Request.ReadFormAsync()).Files, context.RequestAborted)));
-        app.MapPost("/api/picker/{id}", async (HttpContext context, string id) =>
-        {
-            var picker = session.Picker(id) ?? throw new InvalidOperationException("This file request has expired.");
-            var files = (await context.Request.ReadFormAsync()).Files;
-            var result = await session.StageAttachments(files, context.RequestAborted, picker,
-                result => session.CompleteInteraction(id, result));
-            await WriteJson(context, result);
-        });
-        app.MapPost("/api/interactions/{id}", async (HttpContext context, string id) =>
-        {
-            if (!session.CompleteInteraction(id, await ReadJson(context)))
-                throw new InvalidOperationException("This request has expired.");
-            await WriteJson(context, new() { ["ok"] = true });
-        });
-        app.MapPost("/api/import/{type}", (HttpContext context, string type) => Import(session, context, type));
-        app.MapPost("/api/plugin-install/{id}", (HttpContext context, string id) => Install(session, context, id));
-        app.MapPost("/api/export", (HttpContext context) => Export(session, context));
-        app.MapGet("/api/asset", (HttpContext context) => Asset(session, context));
-        app.MapGet("/api/attachment/{id}", (HttpContext context, string id) => Attachment(session, context, id));
-        await app.StartAsync();
+        MapTranscriptEndpoints(app, session);
+        MapSettingsEndpoints(app, session);
+        MapCommandEndpoints(app, session);
+        MapFileEndpoints(app, session);
+        await app.StartAsync(token);
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        host = new Uri(address).Authority;
-        sessionCookie = "MiniRP-" + new Uri(address).Port;
+        access.Bind(new Uri(address));
         var url = address + "/connect/" + secret;
         Console.WriteLine("MiniRP WebUI: " + url);
         if (windowBrowser is not null && !noOpen)
         {
-            try { await windowBrowser.RunWindow(url, BrowserSetupUi.Desktop, app.Lifetime.ApplicationStopping); }
+            using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token, app.Lifetime.ApplicationStopping);
+            try { await windowBrowser.RunWindow(url, BrowserSetupUi.Desktop, stopping.Token); }
             finally
             {
                 app.Lifetime.StopApplication();
@@ -197,7 +77,7 @@ internal static class WebDesktop
         }
         Console.WriteLine("Press Ctrl+C to stop MiniRP.");
         if (!noOpen) OpenBrowser(url);
-        await app.WaitForShutdownAsync();
+        await app.WaitForShutdownAsync(token);
     }
 
     private static async Task Events(WebSession session, HttpContext context, CancellationToken stopping)
@@ -205,7 +85,8 @@ internal static class WebDesktop
         context.Response.ContentType = "text/event-stream";
         context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping, context.RequestAborted);
-        var surface = context.Request.Query["surface"] == "1" ? session.OpenSurface() : null;
+        var client = Guid.TryParseExact(context.Request.Query["client"].ToString(), "D", out var id) ? id.ToString("D") : "";
+        var surface = context.Request.Query["surface"] == "1" ? session.OpenSurface(client) : null;
         try
         {
             if (surface is not null)
@@ -215,7 +96,8 @@ internal static class WebDesktop
             }
             await foreach (var batch in session.Listen(lifetime.Token))
             {
-                var data = string.Join(',', batch.Select(JsonValues.Serialize));
+                var data = string.Join(',', batch.Where(item => !item.ContainsKey("web_locale") || item.GetString("web_client") == client)
+                    .Select(JsonValues.Serialize));
                 await context.Response.WriteAsync("data: [" + data + "]\n\n", lifetime.Token);
                 await context.Response.Body.FlushAsync(lifetime.Token);
             }
@@ -226,7 +108,7 @@ internal static class WebDesktop
 
     private static async Task Import(WebSession session, HttpContext context, string type)
     {
-        if (type is not ("preset" or "save" or "plugin")) throw new ArgumentException("Choose a supported archive type.");
+        if (type is not ("preset" or "save" or "room" or "plugin")) throw new ArgumentException("Choose a supported archive type.");
         var id = Guid.NewGuid().ToString("N");
         var path = Path.Combine(session.Staging.FullName, id + "." + type);
         using var limit = Timeout(context, 300);
@@ -236,6 +118,7 @@ internal static class WebDesktop
             await UploadArchive(context, path, limit.Token);
             var request = new JsonObject { ["op"] = type == "plugin" ? "plugin_inspect" : "archive_import",
                 ["path"] = path, ["type"] = type };
+            AddWebClient(context, request);
             var result = (JsonObject)(await session.Query(request, limit.Token)).DeepClone();
             if (type == "plugin")
             {
@@ -243,6 +126,12 @@ internal static class WebDesktop
                 keep = true;
             }
             await WriteJson(context, result);
+        }
+        catch (Exception error) when (type != "plugin" &&
+            error is ArgumentException or InvalidOperationException or IOException or System.Text.Json.JsonException)
+        {
+            context.Response.StatusCode = 400;
+            await WriteJson(context, new() { ["code"] = "workspace_import_failed" });
         }
         finally { if (!keep) File.Delete(path); }
     }
@@ -387,7 +276,13 @@ internal static class WebDesktop
                 throw new ArgumentException("Choose an existing provider for each model.");
     }
 
-    private static Task WriteJson(HttpContext context, JsonObject json)
+    private static void AddWebClient(HttpContext context, JsonObject command)
+    {
+        if (Guid.TryParseExact(context.Request.Headers["X-MiniRP-Client"].ToString(), "D", out var client))
+            command["_web_client"] = client.ToString("D");
+    }
+
+    internal static Task WriteJson(HttpContext context, JsonObject json)
     {
         context.Response.ContentType = "application/json; charset=utf-8";
         return context.Response.WriteAsync(JsonValues.Serialize(json), context.RequestAborted);

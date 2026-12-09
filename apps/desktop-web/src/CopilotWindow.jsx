@@ -219,6 +219,17 @@ export function CopilotWindow({ info, open, visible, t }) {
     right: document.documentElement.dir === "rtl", bottom: true,
   }));
   const [position, setPosition] = useState(null);
+  const windowRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const button = windowRef.current;
+    const parent = button.parentElement;
+    const measure = () => parent.style.setProperty("--copilot-window-height", button.offsetHeight + "px");
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(button);
+    return () => { observer.disconnect(); parent.style.removeProperty("--copilot-window-height"); };
+  }, [visible]);
   const drag = useRef(null);
   const ignoreClick = useRef(false);
 
@@ -278,7 +289,7 @@ export function CopilotWindow({ info, open, visible, t }) {
     : text === info.preview ? [info.preview_reveal_ms, info.previewStarted]
     : text === info.status ? [info.status_reveal_ms, info.statusStarted] : [];
   const preview = useRevealedText(text, revealMs, started) ?? text;
-  return <button type="button" className="copilot-window" hidden={!visible} data-right={corner.right} data-bottom={corner.bottom}
+  return <button ref={windowRef} type="button" className="copilot-window" hidden={!visible} data-right={corner.right} data-bottom={corner.bottom}
     data-dragging={Boolean(position)} style={position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined}
     onClick={event => { if (!ignoreClick.current || event.detail === 0) open(); }}
     onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={endDrag}

@@ -80,7 +80,7 @@ Les agents peuvent activer séparément `ffprobe` et `ffmpeg` pour lire les mét
 
 ## Lancer la version de bureau
 
-Le même programme `minirp` fournit le terminal et la WebUI. L’exécution directe ouvre le terminal ; saisissez `/web` pour passer au navigateur. `minirp --web` ouvre directement la WebUI. Ajoutez `--no-open` pour afficher uniquement le lien. Un port de bouclage local et un lien sont créés à chaque lancement ; Ctrl+C arrête l’hôte. TUI et WebUI partagent l’espace de travail indiqué.
+Le même programme `minirp` fournit le terminal et la WebUI. L’exécution directe ouvre le terminal ; saisissez `/web` pour passer au navigateur. `minirp --web` ouvre directement la WebUI. Ajoutez `--no-open` pour afficher uniquement le lien. Un port de bouclage local et un lien sont créés à chaque lancement ; Ctrl+C arrête l’hôte. Le terminal et la WebUI utilisent un service de bureau distinct. Chaque espace de travail accepte une seule interface active à la fois.
 
 La compilation exige .NET SDK 10.0.400, Node.js 24, Python 3 et CMake. Sur Windows, ajoutez les outils de compilation C++ pour bureau de Visual Studio. Linux ou WSL nécessitent clang, les en-têtes de développement zlib et les outils d’édition de liens C/C++ standard. Les scripts compilent un hôte léger avec une version fixe du SDK CEF ; il est inclus dans le paquet. Les accès via API ou cache ne démarrent pas le navigateur de récupération.
 
@@ -253,7 +253,7 @@ Les conversations de l’ancien format Python sont importées automatiquement. U
 - Le JSONL est en UTF-8. La première ligne indique le type de transcription et la source. Chaque ligne suivante consigne un message, un raisonnement, un appel d’outil et son résultat, une carte ou l’état d’un sous-agent. Les pièces jointes ne comportent que nom et type de média. Vérifiez avant partage : l’export peut contenir des conversations privées.
 - Dans la liste Android, un appui long sur un Room exporte ce Room. Pour une distribution, toutes ses conversations sont incluses.
 - Dans la liste des scénarios Android, un appui long exporte un scénario ou une sauvegarde. Le scénario contient configuration et extensions associées. La sauvegarde ajoute Room, sessions, pièces jointes, instantanés de branches et données d’extensions dans leur portée.
-- Sur Android ou la WebUI, ouvrez le sélecteur de scénarios et choisissez « Importer… » en bas pour sélectionner le type ou consulter les instructions.
+- Sur Android ou la WebUI, ouvrez le sélecteur de scénarios et choisissez « Importer… » en bas pour sélectionner le type ou consulter les instructions. La WebUI de bureau peut importer directement les archives de discussion `.minirp-room`.
 - Sur ordinateur, sélectionnez le scénario ou le Room, puis utilisez `/export-room <文件>`, `/export-preset <文件>` ou `/export-save <文件>`. Pour restaurer : `/import-preset <文件>` ou `/import-save <文件>`.
 
 L’import conserve les UUID et les signatures. En cas d’identifiant identique avec contenu divergent, il s’arrête en préservant les données locales. Partager une sauvegarde peut divulguer chats et pièces jointes privés. Les identifiants d’accès aux fournisseurs, les clés privées de signature et les brouillons non publiés sont exclus de l’export.

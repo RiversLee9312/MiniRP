@@ -146,5 +146,5 @@ try {
   await browser.close();
   child.kill();
   await exited;
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 10 });
 }

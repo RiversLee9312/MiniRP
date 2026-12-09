@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">संभाषण बदलले आहे.</string>
+    <string name="core_error_choose_chat">आधी एखादी चॅट निवडा.</string>
+    <string name="core_error_preset_changed">प्रीसेट बदलला आहे.</string>
+    <string name="core_error_choose_preset">आधी एखादा प्रीसेट निवडा.</string>
+    <string name="core_error_no_run">पुन्हा सुरू करण्यासाठी कोणतेही थांबलेले काम नाही.</string>
+    <string name="core_error_empty_reply">मॉडेलने दिसणारे उत्तर न देता काम संपवले.</string>
+    <string name="core_error_prompt">समर्थित एजंट निवडा आणि जास्तीत जास्त १६,००० अक्षरे टाका.</string>
+    <string name="core_error_empty_message">मजकूर टाका किंवा समर्थित संलग्नके जोडा.</string>
+    <string name="core_error_copilot_unavailable">Copilot उपलब्ध नाही.</string>
+    <string name="core_error_interaction_unavailable">परस्परसंवादी उत्तर आता उपलब्ध नाही.</string>
+    <string name="core_error_interaction_size">परस्परसंवादी उत्तराचा डेटा खूप मोठा आहे.</string>
+    <string name="core_error_preset_setup">चॅट सुरू करण्यापूर्वी PresetAgent वापरून प्रीसेटचे सेटअप पूर्ण करा.</string>
+    <string name="core_error_attachment_limit">एकूण 16 एमबीपर्यंतच्या जास्तीत जास्त 20 फाइल निवडा.</string>
+    <string name="core_error_request_expired">या विनंतीची मुदत संपली आहे.</string>
+    <string name="core_error_language">इंटरफेसची भाषा निवडा.</string>
+    <string name="core_error_operation">MiniRP ला ही कृती पूर्ण करता आली नाही.</string>
+    <string name="provider_authorization_failed">सेवा पुरवठादाराने विनंती नाकारली. API की आणि मॉडेलचा अॅक्सेस तपासा.</string>
+</resources>

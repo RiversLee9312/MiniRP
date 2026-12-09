@@ -172,12 +172,12 @@ internal sealed partial class PluginRuntime
 
     internal static IReadOnlyDictionary<string, AgentTemplate> DefaultAgentTemplates => defaultAgentTemplates.Value;
 
-    internal IEnumerable<string> TemplateUrls(string preset) => Volatile.Read(ref packages)
+    internal IEnumerable<string> TemplateUrls(string preset) => catalog.Current
         .Where(package => Available(package, preset)).SelectMany(package => package.Manifest.GetArray("agentTemplates").Select(item => JsonValues.GetText(item)));
 
     internal async Task<AgentTemplate> ReadAgentTemplate(string url, string preset, CancellationToken ct)
     {
-        var owner = Volatile.Read(ref packages).FirstOrDefault(package => Available(package, preset) &&
+        var owner = catalog.Current.FirstOrDefault(package => Available(package, preset) &&
             package.Manifest.GetArray("agentTemplates").Any(item => JsonValues.GetText(item) == url))
             ?? throw new UnauthorizedAccessException("Choose an available declared template in this preset.");
         var asset = OpenAgentAsset(url, owner.PackageName, owner.Signer, new() { ["preset"] = preset });

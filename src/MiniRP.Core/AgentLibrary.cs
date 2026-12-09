@@ -24,7 +24,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
             foreach (var tool in RoomFacts.CompatibilityTools()) tools.AddNode(tool);
         if (role is "preset" or "plugin")
             tools.AddNode(Tools.Define("read_manual",
-                "Read or search within the bundled MiniRP documentation. Each result includes its Asset URL.",
+                "Read bundled MiniRP documentation. Use topic and query for a focused excerpt. For more of the same passage, pass next_offset as offset and omit query.",
                 new() { ["topic"] = Tools.String(), ["query"] = Tools.String(), ["offset"] = Tools.Integer(), ["length"] = Tools.Integer() }));
         return new(Name, "Read and edit knowledge, world facts, cached web research, and plugin libraries. Each library owner sets its access rules.", tools,
             async (name, args, ct) =>

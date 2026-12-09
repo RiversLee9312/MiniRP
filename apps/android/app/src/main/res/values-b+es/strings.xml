@@ -142,11 +142,13 @@
     <string name="agentic_search">Búsqueda del agente</string>
     <string name="agentic_search_hint">Si está desactivada, el modelo del chat realiza la búsqueda directamente.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d acciones</item>
+        <item quantity="one">%1$d acción</item>
+        <item quantity="many">%1$d acciones</item>
         <item quantity="other">%1$d acciones</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modelos</item>
+        <item quantity="one">%1$d modelo</item>
+        <item quantity="many">%1$d modelos</item>
         <item quantity="other">%1$d modelos</item>
     </plurals>
     <string name="latest_message">Mensaje más reciente</string>

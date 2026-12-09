@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Разговор је промењен.</string>
+    <string name="core_error_choose_chat">Прво изаберите разговор.</string>
+    <string name="core_error_preset_changed">Предложак је промењен.</string>
+    <string name="core_error_choose_preset">Прво изаберите предложак.</string>
+    <string name="core_error_no_run">Нема прекинутог извршавања које можете наставити.</string>
+    <string name="core_error_empty_reply">Модел је завршио рад без приказаног одговора.</string>
+    <string name="core_error_prompt">Изаберите подржаног агента и унесите највише 16.000 знакова.</string>
+    <string name="core_error_empty_message">Унесите текст или додајте подржане прилоге.</string>
+    <string name="core_error_copilot_unavailable">Copilot није доступан.</string>
+    <string name="core_error_interaction_unavailable">Интерактивни одговор више није доступан.</string>
+    <string name="core_error_interaction_size">Подаци интерактивног одговора су превелики.</string>
+    <string name="core_error_preset_setup">Довршите подешавање предлошка уз PresetAgent пре него што започнете разговор.</string>
+    <string name="core_error_attachment_limit">Изаберите до 20 датотека укупне величине до 16 MB.</string>
+    <string name="core_error_request_expired">Овај захтев је истекао.</string>
+    <string name="core_error_language">Изаберите језик приказа.</string>
+    <string name="core_error_operation">MiniRP није могао да доврши ову радњу.</string>
+    <string name="provider_authorization_failed">Добављач је одбио захтев. Проверите API кључ и приступ моделу.</string>
+</resources>

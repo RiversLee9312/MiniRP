@@ -63,9 +63,9 @@ internal fun RoomPageNavigation(
             invalidRoom -> navigation.popBackStack<AppRoute.Chat>(inclusive = false)
             invalidScene || invalidCamera -> navigation.popPage(entry)
             !ensemble -> Unit
-            route == AppRoute.Chat -> model.displayEnsemblePage(state.chatId)
-            scene != null -> model.displayEnsemblePage(state.chatId, conversation = scene)
-            route is AppRoute.Copilot && state.copilot.enabled -> model.displayEnsemblePage(route.room, followCopilot = true)
+            route == AppRoute.Chat -> model.roomActions.display(state.chatId)
+            scene != null -> model.roomActions.display(state.chatId, conversation = scene)
+            route is AppRoute.Copilot && state.copilot.enabled -> model.roomActions.display(route.room, followCopilot = true)
             else -> Unit
         }
     }

@@ -397,7 +397,7 @@ try {
   const copyMessage = page.getByRole("menuitem", { name: "Copy", exact: true });
   assert.equal(await copyMessage.locator(".symbol").textContent(), "content_copy");
   await copyMessage.click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "I reach the bridge.");
+  await page.waitForFunction(async (text) => await navigator.clipboard.readText() === text, "I reach the bridge.");
   await page.setViewportSize({ width: 460, height: 760 });
   await page.locator(".toolbar-actions").getByRole("button", { name: "Copilot history", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Copilot history" });

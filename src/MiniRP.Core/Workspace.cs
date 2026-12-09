@@ -74,7 +74,7 @@ public sealed class Workspace
     }
     public JsonArray Chats(string preset) => new(ChatEntries(preset).OrderByDescending(item => item.GetString("updated_at")).ToArray());
 
-    internal IEnumerable<JsonNode> ChatEntries(string preset)
+    internal IEnumerable<JsonNode> ChatEntries(string preset, string? query = null, CancellationToken ct = default)
     {
         WorkspaceIds.Require(preset);
         var path = Path.Combine(Root, "conversations", preset);
@@ -85,6 +85,7 @@ public sealed class Workspace
 
         foreach (var file in Directory.EnumerateFiles(path, "*.json"))
         {
+            ct.ThrowIfCancellationRequested();
             var id = Path.GetFileNameWithoutExtension(file);
             if (!WorkspaceIds.IsValid(id)) continue;
             JsonObject? chat = null;
@@ -98,18 +99,24 @@ public sealed class Workspace
             if (chat is not null)
             {
                 ConversationTitle.ClearLegacyTitle(chat);
-                var display = chat.GetString("name", chat.GetString("title"));
-                if (display.Length == 0)
-                {
-                    var preview = chat.GetArray("messages").FirstOrDefault(item => item.GetString("role") == "user").GetString("content");
-                    var end = Math.Min(preview.Length, 80);
-                    if (end < preview.Length && char.IsHighSurrogate(preview[end - 1])) end--;
-                    display = preview[..end];
-                }
-                yield return new JsonObject { ["id"] = id, ["name"] = display, ["updated_at"] = chat.GetString("updated_at", File.GetLastWriteTimeUtc(file).ToString("O")) };
+                if (query is not null && !MatchesChat(chat, query)) continue;
+                yield return new JsonObject { ["id"] = id, ["name"] = ConversationTitle.Display(chat),
+                    ["ensemble"] = chat.GetString("mode") == "ensemble" || chat["ensemble"] is JsonObject,
+                    ["untitled_branch"] = chat.GetString("name").Length == 0 && chat.GetString("parent_chat").Length > 0,
+                    ["updated_at"] = chat.GetString("updated_at", File.GetLastWriteTimeUtc(file).ToString("O")) };
             }
         }
     }
+    private static bool MatchesChat(JsonObject chat, string query)
+    {
+        bool Contains(string value) => value.Contains(query, StringComparison.OrdinalIgnoreCase);
+        bool MatchesMessage(JsonNode? item) => Contains(item.GetString("content")) || Contains(item.GetString("reply"));
+        if (Contains(ConversationTitle.Display(chat)) || chat.GetArray("messages").Any(MatchesMessage)) return true;
+        var room = chat.GetObject("ensemble");
+        return new[] { "chats", "private_chats", "archived_chats" }.SelectMany(room.GetArray)
+            .Any(scene => Contains(scene.GetString("name")) || scene.GetArray("messages").Any(MatchesMessage));
+    }
+
     public void Select(string preset, string? chat)
     {
         UsePreset(preset);

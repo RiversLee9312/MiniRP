@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Obrolan telah berubah.</string>
+    <string name="core_error_choose_chat">Pilih obrolan terlebih dahulu.</string>
+    <string name="core_error_preset_changed">Preset telah berubah.</string>
+    <string name="core_error_choose_preset">Pilih preset terlebih dahulu.</string>
+    <string name="core_error_no_run">Tidak ada proses terputus yang dapat dilanjutkan.</string>
+    <string name="core_error_empty_reply">Model selesai tanpa menampilkan balasan.</string>
+    <string name="core_error_prompt">Pilih agen yang didukung dan masukkan maksimal 16.000 karakter.</string>
+    <string name="core_error_empty_message">Masukkan teks atau tambahkan lampiran yang didukung.</string>
+    <string name="core_error_copilot_unavailable">Copilot tidak tersedia.</string>
+    <string name="core_error_interaction_unavailable">Balasan interaktif tidak lagi tersedia.</string>
+    <string name="core_error_interaction_size">Data balasan interaktif terlalu besar.</string>
+    <string name="core_error_preset_setup">Selesaikan penyiapan preset dengan PresetAgent sebelum memulai percakapan.</string>
+    <string name="core_error_attachment_limit">Pilih hingga 20 berkas dengan ukuran total maksimal 16 MB.</string>
+    <string name="core_error_request_expired">Permintaan ini telah kedaluwarsa.</string>
+    <string name="core_error_language">Pilih bahasa tampilan.</string>
+    <string name="core_error_operation">MiniRP tidak dapat menyelesaikan tindakan ini.</string>
+    <string name="provider_authorization_failed">Penyedia menolak permintaan. Periksa kunci API dan akses model.</string>
+</resources>

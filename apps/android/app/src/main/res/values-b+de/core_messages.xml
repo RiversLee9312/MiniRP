@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">Die Unterhaltung wurde gewechselt.</string>
+    <string name="core_error_choose_chat">Wähle zuerst einen Chat aus.</string>
+    <string name="core_error_preset_changed">Die Voreinstellung wurde gewechselt.</string>
+    <string name="core_error_choose_preset">Wähle zuerst eine Voreinstellung aus.</string>
+    <string name="core_error_no_run">Es gibt keinen unterbrochenen Lauf, der fortgesetzt werden kann.</string>
+    <string name="core_error_empty_reply">Das Modell hat keine sichtbare Antwort ausgegeben.</string>
+    <string name="core_error_prompt">Wähle einen unterstützten Agenten aus und gib höchstens 16.000 Zeichen ein.</string>
+    <string name="core_error_empty_message">Gib Text ein oder füge unterstützte Anhänge hinzu.</string>
+    <string name="core_error_copilot_unavailable">Copilot ist nicht verfügbar.</string>
+    <string name="core_error_interaction_unavailable">Die interaktive Antwort ist nicht mehr verfügbar.</string>
+    <string name="core_error_interaction_size">Die Daten der interaktiven Antwort sind zu groß.</string>
+    <string name="core_error_preset_setup">Richte die Voreinstellung mit PresetAgent fertig ein, bevor du einen Chat startest.</string>
+    <string name="core_error_attachment_limit">Wähle bis zu 20 Dateien mit insgesamt höchstens 16 MB aus.</string>
+    <string name="core_error_request_expired">Diese Anfrage ist abgelaufen.</string>
+    <string name="core_error_language">Wähle eine Anzeigesprache aus.</string>
+    <string name="core_error_operation">MiniRP konnte diese Aktion nicht abschließen.</string>
+    <string name="provider_authorization_failed">Der Anbieter hat die Anfrage abgelehnt. Prüfe den API-Schlüssel und den Modellzugriff.</string>
+</resources>

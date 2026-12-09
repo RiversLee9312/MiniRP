@@ -230,147 +230,37 @@ public sealed partial class MemoryDb : IDisposable
 
     public JsonObject Call(string name, JsonObject args)
     {
-        lock (_gate)
+        lock (_gate) return MemoryTools.Execute(this, name, args);
+    }
+
+    internal bool CanSearchIndex(string prefix, bool notesOnly) =>
+        _fts && (notesOnly || prefix.StartsWith(HistoryMessages, StringComparison.Ordinal) || prefix.Length > 0 && prefix[0] != '_');
+
+    internal JsonObject DeleteEntry(string key, int? expectedRevision)
+    {
+        ValidateKey(key, false);
+        Execute("BEGIN IMMEDIATE");
+        try
         {
-            var key = args.GetString("key");
-            var limit = Math.Clamp(args.GetInt32("limit", 30), 1, 200);
-            var rows = new JsonArray();
-            if (name == "db_list")
+            var row = Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault();
+            if (row is null || expectedRevision is null || int.Parse(row["revision"]) != expectedRevision)
             {
-                var prefix = args.GetString("prefix");
-                var result = Query("SELECT key,revision,length(content) AS chars,substr(content,1,220) AS snippet FROM entries WHERE substr(key,1,?)=? AND key>? AND (?=0 OR substr(key,1,1)<>'_') ORDER BY key LIMIT ?", prefix.EnumerateRunes().Count(), prefix, args.GetString("after"), args.GetBoolean("notes_only") ? 1 : 0, limit + 1);
-                foreach (var row in result.Take(limit))
-                {
-                    rows.AddNode(new JsonObject { ["key"] = row["key"], ["revision"] = int.Parse(row["revision"]), ["chars"] = int.Parse(row["chars"]), ["snippet"] = row["snippet"] });
-                }
-
-                return new()
-                {
-                    ["entries"] = rows,
-                    ["next_after"] = result.Count > limit ? result[limit - 1]["key"] : null
-                };
+                throw new InvalidOperationException("revision conflict");
             }
-            if (name == "db_read")
+            Execute("DELETE FROM entries WHERE key=?", key);
+            if (_fts)
             {
-                var row = Query("SELECT content,revision FROM entries WHERE key=?", key).FirstOrDefault() ?? throw new InvalidOperationException("entry not found");
-                var body = row["content"];
-                var start = Math.Clamp(args.GetInt32("start"), 0, body.Length);
-                if (start > 0 && start < body.Length && char.IsLowSurrogate(body[start]) && char.IsHighSurrogate(body[start - 1]))
-                {
-                    start--;
-                }
-
-                var end = Math.Min(body.Length, start + Math.Clamp(args.GetInt32("length", 12000), 1, 64000));
-                if (end > 0 && end < body.Length && char.IsHighSurrogate(body[end - 1]) && char.IsLowSurrogate(body[end]))
-                {
-                    end++;
-                }
-
-                return new()
-                {
-                    ["key"] = key,
-                    ["revision"] = int.Parse(row["revision"]),
-                    ["content"] = body[start..end],
-                    ["total_chars"] = body.Length,
-                    ["start"] = start,
-                    ["next_offset"] = end < body.Length ? end : null
-                };
-            }
-            if (name == "db_write")
-            {
-                return Write(key, args.GetString("content"), args.ContainsKey("expected_revision") ? args.GetInt32("expected_revision") : null);
+                Execute("DELETE FROM entry_search WHERE key=?", key);
             }
 
-            if (name == "db_patch")
-            {
-                var row = Query("SELECT content,revision FROM entries WHERE key=?", key).FirstOrDefault() ?? throw new InvalidOperationException("entry not found");
-                var old = args.GetString("old_string");
-                if (old.Length == 0 || !row["content"].Contains(old, StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException("old_string not found");
-                }
-
-                if (!args.GetBoolean("replace_all") && row["content"].IndexOf(old, StringComparison.Ordinal) != row["content"].LastIndexOf(old, StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException("old_string is not unique");
-                }
-
-                var revision = int.Parse(row["revision"]);
-                if (args.ContainsKey("expected_revision") && args.GetInt32("expected_revision") != revision)
-                {
-                    throw new InvalidOperationException("revision conflict");
-                }
-
-                return Write(key, row["content"].Replace(old, args.GetString("new_string"), StringComparison.Ordinal), revision);
-            }
-            if (name == "db_delete")
-            {
-                ValidateKey(key, false);
-                Execute("BEGIN IMMEDIATE");
-                try
-                {
-                    var row = Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault();
-                    if (row is null || !args.ContainsKey("expected_revision") || int.Parse(row["revision"]) != args.GetInt32("expected_revision"))
-                    {
-                        throw new InvalidOperationException("revision conflict");
-                    }
-                    Execute("DELETE FROM entries WHERE key=?", key);
-                    if (_fts)
-                    {
-                        Execute("DELETE FROM entry_search WHERE key=?", key);
-                    }
-
-                    Execute("COMMIT");
-                }
-                catch { Execute("ROLLBACK"); throw; }
-                return new()
-                {
-                    ["deleted"] = true,
-                    ["key"] = key
-                };
-            }
-            if (name == "db_search")
-            {
-                var query = args.GetString("query");
-                if (query.Length == 0)
-                {
-                    throw new InvalidOperationException("query required");
-                }
-
-                var scope = args.GetString("scope", "all");
-                if (scope is not ("all" or "keys" or "content"))
-                {
-                    throw new InvalidOperationException("invalid scope");
-                }
-
-                var prefix = args.GetString("prefix");
-                var notesOnly = args.GetBoolean("notes_only");
-                var useFts = _fts && (notesOnly || prefix.StartsWith(HistoryMessages, StringComparison.Ordinal) ||
-                    prefix.Length > 0 && prefix[0] != '_') && query.EnumerateRunes().Count() >= 3;
-                var expression = (scope == "keys" ? "key : " : scope == "content" ? "content : " : "") + "\"" + query.Replace("\"", "\"\"") + "\"";
-                var condition = useFts ? "key IN (SELECT key FROM entry_search WHERE entry_search MATCH ?)" : scope switch
-                {
-                    "keys" => "instr(lower(key),lower(?))>0",
-                    "content" => "instr(lower(content),lower(?))>0",
-                    _ => "instr(lower(key||char(10)||content),lower(?))>0"
-                };
-                var offset = Math.Max(0, args.GetInt32("offset"));
-                var order = args.GetBoolean("newest_first") ? "updated_at DESC, key DESC" : "key";
-                var result = Query("SELECT key,revision,substr(content,max(1,instr(lower(content),lower(?))-60),220) AS snippet FROM entries WHERE " + condition + " AND substr(key,1,?)=? AND (?=0 OR substr(key,1,1)<>'_') ORDER BY " + order + " LIMIT ? OFFSET ?", query, useFts ? expression : query, prefix.EnumerateRunes().Count(), prefix, notesOnly ? 1 : 0, limit + 1, offset);
-                foreach (var row in result.Take(limit))
-                {
-                    rows.AddNode(new JsonObject { ["key"] = row["key"], ["revision"] = int.Parse(row["revision"]), ["snippet"] = row["snippet"] });
-                }
-
-                return new()
-                {
-                    ["matches"] = rows,
-                    ["next_offset"] = result.Count > limit ? offset + limit : null,
-                    ["algorithm"] = useFts ? "fts5_trigram" : "literal_scan"
-                };
-            }
-            throw new InvalidOperationException("unknown DB tool");
+            Execute("COMMIT");
         }
+        catch { Execute("ROLLBACK"); throw; }
+        return new()
+        {
+            ["deleted"] = true,
+            ["key"] = key
+        };
     }
 
     private static void ValidateKey(string key, bool internalWrite)

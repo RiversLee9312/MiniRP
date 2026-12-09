@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 /// <summary>Messages addressed to the active turn. Only the model stream is interrupted.</summary>
 internal sealed class TurnInbox(string chat, string session, Func<JsonObject, string?> deliveryId, bool keepOpen = false,
     string conversation = "", string preset = "", Action<JsonObject>? queued = null, bool interruptGeneration = true,
-    Func<JsonObject, bool>? acceptsSteer = null, Func<bool>? readsSteers = null, Action<JsonObject>? accepted = null)
+    Func<JsonObject, bool>? acceptsSteer = null, Func<bool>? readsSteers = null, Action<JsonObject>? accepted = null, string? interactionId = null)
 {
     internal const string QueuedBlockId = "_steer_block";
     public string Agent => session;
@@ -35,6 +35,8 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
             if (message.GetString("_notification_type") == "lifecycle") input["_notification_type"] = "lifecycle";
             if (message.GetBoolean("_harness_hidden")) input["_harness_hidden"] = true;
             if (message["attachments"] is JsonArray files) input["attachments"] = files.DeepClone();
+            if (interactionId is not null && input.GetString("role") == "user" && !input.ContainsKey("_notification_type"))
+                input[InteractiveRun.MessageKey] = interactionId;
             AgentSession.StoreSteer(database, id, input);
         }
         try

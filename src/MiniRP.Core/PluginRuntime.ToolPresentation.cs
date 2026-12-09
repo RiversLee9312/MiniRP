@@ -35,7 +35,7 @@ internal sealed partial class PluginRuntime
     private ToolPresentation? PresentTool(PluginPackage package, string preset, string skill, JsonObject declaration,
         string name, string phase, string text, bool plain, string? locale)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             if (!IsCurrent(package) || !Available(package, preset)) return null;
             var id = declaration.GetObject("presentation").GetString(phase);
@@ -47,9 +47,9 @@ internal sealed partial class PluginRuntime
     internal (JsonObject Origin, JsonObject? Arguments, JsonObject? Result)? LegacyBuiltInToolTrace(string preset, string tool,
         string agent, bool plain)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
-            foreach (var package in Volatile.Read(ref packages).Where(package => package.BuiltIn && Available(package, preset)))
+            foreach (var package in catalog.Current.Where(package => package.BuiltIn && Available(package, preset)))
             foreach (var skill in package.Manifest.GetArray("skills"))
             {
                 if (!skill.GetArray("agents").Any(role => JsonValues.GetText(role) == agent)) continue;
@@ -69,7 +69,7 @@ internal sealed partial class PluginRuntime
     private (PluginPackage Package, JsonObject Skill, JsonNode? Tool, string? NativeAlias)? ResolveToolTrace(
         JsonObject reference, string preset, string tool, string agent)
     {
-        var package = Volatile.Read(ref packages).FirstOrDefault(item => (item.Signed || item.BuiltIn) &&
+        var package = catalog.Current.FirstOrDefault(item => (item.Signed || item.BuiltIn) &&
             item.PackageName == PluginUrls.CanonicalPackage(reference.GetString("package")) && item.Signer == reference.GetString("signer"));
         if (package is null || !Available(package, preset) || agent == "plugin" && !package.BuiltIn) return null;
         var skillId = reference.GetString("skill");
@@ -93,7 +93,7 @@ internal sealed partial class PluginRuntime
     internal (string? Title, string? SkillTitle, string? NativeAlias)? ReadToolTraceLabels(
         JsonObject origin, string preset, string tool, string agent, string? locale)
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             if (ResolveToolTrace(origin, preset, tool, agent) is not { } resolved) return null;
             var (package, skill, declaration, nativeAlias) = resolved;
@@ -114,7 +114,7 @@ internal sealed partial class PluginRuntime
     internal JsonObject? ReadToolPresentation(JsonObject reference, string preset, string tool, string phase, string text,
         string? locale, string agent = "")
     {
-        lock (packageGate)
+        lock (PackageGate)
         {
             if (ResolveToolTrace(reference, preset, tool, agent) is not { } resolved) return null;
             var (package, _, declaration, _) = resolved;

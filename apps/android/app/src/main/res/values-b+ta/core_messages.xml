@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">உரையாடல் மாறிவிட்டது.</string>
+    <string name="core_error_choose_chat">முதலில் ஓர் அரட்டையைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="core_error_preset_changed">முன்னமைவு மாறிவிட்டது.</string>
+    <string name="core_error_choose_preset">முதலில் ஒரு முன்னமைவைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="core_error_no_run">மீண்டும் தொடரக்கூடிய இடைநிறுத்தப்பட்ட இயக்கம் எதுவும் இல்லை.</string>
+    <string name="core_error_empty_reply">காணக்கூடிய பதிலை அளிக்காமல் மாதிரி செயல்பாட்டை முடித்தது.</string>
+    <string name="core_error_prompt">ஆதரிக்கப்படும் முகவரைத் தேர்ந்தெடுத்து, அதிகபட்சம் 16,000 எழுத்துகளை உள்ளிடவும்.</string>
+    <string name="core_error_empty_message">உரையை உள்ளிடவும் அல்லது ஆதரிக்கப்படும் இணைப்புகளைச் சேர்க்கவும்.</string>
+    <string name="core_error_copilot_unavailable">Copilot கிடைக்கவில்லை.</string>
+    <string name="core_error_interaction_unavailable">ஊடாடும் பதில் இனி கிடைக்காது.</string>
+    <string name="core_error_interaction_size">ஊடாடும் பதிலின் தரவு மிகவும் பெரியது.</string>
+    <string name="core_error_preset_setup">அரட்டையைத் தொடங்கும் முன் PresetAgent மூலம் முன்னமைவை அமைத்து முடியுங்கள்.</string>
+    <string name="core_error_attachment_limit">மொத்த அளவு 16 MB ஐத் தாண்டாமல் 20 கோப்புகள் வரை தேர்ந்தெடுக்கவும்.</string>
+    <string name="core_error_request_expired">இந்தக் கோரிக்கை காலாவதியாகிவிட்டது.</string>
+    <string name="core_error_language">காட்சி மொழியைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="core_error_operation">MiniRP ஆல் இந்தச் செயலை முடிக்க முடியவில்லை.</string>
+    <string name="provider_authorization_failed">வழங்குநர் கோரிக்கையை நிராகரித்தார். API விசையையும் மாடலுக்கான அணுகலையும் சரிபார்க்கவும்.</string>
+</resources>

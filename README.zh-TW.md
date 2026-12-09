@@ -80,7 +80,7 @@ ChatAgent、PresetAgent 和 PluginAgent 可啟用 `container` 技能執行 x86-6
 
 ## 執行桌面版
 
-同一個 `minirp` 程式提供終端 UI 和 WebUI。直接執行進入終端，在輸入框用 `/web` 切換到瀏覽器。執行 `minirp --web` 可直接進入 WebUI，加 `--no-open` 只顯示連線網址。WebUI 使用每次啟動時產生的本機回送位址的連接埠與連線網址，Ctrl+C 停止宿主。TUI 與 WebUI 共用指定工作區。
+同一個 `minirp` 程式提供終端 UI 和 WebUI。直接執行進入終端，在輸入框用 `/web` 切換到瀏覽器。執行 `minirp --web` 可直接進入 WebUI，加 `--no-open` 只顯示連線網址。WebUI 使用每次啟動時產生的本機回送位址的連接埠與連線網址，Ctrl+C 停止宿主。終端 UI 和 WebUI 共用獨立的桌面後端，每個工作區同時只允許一個前端連線。
 
 建置需要 .NET SDK 10.0.400、Node.js 24、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 開發包和標準 C/C++ 連結工具。建置指令碼使用固定版本的 CEF SDK 編譯輕量宿主程式，安裝包包含宿主程式。透過 API 或快取取得內容時，不必啟動用來擷取網頁的瀏覽器。
 
@@ -253,7 +253,7 @@ ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conve
 - JSONL 使用 UTF-8。首行記錄轉錄型別和來源，之後每行記錄一條訊息、思考過程、工具呼叫與回傳結果、卡片或子智能體狀態。附件只附帶檔名與媒體型別。匯出的內容可能包含私人對話，分享前請檢查。
 - 在 Android 聊天列表長按 Room 匯出單個 Room，群像 Room 包含其中所有聊天。
 - 在 Android 預設列表長按預設可匯出預設或存檔。預設檔案包含配置和歸屬外掛。存檔還包含該預設的 Room、會話、附件、分支快照和作用域內的外掛資料。
-- 在 Android 或桌面 WebUI 開啟預設選擇器，從底部的「匯入…」選擇檔案型別或檢視說明。
+- 在 Android 或桌面 WebUI 開啟預設選擇器，從底部的「匯入…」選擇檔案型別或檢視說明。桌面 WebUI 可直接匯入 `.minirp-room` 聊天封存檔。
 - 桌面可在選定預設或 Room 後執行 `/export-room <文件>`、`/export-preset <文件>`、`/export-save <文件>`。恢復使用 `/import-preset <文件>` 或 `/import-save <文件>`。
 
 匯入保留原 UUID 和外掛簽名。標識相同且內容衝突時停止匯入，保留本地資料。分享存檔可能會分享私人聊天和附件。應用的供應商憑據、外掛簽名私鑰和未釋出草稿不隨包匯出。

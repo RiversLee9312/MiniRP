@@ -1,188 +1,13 @@
-import { Fragment, startTransition, lazy, Suspense, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { assetUrl, transcriptPage } from "./api.js";
-import { AttachmentList } from "./AttachmentPreview.jsx";
-import { OpenUi } from "./OpenUi.jsx";
+import { Fragment, startTransition, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { transcriptPage } from "./api.js";
 import { ReplySelectionMenu } from "./ReplySelectionMenu.jsx";
-import { ToolTrace } from "./ToolTrace.jsx";
 import { TranscriptRuler } from "./TranscriptRuler.jsx";
-import { observeTraceClipping } from "./trace-clipping.js";
-import { groupTraceRows, traceOnly } from "./trace-groups.js";
+import { groupTraceRows } from "./trace-groups.js";
 import { transcriptTurns } from "./transcript-turns.js";
-import { traceActionCount } from "./i18n.js";
-import { DisclosureChevron, FileChoice, Icon, IconButton } from "./ui.jsx";
+import { Icon, IconButton } from "./ui.jsx";
 
-const ReplyMarkdown = lazy(() => import("./ReplyMarkdown.jsx"));
-
-function TraceDisclosure({ title, initialOpen = false, onOpenChange, className = "", children, ...props }) {
-  const [open, setOpen] = useState(initialOpen);
-  const ref = useRef(null);
-  useLayoutEffect(() => observeTraceClipping(ref.current), []);
-  return <details ref={ref} className={"trace " + className}
-    open={open} onToggle={(event) => {
-      if (event.target !== event.currentTarget) return;
-      setOpen(event.currentTarget.open);
-      onOpenChange?.(event.currentTarget.open);
-    }} {...props}>
-    <summary><DisclosureChevron />{title}</summary>
-    <div className="trace-body">{children(open)}</div>
-  </details>;
-}
-
-function traceTitle(block, t) {
-  const title = block.compaction ? t("compaction_threshold") : block.tool_title?.trim() || block.tool || t("reasoning");
-  const skill = !block.compaction && block.skill_title?.trim();
-  return <>
-      <span className="trace-caption" title={block.tool && block.tool !== title ? block.tool : undefined}>
-        <span className="trace-title" dir="auto">{title}</span>
-        {skill && skill !== title && <small className="trace-skill" dir="auto">{skill}</small>}
-      </span>
-      {block.running && <span className="muted">{t("running")}</span>}
-  </>;
-}
-
-function TraceDetails({ block, open, t, view }) {
-  return <>
-      {block.reasoning && <p className="trace-reasoning" dir="auto">{block.reasoning}</p>}
-      {block.arguments != null && block.arguments !== "" && <ToolTrace source={block.arguments} title={t("tool_arguments")} t={t}
-        presentation={block.tool_arguments_ui} active={open} blockId={block.id} phase="arguments" view={view} />}
-      {block.result != null && block.result !== "" && (block.compaction
-        ? <p className="trace-reasoning" dir="auto">{block.result}</p>
-        : <ToolTrace source={block.result} title={t("tool_result")} t={t}
-          presentation={block.tool_result_ui} active={open} blockId={block.id} phase="result" view={view} />)}
-  </>;
-}
-
-function Trace({ block, expanded, ancestorOpen = true, t, view, ...props }) {
-  return <TraceDisclosure initialOpen={expanded} title={traceTitle(block, t)} {...props}>
-    {(open) => <TraceDetails {...{ block, t, view }} open={open && ancestorOpen} />}
-  </TraceDisclosure>;
-}
-
-export function TraceGroup({ blocks, t, scope, locale, dark, theme, expanded, expandActivity, expansion, rowPrefix }) {
-  const first = blocks[0];
-  const anchor = rowPrefix && traceOnly(first) ? first.id : undefined;
-  const grouped = blocks.length > 1;
-  const tools = blocks.filter(block => block.tool).length;
-  const running = blocks.some(block => block.running || block.streaming);
-  const label = tools && running ? t("running") : tools ? traceActionCount(tools, locale) : t("reasoning");
-  const view = { scope: first.conversation ? { ...scope, conversation: first.conversation } : scope, locale, dark, theme };
-  const initialOpen = blocks.map(block => expansion?.get(block.id)).find(value => value !== undefined) ??
-    Boolean(grouped && expandActivity || expanded && blocks.some(block => block.reasoning));
-  return <article className="message" id={anchor && rowPrefix + anchor}
-    data-transcript-row={anchor} data-trace-rows={anchor && blocks.filter(traceOnly).map(block => block.id).join(" ")}>
-    <TraceDisclosure className={grouped ? "trace-group" : ""} title={grouped
-      ? <span className="trace-caption"><span className="trace-title">{label}</span></span>
-      : traceTitle(first, t)}
-      data-trace-step={grouped ? undefined : first.id} initialOpen={initialOpen}
-      onOpenChange={(open) => { if (expansion) for (const block of blocks) expansion.set(block.id, open); }}>
-      {(open) => grouped ? <div className="trace-group-steps">
-        {blocks.map((block) => block.tool || block.compaction
-          ? <Trace key={block.id} className="trace-step" data-trace-step={block.id} ancestorOpen={open} {...{ block, t, view }} />
-          : <p className="trace-reasoning" dir="auto" data-trace-step={block.id} key={block.id}>{block.reasoning}</p>)}
-      </div> : <TraceDetails block={first} {...{ open, t, view }} />}
-    </TraceDisclosure>
-  </article>;
-}
-
-function QuoteAttachment({ file, t, onRemove }) {
-  return <div className="attachment quote-attachment">
-    <details>
-      <summary aria-label={t("quote_reply")}>
-        <Icon name="format_quote" />
-        <span className="quote-label">{t("quote_reply")}</span>
-        <span className="quote-preview" dir="auto" aria-hidden="true">{file.text}</span>
-        <DisclosureChevron />
-      </summary>
-      <blockquote dir="auto">{file.text}</blockquote>
-    </details>
-    {onRemove && <IconButton icon="close" label={t("remove_attachment", t("quote_reply"))} onClick={onRemove} />}
-  </div>;
-}
-
-export function useRevealedText(text, duration, started) {
-  const [sample, setSample] = useState(null);
-  useLayoutEffect(() => {
-    if (!text || !duration || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const start = started ?? performance.now();
-    if (performance.now() >= start + duration) return;
-    const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter().segment(text) : text;
-    const ends = [];
-    let end = 0;
-    for (const segment of segments) {
-      end += (segment.segment ?? segment).length;
-      ends.push(end);
-    }
-    let frame;
-    let shown = -1;
-    function reveal(time) {
-      const count = Math.floor(ends.length * Math.min(1, Math.max(0, (time - start) / duration)));
-      if (count !== shown) {
-        shown = count;
-        setSample(count < ends.length ? { text, duration, started, visible: text.slice(0, ends[count - 1] ?? 0) } : null);
-      }
-      if (count < ends.length) frame = requestAnimationFrame(reveal);
-    }
-    reveal(performance.now());
-    return () => cancelAnimationFrame(frame);
-  }, [text, duration, started]);
-  return sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
-}
-
-function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true, suppressTrace = false }) {
-  if (block.conversation && block.conversation !== scope.conversation)
-    scope = { ...scope, conversation: block.conversation };
-  const user = ["user", "system"].includes(block.kind || block.role);
-  const narration = (block.kind || block.role) === "system" && block.speaker && ["ChatAgent", "chat", undefined].includes(block.agent);
-  const plugin = block.plugin_agent_name && block.plugin_status;
-  const row = nested ? undefined : block.id;
-  const display = (url, inline = false) => assetUrl(url, scope, { mode: "display", block: block.id, inline: inline ? "1" : "0" });
-  const canBranch = branch && block.version && !nested;
-  const edit = canBranch && ["user", "system"].includes(block.kind || block.role) && !narration && !branchBusy;
-  const canCopy = user && !narration && !nested && Boolean(block.content?.trim());
-  const revealed = useRevealedText(block.content, block.reveal_ms, block.reveal_started);
-  const markdown = renderMarkdown ?
-    <Suspense fallback={<p className="plain">{block.content}</p>}>
-      <ReplyMarkdown {...{ block, openAction, display }} />
-    </Suspense> : <p className="plain">{block.content}</p>;
-
-  if (block.kind === "reply_end") {
-    return <div className="message-actions" data-transcript-row={row}>
-      {block.reply && <IconButton icon="content_copy" label={t("copy")} onClick={() => navigator.clipboard.writeText(block.reply)} />}
-      {canBranch && <IconButton icon="fork_right" label={t("branch_chat")}
-        disabled={branchBusy} onClick={() => branch(block.id, "reply")} />}
-    </div>;
-  }
-
-  const trace = !suppressTrace && (block.reasoning || block.tool || block.compaction);
-  if (!trace && !block.content && !block.open_ui && !plugin && !block.attachments?.length) return null;
-
-  return <article id={row && rowPrefix ? rowPrefix + row : undefined} data-transcript-row={row}
-    data-branch-message={edit ? block.id : undefined} data-copy-message={canCopy || undefined}
-    tabIndex={edit || canCopy ? 0 : undefined} aria-haspopup={edit || canCopy ? "menu" : undefined}
-    className={narration ? "message room-narration-card" : user ? "message user-message" : "message"}>
-    {(block.speaker || plugin || (block.kind || block.role) === "system") &&
-      <header className="message-label">
-        {block.speaker || block.plugin_agent_name || t("system_message")}
-        {plugin && <span className="muted">{t(block.plugin_status === "running" ? "running" : "plugin_run_" + block.plugin_status)}</span>}
-        {plugin && block.plugin_status !== "running" && block.plugin_run && runExport &&
-          <IconButton icon="share" label={t("export_transcript")} disabled={busy} onClick={() => runExport(block.plugin_run)} />}
-      </header>}
-    {trace && <Trace block={block} expanded={expanded && Boolean(block.reasoning)} t={t} view={{ scope, locale, dark, theme }} />}
-    {block.content && (user || revealed !== null
-      ? <p className="plain" aria-label={revealed !== null ? block.content : undefined}>{revealed ?? block.content}</p>
-      : <div className="markdown assistant-reply">{markdown}</div>)}
-    {block.open_ui && <OpenUi block={block} scope={scope} identity={JSON.stringify([scope.preset, scope.room, scope.conversation, block.id])}
-      locale={locale} dark={dark} theme={theme} t={t} readOnly={!openAction}
-      onAction={openAction && ((action) => openAction(block, action))} />}
-    {block.attachments?.length > 0 && <AttachmentList files={block.attachments} scope={scope} t={t}
-      quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} />} />}
-    {canBranch && scope.conversation && (block.role === "assistant" || narration) &&
-      <IconButton icon="fork_right" label={t(narration ? "branch_edit_message" : "branch_chat")} disabled={branchBusy}
-        onClick={() => branch(block.id, narration ? "edit" : "reply", scope.conversation)} />}
-  </article>;
-}
-
-export const MessageBlock = memo(BlockView);
+import { TraceGroup } from "./ConversationTrace.jsx";
+import { MessageBlock } from "./MessageBlock.jsx";
 
 // Keep row anchors and searchable text in the DOM. Only parse rich Markdown
 // once its chunk approaches the viewport; retain it when the reader scrolls back.
@@ -418,7 +243,9 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
     return deliberateScroll && !follow.current && top < 140;
   }, [jump]);
   const loadOlder = useCallback(async () => {
-    if (!before || load.current || pending.current) return;
+    if (!before || load.current || pending.current ||
+      !view.scope.preset && !view.scope.run ||
+      view.scope.agent !== "preset" && !view.scope.room && !view.scope.run) return;
     const controller = new AbortController();
     const operation = { controller, locale: view.locale };
     load.current = operation;
@@ -509,47 +336,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   </div>;
 }
 
-export function Composer({ draft, change, attachments, addFiles, removeFile, submit, stop, t, role, scope,
-  generating, sending, disabled, modelPicker, inlineModels, delivery = "both", prompt,
-  header, activity }) {
-  const input = useRef(null);
-  const systemOnly = delivery === "system";
-  const canSend = !disabled && (draft.trim() || attachments.length > 0);
-  const inputLabel = t(prompt || (systemOnly ? "system_message" : "input_hint"));
-  useLayoutEffect(() => {
-    const area = input.current;
-    area.style.height = "auto";
-    area.style.height = Math.min(area.scrollHeight, 160) + "px";
-  }, [draft]);
-  return <form className="composer" data-copilot={Boolean(activity)} onSubmit={(event) => { event.preventDefault(); if (canSend) submit(systemOnly); }}
-    onDragOver={(event) => { if (addFiles && (!disabled || systemOnly)) event.preventDefault(); }}
-    onDrop={(event) => { if (addFiles) { event.preventDefault(); if (!disabled) addFiles(Array.from(event.dataTransfer.files)); } }}>
-    {header}
-    <AttachmentList files={attachments} remove={removeFile} scope={scope} t={t}
-      quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} onRemove={() => removeFile(file.id)} />} />
-    <textarea ref={input} value={draft} onChange={(event) => change(event.target.value)} rows="1"
-      aria-label={inputLabel} placeholder={role === "preset" ? t("describe_changes") : inputLabel}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
-        event.preventDefault();
-        if (canSend) submit(systemOnly);
-      }} />
-    <div className="composer-actions" data-inline-models={inlineModels}>
-      {(addFiles || inlineModels && modelPicker) && <div className="composer-tools">
-        {addFiles && <FileChoice label={t("add_attachment")} icon="add" disabled={disabled} choose={addFiles} multiple
-          iconOnly className="icon-button tonal attach-button" />}
-        {inlineModels && modelPicker}
-      </div>}
-      {activity}
-      <div className="composer-submit">
-        {delivery === "both" && (draft.trim() || attachments.length > 0) && <button className="text-button" type="button" disabled={disabled} onClick={() => submit(true)}>
-          {t("send_as_system")}
-        </button>}
-        {generating && <IconButton className="stop-action" icon="stop" label={t("stop")} onClick={stop} />}
-        <button className="filled send-action" disabled={!canSend} type="submit"><Icon name="arrow_upward" />
-          {t(sending ? "sending" : systemOnly ? "send_as_system" : generating ? "steer" : "send")}</button>
-      </div>
-    </div>
-    {!inlineModels && modelPicker}
-  </form>;
-}
+
+export { Composer } from "./Composer.jsx";
+export { MessageBlock, useRevealedText } from "./MessageBlock.jsx";
+export { TraceGroup } from "./ConversationTrace.jsx";

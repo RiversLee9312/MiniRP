@@ -189,7 +189,8 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
         {
             var reply = await channel.Reader.ReadAsync(deadline?.Token ?? ct).ConfigureAwait(false);
             received = true;
-            if (reply.GetString("error") is { Length: > 0 } error) throw new PlatformError(kind, error);
+            if (reply.GetString("error") is { Length: > 0 } error)
+                throw new PlatformError(kind, error, reply.GetBoolean("timed_out"));
             var result = reply.GetObject("result");
             // The caller can embed this result directly in a reply to V8.
             reply.Remove("result");

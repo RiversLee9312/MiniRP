@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">ಸಂಭಾಷಣೆ ಬದಲಾಗಿದೆ.</string>
+    <string name="core_error_choose_chat">ಮೊದಲು ಚಾಟ್ ಆಯ್ಕೆಮಾಡಿ.</string>
+    <string name="core_error_preset_changed">ಪೂರ್ವಸಂಯೋಜನೆ ಬದಲಾಗಿದೆ.</string>
+    <string name="core_error_choose_preset">ಮೊದಲು ಪೂರ್ವಸಂಯೋಜನೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
+    <string name="core_error_no_run">ಮರುಪ್ರಾರಂಭಿಸಲು ಯಾವುದೇ ಸ್ಥಗಿತಗೊಂಡ ಕಾರ್ಯವಿಲ್ಲ.</string>
+    <string name="core_error_empty_reply">ಮಾದರಿಯು ಕಾಣುವ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ನೀಡದೆ ಕಾರ್ಯ ಮುಗಿಸಿದೆ.</string>
+    <string name="core_error_prompt">ಬೆಂಬಲಿತ ಏಜೆಂಟ್ ಅನ್ನು ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ಗರಿಷ್ಠ ೧೬,೦೦೦ ಅಕ್ಷರಗಳನ್ನು ನಮೂದಿಸಿ.</string>
+    <string name="core_error_empty_message">ಪಠ್ಯವನ್ನು ನಮೂದಿಸಿ ಅಥವಾ ಬೆಂಬಲಿತ ಲಗತ್ತುಗಳನ್ನು ಸೇರಿಸಿ.</string>
+    <string name="core_error_copilot_unavailable">Copilot ಲಭ್ಯವಿಲ್ಲ.</string>
+    <string name="core_error_interaction_unavailable">ಈ ಸಂವಾದಾತ್ಮಕ ಉತ್ತರ ಈಗ ಲಭ್ಯವಿಲ್ಲ.</string>
+    <string name="core_error_interaction_size">ಸಂವಾದಾತ್ಮಕ ಉತ್ತರದ ಡೇಟಾ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ.</string>
+    <string name="core_error_preset_setup">ಚಾಟ್ ಪ್ರಾರಂಭಿಸುವ ಮೊದಲು PresetAgent ಬಳಸಿ ಪೂರ್ವಸಂಯೋಜನೆಯ ಸೆಟಪ್ ಪೂರ್ಣಗೊಳಿಸಿ.</string>
+    <string name="core_error_attachment_limit">ಒಟ್ಟು ಗಾತ್ರ 16 MB ಮೀರದಂತೆ ಗರಿಷ್ಠ 20 ಫೈಲ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
+    <string name="core_error_request_expired">ಈ ವಿನಂತಿಯ ಅವಧಿ ಮುಗಿದಿದೆ.</string>
+    <string name="core_error_language">ಪ್ರದರ್ಶನದ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
+    <string name="core_error_operation">MiniRP ಈ ಕ್ರಿಯೆಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
+    <string name="provider_authorization_failed">ಸೇವಾಪೂರೈಕೆದಾರರು ವಿನಂತಿಯನ್ನು ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. API ಕೀ ಮತ್ತು ಮಾದರಿಯ ಪ್ರವೇಶವನ್ನು ಪರಿಶೀಲಿಸಿ.</string>
+</resources>

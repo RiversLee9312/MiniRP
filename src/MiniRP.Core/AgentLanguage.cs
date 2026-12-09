@@ -22,7 +22,7 @@ internal static class AgentLanguage
 
     internal static string Localized(JsonObject names, string? locale, string fallback = "")
     {
-        if (Normalize(locale)?.ToLowerInvariant() is { } tag)
+        if (Normalize(locale)?.ToLowerInvariant() is { } tag && BundledLocale.SupportsRequestedScript(tag))
         {
             foreach (var candidate in PluginManifestLocalization.Parents(tag))
                 if (names.GetString(candidate) is { Length: > 0 } title) return title;
@@ -35,8 +35,10 @@ internal static class AgentLanguage
     internal static string? PlatformLocaleAlias(string locale)
     {
         var parts = locale.ToLowerInvariant().Split('-');
-        if (parts[0] == "pt") return "pt-br";
-        if (parts[0] != "zh") return null;
+        if (parts[0] != "zh") return parts[0] switch
+        {
+            "pt" => "pt-br", "iw" => "he", "in" => "id", "no" => "nb", "tl" => "fil", _ => null
+        };
         // Skip any extended language identifiers before the script or region.
         var index = 1;
         while (index < parts.Length && parts[index].Length == 3 && char.IsAsciiLetter(parts[index][0])) index++;

@@ -13,6 +13,10 @@ export function groupTraceRows(rows, blockOf = (row) => row, startsSection = () 
   for (const row of rows) {
     const block = blockOf(row);
     if (!hasTrace(block)) {
+      // Empty turn-end placeholders exist only while receiving live events.
+      if (block && !block.content && !block.open_ui && !block.attachments?.length &&
+        !block.plugin_status && block.kind !== "reply_end" &&
+        !["user", "system"].includes(block.kind || block.role)) continue;
       groups.push({ id: row.id, stamp: row.id, row });
       continue;
     }

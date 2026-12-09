@@ -17,7 +17,7 @@ internal sealed partial class PluginRuntime
 
     internal PluginPackage[] PresetPlugins(string preset, JsonObject config, string workspace)
     {
-        return Volatile.Read(ref packages).Where(package => !package.BuiltIn && package.Signed &&
+        return catalog.Current.Where(package => !package.BuiltIn && package.Signed &&
                 (package.PresetId == preset || package.PresetId.Length == 0 && IsLocalDraft(package) && LegacyOwner(package)))
             .ToArray();
 
@@ -43,7 +43,7 @@ internal sealed partial class PluginRuntime
         foreach (var path in archives)
         {
             using var input = File.OpenRead(path);
-            var package = ReadPackage(input, path, ct: ct);
+            var package = catalog.ReadPackage(input, path, ct: ct);
             if (package.Id + ".plugin" != Path.GetFileName(path) ||
                 package.PresetId != preset && !(package.PresetId.Length == 0 && IsLocalDraft(package) &&
                     legacy.GetString(package.Id) == package.Signer) ||
@@ -52,9 +52,9 @@ internal sealed partial class PluginRuntime
             candidates.Add(package);
         }
 
-        lock (packageGate)
+        lock (PackageGate)
         {
-            var installed = Volatile.Read(ref packages);
+            var installed = catalog.Current;
             var added = new List<PluginPackage>();
             var files = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var package in candidates)

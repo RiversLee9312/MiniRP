@@ -83,7 +83,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
             }
             if (blocks.TryGetValue(id, out var saved) &&
                 positions.TryGetValue(saved.GetString(Position), out var savedIndex) && savedIndex >= index) continue;
-            if (!Engine.RecordTrace(item, blocks, destination)) continue;
+            if (!TranscriptTrace.Record(item, blocks, destination)) continue;
             var updated = blocks[id];
             updated[Position] = record.GetString("position");
             foreach (var (key, value) in record.GetObject("metadata")) updated[key] = JsonValues.Clone(value);

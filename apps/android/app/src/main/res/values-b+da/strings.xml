@@ -142,11 +142,11 @@
     <string name="agentic_search">Agentsøgning</string>
     <string name="agentic_search_hint">Når det er slået fra, håndterer chatmodellen søgningen direkte.</string>
     <plurals name="trace_actions">
-        <item quantity="one">%1$d handlinger</item>
+        <item quantity="one">%1$d handling</item>
         <item quantity="other">%1$d handlinger</item>
     </plurals>
     <plurals name="model_count">
-        <item quantity="one">%1$d modeller</item>
+        <item quantity="one">%1$d model</item>
         <item quantity="other">%1$d modeller</item>
     </plurals>
     <string name="latest_message">Seneste besked</string>

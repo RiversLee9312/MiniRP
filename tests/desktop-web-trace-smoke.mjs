@@ -53,6 +53,7 @@ const server = createServer(async (request, response) => {
     return response.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
   }
   if (path === "/forbidden-image") unwantedImageRequest = true;
+  if (path.startsWith("/openui/") || path.startsWith("/fonts/")) response.setHeader("Access-Control-Allow-Origin", "*");
   const file = resolve(webRoot, "." + (path === "/" ? "/index.html" : path));
   if (!file.startsWith(webRoot + sep)) return response.writeHead(404).end();
   try {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">సంభాషణ మారింది.</string>
+    <string name="core_error_choose_chat">ముందుగా ఒక చాట్‌ను ఎంచుకోండి.</string>
+    <string name="core_error_preset_changed">ప్రీసెట్ మారింది.</string>
+    <string name="core_error_choose_preset">ముందుగా ఒక ప్రీసెట్‌ను ఎంచుకోండి.</string>
+    <string name="core_error_no_run">కొనసాగించడానికి మధ్యలో ఆగిన పని ఏదీ లేదు.</string>
+    <string name="core_error_empty_reply">మోడల్ కనిపించే సమాధానం ఇవ్వకుండానే ముగించింది.</string>
+    <string name="core_error_prompt">మద్దతు ఉన్న ఏజెంట్‌ను ఎంచుకుని గరిష్ఠంగా 16,000 అక్షరాలు నమోదు చేయండి.</string>
+    <string name="core_error_empty_message">టెక్స్ట్‌ను నమోదు చేయండి లేదా మద్దతు ఉన్న అటాచ్‌మెంట్‌లను జోడించండి.</string>
+    <string name="core_error_copilot_unavailable">Copilot అందుబాటులో లేదు.</string>
+    <string name="core_error_interaction_unavailable">ఇంటరాక్టివ్ ప్రత్యుత్తరం ఇక అందుబాటులో లేదు.</string>
+    <string name="core_error_interaction_size">ఇంటరాక్టివ్ ప్రత్యుత్తరం డేటా చాలా పెద్దగా ఉంది.</string>
+    <string name="core_error_preset_setup">చాట్ ప్రారంభించే ముందు PresetAgent సాయంతో ప్రీసెట్ సెటప్‌ను పూర్తి చేయండి.</string>
+    <string name="core_error_attachment_limit">మొత్తం 16 MB మించకుండా గరిష్ఠంగా 20 ఫైళ్లను ఎంచుకోండి.</string>
+    <string name="core_error_request_expired">ఈ అభ్యర్థన గడువు ముగిసింది.</string>
+    <string name="core_error_language">ప్రదర్శన భాషను ఎంచుకోండి.</string>
+    <string name="core_error_operation">MiniRP ఈ చర్యను పూర్తి చేయలేకపోయింది.</string>
+    <string name="provider_authorization_failed">సేవా ప్రదాత అభ్యర్థనను తిరస్కరించారు. API కీని, మోడల్‌కు ప్రాప్యతను తనిఖీ చేయండి.</string>
+</resources>

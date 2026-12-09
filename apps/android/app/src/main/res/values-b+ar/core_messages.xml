@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_error_conversation_changed">تغيّرت المحادثة.</string>
+    <string name="core_error_choose_chat">اختر دردشة أولًا.</string>
+    <string name="core_error_preset_changed">تغيّر القالب.</string>
+    <string name="core_error_choose_preset">اختر قالبًا أولًا.</string>
+    <string name="core_error_no_run">لا توجد عملية متوقفة يمكن استئنافها.</string>
+    <string name="core_error_empty_reply">أنهى النموذج عمله دون إظهار ردّ.</string>
+    <string name="core_error_prompt">اختر وكيلًا مدعومًا وأدخل ما لا يزيد على ١٦٬٠٠٠ حرف.</string>
+    <string name="core_error_empty_message">أدخل نصًا أو أضف مرفقات مدعومة.</string>
+    <string name="core_error_copilot_unavailable">لا يتوفر Copilot حاليًا.</string>
+    <string name="core_error_interaction_unavailable">لم يعد الرد التفاعلي متاحًا.</string>
+    <string name="core_error_interaction_size">بيانات الرد التفاعلي كبيرة جدًا.</string>
+    <string name="core_error_preset_setup">أكمِل إعداد القالب باستخدام PresetAgent قبل بدء المحادثة.</string>
+    <string name="core_error_attachment_limit">اختر ما يصل إلى 20 ملفًا بحجم إجمالي لا يتجاوز 16 ميغابايت.</string>
+    <string name="core_error_request_expired">انتهت صلاحية هذا الطلب.</string>
+    <string name="core_error_language">اختر لغة العرض.</string>
+    <string name="core_error_operation">تعذّر على MiniRP إكمال هذا الإجراء.</string>
+    <string name="provider_authorization_failed">رفض مزوّد الخدمة الطلب. تحقّق من مفتاح API وأذونات الوصول إلى النموذج.</string>
+</resources>

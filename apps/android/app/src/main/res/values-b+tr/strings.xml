@@ -142,9 +142,11 @@
     <string name="agentic_search">Ajan araması</string>
     <string name="agentic_search_hint">Kapalıyken sohbet modeli aramayı doğrudan yapar.</string>
     <plurals name="trace_actions">
+        <item quantity="one">%1$d işlem</item>
         <item quantity="other">%1$d işlem</item>
     </plurals>
     <plurals name="model_count">
+        <item quantity="one">%1$d model</item>
         <item quantity="other">%1$d model</item>
     </plurals>
     <string name="latest_message">Son mesaj</string>

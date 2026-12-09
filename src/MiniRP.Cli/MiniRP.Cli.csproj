@@ -4,6 +4,7 @@
     <AssemblyName>minirp</AssemblyName>
     <Version>1.4.0</Version>
     <TargetFramework>net10.0</TargetFramework>
+    <NeutralLanguage>en</NeutralLanguage>
     <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">../../assets/branding/launcher.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -29,7 +30,9 @@
     <Content Include="BrowserRuntime/SharpZipLib-LICENSE.txt" Link="browser/SharpZipLib-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="wwwroot/**/*" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../eng/browser/cef/releases.json" LogicalName="MiniRP.CefReleases.json" />
+    <Compile Remove="Build/TerminalResourceCatalog.cs" />
   </ItemGroup>
+  <Import Project="Build/TerminalResources.targets" />
   <Target Name="PublishWindowsWebHost" AfterTargets="Publish" Condition="$(RuntimeIdentifier.StartsWith('win-'))">
     <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(PublishDir)MiniRP.Web.exe"
                    AppBinaryName="$(AssemblyName)$(TargetExt)" IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"

@@ -180,6 +180,9 @@ const globalScope = { mode: "global", presets: [] };
 const pluginListRoute = { id: "", pages: [], scope: false };
 const pluginStatus = (plugin) => plugin.builtIn ? "built_in" : plugin.enabled ? "plugin_enabled" : "plugin_disabled";
 const pluginTitle = (plugin) => plugin.builtIn && plugin.id === "base" ? "MiniRP" : plugin.name;
+const permissionIds = new Set(["db", "harness.read", "harness.write", "http", "model", "picker", "secrets", "settings"]);
+const permissionLabel = (permission, t) => permissionIds.has(permission)
+  ? t("permission_" + permission.replace(".", "_")) : permission;
 
 function PluginScopeEditor({ initial, presets, t, disabled, save }) {
   const [mode, setMode] = useState(initial.mode);
@@ -308,10 +311,23 @@ export function Plugins({ workspace, locale, t, close }) {
     work(async () => {
       const response = await upload("/api/import/plugin", files);
       const item = response.item;
+      const installed = workspace.plugins.find((plugin) => plugin.id === item.id && plugin.signer === item.signer);
+      const permissions = [...(item.permissions || []), ...(item.network || [])];
+      const existing = new Set([...(installed?.permissions || []), ...(installed?.network || [])]);
+      const added = installed ? permissions.filter((permission) => !existing.has(permission)) : [];
+      const permissionList = (entries) => <ul>{entries.map((permission) =>
+        <li key={permission}><bdi>{permissionLabel(permission, t)}</bdi></li>)}</ul>;
       ask({
         title: item.name,
-        label: t("install_plugin"),
-        message: [item.packageName, item.signer, ...(item.permissions || []), ...(item.network || [])].filter(Boolean),
+        label: t(installed ? "update_plugin" : "install_plugin"),
+        message: <dl className="workspace-plugin-confirmation">
+          {installed?.version && item.version && <><dt>{t("update_plugin")}</dt>
+            <dd>{t("plugin_update_versions", installed.version, item.version)}</dd></>}
+          <dt>{t("plugin_package")}</dt><dd dir="auto">{item.packageName}</dd>
+          <dt>{t("plugin_fingerprint")}</dt><dd dir="ltr">{item.signer}</dd>
+          {permissions.length > 0 && <><dt>{t("plugin_permissions")}</dt><dd>{permissionList(permissions)}</dd></>}
+          {added.length > 0 && <><dt><strong>{t("plugin_new_permissions")}</strong></dt><dd>{permissionList(added)}</dd></>}
+        </dl>,
         submit: () => request("/api/plugin-install/" + response.install, {}),
       });
     });
@@ -357,8 +373,8 @@ export function Plugins({ workspace, locale, t, close }) {
         </div>
       </>}
     </ToolPane>
-    <Surface>{confirm && <Confirm dialog={{ ...confirm, message: (confirm.message?.length || problem) ? <>
-      {confirm.message && <span className="workspace-plugin-confirmation" dir="auto">{confirm.message.join("\n")}</span>}
+    <Surface>{confirm && <Confirm dialog={{ ...confirm, message: (confirm.message || problem) ? <>
+      {confirm.message}
       {problem && <span className="setting-error" role="alert">{problem}</span>}
     </> : undefined }} close={() => {
       setConfirm(null);

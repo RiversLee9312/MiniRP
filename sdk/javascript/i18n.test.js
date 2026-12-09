@@ -20,12 +20,20 @@ test("uses MiniRP locale aliases after parents and before the declared default",
         "zh-Hans": { status: "状态" },
         "zh-Hant": { status: "狀態", parent: "繁體中文" },
         "pt-BR": { status: "Estado" },
+        he: { status: "מצב" },
+        id: { status: "Status aktif" },
+        nb: { status: "Tilstand" },
+        fil: { status: "Kalagayan" },
     } });
     assert.equal(t("zh-TW", "status"), "狀態");
     assert.equal(t("zh-HK", "parent"), "中文");
     assert.equal(t("zh-Hans-TW", "status"), "状态");
     assert.equal(t("zh-CN", "status"), "状态");
     assert.equal(t("pt-PT", "status"), "Estado");
+    assert.equal(t("iw-IL", "status"), "מצב");
+    assert.equal(t("in-ID", "status"), "Status aktif");
+    assert.equal(t("no-NO", "status"), "Tilstand");
+    assert.equal(t("tl-PH", "status"), "Kalagayan");
 });
 
 test("resolves each key by exact locale, parents, default and original message", () => {

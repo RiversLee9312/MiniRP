@@ -111,3 +111,15 @@ test("a queued interjection retains its marker when the native user block replac
   assert.equal(confirmed.panes.chat.length, 1);
   assert.equal(confirmed.panes.chat[0].interjection, true);
 });
+
+test("finishing compaction settles reasoning streamed into the same block", () => {
+  const workspace = applyEvents(initial, [
+    { kind: "context_trace", block: "compaction", running: true },
+    { kind: "delta", block: "compaction", type: "reasoning", text: "Summarizing" },
+    { kind: "context_trace", block: "compaction", running: false, text: "Saved" },
+  ]);
+  const [block] = workspace.panes.chat;
+  assert.equal(block.running, false);
+  assert.equal(block.streaming, false);
+  assert.equal(block.reasoning, "Summarizing");
+});

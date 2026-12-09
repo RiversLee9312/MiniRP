@@ -37,6 +37,8 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         var defaults = LegacyConfiguration();
         var environment = defaults.GetObject("provider");
         environment["available"] = environment.GetString("key").Length > 0 || this["DEEPSEEK_BASE_URL"].Length > 0;
+        HideProviderKey(environment);
+        foreach (var provider in current.GetArray("providers").OfType<JsonObject>()) HideProviderKey(provider);
         current["environment"] = environment.DeepClone();
         var research = defaults.GetObject("settings");
         research.Remove("_research_secret_storage");
@@ -45,10 +47,35 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         return current;
     }
 
-    public void SaveDesktop(JsonObject data)
+    private static void HideProviderKey(JsonObject provider)
+    {
+        provider["key_configured"] = provider.GetString("key").Length > 0;
+        provider.Remove("key");
+    }
+
+    public void ApplySavedProviderKey(JsonObject provider)
+    {
+        if (provider.ContainsKey("key")) return;
+        lock (gate)
+        {
+            var id = provider.GetString("id");
+            var saved = id == "environment" ? LegacyConfiguration().GetObject("provider")
+                : desktop.GetArray("providers").OfType<JsonObject>().FirstOrDefault(item => item.GetString("id") == id);
+            if (saved is not null && saved.GetString("url") == provider.GetString("url") &&
+                saved.GetString("protocol") == provider.GetString("protocol"))
+                provider["key"] = saved.GetString("key");
+        }
+    }
+
+    public void SaveDesktop(JsonObject data, bool preserveProviderKeys = false)
     {
         lock (gate)
         {
+            foreach (var provider in data.GetArray("providers").OfType<JsonObject>())
+            {
+                if (preserveProviderKeys) ApplySavedProviderKey(provider);
+                provider.Remove("key_configured");
+            }
             if (data["research"] is JsonObject research) RemoveResearchSecrets(research, overwrite: true);
             data["preferences"] = JsonValues.Clone(desktop["preferences"]);
             AtomicFile.Write(DesktopFile, JsonValues.Serialize(data));
@@ -222,6 +249,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             foreach (var role in new[] { "chat", "env", "preset" }) routing[role] = JsonValues.Clone(primary);
             foreach (var role in new[] { "search", "fetch", "plugin" })
                 routing[role] = JsonValues.Clone(selections["tier:auxiliary"] ?? primary);
+            if (selections["copilot"] is { } copilot) routing["copilot"] = copilot.DeepClone();
             foreach (var kind in new[] { "image", "audio" })
             {
                 var role = kind + "_description";

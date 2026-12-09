@@ -31,7 +31,7 @@ internal sealed partial class NativeCore : IDisposable
         var result = JsonValues.ParseObject(Read(value));
         if (result.ContainsKey("error"))
         {
-            throw new InvalidOperationException(result.GetString("error"));
+            throw new NativeCoreDispatchException(result);
         }
     }
 
@@ -88,4 +88,9 @@ internal sealed partial class NativeCore : IDisposable
     private static partial void Release(nint value);
     [LibraryImport("libminirpcore", EntryPoint = "mc_destroy")]
     private static partial void Destroy(long handle);
+}
+
+internal sealed class NativeCoreDispatchException(JsonObject error) : InvalidOperationException(error.GetString("message", error.GetString("error")))
+{
+    public JsonObject Error { get; } = error;
 }

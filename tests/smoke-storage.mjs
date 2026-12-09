@@ -23,7 +23,7 @@ export async function createSmokeWorkspace(prefix) {
   // Some scripts prepare fixtures before their try/finally block.
   process.once("exit", () => {
     try {
-      rmSync(workspace, { recursive: true, force: true, maxRetries: 2 });
+      rmSync(workspace, { recursive: true, force: true, maxRetries: 10 });
     } catch (error) {
       console.warn(`Could not clean smoke test workspace ${workspace}: ${error.message}`);
     }

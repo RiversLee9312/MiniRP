@@ -54,7 +54,7 @@ internal sealed partial class PluginRuntime
 
     private JsonObject State(PluginPackage package, JsonObject environment, JsonObject args, bool write)
     {
-        lock (packageGate) return StateInCurrentPackage(package, environment, args, write);
+        lock (PackageGate) return StateInCurrentPackage(package, environment, args, write);
     }
 
     private JsonObject StateInCurrentPackage(PluginPackage package, JsonObject environment, JsonObject args, bool write)
@@ -113,7 +113,7 @@ internal sealed partial class PluginRuntime
         var parts = key[StateProjectionPrefix.Length..].Split('/');
         if (parts.Length is not (2 or 3)) return null;
         var entry = parts[1];
-        var package = Volatile.Read(ref packages).FirstOrDefault(item => item.Id == parts[0]);
+        var package = catalog.Current.FirstOrDefault(item => item.Id == parts[0]);
         if (package is null || !Available(package, environment.GetString("preset")) ||
             !package.Manifest.GetArray("skills").Any(skill =>
                 skill.GetArray("agents").Any(role => JsonValues.GetText(role) == agent) &&
@@ -165,7 +165,7 @@ internal sealed partial class PluginRuntime
 
     internal JsonObject ReadCard(JsonObject reference, string? locale = null)
     {
-        var package = Volatile.Read(ref packages).FirstOrDefault(item =>
+        var package = catalog.Current.FirstOrDefault(item =>
             item.PackageName == PluginUrls.CanonicalPackage(reference.GetString("package")) && item.Signer == reference.GetString("signer"))
             ?? throw new UnauthorizedAccessException("The plugin card is unavailable.");
         var context = reference.GetObject("environment");

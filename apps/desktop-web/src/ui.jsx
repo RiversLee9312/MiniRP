@@ -6,7 +6,7 @@ export function Surface({ children }) {
   // Keep the last content mounted until the native dialog or popover finishes closing.
   const [last, setLast] = useState(children);
   if (children && children !== last) setLast(children);
-  const finish = children || !last ? null : () => setLast(null);
+  const finish = children || !last ? null : () => setLast((current) => current === last ? null : current);
   return <SurfaceExit.Provider value={finish}>{children || last}</SurfaceExit.Provider>;
 }
 
@@ -16,9 +16,9 @@ function useSurface(ref, modal) {
   useLayoutEffect(() => {
     const element = ref.current;
     const hide = () => { if (modal) element.close(); else element.hidePopover(); };
-    if (!finish) {
-      if (modal) element.showModal();
-      else element.showPopover();
+    if (!closing) {
+      if (modal && !element.open) element.showModal();
+      if (!modal && !element.matches(":popover-open")) element.showPopover();
       return hide;
     }
     hide();
@@ -29,10 +29,10 @@ function useSurface(ref, modal) {
       return;
     }
     let active = true;
-    Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (active) finish();
-    });
-    return () => { active = false; };
+    const finishExit = () => { if (active) finish(); };
+    const timeout = setTimeout(finishExit, 500);
+    Promise.allSettled(animations.map((animation) => animation.finished)).then(finishExit);
+    return () => { active = false; clearTimeout(timeout); };
   }, [ref, modal, closing]);
   return closing;
 }
@@ -241,6 +241,11 @@ export function Modal({ title, close, back, children, t, wide = false, heading =
   }
   return <dialog ref={ref} className={["modal", wide ? "wide" : "", className].filter(Boolean).join(" ")} aria-label={title}
     inert={closing} aria-hidden={closing || undefined} data-page-direction={pageDirection}
+    onClose={(event) => {
+      if (closing || event.target !== event.currentTarget || event.currentTarget.open) return;
+      if (closeDisabled) event.currentTarget.showModal();
+      else close();
+    }}
     onPointerDown={dismissOnBackdrop ? (event) => { backdropPress.current = onBackdrop(event); } : undefined}
     onClick={dismissOnBackdrop ? (event) => {
       if (!closeDisabled && backdropPress.current && onBackdrop(event)) close();
@@ -305,7 +310,7 @@ export function TextDialog({ dialog, close, t, run }) {
 
 export function Confirm({ dialog, close, t, run }) {
   return <Modal title={dialog.title} close={close} t={t}>
-    {dialog.message && <p>{dialog.message}</p>}
+    {dialog.message && (typeof dialog.message === "string" ? <p>{dialog.message}</p> : dialog.message)}
     <div className="actions">
       <button type="button" className="text-button" onClick={close}>{t("cancel")}</button>
       <button type="button" className={"filled" + (dialog.danger || !dialog.label || dialog.label === t("delete") ? " danger-button" : "")}

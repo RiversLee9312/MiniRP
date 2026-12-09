@@ -55,13 +55,14 @@ internal static class PluginDevelopmentDocs
         if (!Topics.TryGetValue(topic, out var pages)) throw new ArgumentException("Choose " + string.Join(", ", Topics.Keys) + ".");
         var text = string.Join("\n\n", pages.Select(ReadPage));
         var start = Math.Clamp(args.GetInt32("offset"), 0, text.Length);
-        if (args.GetString("query").Trim() is { Length: > 0 } query)
+        var query = args.GetString("query").Trim();
+        if (query.Length > 0)
         {
             start = text.IndexOf(query, start, StringComparison.OrdinalIgnoreCase);
             if (start < 0) return new() { ["topic"] = topic, ["found"] = false, ["asset_url"] = Prefix + topic };
             start = Math.Max(0, start - 80);
         }
-        var end = Math.Min(text.Length, start + Math.Clamp(args.GetInt32("length", 4000), 1, 8000));
+        var end = Math.Min(text.Length, start + Math.Clamp(args.GetInt32("length", query.Length == 0 ? 4000 : 1800), 1, 8000));
         if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end++;
         return new() { ["topic"] = topic, ["asset_url"] = Prefix + topic, ["text"] = text[start..end], ["offset"] = start,
             ["next_offset"] = end == text.Length ? null : JsonValue.Create(end) };
