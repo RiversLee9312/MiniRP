@@ -17,4 +17,5 @@
     <string name="core_error_language">Vyberte jazyk zobrazenia.</string>
     <string name="core_error_operation">MiniRP túto akciu nedokázal dokončiť.</string>
     <string name="provider_authorization_failed">Poskytovateľ zamietol požiadavku. Skontrolujte kľúč API a prístup k modelu.</string>
+    <string name="compaction_failed">Kompresia kontextu sa nedokončila. Pôvodná história sa zachovala.</string>
 </resources>

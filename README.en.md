@@ -45,8 +45,8 @@ The second signal guides Lan into port. The player imports the phone save into t
 ## Installation
 
 - **Android ARM64:** Download `MiniRP.apk`. On first launch, follow the prompts to add a model provider and choose a default model. Install over an existing version to update it.
-- **Windows x64:** Install the MSI. Open “MiniRP” from Start for a standalone window or “MiniRP Terminal” for the terminal. Both use `%LOCALAPPDATA%\MiniRP`.
-- **Linux x86-64:** On Debian or Ubuntu run `sudo apt install ./minirp_<版本>_amd64.deb`. On RPM distributions run `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. The application menu and terminal share `$XDG_DATA_HOME/minirp`, which defaults to `~/.local/share/minirp`.
+- **Windows x64:** Install the MSI and open MiniRP from Start. The default workspace is `%LOCALAPPDATA%\MiniRP`.
+- **Linux x86-64:** On Debian or Ubuntu run `sudo apt install ./minirp_<版本>_amd64.deb`. On RPM distributions run `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. The desktop workspace is `$XDG_DATA_HOME/minirp`, which defaults to `~/.local/share/minirp`.
 
 On the desktop you can pass an existing workspace path to keep using its conversations, presets and model settings. Older ZIP and TAR.GZ releases can be extracted and run directly. Existing `MINICHAT_*` configuration keys are still recognized. New settings use `MINIRP_*`.
 
@@ -65,7 +65,7 @@ On the desktop you can pass an existing workspace path to keep using its convers
 
 - **ChatAgent** carries the main conversation and calls agentic search and web tools. Its system prompt is configurable per preset and supports `{date}`.
 - **EnvAgent** decides when to advance the story based on dialogue, established facts and preset rules. It can edit facts, world state and the story date, then commit the changes.
-- **PresetAgent** edits presets with precise tools and reads setting documents and character cards to organize characters, world rules and openings. Send files through the picker in the Android preset conversation or use `/attach` in the desktop preset panel. Opening an unfinished preset returns you to PresetAgent until it completes setup through its tool.
+- **PresetAgent** edits presets with precise tools and reads setting documents and character cards to organize characters, world rules and openings. Use the attachment picker in the preset conversation on Android or desktop. Opening an unfinished preset returns you to PresetAgent until it completes setup through its tool.
 - **SearchAgent** handles one search or page request per turn. It chooses whether and how many rounds to search, which pages to retrieve, and what to recall, edit or cache. There is no fixed limit on final result count.
 - **BrowserAgent** is a temporary browser agent. It operates pages, collects full text, refines Markdown in the DB and submits the body and a separate summary.
 - **PluginAgent** handles plugin development delegated by PresetAgent. It writes, debugs, signs and deploys plugins belonging to the preset.
@@ -80,7 +80,7 @@ Agents can separately activate `ffprobe` and `ffmpeg` to read media metadata or 
 
 ## Run the desktop app
 
-The same `minirp` program provides a terminal UI and WebUI. Start it directly for the terminal, then enter `/web` in the input box to switch to the browser. Run `minirp --web` to open WebUI directly. Add `--no-open` to print only the access link. Each launch generates a loopback port and access link. Press Ctrl+C to stop the host. Both interfaces use a separate desktop backend. Each workspace allows one active interface at a time.
+On Windows and Linux, running `minirp` opens the WebUI in a standalone window. `minirp --web` uses the default browser. Add `--no-open` to start the local service and print its access link, including on headless systems and WSL. Each launch uses a loopback port, and each workspace allows one desktop backend at a time. Press `Ctrl+C` to stop a service launched from a shell.
 
 Builds require .NET SDK 10.0.400, Node.js 24, Python 3 and CMake. Windows also requires Visual Studio desktop C++ build tools. Linux and WSL need clang, zlib development headers and standard C/C++ linker tools. Build scripts compile a thin host with a pinned CEF SDK. Installers include the host program. Fetching through an API or cache does not launch the retrieval browser.
 
@@ -132,23 +132,7 @@ WebUI windows and BrowserAgent share a verified browser binary. Each window and 
 
 If no suitable runtime is available, MiniRP first looks for compatible local CEF. Before its first download it explains the purpose and size. After confirmation it displays progress and allows cancellation at any time. Successful verification stores the runtime in a versioned user cache and resumes the interrupted operation. Choose Later to reconsider next time. Linux uses Zenity for graphical installation prompts. `MINIRP_BROWSER` sets a preference. `MINIRP_BROWSER=cef` selects CEF directly. Portable setups can set the cache root with the absolute-path environment variable `MINIRP_BROWSER_DATA_DIR`.
 
-On installed Windows systems the Start menu’s MiniRP entry and `MiniRP.Web.exe` open a standalone window. “MiniRP Terminal” and `minirp.exe` start the terminal. Other desktop entry points can use `minirp --web-window` for a standalone window. `minirp --web` uses the system default browser. `--no-open` starts only the local service and prints its address. The ordinary WebUI entry point remains suitable for headless systems or WSL with a Windows browser.
-
-Create or import a preset on first run. In WebUI, manage models and providers in settings, stored in the workspace’s `.minirp-desktop.json`. In the terminal `/config` edits environment providers stored in `.env`. Both interfaces read these configurations. See `.env.example` for legacy `.env`. API key fields are masked.
-
-Common commands:
-
-- `/env` and `/preset-agent` open their respective side panels. Enter `/close` there to close. Reopening retains history.
-- `/canon 修改要求` sends a request to EnvAgent. You can also type directly in the environment panel. EnvAgent decides what to do based on the current story and preset rules.
-- `/presets`, `/chats` and `/new` switch presets, load a conversation and create one. After switching presets, select a conversation belonging to that preset.
-- `/save 对话名` saves and optionally renames. Conversations also save automatically.
-- `/models` reads the list of models from the configured provider.
-- Wait for the current reply to finish, or stop it, then enter `/web` to open the bundled WebUI.
-- `/cot on` and `/cot off` set the default expansion state for new reasoning blocks. Existing blocks can still be expanded or collapsed individually.
-- `/memory 关键词` searches the current agent’s memory. Omit the keyword to list its index.
-- `/stop` and `/quit` cancel the current task or exit.
-
-Enter sends. Alt+Enter inserts a line break. The input grows with hard and soft wraps up to eight lines, then scrolls internally. The command prompt stays at the bottom. Network, browser and agent work run off the UI thread.
+Create or import a preset on first run. Manage models and providers in WebUI settings, stored in the workspace’s `.minirp-desktop.json`. Legacy `.env` files can still configure the environment provider. See `.env.example` for the format. API key fields are masked.
 
 After installing the repository’s Playwright dependencies with `npm ci`, run `node tests/desktop-web-smoke.mjs <minirp 路径>` to verify the packaged WebUI in an isolated workspace. Tests use a local mock model and Playwright Chromium by default. Set `MINIRP_TEST_BROWSER=chrome` to use an installed Chrome instead.
 
@@ -186,9 +170,9 @@ Android uses string resources and AGP generates the language list. Select an app
 
 Native protocols include OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini and Ollama. OpenAI-compatible configurations cover DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Fireworks, SiliconFlow, Alibaba Cloud, Moonshot, Z.ai, Cerebras, SambaNova, Perplexity, NVIDIA, GitHub Models, LM Studio and custom endpoints.
 
-Android provider settings and desktop `/config` offer [Coding Plan, Agent Plan and model subscription templates](docs/i18n/en/project/provider-plans.md).
+Android provider settings and desktop provider settings offer [Coding Plan, Agent Plan and model subscription templates](docs/i18n/en/project/provider-plans.md).
 
-In Android or the desktop WebUI, go to Settings → Models and providers → Models to choose separate image and audio description models. In the terminal, use `/config`. MiniRP enables descriptions by default for media types the chat model is known to lack, based on its input capabilities and protocol. Once you select the corresponding description model, the chat model receives a text description and a link to the original attachment.
+In Android or the desktop WebUI, go to Settings → Models and providers → Models to choose separate image and audio description models. MiniRP enables descriptions by default for media types the chat model is known to lack, based on its input capabilities and protocol. Once you select the corresponding description model, the chat model receives a text description and a link to the original attachment.
 
 Audio descriptions cover intelligible speech and relevant sounds. Use Gemini or an OpenAI Chat Completions-compatible endpoint supporting audio input. When conversion is needed, the description may cover only the first 30 seconds. The model receives the segment range.
 
@@ -198,7 +182,7 @@ Compatibility depends on actual model, tool-call and reasoning-parameter support
 
 Web search supports DeepSeek, Tavily, Exa and Brave Search. Page retrieval supports DeepSeek, Tavily and Exa. In Android and WebUI Settings → Search and retrieval APIs → Providers, choose services and enter keys separately. One service’s key works for both search and retrieval. DeepSeek defaults to the key of the saved model provider.
 
-In the terminal use `/config` to enter services and keys or select services with `MINIRP_SEARCH_PROVIDER` and `MINIRP_FETCH_PROVIDER`. Key variables are `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` and `MINIRP_BRAVE_SEARCH_API_KEY` respectively.
+Choose services and enter keys in the desktop research settings, or select services with `MINIRP_SEARCH_PROVIDER` and `MINIRP_FETCH_PROVIDER`. Key variables are `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` and `MINIRP_BRAVE_SEARCH_API_KEY` respectively.
 
 Search and retrieval keys are optional. When the selected service is unconfigured, fails or returns no results, `real_search` tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/). If Mwmbl also has no usable results, BrowserAgent tries search sites in order using the existing local browser. In mainland China it tries Baidu and Bing. Elsewhere it tries Google, DuckDuckGo and Bing. All sources use the same result format. The default page retrieval strategy uses local browser Fetch when an API is unavailable.
 
@@ -231,7 +215,7 @@ Design references: [Playwright MCP](https://playwright.dev/mcp/introduction), [s
 
 ## Context and storage
 
-ChatAgent, EnvAgent and SearchAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset. A temporary BrowserAgent stores its DB in the conversation’s `fetch` directory. Use `/memory` in the terminal to search the current agent’s notes.
+ChatAgent, EnvAgent and SearchAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset. A temporary BrowserAgent stores its DB in the conversation’s `fetch` directory.
 
 Tools include `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete` and `db_search`. Indexes are strings. Writes and deletes check revisions. Edits replace exact text. Search uses FTS5 trigrams or a text scan for short queries, without vectors or RAG. Pagination counts UTF-16 offsets while preserving whole Unicode characters.
 
@@ -239,7 +223,7 @@ All agents are prompted to save useful information proactively and update stale 
 
 All agents construct requests, estimate input and apply compaction through the same session path. Estimates use the instructions, messages, attachments and tool definitions the protocol will actually send. When a provider reports input token usage, later requests reuse the matching baseline and estimate only new content. Compaction, history rewrites and model changes invalidate the old baseline. PresetAgent reads current configuration using `inspect_preset`. Preset snapshots remain in preset storage.
 
-Asynchronous compaction is enabled by default. At 70% of the context window it generates a checkpoint in the background. At 80% it validates and applies the checkpoint and reconnects intervening messages. Both sync and async compaction branch the current session, continue with its selected model and append a system message requesting a checkpoint. The branch retains as much of the original message prefix as fits and can search notes and archives read-only. Its checkpoint directs subsequent agents to relevant facts and exact DB keys. Prefix cache hits depend on the provider.
+Asynchronous compaction is enabled by default. At 70% of the context window it starts a checkpoint in the background. From 80%, it can apply a completed checkpoint and reattach intervening messages. While the checkpoint is still running, replies continue until usage reaches 95% by default. Both sync and async compaction branch the current session, continue with its selected model and append a system message requesting a checkpoint. The branch retains as much of the original message prefix as fits and can search notes and archives read-only. Its checkpoint directs subsequent agents to relevant facts and exact DB keys. Prefix cache hits depend on the provider.
 
 After applying a checkpoint, usage is estimated again from the retained content. On Android edit both thresholds and the async toggle next to a saved model under Settings → Models. The window size comes from the model API when available, otherwise from provider configuration. Scheduling reserves space for model output.
 
@@ -270,7 +254,7 @@ Android and desktop use the same signed `.plugin` package format. Each plugin re
 
 ## Code and verification
 
-MiniRP’s core uses .NET 10 and C#. Desktop uses Terminal.Gui and serves the bundled React WebUI through ASP.NET Core. WebUI and Android share translation resources and the OpenUI card renderer. Android uses Kotlin and Jetpack Compose Material 3 Expressive. Both hosts call the same NativeAOT core through a UTF-8 C ABI.
+MiniRP’s core uses .NET 10 and C#. Desktop serves the bundled React WebUI through ASP.NET Core. WebUI and Android share translation resources and the OpenUI card renderer. Android uses Kotlin and Jetpack Compose Material 3 Expressive. Both hosts call the same NativeAOT core through a UTF-8 C ABI.
 
 [Project layout](docs/i18n/en/project/README.md) lists HarnessCore, desktop, Android, tests, SDK and build entry points.
 

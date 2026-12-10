@@ -17,4 +17,5 @@
     <string name="core_error_language">Choose a display language.</string>
     <string name="core_error_operation">MiniRP couldn\'t complete this action.</string>
     <string name="provider_authorization_failed">The provider rejected the request. Check the API key and model access.</string>
+    <string name="compaction_failed">Compaction couldn’t finish. The original history was kept.</string>
 </resources>

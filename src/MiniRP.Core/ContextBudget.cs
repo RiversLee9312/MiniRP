@@ -17,18 +17,26 @@ internal sealed record SessionModelInfo(string Model, string Provider, int Conte
 /// <summary>Measures the model prompt, after the protocol adapter has removed storage-only fields.</summary>
 internal sealed class ContextBudget(Provider provider, bool deferCheckpoint = false)
 {
-    public int Capacity { get; } = Math.Max(1, provider.ContextWindow - provider.MaxOutput);
+    public int Capacity { get; } = Limit(provider, provider.ContextWindow);
     public int Hard { get; } = Limit(provider, provider.CompactAtPercent is { } percent
         ? provider.ContextWindow * (long)percent / 100
         : provider.CompactAt > 0 ? provider.CompactAt : provider.ContextWindow * 80L / 100);
     public int Soft { get; } = Limit(provider, provider.ContextWindow * (long)provider.BackgroundCompactAtPercent / 100);
+    public int SafetyThreshold { get; } = Limit(provider, provider.ContextWindow * 95L / 100);
     public bool Background => provider.BackgroundCompaction && Soft < Hard;
-    public bool PrepareAfterReply => Background && deferCheckpoint && provider.CompactAtPercent is null &&
-        provider.CompactAt == 0 && provider.BackgroundCompactAtPercent == 70;
-    public int BlockingThreshold => PrepareAfterReply ? Capacity : Hard;
+    public bool PrepareAfterReply => Background && deferCheckpoint;
+    public int BlockingThreshold => Background ? Math.Max(Hard, SafetyThreshold) : Hard;
+
+    public static int MinimumOutput(Provider provider) => provider.Protocol == "responses" ? ResponsesRequest.MinimumOutputTokens : 1;
 
     private static int Limit(Provider provider, long tokens) =>
-        (int)Math.Clamp(tokens, 1, Math.Max(1, provider.ContextWindow - provider.MaxOutput));
+        (int)Math.Clamp(tokens, 1, Math.Max(1, provider.ContextWindow - MinimumOutput(provider)));
+
+    public void EnsureFits(int used)
+    {
+        if (used > Capacity)
+            throw new InvalidOperationException($"The current prompt, tools and active input exceed the model's input budget (about {used} tokens, {Capacity} available). Reduce the input or select a model with a larger context window.");
+    }
 
     public static int Estimate(JsonObject body)
     {
@@ -94,7 +102,7 @@ internal sealed class ContextUsage(MemoryDb db)
         var previousEstimate = anchor.GetInt32("estimate");
         var actual = anchor.GetInt32("actual");
         var growth = Math.Max(0, estimate - previousEstimate);
-        var capacity = Math.Max(1, model.SelectedProvider.ContextWindow - model.SelectedProvider.MaxOutput);
+        var capacity = model.SelectedProvider.ContextWindow;
         if (growth > 0 && previousEstimate >= 2048 && actual > 0 && (long)estimate * 10 < capacity * 8L &&
             anchor.GetBoolean("text_only"))
         {

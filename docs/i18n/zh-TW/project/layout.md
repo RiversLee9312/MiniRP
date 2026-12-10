@@ -10,7 +10,7 @@
 | --- | --- |
 | `src/MiniRP.Core` | HarnessCore 的 C# NativeAOT 實作。負責智能體、模型協議、會話與版本化、SQLite 記憶、外掛清單驗證、Actions、Assets、事件佇列。 |
 | `src/MiniRP.Protocol` | 跨專案共用的協議與 JSON 表示。 |
-| `src/MiniRP.Cli` | 桌面 Terminal.Gui、內建 ASP.NET Core WebUI 宿主及共用平台適配。ClearScript 提供 V8，平台負責 HTTP、瀏覽器、檔案和工具程序。 |
+| `src/MiniRP.Desktop` | 內建 ASP.NET Core WebUI 的桌面宿主與平台適配。 ClearScript 提供 V8，平台負責 HTTP、瀏覽器、檔案和工具程序。 |
 | `apps/desktop-web` | React 桌面介面。使用同一套工作區命令和流式事件，建置時讀取 Android 的語言與圖示資源。 |
 | `apps/android` | Android Studio 工程。Kotlin 和 Compose 頁面、Paging 3、JNI 適配、Javet V8、OkHttp、系統 picker 與 WebView。 |
 | `tests/MiniRP.Core.Tests` | HarnessCore、模型協議和外掛端到端測試。 |

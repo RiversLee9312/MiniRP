@@ -8,7 +8,7 @@
 
 MiniRP es un entorno nativo de rol con agentes basado en el paradigma de los agentes de programación. Sus sesiones pueden invocar herramientas en varios turnos, leer y escribir código y archivos y delegar tareas en subagentes. Las suscripciones que ofrecen una API de modelos estándar pueden conectarse directamente. Antes de usarlas, compruebe en la documentación oficial los clientes, usos, regiones, modelos y condiciones de facturación admitidos.
 
-En Android, elija una plantilla en «Ajustes → Proveedores → Añadir proveedor», introduzca la clave API de la suscripción y active y asigne modelos en «Modelos». Si la API no ofrece una lista, añada el modelo por identificador. En Windows, elija la plantilla en `/config` e introduzca la clave y el identificador del modelo. La plantilla rellena el protocolo y la URL base. Si la consola de la suscripción muestra una dirección específica de la cuenta, use esa dirección.
+En Android, elija una plantilla en «Ajustes → Proveedores → Añadir proveedor», introduzca la clave API de la suscripción y active y asigne modelos en «Modelos». Si la API no ofrece una lista, añada el modelo por identificador. En la WebUI de escritorio, elija una plantilla en los ajustes de proveedores e introduzca la clave API y el ID del modelo. La plantilla rellena el protocolo y la URL base. Si la consola de la suscripción muestra una dirección específica de la cuenta, use esa dirección.
 
 <a id="topic-2"></a>
 

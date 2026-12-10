@@ -17,4 +17,5 @@
     <string name="core_error_language">Choisissez une langue d’affichage.</string>
     <string name="core_error_operation">MiniRP n’a pas pu terminer cette action.</string>
     <string name="provider_authorization_failed">Le fournisseur a refusé la requête. Vérifiez la clé API et l’accès au modèle.</string>
+    <string name="compaction_failed">La compression du contexte n’a pas abouti. L’historique d’origine a été conservé.</string>
 </resources>

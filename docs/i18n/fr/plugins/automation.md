@@ -62,7 +62,7 @@ Une fois `plugin-dev` activée, PluginAgent peut effectuer seul sur Android le c
 5. Les modèles acceptant les images peuvent passer `screenshot: true`. Après l’interaction, l’hôte capture la carte et joint le PNG à la requête suivante. Pour une carte longue, il capture le premier écran et le résultat contient `cropped`.
 6. Obtenez l’Asset URL des sources avec `plugin-dev`, corrigez-les avec `assets` et répétez les mêmes aperçus. Si le mandat prévoit un déploiement, joignez un test d’Action exécutable seul à `plugin_publish`. Dans une conversation du scénario cible, affichez la carte avec la Skill correspondante et observez une interaction réelle. Voir [vérifier l’extension déployée](packaging.md#topic-6) pour les rôles et points d’entrée.
 
-L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il fournit des résultats structurés hors ligne ; les images distantes et les fonds de carte nécessiteront le réseau en utilisation réelle. Le terminal Windows renvoie `available: false`.
+L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il fournit des résultats structurés hors ligne ; les images distantes et les fonds de carte nécessiteront le réseau en utilisation réelle. La WebUI de bureau ouvre l’aperçu interactif dans le navigateur.
 
 <a id="topic-5"></a>
 

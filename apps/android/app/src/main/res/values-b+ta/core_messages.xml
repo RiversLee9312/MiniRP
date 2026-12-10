@@ -17,4 +17,5 @@
     <string name="core_error_language">காட்சி மொழியைத் தேர்ந்தெடுக்கவும்.</string>
     <string name="core_error_operation">MiniRP ஆல் இந்தச் செயலை முடிக்க முடியவில்லை.</string>
     <string name="provider_authorization_failed">வழங்குநர் கோரிக்கையை நிராகரித்தார். API விசையையும் மாடலுக்கான அணுகலையும் சரிபார்க்கவும்.</string>
+    <string name="compaction_failed">சூழலைச் சுருக்கும் பணி நிறைவடையவில்லை. அசல் வரலாறு தக்கவைக்கப்பட்டுள்ளது.</string>
 </resources>

@@ -17,4 +17,5 @@
     <string name="core_error_language">表示言語を選択してください。</string>
     <string name="core_error_operation">MiniRPでこの操作を完了できませんでした。</string>
     <string name="provider_authorization_failed">プロバイダがリクエストを拒否しました。APIキーとモデルへのアクセス権を確認してください。</string>
+    <string name="compaction_failed">コンテキストの圧縮が完了しませんでした。元の履歴は保持されています。</string>
 </resources>

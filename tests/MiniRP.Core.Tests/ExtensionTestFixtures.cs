@@ -4,7 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.ClearScript;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 using MiniRP.Core;
 
 namespace MiniRP.Core.Tests;

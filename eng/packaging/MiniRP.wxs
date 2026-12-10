@@ -22,8 +22,6 @@
       <Component Id="StartMenuShortcuts" Guid="0D9B024D-A753-4D27-B857-427A831D64DE">
         <Shortcut Id="WebUIShortcut" Name="MiniRP" Description="Open the MiniRP WebUI"
                   Target="[#WebHostExe]" Icon="MiniRPIcon" WorkingDirectory="INSTALLFOLDER" />
-        <Shortcut Id="TerminalShortcut" Name="MiniRP Terminal" Description="Open the MiniRP terminal"
-                  Target="[#HostExe]" Arguments="--user-workspace" Icon="MiniRPIcon" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKLM" Key="Software\MiniRP" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>

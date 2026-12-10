@@ -45,8 +45,8 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 ## 설치
 
 - **Android ARM64**에서는 `MiniRP.apk`를 다운로드하세요. 최초 실행 안내에 따라 모델 제공자를 추가하고 기본 모델을 선택합니다. 기존 버전에 덮어 설치해 업데이트할 수 있습니다.
-- **Windows x64**는 MSI로 설치합니다. 시작 메뉴의 ‘MiniRP’는 독립 창을, ‘MiniRP Terminal’은 터미널을 엽니다. 두 진입점은 `%LOCALAPPDATA%\MiniRP`를 공유합니다.
-- **Linux x86-64**에서는 Debian/Ubuntu에서 `sudo apt install ./minirp_<版本>_amd64.deb`를, RPM 계열에서는 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`를 실행합니다. 앱 메뉴와 터미널은 `$XDG_DATA_HOME/minirp`를 공유하며 기본값은 `~/.local/share/minirp`입니다.
+- **Windows x64:** MSI를 설치한 뒤 시작 메뉴에서 MiniRP를 엽니다. 기본 작업공간은 `%LOCALAPPDATA%\MiniRP`입니다.
+- **Linux x86-64**에서는 Debian/Ubuntu에서 `sudo apt install ./minirp_<版本>_amd64.deb`를, RPM 계열에서는 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`를 실행합니다. 데스크톱 작업공간은 `$XDG_DATA_HOME/minirp`를 사용하며 기본값은 `~/.local/share/minirp`입니다.
 
 데스크톱 버전에 기존 워크스페이스 경로를 전달하면 대화, 프리셋, 모델 설정을 이어서 사용할 수 있습니다. 기존 ZIP과 TAR.GZ는 압축을 풀어 실행합니다. 예전 `MINICHAT_*` 설정 키도 읽으며 새 설정에는 `MINIRP_*`를 사용합니다.
 
@@ -65,7 +65,7 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 
 - **ChatAgent**는 주 대화를 담당하고 에이전트 검색과 웹 도구를 사용합니다. 시스템 프롬프트는 프리셋별로 설정할 수 있으며 `{date}`를 지원합니다.
 - **EnvAgent**는 대화, 확정된 사실, 프리셋 규칙을 바탕으로 이야기 진행 시점을 판단합니다. 사실과 세계 상태, 이야기 날짜를 편집하고 변경을 확정합니다.
-- **PresetAgent**는 전용 도구로 프리셋을 편집하고 설정 문서와 캐릭터 카드를 읽어 인물, 규칙, 도입을 정리합니다. Android는 프리셋 대화의 파일 선택기로 보내고 데스크톱은 프리셋 패널에서 `/attach`를 사용합니다. 미완성 프리셋을 열면 설정 완료 도구를 호출할 때까지 PresetAgent로 이어집니다.
+- **PresetAgent**는 전용 도구로 프리셋을 편집하고 설정 문서와 캐릭터 카드를 읽어 인물, 규칙, 도입을 정리합니다. Android와 데스크톱의 프리셋 대화에서는 첨부 버튼으로 파일을 선택해 보냅니다. 미완성 프리셋을 열면 설정 완료 도구를 호출할 때까지 PresetAgent로 이어집니다.
 - **SearchAgent**는 턴마다 검색 또는 웹 요청 하나를 완료합니다. 검색 여부와 횟수, 가져올 페이지, 불러오고 편집하며 캐시할 자료를 스스로 정합니다. 최종 결과 개수에는 상한이 없습니다.
 - **BrowserAgent**는 임시 브라우저 에이전트로 페이지 조작과 전문 수집을 수행하고 DB에서 Markdown을 다듬어 본문과 별도 요약을 제출합니다.
 - **PluginAgent**는 PresetAgent가 위임한 개발을 맡아 해당 프리셋의 플러그인을 작성하고 디버깅, 서명, 배포합니다.
@@ -80,7 +80,7 @@ ChatAgent, PresetAgent, PluginAgent는 `container` 스킬로 x86-64 Alpine 명�
 
 ## 데스크톱 버전 실행
 
-같은 `minirp` 프로그램이 터미널 UI와 WebUI를 제공합니다. 직접 실행하면 터미널이 열리고 입력란에서 `/web`로 브라우저로 전환합니다. `minirp --web`로 WebUI를 바로 열고 `--no-open`를 추가하면 접속 링크만 출력합니다. 시작마다 로컬 루프백 포트와 접속 링크를 생성하며 Ctrl+C로 호스트를 중지합니다. 터미널 UI와 WebUI는 별도의 데스크톱 백엔드를 사용합니다. 워크스페이스마다 한 번에 한 인터페이스만 사용할 수 있습니다.
+Windows와 Linux에서 minirp를 실행하면 독립된 WebUI 창이 열립니다. `minirp --web`은 기본 브라우저를 사용합니다. `--no-open`을 추가하면 로컬 서비스만 실행하고 접속 링크를 출력하므로 데스크톱 환경이 없거나 WSL에서 사용할 수 있습니다. 실행할 때마다 루프백 포트를 사용하며 각 작업공간은 하나의 데스크톱 백엔드에서 열 수 있습니다. 셸에서 시작한 서비스는 `Ctrl+C`로 종료합니다.
 
 빌드에는 .NET SDK 10.0.400, Node.js 24, Python 3, CMake가 필요합니다. Windows는 Visual Studio C++ 데스크톱 빌드 도구, Linux/WSL은 clang, zlib 개발 패키지와 표준 C/C++ 링커 도구가 필요합니다. 빌드 스크립트가 고정 버전 CEF SDK로 경량 호스트를 빌드해 설치 패키지에 포함합니다. API나 캐시 사용 시 수집 브라우저는 시작하지 않아도 됩니다.
 
@@ -132,23 +132,7 @@ WebUI 창과 BrowserAgent는 검증된 브라우저 바이너리를 공유하며
 
 적합한 런타임이 없으면 먼저 호환되는 로컬 CEF를 찾습니다. 최초 다운로드는 용도와 크기를 알리고 확인 후 진행도를 표시하며 언제든 취소할 수 있습니다. 검증 후 사용자 디렉터리의 버전별 캐시에 저장해 하던 작업을 계속합니다. ‘나중에’를 선택하면 다음에 필요할 때 다시 확인합니다. Linux 그래픽 안내는 Zenity를 사용합니다. `MINIRP_BROWSER`로 우선순위를 설정하고 `MINIRP_BROWSER=cef`로 CEF를 직접 사용합니다. 포터블 환경은 절대 경로 환경 변수 `MINIRP_BROWSER_DATA_DIR`로 캐시 루트를 지정합니다.
 
-Windows 설치 후 시작 메뉴 ‘MiniRP’와 `MiniRP.Web.exe`는 독립 창을 바로 엽니다. ‘MiniRP Terminal’과 `minirp.exe`는 터미널 진입점입니다. 다른 데스크톱 진입점에서도 `minirp --web-window`로 독립 창을 열 수 있습니다. `minirp --web`는 기본 브라우저를 사용하고 `--no-open`는 로컬 서비스만 시작해 주소를 출력합니다. 데스크톱 환경이 없거나 WSL에서 Windows 브라우저를 사용할 때도 일반 WebUI 진입점을 쓸 수 있습니다.
-
-처음 실행하면 프리셋을 만들거나 가져옵니다. WebUI 설정에서 관리한 모델과 제공자는 워크스페이스의 `.minirp-desktop.json`에 저장됩니다. 터미널의 `/config`는 환경 제공자를 편집해 `.env`에 저장합니다. 두 진입점은 이 설정들을 모두 읽으며 예전 `.env`는 `.env.example`를 참고하세요. API 키는 가려 표시합니다.
-
-자주 사용하는 명령:
-
-- `/env`, `/preset-agent`는 해당 사이드바를 엽니다. 안에서 `/close`로 닫고 다시 열면 기록이 유지됩니다.
-- `/canon 修改要求`는 EnvAgent에 요청을 보냅니다. 환경 패널에서 메시지를 입력해도 EnvAgent가 현재 이야기와 규칙에 맞게 처리합니다.
-- `/presets`, `/chats`, `/new`로 프리셋 전환, 대화 불러오기, 새 대화 생성을 수행합니다. 전환한 프리셋 안에서 대화를 선택합니다.
-- `/save 对话名`는 저장하고 필요 시 이름을 바꿉니다. 대화는 자동 저장도 됩니다.
-- `/models`는 설정된 제공자에서 모델 목록을 가져옵니다.
-- 현재 답변이 끝날 때까지 기다리거나 생성을 중지한 다음 `/web`를 입력하면 내장 WebUI가 열립니다.
-- `/cot on`, `/cot off`는 새 사고 블록의 기본 펼침 상태를 설정합니다. 기존 블록은 개별적으로 펼치거나 접을 수 있습니다.
-- `/memory 关键词`는 현재 에이전트의 기억을 검색합니다. 키워드를 생략하면 색인을 표시합니다.
-- `/stop`, `/quit`는 현재 작업을 취소하거나 종료합니다.
-
-Enter로 보내고 Alt+Enter로 줄을 바꿉니다. 입력란은 줄바꿈과 자동 줄바꿈에 따라 최대 여덟 줄까지 커진 뒤 내부에서 스크롤합니다. 명령 안내는 하단에 고정되고 네트워크, 브라우저, 에이전트 작업은 UI 스레드 밖에서 실행됩니다.
+처음 실행하면 프리셋을 만들거나 가져옵니다. WebUI 설정에서 모델과 제공자를 관리하며 구성은 작업공간의 `.minirp-desktop.json`에 저장됩니다. 기존 `.env` 파일로 환경 제공자를 설정할 수 있습니다. 형식은 `.env.example`을 참고하세요. API 키는 가려서 표시합니다.
 
 `npm ci`로 저장소의 Playwright 의존성을 설치한 뒤 `node tests/desktop-web-smoke.mjs <minirp 路径>`로 격리 워크스페이스에서 패키징된 WebUI를 검증합니다. 로컬 모의 모델과 기본적으로 Playwright Chromium을 사용하며 `MINIRP_TEST_BROWSER=chrome`로 설치된 Chrome을 선택할 수도 있습니다.
 
@@ -186,9 +170,9 @@ Android는 문자열 리소스를 사용하고 AGP가 언어 목록을 자동 �
 
 기본 프로토콜은 OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini, Ollama입니다. OpenAI 호환 설정은 DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Fireworks, SiliconFlow, Alibaba Cloud, Moonshot, Z.ai, Cerebras, SambaNova, Perplexity, NVIDIA, GitHub Models, LM Studio 및 사용자 지정 주소를 지원합니다.
 
-Android 제공자 설정 및 데스크톱의 `/config`에서 [Coding Plan, Agent Plan 및 모델 구독 템플릿](docs/i18n/ko/project/provider-plans.md)을 선택할 수 있습니다.
+Android 제공자 설정 및 데스크톱 WebUI의 제공자 설정에서 [Coding Plan, Agent Plan 및 모델 구독 템플릿](docs/i18n/ko/project/provider-plans.md)을 선택할 수 있습니다.
 
-Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모델로 이동해 이미지와 오디오 설명 모델을 각각 선택합니다. 터미널에서는 `/config`를 사용합니다. MiniRP는 대화 모델의 알려진 입력 기능과 프로토콜에 따라 지원하지 않는 미디어 유형의 설명을 기본으로 켭니다. 해당 설명 모델을 선택하면 대화 모델에 설명문과 원본 첨부 링크가 전달됩니다.
+Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모델로 이동해 이미지와 오디오 설명 모델을 각각 선택합니다. MiniRP는 대화 모델의 알려진 입력 기능과 프로토콜에 따라 지원하지 않는 미디어 유형의 설명을 기본으로 켭니다. 해당 설명 모델을 선택하면 대화 모델에 설명문과 원본 첨부 링크가 전달됩니다.
 
 오디오 설명에는 알아들을 수 있는 말과 관련 소리가 포함됩니다. Gemini 또는 오디오 입력을 지원하는 OpenAI Chat Completions 호환 API를 사용합니다. 변환이 필요하면 처음 최대 30초만 설명할 수 있으며 모델에는 해당 구간을 알려 줍니다.
 
@@ -198,7 +182,7 @@ Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모�
 
 웹 검색은 DeepSeek, Tavily, Exa, Brave Search를, 페이지 수집은 DeepSeek, Tavily, Exa를 지원합니다. Android와 WebUI의 ‘설정 → 검색 및 수집 API → 제공자’에서 각각 서비스를 선택하고 키를 입력합니다. 같은 서비스 키를 검색과 수집에 함께 쓸 수 있고 DeepSeek는 기본적으로 저장된 모델 제공자 키를 사용합니다.
 
-터미널에서 `/config`로 서비스와 키를 설정하거나 `MINIRP_SEARCH_PROVIDER` 및 `MINIRP_FETCH_PROVIDER`로 서비스를 선택합니다. 키는 각각 `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` 또는 `MINIRP_BRAVE_SEARCH_API_KEY`를 사용합니다.
+데스크톱 WebUI의 검색 설정에서 서비스와 키를 지정하거나 `MINIRP_SEARCH_PROVIDER` 및 `MINIRP_FETCH_PROVIDER`로 서비스를 선택합니다. 키는 각각 `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` 또는 `MINIRP_BRAVE_SEARCH_API_KEY`를 사용합니다.
 
 검색 및 수집 키는 선택 사항입니다. `real_search`는 선택한 서비스가 미설정이거나 실패하거나 결과가 없으면 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 그래도 결과가 없으면 BrowserAgent가 로컬 브라우저에서 중국 본토는 바이두와 Bing, 다른 지역은 Google, DuckDuckGo, Bing을 순서대로 시도합니다. 모든 출처의 결과 형식은 같습니다. 기본 페이지 수집 정책은 API를 사용할 수 없을 때 로컬 브라우저 Fetch를 사용합니다.
 
@@ -231,7 +215,7 @@ BrowserAgent는 `browser`로 현재 페이지를 조작·수집하고 수집 작
 
 ## 컨텍스트 및 저장소
 
-ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다. 임시 BrowserAgent의 DB는 해당 대화의 `fetch` 디렉터리에 둡니다. 터미널에서는 `/memory`로 현재 에이전트의 메모를 검색할 수 있습니다.
+ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다. 임시 BrowserAgent의 DB는 해당 대화의 `fetch` 디렉터리에 둡니다.
 
 도구는 `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete`, `db_search`입니다. 색인은 문자열이고 쓰기와 삭제는 revision을 확인하며 수정은 정확한 텍스트 치환으로 수행합니다. 검색은 FTS5 trigram, 짧은 질의는 텍스트 스캔을 쓰며 벡터나 RAG는 사용하지 않습니다. 페이지 위치는 UTF-16 오프셋으로 계산하고 유니코드 문자를 온전히 유지합니다.
 
@@ -239,7 +223,7 @@ ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<prese
 
 모든 에이전트는 같은 세션 경로로 요청 구성, 입력 추정, 압축 적용을 수행합니다. 입력 추정에는 실제 프로토콜이 보낼 지침, 메시지, 첨부, 도구 정의를 포함합니다. 제공자가 입력 토큰 수를 반환하면 후속 요청에서 여전히 일치하는 기준을 재사용해 추가분만 추정합니다. 압축, 기록 재작성, 모델 변경 시 이전 기준은 무효화됩니다. PresetAgent는 `inspect_preset`로 현재 설정을 읽고 스냅샷은 프리셋 저장소에 유지합니다.
 
-비동기 압축은 기본적으로 켜져 있습니다. 사용량이 컨텍스트 창의 70%면 백그라운드에서 체크포인트를 만들고 80%면 검증·적용해 그동안 추가된 메시지를 다시 잇습니다. 동기·비동기 압축 모두 현재 세션에서 분기해 선택된 모델을 이어 쓰고 끝에 체크포인트 생성을 요청하는 시스템 메시지를 추가합니다. 모델 창에 들어가는 원본 메시지 접두부를 유지하고 세션 메모와 보관 기록을 읽기 전용으로 검색합니다. 생성한 체크포인트는 후속 에이전트에 관련 사실과 정확한 DB 키를 알려 줍니다. 접두부 캐시 적중 여부는 제공자에 달려 있습니다.
+비동기 압축은 기본적으로 켜져 있습니다. 사용량이 컨텍스트 창의 70%에 도달하면 백그라운드에서 체크포인트를 만들기 시작합니다. 80%부터 완료된 체크포인트를 적용하고 그동안 추가된 메시지를 다시 잇습니다. 체크포인트를 만드는 동안에는 기본적으로 사용량이 95%에 도달할 때까지 응답을 계속합니다. 동기·비동기 압축 모두 현재 세션에서 분기해 선택된 모델을 이어 쓰고 끝에 체크포인트 생성을 요청하는 시스템 메시지를 추가합니다. 모델 창에 들어가는 원본 메시지 접두부를 유지하고 세션 메모와 보관 기록을 읽기 전용으로 검색합니다. 생성한 체크포인트는 후속 에이전트에 관련 사실과 정확한 DB 키를 알려 줍니다. 접두부 캐시 적중 여부는 제공자에 달려 있습니다.
 
 체크포인트 적용 후 남은 내용을 기준으로 다시 추정합니다. Android의 ‘설정 → 모델’에서 저장된 모델 옆의 두 임계값과 비동기 옵션을 바꿀 수 있습니다. 창 크기는 모델 API 값을 우선하고 없으면 제공자 설정을 사용하며 스케줄러는 출력 공간을 예약합니다.
 
@@ -270,7 +254,7 @@ Android와 데스크톱은 같은 서명 `.plugin` 패키지를 사용하고 플
 
 ## 코드 및 검증
 
-코어는 .NET 10과 C#을 사용합니다. 데스크톱은 Terminal.Gui를 사용하고 ASP.NET Core로 번들 React WebUI를 제공합니다. WebUI와 Android는 번역 리소스와 OpenUI 카드 렌더러를 공유합니다. Android는 Kotlin과 Jetpack Compose Material 3 Expressive를 사용하며 두 호스트는 UTF-8 C ABI로 같은 NativeAOT 코어를 호출합니다.
+코어는 .NET 10과 C#을 사용합니다. 데스크톱은 ASP.NET Core로 번들 React WebUI를 제공합니다. WebUI와 Android는 번역 리소스와 OpenUI 카드 렌더러를 공유합니다. Android는 Kotlin과 Jetpack Compose Material 3 Expressive를 사용하며 두 호스트는 UTF-8 C ABI로 같은 NativeAOT 코어를 호출합니다.
 
 [프로젝트 구조](docs/i18n/ko/project/README.md)에 HarnessCore, 데스크톱, Android, 테스트, SDK 및 빌드 진입점이 정리되어 있습니다.
 

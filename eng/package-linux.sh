@@ -41,7 +41,7 @@ if ! test -x "$node_binary" || ! test -f "$node_license" ||
     echo "Set MINIRP_NODE_RUNTIME to an official Linux Node.js 24+ distribution for this architecture with bin/node and LICENSE." >&2
     exit 2
 fi
-version=$(dotnet msbuild src/MiniRP.Cli/MiniRP.Cli.csproj -getProperty:Version)
+version=$(dotnet msbuild src/MiniRP.Desktop/MiniRP.Desktop.csproj -getProperty:Version)
 stage=$MINIRP_MANAGED_BUILD_STAGE
 payload="$stage/payload"
 PATH="$MINIRP_NODE_RUNTIME/bin:$PATH" MINIRP_DESKTOP_NO_SYMBOLS=1 sh eng/build-desktop.sh "$payload/usr/lib/minirp"
@@ -70,7 +70,7 @@ Maintainer: MiniRP
 Depends: libc6 (>= 2.38), libgcc-s1, libstdc++6 (>= 13.2), libgomp1, libva2, libva-drm2, zlib1g, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70
 Recommends: xdg-utils, zenity, libgtk-3-0t64 | libgtk-3-0, libnss3, libnspr4, libcups2t64 | libcups2, libgbm1, libasound2t64 | libasound2, ffmpeg, poppler-utils, img2pdf
 Description: MiniRP chat workspace
- Local terminal and browser interfaces for MiniRP.
+ MiniRP desktop app with a local WebUI.
 EOF
     name="minirp_${version}_${deb_arch}.deb"
     dpkg-deb --root-owner-group --build "$payload" "$stage/$name"

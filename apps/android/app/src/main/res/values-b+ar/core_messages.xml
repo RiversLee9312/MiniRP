@@ -17,4 +17,5 @@
     <string name="core_error_language">اختر لغة العرض.</string>
     <string name="core_error_operation">تعذّر على MiniRP إكمال هذا الإجراء.</string>
     <string name="provider_authorization_failed">رفض مزوّد الخدمة الطلب. تحقّق من مفتاح API وأذونات الوصول إلى النموذج.</string>
+    <string name="compaction_failed">تعذّر إكمال ضغط السياق. تم الاحتفاظ بالسجل الأصلي.</string>
 </resources>

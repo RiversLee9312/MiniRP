@@ -17,4 +17,5 @@
     <string name="core_error_language">Välj ett visningsspråk.</string>
     <string name="core_error_operation">MiniRP kunde inte slutföra åtgärden.</string>
     <string name="provider_authorization_failed">Leverantören avvisade begäran. Kontrollera API-nyckeln och åtkomsten till modellen.</string>
+    <string name="compaction_failed">Kontextkomprimeringen kunde inte slutföras. Den ursprungliga historiken har behållits.</string>
 </resources>

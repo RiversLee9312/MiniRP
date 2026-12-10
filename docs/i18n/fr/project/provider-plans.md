@@ -8,7 +8,7 @@
 
 MiniRP est un environnement natif de jeu de rôle agentique fondé sur le fonctionnement des agents de programmation. Ses sessions peuvent appeler des outils sur plusieurs tours, lire et écrire du code et des fichiers et déléguer à des sous-agents. Un abonnement donnant accès à une API de modèles standard peut être utilisé directement depuis MiniRP. Avant utilisation, vérifiez dans la documentation officielle les clients, usages, régions, modèles et conditions tarifaires autorisés.
 
-Sur Android, choisissez un modèle de configuration dans « Paramètres → Fournisseurs → Ajouter un fournisseur », saisissez la clé API de l’abonnement puis activez et affectez les modèles dans « Modèles ». Sans liste disponible par API, ajoutez le modèle par son identifiant. Sur Windows, choisissez le modèle de configuration dans `/config` et renseignez la clé et l’identifiant du modèle. Le protocole et l’URL de base sont préremplis. Si la console de l’abonnement indique une adresse propre au compte, utilisez celle-ci.
+Sur Android, choisissez un modèle de configuration dans « Paramètres → Fournisseurs → Ajouter un fournisseur », saisissez la clé API de l’abonnement puis activez et affectez les modèles dans « Modèles ». Sans liste disponible par API, ajoutez le modèle par son identifiant. Dans la WebUI de bureau, choisissez un modèle de configuration dans les paramètres des fournisseurs et renseignez la clé et l’identifiant du modèle. Le protocole et l’URL de base sont préremplis. Si la console de l’abonnement indique une adresse propre au compte, utilisez celle-ci.
 
 <a id="topic-2"></a>
 

@@ -175,7 +175,7 @@ L’hôte transfère jusqu’à 64 KiB d’octets bruts à chaque passage entre 
 | `picker.file` | `picker` | `{mimeTypes?}`, avec type MIME précis ou générique. Android utilise le sélecteur de documents système et le bureau interactif, le sélecteur de fichiers. |
 | `attachments.open` | Autorisation de fichier de l’appel courant | `{id}` → même structure de flux que `assets.open`. Seuls peuvent s’ouvrir les fichiers autorisés par le choix utilisateur ou par l’événement d’attachement. Le type MIME du flux provient du sélecteur ou de l’événement. |
 
-Le sélecteur renvoie `{files:[{id,name,mime}]}`. Si l’utilisateur annule, `files` est vide. Le mode CLI stdio ne propose pas de sélecteur interactif. Un identifiant de fichier est une référence de l’hôte, ouvrable uniquement dans un appel disposant de l’autorisation correspondante.
+Le sélecteur renvoie `{files:[{id,name,mime}]}`. Si l’utilisateur annule, `files` est vide. Un identifiant de fichier est une référence de l’hôte, ouvrable uniquement dans un appel disposant de l’autorisation correspondante.
 
 Un type de pièce jointe déclare `{id,name,mimeTypes,handler,thumbnail?}`. Le gestionnaire obtient le fichier depuis `event.attachment` et renvoie `{text}` au modèle, jusqu’à 64 000 caractères. Une pièce convertie est représentée par du texte dans la requête au modèle ; l’original est conservé avec la conversation. `thumbnail` est l’identifiant d’un Asset image privé au format MIME PNG, JPEG ou WebP. L’hôte associe la référence de pièce jointe à la ressource dynamique ; l’interface la charge par Asset URL à la demande et l’affiche séparément.
 

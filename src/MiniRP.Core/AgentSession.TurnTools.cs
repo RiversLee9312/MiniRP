@@ -59,7 +59,6 @@ public sealed partial class AgentSession
                     if (prerequisites.Length > 0) await Task.WhenAll(prerequisites).WaitAsync(token);
                     token.ThrowIfCancellationRequested();
                     var args = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments", "{}"));
-                    if (checkpointBranch) LimitCheckpointRead(args, budget);
                     if (terminalTools?.Contains(name) == true && !last)
                         throw new ToolFailure("A submission must be the final tool in its batch. No changes submitted.",
                             "submission_order", "execution", "Make any prerequisite calls first. Submit last.");
@@ -91,7 +90,8 @@ public sealed partial class AgentSession
                 if (name == "chat_send" && session.Name == "ChatAgent" && session.Pacing?.IsEnsemble != true &&
                     finishAfterTool is null && submitted is null && result.GetBoolean("sent"))
                     SentReply = true;
-                var text = name is "db_read" or "history_recall" ? JsonValues.Serialize(result) : session.ToolText(result, budget);
+                var text = checkpointBranch || name is "db_read" or "history_recall"
+                    ? JsonValues.Serialize(result) : session.ToolText(result, budget);
                 var plain = result is JsonValue scalar && scalar.TryGetValue<string>(out var rawText) && rawText == text;
                 var checkpoint = enabled.UsesSessionState(name) ? interaction?.Stage() : null;
                 run.Finish(journal, result is JsonObject diagnostic && diagnostic["diagnostic"] is not null ? "failed" : "completed",

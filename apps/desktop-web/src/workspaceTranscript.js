@@ -133,7 +133,8 @@ function updateTrace(state, event, editing) {
           ? { ...next, tool: event.name, arguments: event.arguments, running: true }
           : { ...next, tool: event.name, result: event.text, running: false };
       case "context_trace":
-        return { ...next, compaction: true, result: event.text, running: Boolean(event.running), streaming: Boolean(event.running) };
+        return { ...next, compaction: true, compaction_failed: Boolean(event.compaction_failed), result: event.text,
+          running: Boolean(event.running), streaming: Boolean(event.running) };
       case "plugin_agent_status":
         return { ...next, plugin_status: event.status, content: event.text };
       case "reply_end":

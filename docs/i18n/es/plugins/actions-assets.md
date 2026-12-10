@@ -175,7 +175,7 @@ El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre leng
 | `picker.file` | `picker` | `{mimeTypes?}`, con tipo MIME concreto o comodín. Android usa el selector de documentos del sistema y el escritorio interactivo, el selector de archivos. |
 | `attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `assets.open`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
 
-El selector devuelve `{files:[{id,name,mime}]}`. Si el usuario cancela, `files` queda vacío. El modo CLI stdio no ofrece selector interactivo. Un identificador de archivo es una referencia del anfitrión y solo se puede abrir en la llamada que cuenta con la autorización correspondiente.
+El selector devuelve `{files:[{id,name,mime}]}`. Si el usuario cancela, `files` queda vacío. Un identificador de archivo es una referencia del anfitrión y solo se puede abrir en la llamada que cuenta con la autorización correspondiente.
 
 El tipo de adjunto declara `{id,name,mimeTypes,handler,thumbnail?}`. El manejador obtiene el archivo de `event.attachment` y devuelve `{text}` al modelo, hasta 64 000 caracteres. Un adjunto convertido se representa como texto en la solicitud al modelo; el original se guarda con la conversación. `thumbnail` es un identificador de Asset de imagen privado con MIME PNG, JPEG o WebP. El anfitrión vincula la referencia del adjunto al recurso dinámico; la interfaz lo carga por Asset URL cuando lo necesita y lo muestra por separado.
 

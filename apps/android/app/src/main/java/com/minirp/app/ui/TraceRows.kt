@@ -178,9 +178,10 @@ internal fun TraceStep(
             TraceStepHeading(step, details, headingModifier.then(headerModifier), toggleDetails)
             TraceStepDetails(details, detailsProgress) {
                 if (step.compaction) {
+                    val result = if (step.compactionFailed) stringResource(R.string.compaction_failed) else step.result
                     SelectionContainer {
                         Text(
-                            listOf(step.reasoning, step.result).filter(String::isNotBlank).joinToString("\n\n"),
+                            listOf(step.reasoning, result).filter(String::isNotBlank).joinToString("\n\n"),
                             Modifier.padding(start = 12.dp, bottom = 6.dp)
                                 .heightIn(max = tracePayloadMaxHeight)
                                 .verticalScroll(rememberScrollState()),

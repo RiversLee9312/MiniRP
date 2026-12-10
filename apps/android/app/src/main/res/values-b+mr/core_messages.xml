@@ -17,4 +17,5 @@
     <string name="core_error_language">इंटरफेसची भाषा निवडा.</string>
     <string name="core_error_operation">MiniRP ला ही कृती पूर्ण करता आली नाही.</string>
     <string name="provider_authorization_failed">सेवा पुरवठादाराने विनंती नाकारली. API की आणि मॉडेलचा अॅक्सेस तपासा.</string>
+    <string name="compaction_failed">संदर्भ संक्षिप्त करण्याची प्रक्रिया पूर्ण झाली नाही. मूळ इतिहास जतन केला आहे.</string>
 </resources>

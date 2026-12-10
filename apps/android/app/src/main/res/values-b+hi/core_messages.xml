@@ -17,4 +17,5 @@
     <string name="core_error_language">इंटरफ़ेस की भाषा चुनें।</string>
     <string name="core_error_operation">MiniRP यह काम पूरा नहीं कर सका।</string>
     <string name="provider_authorization_failed">प्रदाता ने अनुरोध अस्वीकार कर दिया। API कुंजी और मॉडल तक पहुँच जाँचें।</string>
+    <string name="compaction_failed">संदर्भ को संक्षिप्त करने की प्रक्रिया पूरी नहीं हुई। मूल इतिहास सुरक्षित रखा गया है।</string>
 </resources>

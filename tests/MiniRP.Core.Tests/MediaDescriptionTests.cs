@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 
 namespace MiniRP.Core.Tests;
 
@@ -7,18 +7,12 @@ namespace MiniRP.Core.Tests;
 public sealed class MediaDescriptionTests
 {
     [TestMethod]
-    public void DesktopDescriptionModelsFollowTheActiveSettingsPage()
+    public void DesktopDescriptionModelsUseDesktopAssignments()
     {
         var root = Directory.CreateTempSubdirectory("minirp-description-settings-").FullName;
         try
         {
             var settings = new EnvironmentSettings(root);
-            settings["DEEPSEEK_API_KEY"] = "chat-fixture";
-            settings["MINIRP_IMAGE_DESCRIPTION_MODEL"] = "terminal-vision";
-            settings["MINIRP_IMAGE_DESCRIPTION_PROTOCOL"] = "responses";
-            settings["MINIRP_IMAGE_DESCRIPTION_URL"] = "https://vision.fixture.invalid";
-            settings["MINIRP_IMAGE_DESCRIPTION_KEY"] = "";
-            settings["MINIRP_AUDIO_DESCRIPTION_MODEL"] = "";
             settings.SaveDesktop(JsonValues.ParseObject("""
                 {
                   "providers": [{"id":"fixture","url":"https://audio.fixture.invalid","protocol":"openai"}],
@@ -26,15 +20,7 @@ public sealed class MediaDescriptionTests
                 }
                 """));
 
-            var terminal = settings.Configure().GetObject("agents");
-            var vision = terminal.GetObject("image_description");
-            Assert.AreEqual("terminal-vision", vision.GetString("model"));
-            Assert.AreEqual("responses", vision.GetString("protocol"));
-            Assert.AreEqual("https://vision.fixture.invalid", vision.GetString("url"));
-            Assert.AreEqual("", vision.GetString("key"));
-            Assert.IsFalse(terminal.ContainsKey("audio_description"));
-
-            var web = settings.Configure(web: true).GetObject("agents");
+            var web = settings.Configure().GetObject("agents");
             Assert.AreEqual("web-audio", web.GetObject("audio_description").GetString("model"));
             Assert.IsFalse(web.ContainsKey("image_description"));
         }

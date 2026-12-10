@@ -44,7 +44,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 | Feld | Typ und Bedeutung |
 | --- | --- |
-| `id` | Kurz-ID für Host-Oberfläche, CLI-Befehle und Präfixe von Skill-Werkzeugen. Beginnt mit einem Kleinbuchstaben und erlaubt Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche, maximal 48 Zeichen. |
+| `id` | Kurz-ID für Host-Oberfläche, Plugin-Befehle und Präfixe von Skill-Werkzeugen. Beginnt mit einem Kleinbuchstaben und erlaubt Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche, maximal 48 Zeichen. |
 | `packageName` | Umgekehrter Domänenname für URLs und Signaturidentität, etwa `com.example.notes`. Jeder Abschnitt beginnt mit einem Kleinbuchstaben und erlaubt Kleinbuchstaben, Ziffern und Unterstriche. Maximale Gesamtlänge 150 Zeichen. `minirp.*` und das frühere Präfix `minichat.*` sind reserviert. |
 | `name` | Bei der Installation angezeigter Name, 1–120 Zeichen. |
 | `apiVersion` | Version des Host-Vertrags, derzeit `2`. |

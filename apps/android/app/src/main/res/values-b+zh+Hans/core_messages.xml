@@ -17,4 +17,5 @@
     <string name="core_error_language">请选择显示语言。</string>
     <string name="core_error_operation">MiniRP 未能完成这项操作。</string>
     <string name="provider_authorization_failed">供应商拒绝了请求。请检查 API 密钥和模型访问权限。</string>
+    <string name="compaction_failed">上下文压缩未完成，已保留原始历史记录。</string>
 </resources>

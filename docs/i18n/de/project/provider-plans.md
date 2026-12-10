@@ -8,7 +8,7 @@
 
 MiniRP ist eine native Laufzeit für agentengestützte Rollenspiele nach dem Vorbild von Coding-Agenten. Sitzungen können über mehrere Runden Werkzeuge aufrufen, Code und Dateien bearbeiten und Aufgaben delegieren. Abonnements mit standardisierter Modell-API lassen sich direkt anbinden. Prüfe vor Verwendung eines Tarifs die offiziellen Angaben zu zugelassenen Clients, Einsatz, Region, Modellen und Abrechnung.
 
-Wähle unter Android in Einstellungen → Anbieter → Anbieter hinzufügen eine Vorlage, trage den API-Schlüssel des Tarifs ein und aktiviere die Modelle anschließend unter Modelle und weise sie dort zu. Fehlt eine Modellliste, kannst du ein Modell per ID hinzufügen. Unter Windows wählst du in `/config` die Vorlage und trägst API-Schlüssel und Modell-ID ein. Die Vorlage setzt Protokoll und Basis-URL. Zeigt die Tarifkonsole eine kontospezifische Adresse, verwende diese.
+Wähle unter Android in Einstellungen → Anbieter → Anbieter hinzufügen eine Vorlage, trage den API-Schlüssel des Tarifs ein und aktiviere die Modelle anschließend unter Modelle und weise sie dort zu. Fehlt eine Modellliste, kannst du ein Modell per ID hinzufügen. In der Desktop-WebUI wählst du in den Anbietereinstellungen eine Vorlage und gibst API-Schlüssel und Modell-ID ein. Die Vorlage setzt Protokoll und Basis-URL. Zeigt die Tarifkonsole eine kontospezifische Adresse, verwende diese.
 
 <a id="topic-2"></a>
 

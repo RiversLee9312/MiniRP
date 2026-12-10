@@ -62,7 +62,7 @@ After activating `plugin-dev`, PluginAgent can complete the following loop indep
 5. Models with image input can pass `screenshot: true`. The host captures the card after interaction and attaches the PNG to the next model request. For long cards it captures the first screen. The result includes `cropped`.
 6. Get the source Asset URL with `plugin-dev`, correct the source through `assets` and rerun the same preview. If the delegation requests deployment, submit a standalone Action test with `plugin_publish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
 
-The preview reuses Android’s chat WebView and OpenUI components. It returns structured results offline. Remote images and map tiles need network access in actual use. The Windows terminal returns `available: false`.
+The preview reuses Android’s chat WebView and OpenUI components. It returns structured results offline. Remote images and map tiles need network access in actual use. The desktop WebUI opens the interactive preview in the browser.
 
 <a id="topic-5"></a>
 

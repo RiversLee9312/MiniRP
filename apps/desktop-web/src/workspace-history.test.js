@@ -116,10 +116,11 @@ test("finishing compaction settles reasoning streamed into the same block", () =
   const workspace = applyEvents(initial, [
     { kind: "context_trace", block: "compaction", running: true },
     { kind: "delta", block: "compaction", type: "reasoning", text: "Summarizing" },
-    { kind: "context_trace", block: "compaction", running: false, text: "Saved" },
+    { kind: "context_trace", block: "compaction", running: false, text: "Original history retained", compaction_failed: true },
   ]);
   const [block] = workspace.panes.chat;
   assert.equal(block.running, false);
   assert.equal(block.streaming, false);
   assert.equal(block.reasoning, "Summarizing");
+  assert.equal(block.compaction_failed, true);
 });

@@ -86,7 +86,10 @@ internal static class AnthropicRequest
         else if (p.Thinking)
         {
             var manual = p.Model.Contains("4-5", StringComparison.Ordinal) || p.Model.Contains("4-1", StringComparison.Ordinal) || p.Model.Contains("4-20", StringComparison.Ordinal) || p.Model.Contains("3-7", StringComparison.Ordinal);
-            body["thinking"] = manual ? new JsonObject { ["type"] = "enabled", ["budget_tokens"] = Math.Max(1024, Math.Min(2048, p.MaxOutput - 1)) } : new JsonObject { ["type"] = "adaptive" };
+            body["thinking"] = manual
+                ? p.MaxOutput <= 1024 ? new JsonObject { ["type"] = "disabled" }
+                    : new JsonObject { ["type"] = "enabled", ["budget_tokens"] = Math.Min(2048, p.MaxOutput - 1) }
+                : new JsonObject { ["type"] = "adaptive" };
         }
         if (p.ReasoningEffort.Length > 0 && body["thinking"].GetString("type") != "disabled")
             body["output_config"] = new JsonObject { ["effort"] = p.ReasoningEffort };

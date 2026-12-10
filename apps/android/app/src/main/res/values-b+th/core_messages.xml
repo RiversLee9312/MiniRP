@@ -17,4 +17,5 @@
     <string name="core_error_language">เลือกภาษาที่ใช้แสดงผล</string>
     <string name="core_error_operation">MiniRP ทำการดำเนินการนี้ไม่สำเร็จ</string>
     <string name="provider_authorization_failed">ผู้ให้บริการปฏิเสธคำขอ ตรวจสอบคีย์ API และสิทธิ์เข้าถึงโมเดล</string>
+    <string name="compaction_failed">ย่อบริบทไม่สำเร็จ ประวัติเดิมยังคงอยู่</string>
 </resources>

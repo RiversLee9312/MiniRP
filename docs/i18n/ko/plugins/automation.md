@@ -62,7 +62,7 @@ PluginAgent가 `plugin-dev`를 활성화하면 Android에서 다음 과정을 �
 5. 이미지 입력을 지원하는 모델은 `screenshot: true`를 전달할 수 있습니다. 호스트가 조작 후 카드를 캡처해 PNG를 다음 모델 요청에 이미지로 첨부합니다. 긴 카드는 첫 화면을 캡처하고 결과에 `cropped`가 포함됩니다.
 6. `plugin-dev`로 소스의 Asset URL을 얻고 `assets`로 수정해 같은 미리보기를 다시 실행합니다. 배포 요청이 있다면 독립 실행 가능한 Action 테스트를 `plugin_publish`와 함께 제출합니다. 대상 프리셋의 채팅에서 해당 Skill로 카드를 띄우고 실제 조작을 확인합니다. 역할 및 진입점은 [배포된 플러그인 검증](packaging.md#topic-6)을 참고하세요.
 
-미리보기는 채팅의 Android WebView와 OpenUI 컴포넌트를 재사용합니다. 오프라인에서 구조화된 결과를 반환하며 원격 이미지와 지도 타일은 실제 사용 시 네트워크로 불러옵니다. Windows 터미널은 `available: false`를 반환합니다.
+미리보기는 채팅의 Android WebView와 OpenUI 컴포넌트를 재사용합니다. 오프라인에서 구조화된 결과를 반환하며 원격 이미지와 지도 타일은 실제 사용 시 네트워크로 불러옵니다. 데스크톱 WebUI는 브라우저에서 대화형 미리보기를 엽니다.
 
 <a id="topic-5"></a>
 

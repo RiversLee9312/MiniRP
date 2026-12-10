@@ -45,8 +45,8 @@ _このプレイでのエージェントの応答とプラグインは、Android
 ## インストール
 
 - **Android ARM64** は `MiniRP.apk` をダウンロードしてください。初回起動時に案内に従ってプロバイダーを追加し、既定のモデルを選びます。既存の版には上書きインストールできます。
-- **Windows x64** は MSI でインストールします。スタートメニューの「MiniRP」は専用ウィンドウ、「MiniRP Terminal」はターミナルを開きます。両者は `%LOCALAPPDATA%\MiniRP` を共有します。
-- **Linux x86-64** は Debian または Ubuntu で `sudo apt install ./minirp_<版本>_amd64.deb`、RPM 系では `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` を実行します。アプリメニューとターミナルは `$XDG_DATA_HOME/minirp` を共有し、既定値は `~/.local/share/minirp` です。
+- **Windows x64:** MSI でインストールし、スタートメニューから MiniRP を開きます。既定のワークスペースは `%LOCALAPPDATA%\MiniRP` です。
+- **Linux x86-64** は Debian または Ubuntu で `sudo apt install ./minirp_<版本>_amd64.deb`、RPM 系では `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` を実行します。デスクトップのワークスペースは `$XDG_DATA_HOME/minirp` を使い、既定値は `~/.local/share/minirp` です。
 
 デスクトップ版には既存のワークスペースのパスを指定でき、以前の会話、プリセット、モデル設定を引き継げます。旧 ZIP と TAR.GZ は展開して実行できます。従来の `MINICHAT_*` 設定キーも読み取れます。新しい設定では `MINIRP_*` を使います。
 
@@ -65,7 +65,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 
 - **ChatAgent** は主な会話を担当し、検索エージェントや Web ツールを使います。システムプロンプトはプリセットごとに設定でき、`{date}` に対応します。
 - **EnvAgent** は会話、確定した事実、ルールに基づき、物語を進める時機を決めます。事実、世界の状態、物語上の日付を編集し、完了後に変更を確定します。
-- **PresetAgent** は専用ツールでプリセットを編集し、設定資料やキャラクターカードを読んで人物、ルール、導入を整理します。Android はプリセットの会話でファイルを選んで送り、デスクトップはパネルで `/attach` を使います。未完成のプリセットは設定完了ツールを実行するまで開くたびに PresetAgent に戻ります。
+- **PresetAgent** は専用ツールでプリセットを編集し、設定資料やキャラクターカードを読んで人物、ルール、導入を整理します。Android とデスクトップでは、プリセットの会話にある添付ボタンからファイルを送ります。未完成のプリセットは設定完了ツールを実行するまで開くたびに PresetAgent に戻ります。
 - **SearchAgent** は一ターンに一つの検索または Web リクエストを完了します。検索の要否、ターン数、取得するページ、取り出して編集・キャッシュする資料を自分で決めます。最終結果の数に上限はありません。
 - **BrowserAgent** は一時的なブラウザー担当で、ページを操作して全文を取得し、DB で Markdown を整えて本文と独立した要約を提出します。
 - **PluginAgent** は PresetAgent から開発を引き継ぎ、そのプリセットに属するプラグインを書き、デバッグ、署名、デプロイします。
@@ -80,7 +80,7 @@ ChatAgent、PresetAgent、PluginAgent は `container` スキルで x86-64 Alpine
 
 ## デスクトップ版を実行する
 
-同じ `minirp` プログラムがターミナル UI と WebUI を提供します。直接実行するとターミナルが開き、入力欄で `/web` を使うとブラウザーに切り替わります。`minirp --web` は WebUI を直接開き、`--no-open` を付けるとリンクだけを出力します。起動ごとにループバックポートとアクセスリンクを生成し、Ctrl+C でホストを停止します。TUI と WebUI は独立したデスクトップバックエンドを使います。ワークスペースごとに同時に使用できる画面は一つです。
+Windows と Linux では、`minirp` を起動すると WebUI が独立したウィンドウで開きます。`minirp --web` では既定のブラウザーを使います。`--no-open` を付けるとローカルサービスだけを起動し、アクセス用のリンクを表示します。デスクトップ環境のない環境や WSL でも使えます。起動ごとにローカルのループバックポートを使い、同じワークスペースを同時に開けるデスクトップのバックエンドは一つです。シェルから起動したサービスは `Ctrl+C` で停止できます。
 
 ビルドには .NET SDK 10.0.400、Node.js 24、Python 3、CMake が必要です。Windows は Visual Studio の C++ デスクトップビルドツール、Linux/WSL は clang、zlib 開発パッケージ、標準 C/C++ リンクツールも必要です。ビルドスクリプトは固定版 CEF SDK で薄いホストをコンパイルし、インストーラーに同梱します。API やキャッシュの利用に取得用ブラウザーの起動は不要です。
 
@@ -132,23 +132,7 @@ WebUI ウィンドウと BrowserAgent は検証済みのブラウザーバイナ
 
 適切なランタイムがないと、まず互換性のあるローカル CEF を探します。初回ダウンロードは目的とサイズを示し、確認後に進捗を表示します。いつでも取消可能です。検証後はユーザーディレクトリのバージョン別キャッシュに保存して元の操作を続けます。「後で」なら次の必要時に確認します。Linux の GUI 案内には Zenity を使います。`MINIRP_BROWSER` で優先設定、`MINIRP_BROWSER=cef` で CEF を直接使用できます。ポータブル環境では絶対パスの環境変数 `MINIRP_BROWSER_DATA_DIR` でキャッシュのルートを指定できます。
 
-Windows のスタートメニューの「MiniRP」と `MiniRP.Web.exe` は独立ウィンドウを開きます。「MiniRP Terminal」と `minirp.exe` はターミナル用です。他のデスクトップ入口でも `minirp --web-window` で独立ウィンドウを使えます。`minirp --web` は既定ブラウザーを使い、`--no-open` はローカルサービスを起動してアドレスだけを表示します。デスクトップ環境がない場合や WSL から Windows ブラウザーを使う場合も通常の WebUI 入口を利用できます。
-
-初回にプリセットを作成またはインポートします。WebUI の設定で管理したモデルとプロバイダーはワークスペースの `.minirp-desktop.json` に保存します。ターミナルの `/config` は環境プロバイダーを編集して `.env` に保存します。両方の入口がこれらを読みます。従来の `.env` は `.env.example` を参照してください。API キーはマスクして表示します。
-
-よく使うコマンド：
-
-- `/env`、`/preset-agent` は対応するサイドバーを開きます。パネルで `/close` と入力して閉じると、次に開いたとき履歴が残ります。
-- `/canon 修改要求` は EnvAgent に依頼を送ります。環境パネルに直接メッセージを入れても、物語とルールに応じて処理します。
-- `/presets`、`/chats`、`/new` でプリセットの切り替え、会話の読み込み、新規会話を行います。切り替え後、そのプリセットの会話を選びます。
-- `/save 对话名` は保存し、必要に応じて改名できます。会話は自動保存もされます。
-- `/models` は設定したプロバイダーからモデル一覧を取得します。
-- 応答の完了を待つか生成を停止してから、`/web` を入力して同梱の WebUI を開きます。
-- `/cot on`、`/cot off` は新しい思考ブロックの既定の展開状態を設定します。既存のものは個別に開閉できます。
-- `/memory 关键词` は現在のエージェントの記憶を検索します。キーワードを省略すると索引を表示します。
-- `/stop`、`/quit` は現在のタスクを取り消すかアプリを終了します。
-
-Enter で送信、Alt+Enter で改行します。入力欄は改行や折り返しに合わせて 8 行まで伸び、その後は内部でスクロールします。コマンドのヒントは下部に固定され、ネットワーク、ブラウザー、エージェントの処理は UI スレッドの外で行います。
+初回起動時にプリセットを作成するか、インポートします。モデルとプロバイダーは WebUI の設定で管理し、ワークスペースの `.minirp-desktop.json` に保存します。従来の `.env` も環境プロバイダーの設定に使えます。書式は `.env.example` を参照してください。API キーは伏せ字で表示します。
 
 `npm ci` でリポジトリの Playwright 依存関係をインストール後、`node tests/desktop-web-smoke.mjs <minirp 路径>` で隔離ワークスペースにおけるパッケージ版 WebUI を検証できます。テストはローカルの模擬モデルと既定で Playwright Chromium を使い、`MINIRP_TEST_BROWSER=chrome` でインストール済みの Chrome も指定できます。
 
@@ -186,9 +170,9 @@ Android は文字列リソースを使い、AGP が言語一覧を自動生成�
 
 ネイティブ対応するプロトコルは OpenAI Responses、OpenAI Chat Completions、Anthropic Messages、Gemini、Ollama です。OpenAI 互換設定では DeepSeek、OpenRouter、Groq、Mistral、xAI、Together、Fireworks、SiliconFlow、Alibaba Cloud、Moonshot、Z.ai、Cerebras、SambaNova、Perplexity、NVIDIA、GitHub Models、LM Studio、カスタムアドレスを利用できます。
 
-Android のプロバイダー設定とデスクトップの `/config` で [Coding Plan、Agent Plan、モデルサブスクリプションのテンプレート](docs/i18n/ja/project/provider-plans.md)を選択できます。
+Android のプロバイダー設定とデスクトップ WebUI のプロバイダー設定 で [Coding Plan、Agent Plan、モデルサブスクリプションのテンプレート](docs/i18n/ja/project/provider-plans.md)を選択できます。
 
-Android またはデスクトップ WebUI の「設定 → モデルとプロバイダー → モデル」で、画像と音声の説明に使うモデルを選びます。端末版では `/config` を使います。MiniRP は会話モデルの既知の入力形式とプロトコルに基づき、非対応のメディア形式について説明機能を既定で有効にします。対応する説明モデルを選ぶと、会話モデルに説明文と元の添付ファイルへのリンクが届きます。
+Android またはデスクトップ WebUI の「設定 → モデルとプロバイダー → モデル」で、画像と音声の説明に使うモデルを選びます。MiniRP は会話モデルの既知の入力形式とプロトコルに基づき、非対応のメディア形式について説明機能を既定で有効にします。対応する説明モデルを選ぶと、会話モデルに説明文と元の添付ファイルへのリンクが届きます。
 
 音声説明には聞き取れる発話と関連する音が含まれます。Gemini または音声入力に対応する OpenAI Chat Completions 互換 API を使います。変換が必要な場合は冒頭の最大 30 秒だけを説明することがあり、対象区間をモデルに知らせます。
 
@@ -198,7 +182,7 @@ Android またはデスクトップ WebUI の「設定 → モデルとプロバ
 
 Web 検索は DeepSeek、Tavily、Exa、Brave Search、ページ取得は DeepSeek、Tavily、Exa に対応します。Android と WebUI の「設定 → 検索と取得 API → プロバイダー」でそれぞれを選び、キーを入力します。同じサービスのキーは両方で使えます。DeepSeek は既定で保存済みモデルプロバイダーのキーを使います。
 
-ターミナルでは `/config` でサービスとキーを設定し、`MINIRP_SEARCH_PROVIDER` と `MINIRP_FETCH_PROVIDER` でもサービスを選べます。キーは `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY`、`MINIRP_BRAVE_SEARCH_API_KEY` を使います。
+デスクトップ WebUI のリサーチ設定でサービスとキーを指定します。`MINIRP_SEARCH_PROVIDER` と `MINIRP_FETCH_PROVIDER` でもサービスを選べます。キーは `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY`、`MINIRP_BRAVE_SEARCH_API_KEY` を使います。
 
 検索・取得のキーは任意です。`real_search` は選択先が未設定、失敗、結果なしなら [Mwmbl のキー不要検索 API](https://developer.mwmbl.org/) を試します。結果がなければ BrowserAgent がローカルブラウザーで、中国本土なら百度、Bing、他地域は Google、DuckDuckGo、Bing の順に試します。各経路とも同じ結果形式を使います。既定のページ取得は API が利用できない場合にローカルブラウザーの Fetch を使います。
 
@@ -231,7 +215,7 @@ BrowserAgent は `browser` で現在のページを操作・収集し、取得�
 
 ## コンテキストとストレージ
 
-ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversations/<preset>/<chat>/agents` に個別に保存します。PresetAgent のセッションと DB は `preset_sessions/<preset>` にあり、同じプリセットの全チャットで共有します。一時 BrowserAgent の DB は対象会話の `fetch` ディレクトリに置きます。ターミナルでは `/memory` で現在のエージェントのノートを検索できます。
+ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversations/<preset>/<chat>/agents` に個別に保存します。PresetAgent のセッションと DB は `preset_sessions/<preset>` にあり、同じプリセットの全チャットで共有します。一時 BrowserAgent の DB は対象会話の `fetch` ディレクトリに置きます。
 
 ツールは `db_list`、`db_read`、`db_write`、`db_patch`、`db_delete`、`db_search` です。索引は文字列で、書き込み・削除では revision を照合し、編集は完全一致のテキスト置換で行います。検索は FTS5 trigram、短いクエリはテキスト走査で、ベクトルや RAG は使いません。ページ位置は UTF-16 オフセットで数え、Unicode 文字を途中で分割しません。
 
@@ -239,7 +223,7 @@ ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversa
 
 すべてのエージェントが同じセッション経路でリクエストを構築し、入力を見積もり、圧縮を適用します。見積もりには実際に送信する指示、メッセージ、添付、ツール定義を含めます。プロバイダーが入力トークン数を返したら、次の要求では有効な基準を再利用し追加分だけを見積もります。圧縮、履歴の書き換え、モデル切り替えで古い基準は無効になります。PresetAgent は `inspect_preset` で現在の設定を読み、スナップショットはプリセットストレージに保持します。
 
-非同期圧縮は既定で有効です。使用量 70% でバックグラウンドでチェックポイントを作り、80% で検証・適用して、その間に増えたメッセージをつなぎます。同期・非同期とも現在の会話から分岐し、同じモデルで続行して末尾にチェックポイント生成のシステムメッセージを加えます。モデルウィンドウに入る元のメッセージ接頭部を保持し、ノートとアーカイブを読み取り専用で検索できます。生成したチェックポイントは後続のエージェントに関連する事実と正確な DB キーを示します。接頭部をキャッシュできるかはプロバイダーによります。
+非同期圧縮は既定で有効です。使用量がコンテキストウィンドウの 70% に達すると、バックグラウンドでチェックポイントの作成を始めます。80% 以降は、完了したチェックポイントを適用し、その間に増えたメッセージをつなぐことができます。作成中は、既定では使用量が 95% に達するまで応答を続けます。同期・非同期とも現在の会話から分岐し、同じモデルで続行して末尾にチェックポイント生成のシステムメッセージを加えます。モデルウィンドウに入る元のメッセージ接頭部を保持し、ノートとアーカイブを読み取り専用で検索できます。生成したチェックポイントは後続のエージェントに関連する事実と正確な DB キーを示します。接頭部をキャッシュできるかはプロバイダーによります。
 
 適用後は保持した内容から再計算します。Android の「設定 → モデル」で保存済みモデルの二つのしきい値と非同期設定を変更できます。ウィンドウはモデル API の値を優先し、なければプロバイダー設定を使い、スケジューラーが出力領域を確保します。
 
@@ -270,7 +254,7 @@ Android とデスクトップは共通の署名済み `.plugin` パッケージ�
 
 ## コードと検証
 
-コアは .NET 10 と C# です。デスクトップのターミナルは Terminal.Gui、同梱の React WebUI は ASP.NET Core で提供します。WebUI と Android は翻訳リソースおよび OpenUI カードのレンダラーを共有します。Android は Kotlin と Jetpack Compose Material 3 Expressive を使います。各ホストが UTF-8 の C ABI で同じ NativeAOT コアを呼び出します。
+コアは .NET 10 と C# です。デスクトップでは同梱の React WebUI を ASP.NET Core で提供します。WebUI と Android は翻訳リソースおよび OpenUI カードのレンダラーを共有します。Android は Kotlin と Jetpack Compose Material 3 Expressive を使います。各ホストが UTF-8 の C ABI で同じ NativeAOT コアを呼び出します。
 
 [プロジェクト構成](docs/i18n/ja/project/README.md)に HarnessCore、デスクトップ、Android、テスト、SDK、ビルドの入口を掲載しています。
 

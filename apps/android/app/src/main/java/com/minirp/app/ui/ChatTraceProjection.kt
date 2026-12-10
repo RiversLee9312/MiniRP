@@ -99,7 +99,12 @@ private fun updateTraceBlock(old: TraceBlock, event: JSONObject, kind: String): 
                 openUiHostAction = event.optString("open_ui_host_action", old.openUiHostAction),
             )
         "context_trace" ->
-            old.copy(compaction = true, result = event.optString("text"), running = event.optBoolean("running"))
+            old.copy(
+                compaction = true,
+                compactionFailed = event.optBoolean("compaction_failed"),
+                result = event.optString("text"),
+                running = event.optBoolean("running"),
+            )
         "tool_start" ->
             old.copy(
                 tool = event.optString("name"),

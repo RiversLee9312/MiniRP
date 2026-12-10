@@ -11,7 +11,7 @@ AutoReqProv: no
 %global _buildhost minirp-build
 
 %description
-Local terminal and browser interfaces for MiniRP.
+MiniRP desktop app with a local WebUI.
 
 %install
 mkdir -p "%{buildroot}"

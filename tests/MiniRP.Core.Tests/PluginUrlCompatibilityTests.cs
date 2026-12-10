@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 
 namespace MiniRP.Core.Tests;
 

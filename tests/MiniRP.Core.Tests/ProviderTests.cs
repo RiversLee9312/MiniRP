@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 using MiniRP.Core;
 
 namespace MiniRP.Core.Tests;
@@ -28,7 +28,7 @@ public sealed class ProviderTests
                   }
                 }
                 """));
-            var configuration = settings.Configure(web: true);
+            var configuration = settings.Configure();
             var agents = configuration.GetObject("agents");
             Assert.AreEqual("primary-model", configuration.GetObject("provider").GetString("model"));
             Assert.AreEqual("anthropic", agents.GetObject("chat").GetString("protocol"));

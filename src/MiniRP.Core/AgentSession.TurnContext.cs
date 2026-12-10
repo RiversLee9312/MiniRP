@@ -133,7 +133,6 @@ public sealed partial class AgentSession
                 instructions.Reset();
                 instructions.Update(system, enabled, definitions);
                 session.usage.Invalidate();
-                session.compactor.Invalidate();
                 messages = Prompt(Working, summary);
                 used = estimatedInput = Model.EstimateInput(messages, definitions);
             }
@@ -151,6 +150,33 @@ public sealed partial class AgentSession
             return (messages, estimatedInput);
         }
 
+        public bool FitCheckpointBatch(JsonArray definitions, int firstResult, bool reachedRoundLimit)
+        {
+            int Measure() => Model.EstimateInput(Prompt(Working, summary), definitions);
+            var target = Budget.Capacity - CheckpointReserve(Budget);
+            if (!reachedRoundLimit && Measure() <= target) return false;
+
+            var results = Working.Skip(firstResult).OfType<JsonObject>().Where(message => message.GetString("role") == "tool")
+                .Select(message => (Message: message, Text: message.GetString("content"))).ToArray();
+            Working.AddNode(new JsonObject { ["role"] = "user", ["content"] = FinishCheckpoint, ["_harness_hidden"] = true });
+            if (results.Length == 0 || Measure() <= target) return true;
+
+            foreach (var (message, _) in results) message["content"] = "";
+            var available = Math.Max(0, target - Measure());
+            const string excerpt = "\n[Result shortened to fit the checkpoint window.]\n";
+            // Keep small responses in full and distribute the remaining room among the larger ones.
+            var remaining = results.Length;
+            foreach (var (message, text) in results.OrderBy(result => ContextBudget.Text(result.Text)))
+            {
+                var share = available / remaining--;
+                var preview = ContextBudget.Text(text) <= share ? text :
+                    share > ContextBudget.Text(excerpt) + 4 ? CompactionPlan.FitText(text, share, excerpt) : "";
+                message["content"] = preview;
+                available = Math.Max(0, available - ContextBudget.Text(preview));
+            }
+            return true;
+        }
+
         public Task<(JsonObject? Message, ModelEvents.Interrupted? NetworkError)> ReceiveReply(JsonArray messages, AgentSkill.Turn enabled,
             JsonArray definitions, int estimatedInput, bool recovering) =>
             session.ReceiveModelReply(Model, messages, enabled, checkpointBranch,
@@ -159,7 +185,7 @@ public sealed partial class AgentSession
                 {
                     Working.AddNode(new JsonObject { ["role"] = "assistant", ["content"] = text });
                     messagesInTurn.RememberReply(text);
-                }, messagesInTurn.RememberReply, estimatedInput, tokens =>
+                }, messagesInTurn.RememberReply, estimatedInput, session.sessionInfo?.UsedTokens ?? estimatedInput, tokens =>
                 {
                     session.usage.Observe(Model, messages, definitions, estimatedInput, tokens);
                     UpdateSessionInfo(tokens);
@@ -272,7 +298,7 @@ public sealed partial class AgentSession
                 messagesInTurn.CompactionProtection(),
                 committed.Contains, Applied, (records, checkpoint) =>
                     promptBeforeFrameFold is not null && checkpoint == baseline ? promptBeforeFrameFold : Prompt(records, checkpoint),
-                (prompt, outputBudget, reasoning, token) => session.ForkCheckpoint(Model, prompt, Locale, outputBudget, reasoning, token),
+                (prompt, reasoning, token) => session.ForkCheckpoint(Model, prompt, Locale, reasoning, token),
                 ct, prepareOnly, initialTokens);
         }
 

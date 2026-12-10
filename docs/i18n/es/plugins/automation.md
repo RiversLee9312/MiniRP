@@ -62,7 +62,7 @@ Tras activar `plugin-dev`, PluginAgent puede realizar por sí solo en Android el
 5. Los modelos que admiten imágenes pueden pasar `screenshot: true`. Tras la interacción, el anfitrión captura la tarjeta y adjunta el PNG a la siguiente solicitud al modelo. En tarjetas largas captura la primera pantalla y el resultado incluye `cropped`.
 6. Obtenga la Asset URL del código con `plugin-dev`, corríjalo con `assets` y repita las mismas vistas previas. Si el encargo incluye despliegue, envíe una prueba de Action que pueda ejecutarse por sí sola junto a `plugin_publish`. En una conversación del escenario de destino, muestre la tarjeta con la Skill correspondiente y observe una interacción real. Véase [verificar el complemento desplegado](packaging.md#topic-6) para los roles y puntos de entrada.
 
-La vista previa reutiliza la WebView Android y los componentes OpenUI del chat. Devuelve resultados estructurados sin conexión; las imágenes remotas y los mapas base requieren red durante el uso real. El terminal Windows devuelve `available: false`.
+La vista previa reutiliza la WebView Android y los componentes OpenUI del chat. Devuelve resultados estructurados sin conexión; las imágenes remotas y los mapas base requieren red durante el uso real. La WebUI de escritorio abre la vista previa interactiva en el navegador.
 
 <a id="topic-5"></a>
 

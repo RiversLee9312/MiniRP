@@ -17,4 +17,5 @@
     <string name="core_error_language">Pilih bahasa tampilan.</string>
     <string name="core_error_operation">MiniRP tidak dapat menyelesaikan tindakan ini.</string>
     <string name="provider_authorization_failed">Penyedia menolak permintaan. Periksa kunci API dan akses model.</string>
+    <string name="compaction_failed">Kompresi konteks tidak selesai. Riwayat asli tetap tersimpan.</string>
 </resources>

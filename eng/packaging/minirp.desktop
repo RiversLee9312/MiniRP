@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=MiniRP
-Exec=minirp --web-window
+Exec=minirp
 Icon=minirp
 Terminal=false
 Categories=Utility;

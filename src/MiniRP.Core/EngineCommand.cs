@@ -34,7 +34,7 @@ internal sealed class EngineCommand(JsonObject input)
          "retry_room_network" or "retry_copilot_readiness");
 
     internal bool ModifiesChat => Name is "message" or "resume_run" or "system_message" or "start_chat" or
-        "branch" or "save_prompt" or "save_search_mode" or "reset_world" or "save" ||
+        "branch" or "save_prompt" or "save_search_mode" or "reset_world" ||
         Name == "select_chat" && input.GetString("id").Length == 0;
 
     internal bool ShowsBusy(bool ensemble) => Name is "select_chat" or "create_preset" or "delete_chat" or "delete_preset" or "rename" ||

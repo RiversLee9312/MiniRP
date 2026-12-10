@@ -17,4 +17,5 @@
     <string name="core_error_language">Válassz megjelenítési nyelvet.</string>
     <string name="core_error_operation">A MiniRP nem tudta végrehajtani ezt a műveletet.</string>
     <string name="provider_authorization_failed">A szolgáltató elutasította a kérést. Ellenőrizd az API-kulcsot és a modellhez való hozzáférést.</string>
+    <string name="compaction_failed">A kontextus tömörítése nem fejeződött be. Az eredeti előzmények megmaradtak.</string>
 </resources>

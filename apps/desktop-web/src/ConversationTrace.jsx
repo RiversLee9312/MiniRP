@@ -38,7 +38,7 @@ function TraceDetails({ block, open, t, view }) {
       {block.arguments != null && block.arguments !== "" && <ToolTrace source={block.arguments} title={t("tool_arguments")} t={t}
         presentation={block.tool_arguments_ui} active={open} blockId={block.id} phase="arguments" view={view} />}
       {block.result != null && block.result !== "" && (block.compaction
-        ? <p className="trace-reasoning" dir="auto">{block.result}</p>
+        ? <p className="trace-reasoning" dir="auto">{block.compaction_failed ? t("compaction_failed") : block.result}</p>
         : <ToolTrace source={block.result} title={t("tool_result")} t={t}
           presentation={block.tool_result_ui} active={open} blockId={block.id} phase="result" view={view} />)}
   </>;

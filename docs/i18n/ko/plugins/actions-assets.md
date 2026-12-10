@@ -175,7 +175,7 @@ Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저�
 | `picker.file` | `picker` | `{mimeTypes?}`. 구체적인 MIME 또는 와일드카드 타입을 지원합니다. Android는 시스템 문서 선택기, 데스크톱 대화형 모드는 파일 선택기를 사용합니다. |
 | `attachments.open` | 현재 호출의 파일 권한 | `{id}` → `assets.open`와 같은 스트림 구조. 사용자 선택 또는 첨부 처리 이벤트가 허가한 파일만 열 수 있습니다. MIME 메타데이터는 Picker나 첨부 이벤트가 제공한 타입을 따릅니다. |
 
-Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `files`가 비어 있습니다. CLI stdio 모드는 대화형 선택기를 제공하지 않습니다. 파일 ID는 호스트 참조이며 해당 권한을 받은 호출에서만 열 수 있습니다.
+Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `files`가 비어 있습니다. 파일 ID는 호스트 참조이며 해당 권한을 받은 호출에서만 열 수 있습니다.
 
 첨부 유형은 `{id,name,mimeTypes,handler,thumbnail?}`를 선언합니다. 핸들러는 `event.attachment`에서 파일을 받고 모델에 최대 64000자의 `{text}`를 반환합니다. 변환된 첨부는 모델 요청에서 텍스트로 표현하며 원본은 대화에 저장합니다. `thumbnail`는 MIME이 PNG, JPEG 또는 WebP인 비공개 이미지 Asset ID입니다. 호스트가 동적 리소스에 첨부 참조를 연결하고 UI는 필요할 때 Asset URL로 가져와 독립적으로 표시합니다.
 

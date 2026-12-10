@@ -17,4 +17,5 @@
     <string name="core_error_language">Выберите язык интерфейса.</string>
     <string name="core_error_operation">MiniRP не удалось выполнить это действие.</string>
     <string name="provider_authorization_failed">Поставщик отклонил запрос. Проверьте ключ API и доступ к модели.</string>
+    <string name="compaction_failed">Не удалось завершить сжатие контекста. Исходная история сохранена.</string>
 </resources>

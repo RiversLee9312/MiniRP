@@ -44,7 +44,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 | Field | Type and meaning |
 | --- | --- |
-| `id` | Short ID used by the host UI, CLI commands and Skill tool prefixes. Starts with a lowercase letter. Allows lowercase letters, digits, hyphens and underscores, up to 48 characters. |
+| `id` | Short ID used by the host UI, plugin commands and Skill tool prefixes. Starts with a lowercase letter. Allows lowercase letters, digits, hyphens and underscores, up to 48 characters. |
 | `packageName` | Reverse-domain name used in URLs and signing identity, for example `com.example.notes`. Each segment starts with a lowercase letter and allows lowercase letters, digits and underscores. Maximum total length 150 characters. `minirp.*` and legacy prefix `minichat.*` are reserved. |
 | `name` | Name shown during installation, 1–120 characters. |
 | `apiVersion` | Host contract version, currently `2`. |

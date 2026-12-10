@@ -44,7 +44,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 | Champ | Type et signification |
 | --- | --- |
-| `id` | Identifiant court utilisé par l’interface hôte, les commandes CLI et le préfixe des outils de compétence. Commence par une lettre minuscule ; lettres minuscules, chiffres, tirets et traits de soulignement autorisés. Maximum 48 caractères. |
+| `id` | Identifiant court utilisé par l’interface hôte, les commandes de l’extension et le préfixe des outils de compétence. Commence par une lettre minuscule ; lettres minuscules, chiffres, tirets et traits de soulignement autorisés. Maximum 48 caractères. |
 | `packageName` | Domaine inversé utilisé dans les URL et l’identité signée, par exemple `com.example.notes`. Chaque segment commence par une lettre minuscule et accepte lettres minuscules, chiffres et traits de soulignement. Maximum 150 caractères au total. `minirp.*` et l’ancien préfixe `minichat.*` sont réservés. |
 | `name` | Nom affiché à l’installation, de 1 à 120 caractères. |
 | `apiVersion` | Version du contrat hôte, actuellement `2`. |

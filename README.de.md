@@ -45,8 +45,8 @@ Das zweite Signal führt Lan in den Hafen. Der Spieler importiert den Spielstand
 ## Installation
 
 - **Android ARM64:** Lade `MiniRP.apk` herunter. Füge beim ersten Start nach Anleitung einen Modellanbieter hinzu und wähle ein Standardmodell. Zur Aktualisierung installierst du über die vorhandene Version.
-- **Windows x64:** Installiere das MSI. „MiniRP“ im Startmenü öffnet ein eigenständiges Fenster, „MiniRP Terminal“ das Terminal. Beide verwenden `%LOCALAPPDATA%\MiniRP`.
-- **Linux x86-64:** Führe auf Debian oder Ubuntu `sudo apt install ./minirp_<版本>_amd64.deb` aus, auf RPM-Distributionen `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. Anwendungsmenü und Terminal verwenden gemeinsam `$XDG_DATA_HOME/minirp`, standardmäßig `~/.local/share/minirp`.
+- **Windows x64:** Installiere die MSI und öffne MiniRP über das Startmenü. Der Standardarbeitsbereich ist `%LOCALAPPDATA%\MiniRP`.
+- **Linux x86-64:** Führe auf Debian oder Ubuntu `sudo apt install ./minirp_<版本>_amd64.deb` aus, auf RPM-Distributionen `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`. Der Desktop-Arbeitsbereich liegt unter `$XDG_DATA_HOME/minirp`, standardmäßig `~/.local/share/minirp`.
 
 Auf dem Desktop kannst du den Pfad eines bestehenden Arbeitsbereichs übergeben, um Gespräche, Vorlagen und Modelleinstellungen weiterzuverwenden. Ältere ZIP- und TAR.GZ-Versionen lassen sich entpacken und direkt starten. Vorhandene Konfigurationsschlüssel `MINICHAT_*` werden weiterhin gelesen. Neue Einstellungen verwenden `MINIRP_*`.
 
@@ -65,7 +65,7 @@ Auf dem Desktop kannst du den Pfad eines bestehenden Arbeitsbereichs übergeben,
 
 - **ChatAgent** führt das Hauptgespräch und verwendet agentengesteuerte Such- und Webwerkzeuge. Sein Systemprompt lässt sich je Vorlage konfigurieren und unterstützt `{date}`.
 - **EnvAgent** entscheidet anhand von Gespräch, bestätigten Fakten und Vorlagenregeln, wann die Handlung fortschreitet. Er kann Fakten, Weltzustand und Handlungsdatum bearbeiten und die Änderungen anschließend übernehmen.
-- **PresetAgent** bearbeitet Vorlagen mit gezielten Werkzeugen und liest Weltdokumente und Charakterkarten, um Figuren, Weltregeln und Einstieg zu ordnen. Sende Dateien in Android-Vorlagengesprächen über die Dateiauswahl oder verwende im Vorlagenpanel am Desktop `/attach`. Eine unfertige Vorlage öffnet weiterhin PresetAgent, bis er die Einrichtung mit seinem Werkzeug beendet.
+- **PresetAgent** bearbeitet Vorlagen mit gezielten Werkzeugen und liest Weltdokumente und Charakterkarten, um Figuren, Weltregeln und Einstieg zu ordnen. Hänge Dateien über die Dateiauswahl im Vorlagengespräch auf Android oder am Desktop an. Eine unfertige Vorlage öffnet weiterhin PresetAgent, bis er die Einrichtung mit seinem Werkzeug beendet.
 - **SearchAgent** bearbeitet pro Runde eine Such- oder Webseitenanfrage. Er bestimmt selbst, ob und über wie viele Runden er sucht, welche Seiten er abruft und welches Material er hervorholt, bearbeitet oder speichert. Die endgültige Ergebniszahl ist nicht begrenzt.
 - **BrowserAgent** ist ein temporärer Browseragent. Er bedient Webseiten, erfasst ihren vollständigen Text, überarbeitet Markdown in der DB und liefert Haupttext und Zusammenfassung getrennt.
 - **PluginAgent** übernimmt von PresetAgent delegierte Plugin-Entwicklung. Er schreibt, debuggt, signiert und installiert Plugins der Vorlage.
@@ -80,7 +80,7 @@ Agenten können `ffprobe` und `ffmpeg` getrennt aktivieren, um Medienmetadaten z
 
 ## Desktop-App starten
 
-Dasselbe Programm `minirp` bietet Terminaloberfläche und WebUI. Beim direkten Start öffnet sich das Terminal. Mit `/web` in der Eingabe wechselst du zum Browser. `minirp --web` startet direkt die WebUI. Mit `--no-open` wird nur der Zugriffslink ausgegeben. Bei jedem Start werden ein lokaler Loopback-Port und ein Zugriffslink erzeugt. Strg+C beendet den Host. Beide Oberflächen verwenden ein separates Desktop-Backend. Pro Arbeitsbereich kann jeweils nur eine Oberfläche aktiv sein.
+Unter Windows und Linux öffnet `minirp` die WebUI in einem eigenen Fenster. `minirp --web` verwendet den Standardbrowser. Mit `--no-open` startet nur der lokale Dienst und zeigt den Zugriffslink an, auch ohne Desktop oder unter WSL. Jeder Start verwendet einen lokalen Loopback-Port. Pro Arbeitsbereich läuft ein Desktop-Backend. `Strg+C` beendet einen aus der Shell gestarteten Dienst.
 
 Zum Bauen brauchst du .NET SDK 10.0.400, Node.js 24, Python 3 und CMake. Unter Windows kommen die Visual-Studio-Buildtools für Desktop-C++ hinzu. Linux und WSL benötigen clang, zlib-Entwicklungspakete und die üblichen C/C++-Linkerwerkzeuge. Die Buildskripte kompilieren einen schlanken Host mit einer festgelegten CEF-SDK-Version. Installationspakete enthalten das Hostprogramm. Bei API- oder Cache-Zugriffen startet der Abrufbrowser nicht.
 
@@ -132,23 +132,7 @@ WebUI-Fenster und BrowserAgent teilen eine geprüfte Browser-Binärdatei. Jedes 
 
 Fehlt eine geeignete Laufzeit, sucht MiniRP zunächst nach einem kompatiblen lokalen CEF. Vor dem ersten Download zeigt es Zweck und Größe. Nach Bestätigung erscheint der Fortschritt, der Download ist jederzeit abbrechbar. Nach erfolgreicher Prüfung wird die Laufzeit versioniert im Nutzer-Cache gespeichert und der Vorgang fortgesetzt. Mit „Später“ verschiebst du die Entscheidung bis zum nächsten Bedarf. Linux nutzt Zenity für den grafischen Installationsdialog. `MINIRP_BROWSER` setzt eine Präferenz, `MINIRP_BROWSER=cef` verwendet CEF direkt. Für portable Umgebungen legt die Umgebungsvariable `MINIRP_BROWSER_DATA_DIR` mit absolutem Pfad das Cache-Stammverzeichnis fest.
 
-Nach der Windows-Installation öffnen „MiniRP“ im Startmenü und `MiniRP.Web.exe` ein eigenständiges Fenster. „MiniRP Terminal“ und `minirp.exe` starten das Terminal. Andere Desktop-Einstiege können mit `minirp --web-window` ein eigenständiges Fenster öffnen. `minirp --web` verwendet den Standardbrowser. `--no-open` startet nur den lokalen Dienst und gibt die Adresse aus. Ohne Desktop oder unter WSL mit Windows-Browser steht der gewöhnliche WebUI-Einstieg weiter zur Verfügung.
-
-Erstelle oder importiere beim ersten Start eine Vorlage. In der WebUI verwaltest du Modelle und Anbieter in den Einstellungen, gespeichert in `.minirp-desktop.json` des Arbeitsbereichs. Im Terminal bearbeitet `/config` die Umgebungsanbieter, gespeichert in `.env`. Beide Oberflächen lesen diese Konfigurationen. Zum früheren `.env` siehe `.env.example`. API-Schlüsselfelder sind maskiert.
-
-Häufige Befehle:
-
-- `/env` und `/preset-agent` öffnen das jeweilige Seitenpanel. Dort schließt `/close` das Panel. Beim erneuten Öffnen bleibt der Verlauf erhalten.
-- `/canon 修改要求` sendet eine Anforderung an EnvAgent. Du kannst auch direkt im Weltpanel schreiben. EnvAgent entscheidet anhand der aktuellen Handlung und Vorlagenregeln.
-- `/presets`, `/chats` und `/new` wechseln die Vorlage, laden ein Gespräch oder erstellen eines. Wähle nach einem Vorlagenwechsel ein Gespräch dieser Vorlage.
-- `/save 对话名` speichert und benennt auf Wunsch um. Gespräche werden auch automatisch gespeichert.
-- `/models` liest die Modellliste vom konfigurierten Anbieter.
-- Warte, bis die aktuelle Antwort fertig ist, oder stoppe die Ausgabe. Gib dann `/web` ein, um die mitgelieferte WebUI zu öffnen.
-- `/cot on` und `/cot off` legen fest, ob neue Denkblöcke zunächst ausgeklappt sind. Bestehende Blöcke lassen sich weiterhin einzeln auf- und zuklappen.
-- `/memory 关键词` durchsucht die Erinnerungen des aktuellen Agenten. Ohne Suchbegriff wird der Index aufgelistet.
-- `/stop` und `/quit` brechen die aktuelle Aufgabe ab oder beenden das Programm.
-
-Enter sendet, Alt+Enter fügt einen Zeilenumbruch ein. Die Eingabe wächst mit manuellen und automatischen Umbrüchen bis auf acht Zeilen, danach scrollt sie intern. Die Befehlshilfe bleibt am unteren Rand. Netzwerk-, Browser- und Agentenarbeit laufen außerhalb des UI-Threads.
+Erstelle oder importiere beim ersten Start eine Vorlage. Modelle und Anbieter verwaltest du in den WebUI-Einstellungen. Die Konfiguration liegt im Arbeitsbereich in `.minirp-desktop.json`. Vorhandene `.env`-Dateien können weiterhin den Umgebungsanbieter konfigurieren. Das Format steht in `.env.example`. API-Schlüssel werden verdeckt.
 
 Installiere mit `npm ci` die Playwright-Abhängigkeiten des Repositorys und prüfe die paketierte WebUI mit `node tests/desktop-web-smoke.mjs <minirp 路径>` in einem isolierten Arbeitsbereich. Tests verwenden ein lokales Modell-Dummy und standardmäßig Playwright Chromium. Mit `MINIRP_TEST_BROWSER=chrome` kannst du ein installiertes Chrome auswählen.
 
@@ -186,9 +170,9 @@ Die .NET-NativeAOT-Unterstützung für Android/bionic ist experimentell. Plattfo
 
 Native Protokolle sind OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini und Ollama. OpenAI-kompatible Konfigurationen decken DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Fireworks, SiliconFlow, Alibaba Cloud, Moonshot, Z.ai, Cerebras, SambaNova, Perplexity, NVIDIA, GitHub Models, LM Studio und eigene Endpunkte ab.
 
-In den Android-Anbietereinstellungen und auf dem Desktop unter `/config` gibt es [Vorlagen für Coding Plans, Agent Plans und Modellabonnements](docs/i18n/de/project/provider-plans.md).
+In den Android-Anbietereinstellungen und in der Desktop-WebUI gibt es [Vorlagen für Coding Plans, Agent Plans und Modellabonnements](docs/i18n/de/project/provider-plans.md).
 
-Wähle unter Android oder in der Desktop-WebUI unter Einstellungen → Modelle und Anbieter → Modelle die Modelle für Bild- und Audiobeschreibungen. Im Terminal geht das über `/config`. MiniRP aktiviert Beschreibungen standardmäßig für Medientypen, die das Chatmodell laut Eingabefähigkeiten und Protokoll nicht unterstützt. Sobald ein passendes Beschreibungsmodell ausgewählt ist, erhält das Chatmodell den Beschreibungstext und einen Link zum ursprünglichen Anhang.
+Wähle unter Android oder in der Desktop-WebUI unter Einstellungen → Modelle und Anbieter → Modelle die Modelle für Bild- und Audiobeschreibungen. MiniRP aktiviert Beschreibungen standardmäßig für Medientypen, die das Chatmodell laut Eingabefähigkeiten und Protokoll nicht unterstützt. Sobald ein passendes Beschreibungsmodell ausgewählt ist, erhält das Chatmodell den Beschreibungstext und einen Link zum ursprünglichen Anhang.
 
 Audiobeschreibungen erfassen verständliche Sprache und relevante Geräusche. Nutze Gemini oder einen OpenAI-Chat-Completions-kompatiblen Endpunkt mit Audioeingabe. Bei nötiger Konvertierung kann die Beschreibung auf höchstens die ersten 30 Sekunden begrenzt sein. Das Modell erhält die Zeitspanne.
 
@@ -198,7 +182,7 @@ Die Kompatibilität hängt von unterstützten Modellen, Werkzeugaufrufen und Den
 
 Websuche unterstützt DeepSeek, Tavily, Exa und Brave Search. Seitenabruf unterstützt DeepSeek, Tavily und Exa. Unter Android und in der WebUI wählst du unter Einstellungen → Such- und Abruf-APIs → Anbieter beide Dienste und Schlüssel. Derselbe Dienstschlüssel kann für Suche und Abruf genutzt werden. DeepSeek verwendet standardmäßig den Schlüssel des gespeicherten Modellanbieters.
 
-Im Terminal trägst du Dienste und Schlüssel mit `/config` ein oder wählst die Dienste über `MINIRP_SEARCH_PROVIDER` und `MINIRP_FETCH_PROVIDER`. Als Schlüssel dienen entsprechend `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` oder `MINIRP_BRAVE_SEARCH_API_KEY`.
+Wähle Dienste und Schlüssel in den Rechercheeinstellungen der Desktop-WebUI oder nutze `MINIRP_SEARCH_PROVIDER` und `MINIRP_FETCH_PROVIDER`. Als Schlüssel dienen entsprechend `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` oder `MINIRP_BRAVE_SEARCH_API_KEY`.
 
 Such- und Abrufschlüssel sind optional. Ist der gewählte Dienst nicht eingerichtet, schlägt er fehl oder liefert er keine Ergebnisse, versucht `real_search` die [schlüssellose Such-API von Mwmbl](https://developer.mwmbl.org/). Bleiben dort ebenfalls brauchbare Treffer aus, fragt BrowserAgent nacheinander Suchseiten über den vorhandenen lokalen Browser ab. In Festlandchina sind es Baidu und Bing, andernorts Google, DuckDuckGo und Bing. Alle Quellen verwenden dasselbe Ergebnisformat. Die standardmäßige Abrufstrategie greift bei fehlender API auf den lokalen Browser zurück.
 
@@ -231,7 +215,7 @@ Quellen zum Design: [Playwright MCP](https://playwright.dev/mcp/introduction), [
 
 ## Kontext und Speicherung
 
-ChatAgent, EnvAgent und SearchAgent haben getrennte Sitzungen und SQLite-Datenbanken unter `conversations/<preset>/<chat>/agents`. Sitzung und DB von PresetAgent liegen unter `preset_sessions/<preset>` und werden von allen Gesprächen der Vorlage geteilt. Die DB eines temporären BrowserAgent liegt im Verzeichnis `fetch` des jeweiligen Gesprächs. Im Terminal durchsucht `/memory` die Notizen des aktuellen Agenten.
+ChatAgent, EnvAgent und SearchAgent haben getrennte Sitzungen und SQLite-Datenbanken unter `conversations/<preset>/<chat>/agents`. Sitzung und DB von PresetAgent liegen unter `preset_sessions/<preset>` und werden von allen Gesprächen der Vorlage geteilt. Die DB eines temporären BrowserAgent liegt im Verzeichnis `fetch` des jeweiligen Gesprächs.
 
 Die Werkzeuge umfassen `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete` und `db_search`. Indizes sind Zeichenfolgen. Schreiben und Löschen prüfen die Revision, Änderungen ersetzen exakten Text. Die Suche verwendet FTS5-Trigramme oder bei kurzen Anfragen eine Textsuche ohne Vektoren oder RAG. Seitenversätze zählen UTF-16-Einheiten und erhalten vollständige Unicode-Zeichen.
 
@@ -239,7 +223,7 @@ Alle Agenten werden angehalten, nützliche Informationen aktiv zu speichern und 
 
 Alle Agenten erstellen Anfragen, schätzen Eingaben und komprimieren über denselben Sitzungspfad. Geschätzt werden tatsächlich vom Protokoll gesendete Anweisungen, Nachrichten, Anhänge und Werkzeugdefinitionen. Meldet ein Anbieter Eingabetokens, verwenden Folgeanfragen den noch passenden Basiswert und schätzen nur neue Inhalte. Komprimierung, Verlaufsänderung und Modellwechsel machen den alten Basiswert ungültig. PresetAgent liest die aktuelle Konfiguration mit `inspect_preset`. Vorlagen-Snapshots bleiben im Vorlagenspeicher.
 
-Asynchrone Komprimierung ist standardmäßig aktiv. Bei 70 % des Kontextfensters entsteht im Hintergrund ein Checkpoint. Bei 80 % wird er geprüft und angewendet, inzwischen eingegangene Nachrichten werden angefügt. Synchrone und asynchrone Komprimierung verzweigen von der aktuellen Sitzung, verwenden deren Modell und ergänzen am Ende eine Systemnachricht zur Checkpoint-Erstellung. Die Verzweigung behält den ins Fenster passenden ursprünglichen Nachrichtenpräfix und darf Notizen und Archive schreibgeschützt durchsuchen. Der Checkpoint verweist folgende Agenten auf relevante Fakten und genaue DB-Schlüssel. Ob der Präfix-Cache greift, hängt vom Anbieter ab.
+Asynchrone Komprimierung ist standardmäßig aktiv. Bei 70 % des Kontextfensters beginnt die Checkpoint-Erstellung im Hintergrund. Ab 80 % kann ein fertiger Checkpoint angewendet werden, wobei inzwischen eingegangene Nachrichten angefügt werden. Solange der Checkpoint noch erstellt wird, antwortet der Agent standardmäßig bis zu einer Auslastung von 95 % weiter. Synchrone und asynchrone Komprimierung verzweigen von der aktuellen Sitzung, verwenden deren Modell und ergänzen am Ende eine Systemnachricht zur Checkpoint-Erstellung. Die Verzweigung behält den ins Fenster passenden ursprünglichen Nachrichtenpräfix und darf Notizen und Archive schreibgeschützt durchsuchen. Der Checkpoint verweist folgende Agenten auf relevante Fakten und genaue DB-Schlüssel. Ob der Präfix-Cache greift, hängt vom Anbieter ab.
 
 Nach einem Checkpoint wird der Verbrauch anhand des erhaltenen Inhalts neu geschätzt. Unter Android kannst du neben gespeicherten Modellen unter Einstellungen → Modelle beide Schwellen und den Asynchron-Schalter bearbeiten. Die Fenstergröße stammt vorrangig aus der Modell-API, ersatzweise aus der Anbieterkonfiguration. Die Planung hält Platz für die Ausgabe frei.
 
@@ -270,7 +254,7 @@ Android und Desktop verwenden dasselbe signierte Paketformat `.plugin`. Jedes Pl
 
 ## Code und Prüfung
 
-Der MiniRP-Kern verwendet .NET 10 und C#. Der Desktop nutzt Terminal.Gui und stellt die mitgelieferte React-WebUI über ASP.NET Core bereit. WebUI und Android teilen Übersetzungsressourcen und den OpenUI-Kartenrenderer. Android verwendet Kotlin und Jetpack Compose Material 3 Expressive. Die Hosts rufen denselben NativeAOT-Kern über eine UTF-8-C-ABI auf.
+Der MiniRP-Kern verwendet .NET 10 und C#. Der Desktop stellt die mitgelieferte React-WebUI über ASP.NET Core bereit. WebUI und Android teilen Übersetzungsressourcen und den OpenUI-Kartenrenderer. Android verwendet Kotlin und Jetpack Compose Material 3 Expressive. Die Hosts rufen denselben NativeAOT-Kern über eine UTF-8-C-ABI auf.
 
 Der [Projektaufbau](docs/i18n/de/project/README.md) beschreibt HarnessCore, Desktop, Android, Tests, SDK und Build-Einstiege.
 

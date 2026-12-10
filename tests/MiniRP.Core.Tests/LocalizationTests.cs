@@ -58,14 +58,11 @@ public sealed partial class LocalizationTests
             }
         }
 
-        foreach (var catalog in new[] { Path.Combine(Root, "src", "MiniRP.Cli", "TerminalMessages.json"),
-                     Path.Combine(Android, "genui", "date-picker-messages.json") })
-        {
-            var data = ReadJson(catalog);
-            CollectionAssert.AreEquivalent(locales, data.Select(entry => entry.Key).ToArray(), Path.GetFileName(catalog));
-            var keys = data.GetObject("en").Select(entry => entry.Key).ToArray();
-            foreach (var (locale, entry) in data) SameKeys(keys, entry!.AsObject(), Path.GetFileName(catalog) + "/" + locale);
-        }
+        var catalogPath = Path.Combine(Android, "genui", "date-picker-messages.json");
+        var data = ReadJson(catalogPath);
+        CollectionAssert.AreEquivalent(locales, data.Select(entry => entry.Key).ToArray(), Path.GetFileName(catalogPath));
+        var keys = data.GetObject("en").Select(entry => entry.Key).ToArray();
+        foreach (var (locale, entry) in data) SameKeys(keys, entry!.AsObject(), Path.GetFileName(catalogPath) + "/" + locale);
     }
 
     [TestMethod]

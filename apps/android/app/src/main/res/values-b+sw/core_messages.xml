@@ -17,4 +17,5 @@
     <string name="core_error_language">Chagua lugha ya kuonyesha.</string>
     <string name="core_error_operation">MiniRP haikuweza kukamilisha kitendo hiki.</string>
     <string name="provider_authorization_failed">Mtoa huduma alikataa ombi. Kagua ufunguo wa API na ruhusa ya kufikia modeli.</string>
+    <string name="compaction_failed">Ufupishaji wa muktadha haukukamilika. Historia ya awali imehifadhiwa.</string>
 </resources>

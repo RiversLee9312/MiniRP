@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/MiniRP.Core/MiniRP.Core.csproj" />
-    <ProjectReference Include="../../src/MiniRP.Cli/MiniRP.Cli.csproj" />
+    <ProjectReference Include="../../src/MiniRP.Desktop/MiniRP.Desktop.csproj" />
   </ItemGroup>
   <Target Name="CheckTestBuildStorage" BeforeTargets="Restore;PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>

@@ -65,7 +65,7 @@ function loadLanguages() {
 
 export default defineConfig({
   define: { __MINIRP_VERSION__: JSON.stringify([parser.parse(readFileSync(
-    new URL("../../src/MiniRP.Cli/MiniRP.Cli.csproj", import.meta.url), "utf8")).Project.PropertyGroup].flat().find(group => group.Version).Version) },
+    new URL("../../src/MiniRP.Desktop/MiniRP.Desktop.csproj", import.meta.url), "utf8")).Project.PropertyGroup].flat().find(group => group.Version).Version) },
   esbuild: { jsx: "automatic" },
   build: {
     emptyOutDir: true,

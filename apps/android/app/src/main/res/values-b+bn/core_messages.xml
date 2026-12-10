@@ -17,4 +17,5 @@
     <string name="core_error_language">প্রদর্শনের ভাষা বেছে নিন।</string>
     <string name="core_error_operation">MiniRP এই কাজটি সম্পূর্ণ করতে পারেনি।</string>
     <string name="provider_authorization_failed">পরিষেবা প্রদানকারী অনুরোধটি প্রত্যাখ্যান করেছে। API কী ও মডেলে প্রবেশাধিকার পরীক্ষা করুন।</string>
+    <string name="compaction_failed">প্রসঙ্গ সংকোচন সম্পন্ন হয়নি। মূল ইতিহাস রাখা হয়েছে।</string>
 </resources>

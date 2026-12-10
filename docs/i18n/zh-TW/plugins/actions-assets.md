@@ -175,7 +175,7 @@ globalThis.handlers = {
 | `picker.file` | `picker` | `{mimeTypes?}`，支援具體 MIME 或通配型別。Android 使用系統文件選擇器，桌面互動模式使用檔案選擇器。 |
 | `attachments.open` | 目前呼叫的檔案授權 | `{id}` → 和 `assets.open` 相同的流結構。使用者選擇或附件處理事件授權的檔案才能開啟。附件流的 MIME 中繼資料以 picker 或附件事件給出的型別為準。 |
 
-Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。CLI stdio 模式沒有互動選擇器。檔案 ID 是宿主引用，只能在拿到相應授權的呼叫裡開啟。
+Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。檔案 ID 是宿主引用，只能在拿到相應授權的呼叫裡開啟。
 
 附件型別宣告 `{id,name,mimeTypes,handler,thumbnail?}`。處理器從 `event.attachment` 得到檔案，返回 `{text}` 給模型，最多 64000 字元。轉換附件在模型請求中以文字表示，原檔案隨對話儲存。 `thumbnail` 是私有影像 Asset ID，MIME 必須為 PNG、JPEG 或 WebP。宿主給動態資源繫結附件引用，在 UI 需要時按 Asset URL 拉取並獨立顯示。
 

@@ -45,8 +45,8 @@ Le deuxième signal conduit la barque au port. Le joueur importe la sauvegarde d
 ## Installation
 
 - **Android ARM64.** Téléchargez `MiniRP.apk`. Au premier lancement, suivez le guide pour ajouter un fournisseur et choisir un modèle par défaut. Installez la mise à jour par-dessus une version existante.
-- **Windows x64.** Installez le MSI. Depuis le menu Démarrer, ouvrez « MiniRP » pour la fenêtre indépendante ou « MiniRP Terminal » pour le terminal. Les deux utilisent `%LOCALAPPDATA%\MiniRP`.
-- **Linux x86-64.** Exécutez `sudo apt install ./minirp_<版本>_amd64.deb` sur Debian ou Ubuntu, ou `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` sur une distribution RPM. Le menu des applications et le terminal utilisent `$XDG_DATA_HOME/minirp`, qui vaut `~/.local/share/minirp` par défaut.
+- **Windows x64:** Installez le MSI et ouvrez MiniRP depuis le menu Démarrer. L’espace de travail par défaut se trouve dans `%LOCALAPPDATA%\MiniRP`.
+- **Linux x86-64.** Exécutez `sudo apt install ./minirp_<版本>_amd64.deb` sur Debian ou Ubuntu, ou `sudo dnf install ./minirp-<版本>-1.x86_64.rpm` sur une distribution RPM. L’espace de travail du bureau utilise `$XDG_DATA_HOME/minirp`, qui vaut `~/.local/share/minirp` par défaut.
 
 La version de bureau accepte le chemin d’un espace de travail existant pour retrouver les conversations, scénarios et modèles. Les anciens ZIP et TAR.GZ peuvent être décompressés puis exécutés. Les clés de configuration `MINICHAT_*` sont toujours lues ; les nouvelles utilisent `MINIRP_*`.
 
@@ -65,7 +65,7 @@ La version de bureau accepte le chemin d’un espace de travail existant pour re
 
 - **ChatAgent** mène la conversation et appelle les outils Web et de recherche déléguée. Son invite système se configure par scénario et prend en charge `{date}`.
 - **EnvAgent** décide quand faire progresser l’intrigue selon les échanges, les faits confirmés et les règles. Il peut modifier les faits, l’état du monde et la date narrative puis valider les changements.
-- **PresetAgent** édite le scénario avec des outils précis et lit documents de référence et fiches de personnage pour organiser personnages, règles et ouverture. Sur Android, envoyez les fichiers depuis la conversation du scénario avec le sélecteur ; sur ordinateur, ouvrez le panneau du scénario et utilisez `/attach`. Un scénario inachevé se rouvre dans PresetAgent jusqu’à la finalisation par l’outil.
+- **PresetAgent** édite le scénario avec des outils précis et lit documents de référence et fiches de personnage pour organiser personnages, règles et ouverture. Sur Android et sur ordinateur, ajoutez les fichiers depuis le sélecteur de pièces jointes dans la conversation du scénario. Un scénario inachevé se rouvre dans PresetAgent jusqu’à la finalisation par l’outil.
 - **SearchAgent** effectue une recherche ou une requête Web par tour. Il choisit s’il faut chercher, le nombre de tours, les pages à récupérer et les documents à rappeler, modifier ou mettre en cache. Le nombre de résultats finaux n’est pas limité.
 - **BrowserAgent** est temporaire. Il manipule les pages, en recueille le contenu intégral, affine le Markdown en base et soumet le texte et un résumé distinct.
 - **PluginAgent** prend en charge les extensions déléguées par PresetAgent. Il écrit, débogue, signe et déploie les extensions du scénario.
@@ -80,7 +80,7 @@ Les agents peuvent activer séparément `ffprobe` et `ffmpeg` pour lire les mét
 
 ## Lancer la version de bureau
 
-Le même programme `minirp` fournit le terminal et la WebUI. L’exécution directe ouvre le terminal ; saisissez `/web` pour passer au navigateur. `minirp --web` ouvre directement la WebUI. Ajoutez `--no-open` pour afficher uniquement le lien. Un port de bouclage local et un lien sont créés à chaque lancement ; Ctrl+C arrête l’hôte. Le terminal et la WebUI utilisent un service de bureau distinct. Chaque espace de travail accepte une seule interface active à la fois.
+Sous Windows et Linux, `minirp` ouvre la WebUI dans une fenêtre indépendante. `minirp --web` utilise le navigateur par défaut. Ajoutez `--no-open` pour démarrer uniquement le service local et afficher le lien d’accès, y compris sans bureau ou depuis WSL. Chaque lancement utilise un port de bouclage local. Un seul processus de bureau peut ouvrir un espace de travail à la fois. `Ctrl+C` arrête un service lancé depuis la ligne de commande.
 
 La compilation exige .NET SDK 10.0.400, Node.js 24, Python 3 et CMake. Sur Windows, ajoutez les outils de compilation C++ pour bureau de Visual Studio. Linux ou WSL nécessitent clang, les en-têtes de développement zlib et les outils d’édition de liens C/C++ standard. Les scripts compilent un hôte léger avec une version fixe du SDK CEF ; il est inclus dans le paquet. Les accès via API ou cache ne démarrent pas le navigateur de récupération.
 
@@ -132,23 +132,7 @@ La fenêtre WebUI et BrowserAgent utilisent le même exécutable de navigateur v
 
 Sans moteur adapté, MiniRP cherche d’abord un CEF local compatible. Au premier téléchargement, il indique le rôle et la taille du composant ; après confirmation, la progression s’affiche et l’opération reste annulable. Après vérification, il enregistre le composant dans un cache versionné de l’utilisateur et reprend l’opération. Choisissez « Plus tard » pour reporter. Linux utilise Zenity pour l’invite graphique. `MINIRP_BROWSER` règle la préférence et `MINIRP_BROWSER=cef` impose CEF. En mode portable, la variable `MINIRP_BROWSER_DATA_DIR` peut indiquer une racine de cache absolue.
 
-Sur Windows, « MiniRP » dans le menu Démarrer et `MiniRP.Web.exe` ouvrent directement une fenêtre indépendante. « MiniRP Terminal » et `minirp.exe` ouvrent le terminal. Les autres entrées de bureau acceptent `minirp --web-window` pour une fenêtre indépendante. `minirp --web` utilise le navigateur par défaut ; `--no-open` démarre seulement le service local et affiche son adresse. Sans environnement de bureau ou avec un navigateur Windows depuis WSL, l’entrée WebUI ordinaire reste utilisable.
-
-Au premier lancement, créez ou importez un scénario. Les réglages de la WebUI enregistrent modèles et fournisseurs dans le `.minirp-desktop.json` de l’espace de travail. Le `/config` du terminal édite les fournisseurs de l’environnement et les conserve dans `.env`. Les deux entrées lisent ces réglages ; pour l’ancien `.env`, consultez `.env.example`. Les clés API sont masquées.
-
-Commandes courantes :
-
-- `/env` et `/preset-agent` ouvrent le panneau correspondant. Saisissez `/close` dans le panneau pour le fermer ; son historique reste disponible à la réouverture.
-- `/canon 修改要求` transmet une demande à EnvAgent. Vous pouvez aussi écrire dans le panneau du monde ; EnvAgent décide selon l’intrigue et les règles du scénario.
-- `/presets`, `/chats` et `/new` changent de scénario, chargent une conversation ou en créent une. Après un changement de scénario, choisissez l’une de ses conversations.
-- `/save 对话名` enregistre avec renommage facultatif. Les conversations bénéficient aussi de la sauvegarde automatique.
-- `/models` récupère les modèles du fournisseur configuré.
-- Attendez la fin de la réponse en cours ou arrêtez-la, puis saisissez `/web` pour ouvrir la WebUI intégrée.
-- `/cot on` et `/cot off` règlent le déploiement initial des nouveaux blocs de réflexion. Chaque bloc existant reste dépliable ou repliable au clic.
-- `/memory 关键词` cherche dans la mémoire de l’agent courant ; sans mot-clé, il liste l’index.
-- `/stop` et `/quit` annulent la tâche actuelle ou quittent l’application.
-
-Entrée envoie ; Alt+Entrée insère une nouvelle ligne. La saisie grandit avec les retours explicites ou automatiques jusqu’à huit lignes, puis défile en interne. L’indication de commande reste en bas. Réseau, navigateur et agents travaillent hors du thread de l’interface.
+Créez ou importez un scénario au premier lancement. Gérez les modèles et les fournisseurs dans les paramètres de la WebUI, enregistrés dans `.minirp-desktop.json` dans l’espace de travail. Les fichiers `.env` existants peuvent toujours configurer le fournisseur d’environnement. Le format est décrit dans `.env.example`. Les clés API sont masquées.
 
 Installez les dépendances Playwright du dépôt avec `npm ci` puis exécutez `node tests/desktop-web-smoke.mjs <minirp 路径>` pour tester la WebUI empaquetée dans un espace isolé. Le test utilise un modèle simulé local et Playwright Chromium par défaut. Avec `MINIRP_TEST_BROWSER=chrome`, sélectionnez un Chrome déjà installé.
 
@@ -186,9 +170,9 @@ Le support NativeAOT Android/bionic de .NET reste expérimental. Les adaptateurs
 
 Les protocoles natifs sont OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini et Ollama. La configuration compatible OpenAI couvre DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Fireworks, SiliconFlow, Alibaba Cloud, Moonshot, Z.ai, Cerebras, SambaNova, Perplexity, NVIDIA, GitHub Models, LM Studio et les adresses personnalisées.
 
-Les réglages fournisseurs sur Android et `/config` sur ordinateur proposent des [modèles de configuration pour Coding Plan, Agent Plan et abonnements](docs/i18n/fr/project/provider-plans.md).
+Les réglages fournisseurs sur Android et dans la WebUI sur ordinateur proposent des [modèles de configuration pour Coding Plan, Agent Plan et abonnements](docs/i18n/fr/project/provider-plans.md).
 
-Sur Android ou dans la WebUI de bureau, ouvrez Paramètres → Modèles et fournisseurs → Modèles pour choisir les modèles de description des images et de l’audio. Dans le terminal, utilisez `/config`. MiniRP active par défaut les descriptions des médias que le modèle de conversation ne prend pas en charge, d’après ses capacités d’entrée connues et son protocole. Une fois le modèle de description choisi, le modèle de conversation reçoit le texte descriptif et un lien vers la pièce jointe d’origine.
+Sur Android ou dans la WebUI de bureau, ouvrez Paramètres → Modèles et fournisseurs → Modèles pour choisir les modèles de description des images et de l’audio. MiniRP active par défaut les descriptions des médias que le modèle de conversation ne prend pas en charge, d’après ses capacités d’entrée connues et son protocole. Une fois le modèle de description choisi, le modèle de conversation reçoit le texte descriptif et un lien vers la pièce jointe d’origine.
 
 La description audio comprend les paroles intelligibles et les sons pertinents. Utilisez Gemini ou un service compatible OpenAI Chat Completions acceptant les entrées audio. Si une conversion est requise, la description peut se limiter aux 30 premières secondes ; le modèle reçoit les limites du segment.
 
@@ -198,7 +182,7 @@ La compatibilité dépend des modèles, appels d’outils et paramètres de rais
 
 La recherche Web prend en charge DeepSeek, Tavily, Exa et Brave Search ; la récupération de pages prend en charge DeepSeek, Tavily et Exa. Dans Android et la WebUI, ouvrez « Paramètres → API de recherche et de récupération → Fournisseurs » pour choisir séparément les services et leurs clés. Une même clé de service peut servir aux deux. DeepSeek réutilise par défaut la clé enregistrée du fournisseur de modèles.
 
-Dans le terminal, configurez services et clés avec `/config` ou choisissez les services via `MINIRP_SEARCH_PROVIDER` et `MINIRP_FETCH_PROVIDER`. Pour les clés, utilisez `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` ou `MINIRP_BRAVE_SEARCH_API_KEY`.
+Configurez les services et les clés dans les paramètres de recherche de la WebUI ou choisissez les services via `MINIRP_SEARCH_PROVIDER` et `MINIRP_FETCH_PROVIDER`. Pour les clés, utilisez `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` ou `MINIRP_BRAVE_SEARCH_API_KEY`.
 
 Les clés de recherche et de récupération sont facultatives. Si le service choisi est absent, échoue ou ne donne rien, `real_search` essaie l’[API de recherche sans clé de Mwmbl](https://developer.mwmbl.org/). Sans résultat utilisable, BrowserAgent essaie successivement des sites de recherche dans le navigateur local : Baidu puis Bing en Chine continentale, Google, DuckDuckGo puis Bing ailleurs. Toutes les sources utilisent le même format de résultat. Par défaut, la récupération se replie sur Fetch dans le navigateur local lorsque l’API est indisponible.
 
@@ -231,7 +215,7 @@ Sources de conception : [Playwright MCP](https://playwright.dev/mcp/introduction
 
 ## Contexte et stockage
 
-Les sessions et bases SQLite de ChatAgent, EnvAgent et SearchAgent sont séparées dans `conversations/<preset>/<chat>/agents`. PresetAgent conserve sa session et sa base dans `preset_sessions/<preset>`, partagées par tous les chats du scénario. La base du BrowserAgent temporaire se trouve dans le répertoire `fetch` de la conversation. Dans le terminal, `/memory` recherche dans les notes de l’agent courant.
+Les sessions et bases SQLite de ChatAgent, EnvAgent et SearchAgent sont séparées dans `conversations/<preset>/<chat>/agents`. PresetAgent conserve sa session et sa base dans `preset_sessions/<preset>`, partagées par tous les chats du scénario. La base du BrowserAgent temporaire se trouve dans le répertoire `fetch` de la conversation.
 
 Outils : `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete` et `db_search`. L’index est une chaîne. Les écritures et suppressions vérifient la révision ; les modifications remplacent du texte exact. La recherche utilise FTS5 trigram et, pour les requêtes courtes, un parcours du texte, sans vecteurs ni RAG. La pagination compte les décalages UTF-16 en préservant les caractères Unicode entiers.
 
@@ -239,7 +223,7 @@ Les agents sont invités à noter spontanément les informations durables et à 
 
 Tous les agents suivent le même chemin de session pour construire la requête, estimer l’entrée et appliquer la compression. L’estimation tient compte des instructions, messages, pièces jointes et outils réellement transmis par le protocole. Si le fournisseur communique les tokens d’entrée, les requêtes ultérieures réutilisent cette mesure tant qu’elle correspond et estiment seulement les ajouts. Compression, réécriture d’historique et changement de modèle invalident la mesure. PresetAgent lit la configuration avec `inspect_preset` ; l’instantané reste dans le stockage du scénario.
 
-La compression asynchrone est activée par défaut. À 70 % de la fenêtre, un point de contrôle se prépare en arrière-plan ; à 80 %, il est validé et appliqué en réintégrant les nouveaux messages. Compression synchrone et asynchrone créent une branche de la session, poursuivent avec le modèle choisi et ajoutent en fin de branche un message système de génération du point de contrôle. La branche conserve le préfixe de messages originaux tenant dans la fenêtre et peut lire notes et archives. Le point de contrôle oriente les prochains agents vers les faits pertinents et les clés exactes de base. La réutilisation du préfixe en cache dépend du fournisseur.
+La compression asynchrone est activée par défaut. À 70 % de la fenêtre, la création d’un point de contrôle démarre en arrière-plan. À partir de 80 %, un point de contrôle terminé peut être appliqué en réintégrant les nouveaux messages. Pendant sa création, l’agent continue de répondre jusqu’à 95 % d’utilisation avec les réglages par défaut. Compression synchrone et asynchrone créent une branche de la session, poursuivent avec le modèle choisi et ajoutent en fin de branche un message système de génération du point de contrôle. La branche conserve le préfixe de messages originaux tenant dans la fenêtre et peut lire notes et archives. Le point de contrôle oriente les prochains agents vers les faits pertinents et les clés exactes de base. La réutilisation du préfixe en cache dépend du fournisseur.
 
 Une fois le point de contrôle appliqué, l’estimation est recalculée sur le contenu conservé. Dans « Paramètres → Modèles » sur Android, les deux seuils et le mode asynchrone sont modifiables à côté du modèle enregistré. La taille de fenêtre est lue d’abord dans l’API du modèle, à défaut dans la configuration du fournisseur. La planification réserve de la place pour la sortie.
 
@@ -270,7 +254,7 @@ Android et le bureau utilisent le même paquet `.plugin` signé. Chaque extensio
 
 ## Code et vérification
 
-Le cœur de MiniRP utilise .NET 10 et C#. Le bureau utilise Terminal.Gui et sert la WebUI React intégrée via ASP.NET Core. WebUI et Android partagent les ressources de traduction et le moteur de rendu des cartes OpenUI. Android utilise Kotlin et Jetpack Compose Material 3 Expressive. Les hôtes appellent le même cœur NativeAOT par une ABI C UTF-8.
+Le cœur de MiniRP utilise .NET 10 et C#. Le bureau sert la WebUI React intégrée via ASP.NET Core. WebUI et Android partagent les ressources de traduction et le moteur de rendu des cartes OpenUI. Android utilise Kotlin et Jetpack Compose Material 3 Expressive. Les hôtes appellent le même cœur NativeAOT par une ABI C UTF-8.
 
 La [structure du projet](docs/i18n/fr/project/README.md) répertorie HarnessCore, le bureau, Android, les tests, le SDK et les points d’entrée de compilation.
 

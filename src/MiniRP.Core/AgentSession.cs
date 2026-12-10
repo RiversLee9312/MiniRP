@@ -79,7 +79,7 @@ public sealed partial class AgentSession : IDisposable
         this.model = model;
         this.emit = item => emit(item, sessionInfo);
         history = ReadHistory(Db);
-        Summary = Db.Get("_context/summary") ?? "";
+        Summary = ContextCheckpoint.Recover(Db, Db.Get("_context/summary") ?? "");
         instructionState = JsonValues.ParseObject(Db.Get("_context/instructions") ?? "{}");
         transcript = new(Db, Name);
         transcript.Backfill(history);
@@ -158,7 +158,7 @@ public sealed partial class AgentSession : IDisposable
                 ["content"] = result });
         }
         history = recovered;
-        Summary = frame.GetString("summary");
+        Summary = ContextCheckpoint.Recover(Db, frame.GetString("summary"));
         instructionState = frame.GetObject("instructions");
         Save(history, Summary, instructionState, frame.GetArray("deliveries").Select(id => JsonValues.GetText(id)), completeBatch: true);
         return true;
@@ -258,7 +258,7 @@ public sealed partial class AgentSession : IDisposable
         transcript.Import(this.history);
         if (summary is not null)
         {
-            Summary = summary;
+            Summary = ContextCheckpoint.Recover(Db, summary);
         }
 
         Save();

@@ -45,8 +45,8 @@ _這次試玩的智慧體回覆和外掛程式由 DeepSeek V4.1 Flash 1017（And
 ## 安裝
 
 - **Android ARM64** 下載 `MiniRP.apk`。首次開啟時依照指引新增模型供應商並選擇預設模型。已安裝舊版時，可直接安裝新版升級。
-- **Windows x64** 使用 MSI 安裝。從開始選單開啟「MiniRP」進入獨立視窗，或開啟「MiniRP Terminal」使用終端。兩個入口共用 `%LOCALAPPDATA%\MiniRP`。
-- **Linux x86-64** 在 Debian 或 Ubuntu 上執行 `sudo apt install ./minirp_<版本>_amd64.deb`，在 RPM 系發行版上執行 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`。應用選單和終端共用 `$XDG_DATA_HOME/minirp`，預設是 `~/.local/share/minirp`。
+- **Windows x64** 使用 MSI 安裝。從開始選單開啟「MiniRP」進入獨立視窗，工作區預設在 `%LOCALAPPDATA%\MiniRP`。
+- **Linux x86-64** 在 Debian 或 Ubuntu 上執行 `sudo apt install ./minirp_<版本>_amd64.deb`，在 RPM 系發行版上執行 `sudo dnf install ./minirp-<版本>-1.x86_64.rpm`。桌面工作區位於 `$XDG_DATA_HOME/minirp`，預設是 `~/.local/share/minirp`。
 
 桌面版可傳入已有工作區路徑，繼續使用原來的對話、預設和模型配置。舊版 ZIP 和 TAR.GZ 可解壓執行。已有的 `MINICHAT_*` 配置鍵仍可讀取，新配置使用 `MINIRP_*`。
 
@@ -65,7 +65,7 @@ _這次試玩的智慧體回覆和外掛程式由 DeepSeek V4.1 Flash 1017（And
 
 - **ChatAgent**：主對話，呼叫 agentic 搜尋和網頁工具；system prompt 可按預設配置，支援 `{date}`。
 - **EnvAgent**：根據對話、已確認的事實和預設規則判斷何時推進劇情。它可以編輯事實、世界狀態和劇情日期，完成後提交修改。
-- **PresetAgent**：用精確工具編輯預設，也能讀取設定文件和角色卡，整理角色、世界規則和開場。Android 在預設對話中用檔案選擇器傳送，桌面開啟預設面板後用 `/attach`。未完成的預設開啟時會繼續進入 PresetAgent，直到它呼叫工具完成設定。
+- **PresetAgent**：用精確工具編輯預設，也能讀取設定文件和角色卡，整理角色、世界規則和開場。在 Android 或桌面預設對話中，用附件按鈕選取並傳送檔案。未完成的預設開啟時會繼續進入 PresetAgent，直到它呼叫工具完成設定。
 - **SearchAgent**：每輪完成一次搜尋或網頁請求，自主決定是否搜尋、搜尋多少輪、抓取哪些頁面，以及召回、編輯和快取哪些材料。最終結果數量不設上限。
 - **BrowserAgent**：臨時瀏覽器智能體，操作網頁、採集全文、在 DB 中精修 Markdown，再提交正文和單獨的摘要。
 - **PluginAgent**：接手 PresetAgent 委派的外掛開發，編寫、除錯、簽名和部署屬於該預設的外掛。
@@ -80,7 +80,7 @@ ChatAgent、PresetAgent 和 PluginAgent 可啟用 `container` 技能執行 x86-6
 
 ## 執行桌面版
 
-同一個 `minirp` 程式提供終端 UI 和 WebUI。直接執行進入終端，在輸入框用 `/web` 切換到瀏覽器。執行 `minirp --web` 可直接進入 WebUI，加 `--no-open` 只顯示連線網址。WebUI 使用每次啟動時產生的本機回送位址的連接埠與連線網址，Ctrl+C 停止宿主。終端 UI 和 WebUI 共用獨立的桌面後端，每個工作區同時只允許一個前端連線。
+在 Windows 和 Linux 上，直接執行 `minirp` 會開啟獨立的 WebUI 視窗。`minirp --web` 使用系統預設瀏覽器。加上 `--no-open` 只啟動本機服務並顯示連線網址，適用於沒有桌面環境或透過 WSL 存取。每次啟動會分配本機回送連接埠，同一工作區同時只能由一個桌面後端開啟。用 `Ctrl+C` 停止從命令列啟動的服務。
 
 建置需要 .NET SDK 10.0.400、Node.js 24、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 開發包和標準 C/C++ 連結工具。建置指令碼使用固定版本的 CEF SDK 編譯輕量宿主程式，安裝包包含宿主程式。透過 API 或快取取得內容時，不必啟動用來擷取網頁的瀏覽器。
 
@@ -132,23 +132,7 @@ WebUI 視窗與 BrowserAgent 共用經過驗證的瀏覽器二進位檔，每個
 
 找不到合適的執行環境時，MiniRP 會先查詢本地相容的 CEF。首次下載會顯示用途和大小，確認後顯示進度，可隨時取消。驗證成功後儲存在使用者目錄中依版本區分的快取，並繼續剛才的操作。選「稍後」可以在下一次需要時再確認。Linux 圖形化安裝提示使用 Zenity。`MINIRP_BROWSER` 可設定首選項，`MINIRP_BROWSER=cef` 直接使用 CEF。便攜環境可用絕對路徑環境變數 `MINIRP_BROWSER_DATA_DIR` 指定快取根目錄。
 
-Windows 安裝後的開始選單「MiniRP」和 `MiniRP.Web.exe` 直接開啟獨立視窗。「MiniRP Terminal」和 `minirp.exe` 提供終端入口。其他桌面入口也可用 `minirp --web-window` 開啟獨立視窗。`minirp --web` 使用系統預設瀏覽器，`--no-open` 只啟動本機服務並顯示連線網址。在沒有桌面環境或從 WSL 使用 Windows 瀏覽器時，可沿用普通 WebUI 入口。
-
-首次執行時建立或匯入一個預設。WebUI 在設定中管理模型和供應商，儲存到工作區的 `.minirp-desktop.json`。終端的 `/config` 編輯環境供應商，儲存在 `.env`。兩個入口都會讀取這些配置，舊的 `.env` 可參照 `.env.example`。API Key 欄位會遮蓋顯示。
-
-常用命令：
-
-- `/env`、`/preset-agent`：開啟相應側欄；側欄中輸入 `/close` 關閉，再次開啟保留記錄。
-- `/canon 修改要求`：向 EnvAgent 傳送要求。也可以在環境面板直接輸入訊息，由 EnvAgent 按目前劇情和預設規則決定如何處理。
-- `/presets`、`/chats`、`/new`：切換預設、載入對話或新建對話。切換預設後選擇該預設下的對話。
-- `/save 对话名`：儲存並可選重新命名；對話也會自動儲存。
-- `/models`：從配置的供應商讀取模型清單。
-- 請先等候回覆完成或停止生成，再輸入 `/web` 開啟隨程式提供的 WebUI。
-- `/cot on`、`/cot off`：設定新思考塊的預設展開狀態；已有塊仍可單獨點選展開或摺疊。
-- `/memory 关键词`：檢索目前智能體的記憶；省略關鍵詞列出索引。
-- `/stop`、`/quit`：取消目前任務或退出。
-
-Enter 傳送，Alt+Enter 換行。輸入框隨換行和自動換行增高，最多八行，之後在框內捲動。指令提示固定在底部。網路、瀏覽器和智能體工作不在 UI 執行緒執行。
+首次執行時建立或匯入預設。在 WebUI 設定中管理模型和供應商，組態儲存在工作區的 `.minirp-desktop.json`。舊版 `.env` 仍可提供環境供應商的組態，格式見 `.env.example`。API Key 欄位會遮蓋顯示。
 
 用 `npm ci` 安裝倉庫的 Playwright 依賴後，可執行 `node tests/desktop-web-smoke.mjs <minirp 路径>`，在隔離工作區驗證打包後的 WebUI。測試使用本地模擬模型，預設使用 Playwright Chromium，也可透過 `MINIRP_TEST_BROWSER=chrome` 選擇已安裝的 Chrome。
 
@@ -186,9 +170,9 @@ Android 介面使用字串資源，語言清單由 AGP 自動生成。可以在�
 
 原生協議包含 OpenAI Responses、OpenAI Chat Completions、Anthropic Messages、Gemini 和 Ollama。OpenAI 相容配置覆蓋 DeepSeek、OpenRouter、Groq、Mistral、xAI、Together、Fireworks、SiliconFlow、Alibaba Cloud、Moonshot、Z.ai、Cerebras、SambaNova、Perplexity、NVIDIA、GitHub Models、LM Studio，以及自訂地址。
 
-Android 的供應商設定和桌面的 `/config` 都可以選擇 [Coding Plan、Agent Plan 和模型訂閱範本](docs/i18n/zh-TW/project/provider-plans.md)。
+Android 的供應商設定和桌面 WebUI 的供應商設定 都可以選擇 [Coding Plan、Agent Plan 和模型訂閱範本](docs/i18n/zh-TW/project/provider-plans.md)。
 
-在 Android 或桌面 WebUI 的「設定 → 模型和供應商 → 模型」分別選擇影像描述模型和音訊描述模型，終端版可在 `/config` 中設定。MiniRP 會根據對話模型已知的輸入能力和協定，預設啟用它不支援的媒體類型的描述功能。設定對應的描述模型後，對話模型會收到文字描述和原始附件連結。
+在 Android 或桌面 WebUI 的「設定 → 模型和供應商 → 模型」分別選擇影像描述模型和音訊描述模型。MiniRP 會根據對話模型已知的輸入能力和協定，預設啟用它不支援的媒體類型的描述功能。設定對應的描述模型後，對話模型會收到文字描述和原始附件連結。
 
 音訊描述包含可辨認的語音和相關聲音。音訊描述模型使用 Gemini 或支援音訊輸入的 OpenAI Chat Completions 相容介面。音訊需要轉換時，描述可能只涵蓋開頭最多 30 秒，模型會收到片段範圍。
 
@@ -198,7 +182,7 @@ Android 的供應商設定和桌面的 `/config` 都可以選擇 [Coding Plan、
 
 網頁搜尋支援 DeepSeek、Tavily、Exa 和 Brave Search。網頁抓取支援 DeepSeek、Tavily 和 Exa。Android 和 WebUI 可在「設定 → 搜尋和抓取 API → 供應商」分別選擇兩項服務並填寫金鑰。同一服務的金鑰可用於搜尋和抓取。DeepSeek 預設沿用已儲存模型供應商的金鑰。
 
-終端可透過 `/config` 填寫服務和金鑰，也可用 `MINIRP_SEARCH_PROVIDER` 與 `MINIRP_FETCH_PROVIDER` 選擇服務。金鑰分別使用 `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY` 或 `MINIRP_BRAVE_SEARCH_API_KEY`。
+在桌面 WebUI 的研究設定中選擇服務並填寫金鑰，也可用 `MINIRP_SEARCH_PROVIDER` 與 `MINIRP_FETCH_PROVIDER` 選擇服務。金鑰分別使用 `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY` 或 `MINIRP_BRAVE_SEARCH_API_KEY`。
 
 搜尋和網頁抓取金鑰可選。`real_search` 在所選服務未配置、失敗或沒有結果時嘗試 [Mwmbl 的免金鑰搜尋 API](https://developer.mwmbl.org/)。Mwmbl 也沒有可用結果時，BrowserAgent 用現有的本機瀏覽器順序嘗試搜尋網站。中國大陸嘗試百度和 Bing，其他地區嘗試 Google、DuckDuckGo 和 Bing。所有來源沿用相同的搜尋結果格式。預設網頁抓取策略會在 API 不可用時使用本機瀏覽器 Fetch。
 
@@ -231,7 +215,7 @@ BrowserAgent 使用 `browser` 操作和採集目前網頁。抓取任務透過 `
 
 ## 上下文與儲存
 
-ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conversations/<preset>/<chat>/agents`，彼此獨立。PresetAgent 的會話和 DB 儲存在 `preset_sessions/<preset>`，供該預設的所有聊天共享。臨時 BrowserAgent 的 DB 儲存在該對話的 `fetch` 目錄。終端可用 `/memory` 檢索目前智能體的筆記。
+ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conversations/<preset>/<chat>/agents`，彼此獨立。PresetAgent 的會話和 DB 儲存在 `preset_sessions/<preset>`，供該預設的所有聊天共享。臨時 BrowserAgent 的 DB 儲存在該對話的 `fetch` 目錄。
 
 工具包括 `db_list`、`db_read`、`db_write`、`db_patch`、`db_delete`、`db_search`。索引是字串；寫入/刪除驗證 revision，修改使用精確文字替換。搜尋採用 FTS5 trigram；短查詢使用文字掃描，不使用向量和 RAG。分頁以 UTF-16 偏移計數，並保留完整 Unicode 字元。
 
@@ -239,7 +223,7 @@ ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conve
 
 各智能體透過同一會話路徑建置請求、估算輸入和應用壓縮。輸入估算基於協議實際會傳送的指令、訊息、附件和工具定義。供應商返回輸入 token 數時，後續請求沿用仍然匹配的用量基準，只估算新增內容。壓縮、歷史改寫和模型切換會使舊用量基準失效。PresetAgent 用 `inspect_preset` 讀取目前配置，預設快照留在預設儲存中。
 
-非同步壓縮預設開啟。用量到上下文視窗的 70% 時背景生成檢查點，到 80% 時驗證並應用，接回這期間新增的訊息。同步和非同步壓縮都從目前會話分支，用會話所選的模型續跑，並在分支末尾附加生成檢查點的系統訊息。分支保留模型視窗能容納的原始訊息字首，可只讀檢索會話筆記和歸檔，生成的檢查點會提示後續智能體關注相關事實和準確的 DB key。字首能否命中快取取決於模型供應商。
+非同步壓縮預設開啟。用量到上下文視窗的 70% 時在背景產生檢查點，到 80% 時可套用已完成的檢查點，並接回這期間新增的訊息。檢查點仍在產生時，預設會繼續回覆，直到用量達到 95% 才等待。同步和非同步壓縮都從目前會話分支，用會話所選的模型續跑，並在分支末尾附加生成檢查點的系統訊息。分支保留模型視窗能容納的原始訊息字首，可只讀檢索會話筆記和歸檔，生成的檢查點會提示後續智能體關注相關事實和準確的 DB key。字首能否命中快取取決於模型供應商。
 
 應用檢查點後會按保留的內容重新估算。Android 在「設定 → 模型」的已儲存模型旁可編輯兩個門檻值和非同步開關。視窗優先取模型 API 返回的大小，缺少時使用供應商配置，排程會為模型輸出預留空間。
 
@@ -270,7 +254,7 @@ Android 和桌面使用同一種簽名 `.plugin` 包，每個外掛複用自己�
 
 ## 程式碼與驗證
 
-MiniRP 的核心使用 .NET 10 和 C#。桌面使用 Terminal.Gui，並透過 ASP.NET Core 提供隨包的 React WebUI。WebUI 與 Android 共用翻譯資源和 OpenUI 卡片渲染器。Android 使用 Kotlin 和 Jetpack Compose Material 3 Expressive。宿主透過 UTF-8 C ABI 呼叫同一個 NativeAOT 核心。
+MiniRP 的核心使用 .NET 10 和 C#。桌面透過 ASP.NET Core 提供隨附的 React WebUI。WebUI 與 Android 共用翻譯資源和 OpenUI 卡片渲染器。Android 使用 Kotlin 和 Jetpack Compose Material 3 Expressive。宿主透過 UTF-8 C ABI 呼叫同一個 NativeAOT 核心。
 
 [專案結構](docs/i18n/zh-TW/project/README.md)列出 HarnessCore、桌面、Android、測試、SDK 和建置入口。
 

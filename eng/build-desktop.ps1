@@ -23,7 +23,7 @@ $publishOptions = @(
     if ($NoSymbols) { '-p:DebugType=none'; "-p:PathMap=$workspace=/_/MiniRP" }
     if ($buildIntermediates) { '--artifacts-path'; $buildIntermediates }
 )
-dotnet publish (Join-Path $workspace 'src/MiniRP.Cli') -r $Runtime -c Release --self-contained true -o $output -v minimal @publishOptions
+dotnet publish (Join-Path $workspace 'src/MiniRP.Desktop') -r $Runtime -c Release --self-contained true -o $output -v minimal @publishOptions
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
 $staticRoot = Join-Path $output 'wwwroot'
 if ($env:MINIRP_WEB_PREBUILT) {

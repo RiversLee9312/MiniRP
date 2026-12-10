@@ -17,4 +17,5 @@
     <string name="core_error_language">Изаберите језик приказа.</string>
     <string name="core_error_operation">MiniRP није могао да доврши ову радњу.</string>
     <string name="provider_authorization_failed">Добављач је одбио захтев. Проверите API кључ и приступ моделу.</string>
+    <string name="compaction_failed">Сажимање контекста није завршено. Изворна историја је сачувана.</string>
 </resources>

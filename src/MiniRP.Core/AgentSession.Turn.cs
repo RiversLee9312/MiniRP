@@ -42,6 +42,7 @@ public sealed partial class AgentSession
         {
             await context.DescribeInput();
             var checkpointToolRounds = 0;
+            var finishingCheckpoint = false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -51,7 +52,7 @@ public sealed partial class AgentSession
                 await context.DrainSteers();
                 var firstRequest = previousSkills is null;
                 var enabled = checkpointBranch
-                    ? CheckpointSkills(context.MemoryTool, locale, checkpointToolRounds < CheckpointReadRounds)
+                    ? CheckpointSkills(context.MemoryTool, locale)
                     : new AgentSkill.Turn(TurnSkills(context, run, taskSkills, taskSkillsOnly, toolQueue.AddSample),
                         previousSkills?.ActiveNames ?? context.ActiveSkills, locale);
                 previousSkills = enabled;
@@ -78,8 +79,7 @@ public sealed partial class AgentSession
                 if (checkpointBranch)
                 {
                     if (calls.Count == 0) return message;
-                    if (++checkpointToolRounds > CheckpointReadRounds || calls.Count > CheckpointBatchLimit)
-                        throw IncompleteCheckpoint();
+                    if (finishingCheckpoint) throw IncompleteCheckpoint();
                 }
                 if (calls.Count == 0)
                 {
@@ -98,8 +98,11 @@ public sealed partial class AgentSession
                     return message;
                 }
                 context.BeginBatch(run);
+                var firstResult = context.Working.Count;
                 await toolQueue.RunBatch(enabled, calls, (name, id, index) => context.RoomPostCheckpoint(message, name, id, index),
                     () => context.MeasureSessionInfo(definitions));
+                if (checkpointBranch)
+                    finishingCheckpoint = context.FitCheckpointBatch(definitions, firstResult, ++checkpointToolRounds >= CheckpointReadRounds);
                 context.CompleteBatch();
                 await toolQueue.DrainCompleted();
                 if (!toolQueue.HasPending && (submitted?.Invoke() == true || finishAfterTool?.Invoke() == true || tools.SentReply))

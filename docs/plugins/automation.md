@@ -50,7 +50,7 @@ PluginAgent 激活 `plugin-dev` 后，可以在 Android 上独立完成下列循
 5. 支持图像输入的模型可以传 `screenshot: true`。宿主截取交互结束后的卡片，把 PNG 作为下一次模型请求的图片附件。长卡片截取首屏，结果包含 `cropped`。
 6. 用 `plugin-dev` 取得源码的 Asset URL，通过 `assets` 修正源码并重跑同一组预览。委派要求部署时，把能独立运行的 Action 测试随 `plugin_publish` 一起提交。在目标预设的聊天中用对应 Skill 显示卡片，再观察一次真实交互。测试角色和入口见[验证已部署的插件](packaging.md#验证已部署的插件)。
 
-预览复用聊天中的 Android WebView 和 OpenUI 组件。它在离线环境中返回结构化结果，远程图片和地图底图依赖正式使用时的网络加载。Windows 终端会返回 `available: false`。
+预览复用聊天中的 Android WebView 和 OpenUI 组件。它在离线环境中返回结构化结果，远程图片和地图底图依赖正式使用时的网络加载。桌面 WebUI 在浏览器中打开交互预览。
 
 ## 读取、更新、订阅
 

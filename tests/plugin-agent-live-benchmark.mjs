@@ -5,9 +5,8 @@ import { once } from "node:events";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout as delay } from "node:timers/promises";
+import { connectDesktopWeb, desktopEvents } from "./desktop-web-client.mjs";
 import { createSmokeWorkspace } from "./smoke-storage.mjs";
 
 // Both executables use the same desktop transport. PresetAgent delegates the exact
@@ -197,6 +196,7 @@ async function runHost(program, root, preset, { delegate, validator, worker, tas
   fixture.listen(0, "127.0.0.1");
   await once(fixture, "listening");
   let host;
+  const lifetime = new AbortController();
   try {
     await writeFile(join(root, ".minirp-desktop.json"), JSON.stringify({
       preferences: { locale: "en" },
@@ -207,47 +207,35 @@ async function runHost(program, root, preset, { delegate, validator, worker, tas
           { provider: "environment", model: providerEnv.DEEPSEEK_MODEL ?? "deepseek-flash" },
       },
     }));
-    host = spawn(program, [root, "--stdio"], { stdio: ["pipe", "pipe", "ignore"],
+    host = spawn(program, [root, "--web", "--no-open"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true,
       env: { ...providerEnv, MINIRP_BROWSER_DATA_DIR: join(root, "browser") } });
+    host.once("exit", () => lifetime.abort(new Error("host_exited")));
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(180_000)]);
     const start = performance.now();
+    const request = await connectDesktopWeb(host, signal);
+    const client = randomUUID();
+    const send = command => request("/api/command", { client, command });
+    const response = await request(`/api/events?surface=1&client=${client}`);
     let began;
-    return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => finish(new Error(began ? "worker_timeout" : "startup_timeout")), 180000);
-      const lines = createInterface({ input: host.stdout });
-      function finish(error, event) {
-        clearTimeout(timer);
-        lines.close();
-        if (error) reject(error);
-        else resolve({ event, elapsedMs: Math.round(performance.now() - (began ?? start)) });
+    const openRequest = randomUUID();
+    for await (const event of desktopEvents(response)) {
+      if (event.kind === "surface") {
+        await send({ op: "agent_foreground", surface: event.id, revision: 1, visible: true });
+        await send({ op: "open_preset", preset, request: openRequest });
+      } else if (event.kind === "preset_opened" && event.request === openRequest && event.preset === preset) {
+        await send({ op: "message", agent: "preset", preset, text: "Delegate the benchmark task." });
+      } else if (event.kind === "plugin_agent_status" && (worker ? event.plugin_agent === worker : event.plugin_agent_name === workerName)) {
+        if (event.status === "running") began ??= performance.now();
+        else return { event, elapsedMs: Math.round(performance.now() - (began ?? start)) };
       }
-      host.once("error", () => finish(new Error("host_error")));
-      host.once("exit", () => finish(new Error("host_exited")));
-      host.stdin.on("error", () => finish(new Error("host_input_closed")));
-      let opened = false;
-      let submitted = false;
-      lines.on("line", line => {
-        let event;
-        try { event = JSON.parse(line); } catch { return; }
-        if (event.kind === "ready" && !opened) {
-          opened = true;
-          host.stdin.write(JSON.stringify({ op: "open_preset", preset }) + "\n");
-        }
-        if (event.kind === "preset_opened" && event.preset === preset && !submitted) {
-          submitted = true;
-          host.stdin.write(JSON.stringify({ op: "message", agent: "preset", preset, text: "Delegate the benchmark task." }) + "\n");
-        }
-        if (event.kind === "plugin_agent_status" && (worker ? event.plugin_agent === worker : event.plugin_agent_name === workerName)) {
-          if (event.status === "running") began ??= performance.now();
-          else finish(null, event);
-        }
-      });
-    });
+    }
+    throw new Error("event_stream_closed");
   } finally {
+    lifetime.abort();
     if (host && host.exitCode === null && host.signalCode === null) {
       const exited = once(host, "exit").catch(() => {});
-      host.stdin.end();
-      await Promise.race([exited, delay(5000, undefined, { ref: false })]);
-      if (host.exitCode === null && host.signalCode === null) host.kill();
+      host.kill();
+      await exited;
     }
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));

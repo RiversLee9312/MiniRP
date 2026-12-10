@@ -1,7 +1,7 @@
 using System.Formats.Tar;
 using System.Net;
 using System.Security.Cryptography;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 
 namespace MiniRP.Core.Tests;
 

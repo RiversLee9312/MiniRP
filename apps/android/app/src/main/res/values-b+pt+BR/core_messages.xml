@@ -17,4 +17,5 @@
     <string name="core_error_language">Escolha um idioma de exibição.</string>
     <string name="core_error_operation">O MiniRP não conseguiu concluir esta ação.</string>
     <string name="provider_authorization_failed">O provedor recusou a solicitação. Verifique a chave de API e o acesso ao modelo.</string>
+    <string name="compaction_failed">Não foi possível concluir a compactação do contexto. O histórico original foi preservado.</string>
 </resources>

@@ -42,7 +42,7 @@ $browser = Join-Path $payload 'browser'
 Copy-Item -LiteralPath $node -Destination $browser
 Copy-Item -LiteralPath $nodeLicense -Destination (Join-Path $browser 'node-LICENSE.txt')
 
-$project = Join-Path $workspace 'src/MiniRP.Cli/MiniRP.Cli.csproj'
+$project = Join-Path $workspace 'src/MiniRP.Desktop/MiniRP.Desktop.csproj'
 $version = dotnet msbuild $project -getProperty:Version
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the desktop version.' }
 $name = "MiniRP-$version-win-x64.msi"

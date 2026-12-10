@@ -4,13 +4,31 @@ namespace MiniRP.Core;
 
 public sealed partial class AgentSession
 {
-    private const int CheckpointReadRounds = 4;
-    private const int CheckpointBatchLimit = 3;
+    private const int CheckpointReadRounds = 30;
     private const string OverflowKey = "_archive/public/checkpoint/overflow";
     private const string SystemEventContinue = "Apply the preceding system instruction and respond as appropriate.";
+    private const string FinishCheckpoint = "Write the final checkpoint as plain text now. Do not call more tools.";
 
-    private async Task<string> ForkCheckpoint(ModelClient selected, JsonArray prompt, string locale, int outputBudget,
+    private async Task<string> ForkCheckpoint(ModelClient model, JsonArray prompt, string locale,
         Action<string>? reasoning, CancellationToken ct)
+    {
+        try { return await RunCheckpoint(model, prompt, locale, reasoning, retry: false, ct); }
+        catch (IOException error) when (!ct.IsCancellationRequested &&
+            (error is IncompleteCheckpointException or HostPort.HttpError { Status: 413 } || IsContextLimit(error.Message)))
+        {
+            return await RunCheckpoint(model, prompt, locale, reasoning, retry: true, ct);
+        }
+    }
+
+    private static bool IsContextLimit(string message) =>
+        message.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("context window", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("context length", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("maximum number of tokens allowed", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<string> RunCheckpoint(ModelClient model, JsonArray prompt, string locale,
+        Action<string>? reasoning, bool retry, CancellationToken ct)
     {
         const string instruction = """
             Write a continuation checkpoint for the agent in this session.
@@ -20,13 +38,14 @@ public sealed partial class AgentSession
             assumptions and plans. Record completed actions and outcomes so the next agent can avoid repeating them.
             Use the read-only session memory tools where useful, especially to verify state or find exact note keys.
             Highlight the relevant facts and their exact DB keys, including where to find supporting details.
+            Once you have enough information, stop reading and write the checkpoint in plain text.
             Do not act on the conversation, change anything, or answer its active request. Return only the checkpoint.
             """;
-        var request = instruction + $"\nWrite in the session language ({locale}) and use at most {outputBudget} tokens.";
-        var withOverflow = request + $"\nSome records exceed the context window. Read '{OverflowKey}' in pages as needed.";
-        var model = selected.Bind(selected.SelectedProvider with { MaxOutput = outputBudget });
+        var request = instruction + $"\nWrite in the session language ({locale}).";
+        if (retry) request += "\nThe previous attempt did not complete. Summarize the available context promptly and read only to recover essential missing details.";
+        var withOverflow = request + $"\nRecords that did not fit are available at '{OverflowKey}'. Read them in pages as needed. This key is temporary and must not appear in the checkpoint.";
         var budget = new ContextBudget(model.SelectedProvider);
-        var definitions = CheckpointSkills((_, _, _) => Task.FromResult<JsonNode?>(null), locale, canRead: true).Definitions();
+        var definitions = CheckpointSkills((_, _, _) => Task.FromResult<JsonNode?>(null), locale).Definitions();
 
         int Cost(int count, string checkpointRequest)
         {
@@ -39,8 +58,9 @@ public sealed partial class AgentSession
         var total = prompt.Count - 1;
         var count = total;
         // Keep the session prefix verbatim. When it is too large, cut only at complete tool-batch boundaries.
-        // Reserve room for memory results and their call messages before asking for the first round.
-        var limit = budget.Capacity - Math.Clamp(budget.Capacity / 16, 256, 3072);
+        // Leave space for the continuation, independently of the configured maximum completion.
+        var reserve = retry ? Math.Clamp(budget.Capacity / 3, 256, 65536) : CheckpointReserve(budget);
+        var limit = budget.Capacity - reserve;
         if (Cost(total, request) > limit)
         {
             var cuts = Enumerable.Range(0, total + 1).Where(i => i == total ||
@@ -79,8 +99,7 @@ public sealed partial class AgentSession
                 "system", null, privateInput: true, checkpointBranch: true);
             ct.ThrowIfCancellationRequested();
             var checkpoint = result.GetString("content").Trim();
-            if (checkpoint.Length == 0 || ContextBudget.Text(checkpoint) > outputBudget)
-                throw IncompleteCheckpoint();
+            if (!ContextCheckpoint.IsValid(checkpoint)) throw IncompleteCheckpoint();
             return checkpoint;
         }
         finally
@@ -92,9 +111,8 @@ public sealed partial class AgentSession
     }
 
     private static AgentSkill.Turn CheckpointSkills(
-        Func<string, JsonObject, CancellationToken, Task<JsonNode?>> read, string locale, bool canRead)
+        Func<string, JsonObject, CancellationToken, Task<JsonNode?>> read, string locale)
     {
-        if (!canRead) return new([], locale: locale);
         var definitions = new JsonArray(Tools.Memory().Where(tool => tool.GetObject("function").GetString("name") is
             "db_list" or "db_read" or "db_search" or "history_search" or "history_recall").Select(JsonValues.Clone).ToArray());
         return new([new("session-memory", "Read durable notes and recall earlier messages.", definitions, read, Required: true)],
@@ -111,10 +129,5 @@ public sealed partial class AgentSession
         return CallMemory(name, args);
     }
 
-    private static void LimitCheckpointRead(JsonObject args, ContextBudget budget)
-    {
-        var page = Math.Clamp(budget.Capacity / 16, 180, 1200);
-        args["length"] = Math.Clamp(args.GetInt32("length", page), 1, page);
-        args["limit"] = Math.Clamp(args.GetInt32("limit", 4), 1, 6);
-    }
+    private static int CheckpointReserve(ContextBudget budget) => Math.Clamp(budget.Capacity / 10, 256, 32768);
 }

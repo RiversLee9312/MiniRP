@@ -17,4 +17,5 @@
     <string name="core_error_language">ಪ್ರದರ್ಶನದ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
     <string name="core_error_operation">MiniRP ಈ ಕ್ರಿಯೆಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
     <string name="provider_authorization_failed">ಸೇವಾಪೂರೈಕೆದಾರರು ವಿನಂತಿಯನ್ನು ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. API ಕೀ ಮತ್ತು ಮಾದರಿಯ ಪ್ರವೇಶವನ್ನು ಪರಿಶೀಲಿಸಿ.</string>
+    <string name="compaction_failed">ಸಂದರ್ಭದ ಸಂಕ್ಷೇಪಣೆ ಪೂರ್ಣಗೊಂಡಿಲ್ಲ. ಮೂಲ ಇತಿಹಾಸವನ್ನು ಉಳಿಸಲಾಗಿದೆ.</string>
 </resources>

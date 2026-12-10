@@ -175,7 +175,7 @@ Transfers across the language boundary carry up to 64 KiB of raw bytes per call 
 | `picker.file` | `picker` | `{mimeTypes?}` supports specific MIME types and wildcards. Android uses the system document picker and interactive desktop sessions use a file picker. |
 | `attachments.open` | File access granted for the current call | `{id}` → the same stream structure as `assets.open`. Only files authorized by user selection or an attachment event can be opened. Stream MIME metadata comes from the picker or attachment event. |
 
-Pickers return `{files:[{id,name,mime}]}`. When the user cancels, `files` is empty. CLI stdio mode has no interactive picker. File IDs are host references and can only be opened in a call that has received the corresponding authorization.
+Pickers return `{files:[{id,name,mime}]}`. When the user cancels, `files` is empty. File IDs are host references and can only be opened in a call that has received the corresponding authorization.
 
 Attachment types declare `{id,name,mimeTypes,handler,thumbnail?}`. The handler gets the file from `event.attachment` and returns `{text}` for the model, limited to 64,000 characters. Converted attachments appear as text in the model request. The original file stays with the conversation. `thumbnail` is a private image Asset ID whose MIME type must be PNG, JPEG or WebP. The host binds the attachment reference to a dynamic resource and independently fetches and displays it by Asset URL when the UI needs it.
 

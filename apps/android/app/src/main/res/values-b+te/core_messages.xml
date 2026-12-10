@@ -17,4 +17,5 @@
     <string name="core_error_language">ప్రదర్శన భాషను ఎంచుకోండి.</string>
     <string name="core_error_operation">MiniRP ఈ చర్యను పూర్తి చేయలేకపోయింది.</string>
     <string name="provider_authorization_failed">సేవా ప్రదాత అభ్యర్థనను తిరస్కరించారు. API కీని, మోడల్‌కు ప్రాప్యతను తనిఖీ చేయండి.</string>
+    <string name="compaction_failed">సందర్భాన్ని కుదించే ప్రక్రియ పూర్తి కాలేదు. అసలు చరిత్ర అలాగే ఉంది.</string>
 </resources>

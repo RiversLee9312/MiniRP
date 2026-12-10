@@ -29,7 +29,6 @@ playwright-output/
 **/obj/
 **/.gradle/
 **/build/
-!/src/MiniRP.Cli/Build/
 **/local.properties
 artifacts/
 .codex-attachments/

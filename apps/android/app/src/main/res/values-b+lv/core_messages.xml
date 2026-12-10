@@ -17,4 +17,5 @@
     <string name="core_error_language">Izvēlieties saskarnes valodu.</string>
     <string name="core_error_operation">MiniRP nevarēja pabeigt šo darbību.</string>
     <string name="provider_authorization_failed">Pakalpojuma sniedzējs noraidīja pieprasījumu. Pārbaudiet API atslēgu un piekļuvi modelim.</string>
+    <string name="compaction_failed">Konteksta saspiešana netika pabeigta. Sākotnējā vēsture ir saglabāta.</string>
 </resources>

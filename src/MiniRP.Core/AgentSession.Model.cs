@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 public sealed partial class AgentSession
 {
     private async Task<JsonObject> Complete(ModelClient model, JsonArray messages, AgentSkill.Turn? skills,
-        Action<string, string> delta, ModelRequestMetrics metrics, CancellationToken ct, bool requireComplete)
+        Action<string, string> delta, ModelRequestMetrics metrics, int promptTokens, CancellationToken ct, bool requireComplete)
     {
         var provider = model.SelectedProvider;
         if (provider.Url.Length == 0 || provider.Model.Length == 0)
@@ -13,7 +13,11 @@ public sealed partial class AgentSession
             throw new InvalidOperationException("Configure a provider and model first.");
         }
 
-        var request = model.Request(provider, messages, skills, openCodeSession.Value);
+        var minimum = ContextBudget.MinimumOutput(provider);
+        var available = provider.ContextWindow - promptTokens;
+        if (available < minimum) new ContextBudget(provider).EnsureFits(promptTokens);
+        var request = model.Request(provider with { MaxOutput = Math.Clamp(provider.MaxOutput, minimum, available) },
+            messages, skills, openCodeSession.Value);
         Func<IOException>? incompleteCheckpoint = requireComplete ? IncompleteCheckpoint : null;
         metrics.Dispatch();
         if (provider.Protocol == "responses")
@@ -50,6 +54,8 @@ public sealed partial class AgentSession
         }
     }
 
-    private static IOException IncompleteCheckpoint() =>
-        new("The model did not finish generating the context checkpoint; original history is retained.");
+    private static IOException IncompleteCheckpoint() => new IncompleteCheckpointException();
+
+    private sealed class IncompleteCheckpointException() : IOException(
+        "The model did not finish generating the context checkpoint; original history is retained.");
 }

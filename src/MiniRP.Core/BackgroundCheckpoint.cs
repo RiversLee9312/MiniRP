@@ -9,7 +9,6 @@ internal sealed class CheckpointKey(string route, string baseline, JsonArray his
     private readonly string full = JsonValues.Serialize(history);
 
     public string Route => route;
-    public string Baseline => baseline;
 
     public bool Matches(JsonObject edit)
     {
@@ -37,20 +36,24 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
     private readonly object gate = new();
     private JsonObject? prepared = ReadPrepared(db);
     private JsonObject? failedPreparation;
+    private bool failureReported;
     private (JsonObject Edit, CancellationTokenSource Cancellation, Task<JsonObject?> Task)? pending;
 
-    public (JsonObject? Ready, Task<JsonObject?>? Pending, bool Failed) Match(CheckpointKey key, bool enabled)
+    public (JsonObject? Ready, Task<JsonObject?>? Pending, bool Failed, bool ReportFailure) Match(CheckpointKey key, bool enabled)
     {
         lock (gate)
         {
             var ready = enabled && prepared is not null && key.Matches(prepared) ? prepared : null;
             if (pending is { } job && (!enabled || !key.Matches(job.Edit))) CancelPending();
-            return (ready, pending?.Task, failedPreparation is not null && key.Matches(failedPreparation));
+            var failed = enabled && failedPreparation is not null && key.Matches(failedPreparation);
+            var reportFailure = failed && !failureReported;
+            failureReported |= reportFailure;
+            return (ready, pending?.Task, failed, reportFailure);
         }
     }
 
-    public void Start(JsonObject edit, JsonArray snapshot, int outputBudget,
-        Func<JsonArray, int, Action<string>?, CancellationToken, Task<string>> fork, CancellationToken cancellationToken)
+    public void Start(JsonObject edit, JsonArray snapshot,
+        Func<JsonArray, Action<string>?, CancellationToken, Task<string>> fork, CancellationToken cancellationToken)
     {
         var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = source.Token;
@@ -60,7 +63,7 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
             {
                 try
                 {
-                    var result = await fork(snapshot, outputBudget, null, token);
+                    var result = await fork(snapshot, null, token);
                     lock (gate)
                     {
                         if (token.IsCancellationRequested || !ReferenceEquals(pending?.Edit, edit)) return null;
@@ -75,7 +78,10 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
                     // The foreground path can retry using the latest complete history.
                     lock (gate)
                         if (!token.IsCancellationRequested && ReferenceEquals(pending?.Edit, edit))
+                        {
                             failedPreparation = edit;
+                            failureReported = false;
+                        }
                     return null;
                 }
                 finally
@@ -96,10 +102,22 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
     {
         try
         {
-            var edit = JsonValues.ParseObject(db.Get(PreparedKey) ?? "{}");
-            return !string.IsNullOrWhiteSpace(edit.GetString("summary")) ? edit : null;
+            var edit = JsonNode.Parse(db.Get(PreparedKey) ?? "null") as JsonObject;
+            return ContextCheckpoint.IsValid(edit.GetString("summary")) ? edit : null;
         }
         catch (JsonException) { return null; }
+    }
+
+    public void Reject(JsonObject edit)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(prepared, edit)) return;
+            db.Write(PreparedKey, "{}", internalWrite: true);
+            prepared = null;
+            failedPreparation = edit;
+            failureReported = true;
+        }
     }
 
     public void Invalidate()
@@ -110,6 +128,7 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
             if (prepared is not null) db.Write(PreparedKey, "{}", internalWrite: true);
             prepared = null;
             failedPreparation = null;
+            failureReported = false;
         }
     }
 

@@ -172,6 +172,7 @@ internal fun decodeBlock(value: JSONObject) =
         openUiRevision = value.optInt("open_ui_revision"),
         openUiHostAction = value.optString("open_ui_host_action"),
         compaction = value.optBoolean("compaction") || value.optString("tool") == "compact_context",
+        compactionFailed = value.optBoolean("compaction_failed"),
         pluginAgentId = value.optString("plugin_agent"),
         pluginRun = value.optString("plugin_run", value.optString("plugin_agent")),
         pluginAgentName = value.optString("plugin_agent_name"),

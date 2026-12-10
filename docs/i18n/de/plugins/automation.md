@@ -62,7 +62,7 @@ Nach Aktivierung von `plugin-dev` kann PluginAgent unter Android folgenden Ablau
 5. Modelle mit Bildeingabe können `screenshot: true` übergeben. Der Host erfasst die Karte nach der Interaktion und hängt das PNG an die nächste Modellanfrage an. Bei langen Karten erfasst er die erste Bildschirmseite. Das Ergebnis enthält `cropped`.
 6. Ermittle mit `plugin-dev` die Asset-URL des Quelltexts, korrigiere ihn über `assets` und wiederhole dieselbe Vorschau. Bei einem Bereitstellungsauftrag übermittle mit `plugin_publish` einen eigenständig ausführbaren Action-Test. Zeige die Karte über den passenden Skill in einem Chat der Zielvorlage und prüfe eine echte Interaktion. Testrollen und Einstiege stehen unter [Ein bereitgestelltes Plugin prüfen](packaging.md#topic-6).
 
-Die Vorschau verwendet dieselbe Android-WebView und dieselben OpenUI-Komponenten wie der Chat. Sie liefert offline strukturierte Ergebnisse. Entfernte Bilder und Kartenkacheln benötigen im tatsächlichen Einsatz Netzwerkzugriff. Das Windows-Terminal liefert `available: false`.
+Die Vorschau verwendet dieselbe Android-WebView und dieselben OpenUI-Komponenten wie der Chat. Sie liefert offline strukturierte Ergebnisse. Entfernte Bilder und Kartenkacheln benötigen im tatsächlichen Einsatz Netzwerkzugriff. Die Desktop-WebUI öffnet die interaktive Vorschau im Browser.
 
 <a id="topic-5"></a>
 

@@ -75,7 +75,7 @@ public sealed class ConversationFlowTests
     [TestMethod]
     public async Task BranchRestoresWorldAndAgentSessionsButSharesThePreset()
     {
-        using var scripts = new MiniRP.Cli.PluginScripts();
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         await using var engine = new Engine(NewRoot());
         Configure(engine);
         var original = (await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId })).Single(IsLoaded).GetObject("chat").GetString("id");
@@ -496,11 +496,11 @@ public sealed class ConversationFlowTests
 
     private static async Task<List<JsonObject>> Run(Engine engine, JsonObject command, params string[] responses)
     {
-        using var scripts = new MiniRP.Cli.PluginScripts();
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         return await Run(engine, scripts, command, responses);
     }
 
-    private static async Task<List<JsonObject>> Run(Engine engine, MiniRP.Cli.PluginScripts scripts, JsonObject command, params string[] responses)
+    private static async Task<List<JsonObject>> Run(Engine engine, MiniRP.Desktop.PluginScripts scripts, JsonObject command, params string[] responses)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var events = new List<JsonObject>();

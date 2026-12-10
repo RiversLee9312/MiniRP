@@ -17,4 +17,5 @@
     <string name="core_error_language">Wähle eine Anzeigesprache aus.</string>
     <string name="core_error_operation">MiniRP konnte diese Aktion nicht abschließen.</string>
     <string name="provider_authorization_failed">Der Anbieter hat die Anfrage abgelehnt. Prüfe den API-Schlüssel und den Modellzugriff.</string>
+    <string name="compaction_failed">Die Kontextkomprimierung konnte nicht abgeschlossen werden. Der ursprüngliche Verlauf wurde beibehalten.</string>
 </resources>

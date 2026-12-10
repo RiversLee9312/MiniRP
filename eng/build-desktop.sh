@@ -26,7 +26,7 @@ else
         --space 'NuGet packages' "$nuget_root" 1536 --space 'npm cache' "${npm_config_cache:-$HOME/.npm}" 512
 fi
 dotnet publish src/MiniRP.Core -r "$runtime" -c Release -o "$native" --artifacts-path "$build_intermediates" "$@"
-dotnet publish src/MiniRP.Cli -r "$runtime" -c Release --self-contained true -o "$output" --artifacts-path "$build_intermediates" "$@"
+dotnet publish src/MiniRP.Desktop -r "$runtime" -c Release --self-contained true -o "$output" --artifacts-path "$build_intermediates" "$@"
 cp "$native/libminirpcore.so" "$output/"
 cp "$nuget_root/sqlitepclraw.lib.e_sqlite3/3.53.3/runtimes/$runtime/native/libe_sqlite3.so" "$output/"
 

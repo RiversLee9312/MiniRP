@@ -17,4 +17,5 @@
     <string name="core_error_language">יש לבחור שפת תצוגה.</string>
     <string name="core_error_operation">MiniRP לא הצליח להשלים את הפעולה.</string>
     <string name="provider_authorization_failed">הספק דחה את הבקשה. יש לבדוק את מפתח ה־API ואת הגישה למודל.</string>
+    <string name="compaction_failed">דחיסת ההקשר לא הושלמה. ההיסטוריה המקורית נשמרה.</string>
 </resources>

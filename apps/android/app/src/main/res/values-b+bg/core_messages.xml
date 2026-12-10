@@ -17,4 +17,5 @@
     <string name="core_error_language">Изберете език на интерфейса.</string>
     <string name="core_error_operation">MiniRP не можа да изпълни това действие.</string>
     <string name="provider_authorization_failed">Доставчикът отхвърли заявката. Проверете API ключа и достъпа до модела.</string>
+    <string name="compaction_failed">Съкращаването на контекста не завърши. Оригиналната история е запазена.</string>
 </resources>

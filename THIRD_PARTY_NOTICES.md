@@ -2,15 +2,11 @@
 
 The About page provides offline license texts for bundled libraries, fonts, native runtimes and resolved packages. The shared catalog in `src/MiniRP.Core/BasePlugin/licenses.zip` maps project names to the hashes of their license texts in `index.json`. The Alpine Linux entry lists the packages and license identifiers in the distributed guest image.
 
-Agora was consulted for provider configuration behavior, without copying its GPL implementation. opencode was consulted for provider boundaries and terminal interaction patterns. The launcher foreground was generated with GPT-image; its source asset and prompt are retained under `assets/branding`.
+Agora was consulted for provider configuration behavior, without copying its GPL implementation. opencode was consulted for provider boundaries. The launcher foreground was generated with GPT-image; its source asset and prompt are retained under `assets/branding`.
 
 ## .NET
 
 .NET runtime and libraries, Microsoft: [MIT](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT).
-
-## Terminal.Gui · Terminal.Gui.Editor
-
-Terminal.Gui and Terminal.Gui.Editor: [MIT](https://github.com/tui-cs/Terminal.Gui/blob/v2.5.0/LICENSE), [Editor and its upstream notices](https://github.com/tui-cs/Editor/tree/main/third_party).
 
 ## MCP C# SDK
 

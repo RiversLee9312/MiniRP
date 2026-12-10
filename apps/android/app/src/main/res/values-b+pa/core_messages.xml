@@ -17,4 +17,5 @@
     <string name="core_error_language">ਡਿਸਪਲੇਅ ਦੀ ਭਾਸ਼ਾ ਚੁਣੋ।</string>
     <string name="core_error_operation">MiniRP ਇਹ ਕਾਰਵਾਈ ਪੂਰੀ ਨਹੀਂ ਕਰ ਸਕਿਆ।</string>
     <string name="provider_authorization_failed">ਸੇਵਾ ਪ੍ਰਦਾਤਾ ਨੇ ਬੇਨਤੀ ਰੱਦ ਕਰ ਦਿੱਤੀ। API ਕੁੰਜੀ ਅਤੇ ਮਾਡਲ ਤੱਕ ਪਹੁੰਚ ਜਾਂਚੋ।</string>
+    <string name="compaction_failed">ਸੰਦਰਭ ਨੂੰ ਸੰਖੇਪ ਕਰਨ ਦੀ ਪ੍ਰਕਿਰਿਆ ਪੂਰੀ ਨਹੀਂ ਹੋਈ। ਅਸਲ ਇਤਿਹਾਸ ਸੁਰੱਖਿਅਤ ਹੈ।</string>
 </resources>

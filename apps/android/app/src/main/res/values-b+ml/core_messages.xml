@@ -17,4 +17,5 @@
     <string name="core_error_language">പ്രദർശന ഭാഷ തിരഞ്ഞെടുക്കുക.</string>
     <string name="core_error_operation">MiniRP-ക്ക് ഈ പ്രവർത്തനം പൂർത്തിയാക്കാനായില്ല.</string>
     <string name="provider_authorization_failed">ദാതാവ് അഭ്യർഥന നിരസിച്ചു. API കീയും മോഡലിലേക്കുള്ള പ്രവേശനവും പരിശോധിക്കുക.</string>
+    <string name="compaction_failed">സന്ദർഭം ചുരുക്കുന്നത് പൂർത്തിയായില്ല. യഥാർഥ ചരിത്രം നിലനിർത്തിയിട്ടുണ്ട്.</string>
 </resources>

@@ -17,4 +17,5 @@
     <string name="core_error_language">Izberite jezik prikaza.</string>
     <string name="core_error_operation">MiniRP ni mogel dokončati tega dejanja.</string>
     <string name="provider_authorization_failed">Ponudnik je zavrnil zahtevo. Preverite ključ API in dostop do modela.</string>
+    <string name="compaction_failed">Strnjevanje konteksta se ni dokončalo. Izvirna zgodovina je ohranjena.</string>
 </resources>

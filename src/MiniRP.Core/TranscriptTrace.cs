@@ -68,6 +68,7 @@ internal static class TranscriptTrace
             block["compaction"] = true;
             block["running"] = item.GetBoolean("running");
             block["result"] = item.GetString("text");
+            block["compaction_failed"] = item.GetBoolean("compaction_failed");
         }
         else if (kind == "plugin_agent_status")
         {

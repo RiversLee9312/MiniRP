@@ -17,4 +17,5 @@
     <string name="core_error_language">ڈسپلے کی زبان منتخب کریں۔</string>
     <string name="core_error_operation">MiniRP یہ کارروائی مکمل نہیں کر سکا۔</string>
     <string name="provider_authorization_failed">فراہم کنندہ نے درخواست مسترد کر دی۔ API کلید اور ماڈل تک رسائی چیک کریں۔</string>
+    <string name="compaction_failed">سیاق کو مختصر کرنے کا عمل مکمل نہیں ہوا۔ اصل ہسٹری محفوظ ہے۔</string>
 </resources>

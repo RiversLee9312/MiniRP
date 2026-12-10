@@ -5,6 +5,8 @@ namespace MiniRP.Core;
 
 internal static class ResponsesRequest
 {
+    internal const int MinimumOutputTokens = 16;
+
     internal static JsonObject Encode(Provider provider, JsonArray messages, JsonArray tools,
         Dictionary<JsonNode, List<MessageAttachments.Media>> media)
     {

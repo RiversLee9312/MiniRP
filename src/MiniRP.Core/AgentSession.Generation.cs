@@ -7,7 +7,7 @@ public sealed partial class AgentSession
     private async Task<(JsonObject? Message, ModelEvents.Interrupted? NetworkError)> ReceiveModelReply(
         ModelClient turnModel, JsonArray messages, AgentSkill.Turn enabled, bool requireComplete, bool retryingNetwork,
         IEnumerable<JsonObject> interruptions, Action onContent, Action<string> savePartial, Action<string> cancelledReply,
-        int estimatedInput, Action<int> inputUsage, CancellationToken ct)
+        int estimatedInput, int promptTokens, Action<int> inputUsage, CancellationToken ct)
     {
                 var block = JsonValues.NewId();
                 var metrics = new ModelRequestMetrics(turnModel.SelectedProvider, estimatedInput);
@@ -80,7 +80,7 @@ public sealed partial class AgentSession
                         }
                         else if (type == "reasoning") metrics.Reasoning(value);
                         emit(new() { ["kind"] = "delta", ["agent"] = Name, ["block"] = block, ["type"] = type, ["text"] = value });
-                    }, metrics, requestToken, requireComplete);
+                    }, metrics, promptTokens, requestToken, requireComplete);
                     outcome = "completed";
                     if (metrics.Usage.Input is > 0 and var tokens) inputUsage(tokens);
                 }

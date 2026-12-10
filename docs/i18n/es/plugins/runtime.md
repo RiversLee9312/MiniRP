@@ -44,7 +44,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 | Campo | Tipo y significado |
 | --- | --- |
-| `id` | Identificador corto para la interfaz, comandos CLI y prefijo de herramientas de habilidad. Empieza por letra minúscula y admite minúsculas, números, guiones y guiones bajos. Hasta 48 caracteres. |
+| `id` | Identificador corto para la interfaz, comandos del complemento y prefijo de herramientas de habilidad. Empieza por letra minúscula y admite minúsculas, números, guiones y guiones bajos. Hasta 48 caracteres. |
 | `packageName` | Dominio inverso para URL e identidad firmada, por ejemplo `com.example.notes`. Cada segmento empieza por letra minúscula y admite minúsculas, números y guiones bajos. Hasta 150 caracteres en total. `minirp.*` y el prefijo antiguo `minichat.*` están reservados. |
 | `name` | Nombre mostrado al instalar, de 1 a 120 caracteres. |
 | `apiVersion` | Versión del contrato del anfitrión, actualmente `2`. |

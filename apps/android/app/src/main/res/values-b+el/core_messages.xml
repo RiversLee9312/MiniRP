@@ -17,4 +17,5 @@
     <string name="core_error_language">Επιλέξτε γλώσσα εμφάνισης.</string>
     <string name="core_error_operation">Το MiniRP δεν μπόρεσε να ολοκληρώσει αυτή την ενέργεια.</string>
     <string name="provider_authorization_failed">Ο πάροχος απέρριψε το αίτημα. Ελέγξτε το κλειδί API και την πρόσβαση στο μοντέλο.</string>
+    <string name="compaction_failed">Δεν ολοκληρώθηκε η συμπίεση των συμφραζομένων. Το αρχικό ιστορικό διατηρήθηκε.</string>
 </resources>

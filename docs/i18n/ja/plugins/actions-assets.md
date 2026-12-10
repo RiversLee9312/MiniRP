@@ -175,7 +175,7 @@ globalThis.handlers = {
 | `picker.file` | `picker` | `{mimeTypes?}`。特定 MIME 型またはワイルドカードを指定できます。Android はシステムの文書選択、デスクトップ対話モードはファイル選択を使います。 |
 | `attachments.open` | 現在の呼び出しのファイル権限 | `{id}` → `assets.open` と同じストリーム構造。ユーザー選択または添付処理イベントで許可されたファイルだけを開けます。MIME は Picker や添付イベントが与えた型に従います。 |
 
-Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` が空になります。CLI stdio モードには対話型 Picker はありません。ファイル ID はホストの参照であり、権限を受け取った呼び出し内のみで開けます。
+Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` が空になります。ファイル ID はホストの参照であり、権限を受け取った呼び出し内のみで開けます。
 
 添付形式は `{id,name,mimeTypes,handler,thumbnail?}` を宣言します。ハンドラーは `event.attachment` からファイルを取得し、モデルに最大 64000 文字の `{text}` を返します。変換した添付はリクエスト内ではテキストで表し、元のファイルは会話とともに保存します。`thumbnail` は PNG、JPEG、WebP のいずれかの非公開画像 Asset ID です。ホストが動的リソースに添付参照をバインドし、UI が必要時に Asset URL で取得して個別に表示します。
 

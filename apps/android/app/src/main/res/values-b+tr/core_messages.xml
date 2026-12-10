@@ -17,4 +17,5 @@
     <string name="core_error_language">Bir görüntüleme dili seçin.</string>
     <string name="core_error_operation">MiniRP bu işlemi tamamlayamadı.</string>
     <string name="provider_authorization_failed">Sağlayıcı isteği reddetti. API anahtarını ve modele erişiminizi kontrol edin.</string>
+    <string name="compaction_failed">Bağlam sıkıştırma tamamlanamadı. Özgün geçmiş korundu.</string>
 </resources>

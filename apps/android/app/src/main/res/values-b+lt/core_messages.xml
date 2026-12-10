@@ -17,4 +17,5 @@
     <string name="core_error_language">Pasirinkite rodymo kalbą.</string>
     <string name="core_error_operation">„MiniRP“ nepavyko atlikti šio veiksmo.</string>
     <string name="provider_authorization_failed">Teikėjas atmetė užklausą. Patikrinkite API raktą ir prieigą prie modelio.</string>
+    <string name="compaction_failed">Konteksto glaudinimas nebaigtas. Pradinė istorija išsaugota.</string>
 </resources>

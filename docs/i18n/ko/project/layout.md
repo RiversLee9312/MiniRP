@@ -10,7 +10,7 @@
 | --- | --- |
 | `src/MiniRP.Core` | HarnessCore의 C# NativeAOT 구현. 에이전트, 모델 프로토콜, 세션과 버전 관리, SQLite 메모리, 매니페스트 검증, Actions, Assets, 이벤트 큐. |
 | `src/MiniRP.Protocol` | 공통 프로토콜과 JSON 표현. |
-| `src/MiniRP.Cli` | 데스크톱 Terminal.Gui, 내장 ASP.NET Core WebUI 호스트와 어댑터. ClearScript가 V8을 제공하고 플랫폼이 HTTP, 브라우저, 파일, 도구 프로세스를 처리한다. |
+| `src/MiniRP.Desktop` | 내장 ASP.NET Core WebUI를 제공하는 데스크톱 호스트와 플랫폼 어댑터. ClearScript가 V8을 제공하고 플랫폼이 HTTP, 브라우저, 파일, 도구 프로세스를 처리한다. |
 | `apps/desktop-web` | React 데스크톱 UI. 공통 작업 공간 명령과 스트리밍 이벤트를 사용하고 빌드할 때 Android 언어 및 아이콘 리소스를 읽는다. |
 | `apps/android` | Android Studio 프로젝트. Kotlin, Compose, Paging 3, JNI, Javet V8, OkHttp, 시스템 선택기와 WebView. |
 | `tests/MiniRP.Core.Tests` | HarnessCore, 모델 프로토콜, 플러그인 종단 간 테스트. |

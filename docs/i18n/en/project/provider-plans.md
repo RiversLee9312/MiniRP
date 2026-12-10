@@ -8,7 +8,7 @@
 
 MiniRP is a native agentic role-playing harness built on the coding-agent model. Its sessions can call tools across multiple turns, read and write code and files, and delegate tasks to subagents. Subscriptions that expose a standard model API can connect directly. Before using a plan, check its official requirements for clients, use cases, regions, models and billing.
 
-On Android choose a template under Settings → Providers → Add provider, enter the plan’s API key, then enable and assign models under Models. Add a model by ID if the endpoint lacks a model list. On Windows select a template under `/config` and enter the API key and model ID. Templates fill in the protocol and base URL. Use the account-specific address from your plan console if one is shown.
+On Android choose a template under Settings → Providers → Add provider, enter the plan’s API key, then enable and assign models under Models. Add a model by ID if the endpoint lacks a model list. In the desktop WebUI, choose a template in provider settings and enter the API key and model ID. Templates fill in the protocol and base URL. Use the account-specific address from your plan console if one is shown.
 
 <a id="topic-2"></a>
 

@@ -3,7 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 
 namespace MiniRP.Core.Tests;
 

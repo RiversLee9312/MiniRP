@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
-using MiniRP.Cli;
+using MiniRP.Desktop;
 using MiniRP.Core;
 
 namespace MiniRP.Core.Tests;

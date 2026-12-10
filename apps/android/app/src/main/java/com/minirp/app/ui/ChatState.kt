@@ -49,6 +49,7 @@ data class TraceBlock(
     val openUiRevision: Int = 0,
     val openUiHostAction: String = "",
     val compaction: Boolean = false,
+    val compactionFailed: Boolean = false,
     val pluginAgentId: String = "",
     val pluginRun: String = "",
     val pluginAgentName: String = "",

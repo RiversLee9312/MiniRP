@@ -59,7 +59,6 @@ public sealed partial class Engine
                 Workspace.Commit(Workspace.InitialWorld());
                 break;
             case "set_world_date" when input.GetString("_plugin").Length > 0: SetPluginWorldDate(input); break;
-            case "save": break;
             default: throw new ArgumentException("Unknown operation: " + command.Name);
         }
     }

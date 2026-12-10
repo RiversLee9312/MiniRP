@@ -175,7 +175,7 @@ Das Ergebnis ist ein im aktuellen Aufruf konsumierbares `AssetBody`. Ein dynamis
 | `picker.file` | `picker` | `{mimeTypes?}` unterstützt konkrete MIME-Typen und Platzhalter. Android nutzt die Dokumentauswahl des Systems, der interaktive Desktop eine Dateiauswahl. |
 | `attachments.open` | Dateifreigabe im aktuellen Aufruf | `{id}` → dieselbe Stream-Struktur wie `assets.open`. Nur durch Nutzerauswahl oder Anhangereignis freigegebene Dateien können geöffnet werden. MIME-Metadaten des Streams stammen aus der Auswahl oder dem Anhangereignis. |
 
-Die Auswahl liefert `{files:[{id,name,mime}]}`. Bei Abbruch durch den Nutzer ist `files` leer. Im stdio-Modus der CLI gibt es keine interaktive Auswahl. Datei-IDs sind Host-Verweise und nur in einem dafür autorisierten Aufruf verwendbar.
+Die Auswahl liefert `{files:[{id,name,mime}]}`. Bei Abbruch durch den Nutzer ist `files` leer. Datei-IDs sind Host-Verweise und nur in einem dafür autorisierten Aufruf verwendbar.
 
 Anhangtypen deklarieren `{id,name,mimeTypes,handler,thumbnail?}`. Der Handler bezieht die Datei aus `event.attachment` und liefert `{text}` für das Modell mit höchstens 64.000 Zeichen. Umgewandelte Anhänge erscheinen in der Modellanfrage als Text. Die Originaldatei bleibt im Gespräch gespeichert. `thumbnail` ist die private Asset-ID eines Bilds vom MIME-Typ PNG, JPEG oder WebP. Der Host bindet den Anhangverweis an eine dynamische Ressource, ruft sie bei Bedarf über die Asset-URL ab und zeigt sie gesondert an.
 

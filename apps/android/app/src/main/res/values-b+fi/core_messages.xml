@@ -17,4 +17,5 @@
     <string name="core_error_language">Valitse näytön kieli.</string>
     <string name="core_error_operation">MiniRP ei voinut suorittaa toimintoa loppuun.</string>
     <string name="provider_authorization_failed">Palveluntarjoaja hylkäsi pyynnön. Tarkista API-avain ja mallin käyttöoikeus.</string>
+    <string name="compaction_failed">Kontekstin tiivistämistä ei voitu viimeistellä. Alkuperäinen historia säilytettiin.</string>
 </resources>

@@ -10,7 +10,7 @@
 | --- | --- |
 | `src/MiniRP.Core` | HarnessCore en C# NativeAOT. Agentes, protocolos de modelos, sesiones versionadas, memoria SQLite, validación del manifiesto, Actions, Assets y colas de eventos. |
 | `src/MiniRP.Protocol` | Protocolo y representaciones JSON compartidos. |
-| `src/MiniRP.Cli` | Terminal.Gui de escritorio, anfitrión WebUI ASP.NET Core y adaptadores. ClearScript aporta V8. La plataforma gestiona HTTP, navegador, archivos y procesos de herramientas. |
+| `src/MiniRP.Desktop` | Anfitrión de escritorio para la WebUI integrada en ASP.NET Core y adaptadores de plataforma. ClearScript aporta V8. La plataforma gestiona HTTP, navegador, archivos y procesos de herramientas. |
 | `apps/desktop-web` | Interfaz React de escritorio. Comparte comandos y eventos en flujo. Lee los idiomas e iconos de Android al compilar. |
 | `apps/android` | Proyecto Android Studio. Kotlin, Compose, Paging 3, JNI, Javet V8, OkHttp, selectores del sistema y WebView. |
 | `tests/MiniRP.Core.Tests` | Pruebas de HarnessCore, protocolos y complementos de extremo a extremo. |
