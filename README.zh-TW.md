@@ -160,7 +160,7 @@ ChatAgent 可按需啟用 `interactive-ui` 技能，在 Markdown 中插入流式
 
 在「供應商」設定名稱、協議、地址和 API 金鑰；在「模型」自動獲取可用模型、儲存常用模型、為智能體和標題指定模型。對話輸入框下也可切換該頁相關的智能體模型。供應商配置存入 DataStore，金鑰用 Android Keystore AES-GCM 加密。檔案選擇器可附加任何類型的一般檔案，智慧體可透過 Asset URL 存取。圖片、音訊、PDF 和影片能否直接作為媒體輸入，視通訊協定及模型而定。對話抽屜使用 Paging 3 按預設分頁，預設開啟聊天列表，收起預設列表。
 
-Android 介面使用字串資源，語言清單由 AGP 自動生成。可以在系統中單獨設定應用程式語言，舊版系統透過 AppCompat 適配。支援 RTL，方向性圖示會左右翻轉。圖示使用 Google Fonts Material Symbols 官方子集；應用程式圖示由 GPT-image 生成，前景安全區和來源記錄儲存在 `assets/branding`。
+Android 介面使用字串資源，語言清單由 AGP 自動生成。可以在系統中單獨設定應用程式語言，舊版系統透過 AppCompat 適配。支援 RTL，方向性圖示會左右翻轉。介面圖示使用 Google Fonts Material Symbols 官方子集。`assets/branding` 保存應用程式圖示原稿與各平台匯出使用的資源。
 
 .NET 的 Android/bionic NativeAOT 目前仍是實驗支援。Android 與桌面的網路和瀏覽器請求由各平台適配層執行，智能體編排、協議轉換和儲存由 C# 核心處理。專案已驗證 Windows x64、WSL Linux x64 和 Android ARM64 的產物。Linux 和 macOS 核心使用各自的 NativeAOT 工具鏈。
 

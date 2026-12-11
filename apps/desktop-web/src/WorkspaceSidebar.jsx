@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import appIcon from "../../../assets/branding/launcher.png";
 import { ActionMenu } from "./ActionMenu.jsx";
 import { send } from "./api.js";
 import { ArchiveImport } from "./ArchiveImport.jsx";
@@ -72,7 +71,15 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
   }
   return <aside className={visible ? "sidebar visible" : "sidebar"} id="library" inert={compact && !visible} aria-label={t("conversations")}>
     <header className="sidebar-header">
-      <span className="wordmark"><img className="app-mark" src={appIcon} alt="" />MiniRP</span>
+      <span className="wordmark">
+        <svg className="app-mark" viewBox="36 53 168 168" aria-hidden="true" focusable="false">
+          <path fill="none" stroke="currentColor" strokeWidth="18.6640" strokeLinecap="round"
+            d="M 151.5055 151.7502 A 49.2035 49.2035 0 1 1 104.2498 104.4945" />
+          <path fill="currentColor"
+            d="M 116.3807 61.4155 C 127.0956 84.6190 126.4507 116.3988 115.2093 139.4840 C 138.9936 128.1135 171.0850 128.9733 195.2666 139.7207 C 184.4226 114.9375 182.9722 86.1128 195.6216 61.5230 C 171.2033 74.4307 141.1747 72.2053 116.3807 61.4155 Z" />
+        </svg>
+        <span>MiniRP</span>
+      </span>
       <IconButton icon="close" className="mobile-only drawer-close" label={t("close")} onClick={close} />
     </header>
     <div className="sidebar-body">

@@ -156,17 +156,18 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
   display: inline-flex;
   flex: 1;
   min-inline-size: 0;
+  min-block-size: 36px;
   align-items: center;
   gap: 11px;
+  color: var(--on-surface);
   font-size: 1.42rem;
   font-weight: 690;
   letter-spacing: -.035em;
 }
 .app-mark {
   flex: none;
-  inline-size: 36px;
-  block-size: 36px;
-  object-fit: contain;
+  inline-size: 28px;
+  block-size: 28px;
 }
 .sidebar-body { overflow: hidden auto; overscroll-behavior: contain; min-block-size: 0; padding: 0 10px 18px; display: flex; flex-direction: column; gap: 9px; }
 .sidebar-heading { gap: 5px; min-block-size: 48px; }

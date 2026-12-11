@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "MiniRP",
+  "short_name": "MiniRP",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3F0FA",
+  "icons": [
+    { "src": "minirp-app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "minirp-app-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "minirp-app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

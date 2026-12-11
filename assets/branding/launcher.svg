@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">MiniRP app icon</title>
+  <desc id="desc">Editable vector redraw from the local MiniRP launcher artwork.</desc>
+  <circle id="background" cx="128" cy="128" r="128" fill="#F3F0FA"/>
+  <g id="mark" fill="#010101">
+    <path id="open-arc" d="M 151.5055 151.7502 A 49.2035 49.2035 0 1 1 104.2498 104.4945" fill="none" stroke="#010101" stroke-width="18.6640" stroke-linecap="round"/>
+    <path id="four-point-star" d="M 116.3807 61.4155 C 127.0956 84.6190 126.4507 116.3988 115.2093 139.4840 C 138.9936 128.1135 171.0850 128.9733 195.2666 139.7207 C 184.4226 114.9375 182.9722 86.1128 195.6216 61.5230 C 171.2033 74.4307 141.1747 72.2053 116.3807 61.4155 Z"/>
+  </g>
+</svg>
