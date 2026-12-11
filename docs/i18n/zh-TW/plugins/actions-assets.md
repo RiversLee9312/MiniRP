@@ -33,16 +33,12 @@ Actions 是非同步投遞。需要回復時在協議里約定第二個 Hook 或
 
 ### 長工具輸出
 
-把網頁正文、指令紀錄和生成的報告交給 `api.actions.publishOutput`。回傳值可以與退出碼、標題或來源 URL 等摘要欄位合併。臨時 Asset 保留完整 UTF-8 內容，最大 128 MiB，僅本次智能體會話可讀，七天後由宿主回收。智能體用 `assets` 查詢內容，也可以在回覆中提供下載連結。已經發給使用者的下載連結保留發布時的檔案版本。
+可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 腳本會收到完整結果，可先篩選或合併。`exec` 的最終結果超出模型預算時會回傳預覽。工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `assets` 查詢的 URL。超過 8 MiB 的 JSON 結果需要先篩選。
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

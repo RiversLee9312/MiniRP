@@ -40,24 +40,25 @@ public sealed class AgentTests
             var calls = new JsonArray();
             if (round++ == 0)
             {
-                for (var i = 0; i < 20; i++)
+                calls.AddNode(Call(CodeMode.Name, new()
                 {
-                    calls.AddNode(Call("add_result", new()
-                    {
-                        ["title"] = "Result " + i,
-                        ["url"] = "https://example.com/" + i,
-                        ["snippet"] = "世界"
-                    }));
-                }
+                    ["code"] = """
+                        const search = skills["search-workflow"];
+                        for (let i = 0; i < 20; i++) {
+                            await search.add_result({ title: "Result " + i, url: "https://example.com/" + i, snippet: "世界" });
+                        }
+                        return await search.submit_search_results({});
+                        """
+                }));
             }
-            else if (round == 3)
+            else if (round == 2)
             {
                 calls.AddNode(Call("virtual_search", new()
                 {
                     ["query"] = "世界"
                 }));
             }
-            else if (round == 4)
+            else if (round == 3)
             {
                 var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
                 var recalled = JsonValues.ParseObject(messages.Last()!.GetString("content")).GetArray("results");
@@ -73,9 +74,10 @@ public sealed class AgentTests
             }
             else
             {
-                calls.AddNode(Call("submit_search_results", new()));
+                Assert.Fail("The model made an unexpected search request.");
             }
-            var data = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = calls } }) };
+            var delta = ExtensionTestFixtures.CodeCalls(new() { ["tool_calls"] = calls }, JsonValues.ParseObject(request.GetString("body")));
+            var data = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
             var stream = "data: " + JsonValues.Serialize(data) + "\n\ndata: [DONE]\n\n";
             // Verify the SSE parser carries lines across arbitrary network chunk boundaries.
             port!.Reply(new()
@@ -105,10 +107,10 @@ public sealed class AgentTests
         Assert.AreEqual(20, result.GetArray("results").Count);
         Assert.AreEqual(20, workspace.State.GetObject("search_cache").GetArray("世界").Count);
         Assert.IsTrue(workspace.State.GetObject("search_cache").GetArray("世界").All(item => ResearchAssets.IsUrl(JsonValues.GetText(item))));
-        Assert.AreEqual(2, round);
+        Assert.AreEqual(1, round);
         var recalledResult = await search.Run("search", "世界", CancellationToken.None);
         Assert.AreEqual(20, recalledResult.GetArray("results").Count);
-        Assert.AreEqual(4, round);
+        Assert.AreEqual(3, round);
         Assert.IsTrue(session.History.Any(message => message.GetString("role") == "tool"));
     }
 
@@ -125,6 +127,7 @@ public sealed class AgentTests
         var senderTools = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var senderLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var separateLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var scripts = new PluginScripts();
 
         ModelClient FixtureModel(params string[] toolNames)
         {
@@ -132,10 +135,14 @@ public sealed class AgentTests
             HostPort? port = null;
             port = new(request =>
             {
+                if (ExtensionTestFixtures.Script(port!, scripts, request, timeout.Token)) return;
                 if (request.GetString("kind") != "http_request") return;
                 var first = Interlocked.Increment(ref turn) == 1;
-                var delta = first ? new JsonObject { ["tool_calls"] = new JsonArray(toolNames
-                    .Select(name => (JsonNode?)Call(name, new())).ToArray()) } : new JsonObject { ["content"] = "Done." };
+                var functions = toolNames.Select(name => $"skills.fixture.{name}()");
+                var program = $"return await Promise.all([{string.Join(", ", functions)}]);";
+                var delta = first
+                    ? new JsonObject { ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(CodeMode.Name, new() { ["code"] = program })) }
+                    : new JsonObject { ["content"] = "Done." };
                 var chunk = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
                 port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true,
                     ["data"] = "data: " + JsonValues.Serialize(chunk) + "\n\ndata: [DONE]\n\n" });

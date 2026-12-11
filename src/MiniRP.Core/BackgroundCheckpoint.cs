@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 
 internal sealed class CheckpointKey(string route, string baseline, JsonArray history)
 {
-    private const int FormatVersion = 3;
+    internal const int FormatVersion = 4;
     private readonly string full = JsonValues.Serialize(history);
 
     public string Route => route;
@@ -20,13 +20,14 @@ internal sealed class CheckpointKey(string route, string baseline, JsonArray his
         return ContextUsage.Fingerprint(prefix) == edit.GetString("prefix");
     }
 
-    public void Stamp(JsonObject edit)
+    public JsonObject Snapshot() => new()
     {
-        edit["version"] = FormatVersion;
-        edit["prefix"] = ContextUsage.Fingerprint(full);
-        edit["route"] = route;
-        edit["baseline"] = baseline;
-    }
+        ["version"] = FormatVersion,
+        ["count"] = history.Count,
+        ["prefix"] = ContextUsage.Fingerprint(full),
+        ["route"] = route,
+        ["baseline"] = baseline
+    };
 }
 
 // A background request is pending until it produces a matching checkpoint, fails or is cancelled.
@@ -103,7 +104,8 @@ internal sealed class BackgroundCheckpoint(MemoryDb db) : IDisposable
         try
         {
             var edit = JsonNode.Parse(db.Get(PreparedKey) ?? "null") as JsonObject;
-            return ContextCheckpoint.IsValid(edit.GetString("summary")) ? edit : null;
+            return edit.GetInt32("version") == CheckpointKey.FormatVersion &&
+                ContextCheckpoint.IsValid(edit.GetString("summary")) ? edit : null;
         }
         catch (JsonException) { return null; }
     }

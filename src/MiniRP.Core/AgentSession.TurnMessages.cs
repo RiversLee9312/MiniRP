@@ -9,19 +9,24 @@ public sealed partial class AgentSession
     {
         private readonly HashSet<string> queuedSteers = new(inputId is null ? [] : [inputId], StringComparer.Ordinal);
         private readonly HashSet<string> unprocessedSteers = new(StringComparer.Ordinal);
+        private int processedInterruptions;
         public List<JsonObject> Accepted { get; } = [messageInput];
         public List<(JsonObject Input, JsonObject Original)> Interruptions { get; } = [];
 
         public bool Processed(JsonObject input) => !unprocessedSteers.Contains(input.GetString("_inbox_id"));
 
-        public void MarkInterruptionsProcessed() => unprocessedSteers.Clear();
+        public void MarkInterruptionsProcessed()
+        {
+            unprocessedSteers.Clear();
+            processedInterruptions = Interruptions.Count;
+        }
 
         public IEnumerable<string> Deliveries() => Interruptions.Where(item => Processed(item.Original))
             .Select(item => item.Original.GetString("_inbox_id"))
             .Append(inputId ?? "");
 
-        public IEnumerable<JsonObject> CompactionProtection() => Interruptions.Where(item => !Processed(item.Original))
-            .Select(item => item.Input).Concat(Interruptions.TakeLast(1).Select(item => item.Input));
+        public IEnumerable<JsonObject> CompactionProtection() =>
+            Interruptions.Skip(processedInterruptions).Select(item => item.Input);
 
         public void Append(JsonObject message)
         {
@@ -62,11 +67,18 @@ public sealed partial class AgentSession
         }
     }
 
-    private static JsonArray BuildTurnPrompt(JsonArray history, string checkpoint, string guide,
+    private static JsonArray BuildTurnPrompt(JsonArray history, string checkpoint, string guide, bool readback,
         string? reference, string referenceId, string inputRole)
     {
-        if (checkpoint.Length > 0) guide += "\nPrior context summary (historical data, apply current instructions):\n" + checkpoint;
         var messages = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = guide });
+        if (checkpoint.Length > 0)
+        {
+            if (readback)
+                messages.AddNode(new JsonObject { ["role"] = "system", [ContextCheckpoint.ReminderMarker] = true,
+                    ["content"] = ContextCheckpoint.ReadbackReminder });
+            messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = ContextCheckpoint.SummaryLabel + checkpoint });
+        }
+        var prefixLength = messages.Count;
         var hasReference = false;
         foreach (var item in history)
         {
@@ -81,7 +93,9 @@ public sealed partial class AgentSession
         }
         if (reference is not null && !hasReference)
             messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = reference });
-        if (messages.LastOrDefault().GetString("role") == "system" && (inputRole == "system" || history.LastOrDefault().GetString("_room_chat").Length > 0))
+        if (checkpoint.Length > 0 && messages.Count == prefixLength ||
+            messages.LastOrDefault().GetString("role") == "system" &&
+            (checkpoint.Length > 0 || inputRole == "system" || history.LastOrDefault().GetString("_room_chat").Length > 0))
             messages.AddNode(new JsonObject { ["role"] = "user", ["content"] = SystemEventContinue });
         return messages;
     }

@@ -5,9 +5,14 @@ namespace MiniRP.Core;
 
 internal static class MemoryTools
 {
+    private static readonly Dictionary<string, JsonObject> Schemas = Tools.Memory()
+        .Select(tool => tool.GetObject("function"))
+        .ToDictionary(tool => tool.GetString("name"), tool => tool.GetObject("parameters"), StringComparer.Ordinal);
+
     // MemoryDb holds its connection gate for the entire tool operation, including revision checks.
     public static JsonObject Execute(MemoryDb db, string name, JsonObject args)
     {
+        if (Schemas.TryGetValue(name, out var schema)) ToolArguments.Validate(args, schema);
         var key = args.GetString("key");
         return name switch
         {
@@ -21,8 +26,13 @@ internal static class MemoryTools
         };
     }
 
-    private static int? ExpectedRevision(JsonObject args) =>
-        args.ContainsKey("expected_revision") ? args.GetInt32("expected_revision") : null;
+    private static int? ExpectedRevision(JsonObject args)
+    {
+        if (!args.ContainsKey("expected_revision")) return null;
+        if (!int.TryParse(args["expected_revision"]?.ToJsonString(), out var revision) || revision < 0)
+            throw ToolArguments.Invalid("expected_revision", "a nonnegative 32-bit integer");
+        return revision;
+    }
 
     private static JsonObject List(MemoryDb db, JsonObject args)
     {
@@ -71,6 +81,7 @@ internal static class MemoryTools
 
     private static JsonObject Patch(MemoryDb db, string key, JsonObject args)
     {
+        var expected = ExpectedRevision(args);
         var row = db.Query("SELECT content,revision FROM entries WHERE key=?", key).FirstOrDefault() ?? throw new InvalidOperationException("entry not found");
         var old = args.GetString("old_string");
         if (old.Length == 0 || !row["content"].Contains(old, StringComparison.Ordinal))
@@ -84,7 +95,7 @@ internal static class MemoryTools
         }
 
         var revision = int.Parse(row["revision"]);
-        if (args.ContainsKey("expected_revision") && args.GetInt32("expected_revision") != revision)
+        if (expected.HasValue && expected != revision)
         {
             throw new InvalidOperationException("revision conflict");
         }

@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">กำลังโหลดระดับการคิด…</string>
     <string name="thinking_effort_load_failed">โหลดระดับการคิดไม่สำเร็จ</string>
     <string name="context_size">ขนาดบริบท</string>
+    <string name="context_size_range">ป้อน %1$d ถึง %2$d โทเค็น</string>
     <string name="max_output">เอาต์พุตสูงสุด</string>
     <string name="no_provider_configured">เพิ่มผู้ให้บริการเพื่อเลือกโมเดล</string>
     <string name="provider_saved">บันทึกผู้ให้บริการแล้ว</string>

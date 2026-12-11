@@ -22,6 +22,7 @@ import mockwebserver3.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,8 +103,7 @@ class PluginAgentResourcesDeviceTest {
                     val history = (0 until messages.length()).map(messages::getJSONObject)
                     val result = history.latestToolResult()
                     val prompt = history.first().getString("content")
-                    val tools = body.getJSONArray("tools")
-                    val names = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+                    val names = CodeModeFixture.activeTools(body)
                     val publicSearch = setOf("search", "open_url")
                     val fullSearch = setOf("real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page")
                     assertTrue(names.containsAll(publicSearch))
@@ -130,42 +130,83 @@ class PluginAgentResourcesDeviceTest {
             MockResponse.Builder().code(500).body("Unexpected shared resource operation.").build()
         }
 
-        private fun parent(result: String, history: List<JSONObject>): JSONObject = when (parentRound.getAndIncrement()) {
-            0 -> tools("activate_skill", "name" to "asset_storage")
-            1 -> tools("create_asset", "name" to "parent.txt", "text" to "Parent Asset bytes")
-            2 -> {
-                parentAsset = JSONObject(result).getString("url")
-                tools("activate_skill", "name" to "container")
+        private fun parent(result: String, history: List<JSONObject>): JSONObject {
+            val round = parentRound.get()
+            if (round == 4 || round == 5) {
+                val output = JSONObject(result)
+                if (output.optString("status") == "pending") return pollShell(output.getString("id"))
             }
-            3 -> tools("shell", "command" to "printf 'Parent guest file' > parent-guest.txt")
-            4 -> {
-                assertEquals(result, 0, JSONObject(result).getInt("exit_code"))
-                tools("activate_skill", "name" to "subagents")
+            return when (parentRound.getAndIncrement()) {
+                0 -> tools("activate_skill", "name" to "asset_storage")
+                1 -> tools("create_asset", "name" to "parent.txt", "text" to "Parent Asset bytes")
+                2 -> {
+                    parentAsset = JSONObject(result).getString("url")
+                    tools("activate_skill", "name" to "container")
+                }
+                3 -> shellProbe("printf 'Parent guest file' > parent-guest.txt && printf '%09000d' 0 && printf tail")
+                4 -> {
+                    val output = JSONObject(result)
+                    assertEquals(result, 0, output.optInt("exit_code", -1))
+                    assertEquals(result, 9004, output.optInt("length", -1))
+                    assertTrue(result, output.getBoolean("complete"))
+                    assertFalse(result, output.getBoolean("wrapped"))
+                    shellProbe("printf '%01048575d' 0 && printf '😀tail'")
+                }
+                5 -> {
+                    val output = JSONObject(result)
+                    assertEquals(result, 0, output.optInt("exit_code", -1))
+                    assertEquals(result, 1_048_575, output.optInt("length", -1))
+                    assertEquals(result, 1_048_583, output.getInt("bytes"))
+                    assertTrue(result, output.getBoolean("truncated"))
+                    assertFalse(result, output.getBoolean("wrapped"))
+                    tools("activate_skill", "name" to "subagents")
+                }
+                6 -> tools("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
+                7 -> obj("content" to "Waiting for the worker report.")
+                8 -> {
+                    val report = history.last { it.optString("content").startsWith("Agent run completed.") }
+                    val worker = JSONObject(report.getString("content").substringAfter('\n'))
+                    assertEquals(result, "finished", worker.getString("status"))
+                    assertTrue(result, worker.getString("result").contains("$curlAsset $pageAsset"))
+                    tools("activate_skill", "name" to "view_asset")
+                }
+                9 -> tools("raw_grep", "url" to curlAsset, "pattern" to "43 75 72 6C 20 64 6F 77 6E 6C 6F 61 64", "literal" to true)
+                10 -> {
+                    assertEquals(result, 1, JSONObject(result).getInt("match_count"))
+                    tools("grep", "url" to pageAsset, "pattern" to "Shared browser page")
+                }
+                11 -> {
+                    assertTrue(result, JSONObject(result).getInt("match_count") > 0)
+                    tools("shell", "command" to "cat worker-guest.txt")
+                }
+                12 -> {
+                    assertEquals("Worker guest file", JSONObject(result).getString("output"))
+                    obj("content" to "Shared preset resources verified.")
+                }
+                else -> error("Unexpected parent request")
             }
-            5 -> tools("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
-            6 -> obj("content" to "Waiting for the worker report.")
-            7 -> {
-                val report = history.last { it.optString("content").startsWith("Agent run completed.") }
-                val worker = JSONObject(report.getString("content").substringAfter('\n'))
-                assertEquals(result, "finished", worker.getString("status"))
-                assertTrue(result, worker.getString("result").contains("$curlAsset $pageAsset"))
-                tools("activate_skill", "name" to "view_asset")
-            }
-            8 -> tools("raw_grep", "url" to curlAsset, "pattern" to "43 75 72 6C 20 64 6F 77 6E 6C 6F 61 64", "literal" to true)
-            9 -> {
-                assertEquals(result, 1, JSONObject(result).getInt("match_count"))
-                tools("grep", "url" to pageAsset, "pattern" to "Shared browser page")
-            }
-            10 -> {
-                assertTrue(result, JSONObject(result).getInt("match_count") > 0)
-                tools("shell", "command" to "cat worker-guest.txt")
-            }
-            11 -> {
-                assertEquals("Worker guest file", JSONObject(result).getString("output"))
-                obj("content" to "Shared preset resources verified.")
-            }
-            else -> error("Unexpected parent request")
         }
+
+        private fun shellProbe(command: String) =
+            projectShellResult("const result = await skills.container.shell({command: ${JSONObject.quote(command)}});")
+
+        private fun pollShell(id: String): JSONObject {
+            Thread.sleep(250)
+            return projectShellResult("""
+                const job = await skills.communications.outbox_status({id: ${JSONObject.quote(id)}});
+                if (job.status === "running") return {status: "pending", id: job.id};
+                if (job.status !== "completed") throw Error(job.result);
+                const result = JSON.parse(job.result);
+            """.trimIndent())
+        }
+
+        private fun projectShellResult(load: String) = tools("exec", "code" to """
+            $load
+            if (result.status === "pending") return {status: "pending", id: result.id};
+            return {exit_code: result.exit_code, length: result.output?.length, complete: result.output?.endsWith("tail"),
+                wrapped: Object.hasOwn(result, "asset_url"), truncated: result.output_truncated, bytes: result.output_bytes,
+                fields: Object.keys(result)};
+        """.trimIndent())
 
         private fun worker(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
             0 -> {
@@ -216,10 +257,8 @@ class PluginAgentResourcesDeviceTest {
             else -> error("Unexpected browser request after $result")
         }
 
-        private fun tools(name: String, vararg args: Pair<String, Any>) = obj("tool_calls" to JSONArray().put(
-            obj("index" to 0, "id" to "fixture-${callId.incrementAndGet()}", "type" to "function",
-                "function" to obj("name" to name, "arguments" to obj(*args).toString())),
-        ))
+        private fun tools(name: String, vararg args: Pair<String, Any>) =
+            CodeModeFixture.delta("fixture-${callId.incrementAndGet()}", name, obj(*args))
     }
 
     private companion object {

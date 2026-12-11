@@ -11,9 +11,11 @@ public sealed class BrowserAgentTests
     {
         var round = 0;
         var content = "Navigation\n" + new string('x', 170000) + "END";
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") == "cancel_io")
             {
                 return;
@@ -38,7 +40,7 @@ public sealed class BrowserAgentTests
                 2 => ("db_patch", new JsonObject { ["key"] = "page/markdown", ["old_string"] = "Navigation\n", ["new_string"] = "" }),
                 _ => ("finish_fetch", new JsonObject { ["content_key"] = "page/markdown", ["summary"] = "Summary", ["complete"] = true })
             };
-            var call = new JsonObject { ["index"] = 0, ["id"] = JsonValues.NewId(), ["function"] = new JsonObject { ["name"] = name, ["arguments"] = JsonValues.Serialize(args) } };
+            var call = ExtensionTestFixtures.CodeCall(name, args, JsonValues.ParseObject(request.GetString("body")));
             var message = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } }) };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(message) + "\n\n", ["done"] = true });
         });

@@ -229,8 +229,10 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             target["model"] = model;
             if (modelOptions is not null)
                 foreach (var pair in modelOptions) target[pair.Key] = JsonValues.Clone(pair.Value);
+            var contextWindow = target["context_window"]?.DeepClone();
             if (group.Value?["options"] is JsonObject options)
                 foreach (var pair in options) target[pair.Key] = JsonValues.Clone(pair.Value);
+            if (target.ContainsKey("context_window_override")) target["context_window"] = contextWindow;
             if (target.GetArray("effort_levels").Select(level => JsonValues.GetText(level)).Where(level => !string.IsNullOrWhiteSpace(level)).ToArray() is { Length: > 0 } levels &&
                 !levels.Contains(target.GetString("reasoning_effort"), StringComparer.Ordinal))
                 target["reasoning_effort"] = HighestEffort(levels);

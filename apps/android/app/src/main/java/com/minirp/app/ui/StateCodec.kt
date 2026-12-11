@@ -30,7 +30,7 @@ internal fun decodeProvider(value: JSONObject) =
         key = value.optString("key"),
         model = value.optString("model"),
         thinking = value.optBoolean("thinking"),
-        contextWindow = value.optInt("context_window", 128000),
+        contextWindow = value.optInt("context_window", DEFAULT_CONTEXT_WINDOW),
         maxOutput = value.optInt("max_output", 8192),
     )
 
@@ -91,6 +91,7 @@ internal fun decodeModel(value: JSONObject) =
         ),
         reasoningEffort = value.optString("reasoning_effort"),
         mediaInput = MediaInputSettings(value.descriptionOverride("describe_images"), value.descriptionOverride("describe_audio")),
+        contextWindowOverride = value.optInt("context_window_override").takeIf { it >= MIN_CONTEXT_WINDOW },
     )
 
 // Older saves wrote false even when the user had never changed the switch.
@@ -103,6 +104,7 @@ internal fun encodeModel(value: SavedModel) =
         .put("id", value.choice.id)
         .put("name", value.choice.name)
         .put("context_length", value.choice.contextWindow)
+        .put("context_window_override", value.contextWindowOverride)
         .put("max_output_tokens", value.choice.maxOutput)
         .put("input_modalities", value.choice.inputModalities?.let(::JSONArray))
         .put("effort_levels", value.choice.effortLevels?.let(::JSONArray))

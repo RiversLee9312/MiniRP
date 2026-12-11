@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">ਸੋਚ ਦੇ ਪੱਧਰ ਲੋਡ ਹੋ ਰਹੇ ਹਨ…</string>
     <string name="thinking_effort_load_failed">ਸੋਚ ਦੇ ਪੱਧਰ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੇ।</string>
     <string name="context_size">ਸੰਦਰਭ ਦਾ ਆਕਾਰ</string>
+    <string name="context_size_range">%1$d ਤੋਂ %2$d ਤੱਕ ਟੋਕਨ ਦਰਜ ਕਰੋ।</string>
     <string name="compaction_threshold">ਸੰਦਰਭ ਸੰਖੇਪਣ</string>
     <string name="compaction_context_percentage">ਸੰਦਰਭ ਵਿੰਡੋ (%)</string>
     <string name="compaction_percentage_range">1 ਤੋਂ 100 ਤੱਕ ਦਾਖਲ ਕਰੋ</string>

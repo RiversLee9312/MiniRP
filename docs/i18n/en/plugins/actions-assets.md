@@ -33,16 +33,12 @@ Actions are delivered asynchronously. For a reply, agree on a second Hook or eve
 
 ### Long tool output
 
-Give web page bodies, command logs and generated reports to `api.actions.publishOutput`. Combine the result with summary fields such as an exit code, title or source URL. The temporary Asset preserves the entire UTF-8 content, up to 128 MiB. It is readable only in the current agent session and reclaimed by the host after seven days. Agents can search it with `assets` or provide a download link in a reply. Links already shared with the user retain the published file version.
+Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. A final `exec` result that exceeds the model’s budget returns a preview. Sessions with Asset access also receive an Asset URL for the full result, searchable with `assets`. Reduce JSON results larger than 8 MiB before returning them.
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

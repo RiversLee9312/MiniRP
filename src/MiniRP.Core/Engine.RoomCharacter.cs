@@ -112,6 +112,7 @@ public sealed partial class Engine
                     if (Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 }) break;
                     JsonObject? input = null;
                     JsonObject? controls = null;
+                    var inputId = "";
                     CancellationToken token;
                     lock (room.SyncRoot)
                     {
@@ -126,6 +127,7 @@ public sealed partial class Engine
                                 var source = candidate.GetString("_room_chat");
                                 if (source.Length == 0 || room.IsMember(source, Id))
                                 {
+                                    inputId = id;
                                     input = candidate;
                                     break;
                                 }
@@ -137,7 +139,7 @@ public sealed partial class Engine
                             activity.CheckIdle();
                             break;
                         }
-                        inFlight = input;
+                        inFlight = input is null ? null : (inputId, input);
                         token = activity.TurnToken();
                     }
                     var scene = input.GetString("_room_chat");

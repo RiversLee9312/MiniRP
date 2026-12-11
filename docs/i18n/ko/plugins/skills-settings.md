@@ -14,7 +14,9 @@
 
 스킬과 도구에는 사용자에게 보이는 `title`를 제공할 수 있습니다. `i18n.locales`에서 `/skills/0/title` 또는 `/skills/0/tools/0/title`로 제목을 번역합니다. 모델 호출, 플러그인 Action, 보관 데이터에서는 고정된 `name`를 계속 사용합니다.
 
-처음에는 스킬 설명만 보이고 `activate_skill`로 활성화한 뒤 다음 모델 요청부터 도구가 포함됩니다. 모델이 도구를 호출하면 호스트가 선언한 Action에 `event.name = "skill.tool"` 및 `skill`, `tool`, `arguments`를 전달합니다. 플러그인이 `actions.invoke`로 같은 URL을 호출하면 핸들러는 `actions.invoke` 이벤트를 받고 일반 Action 권한을 적용합니다. `skills[].hooks`는 `skill.activated`, `turn.started`, `turn.finished`, `tool.started`, `tool.finished`를 바인딩하며 콜백 값은 모두 자기 패키지의 Actions Hook URL입니다.
+에이전트에는 스킬 설명이 먼저 표시됩니다. `activate_skill`로 활성화한 다음 모델 요청부터 도구를 사용할 수 있습니다. 모델이 도구를 호출하면 호스트가 선언한 Action에 `event.name = "skill.tool"` 및 `skill`, `tool`, `arguments`를 전달합니다. 플러그인이 `actions.invoke`로 같은 URL을 호출하면 핸들러는 `actions.invoke` 이벤트를 받고 일반 Action 권한을 적용합니다. `skills[].hooks`는 `skill.activated`, `turn.started`, `turn.finished`, `tool.started`, `tool.finished`를 바인딩하며 콜백 값은 모두 자기 패키지의 Actions Hook URL입니다.
+
+Code Mode는 기본적으로 활성화됩니다. 기본 시스템 프롬프트에 사용법이 들어 있으며 첫 요청부터 `exec`로 새 V8 격리 환경에서 JavaScript를 실행할 수 있습니다. `activate_skill({names: ["skill-id"]})`을 호출해 여러 스킬의 설명을 불러오고 다음 요청부터 `exec`에서 해당 도구를 사용합니다. `skills[skillId][toolName](args)`와 `inspect_skill(skillId)`는 Promise를 반환합니다. 전체 가이드는 내장 Code Mode 라이브러리에서 읽을 수 있습니다.
 
 `returnType`의 기본값은 `"json"`입니다. `"asset-url"`로 선언하면 핸들러가 Asset URL 문자열 또는 문자열 배열(예: `return [api.assets.url("report"), api.assets.url("cover")]`)을 직접 반환합니다. 호스트는 각 리소스에 대한 플러그인의 접근을 확인하고 호출한 에이전트 세션에 권한을 부여합니다. 읽을 때마다 서명, 가시성, 프리셋 범위를 재검사합니다.
 

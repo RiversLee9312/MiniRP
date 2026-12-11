@@ -33,16 +33,12 @@ Actions は非同期配信です。返答が必要なら二つ目の Hook また
 
 ### 長いツール出力
 
-ページ本文、コマンドログ、生成したレポートを `api.actions.publishOutput` に渡します。結果は終了コード、タイトル、出典 URL などの要約フィールドとまとめられます。一時 Asset は完全な UTF-8 本文を最大 128 MiB 保持し、このエージェントセッションだけが読めます。7 日後にホストが回収します。エージェントは `assets` で検索し、返信にダウンロードリンクも載せられます。ユーザーに共有済みのリンクは公開時点のファイルを保持します。
+ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`exec` の最終結果がモデルの予算を超えると、プレビューを返します。Asset にアクセスできるセッションには、`assets` で検索できる完全な結果の URL も返します。JSON の結果は返す前に 8 MiB 以下に絞り込んでください。
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

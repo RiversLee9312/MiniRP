@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Đang tải mức độ suy nghĩ…</string>
     <string name="thinking_effort_load_failed">Không thể tải mức độ suy nghĩ.</string>
     <string name="context_size">Kích thước ngữ cảnh</string>
+    <string name="context_size_range">Nhập từ %1$d đến %2$d token.</string>
     <string name="max_output">Đầu ra tối đa</string>
     <string name="no_provider_configured">Thêm nhà cung cấp để chọn mô hình.</string>
     <string name="provider_saved">Đã lưu nhà cung cấp</string>

@@ -50,6 +50,7 @@ let restoreConnection;
 const restored = new Promise(resolve => { restoreConnection = resolve; });
 let turn = 0;
 let titleRequests = 0;
+let callId = 0;
 const modelErrors = [];
 
 const endpoint = createServer(async (request, response) => {
@@ -57,8 +58,18 @@ const endpoint = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks));
-    const tools = (body.tools || []).map(item => item.function.name);
-    if (tools.includes("inspect_world") && JSON.stringify(body.messages).includes(outagePrompt) && outageRequests < 12) {
+    const definitions = (body.tools ?? []).map(item => item.function);
+    assert.ok(definitions.every(({ name }) => ["activate_skill", "exec"].includes(name)));
+    const description = definitions.find(({ name }) => name === "exec")?.description ?? "";
+    const catalog = JSON.parse(description.split("\nActive functions by skill: ")[1] ?? "{}");
+    const tools = Object.values(catalog).flat();
+    const text = JSON.stringify(body.messages);
+    if (text.includes("character-diagnostic.txt")) {
+      assert.match(text, /Your character is Ada\./);
+      assert.match(text, /out_of_character/);
+      diagnosticReceived = true;
+    }
+    if (tools.includes("inspect_world") && text.includes(outagePrompt) && outageRequests < 12) {
       if (++outageRequests <= 11) {
         response.writeHead(503).end();
         return;
@@ -66,12 +77,11 @@ const endpoint = createServer(async (request, response) => {
       await restored;
     }
     let call;
-    if (tools.includes("set_room_title") && JSON.stringify(body.messages).includes("The user chose Generate title") && titleRequests === 0) {
+    if (tools.includes("set_room_title") && text.includes("The user chose Generate title") && titleRequests === 0) {
       titleRequests++;
       call = ["set_room_title", { title: "The lookout", replace_manual: true }];
     } else if (tools.includes("room_progress")) call = ["room_progress", { percent: 100 }];
     else if (tools.includes("ask_question") && tools.includes("inspect_world")) {
-      const text = JSON.stringify(body.messages);
       if (text.includes("The player answered your story question.")) {
         assert.match(text, /Signal the ship/);
         assert.match(text, /lookout-notes\.txt/);
@@ -80,13 +90,12 @@ const endpoint = createServer(async (request, response) => {
         call = ["ask_question", { question: worldQuestion, options: [{ label: "Signal the ship" }, { label: "Stay quiet" }] }];
       }
     } else if (tools.includes("ready_for_copilot")) {
-      const barrier = JSON.stringify(body.tools).match(/barrier_id ([0-9a-f-]{36})/)?.[1];
+      const barrier = [...text.matchAll(/barrier_id ([0-9a-f-]{36})/g)].at(-1)?.[1];
       assert.ok(barrier);
       assert.doesNotMatch(JSON.stringify(body.messages), /Your character is Off-duty\./);
       if (barrier === firstBarrier) await charactersReady;
       call = ["ready_for_copilot", { barrier_id: barrier }];
     } else if (tools.includes("ask_question")) {
-      const text = JSON.stringify(body.messages);
       const responseId = [...text.matchAll(/Current response_id: ([0-9a-f-]{36})/g)].at(-1)?.[1];
       switch (turn++) {
         case 0:
@@ -106,7 +115,7 @@ const endpoint = createServer(async (request, response) => {
           call = ["update_copilot_status", { text: answerStatus, style: "full", response_id: responseId }];
           break;
         case 4:
-          call = ["chat_send", { chat: lab, text: "Ada, where is the key?" }];
+          call = ["chat_send", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
           break;
         case 5:
           await resume;
@@ -124,22 +133,22 @@ const endpoint = createServer(async (request, response) => {
           call = ["chat_join", { chat: bridge }];
           break;
         case 8:
-          call = ["chat_send", { chat: bridge, text: "I reach the bridge." }];
+          call = ["chat_send", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
           break;
         case 9:
           call = ["resume_room", { response_id: responseId }];
           break;
       }
-    } else {
-      const text = JSON.stringify(body.messages);
-      if (text.includes("character-diagnostic.txt")) {
-        assert.match(text, /Your character is Ada\./);
-        assert.match(text, /out_of_character/);
-        diagnosticReceived = true;
-      }
     }
-    const delta = call ? { tool_calls: [{ index: 0, id: "fixture_" + turn, type: "function",
-      function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } : { content: "" };
+    let delta = { content: "" };
+    if (call) {
+      const [name, args] = call;
+      const skill = Object.keys(catalog).find(key => catalog[key].includes(name));
+      assert.ok(skill, `Fixture tool ${name} must be active`);
+      const code = `return await skills[${JSON.stringify(skill)}][${JSON.stringify(name)}](${JSON.stringify(args)});`;
+      delta = { tool_calls: [{ index: 0, id: "fixture_" + ++callId, type: "function",
+        function: { name: "exec", arguments: JSON.stringify({ code }) } }] };
+    }
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: call ? "tool_calls" : "stop" }] })}
 

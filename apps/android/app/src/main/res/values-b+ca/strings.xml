@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">S’estan carregant els nivells de raonament…</string>
     <string name="thinking_effort_load_failed">No s’han pogut carregar els nivells de raonament.</string>
     <string name="context_size">Mida del context</string>
+    <string name="context_size_range">Introdueix entre %1$d i %2$d tokens.</string>
     <string name="compaction_threshold">Compactació del context</string>
     <string name="compaction_context_percentage">Finestra de context (%)</string>
     <string name="compaction_percentage_range">Introdueix un valor entre 1 i 100</string>

@@ -264,8 +264,8 @@ private fun ModelCatalogContent(
             catalog.loading,
             fetchEffortLevels = model::fetchModelEffortLevels,
             onDismiss = { editingModel = null },
-            onSave = { compaction, effort, levels, mediaInput ->
-                model.saveModelSettings(selected, compaction, effort, levels, mediaInput)
+            onSave = { compaction, effort, levels, mediaInput, window ->
+                model.saveModelSettings(selected, compaction, effort, levels, mediaInput, window)
             },
         )
     }

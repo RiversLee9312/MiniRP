@@ -40,39 +40,41 @@ class ContainerPortabilityTest {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val directory = temporary.newFolder()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val callId = AtomicInteger()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val messages = body.getJSONArray("messages")
                     val history = (0 until messages.length()).map(messages::getJSONObject)
-                    val prompt = history.lastOrNull { it.optString("role") == "user" }?.optString("content")
-                    val command = when (prompt) {
-                        "room-write" -> "printf room > marker; cat marker"
-                        "preset-write" -> "test ! -e marker && printf preset > marker && cat marker"
-                        "room-read", "preset-read" -> "cat marker"
-                        else -> null
-                    }
-                    val tools = body.optJSONArray("tools")
+                    val commands = mapOf(
+                        "room-write" to "printf room > marker; cat marker",
+                        "preset-write" to "test ! -e marker && printf preset > marker && cat marker",
+                        "room-read" to "cat marker",
+                        "preset-read" to "cat marker",
+                    )
+                    val userIndex = history.indexOfLast { it.optString("role") == "user" && it.optString("content") in commands }
+                    val prompt = history.getOrNull(userIndex)?.getString("content")
+                    val command = commands[prompt]
                     val delta = JSONObject()
-                    if (command == null || tools == null) {
+                    if (command == null || body.optJSONArray("tools") == null) {
                         delta.put("content", "Container fixture")
                     } else {
-                        val latest = history.last()
-                        val result = if (latest.optString("role") == "tool") JSONObject(latest.getString("content")) else null
-                        if (result != null && !result.has("tools")) {
-                            delta.put("content", if (result.optInt("exit_code", -1) == 0) result.getString("output") else result.toString())
+                        val latest = history.drop(userIndex + 1).lastOrNull { it.optString("role") == "tool" }
+                        val result = latest?.let { JSONObject(it.getString("content")) }
+                        if (result != null && result.optString("status") in setOf("pending", "running")) {
+                            Thread.sleep(250)
+                            val args = JSONObject().put("id", result.getString("id"))
+                            delta.put("tool_calls", JSONArray().put(CodeModeFixture.call("container-${callId.incrementAndGet()}", "outbox_status", args)))
+                        } else if (result != null && !result.has("skills")) {
+                            val answer = if (result.optString("status") == "completed") JSONObject(result.getString("result")) else result
+                            delta.put("content", if (answer.optInt("exit_code", -1) == 0) answer.getString("output") else answer.toString())
                         } else {
-                            val shell = (0 until tools.length()).any {
-                                tools.getJSONObject(it).getJSONObject("function").optString("name") == "shell"
-                            }
+                            val shell = "shell" in CodeModeFixture.activeTools(body)
                             val arguments = if (shell) JSONObject().put("command", command).put("seconds", 10)
                                 else JSONObject().put("name", "container")
-                            val tool = JSONObject().put("name", if (shell) "shell" else "activate_skill")
-                                .put("arguments", arguments.toString())
-                            delta.put("tool_calls", JSONArray().put(JSONObject().put("index", 0)
-                                .put("id", "$prompt-${if (shell) "shell" else "activate"}").put("type", "function")
-                                .put("function", tool)))
+                            val name = if (shell) "shell" else "activate_skill"
+                            delta.put("tool_calls", JSONArray().put(CodeModeFixture.call("container-${callId.incrementAndGet()}", name, arguments)))
                         }
                     }
                     val event = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
@@ -142,9 +144,7 @@ class ContainerPortabilityTest {
                 private fun dispatchModel(request: RecordedRequest): MockResponse = try {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val tools = body.optJSONArray("tools")
-                    fun call(name: String, args: JSONObject = JSONObject()): JSONObject = JSONObject().put("tool_calls", JSONArray().put(
-                        JSONObject().put("index", 0).put("id", "vm-${round.get()}").put("type", "function")
-                            .put("function", JSONObject().put("name", name).put("arguments", args.toString()))))
+                    fun call(name: String, args: JSONObject = JSONObject()) = CodeModeFixture.delta("vm-${round.get()}", name, args)
                     fun result(): JSONObject {
                         val messages = body.getJSONArray("messages")
                         val tool = (0 until messages.length()).map(messages::getJSONObject).last { it.optString("role") == "tool" }
@@ -154,7 +154,7 @@ class ContainerPortabilityTest {
                         JSONObject().put("content", "Container")
                     } else when (val step = round.getAndIncrement()) {
                         0, 2, 4 -> {
-                            assertTrue((0 until tools.length()).any { tools.getJSONObject(it).getJSONObject("function").getString("name") == "shell" })
+                            assertTrue("shell" in CodeModeFixture.activeTools(body))
                             val command = when (step) {
                                 0 -> "set -e; apk --version | grep -q 'apk-tools'; apk info --exists apk-tools >/dev/null; " +
                                     "test \"\$(printf '%s' '{\"answer\":42}' | jq -er .answer)\" = 42; " +
@@ -167,10 +167,8 @@ class ContainerPortabilityTest {
                                 2 -> "set -e; cat checkpoint; test ! -e fork-file; printf child > fork-file"
                                 else -> "set -e; cat fork-file"
                             }
-                            JSONObject().put("tool_calls", JSONArray().put(JSONObject()
-                                .put("index", 0).put("id", "vm-$step").put("type", "function")
-                                .put("function", JSONObject().put("name", "shell").put("arguments",
-                                    JSONObject().put("command", command).put("seconds", if (step == 0) 120 else 60).toString()))))
+                            CodeModeFixture.delta("vm-$step", "shell",
+                                JSONObject().put("command", command).put("seconds", if (step == 0) 120 else 60))
                         }
                         1, 3, 5 -> {
                             val reply = result()

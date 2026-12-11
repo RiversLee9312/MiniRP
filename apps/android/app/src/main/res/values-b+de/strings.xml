@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Denkniveaus werden geladen…</string>
     <string name="thinking_effort_load_failed">Denkniveaus konnten nicht geladen werden.</string>
     <string name="context_size">Kontextgröße</string>
+    <string name="context_size_range">Gib %1$d bis %2$d Tokens ein.</string>
     <string name="max_output">Maximale Ausgabe</string>
     <string name="no_provider_configured">Füge einen Anbieter hinzu, um ein Modell auszuwählen.</string>
     <string name="provider_saved">Anbieter gespeichert</string>

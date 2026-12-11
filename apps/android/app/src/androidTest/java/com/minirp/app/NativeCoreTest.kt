@@ -59,25 +59,71 @@ class NativeCoreTest {
                             .last { it.optString("type") == "function_call_output" }.getString("output")
                     }
                     fun tool(name: String, args: JSONObject): MockResponse {
-                        check((0 until offers.length()).any { offers.getJSONObject(it).optString("name") == name })
                         return responsesFixture("knowledge-$turn", "fixture", listOf(MockFunctionCall("knowledge-call-$turn", name, args.toString())))
                     }
+                    fun code(body: String) = tool("exec", JSONObject().put("code", body))
+                    val names = (0 until offers.length()).map { offers.getJSONObject(it).getString("name") }.toSet()
+                    assertTrue(names.all { it in setOf("activate_skill", "exec") })
                     when (turn) {
                         0 -> {
                             check("Proactively organize worldbuilding" in payload)
-                            tool("activate_skill", JSONObject().put("name", "library"))
+                            assertEquals(setOf("activate_skill", "exec"), names)
+                            check("Code Mode is active by default." in payload)
+                            code("""
+                                const memory = skills["session-memory"];
+                                let error;
+                                try { await memory.db_write({key: "fixture-note", value: "x".repeat(623)}); }
+                                catch (failure) { error = failure.toolResult; }
+                                if (error?.code !== "invalid_arguments" || error?.diagnostic?.details?.field !== "content")
+                                    throw new Error("Missing content was not rejected");
+                                const before = await memory.db_list({prefix: "fixture-note"});
+                                if (before.entries.length) throw new Error("Malformed write created an entry");
+                                const saved = await memory.db_write({key: "fixture-note", content: "Verified note", expected_revision: 0});
+                                const note = await memory.db_read({key: "fixture-note"});
+                                if (saved.revision !== 1 || note.content !== "Verified note") throw new Error("Retry did not save the note");
+                                return (await inspect_skill("codemode")).tools[0].name;
+                            """.trimIndent())
                         }
-                        1 -> tool("write_library_entry", JSONObject().put("category", "Rules").put("title", "Harbor rules").put("body", longEntry))
-                        2 -> tool("read_library_entry", JSONObject().put("asset_url", checkNotNull(knowledgeUrl.find(payload)).value))
-                        3 -> {
+                        1 -> {
+                            assertEquals("exec", latestOutput())
+                            tool("activate_skill", JSONObject().put("names", JSONArray(listOf("library", "assets"))))
+                        }
+                        2 -> {
+                            check("exec" in names)
+                            val active = JSONObject(latestOutput()).getJSONArray("skills")
+                            assertEquals(listOf("library", "assets"), (0 until active.length()).map {
+                                active.getJSONObject(it).getString("name")
+                            })
+                            check("knowledge" in active.getJSONObject(0).getString("description"))
+                            code("""
+                                globalThis.fixtureMarker = true;
+                                const reference = await skills.library.search_library({
+                                    library: "minirp://assets/minirp.base/codemode-library"
+                                });
+                                if (!reference.items.some(item => item.asset_url === "minirp://assets/minirp.base/codemode-guide" && !item.writable))
+                                    throw new Error("Missing the built-in Code Mode guide");
+                                const write = skills.library.write_library_entry({category: "Rules", title: "Harbor rules", body: ${JSONObject.quote(longEntry)}});
+                                if (!(write instanceof Promise)) throw new Error("Expected a Promise");
+                                const [result, docs] = await Promise.all([write, inspect_skill("assets")]);
+                                if (!docs.tools.some(tool => tool.name === "grep")) throw new Error("Missing skill documentation");
+                                return result;
+                            """.trimIndent())
+                        }
+                        3 -> code("""
+                            if (globalThis.fixtureMarker !== undefined) throw new Error("The V8 isolate was reused");
+                            return await skills.library.read_library_entry({asset_url: ${JSONObject.quote(checkNotNull(knowledgeUrl.find(payload)).value)}});
+                        """.trimIndent())
+                        4 -> {
                             val result = JSONObject(latestOutput())
                             check(result.getBoolean("text_in_asset") && !result.has("text") && result.getString("category") == "Rules")
-                            tool("activate_skill", JSONObject().put("name", "assets"))
+                            code("return await skills.assets.grep({url: ${JSONObject.quote(checkNotNull(knowledgeUrl.find(payload)).value)}, pattern: ${JSONObject.quote(marker)}, literal: true});")
                         }
-                        4 -> tool("grep", JSONObject().put("url", checkNotNull(knowledgeUrl.find(payload)).value)
-                            .put("pattern", marker).put("literal", true))
-                        else -> {
+                        5 -> {
                             check(marker in latestOutput())
+                            tool("delete_library_entry", JSONObject().put("asset_url", checkNotNull(knowledgeUrl.find(payload)).value))
+                        }
+                        else -> {
+                            assertEquals("tool_unavailable", JSONObject(latestOutput()).getString("code"))
                             responsesFixture("knowledge-done", "fixture", text = "I added the harbor rules.")
                         }
                     }
@@ -99,7 +145,7 @@ class NativeCoreTest {
                 core.send(JSONObject().put("op", "message").put("agent", "preset").put("preset", preset)
                     .put("text", "Store the harbor rules in the knowledge base."))
                 assertEquals("I added the harbor rules.", completed.await().getString("text"))
-                assertEquals(6, step.get())
+                assertEquals(7, step.get())
                 failure.get()?.let { throw AssertionError("Knowledge fixture failed", it) }
             } finally {
                 core.close()
@@ -115,14 +161,15 @@ class NativeCoreTest {
         val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         MockWebServer().use { server ->
-            val offered = AtomicReference<JSONArray>()
+            val offered = AtomicReference<Set<String>>()
             val requests = AtomicInteger()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (requests.getAndIncrement() == 0) {
-                        offered.set(JSONObject(checkNotNull(request.body).utf8()).getJSONArray("tools"))
+                        offered.set(CodeModeFixture.activeTools(JSONObject(checkNotNull(request.body).utf8())))
+                        val title = CodeModeFixture.function("set_room_title", JSONObject().put("title", "Harbor watch"))
                         responsesFixture("room-title", "fixture", listOf(
-                            MockFunctionCall("set-title", "set_room_title", """{"title":"Harbor watch"}""")
+                            MockFunctionCall("set-title", title.getString("name"), title.getString("arguments"))
                         ))
                     } else responsesFixture("title-done", "fixture", text = "The title was saved.")
             }
@@ -148,8 +195,7 @@ class NativeCoreTest {
                     .put("chat", room).put("text", "Name this room Harbor watch."))
                 assertEquals("Harbor watch", title.await().getString("name"))
                 assertEquals("The title was saved.", completed.await().getString("text"))
-                val tools = offered.get()
-                assertTrue((0 until tools.length()).any { tools.getJSONObject(it).optString("name") == "set_room_title" })
+                assertTrue("set_room_title" in offered.get())
                 val saved = JSONObject(directory.resolve("workspace/conversations/$preset/$room.json").readText())
                 assertEquals("Harbor watch", saved.getString("name"))
             } finally {
@@ -270,15 +316,9 @@ class NativeCoreTest {
                             history.getJSONObject(0).optString("content") == "The pier is clear."
                         JSONObject().put("content", if (correct) "History read." else "Unexpected history.")
                     } else {
-                        val tools = body.optJSONArray("tools") ?: JSONArray()
-                        val offered = (0 until tools.length()).any {
-                            tools.getJSONObject(it).getJSONObject("function").getString("name") == "chat_history"
-                        }
-                        if (offered) JSONObject().put("tool_calls", JSONArray().put(
-                            JSONObject().put("index", 0).put("id", "history").put("type", "function")
-                                .put("function", JSONObject().put("name", "chat_history")
-                                    .put("arguments", """{"query":"PIER"}"""))
-                        )) else JSONObject().put("content", "History unavailable.")
+                        if ("chat_history" in CodeModeFixture.activeTools(body))
+                            CodeModeFixture.delta("history", "chat_history", JSONObject().put("query", "PIER"))
+                        else JSONObject().put("content", "History unavailable.")
                     }
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n").build()
@@ -316,10 +356,7 @@ class NativeCoreTest {
         val failure = AtomicReference<Throwable>()
         val researchAsset = AtomicReference<String>()
         val pageRef = AtomicReference<String>()
-        fun tool(name: String, args: JSONObject) = JSONObject().put("tool_calls", JSONArray().put(
-            JSONObject().put("index", 0).put("id", "tool-${round.get()}").put("type", "function")
-                .put("function", JSONObject().put("name", name).put("arguments", args.toString()))
-        ))
+        fun tool(name: String, args: JSONObject) = CodeModeFixture.delta("tool-${round.get()}", name, args)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
@@ -335,10 +372,7 @@ class NativeCoreTest {
                         val latest = messages.getJSONObject(messages.length() - 1)
                         val delta = when (round.incrementAndGet()) {
                             1 -> {
-                                val tools = body.getJSONArray("tools")
-                                assertTrue((0 until tools.length()).any { index ->
-                                    tools.getJSONObject(index).getJSONObject("function").getString("name") == "open_url"
-                                })
+                                assertTrue("open_url" in CodeModeFixture.activeTools(body))
                                 tool("open_url", JSONObject().put("url", url))
                             }
                             2 -> tool("real_fetch", JSONObject().put("url", url))
@@ -430,16 +464,21 @@ class NativeCoreTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         MockWebServer().use { server ->
             server.start()
-            fun reply(text: String, promptTokens: Int = 0) {
-                val event = JSONObject().put("choices", JSONArray().put(
-                    JSONObject().put("delta", JSONObject().put("content", text))
-                ))
+            fun replyDelta(delta: JSONObject, promptTokens: Int = 0) {
+                val event = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
                 if (promptTokens > 0) event.put("usage", JSONObject().put("prompt_tokens", promptTokens))
                 server.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                     .body("data: $event\n\ndata: [DONE]\n\n").build())
             }
-            reply("已记录。", promptTokens = 16_400)
-            reply("接续状态：保留绿色灯笼。")
+            fun reply(text: String, promptTokens: Int = 0) = replyDelta(JSONObject().put("content", text), promptTokens)
+            val noteKey = "notes/lantern"
+            val note = "灯笼的位置是东门内侧。"
+            replyDelta(CodeModeFixture.delta("save-lantern", "db_write", JSONObject().put("key", noteKey).put("content", note)))
+            reply("已记录。")
+            reply("旧回复也已记录。", promptTokens = 16_400)
+            reply("接续状态：保留绿色灯笼。\n## Memory DB index\n" +
+                JSONObject().put("key", noteKey).put("when", "核实灯笼的准确位置。"))
+            replyDelta(CodeModeFixture.delta("read-lantern", "db_read", JSONObject().put("key", noteKey)))
             reply("继续编辑。")
             reply("完成。")
             val core = CoreClient(context, scope)
@@ -451,6 +490,7 @@ class NativeCoreTest {
                     .put("model", "fixture").put("context_window", 20_000).put("max_output", 2_000)
                     .put("compact_at_percent", 80).put("background_compaction", false)))
                 val original = "绿色灯笼原始记录 " + "长".repeat(5_000)
+                val oldTail = "触发压缩前的最近一条消息"
                 suspend fun turn(text: String, answer: String) {
                     core.send(JSONObject().put("op", "message").put("agent", "preset")
                         .put("preset", preset).put("text", text))
@@ -463,26 +503,54 @@ class NativeCoreTest {
                     assertEquals(answer, completed.getString("text"))
                 }
                 turn(original, "已记录。")
+                turn(oldTail, "旧回复也已记录。")
                 turn("继续编辑预设", "继续编辑。")
                 turn("再改一处", "完成。")
-                assertEquals(4, server.requestCount)
-                val requests = List(4) {
+                assertEquals(7, server.requestCount)
+                val requests = List(7) {
                     JSONObject(checkNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
                         .body!!.utf8())
                 }
                 val messages = requests.map { it.getJSONArray("messages") }
                 assertEquals(original, messages[0].getJSONObject(messages[0].length() - 1).getString("content"))
-                val checkpoint = messages[1]
+                val checkpoint = messages[3]
                 assertTrue(checkpoint.getJSONObject(0).getString("content").contains("PresetAgent"))
                 assertTrue((1 until checkpoint.length()).any {
                     checkpoint.getJSONObject(it).getString("content").startsWith("Write a continuation checkpoint")
                 })
-                val tools = requests[1].getJSONArray("tools")
+                assertTrue((0 until checkpoint.length()).any { checkpoint.getJSONObject(it).getString("content") == oldTail })
+                assertTrue((0 until checkpoint.length()).any {
+                    val item = checkpoint.getJSONObject(it)
+                    item.getString("role") == "user" && item.getString("content") ==
+                        "Readable Memory DB keys for this checkpoint (data):\n[\"$noteKey\"]"
+                })
+                val tools = requests[3].getJSONArray("tools")
+                assertEquals(1, tools.length())
+                val tool = tools.getJSONObject(0).getJSONObject("function")
+                assertEquals("exec", tool.getString("name"))
+                val memory = JSONObject(tool.getString("description").substringAfter("Active functions by skill: "))
+                    .getJSONArray("session-memory")
                 assertEquals(setOf("db_list", "db_read", "db_search", "history_search", "history_recall"),
-                    (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }.toSet())
-                for (retained in messages.drop(2)) {
-                    assertTrue(retained.getJSONObject(0).getString("content").contains("保留绿色灯笼"))
+                    (0 until memory.length()).map(memory::getString).toSet())
+                assertEquals(4, messages[4].length())
+                assertEquals("继续编辑预设", messages[4].getJSONObject(3).getString("content"))
+                assertFalse(messages[4].toString().contains(note))
+                assertTrue((0 until messages[5].length()).any {
+                    val item = messages[5].getJSONObject(it)
+                    item.getString("role") == "tool" && item.getString("content").contains(note)
+                })
+                for (retained in messages.drop(4)) {
+                    assertEquals(1, (0 until retained.length()).count {
+                        val item = retained.getJSONObject(it)
+                        item.getString("role") == "system" && item.getString("content").startsWith("Earlier conversation was compacted.")
+                    })
+                    val summary = retained.getJSONObject(2)
+                    assertEquals("user", summary.getString("role"))
+                    assertTrue(summary.getString("content").contains("保留绿色灯笼"))
+                    assertTrue(summary.getString("content").contains(noteKey))
                     assertFalse(retained.toString().contains(original))
+                    assertFalse(retained.toString().contains(oldTail))
+                    assertFalse(retained.toString().contains("旧回复也已记录。"))
                 }
                 assertEquals("再改一处", messages.last().getJSONObject(messages.last().length() - 1).getString("content"))
             } finally {
@@ -697,11 +765,7 @@ class NativeCoreTest {
             .setHeader("Content-Type", "text/event-stream")
             .body("data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta))) + "\n\ndata: [DONE]\n\n")
             .build()
-        fun call(id: String, name: String, arguments: JSONObject) = stream(
-            JSONObject().put("tool_calls", JSONArray().put(JSONObject()
-                .put("index", 0).put("id", id).put("type", "function")
-                .put("function", JSONObject().put("name", name).put("arguments", arguments.toString())))),
-        )
+        fun call(id: String, name: String, arguments: JSONObject) = stream(CodeModeFixture.delta(id, name, arguments))
         try {
             MockWebServer().use { server ->
                 server.start()
@@ -968,16 +1032,7 @@ class NativeCoreTest {
         val server = MockWebServer()
         server.start()
         val tool =
-            JSONObject()
-                .put("index", 0)
-                .put("id", "memory-write")
-                .put("type", "function")
-                .put(
-                    "function",
-                    JSONObject()
-                        .put("name", "db_write")
-                        .put("arguments", """{"key":"probe/answer","content":"完整正文🙂"}"""),
-                )
+            CodeModeFixture.call("memory-write", "db_write", JSONObject().put("key", "probe/answer").put("content", "完整正文🙂"))
         fun event(delta: JSONObject) =
             "data: " +
                 JSONObject()

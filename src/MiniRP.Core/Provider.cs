@@ -10,7 +10,7 @@ public sealed record Provider(string Id, string Name, string Protocol, string Ur
     public static Provider From(JsonObject p) => new(
         p.GetString("id", "default"), p.GetString("name", "Custom"), p.GetString("protocol", "openai"), p.GetString("url").TrimEnd('/'),
         p.GetString("key"), p.GetString("model"), p.GetBoolean("thinking"),
-        Math.Clamp(p.GetInt32("context_window", 128000), 2048, 10000000),
+        EffectiveContextWindow(p),
         Math.Clamp(p.GetInt32("max_output", 8192), 256, 1000000),
         Math.Max(0, p.GetInt32("compact_at")), p.GetString("reasoning_effort"),
         p.GetInt32("compact_at_percent") is >= 1 and <= 100 and var percent ? percent : null,
@@ -18,6 +18,14 @@ public sealed record Provider(string Id, string Name, string Protocol, string Ur
         DeclaredInputModalities(p) is { } modalities
             ? modalities.Select(item => JsonValues.GetText(item).ToLowerInvariant()).ToArray() : null,
         BooleanOption(p["describe_images"]), BooleanOption(p["describe_audio"]));
+
+    private static int EffectiveContextWindow(JsonObject options)
+    {
+        var declared = options.GetInt32("context_window", 128000);
+        var limit = declared > 0 ? Math.Min(declared, 10000000) : 2048;
+        return options.GetInt32("context_window_override") is >= 2048 and var requested
+            ? Math.Min(limit, requested) : limit;
+    }
 
     private static bool? BooleanOption(JsonNode? option) =>
         option is JsonValue value && value.TryGetValue<bool>(out var enabled) ? enabled : null;

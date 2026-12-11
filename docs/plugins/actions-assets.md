@@ -23,16 +23,12 @@ Actions 是异步投递。需要回复时在协议里约定第二个 Hook 或事
 
 ### 长工具输出
 
-把网页正文、命令日志和生成的报告交给 `api.actions.publishOutput`。返回值可以与退出码、标题或来源 URL 等摘要字段合并。临时 Asset 保留完整 UTF-8 内容，最大 128 MiB，仅本次智能体会话可读，七天后由宿主回收。智能体用 `assets` 查找内容，也可以在回复中提供下载链接。已经发给用户的下载链接保留发布时的文件版本。
+可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`exec` 的最终结果超出模型预算时会返回预览。会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `assets` 查询的 URL。超过 8 MiB 的 JSON 结果需要先筛选。
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

@@ -33,16 +33,12 @@ La livraison des Actions est asynchrone. Si une réponse est nécessaire, prévo
 
 ### Sorties d’outil volumineuses
 
-Passez les pages Web, journaux de commande et rapports générés à `api.actions.publishOutput`. Le résultat peut être accompagné du code de sortie, du titre ou de l’URL source. L’Asset temporaire conserve le texte UTF-8 intégral jusqu’à 128 MiB. Seule la session courante peut le lire ; l’hôte le supprime après sept jours. L’agent peut chercher dans le contenu avec `assets` ou fournir un lien de téléchargement dans sa réponse. Un lien déjà communiqué conserve la version publiée du fichier.
+Renvoyez le texte des pages ou les journaux avec leur titre, code de sortie ou URL source. Code Mode reçoit le résultat intégral et peut le filtrer ou le combiner. Si le résultat final de `exec` dépasse le budget du modèle, l’hôte renvoie un aperçu. Les sessions qui ont accès aux Assets reçoivent aussi une URL permettant de consulter le résultat complet avec `assets`. Réduisez les résultats JSON de plus de 8 Mio avant de les renvoyer.
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Ladataan ajattelutasoja…</string>
     <string name="thinking_effort_load_failed">Ajattelutasojen lataaminen epäonnistui.</string>
     <string name="context_size">Kontekstin koko</string>
+    <string name="context_size_range">Anna arvo väliltä %1$d–%2$d tokenia.</string>
     <string name="max_output">Tulosteen enimmäispituus</string>
     <string name="no_provider_configured">Lisää palveluntarjoaja, jotta voit valita mallin.</string>
     <string name="provider_saved">Palveluntarjoaja tallennettu</string>

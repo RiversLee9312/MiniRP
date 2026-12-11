@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Düşünme düzeyleri yükleniyor…</string>
     <string name="thinking_effort_load_failed">Düşünme düzeyleri yüklenemedi.</string>
     <string name="context_size">Bağlam boyutu</string>
+    <string name="context_size_range">%1$d ile %2$d arasında jeton girin.</string>
     <string name="max_output">Maksimum çıktı</string>
     <string name="no_provider_configured">Model seçmek için bir sağlayıcı ekleyin.</string>
     <string name="provider_saved">Sağlayıcı kaydedildi</string>

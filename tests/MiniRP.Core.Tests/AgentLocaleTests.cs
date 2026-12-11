@@ -16,7 +16,7 @@ public sealed class AgentLocaleTests
         string[] builtIn = ["communications", "agents", "assets", "subagents", "plugin-dev",
             "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
             "interactive-ui", "subagent-task", "preset-editing", "room-loading", "search", "search-full", "search-workflow",
-            "session-memory", "skill-management", "world-state", "library"];
+            "session-memory", "skill-management", "world-state", "library", "codemode"];
         CollectionAssert.AreEquivalent(builtIn, labels.Select(item => item.Key).ToArray());
         foreach (var id in builtIn)
         {
@@ -49,11 +49,11 @@ public sealed class AgentLocaleTests
         StringAssert.Contains(turn.Prompt, "world-state: 世界狀態");
         StringAssert.Contains(turn.InstructionSections().GetString("example-research"), "資料檢索外掛");
         Assert.IsFalse(turn.Offers("inspect_world"));
-        await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("activate_skill", new() { ["name"] = "世界狀態" }, default));
-        var activated = await turn.Invoke("activate_skill", new() { ["name"] = "world-state" }, default);
+        await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("activate_skill", new() { ["names"] = new JsonArray("世界狀態") }, default));
+        var activated = (await turn.Invoke("activate_skill", new() { ["names"] = new JsonArray("world-state") }, default)).GetArray("skills")[0];
         Assert.AreEqual("world-state", activated.GetString("name"));
         Assert.AreEqual("世界狀態", activated.GetString("display_name"));
-        CollectionAssert.AreEqual(new[] { "world-state" }, turn.ActiveNames.ToArray());
+        CollectionAssert.AreEquivalent(new[] { "world-state", CodeMode.Skill }, turn.ActiveNames.ToArray());
 
         var next = new AgentSkill.Turn([skill, plugin], turn.ActiveNames, "ja");
         Assert.AreEqual("world-state", next.OwnerOf("inspect_world"));

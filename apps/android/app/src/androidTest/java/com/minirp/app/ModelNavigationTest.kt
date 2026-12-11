@@ -40,6 +40,7 @@ import com.minirp.app.ui.Choice
 import com.minirp.app.ui.ProviderConfig
 import com.minirp.app.ui.SavedModel
 import com.minirp.app.ui.objects
+import com.minirp.app.ui.runtimeConfiguration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -344,7 +345,10 @@ class ModelNavigationTest : NavigationFixture() {
             assertEquals("help-default", second.getString("model"))
             assertTrue(second.getJSONArray("messages").objects().any { it.optString("content") == firstQuestion })
             assertTrue(second.getJSONArray("messages").objects().any { it.optString("content") == firstReply })
-            assertTrue(second.optJSONArray("tools")?.length() in listOf(null, 0))
+            assertEquals(listOf("activate_skill", "exec"), second.getJSONArray("tools").objects().map {
+                it.getJSONObject("function").getString("name")
+            })
+            assertTrue(CodeModeFixture.activeTools(second).isEmpty())
             assertEquals(stateBefore.chatId, model.state.value.chatId)
             assertEquals(stateBefore.blocks, model.state.value.blocks)
 
@@ -524,12 +528,20 @@ class ModelNavigationTest : NavigationFixture() {
                 compose.onNodeWithContentDescription(label(R.string.model_settings)).performClick()
             }
             openModelSettings()
-            compose.onNode(androidx.compose.ui.test.isDialog()).captureBottomBar("model-effort-settings")
-            compose.onNodeWithTag("model-thinking-effort").assertTextContains(defaultEffort).performClick()
+            val contextWindow = compose.onNodeWithTag("model-context-window")
+            contextWindow.performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(compose.activity.getString(R.string.compaction_model_context, 65536)).assertIsDisplayed()
+            compose.onNode(isDialog()).captureBottomBar("model-effort-settings")
+            contextWindow.performTextReplacement("65537")
+            compose.onNodeWithText(compose.activity.getString(R.string.context_size_range, 2048, 65536)).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.save)).assertIsNotEnabled()
+            compose.onNode(isDialog()).captureBottomBar("model-context-window-error")
+            contextWindow.performTextReplacement("32768")
+            compose.onNode(isDialog()).captureBottomBar("model-context-window-custom")
+            compose.onNodeWithTag("model-thinking-effort").performScrollTo().assertTextContains(defaultEffort).performClick()
             compose.onNodeWithText("high").assertDoesNotExist()
             compose.onNodeWithText(selectedEffort).performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.compaction_model_context, 65536)).assertIsDisplayed()
-            compose.onNodeWithText("80").assertIsDisplayed()
+            compose.onNodeWithText("80").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("70").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(label(R.string.compaction_context_percentage)).performTextReplacement("85")
             compose.onNodeWithText(label(R.string.background_compaction_threshold)).performTextReplacement("75")
@@ -538,18 +550,22 @@ class ModelNavigationTest : NavigationFixture() {
             assertEquals(85, updated.threshold)
             assertEquals(true, updated.background)
             assertEquals(75, updated.backgroundThreshold)
+            val configured = runtimeConfiguration(model.state.value, false, "").getJSONObject("provider")
+            assertEquals(65536, configured.getInt("context_window"))
+            assertEquals(32768, configured.getInt("context_window_override"))
             runBlocking {
                 withTimeout(5_000) {
                     while (true) {
                         val saved = preferences.load().second.optJSONArray("models")?.optJSONObject(0)
-                        if (saved?.optInt("compact_at_percent") == 85 &&
+                        if (saved?.optInt("context_window_override") == 32768 && saved.optInt("compact_at_percent") == 85 &&
                             saved.optString("reasoning_effort") == selectedEffort) break
                         delay(10)
                     }
                 }
             }
             openModelSettings()
-            compose.onNodeWithText("85").assertIsDisplayed()
+            contextWindow.performScrollTo().assertTextContains("32768")
+            compose.onNodeWithText("85").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("75").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("model-thinking-effort").performScrollTo().assertTextContains(selectedEffort)
             compose.onNodeWithText(label(R.string.cancel)).performClick()
@@ -557,6 +573,15 @@ class ModelNavigationTest : NavigationFixture() {
                 model.viewModelScope.launch { model.send("Verify my model effort", emptyList(), AgentRole.Chat) }
             }
             assertEquals(selectedEffort, chatRequest.poll(10, TimeUnit.SECONDS)?.optString("reasoning_effort"))
+            openModelSettings()
+            contextWindow.performScrollTo()
+            compose.onNodeWithContentDescription(label(R.string.reset)).performClick()
+            compose.onNodeWithText(label(R.string.save)).performClick()
+            val reset = runtimeConfiguration(model.state.value, false, "").getJSONObject("provider")
+            assertEquals(65536, reset.getInt("context_window"))
+            assertFalse(reset.has("context_window_override"))
+            assertEquals(85, reset.getInt("compact_at_percent"))
+            assertEquals(selectedEffort, reset.getString("reasoning_effort"))
         }
     }
 

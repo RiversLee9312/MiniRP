@@ -8,7 +8,7 @@
 
 Android 和 Windows x64 的安裝包包含同一份 x86-64 Alpine 映像檔和各平台的無圖形介面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以啟用 `container` 技能。PresetAgent 和所屬的 PluginAgent 共用同一預設容器、`/workspace` 和 Asset URL。容器執行環境可用時，選取房間會在背景啟動該房間的虛擬機器。工具呼叫會沿用已就緒的虛擬機器，或在需要時啟動它。切換容器時按預設儲存工作盤。外掛專案可以使用各自的子目錄。
 
-- `shell(command, seconds?, memory_mib?, async?)` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。超過 8192 個 Unicode 碼點的輸出使用臨時 `asset_url`，可用 `assets` 檢視。`async: true` 立即返回輸出的 `asset_url` 和 `db_key`，完成後可用同一 URL 讀取輸出。透過 `db_watch` 訂閱下一輪模型呼叫前的更新，用 `db_read` 讀取 `running`、`failed` 或 `success`。非零退出碼、超時、輸出達到 128 MiB 上限以及執行中斷都會標記為 `failed`，可讀取已捕獲的輸出。
+- `shell(command, seconds?, memory_mib?, async?)` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。同步呼叫向 Code Mode 回傳最多 1 MiB 的 UTF-8 文字。截斷時回傳 `output_truncated` 和 `output_bytes`。`async: true` 立即返回輸出的 `asset_url` 和 `db_key`，完成後可用同一 URL 讀取輸出。透過 `db_watch` 訂閱下一輪模型呼叫前的更新，用 `db_read` 讀取 `running`、`failed` 或 `success`。非零退出碼、超時、輸出達到 128 MiB 上限以及執行中斷都會標記為 `failed`，可讀取已捕獲的輸出。
 
 `shell`、`curl`、`ffmpeg` 和 `ffprobe` 的 `seconds` 參數用於設定可選的執行期限，留空時執行到完成或取消。
 - 映像檔內含 Alpine 的 `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd` 和 GNU diffutils。兩端提供相同的使用者態網路和工具參數。

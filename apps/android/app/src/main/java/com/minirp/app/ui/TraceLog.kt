@@ -22,6 +22,8 @@ import com.minirp.app.R
 
 internal data class PinnedTrace(val item: TimelineItem, val offset: Int, val height: Int)
 
+private val minimumAnimatedStepHeight = 24.dp
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun rememberTranscriptListState(): LazyListState {
@@ -56,8 +58,6 @@ internal fun TraceLog(
     val viewport = rememberTranscriptViewport(content, list, expandThoughts, expandActivity)
     val documentScope = openUiScope + displayAssets?.documentScope.orEmpty() + if (openUi == null) "read-only" else "interactive"
     val openUiPages = remember(documentScope) { OpenUiPageCache(documentScope) }
-    val pinned = viewport.pins.headers
-    val pinnedTool = pinned.lastOrNull()?.takeIf { it.item is TimelineItem.ActivityStep }
     Box(modifier) {
         // Share a selection across prose rows while retaining the lazy timeline and its stable keys.
         val hasMath = remember(content.visible) {
@@ -85,7 +85,10 @@ internal fun TraceLog(
                     val progress = (item as? TimelineItem.ActivityStep)?.let { viewport.motion[it.group.id] }
                     val rowMotion = if (progress == null) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
                         val row = measurable.measure(constraints)
-                        layout(row.width, (row.height * progress.value).roundToInt().coerceAtLeast(1)) {
+                        // Keep the lazy viewport from measuring a long group of nearly zero-height rows in one frame.
+                        val floor = row.height.coerceAtMost(minimumAnimatedStepHeight.roundToPx())
+                        val height = floor + ((row.height - floor) * progress.value).roundToInt()
+                        layout(row.width, height) {
                             row.placeRelativeWithLayer(0, 0) { alpha = progress.value }
                         }
                     }
@@ -95,13 +98,13 @@ internal fun TraceLog(
                                 item, displayAssets, formulas, openUi, openUiPages, loadThumbnail, onBranch, onBranchReply,
                                 markRevealed = content.markRevealed,
                                 activityHeader = { header ->
-                                    TraceHeading(header.header, obscured = pinned.any { it.item.id == header.id },
+                                    TraceHeading(header.header, obscured = header.id in viewport.pins.pinnedIds.value,
                                         modifier = viewport.pins.measureHeading(header.id)) { viewport.toggleGroup(header.header, false) }
                                 },
                                 activityStep = { step ->
                                     TraceStep(step.step, quoteDepth = 1, details = viewport.expanded[step.id] == true,
                                         toggleDetails = { viewport.toggleStep(step) }, openUiPages = openUiPages,
-                                        obscureHeading = pinnedTool?.item?.id == step.id,
+                                        obscureHeading = viewport.pins.pinnedIds.value.lastOrNull() == step.id,
                                         headingModifier = viewport.pins.measureHeading(step.id), detailsProgress = viewport.motion[step.id]?.asState())
                                 },
                             )

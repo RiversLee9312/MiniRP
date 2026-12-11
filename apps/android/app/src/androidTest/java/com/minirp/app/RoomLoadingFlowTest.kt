@@ -116,10 +116,7 @@ class RoomLoadingFlowTest {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val order = requests.incrementAndGet()
-                    val tools = body.optJSONArray("tools") ?: JSONArray()
-                    val names = (0 until tools.length()).map {
-                        tools.getJSONObject(it).getJSONObject("function").getString("name")
-                    }.toSet()
+                    val names = CodeModeFixture.activeTools(body)
                     val messages = body.getJSONArray("messages")
                     val prompt = messages.toString()
                     val last = messages.getJSONObject(messages.length() - 1)
@@ -193,11 +190,25 @@ class RoomLoadingFlowTest {
                             val name = if ("Your character is Ada" in prompt) "Ada" else "Bryn"
                             val desired = if (name == "Ada") "Bridge" else "Lab"
                             val maximum = if (!usePluginProgress) 100 else if (name == "Ada") 7 else 10
-                            val range = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function") }
-                                .single { it.getString("name") == "room_progress" }
-                                .getJSONObject("parameters").getJSONObject("properties")
-                            assertEquals(maximum, range.getJSONObject(if (usePluginProgress) "progress" else "percent").getInt("maximum"))
+                            val field = if (usePluginProgress) "progress" else "percent"
                             when (last.optString("tool_call_id").substringBefore(':')) {
+                                "" -> {
+                                    val code = "const {tools} = await inspect_skill('room-loading'); " +
+                                        "return tools.find(tool => tool.name === 'room_progress').parameters.properties.$field.maximum;"
+                                    tool("exec", JSONObject().put("code", code))
+                                }
+                                "exec" -> {
+                                    assertEquals(maximum, last.getString("content").toInt())
+                                    if (name == "Ada") {
+                                        assertTrue(brynStarted.await(10, TimeUnit.SECONDS))
+                                        progress(if (usePluginProgress) 3 else 50)
+                                    } else {
+                                        brynStarted.countDown()
+                                        assertTrue(brynReady.await(15, TimeUnit.SECONDS))
+                                        openingCount.incrementAndGet()
+                                        tool("my_chats")
+                                    }
+                                }
                                 "my_chats" -> {
                                     val chats = JSONArray(last.getString("content"))
                                     val chat = (0 until chats.length()).map(chats::getJSONObject)
@@ -210,18 +221,9 @@ class RoomLoadingFlowTest {
                                 }
                                 "chat_send" -> progress(maximum)
                                 else -> {
-                                    if (name == "Ada" && last.getString("role") != "tool") {
-                                        assertTrue(brynStarted.await(10, TimeUnit.SECONDS))
-                                        progress(if (usePluginProgress) 3 else 50)
-                                    } else {
-                                        if (name == "Ada") assertTrue(adaReady.await(15, TimeUnit.SECONDS))
-                                        else {
-                                            brynStarted.countDown()
-                                            assertTrue(brynReady.await(15, TimeUnit.SECONDS))
-                                        }
-                                        openingCount.incrementAndGet()
-                                        tool("my_chats")
-                                    }
+                                    assertTrue(adaReady.await(15, TimeUnit.SECONDS))
+                                    openingCount.incrementAndGet()
+                                    tool("my_chats")
                                 }
                             }
                         }
@@ -249,10 +251,9 @@ class RoomLoadingFlowTest {
                     val delta = when {
                         call != null -> {
                             val function = JSONObject(call)
-                            JSONObject().put("reasoning_content", reasoning).put("tool_calls", JSONArray().put(
-                                JSONObject().put("index", 0).put("id", "${function.getString("name")}:$order")
-                                    .put("type", "function").put("function", function)
-                            )).toString()
+                            val name = function.getString("name")
+                            CodeModeFixture.delta("$name:$order", name, JSONObject(function.getString("arguments")))
+                                .put("reasoning_content", reasoning).toString()
                         }
                         names.isEmpty() -> """{"content":"Station watch"}"""
                         else -> "{}"

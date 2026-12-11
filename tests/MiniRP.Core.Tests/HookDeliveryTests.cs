@@ -16,16 +16,18 @@ public sealed class HookDeliveryTests
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            using var scripts = new MiniRP.Desktop.PluginScripts();
             var deliveries = new Queue<string>(["unwatch", "", "watch", ""]);
             HostPort? port = null;
             port = new(item =>
             {
+                if (ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)) return;
                 if (item.GetString("kind") != "http_request") return;
                 var tool = deliveries.Dequeue();
                 var delta = tool.Length == 0 ? new JsonObject { ["content"] = "Done." } : new()
                 {
-                    ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = tool, ["index"] = 0, ["type"] = "function",
-                        ["function"] = new JsonObject { ["name"] = tool, ["arguments"] = new JsonObject { ["hook"] = url }.ToJsonString() } })
+                    ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(tool, new() { ["hook"] = url },
+                        JsonValues.ParseObject(item.GetString("body")), tool))
                 };
                 var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
                 port!.Reply(new() { ["id"] = item.GetString("id"), ["data"] = "data: " + reply.ToJsonString() + "\n\n", ["done"] = true });

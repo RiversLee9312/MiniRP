@@ -1,3 +1,4 @@
+using MiniRP.Desktop;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -124,25 +125,30 @@ public sealed class AgentRuntimeTests
 
     [TestMethod]
     [DataRow("chat")]
+    [DataRow("copilot")]
     [DataRow("env")]
     [DataRow("preset")]
     [DataRow("search")]
     [DataRow("fetch")]
     [DataRow("plugin")]
     [DataRow("temporary")]
+    [DataRow("model-help")]
     [DataRow("title")]
+    [DataRow("media-description")]
     [DataRow("plugin-generation")]
     public async Task EachRoleRefreshesSkillsAndEmitsTheSameDeltaBeforeTheNextRequest(string role)
     {
+        using var scripts = new PluginScripts();
         var updated = false;
         var bodies = new List<JsonObject>();
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             bodies.Add(JsonValues.ParseObject(request.GetString("body")));
             var step = bodies.Count == 1
-                ? JsonValues.ParseObject("""{"tool_calls":[{"index":0,"id":"edit","function":{"name":"replace_catalog","arguments":"{}"}}]}""")
+                ? new JsonObject { ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall("replace_catalog", new(), bodies[0], "edit")) }
                 : new JsonObject { ["content"] = "Done." };
             var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = step }) };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(reply) + "\n\n", ["done"] = true });
@@ -163,9 +169,11 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual("Done.", (await session.Run("Shared instructions.", "Start", CancellationToken.None)).GetString("content"));
         Assert.AreEqual(2, bodies.Count);
         string[] ToolsIn(JsonObject request) => request.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
-        CollectionAssert.Contains(ToolsIn(bodies[0]), "replace_catalog");
-        CollectionAssert.DoesNotContain(ToolsIn(bodies[1]), "replace_catalog");
-        CollectionAssert.Contains(ToolsIn(bodies[1]), "read_updated_catalog");
+        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolsIn(bodies[0]));
+        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolsIn(bodies[1]));
+        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(bodies[0], "replace_catalog"));
+        Assert.IsFalse(ExtensionTestFixtures.OffersInBody(bodies[1], "replace_catalog"));
+        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(bodies[1], "read_updated_catalog"));
         var messages = bodies[1].GetArray("messages");
         Assert.AreEqual(bodies[0].GetArray("messages")[0].GetString("content"), messages[0].GetString("content"));
         StringAssert.Contains(messages.Last().GetString("content"), "Skill removed: old_catalog");
@@ -174,20 +182,23 @@ public sealed class AgentRuntimeTests
     }
 
     [TestMethod]
-    public async Task DuplicateToolArgumentsStayInToolTraceAndDoNotEndTheTurn()
+    public async Task DuplicateCodeArgumentsAreRejectedWithoutEndingTheTurn()
     {
         const string tool = "chat_send";
-        const string duplicate = """{"text":"first","text":"second"}""";
+        const string duplicate = """{"code":"first","code":"second"}""";
         var events = new List<JsonObject>();
         var attempts = 0;
+        var result = "";
         HostPort? port = null;
         port = new(request =>
         {
             if (request.GetString("kind") != "http_request") return;
             var delta = ++attempts == 1
                 ? new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject { ["index"] = 0, ["id"] = "duplicate",
-                    ["function"] = new JsonObject { ["name"] = tool, ["arguments"] = duplicate } }) }
+                    ["function"] = new JsonObject { ["name"] = "exec", ["arguments"] = duplicate } }) }
                 : new JsonObject { ["content"] = "Turn continued." };
+            if (attempts == 2) result = JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
+                .Single(item => item.GetString("tool_call_id") == "duplicate").GetString("content");
             var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(reply) + "\n\n", ["done"] = true });
         });
@@ -201,8 +212,8 @@ public sealed class AgentRuntimeTests
         using var session = TestAgentSession.Open("chat", ":memory:", model, events.Add, () => [skill]);
         Assert.AreEqual("Turn continued.", (await session.Run("Shared instructions.", "Start", CancellationToken.None)).GetString("content"));
         Assert.AreEqual(2, attempts);
-        var trace = events.Single(item => item.GetString("kind") == "tool_end" && item.GetString("block") == "duplicate");
-        Assert.AreEqual("invalid_arguments", JsonValues.ParseObject(trace.GetString("text")).GetString("code"));
+        Assert.AreEqual("invalid_arguments", JsonValues.ParseObject(result).GetString("code"));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start" && item.GetString("name") != "activate_skill"));
         Assert.IsFalse(events.Any(item => item.GetString("kind") == "error"));
         Assert.IsNull(ToolPresentation.Render("root = Text($data)", "Fixture", tool, ToolPresentation.Arguments,
             """{"message":{"text":"first","text":"second"}}"""));
@@ -215,6 +226,7 @@ public sealed class AgentRuntimeTests
     [TestMethod]
     public async Task AToolCanRunOnlyAfterItsSkillWasOfferedToTheModel()
     {
+        using var scripts = new PluginScripts();
         const string owned = "owned_tool";
         var requests = new List<JsonObject>();
         var events = new List<JsonObject>();
@@ -234,26 +246,25 @@ public sealed class AgentRuntimeTests
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             requests.Add(JsonValues.ParseObject(request.GetString("body")));
+            JsonObject Program(string id, string code) =>
+                ExtensionTestFixtures.CodeCall("exec", new() { ["code"] = code }, id: id);
             var delta = requests.Count switch
             {
-                1 => JsonValues.ParseObject("""
-                    {"tool_calls":[
-                        {"index":0,"id":"activate","function":{"name":"activate_skill","arguments":"{\"name\":\"fixture\"}"}},
-                        {"index":1,"id":"too_soon","function":{"name":"owned_tool","arguments":"{}"}},
-                        {"index":2,"id":"unknown","function":{"name":"unknown_tool","arguments":"{}"}}
-                    ]}
-                    """),
-                2 => JsonValues.ParseObject("""
-                    {"tool_calls":[
-                        {"index":0,"id":"allowed","function":{"name":"owned_tool","arguments":"{}"}},
-                        {"index":1,"id":"not_offered","function":{"name":"activate_skill","arguments":"{\"name\":\"fixture\"}"}},
-                        {"index":2,"id":"malformed","function":{"name":"owned_tool","arguments":"{\"mode\":"}},
-                        {"index":3,"id":"timeout","function":{"name":"owned_tool","arguments":"{\"mode\":\"timeout\"}"}},
-                        {"index":4,"id":"reported","function":{"name":"owned_tool","arguments":"{\"mode\":\"reported\"}"}}
-                    ]}
-                    """),
+                1 => new JsonObject { ["tool_calls"] = new JsonArray(
+                    Program("too_soon", """return await inspect_skill("fixture");"""),
+                    Program("unknown", """return await inspect_skill("unknown");"""),
+                    ExtensionTestFixtures.CodeCall("activate_skill", new() { ["names"] = new JsonArray("fixture") }, id: "activate")) },
+                2 => new JsonObject { ["tool_calls"] = new JsonArray(
+                    Program("allowed", "return await skills.fixture.owned_tool();"),
+                    new JsonObject { ["id"] = "not_offered", ["type"] = "function", ["function"] = new JsonObject
+                        { ["name"] = "owned_tool", ["arguments"] = "{}" } },
+                    new JsonObject { ["id"] = "malformed", ["type"] = "function",
+                        ["function"] = new JsonObject { ["name"] = "exec", ["arguments"] = "{\"code\":" } },
+                    Program("timeout", """return await skills.fixture.owned_tool({mode:"timeout"});"""),
+                    Program("reported", """return await skills.fixture.owned_tool({mode:"reported"});""")) },
                 _ => new JsonObject { ["content"] = "Done." }
             };
             var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
@@ -266,13 +277,11 @@ public sealed class AgentRuntimeTests
         string[] ToolNames(int request) => requests[request].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
         string Response(string id) => requests[2].GetArray("messages").Single(item => item.GetString("tool_call_id") == id).GetString("content");
         JsonObject Diagnostic(string id) => JsonValues.ParseObject(Response(id)).GetObject("diagnostic");
-        string[] controls = ["inbox_status", "outbox_status", "watch", "unwatch", "cancel_call"];
-        CollectionAssert.AreEquivalent(new[] { "activate_skill" }.Concat(controls).ToArray(), ToolNames(0));
-        CollectionAssert.AreEquivalent(new[] { owned }.Concat(controls).ToArray(), ToolNames(1));
-        StringAssert.Contains(Response("too_soon"), "not offered");
-        Assert.AreEqual("fixture", Diagnostic("too_soon").GetString("skill"));
-        StringAssert.Contains(Response("not_offered"), "not offered");
-        Assert.AreEqual("tool_unavailable", Diagnostic("unknown").GetString("code"));
+        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolNames(0));
+        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolNames(1));
+        StringAssert.Contains(Response("too_soon"), "Activate the skill before inspecting");
+        StringAssert.Contains(Response("not_offered"), "tool_unavailable");
+        Assert.AreEqual("script_error", Diagnostic("unknown").GetString("code"));
         Assert.AreEqual("arguments", Diagnostic("malformed").GetString("phase"));
         Assert.AreEqual(1, Diagnostic("malformed").GetObject("details").GetInt32("line"));
         Assert.AreEqual("timeout", Diagnostic("timeout").GetString("code"));
@@ -281,25 +290,29 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual("fixture_rejected", Diagnostic("reported").GetString("code"));
         Assert.AreEqual(1, executions);
         Assert.AreEqual(1, activations);
-        CollectionAssert.AreEqual(new[] { "activate", "allowed", "malformed", "timeout", "reported" }, events.Where(item => item.GetString("kind") == "tool_start")
-            .Select(item => item.GetString("block")).ToArray());
-        var start = events.Single(item => item.GetString("block") == "allowed" && item.GetString("kind") == "tool_start");
-        var end = events.Single(item => item.GetString("block") == "allowed" && item.GetString("kind") == "tool_end");
+        CollectionAssert.AreEqual(new[] { "activate_skill", owned, owned, owned }, events.Where(item => item.GetString("kind") == "tool_start")
+            .Select(item => item.GetString("name")).ToArray());
+        var start = events.Single(item => item.GetString("name") == owned && item.GetString("kind") == "tool_start" &&
+            item.GetString("arguments") == "{}");
+        var end = events.Single(item => item.GetString("block") == start.GetString("block") && item.GetString("kind") == "tool_end");
         Assert.AreEqual("{}", start.GetString("arguments"));
         Assert.IsInstanceOfType<JsonObject>(start.GetObject("tool_arguments_ui").GetObject("state")["data"]);
         Assert.AreEqual(1, end.GetObject("tool_result_ui").GetObject("state").GetInt32("data"));
         Assert.AreEqual("1", Response("allowed"));
         Assert.IsFalse(requests.Any(request => request.ToJsonString().Contains("tool_result_ui", StringComparison.Ordinal)));
         Assert.IsFalse(events.Any(item => item.GetString("block") == "malformed" && item.ContainsKey("tool_arguments_ui")));
-        Assert.IsFalse(events.Any(item => item.GetString("block") is "malformed" or "timeout" or "reported" && item.ContainsKey("tool_result_ui")));
     }
 
     [TestMethod]
-    public void InactiveSkillsCannotClaimAnAlreadyOwnedTool()
+    public void IdenticalNamesAreScopedToTheirSkillAndInactiveBindingsStayUnavailable()
     {
         AgentSkill Skill(string name, bool required) => new(name, "Fixture", new JsonArray(Tools.Define("owned_tool", "Call the fixture.")),
             (_, _, _) => Task.FromResult<JsonNode?>(null), Required: required);
-        Assert.ThrowsExactly<ArgumentException>(() => new AgentSkill.Turn([Skill("active", true), Skill("inactive", false)]));
+        var turn = new AgentSkill.Turn([Skill("active", true), Skill("inactive", false)]);
+        Assert.IsTrue(turn.Offers("owned_tool", "active"));
+        Assert.IsFalse(turn.Offers("owned_tool", "inactive"));
+        Assert.IsFalse(turn.Offers("owned_tool"));
+        Assert.ThrowsExactly<ArgumentException>(() => new AgentSkill.Turn([Skill("active", true), Skill("active", true)]));
     }
 
     [TestMethod]
@@ -309,17 +322,19 @@ public sealed class AgentRuntimeTests
     [DataRow("plugin", true)]
     public async Task LongToolRunsFinishOrHonorCancellation(string role, bool cancel)
     {
+        using var scripts = new PluginScripts();
         const int steps = 64;
         var executed = 0;
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             var delta = executed == steps ? new JsonObject { ["content"] = "Done." } : new JsonObject
             {
-                ["tool_calls"] = new JsonArray(new JsonObject { ["index"] = 0, ["id"] = "step-" + executed,
-                    ["function"] = new JsonObject { ["name"] = "advance", ["arguments"] = "{}" } })
+                ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall("advance", new(),
+                    JsonValues.ParseObject(request.GetString("body")), "step-" + executed))
             };
             var response = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(response) + "\n\n",
@@ -451,11 +466,13 @@ public sealed class AgentRuntimeTests
     [DataRow(false)]
     public async Task ADrainedSteerIsRetainedExactlyOnceEvenWhenTheModelFails(bool fail)
     {
+        using var scripts = new PluginScripts();
         var inbox = new TurnInbox("", "plugin", _ => "room-fixture");
         var requests = 0;
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             if (++requests > 1 && fail)
             {
@@ -463,7 +480,7 @@ public sealed class AgentRuntimeTests
                 return;
             }
             var response = requests == 1
-                ? """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"step","function":{"name":"queue_steer","arguments":"{}"}}]}}]}"""
+                ? FixtureCall("queue_steer", "step")
                 : """{"choices":[{"delta":{"content":"Done."}}]}""";
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + response + "\n\n", ["done"] = true });
         });
@@ -499,7 +516,9 @@ public sealed class AgentRuntimeTests
     [DataRow(false, true)]
     public async Task DurableSteerCanRunBeforeAnOutstandingToolCompletes(bool subagentReply, bool synchronousTool)
     {
+        using var scripts = new PluginScripts();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var output = "Completed fixture work.\n" + new string('x', 16_000);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -507,12 +526,13 @@ public sealed class AgentRuntimeTests
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             requests.Add(JsonValues.ParseObject(request.GetString("body")).GetArray("messages"));
             var response = requests.Count switch
             {
-                1 => """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"work","function":{"name":"wait_for_work","arguments":"{}"}}]}}]}""",
-                2 => """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"fast","function":{"name":"lookup","arguments":"{}"}}]}}]}""",
+                1 => FixtureCall("wait_for_work", "work"),
+                2 => FixtureCall("lookup", "fast"),
                 3 => """{"choices":[{"delta":{"content":"The lookup returned 917."}}]}""",
                 _ => """{"choices":[{"delta":{"content":"The tool has finished."}}]}"""
             };
@@ -529,7 +549,7 @@ public sealed class AgentRuntimeTests
                 started.TrySetResult();
                 if (synchronousTool) resume.Task.Wait(token);
                 else await resume.Task.WaitAsync(token);
-                return JsonValue.Create("Completed fixture work.");
+                return JsonValue.Create(output);
             }, Required: true);
         var turn = session.Run("Instructions.", "Start work.", skill, deadline.Token);
         await started.Task.WaitAsync(deadline.Token);
@@ -548,35 +568,47 @@ public sealed class AgentRuntimeTests
         Assert.IsFalse(turn.IsCompleted);
         Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains(message, StringComparison.Ordinal)));
         if (subagentReply) Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains("SearchAgent", StringComparison.Ordinal)));
-        var pending = requests[1].Single(message => message.GetString("role") == "tool");
+        var pending = requests[1].Single(message => message.GetString("tool_call_id") == "work");
         Assert.AreEqual("pending", JsonValues.ParseObject(pending.GetString("content")).GetString("status"));
-        Assert.IsTrue(requests[2].Any(item => item.GetString("tool_call_id") == "fast" && item.GetString("content") == "917"));
+        Assert.IsTrue(requests[2].Any(item => item.GetString("tool_call_id") == "fast" && JsonValues.GetText(JsonNode.Parse(item.GetString("content"))) == "917"));
         StringAssert.StartsWith(JsonValues.ParseObject(pending.GetString("content")).GetString("hook"), AgentRun.HookPrefix);
         resume.TrySetResult();
         await turn.WaitAsync(deadline.Token);
         Assert.AreEqual(4, requests.Count);
-        Assert.IsTrue(requests[3].Any(message => message.GetString("content").Contains("Completed fixture work.", StringComparison.Ordinal)));
+        var notice = requests[3].Select(item => item.GetString("content"))
+            .Single(content => content.StartsWith("Background tool completed.", StringComparison.Ordinal));
+        var notification = JsonValues.ParseObject(notice[(notice.IndexOf('\n') + 1)..]);
+        Assert.IsTrue(notification.GetBoolean("result_truncated"));
+        var preview = notification.GetString("result");
+        StringAssert.Contains(preview, "Completed fixture work.");
+        StringAssert.Contains(preview, "outbox_status");
+        Assert.IsTrue(preview.Length < output.Length);
+        Assert.AreEqual(output, JsonValues.ParseObject(session.Db.Get(AgentRun.Calls + notification.GetString("id"))!).GetString("result"));
         Assert.IsFalse(session.PendingSteers().Any());
     }
 
     [TestMethod]
     public async Task ToolResultBudgetUsesTheRouteBoundAtTheStartOfTheTurn()
     {
+        using var scripts = new PluginScripts();
+        var root = ExtensionTestFixtures.NewRoot();
         var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "first",
             ContextWindow: 12000, MaxOutput: 1024, CompactAt: 4000, BackgroundCompaction: false);
         var bodies = new List<JsonObject>();
         HostPort? port = null;
         port = new(request =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
             if (request.GetString("kind") != "http_request") return;
             bodies.Add(JsonValues.ParseObject(request.GetString("body")));
             var response = bodies.Count == 1
-                ? """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"route","function":{"name":"update_model","arguments":"{}"}}]}}]}"""
+                ? FixtureCall("update_model", "route")
                 : """{"choices":[{"delta":{"content":"Done."}}]}""";
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + response + "\n\n", ["done"] = true });
         });
-        var model = new ModelClient(port, () => provider);
-        using var session = TestAgentSession.Open("temporary", ":memory:", model, _ => { });
+        await using var runtime = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
+        var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "");
+        using var session = factory.Open("temporary", Path.Combine(root, "session.sqlite"), () => provider, () => new(), _ => { });
         var output = new string('x', 3500);
         var skill = new AgentSkill("fixture", "Change the configured model.", new JsonArray(Tools.Define("update_model", "Update the route.")),
             (_, _, _) =>
@@ -586,8 +618,20 @@ public sealed class AgentRuntimeTests
             }, Required: true);
         await session.Run("Instructions.", "Start.", skill, CancellationToken.None);
         Assert.AreEqual("first", bodies[1].GetString("model"));
-        var projected = bodies[1].GetArray("messages").Single(item => item.GetString("role") == "tool").GetString("content");
-        var key = JsonValues.ParseObject(projected).GetString("content_key");
-        Assert.AreEqual(output, session.Db.Get(key));
+        var projected = bodies[1].GetArray("messages").Single(item => item.GetString("tool_call_id") == "route").GetString("content");
+        var url = JsonValues.ParseObject(projected).GetString("asset_url");
+        Assert.IsTrue(AgentAssetStorage.IsUrl(url), projected);
+        var asset = session.Assets!.Open(url, new());
+        using var reader = new StreamReader(new AssetStream(asset, default));
+        Assert.AreEqual(output, await reader.ReadToEndAsync());
     }
+
+    private static string FixtureCall(string tool, string id) => JsonValues.Serialize(new JsonObject
+    {
+        ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject
+        {
+            ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(tool, new(), id: id))
+        } })
+    });
+
 }

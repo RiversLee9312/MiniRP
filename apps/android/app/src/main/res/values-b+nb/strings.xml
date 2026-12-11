@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Laster inn tenkenivåer…</string>
     <string name="thinking_effort_load_failed">Kunne ikke laste inn tenkenivåer.</string>
     <string name="context_size">Kontekststørrelse</string>
+    <string name="context_size_range">Skriv inn mellom %1$d og %2$d tokener.</string>
     <string name="max_output">Maksimal utdata</string>
     <string name="no_provider_configured">Legg til en tilbyder for å velge en modell.</string>
     <string name="provider_saved">Tilbyder lagret</string>

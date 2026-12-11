@@ -8,7 +8,7 @@
 
 Android와 Windows x64는 동일한 x86-64 Alpine 이미지와 플랫폼별 헤드리스 QEMU를 제공한다. ChatAgent, PresetAgent, PluginAgent는 `container` 스킬을 활성화할 수 있다. PresetAgent와 소속 PluginAgent는 프리셋의 컨테이너, `/workspace`, Asset URL을 공유한다. 컨테이너 런타임을 사용할 수 있으면 방을 선택할 때 해당 가상 머신이 백그라운드에서 시작된다. 도구는 실행 중인 가상 머신을 재사용하거나 필요할 때 시작한다. 컨테이너를 전환할 때는 프리셋별 작업 디스크를 저장한다. 플러그인 프로젝트별 하위 디렉터리를 쓸 수 있다.
 
-- `shell(command, seconds?, memory_mib?, async?)`는 `/workspace`에서 Bash를 실행해 종료 코드와 합친 출력을 반환한다. 8192 유니코드 코드 포인트를 넘으면 `assets`로 임시 `asset_url`를 읽는다. `async: true`면 `asset_url`와 `db_key`가 즉시 반환되며 종료 후 같은 URL로 결과를 읽는다. `db_watch`로 다음 모델 호출 전 갱신을 구독하고 `db_read`로 `running`, `failed`, `success` 상태를 확인한다. 0이 아닌 종료 코드, 시간 초과, 128 MiB 출력 한도 도달 또는 중단 시 `failed`로 표시되며 수집한 출력은 남는다.
+- `shell(command, seconds?, memory_mib?, async?)`는 `/workspace`에서 Bash를 실행해 종료 코드와 합친 출력을 반환한다. 동기 호출은 최대 1 MiB의 UTF-8 텍스트를 Code Mode에 반환한다. 잘린 결과에는 `output_truncated`와 `output_bytes`가 포함된다. `async: true`면 `asset_url`와 `db_key`가 즉시 반환되며 종료 후 같은 URL로 결과를 읽는다. `db_watch`로 다음 모델 호출 전 갱신을 구독하고 `db_read`로 `running`, `failed`, `success` 상태를 확인한다. 0이 아닌 종료 코드, 시간 초과, 128 MiB 출력 한도 도달 또는 중단 시 `failed`로 표시되며 수집한 출력은 남는다.
 
 `shell`, `curl`, `ffmpeg`, `ffprobe`의 `seconds`는 선택적 제한 시간이다. 생략하면 완료되거나 취소될 때까지 실행된다.
 - 이미지에는 Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep(`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd`, GNU diffutils가 있다. 양쪽의 사용자 모드 네트워크와 도구 인수는 같다.

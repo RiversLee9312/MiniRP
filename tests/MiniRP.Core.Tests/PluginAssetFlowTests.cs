@@ -89,13 +89,11 @@ public sealed class PluginAssetFlowTests
         {
             var fetch = await NextModel(engine, scripts, ObserveBrowser);
             StringAssert.Contains(fetch.GetString("body"), engines[i] + "fixture%20terms");
-            var browserTools = JsonValues.ParseObject(fetch.GetString("body")).GetArray("tools")
-                .Select(tool => tool.GetObject("function").GetString("name")).ToArray();
             foreach (var tool in new[] { "search", "open_url", "real_search", "real_fetch", "virtual_search",
                 "cache_search_results", "cache_page", "capture_page", "finish_search", "fail_request" })
-                CollectionAssert.Contains(browserTools, tool);
-            CollectionAssert.DoesNotContain(browserTools, "finish_fetch");
-            CollectionAssert.DoesNotContain(browserTools, "submit_search_results");
+                Assert.IsTrue(Offers(fetch, tool), tool);
+            Assert.IsFalse(Offers(fetch, "finish_fetch"));
+            Assert.IsFalse(Offers(fetch, "submit_search_results"));
             if (i == 0)
             {
                 ReplyTool(engine, fetch, "real_search", new() { ["query"] = "nested search fixture" });

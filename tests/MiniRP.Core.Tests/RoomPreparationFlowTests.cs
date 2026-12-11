@@ -275,14 +275,28 @@ public sealed class RoomPreparationFlowTests
         var ada = requests.Single(request => request.GetString("body").Contains("Your character is Ada", StringComparison.Ordinal));
         var bryn = requests.Single(request => request != ada);
 
-        static JsonObject Range(JsonObject request, string field) => JsonValues.ParseObject(request.GetString("body")).GetArray("tools")
-            .Select(tool => tool.GetObject("function")).Single(tool => tool.GetString("name") == "room_progress")
-            .GetObject("parameters").GetObject("properties").GetObject(field);
+        async Task<(JsonObject Request, JsonObject Range)> InspectRange(JsonObject request, string field)
+        {
+            var catalog = CodeCatalog(JsonValues.ParseObject(request.GetString("body")));
+            var skill = catalog.Single(entry => ((JsonArray)entry.Value!).Any(tool => JsonValues.GetText(tool) == "room_progress")).Key;
+            ReplyTool(engine, request, CodeMode.Name, new()
+            {
+                ["code"] = $"return (await inspect_skill({JsonValues.Serialize(JsonValue.Create(skill))})).tools.find(tool => tool.name === 'room_progress').parameters.properties;"
+            });
+            var followUp = await NextModel(engine, scripts, Observe);
+            var result = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages")
+                .Last(message => message.GetString("role") == "tool").GetString("content");
+            return (followUp, JsonValues.ParseObject(result).GetObject(field));
+        }
         var brynField = brynHasLimit ? "progress" : "percent";
         var brynMaximum = brynHasLimit ? 10 : 100;
         var total = 7 + brynMaximum;
-        Assert.AreEqual(7, Range(ada, "progress").GetInt32("maximum"));
-        Assert.AreEqual(brynMaximum, Range(bryn, brynField).GetInt32("maximum"));
+        var adaRange = await InspectRange(ada, "progress");
+        ada = adaRange.Request;
+        var brynRange = await InspectRange(bryn, brynField);
+        bryn = brynRange.Request;
+        Assert.AreEqual(7, adaRange.Range.GetInt32("maximum"));
+        Assert.AreEqual(brynMaximum, brynRange.Range.GetInt32("maximum"));
         Assert.IsTrue(loading.Last().GetBoolean("declared_progress"));
 
         ReplyTool(engine, ada, "room_progress", new() { ["progress"] = 8 });

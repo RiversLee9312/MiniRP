@@ -81,11 +81,12 @@ public sealed class RunRecoveryTests
                 before.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
                 await Wait(before, "preset_opened", timeout.Token);
                 before.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = input });
-                var request = await Wait(before, "http_request", timeout.Token);
-                Reply(before, request, new() { ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = "staged-edit", ["index"] = 0,
-                    ["function"] = new JsonObject { ["name"] = "set_value", ["arguments"] = new JsonObject
-                        { ["path"] = "subtitle", ["value"] = subtitle }.ToJsonString() } }) }, done: true);
-                request = await Wait(before, "http_request", timeout.Token);
+                using var scripts = new MiniRP.Desktop.PluginScripts();
+                var request = await ExtensionTestFixtures.NextModel(before, scripts);
+                var call = ExtensionTestFixtures.CodeCall("set_value", new() { ["path"] = "subtitle", ["value"] = subtitle },
+                    JsonValues.ParseObject(request.GetString("body")), "staged-edit");
+                Reply(before, request, new() { ["tool_calls"] = new JsonArray(call) }, done: true);
+                request = await ExtensionTestFixtures.NextModel(before, scripts);
                 Reply(before, request, new() { ["reasoning_content"] = partial }, done: false);
                 Assert.AreEqual(partial, (await Wait(before, "delta", timeout.Token)).GetString("text"));
                 before.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"),

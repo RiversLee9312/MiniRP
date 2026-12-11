@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">विचाराच्या पातळ्या लोड होत आहेत…</string>
     <string name="thinking_effort_load_failed">विचाराच्या पातळ्या लोड करता आल्या नाहीत.</string>
     <string name="context_size">संदर्भाचा आकार</string>
+    <string name="context_size_range">%1$d ते %2$d टोकन प्रविष्ट करा.</string>
     <string name="compaction_threshold">संदर्भ संक्षेप</string>
     <string name="compaction_context_percentage">संदर्भ विंडो (%)</string>
     <string name="compaction_percentage_range">१ ते १०० मधील संख्या एंटर करा</string>

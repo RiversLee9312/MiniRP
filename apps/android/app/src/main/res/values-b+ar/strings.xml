@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">جارٍ تحميل مستويات التفكير…</string>
     <string name="thinking_effort_load_failed">تعذّر تحميل مستويات التفكير.</string>
     <string name="context_size">حجم السياق</string>
+    <string name="context_size_range">أدخِل من %1$d إلى %2$d رمزًا.</string>
     <string name="max_output">الحد الأقصى للإخراج</string>
     <string name="no_provider_configured">أضف مزوّدًا لاختيار نموذج.</string>
     <string name="provider_saved">تم حفظ المزوّد</string>

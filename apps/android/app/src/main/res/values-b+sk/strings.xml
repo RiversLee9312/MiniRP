@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Načítavajú sa úrovne uvažovania…</string>
     <string name="thinking_effort_load_failed">Úrovne uvažovania sa nepodarilo načítať.</string>
     <string name="context_size">Veľkosť kontextu</string>
+    <string name="context_size_range">Zadajte %1$d až %2$d tokenov.</string>
     <string name="compaction_threshold">Kompakcia kontextu</string>
     <string name="compaction_context_percentage">Kontextové okno (%)</string>
     <string name="compaction_percentage_range">Zadajte hodnotu od 1 do 100</string>

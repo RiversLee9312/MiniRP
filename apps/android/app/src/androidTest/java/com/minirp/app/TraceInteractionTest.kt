@@ -881,6 +881,39 @@ class TraceInteractionTest {
     @Test
     fun expandingTheLatestTraceKeepsItsPositionWithScrollableHistory() = checkTraceAtLatest(historySize = 16)
 
+    @Test
+    fun openingALongStreamingTraceKeepsItsAnimatedRowsInTheLazyViewport() {
+        val list = LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
+        val blocks = mutableStateOf(List(160) { index -> TraceBlock("step-$index", reasoning = "Activity step $index") })
+        compose.setContent {
+            MaterialExpressiveTheme {
+                TraceLog(blocks.value, expandThoughts = false, list = list, modifier = Modifier.size(320.dp, 300.dp))
+            }
+        }
+        val heading = compose.onNodeWithText(label(R.string.reasoning))
+        heading.assertIsDisplayed()
+        val bottom = traceRowOffset(list, "latest-edge")
+        compose.mainClock.autoAdvance = false
+        try {
+            heading.performClick()
+            var peakRows = 0
+            repeat(20) { frame ->
+                if (frame == 3) compose.runOnIdle {
+                    blocks.value += TraceBlock("stream", reasoning = "New activity", streaming = true)
+                }
+                compose.mainClock.advanceTimeByFrame()
+                val visible = compose.runOnIdle {
+                    list.layoutInfo.visibleItemsInfo.count { (it.key as? String)?.startsWith("activity-step:") == true }
+                }
+                peakRows = maxOf(peakRows, visible)
+                assertEquals(bottom, traceRowOffset(list, "latest-edge"), 1f)
+            }
+            assertTrue("A 300 dp viewport composed $peakRows animated activity rows", peakRows in 1..16)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun checkTraceAtLatest(historySize: Int) {
         val blocks = List(historySize) { TraceBlock("previous-$it", content = "Earlier reply $it") } +
             TraceBlock("bottom", reasoning = "An explanation.\n".repeat(60))

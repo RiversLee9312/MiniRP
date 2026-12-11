@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">正在載入思考層級…</string>
     <string name="thinking_effort_load_failed">無法載入思考層級。</string>
     <string name="context_size">上下文大小</string>
+    <string name="context_size_range">請輸入 %1$d 至 %2$d 個 token。</string>
     <string name="compaction_threshold">上下文壓縮</string>
     <string name="compaction_context_percentage">壓縮門檻（占上下文視窗）</string>
     <string name="compaction_percentage_range">輸入 1 至 100</string>

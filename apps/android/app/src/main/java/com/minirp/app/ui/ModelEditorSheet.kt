@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 import kotlinx.coroutines.CancellationException
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ModelSettingsSheet(
     model: SavedModel,
@@ -30,7 +31,7 @@ internal fun ModelSettingsSheet(
     catalogLoading: Boolean,
     fetchEffortLevels: suspend (ProviderConfig, String) -> List<String>?,
     onDismiss: () -> Unit,
-    onSave: (CompactionSettings, String, List<String>?, MediaInputSettings) -> Unit,
+    onSave: (CompactionSettings, String, List<String>?, MediaInputSettings, Int?) -> Unit,
 ) {
     var value by rememberSaveable(model.provider, model.choice.id) {
         mutableStateOf(model.compaction.threshold.toString())
@@ -49,7 +50,13 @@ internal fun ModelSettingsSheet(
     val effort = requestedEffort.takeIf { !reported || it in effortLevels.orEmpty() }.orEmpty()
     val percent = value.toIntOrNull()?.takeIf { it in 1..100 }
     val start = startValue.toIntOrNull()?.takeIf { it in 1..99 && percent != null && it < percent }
-    val context = model.choice.contextWindow
+    val limit = model.choice.contextLimit(provider)
+    var windowInput by rememberSaveable(model.provider, model.choice.id) {
+        mutableStateOf(model.contextWindowOverride.boundedContextWindow(limit)?.toString().orEmpty())
+    }
+    val window = windowInput.toIntOrNull()?.takeIf { it in MIN_CONTEXT_WINDOW..limit }
+    val validWindow = windowInput.isEmpty() || window != null
+    val canSave = validWindow && percent != null && (!background || start != null) && !saving
     FullSheetFrame(onDismiss) { close ->
         SheetHeading(stringResource(R.string.model_settings), onBack = null, actions = {}, close = close)
         Column(
@@ -68,6 +75,30 @@ internal fun ModelSettingsSheet(
                 }),
                 content = { Text(model.choice.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge) },
             )
+            val limitLabel = stringResource(
+                if (model.choice.contextWindow > 0) R.string.compaction_model_context else R.string.compaction_fallback_context,
+                limit,
+            )
+            if (limit >= MIN_CONTEXT_WINDOW) {
+                TextField(
+                    value = windowInput,
+                    onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) windowInput = it },
+                    modifier = Modifier.fillMaxWidth().testTag("model-context-window"),
+                    label = { Text(stringResource(R.string.context_size)) },
+                    placeholder = { Text(limit.toString()) },
+                    supportingText = {
+                        Text(if (validWindow) limitLabel else stringResource(R.string.context_size_range, MIN_CONTEXT_WINDOW, limit))
+                    },
+                    trailingIcon = if (windowInput.isEmpty()) null else ({
+                        IconButton(onClick = { windowInput = "" }) { Symbol("close", stringResource(R.string.reset)) }
+                    }),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = !validWindow,
+                    shape = TextFieldDefaults.roundedShape,
+                    colors = TextFieldDefaults.tonalColors(),
+                )
+            } else Text(limitLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThinkingEffortField(effortLevels, effort, loadFailed) { requestedEffort = it }
             }
@@ -81,15 +112,7 @@ internal fun ModelSettingsSheet(
                     index = 1, count = 2, icon = AgentRole.AudioDescription.assignmentSymbol)
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SettingsGroupLabel(stringResource(R.string.compaction_threshold))
-                    Text(
-                        if (context > 0) stringResource(R.string.compaction_model_context, context)
-                        else stringResource(R.string.compaction_fallback_context, provider.contextWindow),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                SettingsGroupLabel(stringResource(R.string.compaction_threshold))
                 OutlinedTextField(
                     value,
                     { if (it.length <= 3 && it.all(Char::isDigit)) value = it },
@@ -126,14 +149,14 @@ internal fun ModelSettingsSheet(
             TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
             Button(
                 onClick = {
-                    if (percent != null && (!background || start != null) && !saving) {
+                    if (canSave) {
                         saving = true
                         onSave(CompactionSettings(percent, background, start ?: model.compaction.backgroundThreshold),
-                            effort, effortLevels.takeIf { reported }, MediaInputSettings(describeImages, describeAudio))
+                            effort, effortLevels.takeIf { reported }, MediaInputSettings(describeImages, describeAudio), window)
                         close()
                     }
                 },
-                enabled = percent != null && (!background || start != null) && !saving,
+                enabled = canSave,
             ) {
                 Text(stringResource(R.string.save))
             }

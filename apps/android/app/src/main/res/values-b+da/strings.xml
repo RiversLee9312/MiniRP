@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Indlæser tænkeniveauer…</string>
     <string name="thinking_effort_load_failed">Tænkeniveauer kunne ikke indlæses.</string>
     <string name="context_size">Kontekststørrelse</string>
+    <string name="context_size_range">Angiv mellem %1$d og %2$d tokens.</string>
     <string name="max_output">Maksimalt output</string>
     <string name="no_provider_configured">Tilføj en udbyder for at vælge en model.</string>
     <string name="provider_saved">Udbyder gemt</string>

@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Wczytywanie poziomów myślenia…</string>
     <string name="thinking_effort_load_failed">Nie udało się wczytać poziomów myślenia.</string>
     <string name="context_size">Rozmiar kontekstu</string>
+    <string name="context_size_range">Wpisz od %1$d do %2$d tokenów.</string>
     <string name="max_output">Maksymalna długość odpowiedzi</string>
     <string name="no_provider_configured">Dodaj dostawcę, aby wybrać model.</string>
     <string name="provider_saved">Zapisano dostawcę</string>

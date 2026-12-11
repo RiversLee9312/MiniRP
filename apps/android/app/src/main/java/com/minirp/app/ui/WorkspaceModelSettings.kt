@@ -141,11 +141,13 @@ internal class WorkspaceModelSettings(
     fun saveModelSettings(
         model: SavedModel, settings: CompactionSettings, reasoningEffort: String,
         effortLevels: List<String>?, mediaInput: MediaInputSettings = model.mediaInput,
+        contextWindowOverride: Int? = model.contextWindowOverride,
     ) =
         updateModelSettings(model) {
             it.copy(
                 choice = effortLevels?.let { levels -> it.choice.copy(effortLevels = levels) } ?: it.choice,
                 compaction = settings, reasoningEffort = reasoningEffort, mediaInput = mediaInput,
+                contextWindowOverride = contextWindowOverride,
             )
         }
 

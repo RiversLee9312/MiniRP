@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Nalaganje ravni razmišljanja …</string>
     <string name="thinking_effort_load_failed">Ravni razmišljanja ni bilo mogoče naložiti.</string>
     <string name="context_size">Velikost konteksta</string>
+    <string name="context_size_range">Vnesite od %1$d do %2$d žetonov.</string>
     <string name="compaction_threshold">Strnjevanje konteksta</string>
     <string name="compaction_context_percentage">Kontekstno okno (%)</string>
     <string name="compaction_percentage_range">Vnesite vrednost od 1 do 100</string>

@@ -7,6 +7,37 @@ namespace MiniRP.Core.Tests;
 public sealed class MemoryTests
 {
     [TestMethod]
+    public void InvalidWriteOrPatchCannotCreateOrEraseAnEntry()
+    {
+        using var db = new MemoryDb(":memory:");
+        var malformed = new JsonObject { ["key"] = "note", ["value"] = new string('x', 623) };
+        Assert.AreEqual("content", Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed)).Details.GetString("field"));
+        Assert.IsNull(db.Get("note"));
+        Assert.AreEqual(1, db.Write("note", "keep this").GetInt32("revision"));
+        malformed["expected_revision"] = 1;
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed));
+        malformed["content"] = null;
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed));
+        malformed["content"] = 42;
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed));
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_patch", new()
+            { ["key"] = "note", ["old_string"] = "keep", ["expected_revision"] = 1 }));
+        malformed["content"] = "";
+        malformed["expected_revision"] = "1";
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed));
+        malformed["expected_revision"] = 4294967296L;
+        Assert.ThrowsExactly<ToolFailure>(() => db.Call("db_write", malformed));
+        var retained = db.Call("db_read", new() { ["key"] = "note" });
+        Assert.AreEqual("keep this", retained.GetString("content"));
+        Assert.AreEqual(1, retained.GetInt32("revision"));
+        malformed["expected_revision"] = 1;
+        var updated = db.Call("db_write", malformed);
+        Assert.AreEqual(2, updated.GetInt32("revision"));
+        Assert.AreEqual("", db.Get("note"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => db.Call("db_write", malformed));
+    }
+
+    [TestMethod]
     public void PagingDoesNotSplitEmojiOrTruncateEmbeddedNulls()
     {
         using var db = new MemoryDb(":memory:");

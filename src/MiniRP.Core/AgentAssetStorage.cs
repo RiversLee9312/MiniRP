@@ -3,10 +3,13 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, string directory, bool protectDraftAssets = false)
+internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, string directory,
+    bool protectDraftAssets = false, bool draft = false)
 {
     internal const string SkillId = "assets";
     internal const string EntryPrefix = "_context/owned-asset/";
+    private const string DraftPrefix = "_context/plugin-draft-file/";
+    private string OwnedPrefix => draft ? DraftPrefix : EntryPrefix;
     internal const string FilePrefix = "asset-owned-";
     private const string Prefix = "minirp://assets/minirp.agent/";
     internal const string OutputPrefix = "_context/tool-output/";
@@ -20,7 +23,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     {
         if (!IsUrl(url)) return null;
         var id = url[Prefix.Length..];
-        if (db.Get(EntryPrefix + id) is { Length: > 0 } owned) return JsonValues.ParseObject(owned);
+        if (db.Get(OwnedPrefix + id) is { Length: > 0 } owned) return JsonValues.ParseObject(owned);
+        if (draft) return null;
         if (db.Get(OutputPrefix + id) is not { Length: > 0 } output) return null;
         var file = JsonValues.ParseObject(output);
         return IsCurrentOutput(file) ? file : null;
@@ -33,6 +37,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     }
 
     internal AgentAssetStorage WithDatabase(MemoryDb connection) => new(runtime, connection, directory, protectDraftAssets);
+    internal AgentAssetStorage ForDraft() => new(runtime, db, directory, draft: true);
     internal void RequireWritable(string url) => _ = Require(url);
 
     internal async Task<JsonObject> StoreOutput(string name, string mime, string? url,
@@ -122,7 +127,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
             var file = new JsonObject { ["id"] = Path.GetFileName(path), ["name"] = name,
                 ["mime"] = mime, ["size"] = new FileInfo(path).Length };
             if (link is null) Save(url, file);
-            else db.WriteInternal((EntryPrefix + url[Prefix.Length..], JsonValues.Serialize(file)), link(url));
+            else db.WriteInternal((OwnedPrefix + url[Prefix.Length..], JsonValues.Serialize(file)), link(url));
             return Describe(url, file);
         }
         catch { File.Delete(path); throw; }
@@ -184,7 +189,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     {
         if (!IsUrl(url)) throw MissingWritableAsset();
         JsonObject? record = null;
-        db.UpdateInternal(EntryPrefix + url[Prefix.Length..], stored =>
+        db.UpdateInternal(OwnedPrefix + url[Prefix.Length..], stored =>
         {
             if (protectDraftAssets) PluginProjectAssets.RequireWritable(db, url);
             if (string.IsNullOrEmpty(stored)) throw MissingWritableAsset();
@@ -195,7 +200,9 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     }
 
     private static UnauthorizedAccessException MissingWritableAsset() => new("This session has no writable Asset at that URL.");
-    private void Save(string url, JsonObject record) => db.Write(EntryPrefix + url[Prefix.Length..], JsonValues.Serialize(record), internalWrite: true);
+    private void Save(string url, JsonObject record) => db.Write(OwnedPrefix + url[Prefix.Length..], JsonValues.Serialize(record), internalWrite: true);
+
+    internal (string Key, string? Content) RemoveDraft(string url) => (DraftPrefix + url[Prefix.Length..], null);
 
     private bool CanEdit(string url) => !protectDraftAssets || !PluginProjectAssets.ContainsAsset(db, url);
 
@@ -217,6 +224,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     {
         if (!db.HasEntriesTable()) yield break;
         foreach (var row in db.Query("SELECT content FROM entries WHERE key GLOB '_context/owned-asset/*' AND content <> ''"))
+            yield return JsonValues.ParseObject(row["content"]).GetString("id");
+        foreach (var row in db.Query("SELECT content FROM entries WHERE key GLOB ?", DraftPrefix + "*"))
             yield return JsonValues.ParseObject(row["content"]).GetString("id");
         foreach (var row in db.Query("SELECT content FROM entries WHERE key GLOB '_context/tool-output/*' AND content <> ''"))
         {

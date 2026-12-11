@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Загрузка уровней рассуждений…</string>
     <string name="thinking_effort_load_failed">Не удалось загрузить уровни рассуждений.</string>
     <string name="context_size">Размер контекста</string>
+    <string name="context_size_range">Введите от %1$d до %2$d токенов.</string>
     <string name="max_output">Максимальный вывод</string>
     <string name="no_provider_configured">Добавьте провайдера, чтобы выбрать модель.</string>
     <string name="provider_saved">Провайдер сохранён</string>

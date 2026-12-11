@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Gondolkodási szintek betöltése…</string>
     <string name="thinking_effort_load_failed">A gondolkodási szintek betöltése nem sikerült.</string>
     <string name="context_size">Kontextusméret</string>
+    <string name="context_size_range">Adj meg %1$d és %2$d közötti tokenszámot.</string>
     <string name="max_output">Maximális kimenet</string>
     <string name="no_provider_configured">Modell kiválasztásához adj hozzá egy szolgáltatót.</string>
     <string name="provider_saved">Szolgáltató mentve</string>

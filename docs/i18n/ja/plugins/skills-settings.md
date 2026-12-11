@@ -14,7 +14,9 @@
 
 スキルとツールにはユーザー向けの `title` を設定できます。`i18n.locales` で `/skills/0/title` または `/skills/0/tools/0/title` によりタイトルを翻訳します。モデル呼び出し、Action、アーカイブには安定した `name` を使い続けます。
 
-最初はスキルの説明だけが見えます。`activate_skill` で有効にすると次のモデルリクエストからツールが含まれます。モデル呼び出しでは、ホストが宣言先の Action に `event.name = "skill.tool"` と `skill`、`tool`、`arguments` を渡します。プラグインから `actions.invoke` で同じ URL を呼ぶと `actions.invoke` イベントになり、通常の Action 権限が適用されます。`skills[].hooks` は `skill.activated`、`turn.started`、`turn.finished`、`tool.started`、`tool.finished` をバインドでき、コールバック値はすべて自パッケージの Actions Hook URL です。
+最初にスキルの説明が表示されます。`activate_skill` で有効にしてから、次のモデルリクエストでツールを呼び出せます。ホストは宣言先の Action に `event.name = "skill.tool"` と `skill`、`tool`、`arguments` を渡します。プラグインから `actions.invoke` で同じ URL を呼ぶと `actions.invoke` イベントになり、通常の Action 権限が適用されます。`skills[].hooks` は `skill.activated`、`turn.started`、`turn.finished`、`tool.started`、`tool.finished` をバインドでき、コールバック値はすべて自パッケージの Actions Hook URL です。
+
+Code Mode は既定で有効です。基本システムプロンプトに使い方が含まれ、最初のリクエストから `exec` で新しい V8 環境で JavaScript を実行できます。`activate_skill({names: ["skill-id"]})` は複数のスキルの説明を読み込み、次のリクエストから各ツールを `exec` で使えるようにします。`skills[skillId][toolName](args)` と `inspect_skill(skillId)` は Promise を返します。詳細は組み込みの Code Mode ライブラリを参照できます。
 
 `returnType` の既定は `"json"` です。`"asset-url"` の場合、ハンドラーは Asset URL の文字列または文字列配列（例：`return [api.assets.url("report"), api.assets.url("cover")]`）を返します。ホストは各リソースへのアクセスを検証し、呼び出し元のエージェントセッションに権限を与えます。読み取りのたびに署名、可視性、プリセットのスコープを再確認します。
 

@@ -12,8 +12,8 @@
 
 ‘인물이 당번 상태를 보고하게 해 달라’는 의뢰를 예로 들어 보겠습니다. ‘인계 완료’라고 입력하면 카드에도 그렇게 표시되는 등 눈으로 확인할 결과를 정합니다. 이 작업을 중심으로 문서를 찾아보고 소스를 수정한 뒤 테스트합니다. 필드나 동작이 불확실하면 원문의 해당 부분을 읽고 입력 하나로 확인하세요.
 
-1. **계약 확인.** `activate_skill({"name":"library"})`를 호출하면 다음 모델 요청부터 `read_manual`를 사용할 수 있습니다. 예를 들어 `{"topic":"schema","query":"stateEntries","length":1000}`로 매니페스트 필드를, `{"topic":"state","query":"state.set","length":1000}`로 상태 갱신을 확인합니다. 반환된 `next_offset`를 다음 `offset`로 전달할 수 있습니다. 이어 읽을 때는 `topic`를 유지하고 `query`를 생략합니다. `found:false`이면 해당 문자열을 찾지 못한 것이므로 다른 필드명이나 주제로 검색하세요.
-2. **배정된 소스 열기.** `plugin-dev`를 활성화하고 `plugin_file_list({})`를 호출합니다. 새 초안에는 `manifest.json`와 `index.js`가 이미 있고 결과에 각 패키지 경로에 해당하는 Asset URL이 나옵니다. `assets`를 활성화하고 `grep`에 받은 그대로의 `url`, `pattern:"^"` 및 작은 `limit`를 전달해 읽습니다. `text_edit`로 읽은 `old_string`와 대조하여 `new_string`로 교체합니다. 호스트가 지정한 `id`, `packageName`, `presetId`를 보존하세요. 디버깅 및 배포 때마다 연결된 Asset의 최신 내용을 읽습니다.
+1. **계약 확인.** `library`를 활성화합니다. 다음 요청에서 `exec`로 `skills.library.read_manual`를 호출합니다. 예를 들어 `{"topic":"schema","query":"stateEntries","length":1000}`로 매니페스트 필드를, `{"topic":"state","query":"state.set","length":1000}`로 상태 갱신을 확인합니다. 반환된 `next_offset`를 다음 `offset`로 전달할 수 있습니다. 이어 읽을 때는 `topic`를 유지하고 `query`를 생략합니다. `found:false`이면 해당 문자열을 찾지 못한 것이므로 다른 필드명이나 주제로 검색하세요.
+2. **할당된 소스 열기.** `activate_skill`의 `names`로 `plugin-dev`와 `assets`를 함께 활성화합니다. `plugin_file_list`에서 `manifest.json`과 `index.js` 등의 경로를 확인합니다. `plugin_file_open({path})`은 읽기, 쓰기, 변경 감시가 가능한 Asset URL을 반환합니다. `grep`으로 읽고 `text_edit`으로 편집하며 `id`, `packageName`, `presetId`를 유지합니다. 디버깅, 미리 보기, 검증, 게시 전에 열린 URL을 모두 닫습니다.
 3. **Action 하나 실행하기.** Action은 URL로 식별하는 플러그인 핸들러입니다. 아래는 당번 예제의 매니페스트 필드 두 개입니다. 초안의 `manifest.json`에 병합하고 기존 식별 정보와 진입점은 유지합니다. 예제의 `<packageName>`를 자신의 패키지 이름으로 바꾸세요. `agents`는 ChatAgent가 이 스킬을 활성화할 수 있음을 지정하고 `parameters`는 도구에 전달할 인수를 설명합니다.
 
    ```json
@@ -148,7 +148,7 @@ PresetAgent는 `subagents`의 `subagent_spawn`으로 하위 에이전트를 만�
 
 추가 지시는 `send_message`의 `to`에 하위 에이전트 ID를 지정해서 보냅니다. 채팅에는 `chat_send`로 게시합니다. 두 도구 모두 `attachments`에 승인된 Asset URL 배열을 받아 수신자에게 읽기 권한을 부여합니다.
 
-파일을 추가하려면 `assets`를 활성화하고 `create_asset`로 `text` 형식의 새 내용을 쓰거나 `source_url`로 기존 리소스를 복사합니다. 이어 `plugin_file_add`로 반환된 `url`를 패키지 안의 상대 경로 `path`에 연결합니다. 이 방법으로 임시 리소스를 영구 파일로 복사할 수 있습니다. 한 연결을 해제하려면 `plugin_file_remove`에 `url`와 `path`를 함께 전달합니다. 원본 Asset은 유지됩니다.
+필요하면 `create_asset`으로 원본 Asset을 만들고 `plugin_file_add({path, url})`을 호출합니다. 내용을 초안으로 복사하고 새 파일을 엽니다. `plugin_file_close`에 `url`을 전달하면 URL 하나를 닫고 `path`를 전달하면 해당 파일이나 디렉터리의 모든 URL을 닫습니다. `path: "."`는 프로젝트 전체를 닫습니다. `plugin_file_remove({path})`으로 초안 파일을 제거해도 원본 Asset은 유지됩니다. 진단에 아직 열린 파일의 경로와 URL이 표시됩니다.
 
 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL을 주고받고 컨테이너의 `/workspace`를 공유합니다. PresetAgent는 받은 초안 Asset을 읽기 전용으로 확인하고 실제 결과에 따라 수정을 요청합니다. 원래 PluginAgent가 연결된 소스를 갱신하고 다시 검사합니다. PluginAgent는 호스트의 `curl` 스킬로 다운로드를 Asset으로 저장하거나 `search` 스킬의 `search` 및 `open_url`를 호출해 앱에 설정된 검색·가져오기 서비스와 로컬 브라우저 대체 경로를 사용할 수 있습니다.
 

@@ -69,15 +69,10 @@ class NativeAssetWatchTest {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val items = body.getJSONArray("messages")
                     val messages = (0 until items.length()).map(items::getJSONObject)
-                    val tools = body.optJSONArray("tools") ?: JSONArray()
-                    val names = (0 until tools.length()).map {
-                        tools.getJSONObject(it).getJSONObject("function").getString("name")
-                    }
+                    val names = CodeModeFixture.activeTools(body)
                     fun call(name: String, args: JSONObject): JSONObject {
-                        assertTrue("Missing ${name} in ${names}", name in names)
-                        return JSONObject().put("tool_calls", JSONArray().put(JSONObject().put("index", 0)
-                            .put("id", "watch-${round.get()}").put("type", "function")
-                            .put("function", JSONObject().put("name", name).put("arguments", args.toString()))))
+                        assertTrue("Missing $name in $names", name == "activate_skill" || name in names)
+                        return CodeModeFixture.delta("watch-${round.get()}", name, args)
                     }
                     fun activate(name: String) = call("activate_skill", JSONObject().put("name", name))
                     fun watching() = JSONObject(messages.last { it.optString("role") == "tool" }.getString("content"))

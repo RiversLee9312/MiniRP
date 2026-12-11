@@ -239,10 +239,7 @@ class PresetImportDeviceTest {
         }
 
         private fun tool(name: String, vararg args: Pair<String, Any>): JSONObject =
-            json("tool_calls" to JSONArray().put(json(
-                "index" to 0, "id" to "preset-import-${callIds.incrementAndGet()}", "type" to "function",
-                "function" to json("name" to name, "arguments" to json(*args).toString()),
-            )))
+            CodeModeFixture.delta("preset-import-${callIds.incrementAndGet()}", name, json(*args))
 
         private fun setting(user: String, result: String): JSONObject = when (settingRounds.getAndIncrement()) {
             0 -> tool("activate_skill", "name" to "view_asset")

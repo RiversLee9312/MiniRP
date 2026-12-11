@@ -52,7 +52,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val tracePayloadMaxHeight = 280.dp
-private const val traceJsonPreviewLines = 12
 internal val traceHeadingMinHeight = 40.dp
 
 internal data class TraceHeader(
@@ -279,20 +278,7 @@ private fun TracePayload(raw: String, label: String, tag: String, expanded: Bool
     LaunchedEffect(raw) {
         payload = withContext(Dispatchers.Default) { formatTracePayload(raw) }
     }
-    val collapsible = remember(payload) {
-        val fields = payload.json
-        if (fields == null) {
-            payload.value.length > tracePreviewLength ||
-                payload.value.lineSequence().take(tracePreviewLines + 1).count() > tracePreviewLines
-        } else {
-            // Fold whole payloads that are tall even with their long fields closed.
-            val lineBreaks = payload.value.count { it == '\n' }
-            val hiddenBreaks = fields.sumOf { field ->
-                (field.valueStart until field.end).count { payload.value[it] == '\n' }
-            }
-            lineBreaks - hiddenBreaks >= traceJsonPreviewLines
-        }
-    }
+    val collapsible = payload.collapsible
     val collapsed = collapsible && !expanded
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {

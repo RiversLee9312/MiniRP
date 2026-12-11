@@ -35,16 +35,59 @@
 .model-mode > button[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .model-mode > button:not(:disabled):active { border-radius: var(--radius-small); }
 .settings-save { display: flex; justify-content: flex-end; padding-block-start: 6px; }
+.model-dialog > .dialog-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+.model-dialog .settings-form {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  min-block-size: 0;
+}
+.model-option-scroll {
+  display: grid;
+  gap: 16px;
+  padding: 12px var(--dialog-inset) 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+}
 .model-dialog .settings-save {
-  position: sticky;
-  inset-block-end: 0;
-  background: var(--surface-container);
-  padding-block: 8px 2px;
+  border-block-start: 1px solid var(--outline-variant);
+  padding: 8px var(--dialog-inset) 12px;
 }
 .connection-status { margin: 8px var(--body-inset); color: var(--error); }
 .settings-fields { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .settings-caption { color: var(--variant); padding-inline: 6px; }
 .setting-error { color: var(--error); overflow-wrap: anywhere; }
+.model-context-field { display: grid; gap: 6px; min-inline-size: 0; }
+.model-context-field > :is(label, small) { padding-inline: 12px; }
+.model-context-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 56px;
+  padding-inline: 4px;
+  border-radius: var(--radius-medium);
+  background: var(--surface-high);
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.model-context-input:focus-within { box-shadow: inset 0 0 0 2px var(--primary); }
+.model-context-input:has(input[aria-invalid="true"]) { box-shadow: inset 0 0 0 2px var(--error); }
+.model-context-input > input {
+  flex: 1;
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 48px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.model-context-input > .icon-button { flex: none; }
 .setting-group { display: grid; gap: 4px; }
 .settings-row {
   display: flex;

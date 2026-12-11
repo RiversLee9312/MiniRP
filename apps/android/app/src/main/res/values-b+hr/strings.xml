@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Učitavanje razina razmišljanja…</string>
     <string name="thinking_effort_load_failed">Razine razmišljanja nije moguće učitati.</string>
     <string name="context_size">Veličina konteksta</string>
+    <string name="context_size_range">Unesite od %1$d do %2$d tokena.</string>
     <string name="compaction_threshold">Sažimanje konteksta</string>
     <string name="compaction_context_percentage">Kontekstni prozor (%)</string>
     <string name="compaction_percentage_range">Unesite broj od 1 do 100</string>

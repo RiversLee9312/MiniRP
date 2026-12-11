@@ -19,7 +19,9 @@ internal sealed partial class PluginRuntime
         {
             ["app-info.openui"] = "MiniRP.BasePlugin.appinfo",
             ["notices.md"] = "MiniRP.BasePlugin.notices.md",
-            ["LICENSE"] = "MiniRP.BasePlugin.license"
+            ["LICENSE"] = "MiniRP.BasePlugin.license",
+            ["codemode/index.md"] = "MiniRP.BasePlugin.codemode.index",
+            ["codemode/guide.md"] = "MiniRP.BasePlugin.codemode.guide"
         };
         foreach (var url in manifest.GetArray("agentTemplates"))
         {
@@ -28,6 +30,7 @@ internal sealed partial class PluginRuntime
         }
         var assets = PluginPackage.ReadAssets(manifest, resources.ContainsKey);
         AgentTemplate.ValidateDeclarations(manifest, true, assets);
+        ValidateLibraries(manifest, signed: true, assets);
         return new(manifest.GetString("id"), manifest.GetString("name"), Resource("MiniRP.BasePlugin.index.js"), manifest, BuiltIn: true,
             Assets: assets, Resources: resources);
     });

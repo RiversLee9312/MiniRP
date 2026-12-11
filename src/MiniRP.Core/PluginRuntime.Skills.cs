@@ -82,7 +82,8 @@ internal sealed partial class PluginRuntime
                         if (localTools.Contains(name))
                         {
                             if (assetSkill && AgentAssetWatches.IsTool(name)) return watches!.Set(name, args);
-                            return draft is null ? await assets!.Manage(name, args, ct) : await draft.Execute(name, args, ct);
+                            return draft is null ? await assets!.Manage(name, args, ct) :
+                                await draft.Execute(name, args, ct, watches is null ? null : watches.Remove);
                         }
                         if (name == stateTool && declaration.GetArray("stateEntries").Count > 0)
                         {

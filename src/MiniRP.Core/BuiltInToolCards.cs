@@ -70,6 +70,11 @@ internal static class BuiltInToolCards
                         .Select(item => Label(item.Label, locale)).FirstOrDefault() ?? "";
                     foreach (var (key, value) in fields)
                         if (rows.Count < 16 && Labels.Value.ContainsKey(key)) AddField(rows, tool, locale, key, value);
+                    if (tool == "activate_skill" && fields["skills"] is JsonArray skills)
+                        AddField(rows, tool, locale, "items", new JsonArray(skills.OfType<JsonObject>().Select(skill =>
+                            (JsonNode?)JsonValue.Create(skill.GetString("display_name", skill.GetString("name")))).ToArray()));
+                    if (tool == "plugin_file_close" && fields["closed"] is JsonArray files)
+                        AddField(rows, tool, locale, "files", files);
                     if (tool == "inspect_preset")
                     {
                         var world = fields.GetObject("world");
@@ -111,6 +116,7 @@ internal static class BuiltInToolCards
             {
                 ("configure_date", "mode") => "date_mode",
                 ("configure_experience", "mode") => "chat_mode",
+                ("activate_skill", "names") => "items",
                 _ => key
             }, locale),
             ["value"] = Limit(rendered, 6000),
@@ -122,6 +128,9 @@ internal static class BuiltInToolCards
     {
         if (value is JsonArray list)
         {
+            if (tool == "activate_skill" && key == "names")
+                return WithOverflow(list.Take(16).Select(item => AgentLanguage.SkillName(JsonValues.GetText(item),
+                    locale ?? AgentLanguage.Default)), list.Count - 16, locale);
             var names = list.Take(16).Where(item => item is not null).Select(item => Item(item!, locale))
                 .Where(text => text.Length > 0);
             return WithOverflow(names, list.Count - 16, locale);

@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">વિચારનાં સ્તરો લોડ થઈ રહ્યાં છે…</string>
     <string name="thinking_effort_load_failed">વિચારનાં સ્તરો લોડ કરી શકાયાં નહીં.</string>
     <string name="context_size">સંદર્ભનું કદ</string>
+    <string name="context_size_range">%1$d થી %2$d ટોકન દાખલ કરો.</string>
     <string name="compaction_threshold">સંદર્ભનું સંક્ષેપણ</string>
     <string name="compaction_context_percentage">સંદર્ભ વિન્ડો (%)</string>
     <string name="compaction_percentage_range">૧ થી ૧૦૦ સુધીની સંખ્યા દાખલ કરો</string>

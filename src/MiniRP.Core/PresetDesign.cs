@@ -22,6 +22,7 @@ internal static class PresetDesign
         Character ChatAgents and their optional SearchAgents prepare concurrently. For shared plugin state needed during preparation or dialogue, declare initial Room state in the manifest or make the first tool invocation initialize it idempotently. Use room.loaded for actions after the opening is ready. Never rely on which character, scene, or search session starts or finishes first.
         Write ensemble greeting instructions as part of the character's loading work. Tell each ChatAgent to decide how to report progress, carry out its opening instructions, and report full progress only after all of its preparation and opening work is complete.
         Declare named groups for the chats. Set singleThreaded for physical locations where a person can occupy only one chat in that group. Use open groups for messaging channels. Tell characters to join a physical location before posting there.
+        Omit the id for a new chat. configure_experience returns the assigned chat IDs. When editing, inspect_preset first and keep the returned IDs for existing chats.
         In configure_experience, set ensemble.loading_messages before finishing a new ensemble preset. Write three to six short impressions from the setting in the user's language, using places, sounds, scenery, or objects. Avoid secrets, future events, and fictional progress reports. Use an empty array only if the user asks for no loading captions.
         """;
 
@@ -53,11 +54,14 @@ internal static class PresetDesign
                 if (!proposed.ContainsKey(key) && existing.TryGetPropertyValue(key, out var saved)) proposed[key] = JsonValues.Clone(saved);
             if (existing.Count == 0 && !proposed.ContainsKey("private_chat_group") && !proposed.ContainsKey("direct_messages_in_story"))
                 proposed["private_chat_group"] = null;
-            config["ensemble"] = EnsembleDefinition(proposed);
+            config["ensemble"] = EnsembleDefinition(proposed, assignDraftIds: mayChoose && existing.Count == 0);
         }
         config["chat_mode"] = mode;
         config["agentic_search"] = delegated;
-        return new() { ["staged"] = true, ["mode"] = mode, ["agentic_search"] = delegated };
+        var result = new JsonObject { ["staged"] = true, ["mode"] = mode, ["agentic_search"] = delegated };
+        if (mode == "ensemble") result["chats"] = new JsonArray(config.GetObject("ensemble").GetArray("chats")
+            .Select(chat => (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"), ["name"] = chat.GetString("name") }).ToArray());
+        return result;
     }
 
     internal static void RequireSetupChoices(JsonObject config)
@@ -68,7 +72,7 @@ internal static class PresetDesign
             throw new InvalidOperationException("Set ensemble.loading_messages with configure_experience before finishing the ensemble preset.");
     }
 
-    public static JsonObject EnsembleDefinition(JsonObject input)
+    public static JsonObject EnsembleDefinition(JsonObject input, bool assignDraftIds = false)
     {
         var agents = input.GetArray("agents");
         var chats = input["chats"] is JsonArray configured ? configured : input.GetArray("rooms");
@@ -93,6 +97,7 @@ internal static class PresetDesign
                 { ["id"] = id, ["name"] = Name(player.GetString("name")), ["prompt"] = ReadPrompt(player, "ensemble.player.prompt") };
         }
         var channels = new HashSet<string>(StringComparer.Ordinal);
+        var draftAliases = new HashSet<string>(StringComparer.Ordinal);
         var groups = EnsembleGroups(input);
         var groupIds = groups.Select(group => group.GetString("id")).ToHashSet(StringComparer.Ordinal);
         var definitions = new JsonArray();
@@ -102,7 +107,7 @@ internal static class PresetDesign
             var members = chat.GetArray("members").Select(item => JsonValues.GetText(item)).ToArray();
             if (members.Length == 0 || members.Distinct(StringComparer.Ordinal).Count() != members.Length || members.Any(member => !ids.Contains(member)))
                 throw new ArgumentException("Each chat needs one or more unique known agent IDs.");
-            var id = chat.GetString("id") is { Length: > 0 } existing ? WorkspaceIds.Require(existing) : WorkspaceIds.New();
+            var id = ChatId(chat, assignDraftIds, draftAliases);
             if (!channels.Add(id)) throw new ArgumentException("Chat IDs must be unique.");
             var group = chat.GetString("group", input["groups"] is null ? EnsembleConversation.DefaultGroup : "");
             if (!groupIds.Contains(group)) throw new ArgumentException("Each chat must reference a declared group ID.");
@@ -138,6 +143,20 @@ internal static class PresetDesign
             ensemble["loading_messages"] = new JsonArray(lines.Select(line => (JsonNode?)JsonValue.Create(line)).ToArray());
         }
         return ensemble;
+    }
+
+    private static string ChatId(JsonNode? chat, bool assignDraftIds, HashSet<string> draftAliases)
+    {
+        if (chat is not JsonObject definition || !definition.TryGetPropertyValue("id", out var supplied)) return WorkspaceIds.New();
+        if (supplied is not JsonValue value || !value.TryGetValue<string>(out var id))
+            throw ToolArguments.Invalid("ensemble.chats[].id", "a chat UUID string");
+        if (id.Length == 0) return WorkspaceIds.New();
+        if (WorkspaceIds.IsValid(id)) return id;
+        if (!assignDraftIds)
+            throw new ArgumentException("Use the existing chat's lowercase UUID from inspect_preset, or omit ensemble.chats[].id for a new chat.");
+        if (Guid.TryParseExact(id, "D", out var uuid) && uuid != Guid.Empty) return uuid.ToString("D");
+        if (!draftAliases.Add(Id(id))) throw new ArgumentException("Draft chat identifiers must be unique. Omit id to let MiniRP assign a UUID.");
+        return WorkspaceIds.New();
     }
 
     private static JsonArray EnsembleGroups(JsonObject input)

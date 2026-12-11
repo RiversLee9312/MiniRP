@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Läser in tänkenivåer…</string>
     <string name="thinking_effort_load_failed">Det gick inte att läsa in tänkenivåer.</string>
     <string name="context_size">Kontextstorlek</string>
+    <string name="context_size_range">Ange mellan %1$d och %2$d token.</string>
     <string name="max_output">Maximal utdata</string>
     <string name="no_provider_configured">Lägg till en leverantör för att välja en modell.</string>
     <string name="provider_saved">Leverantör sparad</string>

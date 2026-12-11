@@ -40,8 +40,20 @@
     {"id":"agent-plugin-generation","type":"file","path":"agents/plugin-generation.json","mimeType":"application/json","accessibility":"public"},
     { "id": "app-info", "type": "file", "path": "app-info.openui", "mimeType": "text/plain", "accessibility": "public" },
     { "id": "dependencies", "type": "file", "path": "notices.md", "mimeType": "text/markdown", "accessibility": "public" },
-    { "id": "project-license", "type": "file", "path": "LICENSE", "mimeType": "text/markdown", "accessibility": "public" }
+    { "id": "project-license", "type": "file", "path": "LICENSE", "mimeType": "text/markdown", "accessibility": "public" },
+    { "id": "codemode-library", "type": "file", "path": "codemode/index.md", "mimeType": "text/markdown", "accessibility": "public" },
+    { "id": "codemode-guide", "type": "file", "path": "codemode/guide.md", "mimeType": "text/markdown", "accessibility": "public" }
   ],
+  "libraries": [{
+    "asset": "codemode-library",
+    "title": "Code Mode",
+    "access": { "read": ["*"], "write": [] },
+    "entries": [{
+      "asset": "codemode-guide",
+      "title": "Code Mode execution guide",
+      "description": "Skill activation, exec, JavaScript examples, tool schemas, asynchronous execution and recovery."
+    }]
+  }],
   "actions": { "handlers": { "manual": "manual", "coordinate": "coordinate", "develop": "develop", "preset-created": "presetCreated", "view-asset": "viewAsset", "search-asset": "searchAsset", "edit-asset": "editAsset", "research": "research", "research-cache": "researchCache" } },
   "hooks": { "minirp://hooks/minirp.app/preset-created": "minirp://hooks/minirp.base/preset-created" },
   "cards": [
@@ -3253,7 +3265,7 @@
       "agents": [
         "plugin"
       ],
-      "instructions": "Call plugin_debug with the declared Action URL and a fixture event. Inspect the first result before adding an assertion. For Android cards, use plugin_card_catalog for unfamiliar components, then plugin_card_preview to check rendered text, diagnostics and relevant controls. Preview can seed state with an Action and provides virtual chat and room IDs. After changes, rerun the affected fixture. When authorized to publish, pass handler, event and expected_result_json to plugin_publish. Encode the inner result as JSON text, for example {\"count\":2}. Check verification.ok for the installed generation. plugin_verify repeats that isolated check. For a real public text Asset, activate assets and use grep on the installed minirp://assets/ URL. Use the appropriate chat, settings or attachment entry for other live tests. Removal keeps the draft.",
+      "instructions": "Close open draft file URLs before debugging, card preview, publication or verification. Call plugin_debug with the declared Action URL and a fixture event. Inspect the first result before adding an assertion. For Android cards, use plugin_card_catalog for unfamiliar components, then plugin_card_preview to check rendered text, diagnostics and relevant controls. Preview can seed state with an Action and provides virtual chat and room IDs. After changes, rerun the affected fixture. When authorized to publish, pass handler, event and expected_result_json to plugin_publish. Encode the inner result as JSON text, for example {\"count\":2}. Check verification.ok for the installed generation. plugin_verify repeats that isolated check. For a real public text Asset, activate assets and use grep on the installed minirp://assets/ URL. Use the appropriate chat, settings or attachment entry for other live tests. Removal keeps the draft.",
       "tools": [
         {
           "name": "plugin_debug",

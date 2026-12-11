@@ -25,7 +25,7 @@ public sealed partial class AgentSession
         {
             history = history,
             ForegroundToken = ForegroundToken,
-            // The parent's first prompt message already includes its previous checkpoint.
+            // The parent's previous checkpoint, if any, stays in the historical data messages.
             instructionState = new() { ["base"] = guide },
             Summary = "",
             delegatedSearch = delegatedSearch

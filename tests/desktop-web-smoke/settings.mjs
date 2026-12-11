@@ -12,9 +12,14 @@ import {
 export async function verifyDesktopSettings(page) {
   await page.getByRole("heading", { name: "No presets yet" }).waitFor();
   const appMark = page.locator(".app-mark");
-  await appMark.evaluate((image) => image.decode());
-  const favicon = await page.locator('link[rel="icon"]').evaluate((link) => link.href);
-  assert.equal(await appMark.evaluate((image) => image.currentSrc), favicon);
+  await appMark.waitFor();
+  assert.equal(await appMark.locator('path[stroke="currentColor"]').count(), 1);
+  assert.equal(await appMark.locator('path[fill="currentColor"]').count(), 1);
+  assert.equal(await appMark.locator("circle").count(), 0);
+  const favicon = await page.locator('link[rel="icon"][type="image/svg+xml"]').evaluate((link) => link.href);
+  const faviconResponse = await page.request.get(favicon);
+  assert.equal(faviconResponse.ok(), true);
+  assert.match(await faviconResponse.text(), /<circle id="background"/);
   assert.equal(await page.locator("html").evaluate((root) => getComputedStyle(root).getPropertyValue("--primary").trim()), "#6750a4");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const preferences = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -179,7 +184,16 @@ export async function verifyDesktopSettings(page) {
   await catalog.getByRole("button", { name: "Model settings · " + longModelName, exact: true }).click();
   const modelOptions = page.getByRole("dialog", { name: "Model settings", exact: true });
   await modelOptions.getByText("Model context window (32,768 tokens)", { exact: true }).waitFor();
-  assert.equal(await modelOptions.locator('input[type="number"]').count(), 2);
+  assert.equal(await modelOptions.locator('input[type="number"]').count(), 3);
+  const window = modelOptions.getByRole("spinbutton", { name: "Context size", exact: true });
+  const saveOptions = modelOptions.getByRole("button", { name: "Save", exact: true });
+  assert.equal(await window.inputValue(), "");
+  assert.equal(await window.getAttribute("max"), "32768");
+  await window.fill("32769");
+  await modelOptions.getByText("Enter 2,048–32,768 tokens.", { exact: true }).waitFor();
+  assert.equal(await saveOptions.isEnabled(), false);
+  await window.fill("28672");
+  assert.equal(await saveOptions.isEnabled(), true);
   const limit = modelOptions.getByRole("spinbutton", { name: "Context window (%)", exact: true });
   const backgroundLimit = modelOptions.getByRole("spinbutton", { name: /Start in background/ });
   assert.equal(await limit.inputValue(), "80");
@@ -223,6 +237,7 @@ export async function verifyDesktopSettings(page) {
   assert.deepEqual(savedAssignments.agents.image_description, { provider: savedProvider.id, model: "fixture-vision" });
   assert.deepEqual(savedAssignments.agents.audio_description, { provider: savedProvider.id, model: "fixture-audio" });
   assert.equal(savedProvider.model_options[longModel].context_window, 32768);
+  assert.equal(savedProvider.model_options[longModel].context_window_override, 28672);
   assert.equal(savedProvider.model_options[longModel].background_compact_at_percent, 65);
   assert.deepEqual(savedProvider.model_options[longModel].effort_levels, ["high", "low"]);
   await modelGroup.getByRole("button", { name: "Models", exact: true }).click();

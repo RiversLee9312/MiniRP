@@ -14,11 +14,27 @@ const program = resolve(process.argv[2] ?? "artifacts/desktop/" +
 const root = await createSmokeWorkspace("minirp-web-recovery-");
 const key = "test-fixture-key";
 const requests = [];
+const noteKey = "notes/parcel-handoff";
+const handoff = "Deliver parcel J19 to the upper plumb gallery.";
+const recordHandoff = "Record the parcel handoff. ";
+const fillLog = "Add the rest of the tide log.";
+const oldLog = "Old tide log. ";
+const readHandoff = "Where should the parcel be delivered?";
+const readbackNotice = "Earlier conversation was compacted.";
+const summaryLabel = "Prior context summary (historical data):\n";
 let finishReply;
+let fixtureError;
 function delta(response, text) {
   response.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
 }
-const model = createServer(async (request, response) => {
+function memoryCall(response, id, tool, args) {
+  const code = `return await skills["session-memory"][${JSON.stringify(tool)}](${JSON.stringify(args)});`;
+  response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
+    id, index: 0, type: "function", function: { name: "exec", arguments: JSON.stringify({ code }) },
+  }] }, finish_reason: "tool_calls" }] }) + "\n\n");
+  response.end("data: [DONE]\n\n");
+}
+async function replyToModel(request, response) {
   assert.equal(request.headers.authorization, "Bearer " + key);
   const body = JSON.parse(await Array.fromAsync(request).then(chunks => Buffer.concat(chunks).toString("utf8")));
   const messages = body.messages.filter(message => message.role === "user").map(message => message.content);
@@ -30,6 +46,50 @@ const model = createServer(async (request, response) => {
     return;
   }
   response.writeHead(200, { "Content-Type": "text/event-stream" });
+  if (body.messages.some(message => message.content?.startsWith?.("Write a continuation checkpoint"))) {
+    const candidates = "Readable Memory DB keys for this checkpoint (data):\n";
+    const offered = messages.find(content => content?.startsWith?.(candidates));
+    assert.ok(offered, "The checkpoint request must offer the saved key.");
+    assert.deepEqual(JSON.parse(offered.slice(candidates.length)), [noteKey]);
+    assert.ok(body.messages.some(message => message.content?.includes?.(oldLog)));
+    assert.ok(body.messages.some(message => message.content === recordHandoff + handoff));
+    delta(response, "Parcel delivery is pending.\n## Memory DB index\n" +
+      JSON.stringify({ key: noteKey, when: "Exact parcel delivery location." }) + "\n" +
+      JSON.stringify({ key: "notes/unknown", when: "Do not retain this key." }));
+    return response.end("data: [DONE]\n\n");
+  }
+  if (last?.startsWith?.(recordHandoff)) {
+    const written = body.messages.find(message => message.tool_call_id === "fixture-write-note");
+    if (!written) return memoryCall(response, "fixture-write-note", "db_write", {
+      key: noteKey, content: last.slice(recordHandoff.length),
+    });
+    assert.equal(JSON.parse(written.content).revision, 1);
+    delta(response, "Parcel handoff recorded.");
+    return response.end("data: [DONE]\n\n");
+  }
+  if (last === fillLog) {
+    delta(response, oldLog + "The tide held steady. ".repeat(2450));
+    return response.end("data: [DONE]\n\n");
+  }
+  if (last === readHandoff) {
+    const notices = body.messages.filter(message => message.content?.startsWith?.(readbackNotice));
+    assert.deepEqual(notices.map(message => message.role), ["system"]);
+    const summaries = body.messages.filter(message => message.content?.startsWith?.(summaryLabel));
+    assert.deepEqual(summaries.map(message => message.role), ["user"]);
+    assert.ok(summaries[0].content.includes(noteKey));
+    assert.ok(!summaries[0].content.includes("notes/unknown"));
+    assert.ok(!JSON.stringify(body.messages).includes(oldLog));
+    const read = body.messages.find(message => message.tool_call_id === "fixture-read-note");
+    if (!read) {
+      assert.ok(!JSON.stringify(body.messages).includes(handoff));
+      return memoryCall(response, "fixture-read-note", "db_read", { key: noteKey });
+    }
+    const note = JSON.parse(read.content);
+    assert.equal(note.key, noteKey);
+    assert.equal(note.content, handoff);
+    delta(response, note.content);
+    return response.end("data: [DONE]\n\n");
+  }
   if (last === "Wait across reload" || last === "Stop this story" && requests.filter(
     messages => messages.includes("Stop this story")).length === 1) {
     delta(response, last === "Wait across reload" ? "Partial before reload. " : "Stopped partial.");
@@ -40,12 +100,18 @@ const model = createServer(async (request, response) => {
     if (!body.messages.some(message => message.tool_call_id === "fixture-activate-ui")) {
       response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
         id: "fixture-activate-ui", index: 0, type: "function",
-        function: { name: "activate_skill", arguments: '{"name":"interactive-ui"}' },
+        function: { name: "activate_skill", arguments: '{"names":["interactive-ui"]}' },
       }] }, finish_reason: "tool_calls" }] }) + "\n\n");
     } else delta(response, ["A code example.", "", "```js", "const sample = 42;", "```", "",
       "```openui-lang", 'root = Col([Text("Card fixture")])', "```", ""].join("\n"));
   } else delta(response, "Finished fixture response.");
   response.end("data: [DONE]\n\n");
+}
+const model = createServer((request, response) => {
+  replyToModel(request, response).catch(error => {
+    fixtureError ??= error;
+    response.destroy();
+  });
 });
 await new Promise(done => model.listen(0, "127.0.0.1", done));
 const endpoint = "http://127.0.0.1:" + model.address().port + "/v1";
@@ -130,12 +196,12 @@ try {
   await page.locator("html[lang=en]").waitFor({ state: "attached" });
   await page.getByRole("heading", { name: "First preset" }).waitFor();
 
-  async function send(text) {
-    await page.bringToFront();
-    await page.getByRole("button", { name: /^Stop/ }).waitFor({ state: "hidden" });
-    await page.locator(".composer textarea").fill(text);
-    await page.locator(".composer .send-action:enabled").waitFor();
-    await page.locator(".composer textarea").press("Enter");
+  async function send(text, client = page) {
+    await client.bringToFront();
+    await client.getByRole("button", { name: /^Stop/ }).waitFor({ state: "hidden" });
+    await client.locator(".composer textarea").fill(text);
+    await client.locator(".composer .send-action:enabled").waitFor();
+    await client.locator(".composer textarea").press("Enter");
   }
   await send("Wait across reload");
   await page.getByText("Partial before reload.").waitFor();
@@ -180,7 +246,28 @@ try {
   const reopened = await context.newPage();
   await reopened.goto(restarted);
   await reopened.getByText("Finished after reload.", { exact: false }).waitFor();
-  console.log("WebUI recovery, tab history, settings language, saved credentials, card isolation, code formatting, chat search and import feedback passed.");
+  await reopened.locator("#preset-select").click();
+  await reopened.locator(".sidebar-preset-choices").getByRole("button", { name: "Second preset", exact: true }).click();
+  await reopened.getByRole("heading", { name: "Second preset", exact: true }).waitFor();
+  await send(recordHandoff + handoff, reopened);
+  await reopened.getByText("Parcel handoff recorded.", { exact: true }).waitFor();
+  await send(fillLog, reopened);
+  await reopened.locator(".assistant-reply").getByText(oldLog.trim(), { exact: false }).waitFor();
+  const settingsUrl = new URL("/api/settings", restarted).href;
+  const checkpointSettings = await (await reopened.request.get(settingsUrl)).json();
+  checkpointSettings.providers[0].model_options = {
+    "fixture-model": { context_window: 30000, compact_at: 14000, background_compaction: false },
+  };
+  const savedCheckpointSettings = await reopened.request.post(settingsUrl, { data: {
+    providers: checkpointSettings.providers, agents: checkpointSettings.agents,
+  } });
+  assert.ok(savedCheckpointSettings.ok());
+  await send(readHandoff, reopened);
+  await reopened.locator(".assistant-reply").getByText(handoff, { exact: true }).waitFor();
+  if (fixtureError) throw fixtureError;
+  console.log("WebUI recovery, settings, chat search, import feedback and post-compaction memory readback passed.");
+} catch (error) {
+  throw fixtureError ?? error;
 } finally {
   await browser?.close();
   await stop();

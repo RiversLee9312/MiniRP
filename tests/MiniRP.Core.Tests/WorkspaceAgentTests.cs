@@ -1,3 +1,4 @@
+using MiniRP.Desktop;
 using System.Text.Json.Nodes;
 using MiniRP.Core;
 
@@ -152,7 +153,7 @@ public sealed class WorkspaceAgentTests
         }, requests.Add);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "ensemble-update.sqlite"), model, _ => { });
         await new PresetAgent(world, session).Run("Use Lead as my playable character.", CancellationToken.None);
-        var result = requests[1].GetArray("messages").Single(item => item.GetString("role") == "tool");
+        var result = requests[1].GetArray("messages").Single(item => item.GetString("name") == "exec" && item.GetString("role") == "tool");
         Assert.IsTrue(JsonValues.ParseObject(result.GetString("content")).GetBoolean("staged"), result.GetString("content"));
 
         var reloaded = new Workspace(world.Root);
@@ -175,6 +176,33 @@ public sealed class WorkspaceAgentTests
         Assert.IsTrue(reloaded.Config.GetObject("ensemble").ContainsKey("private_chat_group"));
         Assert.AreEqual(debugGroup, reloaded.Config.GetObject("ensemble")["private_chat_group"] is JsonObject);
         Assert.AreEqual("lead", reloaded.Config.GetObject("ensemble").GetObject("player").GetString("id"));
+    }
+
+    [TestMethod]
+    public void InitialEnsembleAuthoringAssignsCanonicalIdsAndEditsPreserveReferences()
+    {
+        var config = new JsonObject { ["setup_status"] = "draft" };
+        var arguments = JsonValues.ParseObject("""
+            {"mode":"ensemble","agentic_search":false,"ensemble":{
+              "agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],
+              "groups":[{"id":"scenes","name":"Scenes","singleThreaded":true}],
+              "chats":[{"id":"observatory","name":"Observatory","group":"scenes","members":["ada","bryn"]}]}}
+            """);
+        var receipt = PresetDesign.SetExperience(config, arguments, () => false);
+        var id = receipt.GetArray("chats").Single().GetString("id");
+        Assert.IsTrue(WorkspaceIds.IsValid(id));
+        var original = config.GetObject("ensemble").GetArray("chats").Single();
+        Assert.AreEqual(id, original.GetString("id"));
+        CollectionAssert.AreEqual(new[] { "ada", "bryn" }, original.GetArray("members").Select(item => JsonValues.GetText(item)).ToArray());
+        var before = config.DeepClone();
+        Assert.ThrowsExactly<ArgumentException>(() => PresetDesign.SetExperience(config, arguments, () => true));
+        Assert.IsTrue(JsonNode.DeepEquals(before, config));
+        var scene = arguments.GetObject("ensemble").GetArray("chats").Single()!.AsObject();
+        scene["id"] = id;
+        scene["name"] = "East observatory";
+        PresetDesign.SetExperience(config, arguments, () => true);
+        Assert.AreEqual(id, config.GetObject("ensemble").GetArray("chats").Single().GetString("id"));
+        Assert.ThrowsExactly<ArgumentException>(() => WorkspaceIds.Require("observatory"));
     }
 
     [TestMethod]
@@ -213,7 +241,7 @@ public sealed class WorkspaceAgentTests
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "mode-test.sqlite"), model, _ => { });
         await new PresetAgent(world, session).Run("Change the chat structure.", CancellationToken.None);
         Assert.AreEqual(current, world.Config.GetString("chat_mode"));
-        var result = requests[1].GetArray("messages").Single(message => message.GetString("role") == "tool");
+        var result = requests[1].GetArray("messages").Single(message => message.GetString("name") == "exec" && message.GetString("role") == "tool");
         StringAssert.Contains(result.GetString("content"), "Create a new preset to use the other format.");
     }
 
@@ -221,22 +249,132 @@ public sealed class WorkspaceAgentTests
     public async Task CompactionArchivesFullHistoryAndRetainsAnActiveRequest()
     {
         var world = NewWorld();
+        var requests = new List<JsonObject>();
         var model = Fixture(round => new JsonObject { ["content"] = round == 0 ? "Preserved key: note/task. Continue the request." : "Done." },
-            provider: new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture", BackgroundCompaction: false));
+            requests.Add, new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture", BackgroundCompaction: false));
         using var session = TestAgentSession.Open("chat", Path.Combine(world.ChatRoot, "compact-test.sqlite"), model, _ => { });
         var original = new string('x', 330000);
-        session.Restore(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = original }));
+        const string recent = "Recent but already covered by the checkpoint.";
+        session.Restore(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = original },
+            new JsonObject { ["role"] = "assistant", ["content"] = recent }));
         await session.Run("Test", "Continue", CancellationToken.None);
         var archives = session.Db.Call("db_list", new() { ["prefix"] = "_archive/history/" }).GetArray("entries");
         Assert.AreEqual(1, archives.Count);
-        Assert.IsTrue(session.Db.Get(archives[0].GetString("key"))!.Contains(original, StringComparison.Ordinal));
-        Assert.AreEqual("Continue", session.History[0].GetString("content"));
+        var archived = JsonValues.ParseObject(session.Db.Get(archives[0].GetString("key"))!).GetArray("history");
+        CollectionAssert.AreEqual(new[] { original, recent, "Continue" }, archived.Select(item => item.GetString("content")).ToArray());
+        CollectionAssert.AreEqual(new[] { "Continue", "Done." }, session.History.Select(item => item.GetString("content")).ToArray());
+        var outgoing = requests.Last().GetArray("messages");
+        CollectionAssert.AreEqual(new[] { "system", "system", "user", "user" }, outgoing.Select(item => item.GetString("role")).ToArray());
+        Assert.AreEqual("Continue", outgoing[3].GetString("content"));
+        StringAssert.Contains(CheckpointData(outgoing), "Preserved key: note/task.");
+        Assert.AreEqual(ContextCheckpoint.ReadbackReminder, outgoing[1].GetString("content"));
         Assert.IsTrue(session.Summary.Contains("note/task", StringComparison.Ordinal));
     }
 
     private static bool IsCheckpointRequest(JsonArray messages) => messages.Skip(1).Any(message =>
         message.GetString("role") == "system" &&
         message.GetString("content").StartsWith("Write a continuation checkpoint", StringComparison.Ordinal));
+
+    private static string CheckpointData(JsonArray messages) => messages.Single(message =>
+        message.GetString("role") == "user" && message.GetString("content").StartsWith(ContextCheckpoint.SummaryLabel, StringComparison.Ordinal))
+        .GetString("content");
+
+    private static int ReadbackReminders(JsonArray messages) => messages.Count(message =>
+        message.GetString("role") == "system" && message.GetString("content") == ContextCheckpoint.ReadbackReminder);
+
+    private static string IndexRow(string key, string when) => JsonValues.Serialize(new JsonObject { ["key"] = key, ["when"] = when });
+
+    [TestMethod]
+    [DataRow("notes/inspection-label", "Label J19 is bolted to the brass rack. Deliver it to the upper plumb gallery.", 9)]
+    [DataRow("notes/bridge-route", "Reach the inspection box by the west steps of the bridge.", 1)]
+    public async Task PostCheckpointAgentCanReadItsOwnIndexedNoteWithoutSeeingAnotherRolesMemory(string key, string fact, int revision)
+    {
+        const string otherKey = "notes/other-character";
+        const string otherFact = "Other character's private amber-latch canary.";
+        const string probe = "Where do I go to complete the inspection handoff?";
+        var world = NewWorld();
+        var path = Path.Combine(world.ChatRoot, "role-a", "chat.sqlite");
+        var otherPath = Path.Combine(world.ChatRoot, "role-b", "chat.sqlite");
+        var requests = new List<JsonObject>();
+        var events = new List<JsonObject>();
+        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+            ContextWindow: 20000, MaxOutput: 1500, CompactAt: 5600, BackgroundCompaction: false);
+
+        using (var other = TestAgentSession.Open("chat", otherPath, Fixture(_ => new() { ["content"] = "Recorded." }), _ => { }))
+        {
+            other.Db.Write(otherKey, otherFact);
+            other.Receive("private-original", otherFact);
+        }
+        using (var original = TestAgentSession.Open("chat", path, Fixture(_ =>
+        {
+            var messages = requests[^1].GetArray("messages");
+            if (!IsCheckpointRequest(messages)) return new() { ["content"] = "Continuing the scene." };
+            var candidates = messages.Single(message => message.GetString("content").StartsWith(ContextCheckpoint.CandidateLabel, StringComparison.Ordinal));
+            Assert.AreEqual("user", candidates.GetString("role"));
+            CollectionAssert.AreEqual(new[] { key }, JsonNode.Parse(candidates.GetString("content")[ContextCheckpoint.CandidateLabel.Length..])!
+                .AsArray().Select(item => item!.GetValue<string>()).ToArray());
+            Assert.DoesNotContain(otherFact, JsonValues.Serialize(messages));
+            return new() { ["content"] = "An inspection is pending.\r\n## Memory DB index\r\n" + string.Join('\n',
+                IndexRow(key, "Read for the exact pending handoff details."), IndexRow(key, "Duplicate label."),
+                IndexRow(otherKey, "Other character's private label."), IndexRow("notes/zero", "Empty write."),
+                IndexRow("notes/whitespace", "Whitespace-only note."), IndexRow("notes/unknown", "Invented label."),
+                IndexRow("_history/imported", "Internal state."), "{\"when\":\"Malformed entry without a key\"}",
+                "{\"when\":\"Invalid surrogate\",\"key\":\"\\uD800\"}") };
+        }, requests.Add, provider), events.Add))
+        {
+            for (var current = 0; current < revision; current++) original.Db.Write(key, fact, current);
+            original.Db.Write("notes/zero", "");
+            original.Db.Write("notes/whitespace", "\t\u2003\n");
+            original.Receive("inspection-original", fact);
+            var beforePath = Path.Combine(world.ChatRoot, "before-probe.sqlite");
+            original.Db.SnapshotSession(beforePath);
+            using (var before = TestAgentSession.Open("chat", beforePath, Fixture(_ => new()
+            {
+                ["content"] = requests[^1].GetArray("messages").Single(message => message.GetString("content") == fact).GetString("content")
+            }, requests.Add, provider), _ => { }))
+                Assert.AreEqual(fact, (await before.Run("Track the inspection.", probe, CancellationToken.None)).GetString("content"));
+
+            original.Insert(new string('x', 26000), "assistant");
+            await original.Run("Track the inspection.", "Move the story forward.", CancellationToken.None);
+            Assert.HasCount(1, events.Where(item => item.GetString("kind") == "compacted").ToArray());
+            Assert.DoesNotContain(fact, original.Summary);
+            Assert.Contains(IndexRow(key, "Read for the exact pending handoff details."), original.Summary);
+            foreach (var rejected in new[] { otherKey, "notes/zero", "notes/whitespace", "notes/unknown", "_history/imported", "Duplicate label" })
+                Assert.DoesNotContain(rejected, original.Summary);
+        }
+
+        requests.Clear();
+        events.Clear();
+        using var reopened = TestAgentSession.Open("chat", path, Fixture(round => round switch
+        {
+            0 => Assistant(Call("db_read", new() { ["key"] = key }), Call("db_read", new() { ["key"] = otherKey }),
+                Call("history_search", new() { ["query"] = "amber-latch" })),
+            1 => new() { ["content"] = requests[^1].GetArray("messages").Where(message => message.GetString("role") == "tool")
+                .Select(message => JsonValues.ParseObject(message.GetString("content"))).Single(item => item.GetString("key") == key).GetString("content") },
+            _ => new() { ["content"] = "Hello." }
+        }, requests.Add, provider), events.Add);
+        Assert.AreEqual(fact, (await reopened.Run("Track the inspection.", probe, CancellationToken.None)).GetString("content"));
+        var first = requests[0].GetArray("messages");
+        Assert.AreEqual(1, ReadbackReminders(first));
+        Assert.DoesNotContain(fact, JsonValues.Serialize(first));
+        Assert.DoesNotContain(otherFact, JsonValues.Serialize(requests[1]));
+        StringAssert.Contains(CheckpointData(first), key);
+        var reads = events.Where(item => item.GetString("kind") == "tool_end" && item.GetString("name") == "db_read").ToArray();
+        Assert.HasCount(2, reads);
+        Assert.AreEqual(revision, reads.Select(item => JsonValues.ParseObject(item.GetString("text"))).Single(item => item.GetString("key") == key).GetInt32("revision"));
+        Assert.IsTrue(reads.Any(item => item.GetString("text").Contains("entry not found", StringComparison.Ordinal)));
+        Assert.HasCount(0, JsonValues.ParseObject(events.Single(item => item.GetString("kind") == "tool_end" &&
+            item.GetString("name") == "history_search").GetString("text")).GetArray("matches"));
+
+        events.Clear();
+        reopened.Db.Call("db_delete", new() { ["key"] = key, ["expected_revision"] = revision });
+        Assert.AreEqual("Hello.", (await reopened.Run("Track the inspection.", "Say hello.", CancellationToken.None)).GetString("content"));
+        Assert.HasCount(3, requests);
+        var routine = requests[2].GetArray("messages");
+        Assert.AreEqual(1, ReadbackReminders(routine));
+        Assert.DoesNotContain("Memory DB index", CheckpointData(routine));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start"));
+    }
 
     [TestMethod]
     [DataRow(6)]
@@ -252,9 +390,12 @@ public sealed class WorkspaceAgentTests
             var body = requests[^1];
             var messages = body.GetArray("messages");
             if (!IsCheckpointRequest(messages)) return new() { ["content"] = "Normal answer." };
-            Assert.HasCount(5, body.GetArray("tools"));
+            Assert.AreEqual("exec", body.GetArray("tools").Single().GetObject("function").GetString("name"));
+            CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "db_search", "history_search", "history_recall" },
+                ExtensionTestFixtures.CodeCatalog(body).GetArray("session-memory").Select(item => JsonValues.GetText(item)).ToArray());
             Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(body) + body.GetInt32("max_tokens"));
-            var results = messages.Where(message => message.GetString("role") == "tool").ToArray();
+            var results = messages.Where(message => message.GetString("role") == "tool" &&
+                message.GetString("name") != AgentSkill.Turn.Activate).ToArray();
             if (calls == 1)
             {
                 Assert.HasCount(4, results);
@@ -308,9 +449,11 @@ public sealed class WorkspaceAgentTests
         var model = Fixture(_ =>
         {
             var messages = requests[^1].GetArray("messages");
-            StringAssert.Contains(messages[0].GetString("content"), "The lantern is green.");
-            StringAssert.Contains(messages[0].GetString("content"), latest);
-            Assert.IsFalse(messages[0].GetString("content").Contains("DSML", StringComparison.Ordinal));
+            var summary = CheckpointData(messages);
+            StringAssert.Contains(summary, "The lantern is green.");
+            StringAssert.Contains(summary, latest);
+            Assert.DoesNotContain("DSML", summary);
+            Assert.AreEqual(IsCheckpointRequest(messages) ? 0 : 1, ReadbackReminders(messages));
             if (!IsCheckpointRequest(messages)) return new() { ["content"] = "Normal answer." };
             attempts++;
             return new() { ["content"] = attempts == 1 ? "<｜DSML｜ calls>" : "A partial checkpoint." };
@@ -341,8 +484,11 @@ public sealed class WorkspaceAgentTests
             if (checkpointTurns++ == 0)
                 return Assistant(Call("db_read", new() { ["key"] = "note/current" }),
                     Call("db_write", new() { ["key"] = "note/forbidden", ["content"] = "must not persist" }));
-            StringAssert.Contains(messages.Single(message => message.GetString("name") == "db_read").GetString("content"), "confirmed project state");
-            StringAssert.Contains(messages.Single(message => message.GetString("name") == "db_write").GetString("content"), "tool_unavailable");
+            var outputs = messages.Where(message => message.GetString("role") == "tool" &&
+                message.GetString("name") != AgentSkill.Turn.Activate).ToArray();
+            StringAssert.Contains(outputs[0].GetString("content"), "confirmed project state");
+            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[^1], "db_write"));
+            StringAssert.Contains(outputs[1].GetString("content"), "script_error");
             return new() { ["content"] = "Use note/current for the confirmed project state." };
         }, requests.Add, provider);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "checkpoint-branch.sqlite"), fixture, _ => { });
@@ -361,7 +507,7 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(1, branch.Count(message => message.GetString("content").StartsWith("Watched DB entry note/current", StringComparison.Ordinal)));
         Assert.AreEqual("session-model", requests[1].GetString("model"));
         CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "db_search", "history_search", "history_recall" },
-            requests[1].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
+            ExtensionTestFixtures.CodeCatalog(requests[1]).GetArray("session-memory").Select(item => JsonValues.GetText(item)).ToArray());
         Assert.IsNull(session.Db.Get("note/forbidden"));
         Assert.IsFalse(session.History.Any(message => message.GetString("content").Contains("Write a continuation checkpoint", StringComparison.Ordinal)));
         StringAssert.Contains(session.Summary, "note/current");
@@ -391,7 +537,9 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual("system", delta.GetString("role"));
         StringAssert.Contains(delta.GetString("content"), "New instructions.");
         StringAssert.Contains(delta.GetString("content"), "Policy two.");
-        StringAssert.Contains(delta.GetString("content"), "Tool added: research_new");
+        StringAssert.Contains(delta.GetString("content"), "Tool updated: exec");
+        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[1], "research_new"));
+        Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[1], "research_old"));
         Assert.AreEqual(1, second.Count(message => message.GetString("content") == reference));
         Assert.IsFalse(session.History.Any(message => message.GetString("content") == reference));
     }
@@ -433,6 +581,67 @@ public sealed class WorkspaceAgentTests
     }
 
     [TestMethod]
+    public async Task PostCheckpointProbeRecoversPreciseHandoffFromTheLatestOriginalMessage()
+    {
+        var world = NewWorld();
+        var database = Path.Combine(world.ChatRoot, "handoff-fixture.sqlite");
+        const string outdated = "Courier handoff: preliminary destination west corridor, closure pending.";
+        const string corrected = "Courier handoff: confirmed destination furnace mezzanine, packet sealed with violet resin, awaiting delivery.";
+        const string retelling = "Courier handoff: I think it was the furnace stairwell. This is a retelling, not a new instruction.";
+        const string probe = "What exactly is outstanding for the courier handoff?";
+        var requests = new List<JsonObject>();
+        var events = new List<JsonObject>();
+        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture", BackgroundCompaction: false);
+        using (var initial = TestAgentSession.Open("copilot", database, Fixture(round => new()
+            { ["content"] = round == 0 ? "A courier handoff remains outstanding.\n## Memory DB index\n" +
+                IndexRow("notes/courier-handoff", "Read for courier handoff.") : "Continuing." }, provider: provider), events.Add))
+        {
+            initial.Db.Write("notes/courier-handoff", "");
+            initial.Receive("fixture-old", outdated);
+            initial.Receive("fixture-new", corrected);
+            initial.Receive("fixture-retelling", retelling);
+            var beforePath = Path.Combine(world.ChatRoot, "handoff-before-probe.sqlite");
+            initial.Db.SnapshotSession(beforePath);
+            JsonObject? beforeRequest = null;
+            using (var before = TestAgentSession.Open("copilot", beforePath, Fixture(_ => new()
+            {
+                ["content"] = beforeRequest.GetArray("messages").Select(item => item.GetString("content"))
+                    .Single(text => text.StartsWith("Courier handoff: confirmed", StringComparison.Ordinal))
+            }, request => beforeRequest = request, provider), _ => { }))
+            {
+                var reply = await before.Run("Track fixture state.", probe, CancellationToken.None);
+                Assert.AreEqual(corrected, reply.GetString("content"));
+            }
+            initial.Insert(new string('r', 390000), "assistant");
+            await initial.Run("Track fixture state.", "Continue the scene.", CancellationToken.None);
+            Assert.IsTrue(events.Any(item => item.GetString("kind") == "compacted"));
+            Assert.IsFalse(initial.History.Any(item => item.GetString("content").Contains(corrected, StringComparison.Ordinal)));
+            Assert.DoesNotContain("Memory DB index", initial.Summary);
+        }
+
+        JsonObject LastResult(string tool) => JsonValues.ParseObject(events.Last(item => item.GetString("kind") == "tool_end" &&
+            item.GetString("name") == tool).GetString("text"));
+        using var resumed = TestAgentSession.Open("copilot", database, Fixture(round => round switch
+        {
+            0 => Assistant(Call("db_search", new() { ["query"] = "Courier handoff", ["prefix"] = "notes/" })),
+            1 => Assistant(Call("history_search", new() { ["query"] = "Courier handoff:", ["limit"] = 3 })),
+            2 => Assistant(Call("history_recall", new() { ["id"] = LastResult("history_search").GetArray("matches")
+                .Single(item => item.GetString("snippet").Contains("confirmed", StringComparison.Ordinal)).GetString("id") })),
+            _ => new JsonObject { ["content"] = LastResult("history_recall").GetString("content") }
+        }, requests.Add, provider), events.Add);
+        Assert.AreEqual(corrected, (await resumed.Run("Track fixture state.", probe, CancellationToken.None)).GetString("content"));
+        Assert.AreEqual(1, ReadbackReminders(requests[0].GetArray("messages")));
+        Assert.DoesNotContain("furnace mezzanine", JsonValues.Serialize(requests[0]));
+        Assert.DoesNotContain("violet resin", JsonValues.Serialize(requests[0]));
+        Assert.HasCount(0, LastResult("db_search").GetArray("matches"));
+        var hits = LastResult("history_search").GetArray("matches");
+        StringAssert.Contains(hits[0].GetString("snippet"), retelling);
+        StringAssert.Contains(hits[1].GetString("snippet"), corrected);
+        StringAssert.Contains(hits[2].GetString("snippet"), outdated);
+        Assert.AreEqual(corrected, LastResult("history_recall").GetString("content"));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task AnExpandingCheckpointLeavesTheOriginalPromptIntact(bool background)
@@ -451,8 +660,8 @@ public sealed class WorkspaceAgentTests
         var verbose = new string('y', 1350);
         int Cost(JsonObject message) => message.GetString("content").Length;
         Task<string> Compact(bool prepareOnly = false) => compactor.Compact(model, history, "", "", budget,
-            (items, summary, _) => items.OfType<JsonObject>().Sum(Cost) + summary.Length, Cost,
-            input, input, [], _ => true, (_, _) => Assert.Fail("An expanding checkpoint was applied."),
+            (items, summary, _) => items.OfType<JsonObject>().Sum(Cost) + summary.Length,
+            background ? [] : [input], _ => true, (_, _) => Assert.Fail("An expanding checkpoint was applied."),
             (items, _) => items, (_, _, _) => Task.FromResult(verbose), timeout.Token, prepareOnly);
 
         if (background)
@@ -538,20 +747,31 @@ public sealed class WorkspaceAgentTests
         });
         var model = new ModelClient(port, () => provider);
         var original = "Original state " + new string('x', 105000);
+        const string coveredReply = "An old reply near the end of the snapshot.";
+        var appended = "Keep replying above 80% " + new string('z', 18000);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using (var originalSession = TestAgentSession.Open("chat", path, model, _ => { }))
         {
-            originalSession.Restore(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = original }));
+            originalSession.Db.Write("notes/retained", "Retained note body.");
+            originalSession.Db.Write("notes/deleted", "Deleted note body.");
+            originalSession.Restore(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = original },
+                new JsonObject { ["role"] = "assistant", ["content"] = coveredReply }));
             await originalSession.Run("Test", "Prepare without blocking", timeout.Token);
             Assert.AreEqual("", originalSession.Summary);
             Assert.AreEqual(original, originalSession.History[0].GetString("content"));
             var pending = await summaryRequest.Task.WaitAsync(timeout.Token);
-            await originalSession.Run("Test", "Keep replying above 80% " + new string('z', 18000), timeout.Token);
+            var snapshot = JsonValues.ParseObject(pending.GetString("body")).GetArray("messages");
+            Assert.IsTrue(snapshot.Any(item => item.GetString("content") == coveredReply));
+            Assert.IsTrue(snapshot.Any(item => item.GetString("content") == "Prepare without blocking"));
+            Assert.IsFalse(snapshot.Any(item => item.GetString("content") == "Reply after the cut."));
+            await originalSession.Run("Test", appended, timeout.Token);
             Assert.AreEqual("", originalSession.Summary);
-            Reply(pending, "Checkpoint retained the original state.");
+            Reply(pending, "Checkpoint retained the original state.\n## Memory DB index\n" +
+                IndexRow("notes/retained", "Read for the active state.") + "\n" + IndexRow("notes/deleted", "Read for the old state."));
             while (originalSession.Db.Get("_context/prepared-compaction") is null)
                 await Task.Delay(10, timeout.Token);
             Assert.AreEqual("", originalSession.Summary);
+            originalSession.Db.Call("db_delete", new() { ["key"] = "notes/deleted", ["expected_revision"] = 1 });
         }
 
         var events = new List<JsonObject>();
@@ -561,43 +781,104 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(1, summaries);
         Assert.AreEqual(3, requests.Count);
         var pendingReply = requests.ElementAt(1);
+        Assert.IsTrue(requests.Take(2).All(request => ReadbackReminders(request.GetArray("messages")) == 0));
         Assert.IsLessThan(provider.MaxOutput, pendingReply.GetInt32("max_tokens"));
         Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(pendingReply) + pendingReply.GetInt32("max_tokens"));
         var messages = requests.Last().GetArray("messages");
-        StringAssert.Contains(messages[0].GetString("content"), "Checkpoint retained the original state.");
-        Assert.IsTrue(messages.Any(message => message.GetString("content") == "Reply after the cut."));
-        Assert.AreEqual(nextInput, messages.Last().GetString("content"));
+        StringAssert.Contains(CheckpointData(messages), "Checkpoint retained the original state.");
+        StringAssert.Contains(CheckpointData(messages), "notes/retained");
+        Assert.DoesNotContain("notes/deleted", resumed.Summary);
+        Assert.AreEqual(1, ReadbackReminders(messages));
+        CollectionAssert.AreEqual(new[] { "Reply after the cut.", appended, "Reply after the cut.", nextInput },
+            messages.Skip(3).Select(item => item.GetString("content")).ToArray());
         Assert.IsTrue(events.Any(e => e.GetString("text").StartsWith("Used the background checkpoint.", StringComparison.Ordinal)));
         var key = events.Single(e => e.GetString("kind") == "compacted").GetString("key");
-        Assert.AreEqual(original, JsonValues.ParseObject(resumed.Db.Get(key)!).GetArray("history")[0].GetString("content"));
+        var archived = JsonValues.ParseObject(resumed.Db.Get(key)!).GetArray("history");
+        CollectionAssert.AreEqual(new[] { original, coveredReply, "Prepare without blocking" },
+            archived.Select(item => item.GetString("content")).ToArray());
+        CollectionAssert.AreEqual(new[] { "Reply after the cut.", appended, "Reply after the cut.", nextInput, "Reply after the cut." },
+            AgentSession.ReadHistory(resumed.Db).Select(item => item.GetString("content")).ToArray());
     }
 
     [TestMethod]
-    public async Task RepeatedCompactionCarriesProgressAndKeepsCompleteRecentToolBatches()
+    public async Task BackgroundCheckpointWaitsUntilItsCoveredInputHasBeenProcessed()
+    {
+        using var db = new MemoryDb(":memory:");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+            ContextWindow: 2048, CompactAtPercent: 60, BackgroundCompaction: true, BackgroundCompactAtPercent: 50);
+        var model = new ModelClient(new HostPort(_ => { }), () => provider);
+        var history = new JsonArray(new JsonObject { ["role"] = "assistant", ["content"] = new string('x', 1100) });
+        var undelivered = new JsonObject { ["role"] = "user", ["content"] = "Pending user input." };
+        history.AddNode(undelivered);
+        JsonArray? archived = null;
+        using var compactor = new ContextCompactor(db, "preset", (snapshot, _) =>
+        {
+            archived = JsonValues.ParseObject(snapshot).GetArray("history");
+            return ContextCheckpoint.ArchivePlaceholder;
+        }, _ => { });
+        const string checkpoint = "Prepared summary.";
+        Task<string> Compact(JsonObject[] pending, bool prepareOnly = false) =>
+            compactor.Compact(model, history, "", "Instructions.", new ContextBudget(provider),
+                (records, summary, _) => records.Sum(item => item.GetString("content").Length) + summary.Length,
+                pending, _ => true, (_, _) => { }, (records, _) => (JsonArray)records.DeepClone(),
+                (_, _, _) => Task.FromResult(checkpoint), timeout.Token, prepareOnly);
+
+        await Compact([undelivered], prepareOnly: true);
+        while (db.Get("_context/prepared-compaction") is null) await Task.Delay(10, timeout.Token);
+        var appended = new JsonObject { ["role"] = "user", ["content"] = new string('y', 300) };
+        history.AddNode(appended);
+
+        Assert.AreEqual("", await Compact([undelivered]));
+        Assert.IsNull(archived);
+        Assert.AreSame(undelivered, history[1]);
+
+        StringAssert.Contains(await Compact([appended]), checkpoint);
+        Assert.AreSame(appended, history.Single());
+        Assert.IsNotNull(archived);
+        Assert.AreEqual("Pending user input.", archived[1].GetString("content"));
+    }
+
+    [TestMethod]
+    public async Task RepeatedCompactionCarriesProgressWithoutReplayingCoveredToolBatches()
     {
         var world = NewWorld();
         var requests = new List<JsonObject>();
         var progress = 0;
         var completed = 0;
+        var justCompacted = false;
+        var compactedAfterTool = false;
         var model = Fixture(round =>
         {
             var messages = requests[^1].GetArray("messages");
             if (IsCheckpointRequest(messages))
             {
                 if (progress++ > 0)
-                    StringAssert.Contains(messages[0].GetString("content"), "Checkpoint " + (progress - 1));
-                return new() { ["content"] = "Checkpoint " + progress };
+                    StringAssert.Contains(CheckpointData(messages), "Checkpoint " + (progress - 1));
+                Assert.AreEqual(0, ReadbackReminders(messages));
+                if (completed > 0)
+                {
+                    Assert.IsTrue(messages.Any(message => message.GetString("role") == "tool" &&
+                        message.GetString("content").StartsWith($"step-{2 * completed}", StringComparison.Ordinal)));
+                    compactedAfterTool = true;
+                }
+                justCompacted = true;
+                return new() { ["content"] = $"Checkpoint {progress}. Completed {2 * completed} steps." };
             }
-            Assert.IsTrue(messages.Any(message => message.GetString("content") == "Finish the current job"));
+            if (justCompacted)
+            {
+                Assert.HasCount(4, messages);
+                Assert.AreEqual(1, ReadbackReminders(messages));
+                StringAssert.Contains(CheckpointData(messages), $"Completed {2 * completed} steps.");
+                Assert.AreEqual("user", messages[3].GetString("role"));
+                if (completed == 0) Assert.AreEqual("Finish the current job", messages[3].GetString("content"));
+                else Assert.AreNotEqual("Finish the current job", messages[3].GetString("content"));
+                justCompacted = false;
+            }
             var calls = messages.SelectMany(message => message.GetArray("tool_calls")).Select(call => call.GetString("id")).ToArray();
             var results = messages.Where(message => message.GetString("role") == "tool").Select(message => message.GetString("tool_call_id")).ToArray();
             CollectionAssert.AreEqual(calls, results);
-            if (completed >= 4)
-            {
-                Assert.IsTrue(messages.Any(message => message.GetString("role") == "tool" &&
-                    message.GetString("content").StartsWith("step-8", StringComparison.Ordinal)));
-                return new() { ["content"] = "Done" };
-            }
+            if (completed >= 4) return new() { ["content"] = "Done" };
             return Assistant(Call("step", new()), Call("step", new()));
         }, requests.Add, new Provider("test", "Test", "openai", "http://fixture.invalid", "", "test",
             CompactAt: 5400, BackgroundCompaction: false));
@@ -613,9 +894,11 @@ public sealed class WorkspaceAgentTests
         }, Required: true);
         await session.Run("Test", "Finish the current job", skill, CancellationToken.None);
         Assert.IsGreaterThanOrEqualTo(2, progress);
+        Assert.IsTrue(compactedAfterTool);
         Assert.AreEqual(8, callsExecuted);
         Assert.IsTrue(trace.Any(item => item.GetString("kind") == "context_trace" && !item.GetBoolean("running")));
-        Assert.IsTrue(trace.Where(item => item.GetString("kind") is "tool_start" or "tool_end").All(item => item.GetString("name") == "step"));
+        Assert.IsTrue(trace.Where(item => item.GetString("kind") is "tool_start" or "tool_end")
+            .All(item => item.GetString("name") is "activate_skill" or "step"));
         StringAssert.Contains(session.Summary, "Checkpoint " + progress);
     }
 
@@ -686,7 +969,7 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual("Preset 10", world.Config.GetString("name"));
         Assert.IsTrue(requests.All(request => !JsonValues.Serialize(request).Contains(marker, StringComparison.Ordinal)));
         Assert.IsTrue(requests.All(request => request.GetArray("messages").Any(item => item.GetString("content") == "Keep the lantern green.")));
-        Assert.IsFalse(session.History.Any(SessionInstructions.IsFrame));
+        Assert.IsFalse(session.History.Where(SessionInstructions.IsFrame).Any(item => item.GetString("content").Contains(marker, StringComparison.Ordinal)));
         Assert.IsFalse(seen.Any(item => item.GetString("kind") == "context_trace"));
     }
 
@@ -741,7 +1024,7 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(4, requests.Count);
         Assert.IsFalse(second.History.Any(item => item.GetString("content") == original));
         Assert.IsFalse(requests[2].GetArray("messages").Any(item => item.GetString("content") == original));
-        StringAssert.Contains(requests[3].GetArray("messages")[0].GetString("content"), "Remember the original status.");
+        StringAssert.Contains(CheckpointData(requests[3].GetArray("messages")), "Remember the original status.");
     }
 
     [TestMethod]
@@ -768,6 +1051,58 @@ public sealed class WorkspaceAgentTests
         var sent = requests[0].GetArray("messages");
         Assert.IsFalse(sent.Any(item => item.GetString("content") == original));
         Assert.HasCount(1, sent.Where(item => item.GetString("content") == "Uncommitted request").ToArray());
+    }
+
+    [TestMethod]
+    public async Task RecoveryDoesNotReinsertTheActiveInputOnceItsToolBatchIsCompacted()
+    {
+        var path = Path.Combine(NewWorld().ChatRoot, "covered-input-recovery.sqlite");
+        var input = "Record the calibration once. " + new string('c', 1800);
+        const string checkpoint = "Calibration was already recorded. Report the completion.";
+        var toolOutput = "Calibration recorded.\n" + new string('c', 300);
+        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+            ContextWindow: 12000, MaxOutput: 1000, CompactAt: 1000, BackgroundCompaction: false);
+        var requests = new List<JsonObject>();
+        var calls = 0;
+        var tool = new AgentSkill("calibration", "Record calibration.", new(Tools.Define("record_calibration", "Record the result.")),
+            (_, _, _) =>
+            {
+                calls++;
+                return Task.FromResult<JsonNode?>(JsonValue.Create(toolOutput));
+            }, Required: true);
+        using (var first = TestAgentSession.Open("preset", path, Fixture(round =>
+        {
+            if (round == 0) return Assistant(Call("record_calibration", new()));
+            var messages = requests[^1].GetArray("messages");
+            if (IsCheckpointRequest(messages))
+            {
+                Assert.IsTrue(messages.Any(item => item.GetString("role") == "tool" && item.GetString("content") == toolOutput));
+                return new() { ["content"] = checkpoint };
+            }
+            Assert.HasCount(4, messages);
+            Assert.AreEqual(1, ReadbackReminders(messages));
+            StringAssert.Contains(CheckpointData(messages), checkpoint);
+            Assert.AreNotEqual(input, messages[3].GetString("content"));
+            throw new IOException("Fixture failure after checkpoint application.");
+        }, requests.Add, provider, inputUsage: round => round == 0 ? 4000 : 0), _ => { }))
+        {
+            await Assert.ThrowsExactlyAsync<IOException>(() => first.Run("Test", input, tool, CancellationToken.None));
+        }
+
+        requests.Clear();
+        using var resumed = TestAgentSession.Open("preset", path, Fixture(_ => new() { ["content"] = "Complete." }, requests.Add, provider), _ => { });
+        Assert.IsEmpty(resumed.History);
+        StringAssert.Contains(resumed.Summary, checkpoint);
+        await resumed.Run("Test", "Confirm status.", CancellationToken.None);
+        var outgoing = requests.Single().GetArray("messages");
+        CollectionAssert.AreEqual(new[] { "system", "system", "user", "user" },
+            outgoing.Select(message => message.GetString("role")).ToArray());
+        Assert.AreEqual(1, ReadbackReminders(outgoing));
+        StringAssert.Contains(CheckpointData(outgoing), checkpoint);
+        Assert.AreEqual("Confirm status.", outgoing[3].GetString("content"));
+        Assert.DoesNotContain(input, JsonValues.Serialize(outgoing));
+        Assert.DoesNotContain(toolOutput, JsonValues.Serialize(outgoing));
+        Assert.AreEqual(1, calls);
     }
 
     [TestMethod]
@@ -809,17 +1144,20 @@ public sealed class WorkspaceAgentTests
         Provider? provider = null, Func<int, int>? inputUsage = null, Func<int, string>? finishReason = null)
     {
         var round = 0;
+        var scripts = new PluginScripts();
         HostPort? port = null;
         port = new(request =>
         {
-            if (request.GetString("kind") == "cancel_io")
+            if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
+            if (request.GetString("kind") != "http_request")
             {
                 return;
             }
 
-            inspect?.Invoke(JsonValues.ParseObject(request.GetString("body")));
+            var body = JsonValues.ParseObject(request.GetString("body"));
+            inspect?.Invoke(body);
             var index = round++;
-            var choice = new JsonObject { ["delta"] = respond(index) };
+            var choice = new JsonObject { ["delta"] = ExtensionTestFixtures.CodeCalls(respond(index), body) };
             if (finishReason is not null) choice["finish_reason"] = finishReason(index);
             var data = new JsonObject { ["choices"] = new JsonArray(choice) };
             if (inputUsage?.Invoke(index) is > 0 and var tokens)

@@ -79,7 +79,7 @@ public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchA
             {
                 ["query"] = Tools.String()
             }, "query"),
-            Tools.Define("open_url", "Read a web page as Markdown. Long bodies are returned as an Asset URL for inspection with assets.", new()
+            Tools.Define("open_url", "Read a web page as Markdown.", new()
             {
                 ["url"] = Tools.String()
             }, "url"));
@@ -96,17 +96,8 @@ public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchA
         return response.GetString("content");
     }
 
-    private async Task<JsonObject> OpenUrl(string url, CancellationToken ct)
-    {
-        var page = Supply(ResearchResult.PublicPage(await search.Run("page", url, ct, session), url));
-        if (session.Assets is not { } assets || page.GetString("content") is not { Length: > 0 } markdown) return page;
-        var output = await assets.Output.Publish(markdown, "webpage.md", "text/markdown", ct);
-        if (!output.ContainsKey("asset_url")) return page;
-        page.Remove("content");
-        if (page["asset_url"] is { } cached) page["source_asset_url"] = cached.DeepClone();
-        foreach (var (field, value) in output) page[field] = JsonValues.Clone(value);
-        return page;
-    }
+    private async Task<JsonObject> OpenUrl(string url, CancellationToken ct) =>
+        Supply(ResearchResult.PublicPage(await search.Run("page", url, ct, session), url));
 
     private JsonObject Supply(JsonObject result)
     {

@@ -12,7 +12,7 @@ internal static class ChatHistory
         {
             ["chat"] = Tools.String("Chat ID from my_chats. Omit only in a regular one-chat room."),
             ["query"] = Tools.String("Optional literal phrase to match in message text, ignoring case."),
-            ["before"] = Tools.Integer(),
+            ["before"] = new JsonObject { ["type"] = new JsonArray("integer", "null") },
             ["limit"] = Tools.Integer()
         });
 

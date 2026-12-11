@@ -15,7 +15,7 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginAssetPresentationTests
 {
     [TestMethod]
-    public async Task SkillActionPublishesLongUnicodeOutputAsAReadableAsset()
+    public async Task LongSkillActionOutputStaysInV8UntilExecReturnsIt()
     {
         var root = NewRoot();
         using var signer = Certificate();
@@ -29,8 +29,9 @@ public sealed class PluginAssetPresentationTests
             globalThis.handlers = { async write(_, api) {
               const boundary = "😀".repeat(8192);
               const inline = await api.actions.publishOutput({text: boundary});
-              return { inlineCorrect: inline.output === boundary,
-                ...await api.actions.publishOutput({text: boundary + "\nfinal report line", name: "report.txt"}) };
+              const published = await api.actions.publishOutput({text: boundary + "\nlegacy line", name: "report.txt"});
+              return { inlineCorrect: inline.output === boundary, legacyAsset: typeof published.asset_url === "string",
+                output: boundary + "\nfinal report line" };
             } };
             """);
         await using var engine = new Engine(root);
@@ -40,12 +41,29 @@ public sealed class PluginAssetPresentationTests
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Generate a report." });
         ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "report-reports" });
-        ReplyTool(engine, await NextModel(engine, scripts), "plugin_report_write", new());
+        ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
+        {
+            ["code"] = """
+                const result = await skills["report-reports"].plugin_report_write();
+                return { inlineCorrect: result.inlineCorrect, legacyAsset: result.legacyAsset, complete: result.output?.endsWith("\nfinal report line"),
+                    wrapped: Object.hasOwn(result, "asset_url") };
+                """
+        });
         var next = await NextModel(engine, scripts);
         static JsonObject Result(JsonObject request) => JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body"))
             .GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content"));
+        var projected = Result(next);
+        Assert.IsTrue(projected.GetBoolean("inlineCorrect"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("legacyAsset"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("complete"), projected.ToJsonString());
+        Assert.IsFalse(projected.GetBoolean("wrapped"));
+        Assert.IsFalse(projected.ContainsKey("asset_url"));
+        ReplyTool(engine, next, "exec", new()
+        {
+            ["code"] = """return (await skills["report-reports"].plugin_report_write()).output;"""
+        });
+        next = await NextModel(engine, scripts);
         var published = Result(next);
-        Assert.IsTrue(published.GetBoolean("inlineCorrect"), published.ToJsonString());
         Assert.IsFalse(published.ContainsKey("output"));
         var url = published.GetString("asset_url");
         Assert.IsTrue(AgentAssetStorage.IsUrl(url));
@@ -53,6 +71,9 @@ public sealed class PluginAssetPresentationTests
         ReplyTool(engine, await NextModel(engine, scripts), "grep", new() { ["url"] = url, ["pattern"] = "final report line" });
         next = await NextModel(engine, scripts);
         Assert.AreEqual(1, Result(next).GetInt32("match_count"), Result(next).ToJsonString());
+        ReplyTool(engine, next, "exec", new() { ["code"] = "return { output: '界'.repeat(1048576) };" });
+        next = await NextModel(engine, scripts);
+        Assert.IsTrue(AgentAssetStorage.IsUrl(Result(next).GetString("asset_url")), "A full shell-sized object must reach the Asset formatter.");
         Reply(engine, next, "Report read.");
         await Until(engine, "completed", scripts);
     }
@@ -178,10 +199,10 @@ public sealed class PluginAssetPresentationTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Make a calculator" });
         var first = await Until(engine, "http_request");
         StringAssert.Contains(first.GetString("body"), "interactive-ui");
-        var tool = new JsonObject { ["id"] = "activate", ["type"] = "function",
-            ["function"] = new JsonObject { ["name"] = "activate_skill", ["arguments"] = """{"name":"interactive-ui"}""" } };
+        using var scripts = new PluginScripts();
+        var tool = CodeCall("activate_skill", new() { ["names"] = new JsonArray("interactive-ui") });
         ReplyDelta(first, new() { ["tool_calls"] = new JsonArray(tool) }, done: true);
-        var second = await Until(engine, "http_request");
+        var second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "OpenUI test catalog");
 
         ReplyDelta(second, new() { ["content"] = "Before\n````markdown\n```openui-lang\nliteral\n```\n````\n``" });

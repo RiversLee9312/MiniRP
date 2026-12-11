@@ -33,16 +33,12 @@ Actions werden asynchron zugestellt. Vereinbare für eine Antwort im Protokoll e
 
 ### Lange Werkzeugausgaben
 
-Übergib Webseiteninhalte, Befehlsprotokolle und erzeugte Berichte an `api.actions.publishOutput`. Der Rückgabewert lässt sich etwa mit Exitcode, Titel oder Quell-URL kombinieren. Das temporäre Asset enthält den vollständigen UTF-8-Inhalt bis 128 MiB, ist nur in der aktuellen Agentensitzung lesbar und wird nach sieben Tagen vom Host freigegeben. Agenten können es mit `assets` durchsuchen oder eine Antwort mit Downloadlink senden. Bereits geteilte Links behalten die veröffentlichte Dateiversion.
+Gib Seiteninhalte oder Protokolle zusammen mit Titeln, Exitcodes oder Quell-URLs zurück. Code Mode erhält das vollständige Ergebnis und kann es filtern oder zusammenführen. Überschreitet das endgültige Ergebnis von `exec` das Modellbudget, gibt der Host eine Vorschau zurück. Sitzungen mit Asset-Zugriff erhalten auch eine URL für das vollständige Ergebnis, das sich mit `assets` durchsuchen lässt. Begrenze JSON-Ergebnisse vor der Rückgabe auf 8 MiB.
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

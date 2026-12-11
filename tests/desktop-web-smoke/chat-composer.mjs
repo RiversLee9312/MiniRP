@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
+  catalog,
   reply,
   longProvider,
   longModel,
@@ -108,14 +109,14 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
   assert.equal(titleRequests[0].model, "fixture-model");
-  assert.ok(titleRequests[0].tools.some(tool => tool.function.name === "set_room_title"));
+  assert.ok(Object.values(catalog(titleRequests[0])).flat().includes("set_room_title"));
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");
   assert.match(chatRequest.content, /A small fixture image\./);
   assert.match(chatRequest.content, /A short fixture recording\./);
   const trace = page.locator(".trace").filter({ hasText: "Test trace" }).last();
-  const traceSummary = trace.locator("summary");
+  const traceSummary = trace.locator(":scope > summary");
   if (await trace.getAttribute("open") !== null) await traceSummary.click();
   await traceSummary.hover();
   assert.equal(await traceSummary.evaluate((summary) =>

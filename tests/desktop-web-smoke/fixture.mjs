@@ -78,8 +78,19 @@ async function expectSignal(signal, message) {
   })]);
 }
 function assertSessionControls(request) {
-  assert.deepEqual(request.tools.map(tool => tool.function.name).sort(),
-    ["activate_skill", "cancel_call", "inbox_status", "outbox_status", "unwatch", "watch"]);
+  assert.deepEqual(request.tools.map(tool => tool.function.name).sort(), ["activate_skill", "exec"]);
+  assert.deepEqual(catalog(request).communications.sort(), ["cancel_call", "inbox_status", "outbox_status", "unwatch", "watch"]);
+}
+
+export function catalog(request) {
+  const description = request.tools?.find(tool => tool.function.name === "exec")?.function.description ?? "";
+  return JSON.parse(description.split("\nActive functions by skill: ")[1] ?? "{}");
+}
+
+function businessTool(call) {
+  if (call?.function.name !== "exec") return call?.function.name;
+  const { code } = JSON.parse(call.function.arguments);
+  return /^return await skills\["[^"]+"\]\["([^"]+)"\]/.exec(code)?.[1];
 }
 
 const service = createServer(async (request, response) => {
@@ -120,10 +131,16 @@ const service = createServer(async (request, response) => {
   if (JSON.stringify(user?.content || "").includes("Hello from the desktop test."))
     configuredChatRequest.resolve({ model: completion.model, effort: completion.reasoning_effort, content: user.content });
   const prompts = JSON.stringify(completion.messages);
-  const tools = completion.tools?.map((tool) => tool.function.name) ?? [];
+  const active = catalog(completion);
+  const tools = Object.values(active).flat();
   const call = (name, args) => {
+    const owner = Object.keys(active).find(id => active[id].includes(name));
+    const activate = name === "activate_skill";
+    if (!activate) assert.ok(owner, `${name} is unavailable in the Code Mode catalog.`);
+    const command = activate ? { name, arguments: JSON.stringify({ names: [args.name] }) } :
+      { name: "exec", arguments: JSON.stringify({ code: `return await skills[${JSON.stringify(owner)}][${JSON.stringify(name)}](${JSON.stringify(args)});` }) };
     chunk({ tool_calls: [{ index: 0, id: `fixture_${name}_${completion.messages.length}`, type: "function",
-      function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
+      function: command }] }, "tool_calls");
     response.end("data: [DONE]\n\n");
   };
   if (tools.includes("set_room_title") && prompts.includes("The user chose Generate title.")) {
@@ -149,7 +166,7 @@ const service = createServer(async (request, response) => {
       await presetInterview.promise;
       chunk({ content: "Choose the experience for this preset." }, "stop");
     } else {
-      const used = (name) => completion.messages.some((message) => message.tool_calls?.some((tool) => tool.function.name === name));
+      const used = (name) => completion.messages.some((message) => message.tool_calls?.some((tool) => businessTool(tool) === name));
       if (!used("configure_experience")) return call("configure_experience", { mode: "character", agentic_search: true });
       if (!tools.includes("write_library_entry")) return call("activate_skill", { name: "library" });
       const harborMarker = "The fixture bell rings at low tide.";
@@ -158,13 +175,13 @@ const service = createServer(async (request, response) => {
       const entry = prompts.match(/minirp:\/\/assets\/minirp\.knowledge\/[a-z0-9-]+\.[a-z0-9-]+/)?.[0];
       assert.ok(entry);
       if (!used("read_library_entry")) return call("read_library_entry", { asset_url: entry });
-      const read = JSON.parse(completion.messages.find(message => message.role === "tool" && message.name === "read_library_entry").content);
+      const read = JSON.parse(completion.messages.find(message => message.role === "tool" && message.tool_call_id?.startsWith("fixture_read_library_entry_")).content);
       assert.equal(read.asset_url, entry);
       assert.equal(read.category, "Locations");
       assert.ok(read.text_in_asset && !("text" in read));
       if (!tools.includes("grep")) return call("activate_skill", { name: "assets" });
       if (!used("grep")) return call("grep", { url: entry, pattern: harborMarker, literal: true });
-      assert.ok(completion.messages.some(message => message.role === "tool" && message.name === "grep" && message.content.includes(harborMarker)));
+      assert.ok(completion.messages.some(message => message.role === "tool" && message.tool_call_id?.startsWith("fixture_grep_") && message.content.includes(harborMarker)));
       if (!used("configure_date")) return call("configure_date", { mode: "plugin", initial_date: "2025-09-01" });
       if (!used("set_value")) return call("set_value", { path: "name", value: "Fixture preset" });
       if (!used("finish_preset_setup")) return call("finish_preset_setup", {});
@@ -209,7 +226,7 @@ const service = createServer(async (request, response) => {
   if (tools.includes("room_progress")) {
     const name = prompts.includes("Your character is Ada") ? "Ada" : "Bryn";
     const last = completion.messages.at(-1);
-    const previous = completion.messages.at(-2)?.tool_calls?.[0]?.function.name;
+    const previous = businessTool(completion.messages.at(-2)?.tool_calls?.[0]);
     if (tools.includes("room_ready")) modelFailures.push("Room preparation offered a separate readiness tool.");
     if (last?.role !== "tool") {
       readinessCalls.push(name + " progress");
@@ -233,7 +250,7 @@ const service = createServer(async (request, response) => {
     return call("room_progress", { percent: 100 });
   }
   if (tools.includes("delete_ensemble_chat") && prompts.includes("Archive the bridge and open a workshop.")) {
-    const previous = completion.messages.at(-2)?.tool_calls?.[0]?.function.name;
+    const previous = businessTool(completion.messages.at(-2)?.tool_calls?.[0]);
     if (completion.messages.at(-1)?.role !== "tool") return call("delete_ensemble_chat", { chat: bridgeSceneId });
     if (previous === "delete_ensemble_chat") return call("create_ensemble_chat", { name: "Workshop", members: ["ada"] });
     chunk({ content: "The bridge was archived and the workshop opened." }, "stop");
@@ -268,7 +285,7 @@ const service = createServer(async (request, response) => {
       }
     }
     const sent = completion.messages.at(-2)?.tool_calls?.some((tool) =>
-      tool.function.name === "chat_send" && tool.function.arguments.includes("Bryn carried the report to the lab."));
+      businessTool(tool) === "chat_send" && tool.function.arguments.includes("Bryn carried the report to the lab."));
     if (sent && completion.messages.at(-1)?.role === "tool") labAnswered.resolve();
     chunk({ content: "Private fixture response." }, "stop");
     response.end("data: [DONE]\n\n");
@@ -282,7 +299,7 @@ const service = createServer(async (request, response) => {
     quotedModelRequest.resolve(user.content);
     if (completion.messages.at(-1)?.role !== "tool") {
       chunk({ tool_calls: [{ index: 0, id: "fixture_activate", type: "function",
-        function: { name: "activate_skill", arguments: '{"name":"interactive-ui"}' } }] }, "tool_calls");
+        function: { name: "activate_skill", arguments: '{"names":["interactive-ui"]}' } }] }, "tool_calls");
     } else {
       const rows = Array.from({ length: 24 }, (_, i) => `Text("Row ${i}")`).join(", ");
       chunk({ content: [

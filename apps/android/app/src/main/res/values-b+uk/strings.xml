@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Завантаження рівнів міркувань…</string>
     <string name="thinking_effort_load_failed">Не вдалося завантажити рівні міркувань.</string>
     <string name="context_size">Розмір контексту</string>
+    <string name="context_size_range">Введіть від %1$d до %2$d токенів.</string>
     <string name="max_output">Максимальний вивід</string>
     <string name="no_provider_configured">Додайте провайдера, щоб вибрати модель.</string>
     <string name="provider_saved">Провайдера збережено</string>

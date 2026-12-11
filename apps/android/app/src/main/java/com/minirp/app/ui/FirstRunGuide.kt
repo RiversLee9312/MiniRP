@@ -23,11 +23,15 @@ import androidx.navigation.toRoute
 import com.minirp.app.R
 import kotlinx.serialization.Serializable
 
-@Serializable
 internal enum class SetupStep { Welcome, Provider, Model, Media, Effort, Preferences }
 
 @Serializable
-internal data class SetupPage(val step: SetupStep, val tier: AgentModelTier = AgentModelTier.Primary) {
+internal data class SetupPage(private val stepName: String, private val tierId: String) {
+    constructor(step: SetupStep, tier: AgentModelTier = AgentModelTier.Primary) : this(step.name, tier.id)
+
+    val step: SetupStep get() = SetupStep.valueOf(stepName)
+    val tier: AgentModelTier get() = AgentModelTier.entries.first { it.id == tierId }
+
     fun next(): SetupPage? = when (step) {
         SetupStep.Welcome -> SetupPage(SetupStep.Provider)
         SetupStep.Provider -> SetupPage(SetupStep.Model)
@@ -108,7 +112,9 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
     }
 
     val screen: @Composable (NavBackStackEntry) -> Unit = { entry ->
-        val (step, tier) = entry.toRoute<SetupPage>()
+        val page = entry.toRoute<SetupPage>()
+        val step = page.step
+        val tier = page.tier
         val choice = choiceFor(tier)
         var modelSearch by rememberSaveable(provider?.id, tier) { mutableStateOf("") }
         val title = when (step) {
@@ -146,7 +152,7 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
                     SetupStep.Media -> true
                     else -> primary != null && (effortLevels != null || effortLoadFailed)
                 }) {
-                    val next = SetupPage(step, tier).next()
+                    val next = page.next()
                     if (next != null) navigation.pushPage(next)
                     else if (provider != null && primary != null) {
                         val (models, media) = setupAssignments(

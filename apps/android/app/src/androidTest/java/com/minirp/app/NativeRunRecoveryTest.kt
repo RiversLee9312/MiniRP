@@ -25,10 +25,8 @@ class NativeRunRecoveryTest {
         File(context.filesDir, "workspace/presets").apply { mkdirs() }.resolve("$preset.json")
             .writeText("""{"name":"Run recovery fixture"}""")
         MockWebServer().use { server ->
-            val call = JSONObject().put("id", "staged-subtitle").put("index", 0)
-                .put("function", JSONObject().put("name", "set_value")
-                    .put("arguments", JSONObject().put("path", "subtitle").put("value", Subtitle).toString()))
-            server.enqueue(stream(JSONObject().put("tool_calls", JSONArray().put(call))))
+            val args = JSONObject().put("path", "subtitle").put("value", Subtitle)
+            server.enqueue(stream(CodeModeFixture.delta("staged-subtitle", "set_value", args)))
             server.enqueue(stream(JSONObject().put("reasoning_content", Thought), keepOpen = true))
             server.start()
             val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())

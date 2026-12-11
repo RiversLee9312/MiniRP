@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 internal class TranscriptPins(
-    val headers: List<PinnedTrace>,
+    val headers: State<List<PinnedTrace>>,
+    val pinnedIds: State<List<String>>,
     val itemsByKey: Map<String, TimelineItem>,
     val groupEnds: Map<String, Int>,
     val headingHeights: Map<String, Int>,
@@ -31,17 +32,19 @@ internal class TranscriptPins(
 internal fun rememberTranscriptPins(
     list: LazyListState, entries: List<TimelineItem>, expanded: Map<String, Boolean>,
 ): TranscriptPins {
-    val itemsByKey = remember(entries) { entries.associateBy { it.id } }
-    val groupEnds = remember(entries) {
-        buildMap {
-            entries.forEachIndexed { index, entry ->
-                when (entry) {
-                    is TimelineItem.ActivityHeader -> put(entry.id, index)
-                    is TimelineItem.ActivityStep -> put(entry.group.id, index)
-                    else -> Unit
-                }
+    val (itemsByKey, groupEnds) = remember(entries) {
+        val activityRows = mutableMapOf<String, TimelineItem>()
+        val ends = mutableMapOf<String, Int>()
+        entries.forEachIndexed { index, entry ->
+            val group = when (entry) {
+                is TimelineItem.ActivityHeader -> entry.id
+                is TimelineItem.ActivityStep -> entry.group.id
+                else -> return@forEachIndexed
             }
+            activityRows[entry.id] = entry
+            ends[group] = index
         }
+        activityRows to ends
     }
     val headingHeight = with(LocalDensity.current) { traceHeadingMinHeight.roundToPx() }
     val headingHeights = remember(headingHeight) { mutableStateMapOf<String, Int>() }
@@ -49,7 +52,7 @@ internal fun rememberTranscriptPins(
         if (size.height == headingHeight) headingHeights.remove(id)
         else headingHeights[id] = size.height
     }
-    val pinned by
+    val pinned =
         remember(list, itemsByKey, groupEnds, expanded, headingHeights, headingHeight) {
             derivedStateOf {
                 val layout = list.layoutInfo
@@ -88,7 +91,11 @@ internal fun rememberTranscriptPins(
                 }
             }
         }
-    return TranscriptPins(pinned, itemsByKey, groupEnds, headingHeights, headingHeight, ::measureHeading)
+    // Only the overlay needs per-frame offsets. Inline rows react when a header changes ownership.
+    val pinnedIds = remember(pinned) {
+        derivedStateOf(structuralEqualityPolicy()) { pinned.value.map { it.item.id } }
+    }
+    return TranscriptPins(pinned, pinnedIds, itemsByKey, groupEnds, headingHeights, headingHeight, ::measureHeading)
 }
 
 @Composable
@@ -99,7 +106,7 @@ internal fun BoxScope.PinnedTranscriptHeaders(
     onToggleGroup: (TraceHeader) -> Unit,
     onToggleStep: (TimelineItem.ActivityStep) -> Unit,
 ) {
-    val pinned = pins.headers
+    val pinned by pins.headers
     // Keep just the departing background alive until its exit completes. The real row
     // regains its label, semantics and gestures as soon as it leaves the pinned stack.
     val retained = remember(list) { mutableStateMapOf<String, PinnedTrace>() }

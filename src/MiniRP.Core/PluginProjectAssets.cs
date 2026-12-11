@@ -21,110 +21,198 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             throw new UnauthorizedAccessException("Plugin draft Assets are read-only for PresetAgent. Send the change to the project's PluginAgent.");
     }
 
+    private const string HandlePrefix = "minirp://assets/minirp.draft/file-";
+    private readonly AgentAssetStorage backing = storage.ForDraft();
+
+    internal static bool IsHandle(string url) => url.StartsWith(HandlePrefix, StringComparison.Ordinal) &&
+        WorkspaceIds.IsValid(url[HandlePrefix.Length..]);
+
     internal const string Instructions = """
-        Start with plugin_file_list. Read and edit existing files through their listed Asset URLs using assets.
-        Create a new text file with plugin_file_add(path, text). To link an existing Asset, use plugin_file_add(path, url).
-        Link each module at the path its import resolves to. To replace a file association, unlink it first.
-        Unlinking a path keeps the original Asset.
+        Use plugin_file_list to find paths and open URLs. Use plugin_file_open(path) to get a writable Asset URL for an existing file.
+        To add a file, create or find a source Asset and call plugin_file_add(path, url). It copies the bytes into the draft and opens the new file.
+        Use assets to read, edit or watch open file URLs. Close each URL when done, or close by path to close every URL for a file or directory.
+        Close "." to close every file before debugging, previewing, verifying or publishing. Removing a draft path keeps the original source Asset.
         """;
 
     internal static JsonArray Definitions() => new(
-        Tools.Define("plugin_file_list", "List draft paths and their Asset URLs. Use next_offset for more files.",
+        Tools.Define("plugin_file_list", "List draft paths and their currently open Asset URLs. Use next_offset for more files.",
             new() { ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }),
-        Tools.Define("plugin_file_add", "Create a text file or link an existing Asset at a new relative draft path. Supply text or url.",
-            new() { ["path"] = Tools.String(), ["url"] = Tools.String(), ["text"] = Tools.String(),
-                ["mime"] = Tools.String("Optional for new text files.") }, "path"),
-        Tools.Define("plugin_file_remove", "Unlink an Asset URL from the draft. Omit path to unlink all occurrences. The Asset is kept.",
-            new() { ["url"] = Tools.String(), ["path"] = Tools.String() }, "url"));
+        Tools.Define("plugin_file_add", "Copy an existing Asset URL into a new relative draft path and return its open file URL.",
+            new() { ["path"] = Tools.String(), ["url"] = Tools.String() }, "path", "url"),
+        Tools.Define("plugin_file_open", "Open an existing draft file for reading, writing, and watching. Returns a new Asset URL.",
+            new() { ["path"] = Tools.String() }, "path"),
+        Tools.Define("plugin_file_close", "Close one open Asset URL or all URLs for a relative file or directory path. Use . to close all files.",
+            new() { ["path"] = Tools.String(), ["url"] = Tools.String() }),
+        Tools.Define("plugin_file_remove", "Remove a file from the draft by path or open Asset URL. The original source Asset is kept.",
+            new() { ["path"] = Tools.String(), ["url"] = Tools.String() }));
 
-    internal async Task<JsonNode?> Execute(string tool, JsonObject args, CancellationToken ct)
+    private JsonObject State() => JsonValues.ParseObject(db.Get(Key) ?? "{}");
+
+    internal bool HasHandle(string url) => IsHandle(url) && State().GetObject("open").ContainsKey(url);
+
+    private (string Path, string Asset) Handle(string url)
+    {
+        var state = State();
+        var path = IsHandle(url) ? state.GetObject("open").GetString(url) : "";
+        var asset = state.GetObject("files").GetString(path);
+        return path.Length > 0 && asset.Length > 0 ? (path, asset) :
+            throw new UnauthorizedAccessException("This draft file URL is closed or unavailable. Open the file again.");
+    }
+
+    private static string Source(string url) => "minirp://hooks/minirp.draft/file-" + url[HandlePrefix.Length..];
+
+    internal PluginRuntime.AssetContent Open(string url) => backing.Open(Handle(url).Asset) with { ChangeEvent = Source(url) };
+
+    internal PluginRuntime.AssetWatchState Watch(string url)
+    {
+        var (_, asset) = Handle(url);
+        var file = backing.Find(asset) ?? throw new FileNotFoundException("The draft file is unavailable.");
+        return new(url, Source(url), file.GetString("id"), "write", file["size"]?.GetValue<long>());
+    }
+
+    internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct) =>
+        Update(url, (asset, token) => backing.Edit(method, asset, args, token), ct);
+
+    internal Task<JsonObject> Import(string url, Stream input, CancellationToken ct) =>
+        Update(url, (asset, token) => backing.Import(asset, input, token), ct);
+
+    private async Task<JsonObject> Update(string url, Func<string, CancellationToken, Task<JsonObject>> write, CancellationToken ct)
     {
         await fileGate.WaitAsync(ct);
-        try { return await EditFiles(tool, args, ct); }
+        try
+        {
+            var (path, asset) = Handle(url);
+            var result = await write(asset, ct);
+            result["url"] = url;
+            result["path"] = path;
+            return result;
+        }
         finally { fileGate.Release(); }
     }
 
-    private async Task<JsonNode?> EditFiles(string tool, JsonObject args, CancellationToken ct)
+    internal async Task<JsonNode?> Execute(string tool, JsonObject args, CancellationToken ct, Action<string>? unwatch = null)
     {
-        var files = await Files(ct);
-        var path = args.GetString("path");
-        var url = args.GetString("url");
-        switch (tool)
+        await fileGate.WaitAsync(ct);
+        try
         {
-            case "plugin_file_list":
-                var offset = Math.Max(0, args.GetInt32("offset"));
-                var limit = Math.Clamp(args.GetInt32("limit", 20), 1, 50);
-                var page = files.OrderBy(item => item.Key, StringComparer.Ordinal).Skip(offset).Take(limit + 1).ToArray();
-                return new JsonObject
-                {
-                    ["files"] = new JsonArray(page.Take(limit).Select(item => (JsonNode?)new JsonObject
-                        { ["path"] = item.Key, ["url"] = JsonValues.Clone(item.Value) }).ToArray()),
-                    ["next_offset"] = page.Length > limit ? JsonValue.Create(offset + limit) : null
-                };
-            case "plugin_file_add":
-                return await AddFile(files, path, url, args, ct);
-            case "plugin_file_remove":
-                var matches = files.Where(item => JsonValues.GetText(item.Value) == url &&
-                    (path.Length == 0 || item.Key == path)).Select(item => item.Key).ToArray();
-                foreach (var match in matches) files.Remove(match);
-                if (matches.Length > 0) Save(files);
-                return new JsonObject { ["url"] = url, ["removed"] = matches.Length };
-            default:
-                throw new InvalidOperationException("Unknown plugin draft file tool.");
+            var state = await Files(ct);
+            var files = state.GetObject("files");
+            var opened = state.GetObject("open");
+            var path = args.GetString("path");
+            var url = args.GetString("url");
+            switch (tool)
+            {
+                case "plugin_file_list":
+                    var offset = Math.Max(0, args.GetInt32("offset"));
+                    var limit = Math.Clamp(args.GetInt32("limit", 20), 1, 50);
+                    var page = files.OrderBy(item => item.Key, StringComparer.Ordinal).Skip(offset).Take(limit + 1).ToArray();
+                    return new JsonObject
+                    {
+                        ["files"] = new JsonArray(page.Take(limit).Select(item => (JsonNode?)new JsonObject
+                        {
+                            ["path"] = item.Key,
+                            ["open_urls"] = new JsonArray(opened.Where(entry => JsonValues.GetText(entry.Value) == item.Key)
+                                .Select(entry => (JsonNode?)JsonValue.Create(entry.Key)).ToArray())
+                        }).ToArray()),
+                        ["next_offset"] = page.Length > limit ? JsonValue.Create(offset + limit) : null
+                    };
+                case "plugin_file_add":
+                    ValidatePath(path);
+                    if (url.Length == 0 || args.ContainsKey("text") || args.ContainsKey("mime"))
+                        throw new ArgumentException("Supply a path and an existing Asset URL.");
+                    if (files.Any(item => PathsConflict(item.Key, path)))
+                        throw new ArgumentException("The draft path conflicts with an existing path. Remove the existing file first.");
+                    return await OpenFile(state, path, open(url, new()), ct);
+                case "plugin_file_open":
+                    ValidatePath(path);
+                    var asset = files.GetString(path);
+                    if (asset.Length == 0) throw new FileNotFoundException("The draft has no file at that path.");
+                    return await OpenFile(state, path, backing.Find(asset) is null ? open(asset, new()) : null, ct);
+                case "plugin_file_close":
+                    if ((path.Length == 0) == (url.Length == 0))
+                        throw new ArgumentException("Supply one open Asset URL or one file or directory path.");
+                    if (url.Length > 0 && !IsHandle(url)) throw new ArgumentException("Use a draft file URL.");
+                    if (path.Length > 0)
+                    {
+                        path = path.EndsWith('/') ? path[..^1] : path;
+                        if (path != ".") ValidatePath(path);
+                    }
+                    var closed = Close(opened, item => url.Length > 0 ? item.Key == url :
+                        path == "." || JsonValues.GetText(item.Value) == path ||
+                        JsonValues.GetText(item.Value).StartsWith(path + "/", StringComparison.Ordinal));
+                    Save(state);
+                    foreach (var entry in closed) unwatch?.Invoke(entry.GetString("url"));
+                    return new JsonObject { ["closed"] = closed };
+                case "plugin_file_remove":
+                    if (path.Length > 0) ValidatePath(path);
+                    if (path.Length == 0 && url.Length == 0) throw new ArgumentException("Supply a draft file path or URL.");
+                    var selected = opened.GetString(url);
+                    var matches = files.Where(item => (path.Length == 0 || item.Key == path) &&
+                        (url.Length == 0 || item.Key == selected || JsonValues.GetText(item.Value) == url)).ToArray();
+                    var paths = matches.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+                    var revoked = Close(opened, item => paths.Contains(JsonValues.GetText(item.Value)));
+                    foreach (var entry in matches) files.Remove(entry.Key);
+                    var retired = matches.Select(entry => JsonValues.GetText(entry.Value)).Distinct()
+                        .Where(asset => backing.Find(asset) is not null && !files.Any(entry => JsonValues.GetText(entry.Value) == asset))
+                        .Select(backing.RemoveDraft);
+                    db.WriteInternal([(Key, JsonValues.Serialize(state)), .. retired]);
+                    foreach (var entry in revoked) unwatch?.Invoke(entry.GetString("url"));
+                    return new JsonObject { ["removed"] = matches.Length };
+                default:
+                    throw new InvalidOperationException("Unknown plugin draft file tool.");
+            }
         }
+        finally { fileGate.Release(); }
     }
 
-    private async Task<JsonObject> AddFile(JsonObject files, string path, string url, JsonObject args, CancellationToken ct)
+    private async Task<JsonObject> OpenFile(JsonObject state, string path, PluginRuntime.AssetContent? source, CancellationToken ct)
     {
-        ValidatePath(path);
-        var create = args.ContainsKey("text");
-        if (create == (url.Length > 0)) throw new ArgumentException("Supply either text or an existing Asset URL.");
-        if (!create)
-        {
-            _ = open(url, new());
-            if (files.GetString(path) == url) return FileReference(path, url);
-        }
-        if (files.Any(item => PathsConflict(item.Key, path)))
-            throw new ArgumentException("The draft path conflicts with an existing path. Remove the existing association first.");
-        if (!create)
-        {
-            files[path] = url;
-            Save(files);
-            return FileReference(path, url);
-        }
+        var url = HandlePrefix + WorkspaceIds.New();
+        state.GetObject("open")[url] = path;
+        if (source is null) Save(state);
+        else await StoreFile(state, path, source, ct);
+        return FileReference(path, url);
+    }
 
-        if (args["text"] is not JsonValue value || !value.TryGetValue<string>(out var text))
-            throw new ArgumentException("A new draft file needs UTF-8 text.");
-        var bytes = Encoding.UTF8.GetBytes(text);
-        var mime = Path.GetExtension(path).ToLowerInvariant() switch
+    private static JsonArray Close(JsonObject opened, Func<KeyValuePair<string, JsonNode?>, bool> predicate)
+    {
+        var closed = new JsonArray();
+        foreach (var entry in opened.Where(predicate).ToArray())
         {
-            ".json" => "application/json",
-            ".js" or ".mjs" => "text/javascript",
-            _ => "text/plain"
-        };
-        var asset = await storage.Create(new() { ["name"] = Path.GetFileName(path), ["mime"] = args.GetString("mime", mime) },
-            new(mime, bytes.Length, token => PluginRuntime.ReadBytes(bytes, token)), ct, created =>
-            {
-                files[path] = created;
-                return (Key, FileState(files, initialized: true));
-            });
-        return FileReference(path, asset.GetString("url"));
+            closed.AddNode(FileReference(JsonValues.GetText(entry.Value), entry.Key));
+            opened.Remove(entry.Key);
+        }
+        return closed;
+    }
+
+    internal async Task<JsonNode?> WithClosedFiles(Func<Task<JsonNode?>> action, CancellationToken ct)
+    {
+        await fileGate.WaitAsync(ct);
+        try
+        {
+            var openFiles = State().GetObject("open");
+            if (openFiles.Count > 0)
+                throw new ToolFailure("Close every open draft file before running this operation.", "draft_files_open",
+                    "execution", "Use plugin_file_close with a URL, path or . to close all open files.",
+                    new() { ["open_files"] = new JsonArray(openFiles.Select(item =>
+                        (JsonNode?)FileReference(JsonValues.GetText(item.Value), item.Key)).ToArray()) });
+            return await action();
+        }
+        finally { fileGate.Release(); }
     }
 
     internal async Task Stage(string destination, CancellationToken ct)
     {
-        JsonObject files;
-        await fileGate.WaitAsync(ct);
-        try { files = await Files(ct); }
-        finally { fileGate.Release(); }
+        var files = (await Files(ct)).GetObject("files");
         if (files.Count >= 256) throw new InvalidDataException("The draft has too many files.");
         var entries = files.Select(entry =>
         {
             ValidatePath(entry.Key);
-            try { return (Path: entry.Key, Asset: open(JsonValues.GetText(entry.Value), new())); }
+            var url = JsonValues.GetText(entry.Value);
+            try { return (Path: entry.Key, Asset: backing.Find(url) is null ? open(url, new()) : backing.Open(url)); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                throw new IOException($"The Asset for '{entry.Key}' is unavailable. Link an accessible Asset before building.", error);
+                throw new IOException($"The Asset for '{entry.Key}' is unavailable. Add an accessible Asset before building.", error);
             }
         }).ToArray();
         long total = 0;
@@ -145,9 +233,11 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     private async Task<JsonObject> Files(CancellationToken ct)
     {
-        var state = JsonValues.ParseObject(db.Get(Key) ?? "{}");
+        var state = State();
+        if (state["files"] is not JsonObject) state["files"] = new JsonObject();
+        if (state["open"] is not JsonObject) state["open"] = new JsonObject();
+        if (state.GetBoolean("initialized")) return state;
         var files = state.GetObject("files");
-        if (state.GetBoolean("initialized")) return files;
         var initial = Directory.Exists(LegacySource) ? LegacyFiles() : StarterFiles();
         foreach (var (path, source) in initial)
         {
@@ -156,19 +246,21 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             ValidatePath(path);
             if (files.Any(item => PathsConflict(item.Key, path)))
                 throw new InvalidDataException("The legacy draft has conflicting file paths.");
-            var asset = await storage.Create(new() { ["name"] = Path.GetFileName(path) }, source, ct);
-            files[path] = asset.GetString("url");
-            Save(files, initialized: false);
+            await StoreFile(state, path, source, ct);
         }
-        Save(files);
-        return files;
+        state["initialized"] = true;
+        Save(state);
+        return state;
     }
 
-    private void Save(JsonObject files, bool initialized = true) =>
-        db.Write(Key, FileState(files, initialized), internalWrite: true);
+    private Task<JsonObject> StoreFile(JsonObject state, string path, PluginRuntime.AssetContent source, CancellationToken ct) =>
+        backing.Create(new() { ["name"] = Path.GetFileName(path) }, source, ct, asset =>
+        {
+            state.GetObject("files")[path] = asset;
+            return (Key, JsonValues.Serialize(state));
+        });
 
-    private static string FileState(JsonObject files, bool initialized) =>
-        JsonValues.Serialize(new JsonObject { ["initialized"] = initialized, ["files"] = files.DeepClone() });
+    private void Save(JsonObject state) => db.Write(Key, JsonValues.Serialize(state), internalWrite: true);
 
     private IEnumerable<(string Path, PluginRuntime.AssetContent Asset)> StarterFiles()
     {

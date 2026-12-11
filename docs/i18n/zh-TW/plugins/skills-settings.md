@@ -14,7 +14,9 @@
 
 可給技能和工具提供面向使用者的 `title`。在 `i18n.locales` 中使用 `/skills/0/title` 或 `/skills/0/tools/0/title` 翻譯標題。模型呼叫、外掛 Action 和歸檔繼續使用穩定的 `name`。
 
-智能體先看到技能說明，透過 `activate_skill` 啟用後，下一次模型請求才包含這個技能的工具。模型呼叫工具時，宿主呼叫其宣告的 Action，並提供 `event.name = "skill.tool"` 以及 `skill`、`tool`、`arguments`。外掛也可以透過 `actions.invoke` 呼叫同一個 Action URL。此時處理器收到 `actions.invoke` 事件，按普通 Action 授權處理。`skills[].hooks` 可繫結 `skill.activated`、`turn.started`、`turn.finished`、`tool.started`、`tool.finished`。回呼值統一寫本包 Actions Hook URL。
+智能體先看到技能說明。透過 `activate_skill` 啟用後，下一次模型請求即可呼叫該技能的工具。模型呼叫工具時，宿主呼叫其宣告的 Action，並提供 `event.name = "skill.tool"` 以及 `skill`、`tool`、`arguments`。外掛也可以透過 `actions.invoke` 呼叫同一個 Action URL。此時處理器收到 `actions.invoke` 事件，按普通 Action 授權處理。`skills[].hooks` 可繫結 `skill.activated`、`turn.started`、`turn.finished`、`tool.started`、`tool.finished`。回呼值統一寫本包 Actions Hook URL。
+
+Code Mode 預設啟用。基礎系統提示包含使用指引，第一個請求即可用 `exec` 在全新的 V8 隔離環境中執行 JavaScript。用 `activate_skill({names: ["skill-id"]})` 一次載入多個技能的說明，從下個請求起在 `exec` 中呼叫對應工具。`skills[skillId][toolName](args)` 和 `inspect_skill(skillId)` 都會回傳 Promise。內建 Code Mode 知識庫提供完整指南。
 
 `returnType` 預設是 `"json"`。宣告 `"asset-url"` 時，處理器直接返回一個 Asset URL 字串或字串陣列，例如 `return [api.assets.url("report"), api.assets.url("cover")]`。宿主檢查外掛能否存取每個資源，向呼叫該工具的智能體會話 授權，並在每次讀取時複查簽名、可見性和預設作用域。
 

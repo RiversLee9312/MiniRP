@@ -119,6 +119,9 @@ internal sealed partial class EnsembleConversation
     private string PrivatePeer(JsonNode? chat) => chat.GetString("group") == PrivateGroup
         ? chat.GetObject("members").Select(entry => entry.Key).FirstOrDefault(member => member != PlayerId) ?? ""
         : "";
+    internal string? PrivateRoute(string recipient) => recipient.Length == 0 ? null : ActiveChats
+        .FirstOrDefault(chat => PrivatePeer(chat) == recipient &&
+            chat.GetObject("members").Count == 2 && chat.GetObject("members").ContainsKey(PlayerId))?.GetString("id");
     public bool IsPrivateChat(string id)
     {
         lock (SyncRoot) return Chats.Concat(ArchivedChats).Any(chat =>
@@ -242,7 +245,7 @@ internal sealed partial class EnsembleConversation
 
     public JsonObject Post(string chatId, string participant, string role, string text, JsonArray? attachments = null,
         Action<JsonObject, string>? publish = null, string? blockId = null, string interaction = "", string? locale = null,
-        string? speaker = null, bool copilot = false)
+        string? speaker = null, bool copilot = false, bool privateAudience = false)
     {
         var chat = Chat(chatId);
         if (participant.Length > 0) RequireParticipation(chat, participant);
@@ -263,7 +266,7 @@ internal sealed partial class EnsembleConversation
             .Where(member => member != participant && IsEnabled(member) && IsPresent(chat, member) &&
                 (chat.GetString("group") != PrivateGroup || member != PlayerId))
             .Select(member => (JsonNode?)JsonValue.Create(member)).ToArray());
-        if (participant.Length > 0 && (participant != PlayerId || copilot)) item["_deliver_env"] = true;
+        if (!privateAudience && participant.Length > 0 && (participant != PlayerId || copilot)) item["_deliver_env"] = true;
         if (interaction.Length > 0) item["_deliver_interaction"] = interaction;
         if (!string.IsNullOrEmpty(locale)) item["_deliver_locale"] = locale;
         publish?.Invoke(item, text);

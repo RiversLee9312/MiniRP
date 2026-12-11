@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">در حال بارگیری سطوح تفکر…</string>
     <string name="thinking_effort_load_failed">بارگیری سطوح تفکر ممکن نیست.</string>
     <string name="context_size">اندازه زمینه</string>
+    <string name="context_size_range">بین %1$d تا %2$d توکن وارد کنید.</string>
     <string name="max_output">حداکثر خروجی</string>
     <string name="no_provider_configured">برای انتخاب مدل، ارائه‌دهنده‌ای اضافه کنید.</string>
     <string name="provider_saved">ارائه‌دهنده ذخیره شد</string>

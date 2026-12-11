@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Načítání úrovní přemýšlení…</string>
     <string name="thinking_effort_load_failed">Úrovně přemýšlení se nepodařilo načíst.</string>
     <string name="context_size">Velikost kontextu</string>
+    <string name="context_size_range">Zadejte %1$d až %2$d tokenů.</string>
     <string name="max_output">Maximální výstup</string>
     <string name="no_provider_configured">Přidejte poskytovatele a vyberte model.</string>
     <string name="provider_saved">Poskytovatel uložen</string>

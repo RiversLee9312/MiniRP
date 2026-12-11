@@ -115,10 +115,10 @@ public sealed class PresetExtensionFlowTests
         engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = opened.GetString("preset") });
         var reopened = await Until(engine, "preset_opened", scripts);
         var blocks = reopened.GetArray("blocks");
-        var reply = blocks.Single(block => block.GetString("kind") != "reply_end");
+        var reply = blocks.Single(block => block.GetString("kind") != "reply_end" && block.GetString("tool") != "activate_skill");
         var boundary = blocks.Single(block => block.GetString("kind") == "reply_end");
         Assert.AreEqual("你想创造一个什么样的世界？", reply.GetString("content"));
-        Assert.AreEqual(reply.GetString("id"), boundary.GetString("first_block"));
+        Assert.AreEqual(blocks.First().GetString("id"), boundary.GetString("first_block"));
         Assert.AreEqual(reply.GetString("content"), boundary.GetString("reply"));
         Assert.AreNotEqual("", boundary.GetString("version"));
         Assert.AreEqual("", engine.Workspace.ChatId);
@@ -191,23 +191,18 @@ public sealed class PresetExtensionFlowTests
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = "character.json", ["mime"] = "application/json" }) });
 
         var model = await NextModel(engine, scripts);
-        var request = JsonValues.ParseObject(model.GetString("body"));
-        var tools = request.GetArray("tools");
-        var names = tools.Select(tool => tool.GetObject("function").GetString("name")).ToArray();
-        CollectionAssert.Contains(names, "search");
-        CollectionAssert.Contains(names, "open_url");
-        CollectionAssert.DoesNotContain(names, "real_search");
-        CollectionAssert.DoesNotContain(names, "real_fetch");
+        Assert.IsTrue(Offers(model, "search"));
+        Assert.IsTrue(Offers(model, "open_url"));
+        Assert.IsFalse(Offers(model, "real_search"));
+        Assert.IsFalse(Offers(model, "real_fetch"));
         StringAssert.Contains(model.GetString("body"), MessageAttachments.AssetPrefix + id);
 
         ReplyTool(engine, model, "activate_skill", new() { ["name"] = "container" });
         var withContainer = await NextModel(engine, scripts);
-        Assert.IsTrue(JsonValues.ParseObject(withContainer.GetString("body")).GetArray("tools")
-            .Any(tool => tool.GetObject("function").GetString("name") == "export_asset"));
+        Assert.IsTrue(Offers(withContainer, "export_asset"));
         ReplyTool(engine, withContainer, "activate_skill", new() { ["name"] = "curl" });
         var withCurl = await NextModel(engine, scripts);
-        Assert.IsTrue(JsonValues.ParseObject(withCurl.GetString("body")).GetArray("tools")
-            .Any(tool => tool.GetObject("function").GetString("name") == "curl"));
+        Assert.IsTrue(Offers(withCurl, "curl"));
         ReplyTool(engine, withCurl, "activate_skill", new() { ["name"] = "view_asset" });
         ReplyTool(engine, await NextModel(engine, scripts), "grep",
             new() { ["url"] = MessageAttachments.AssetPrefix + id, ["pattern"] = "blue lantern" });
@@ -252,6 +247,7 @@ public sealed class PresetExtensionFlowTests
     {
         var root = NewRoot();
         await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
         var initialPreset = engine.Workspace.PresetId;
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "create_preset", ["name"] = "New preset", ["open"] = true, ["interview"] = false });
@@ -266,17 +262,8 @@ public sealed class PresetExtensionFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["preset"] = preset, ["agent"] = "preset",
             ["text"] = "Create an undersea research station preset called Pelagic." });
         var first = await Until(engine, "http_request");
-        var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject
-        {
-            ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject
-            {
-                ["id"] = "name", ["type"] = "function",
-                ["function"] = new JsonObject { ["name"] = "set_value", ["arguments"] = """{"path":"name","value":"Pelagic"}""" }
-            }) }
-        }) };
-        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = first.GetString("id"), ["done"] = true,
-            ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
-        var second = await Until(engine, "http_request");
+        ReplyTool(engine, first, "set_value", new() { ["path"] = "name", ["value"] = "Pelagic" });
+        var second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "staged");
         Reply(engine, second, "Pelagic is ready.");
         var changed = await Until(engine, "preset_config");
@@ -358,6 +345,7 @@ public sealed class PresetExtensionFlowTests
             File.WriteAllText(Path.Combine(folder, "tall.bin"), "portrait");
         });
         const string background = "minirp://assets/test.owned/scene";
+        using var scripts = new PluginScripts();
         foreach (var archive in new[] { PackBackground("owned", preset), PackBackground("foreign", Guid.NewGuid().ToString()) })
         {
             engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
@@ -371,7 +359,7 @@ public sealed class PresetExtensionFlowTests
         async Task<JsonObject> Call(string tool, JsonObject args)
         {
             ReplyTool(engine, request, tool, args);
-            return request = await Until(engine, "http_request");
+            return request = await NextModel(engine, scripts);
         }
         var listed = Result(await Call("list_chat_backgrounds", new()));
         StringAssert.Contains(listed, background);

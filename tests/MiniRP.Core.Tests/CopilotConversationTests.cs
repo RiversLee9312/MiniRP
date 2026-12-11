@@ -181,6 +181,130 @@ public sealed class CopilotConversationTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CopilotExplicitPrivateAudienceNeverFallsBackToSharedScene(bool privateRoute)
+    {
+        var root = NewRoot();
+        var preset = WriteEnsemblePreset(root);
+        var workspace = new Workspace(root, seedDefaultPreset: false);
+        workspace.Select(preset, null);
+        var config = (JsonObject)workspace.Config.DeepClone();
+        config["agentic_search"] = false;
+        config["copilot"] = new JsonObject { ["enabled"] = true };
+        config.GetObject("ensemble")["private_chat_group"] = privateRoute
+            ? new JsonObject { ["name"] = "Private fixture", ["prompt"] = "Private exchanges stay with their audience." } : null;
+        workspace.CommitConfig(config);
+        workspace.Chat["_copilot"] = new JsonObject { ["started"] = true };
+        workspace.Save();
+        var room = workspace.ChatId;
+
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        const string blocked = "fixture-silver-magnet";
+        const string delivered = "fixture-ceramic-needle";
+        var events = new List<JsonObject>();
+        Configure(engine);
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
+        async Task<JsonObject> Next(string kind, Func<JsonObject, bool>? match = null)
+        {
+            while (true)
+            {
+                foreach (var item in engine.Poll().OfType<JsonObject>())
+                {
+                    switch (item.GetString("kind"))
+                    {
+                        case "plugin_script" or "plugin_isolate_close": Process(engine, item, scripts, timeout.Token); break;
+                        case "http_request" when Offers(item, "room_progress"): CompletePreparation(engine, item); break;
+                        default: events.Add(item); break;
+                    }
+                }
+                var index = events.FindIndex(item => item.GetString("kind") == kind && (match is null || match(item)));
+                if (index >= 0)
+                {
+                    var item = events[index];
+                    events.RemoveAt(index);
+                    return item;
+                }
+                await Task.Delay(8, timeout.Token);
+            }
+        }
+
+        var loaded = await Next("loaded");
+        var shared = loaded.GetArray("ensemble_chats").First(chat => chat.GetString("private_participant").Length == 0).GetString("id");
+        await Next("copilot_state", item => item.GetBoolean("enabled"));
+        engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset,
+            ["text"] = "Tell Ada alone. Keep the shared scene out of it." });
+        Task<JsonObject> Copilot() => Next("http_request", item => Offers(item, "update_copilot_status"));
+        JsonObject ToolResult(JsonObject request) => JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body"))
+            .GetArray("messages").Last(item => item.GetString("role") == "tool").GetString("content"));
+        void Send(JsonObject request, string text, string audience, string? to = "ada")
+        {
+            var args = new JsonObject { ["chat"] = shared, ["text"] = text, ["audience"] = audience };
+            if (to is not null) args["to"] = to;
+            ReplyTool(engine, request, CodeMode.Name, new()
+            {
+                ["code"] = "try { return await skills.communications.chat_send(" + JsonValues.Serialize(args) +
+                    "); } catch (error) { return error.toolResult; }"
+            });
+        }
+        var turn = await Copilot();
+        var response = CopilotResponseId(turn);
+        ReplyTool(engine, turn, "update_copilot_status", new() { ["response_id"] = response, ["text"] = "I’ll check the private route." });
+        ReplyTool(engine, await Copilot(), CodeMode.Name, new() { ["code"] = """
+            try { return await skills.communications.chat_send({ audience: "private", to: "ada", text: null }); }
+            catch (error) { return error.toolResult; }
+            """ });
+        var invalid = await Copilot();
+        Assert.AreEqual("invalid_arguments", ToolResult(invalid).GetString("code"));
+        Send(invalid, blocked, "scene", to: null);
+        var rejected = await Copilot();
+        Assert.AreEqual("private_audience_required", ToolResult(rejected).GetString("code"));
+        // A private route does not depend on a public scene identifier.
+        var privateRequest = JsonValues.Serialize(new JsonObject { ["text"] = delivered, ["audience"] = "private", ["to"] = "ada" });
+        ReplyTool(engine, rejected, CodeMode.Name, new() { ["code"] =
+            "try { return await skills.communications.chat_send(" + privateRequest + "); } catch (error) { return error.toolResult; }" });
+        var retry = await Copilot();
+        var outcome = ToolResult(retry);
+        Assert.AreEqual(privateRoute, outcome.GetBoolean("sent"));
+        var ensemble = engine.Workspace.Chat.GetObject("ensemble");
+        Assert.DoesNotContain(blocked, JsonValues.Serialize(ensemble));
+        if (!privateRoute)
+        {
+            Assert.AreEqual("private_route_unavailable", outcome.GetString("code"));
+            Send(retry, delivered, "scene", to: null);
+            Assert.AreEqual("private_audience_required", ToolResult(await Copilot()).GetString("code"));
+            Assert.DoesNotContain(delivered, JsonValues.Serialize(ensemble));
+            return;
+        }
+
+        Assert.AreEqual("ada", outcome.GetString("to"));
+        var reopened = new Workspace(root, seedDefaultPreset: false);
+        reopened.Select(preset, room);
+        var recovered = new EnsembleConversation(reopened);
+        var privateChat = outcome.GetString("chat");
+        Assert.AreEqual("ada", recovered.PrivateParticipant(privateChat));
+        var message = recovered.Chat(privateChat).GetArray("messages").Single(item => item.GetString("content") == delivered);
+        CollectionAssert.AreEqual(new[] { "ada" }, message.GetArray("_deliver_to").Select(item => JsonValues.GetText(item)).ToArray());
+        Assert.IsFalse(message.GetBoolean("_deliver_env"));
+        Assert.DoesNotContain(delivered, JsonValues.Serialize(recovered.Chat(shared)));
+        Assert.DoesNotContain(delivered, JsonValues.Serialize(reopened.Chat.GetArray("messages")));
+
+        string Restored(string participant)
+        {
+            var model = new ModelClient(new HostPort(_ => { }), () => new Provider("fixture", "Fixture", "openai", "", "", "fixture"));
+            using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
+            recovered.RestoreDeliveries(participant, session);
+            recovered.RestoreRoomMail(participant, session);
+            return JsonValues.Serialize(new JsonArray(session.PendingSteers().Select(item => JsonValues.Clone(item.Input)).ToArray()));
+        }
+        StringAssert.Contains(Restored("ada"), delivered);
+        Assert.DoesNotContain(delivered, Restored("bryn"));
+        Assert.DoesNotContain(delivered, Restored(EnsembleConversation.EnvironmentAgent));
+    }
+
+    [TestMethod]
     public async Task CopilotCameraDoesNotMoveSpectatorsAndQuestionsSurviveReopening()
     {
         var root = NewRoot();
@@ -258,8 +382,8 @@ public sealed class CopilotConversationTests
                     return barrier.GetString("id") == id && pending.Count == 1 && JsonValues.GetText(pending[0]) == "bryn";
                 }
             }
-            while (!WaitingOnlyForBryn())
-                await Task.Delay(8, timeout.Token);
+            var confirmed = await Next("tool_end", item => item.GetString("name") == "ready_for_copilot" && WaitingOnlyForBryn());
+            StringAssert.Contains(confirmed.GetString("text"), "\"ready\":true");
             Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "ask_question")),
                 "Copilot must wait for the second character after the first character confirms.");
             if (omitBrynConfirmation)
@@ -342,7 +466,7 @@ public sealed class CopilotConversationTests
         var inFlight = await Model();
         Pause(true);
         await Next("room_pause", item => item.GetBoolean("paused"));
-        ReplyTool(engine, inFlight, "chat_send", new() { ["chat"] = bridge, ["text"] = "I search the lockers." });
+        ReplyTool(engine, inFlight, "chat_send", new() { ["chat"] = bridge, ["text"] = "I search the lockers.", ["audience"] = "scene" });
         Assert.IsTrue(engine.Workspace.Pacing.PlayerPaused);
         Pause(false);
         await Next("room_pause", item => !item.GetBoolean("paused"));
@@ -388,7 +512,7 @@ public sealed class CopilotConversationTests
         Assert.AreNotEqual(responseId, steerId);
         ReplyTool(engine, next, "update_copilot_status", new() { ["text"] = "I'll ask the crew.", ["response_id"] = steerId });
         ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = responseId });
-        ReplyTool(engine, await Model(), "chat_send", new() { ["chat"] = bridge, ["text"] = "Who has the key?" });
+        ReplyTool(engine, await Model(), "chat_send", new() { ["chat"] = bridge, ["text"] = "Who has the key?", ["audience"] = "scene" });
         await Next("ensemble_message", item => item.GetObject("item").GetString("content") == "Who has the key?");
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("preview") == "Who has the key?");
         ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = steerId });
@@ -612,11 +736,12 @@ public sealed class CopilotConversationTests
         });
         JsonObject question;
         var pauseObserved = false;
-        void ObservePause(JsonObject item) => pauseObserved |= item.GetString("kind") == "http_request" &&
+        bool IsPause(JsonObject item) => item.GetString("kind") == "http_request" && Offers(item, "inspect_world") &&
             item.GetString("body").Contains("Room playback paused.", StringComparison.Ordinal);
+        void ObservePause(JsonObject item) => pauseObserved |= IsPause(item);
         do { question = await Until(engine, "copilot_state", scripts, ObservePause); }
         while (question.GetObject("question").GetString("id").Length == 0);
-        if (!pauseObserved) await Until(engine, "http_request", scripts, ObservePause);
+        if (!pauseObserved) await Until(engine, "http_request", scripts, ObservePause, IsPause);
         Assert.IsTrue(pauseObserved, "EnvAgent receives the pause while Copilot is still waiting for the player.");
         var id = WorkspaceIds.New();
         Directory.CreateDirectory(Path.Combine(root, "attachments"));

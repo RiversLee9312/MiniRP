@@ -63,8 +63,7 @@ class PluginNavigationDuringGenerationTest {
         val firstQuestion = "What kind of world would you like to create?"
         val setupChoice = "One character without delegated search."
         fun toolCall(index: Int, name: String, arguments: String = "{}") =
-            JSONObject().put("index", index).put("id", "setup-$index").put("type", "function")
-                .put("function", JSONObject().put("name", name).put("arguments", arguments))
+            CodeModeFixture.call("setup-$index", name, JSONObject(arguments)).put("index", index)
         val server = MockWebServer()
         server.dispatcher =
             object : Dispatcher() {

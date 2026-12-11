@@ -8,8 +8,14 @@ import java.io.StringReader
 
 internal const val tracePreviewLength = 180
 internal const val tracePreviewLines = 4
+private const val traceJsonPreviewLines = 12
 
-internal data class TracePayloadText(val value: String, val json: List<TraceJsonField>? = null)
+internal data class TracePayloadText(
+    val value: String,
+    val json: List<TraceJsonField>? = null,
+    val collapsible: Boolean = value.length > tracePreviewLength ||
+        value.lineSequence().take(tracePreviewLines + 1).count() > tracePreviewLines,
+)
 
 internal data class TraceJsonField(
     val start: Int,
@@ -30,8 +36,14 @@ internal fun formatTracePayload(value: String): TracePayloadText {
         JsonReader(StringReader(value)).use { reader ->
             val output = StringBuilder(value.length)
             val fields = reader.appendValue(output, depth = 0)
-            if (reader.peek() == JsonToken.END_DOCUMENT) TracePayloadText(output.toString(), json = fields)
-            else TracePayloadText(value)
+            if (reader.peek() != JsonToken.END_DOCUMENT) return TracePayloadText(value)
+            val formatted = output.toString()
+            // Count only lines visible with long fields collapsed.
+            val lineBreaks = formatted.count { it == '\n' }
+            val foldedBreaks = fields.sumOf { field ->
+                (field.valueStart until field.end).count { formatted[it] == '\n' }
+            }
+            TracePayloadText(formatted, fields, collapsible = lineBreaks - foldedBreaks >= traceJsonPreviewLines)
         }
     } catch (_: IOException) {
         TracePayloadText(value)

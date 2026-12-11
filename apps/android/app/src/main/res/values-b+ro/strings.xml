@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Se încarcă nivelurile de gândire…</string>
     <string name="thinking_effort_load_failed">Nu s-au putut încărca nivelurile de gândire.</string>
     <string name="context_size">Dimensiunea contextului</string>
+    <string name="context_size_range">Introdu între %1$d și %2$d tokenuri.</string>
     <string name="max_output">Ieșire maximă</string>
     <string name="no_provider_configured">Adaugă un furnizor pentru a alege un model.</string>
     <string name="provider_saved">Furnizor salvat</string>

@@ -19,16 +19,20 @@ internal fun projectModelCatalog(current: ChatState, event: JSONObject): ChatSta
         error = null,
     )
     val discovered = changed.choices.associateBy { it.id }
+    val provider = current.providers.find { it.id == id }
     fun refresh(model: SavedModel): SavedModel {
         if (model.provider != id) return model
         val choice = discovered[model.choice.id] ?: return model
+        val refreshed = choice.copy(
+            contextWindow = choice.contextWindow.takeIf { it > 0 } ?: model.choice.contextWindow,
+            maxOutput = choice.maxOutput.takeIf { it > 0 } ?: model.choice.maxOutput,
+            effortLevels = choice.effortLevels ?: model.choice.effortLevels,
+            inputModalities = choice.inputModalities ?: model.choice.inputModalities,
+        )
         return model.copy(
-            choice = choice.copy(
-                contextWindow = choice.contextWindow.takeIf { it > 0 } ?: model.choice.contextWindow,
-                maxOutput = choice.maxOutput.takeIf { it > 0 } ?: model.choice.maxOutput,
-                effortLevels = choice.effortLevels ?: model.choice.effortLevels,
-                inputModalities = choice.inputModalities ?: model.choice.inputModalities,
-            ),
+            choice = refreshed,
+            contextWindowOverride = if (provider == null) model.contextWindowOverride
+                else model.contextWindowOverride.boundedContextWindow(refreshed.contextLimit(provider)),
             reasoningEffort = model.reasoningEffort.takeIf {
                 choice.effortLevels == null || it in choice.effortLevels
             }.orEmpty(),
@@ -54,6 +58,7 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
                 maxOutput = choice.maxOutput.takeIf { it > 0 } ?: provider.maxOutput,
             )
         ).put("input_modalities", choice.inputModalities?.let(::JSONArray))
+            .put("context_window_override", model.contextWindowOverride.boundedContextWindow(choice.contextLimit(provider)))
             .putMediaInput(model.mediaInput)
             .put("reasoning_effort", model.reasoningEffort.ifEmpty { choice.effortLevels.orEmpty().highestEffort() })
             .putCompaction(model.compaction)

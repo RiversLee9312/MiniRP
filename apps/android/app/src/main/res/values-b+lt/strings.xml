@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Įkeliami samprotavimo lygiai…</string>
     <string name="thinking_effort_load_failed">Nepavyko įkelti samprotavimo lygių.</string>
     <string name="context_size">Konteksto dydis</string>
+    <string name="context_size_range">Įveskite nuo %1$d iki %2$d žetonų.</string>
     <string name="compaction_threshold">Konteksto glaudinimas</string>
     <string name="compaction_context_percentage">Konteksto langas (%)</string>
     <string name="compaction_percentage_range">Įveskite skaičių nuo 1 iki 100</string>

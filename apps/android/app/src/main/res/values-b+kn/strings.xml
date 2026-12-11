@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">ಆಲೋಚನೆಯ ಮಟ್ಟಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…</string>
     <string name="thinking_effort_load_failed">ಆಲೋಚನೆಯ ಮಟ್ಟಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
     <string name="context_size">ಸಂದರ್ಭದ ಗಾತ್ರ</string>
+    <string name="context_size_range">%1$d ರಿಂದ %2$d ಟೋಕನ್‌ಗಳನ್ನು ನಮೂದಿಸಿ.</string>
     <string name="compaction_threshold">ಸಂದರ್ಭ ಸಂಕ್ಷೇಪಣೆ</string>
     <string name="compaction_context_percentage">ಸಂದರ್ಭ ವಿಂಡೋ (%)</string>
     <string name="compaction_percentage_range">1 ರಿಂದ 100 ರವರೆಗಿನ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ</string>

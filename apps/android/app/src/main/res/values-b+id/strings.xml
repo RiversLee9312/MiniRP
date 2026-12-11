@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Memuat tingkat berpikir…</string>
     <string name="thinking_effort_load_failed">Gagal memuat tingkat berpikir.</string>
     <string name="context_size">Ukuran konteks</string>
+    <string name="context_size_range">Masukkan %1$d hingga %2$d token.</string>
     <string name="max_output">Output maksimum</string>
     <string name="no_provider_configured">Tambahkan penyedia untuk memilih model.</string>
     <string name="provider_saved">Penyedia disimpan</string>

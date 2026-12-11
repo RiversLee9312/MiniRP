@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">ভাবনার মাত্রা লোড হচ্ছে…</string>
     <string name="thinking_effort_load_failed">ভাবনার মাত্রা লোড করা যায়নি।</string>
     <string name="context_size">প্রসঙ্গের আকার</string>
+    <string name="context_size_range">%1$d থেকে %2$d টোকেন লিখুন।</string>
     <string name="compaction_threshold">প্রসঙ্গ সংকোচন</string>
     <string name="compaction_context_percentage">প্রসঙ্গ উইন্ডো (%)</string>
     <string name="compaction_percentage_range">১ থেকে ১০০-এর মধ্যে লিখুন</string>

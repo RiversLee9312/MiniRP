@@ -98,7 +98,7 @@ data class ProviderConfig(
     val key: String = "",
     val model: String = "",
     val thinking: Boolean = false,
-    val contextWindow: Int = 128000,
+    val contextWindow: Int = DEFAULT_CONTEXT_WINDOW,
     val maxOutput: Int = 8192,
 )
 
@@ -140,6 +140,16 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
 
 internal const val DEFAULT_COMPACTION_PERCENT = 80
 internal const val DEFAULT_BACKGROUND_COMPACTION_PERCENT = 70
+internal const val MIN_CONTEXT_WINDOW = 2048
+internal const val MAX_CONTEXT_WINDOW = 10_000_000
+internal const val DEFAULT_CONTEXT_WINDOW = 128_000
+
+internal fun Choice.contextLimit(provider: ProviderConfig): Int =
+    (contextWindow.takeIf { it > 0 } ?: provider.contextWindow.takeIf { it > 0 } ?: MIN_CONTEXT_WINDOW)
+        .coerceAtMost(MAX_CONTEXT_WINDOW)
+
+internal fun Int?.boundedContextWindow(limit: Int): Int? =
+    this?.takeIf { it >= MIN_CONTEXT_WINDOW && limit >= MIN_CONTEXT_WINDOW }?.coerceAtMost(limit)
 
 data class CompactionSettings(
     val threshold: Int = DEFAULT_COMPACTION_PERCENT,
@@ -153,6 +163,7 @@ data class SavedModel(
     val compaction: CompactionSettings = CompactionSettings(),
     val reasoningEffort: String = "",
     val mediaInput: MediaInputSettings = MediaInputSettings(),
+    val contextWindowOverride: Int? = null,
 )
 
 data class MediaInputSettings(val describeImages: Boolean? = null, val describeAudio: Boolean? = null)

@@ -199,7 +199,12 @@ public sealed class RoomAgentLifecycleTests
         async Task WaitState(string expected)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (State() != expected) await Task.Delay(10, timeout.Token);
+            while (State() != expected)
+            {
+                foreach (var item in engine.Poll().OfType<JsonObject>())
+                    Process(engine, item, scripts, timeout.Token);
+                await Task.Delay(10, timeout.Token);
+            }
         }
         async Task<JsonObject> Request(string tool, string confirmationTool, string expectedState, string custom = "")
         {
@@ -294,15 +299,16 @@ public sealed class RoomAgentLifecycleTests
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
         await Until(engine, "preset_opened");
+        using var scripts = new PluginScripts();
         engine.Dispatch(new()
         {
             ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Set Ada's avatar.",
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = input, ["name"] = "ada.png", ["mime"] = "image/png" }),
         });
         var turn = await Until(engine, "http_request");
-        StringAssert.Contains(turn.GetString("body"), "\"set_character_avatar\"");
+        Assert.IsTrue(Offers(turn, "set_character_avatar"));
         ReplyTool(engine, turn, "set_character_avatar", new() { ["character"] = "ada", ["avatar_url"] = MessageAttachments.AssetPrefix + input });
-        Reply(engine, await Until(engine, "http_request"), "Avatar saved.");
+        Reply(engine, await NextModel(engine, scripts), "Avatar saved.");
         var saved = await Until(engine, "preset_config");
         var config = saved.GetObject("config");
         var avatar = PresetAvatars.Entries(config).GetObject("ada");

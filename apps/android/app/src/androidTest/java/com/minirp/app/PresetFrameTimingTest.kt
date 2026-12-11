@@ -46,6 +46,7 @@ class PresetFrameTimingTest {
             InstrumentationRegistry.getArguments().getString(flag) == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val captureMotion = !longChat && InstrumentationRegistry.getArguments().getString("capturePresetMotion") == "true"
+        val scrollPreset = !longChat && InstrumentationRegistry.getArguments().getString("profilePresetScroll") == "true"
         var recording: ParcelFileDescriptor? = null
         val directory = temporary.newFolder()
         val preset = UUID.randomUUID().toString()
@@ -53,7 +54,16 @@ class PresetFrameTimingTest {
         directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json")
             .writeText("""{"name":"$name"}""")
         val chat = UUID.randomUUID().toString()
-        if (longChat) {
+        if (scrollPreset) {
+            val editorRows = org.json.JSONArray()
+            repeat(80) { index ->
+                editorRows.put(org.json.JSONObject().put("kind", "assistant").put("agent", "PresetAgent")
+                    .put("id", "preset-reply-$index").put("content", "Preset note ${index + 1}. " +
+                        "The survey remains open until the measurements are checked."))
+            }
+            directory.resolve("workspace/preset_sessions/$preset").apply { mkdirs() }.resolve("blocks.json")
+                .writeText(editorRows.toString())
+        } else if (longChat) {
             val blocks = org.json.JSONArray()
             val messages = org.json.JSONArray()
             repeat(1500) { i ->
@@ -101,9 +111,11 @@ class PresetFrameTimingTest {
             val stall = sample.sortedBy { it.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }
                 .zipWithNext { previous, current -> current.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) -
                     previous.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }.filter { it < 250_000_000 }.maxOrNull() ?: 0
-            android.util.Log.i("MiniRPMotion", "$label reachedMs=$latency frames=${sample.size} late=$late " +
+            val summary = "$label reachedMs=$latency frames=${sample.size} late=$late " +
                 "p95Ms=${p95(FrameMetrics.TOTAL_DURATION)} measureMs=${p95(FrameMetrics.LAYOUT_MEASURE_DURATION)} " +
-                "drawMs=${p95(FrameMetrics.DRAW_DURATION)} gpuMs=${p95(FrameMetrics.GPU_DURATION)} gapMs=${ms(stall)}")
+                "drawMs=${p95(FrameMetrics.DRAW_DURATION)} gpuMs=${p95(FrameMetrics.GPU_DURATION)} gapMs=${ms(stall)}"
+            android.util.Log.i("MiniRPMotion", summary)
+            instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream", "\n$summary\n") })
         }
         try {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -157,7 +169,7 @@ class PresetFrameTimingTest {
                             SystemClock.sleep(12)
                         }
                     }
-                    repeat(5) { index ->
+                    repeat(if (scrollPreset) 1 else 5) { index ->
                         fun title(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
                             if (node.isVisibleToUser && (node.text?.toString() == name || node.isHeading && node.isClickable)) return node
                             for (i in 0 until node.childCount) {
@@ -187,6 +199,19 @@ class PresetFrameTimingTest {
                                 android.view.MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY(), 0))
                         },
                             { model.state.value.presetEditorOpen })
+                        if (scrollPreset) {
+                            val window = instrumentation.uiAutomation.rootInActiveWindow
+                            val viewport = android.graphics.Rect().also { window.getBoundsInScreen(it) }
+                            val x = viewport.centerX()
+                            val top = viewport.top + viewport.height() / 3
+                            val bottom = viewport.bottom - viewport.height() / 4
+                            profileFrames(instrumentation.targetContext.packageName, "MiniRPMotion", "phase=editor-scroll") {
+                                for ((from, to) in listOf(bottom to top, top to bottom)) {
+                                    val scroll = instrumentation.uiAutomation.executeShellCommand("input swipe $x $from $x $to 350")
+                                    ParcelFileDescriptor.AutoCloseInputStream(scroll).use { it.readBytes() }
+                                }
+                            }
+                        }
                         if (index < 2) {
                             measure("back-$index", { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } },
                                 { !model.state.value.presetEditorOpen })

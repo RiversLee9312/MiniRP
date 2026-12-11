@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">טוען רמות חשיבה…</string>
     <string name="thinking_effort_load_failed">טעינת רמות החשיבה נכשלה.</string>
     <string name="context_size">גודל ההקשר</string>
+    <string name="context_size_range">יש להזין בין %1$d ל־%2$d טוקנים.</string>
     <string name="max_output">פלט מרבי</string>
     <string name="no_provider_configured">יש להוסיף ספק כדי לבחור מודל.</string>
     <string name="provider_saved">הספק נשמר</string>

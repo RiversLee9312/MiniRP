@@ -26,6 +26,7 @@ public sealed partial class AgentSession
         private string summary;
         private bool summaryCommitted = true;
         private bool historyCommitted;
+        private bool inputProcessed;
         private int acceptedCheckpoint;
         private int describedSteers;
 
@@ -93,7 +94,23 @@ public sealed partial class AgentSession
                     await Descriptions.DescribeMessage(messagesInTurn.Interruptions[describedSteers++].Input, steerAssets, ct);
         }
 
-        public void MarkInterruptionsProcessed() => messagesInTurn.MarkInterruptionsProcessed();
+        public void MarkInterruptionsProcessed()
+        {
+            inputProcessed = true;
+            messagesInTurn.MarkInterruptionsProcessed();
+        }
+
+        private bool InputCoveredByCheckpoint => inputProcessed && !Working.Contains(messageInput);
+
+        private IEnumerable<JsonObject> PendingCompactionInput()
+        {
+            if (!inputProcessed)
+            {
+                yield return messageInput;
+                if (!ReferenceEquals(request, messageInput)) yield return request;
+            }
+            foreach (var interruption in messagesInTurn.CompactionProtection()) yield return interruption;
+        }
 
         public bool AcceptSteersBeforeFinish() => messagesInTurn.AppendSteers() || session.Inbox?.Drain(messagesInTurn.Append, finish: true) == true;
 
@@ -198,14 +215,16 @@ public sealed partial class AgentSession
             acceptedCheckpoint = messagesInTurn.Accepted.Count;
         }
 
-        public void CompleteBatch()
+        public void CompleteBatch(IEnumerable<string> activeSkills)
         {
             if (checkpointBranch) return;
+            instructions.RememberActiveSkills(activeSkills);
             // Keep a detached checkpoint so that a later partial turn cannot mutate it.
             session.history = (JsonArray)Working.DeepClone();
             session.Summary = summary;
             session.instructionState = (JsonObject)instructions.State.DeepClone();
-            session.Save(session.history, session.Summary, session.instructionState, messagesInTurn.Deliveries(), Locale, completeBatch: true);
+            session.Save(session.history, session.Summary, session.instructionState, messagesInTurn.Deliveries(), Locale,
+                completeBatch: true, inputCoveredByCheckpoint: InputCoveredByCheckpoint);
             committed = Working.OfType<JsonObject>().ToHashSet<JsonObject>(ReferenceEqualityComparer.Instance);
         }
 
@@ -251,7 +270,8 @@ public sealed partial class AgentSession
             instructions.RememberActiveSkills(activeSkills);
             var recoverableAnswer = response is not null && (session.Name != "PresetAgent" || !string.IsNullOrWhiteSpace(response.GetString("content")));
             session.Save(Working, summary, instructions.State, messagesInTurn.Deliveries(), Locale,
-                AssetWatches?.Acknowledgements(), finalResponse: recoverableAnswer ? interaction?.Final(response!) : null);
+                AssetWatches?.Acknowledgements(), finalResponse: recoverableAnswer ? interaction?.Final(response!) : null,
+                inputCoveredByCheckpoint: InputCoveredByCheckpoint);
             historyCommitted = true;
             session.history = Working;
             session.Summary = summary;
@@ -265,7 +285,8 @@ public sealed partial class AgentSession
             if (response is not null && session.profile.FollowUp) await Compact(definitions, prepareOnly: true);
         }
         private JsonArray Prompt(JsonArray records, string checkpoint) =>
-            BuildTurnPrompt(records, checkpoint, instructions.Base, reference, referenceId, inputRole);
+            BuildTurnPrompt(records, ContextCheckpoint.ValidateSavedIndex(checkpoint, session.Db), instructions.Base,
+                session.profile.Memory, reference, referenceId, inputRole);
 
         private Task<string> Compact(JsonArray definitions, bool prepareOnly = false, int? initialTokens = null,
             JsonArray? promptBeforeFrameFold = null)
@@ -276,7 +297,6 @@ public sealed partial class AgentSession
                 var estimate = Model.EstimateInput(messages, definitions);
                 return useProviderUsage ? session.usage.Forecast(Model, messages, definitions, estimate) : estimate;
             }
-            int MessageCost(JsonObject message) => Model.EstimateInput(new JsonArray(message.DeepClone()), new()) - 4;
             void Applied(string checkpoint, bool committedOnly)
             {
                 session.usage.Invalidate();
@@ -287,22 +307,21 @@ public sealed partial class AgentSession
                 // of earlier committed messages back to the already oversized history.
                 var retained = new JsonArray(Working.OfType<JsonObject>().Where(committed.Contains)
                     .Select(message => message.DeepClone()).ToArray());
-                var savedInstructions = new JsonObject();
-                session.Save(retained, checkpoint, savedInstructions);
+                var savedInstructions = (JsonObject)instructions.State.DeepClone();
+                session.Save(retained, checkpoint, savedInstructions, inputCoveredByCheckpoint: InputCoveredByCheckpoint);
                 session.history = retained;
                 session.Summary = checkpoint;
                 session.instructionState = savedInstructions;
             }
             var baseline = summary;
-            return session.compactor.Compact(Model, Working, summary, instructions.Base, Budget, Measure, MessageCost, messageInput, request,
-                messagesInTurn.CompactionProtection(),
+            return session.compactor.Compact(Model, Working, summary, instructions.Base, Budget, Measure, PendingCompactionInput(),
                 committed.Contains, Applied, (records, checkpoint) =>
                     promptBeforeFrameFold is not null && checkpoint == baseline ? promptBeforeFrameFold : Prompt(records, checkpoint),
                 (prompt, reasoning, token) => session.ForkCheckpoint(Model, prompt, Locale, reasoning, token),
                 ct, prepareOnly, initialTokens);
         }
 
-        public Func<string, string, ReplyCheckpoint>? RoomPostCheckpoint(JsonObject message, string name, string id, int callIndex)
+        public Func<string, string, ReplyCheckpoint>? RoomPostCheckpoint(JsonObject message, string name, string modelTool, string id, int callIndex)
         {
             if (name != "chat_send" || session.profile.Name != "ChatAgent" || session.Pacing?.IsEnsemble != true || checkpointBranch)
                 return null;
@@ -316,13 +335,15 @@ public sealed partial class AgentSession
             var capturedSummary = summary;
             var capturedInstructions = (JsonObject)instructions.State.DeepClone();
             var capturedAssets = AssetWatches?.Acknowledgements();
+            var coveredInput = InputCoveredByCheckpoint;
             return (scene, block) => new(session.Db.Path, database =>
             {
                 var historyAtReply = (JsonArray)prefix.DeepClone();
                 var receipt = new JsonObject { ["sent"] = true, ["chat"] = scene, ["id"] = block };
                 historyAtReply.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id,
-                    ["name"] = name, ["content"] = JsonValues.Serialize(receipt) });
-                session.Save(historyAtReply, capturedSummary, capturedInstructions, processed, Locale, capturedAssets, database);
+                    ["name"] = modelTool, ["content"] = JsonValues.Serialize(receipt) });
+                session.Save(historyAtReply, capturedSummary, capturedInstructions, processed, Locale, capturedAssets, database,
+                    inputCoveredByCheckpoint: coveredInput);
                 database.WriteInternal((RoomReplyCheckpointKey, block));
             });
         }

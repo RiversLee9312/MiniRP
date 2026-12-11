@@ -8,7 +8,7 @@
 
 Android と Windows x64 は共通の x86-64 Alpine イメージと各プラットフォーム用のヘッドレス QEMU を同梱する。ChatAgent、PresetAgent、PluginAgent は `container` を有効にできる。PresetAgent とその PluginAgent はコンテナ、`/workspace`、Asset URL をプリセット内で共有する。コンテナの実行環境が利用できる場合、部屋を選ぶとその仮想マシンがバックグラウンドで起動する。ツールは起動済みの仮想マシンを再利用し、必要なら呼び出し時に起動する。コンテナの切り替え時には作業ディスクをプリセットごとに保存する。プロジェクトごとにサブディレクトリを使用できる。
 
-- `shell(command, seconds?, memory_mib?, async?)` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。8192 Unicode コードポイントを超える出力は一時 `asset_url` を `assets` で読む。`async: true` では直ちに `asset_url` と `db_key` が返り、終了後も同じ URL から読める。`db_watch` で次のモデル呼び出し前の更新を購読し、`db_read` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
+- `shell(command, seconds?, memory_mib?, async?)` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `output_truncated` と `output_bytes` を返す。`async: true` では直ちに `asset_url` と `db_key` が返り、終了後も同じ URL から読める。`db_watch` で次のモデル呼び出し前の更新を購読し、`db_read` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
 
 `shell`、`curl`、`ffmpeg`、`ffprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
 - イメージには Alpine の `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd`、GNU diffutils がある。両端でユーザーモードネットワークとツール引数は共通。

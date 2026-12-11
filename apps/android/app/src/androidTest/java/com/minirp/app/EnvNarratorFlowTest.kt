@@ -60,8 +60,7 @@ class EnvNarratorFlowTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val body = JSONObject(checkNotNull(request.body).utf8())
-                    val tools = body.optJSONArray("tools") ?: JSONArray()
-                    val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+                    val names = CodeModeFixture.activeTools(body)
                     val input = body.getJSONArray("input")
                     val hasReceipt = (0 until input.length()).any { input.getJSONObject(it).optString("call_id") == "call_announce" &&
                         input.getJSONObject(it).optString("type") == "function_call_output" }
@@ -71,7 +70,7 @@ class EnvNarratorFlowTest {
                         else -> {
                             assertTrue("chat_send" in names)
                             val args = JSONObject().put("chat", room).put("text", announcement)
-                            responsesFixture("post", "fixture", listOf(MockFunctionCall("call_announce", "chat_send", args.toString())))
+                            responsesFixture("post", "fixture", listOf(CodeModeFixture.responseCall("call_announce", "chat_send", args)))
                         }
                     }
                 } catch (error: Throwable) {

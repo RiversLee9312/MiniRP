@@ -56,7 +56,7 @@ public sealed partial class AgentSession
                     : new AgentSkill.Turn(TurnSkills(context, run, taskSkills, taskSkillsOnly, toolQueue.AddSample),
                         previousSkills?.ActiveNames ?? context.ActiveSkills, locale);
                 previousSkills = enabled;
-                var definitions = enabled.Definitions();
+                var definitions = enabled.ModelDefinitions();
                 var (messages, estimatedInput) = await context.PreparePrompt(system, enabled, definitions, firstRequest);
 
                 var (message, networkError) = await context.ReceiveReply(messages, enabled, definitions, estimatedInput,
@@ -99,11 +99,11 @@ public sealed partial class AgentSession
                 }
                 context.BeginBatch(run);
                 var firstResult = context.Working.Count;
-                await toolQueue.RunBatch(enabled, calls, (name, id, index) => context.RoomPostCheckpoint(message, name, id, index),
+                await toolQueue.RunBatch(enabled, calls, (name, modelTool, id, index) => context.RoomPostCheckpoint(message, name, modelTool, id, index),
                     () => context.MeasureSessionInfo(definitions));
                 if (checkpointBranch)
                     finishingCheckpoint = context.FitCheckpointBatch(definitions, firstResult, ++checkpointToolRounds >= CheckpointReadRounds);
-                context.CompleteBatch();
+                context.CompleteBatch(enabled.ActiveNames);
                 await toolQueue.DrainCompleted();
                 if (!toolQueue.HasPending && (submitted?.Invoke() == true || finishAfterTool?.Invoke() == true || tools.SentReply))
                 {

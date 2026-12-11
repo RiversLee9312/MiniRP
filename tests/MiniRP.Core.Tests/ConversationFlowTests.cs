@@ -34,14 +34,16 @@ public sealed class ConversationFlowTests
         await using var engine = new Engine(NewRoot());
         Configure(engine);
         var savedSubtitle = engine.Workspace.Config.GetString("subtitle");
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = input, ["editor_turn"] = true });
         void Reply(JsonObject request, JsonObject delta, bool done)
         {
+            delta = ExtensionTestFixtures.CodeCalls(delta, JsonValues.ParseObject(request.GetString("body")));
             var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
             engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"),
                 ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n", ["done"] = done });
         }
-        Reply(await Wait(engine, "http_request"), new()
+        Reply(await ExtensionTestFixtures.NextModel(engine, scripts), new()
         {
             ["content"] = firstReply,
             ["tool_calls"] = new JsonArray(new JsonObject
@@ -51,7 +53,7 @@ public sealed class ConversationFlowTests
                     ["arguments"] = """{"path":"subtitle","value":"A staged subtitle"}""" }
             })
         }, done: true);
-        Reply(await Wait(engine, "http_request"), new() { ["content"] = partial }, done: false);
+        Reply(await Wait(engine, "http_request", scripts), new() { ["content"] = partial }, done: false);
         Assert.AreEqual(partial, (await Wait(engine, "delta")).GetString("text"));
         engine.Dispatch(new() { ["op"] = "cancel", ["agent"] = "preset" });
         await Wait(engine, "cancelled");
@@ -67,9 +69,11 @@ public sealed class ConversationFlowTests
         }, "The station light came on.");
         var prompt = JsonValues.ParseObject(events.Single(item => item.GetString("kind") == "http_request")
             .GetString("body")).GetArray("messages");
-        Assert.IsFalse(prompt.Any(item => item.GetString("role") == "tool" || item.GetArray("tool_calls").Count > 0));
+        Assert.IsFalse(prompt.Any(item => item.GetString("tool_call_id") == "draft-change" ||
+            item.GetArray("tool_calls").Any(call => call.GetString("id") == "draft-change")));
         CollectionAssert.AreEqual(new[] { input, firstReply, partial, "Continue the scene." }, prompt
-            .Where(item => item.GetString("role") is "user" or "assistant").Select(item => item.GetString("content")).ToArray());
+            .Where(item => item.GetString("role") is "user" or "assistant")
+            .Select(item => item.GetString("content")).Where(text => text.Length > 0).ToArray());
     }
 
     [TestMethod]
@@ -251,8 +255,7 @@ public sealed class ConversationFlowTests
             .Select(item => JsonValues.ParseObject(item.GetString("body"))).First(body => body.GetString("model") == "env-fixture");
         StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat subject");
         StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat answer");
-        CollectionAssert.Contains(titleRequest.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray(),
-            "set_room_title");
+        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(titleRequest, "set_room_title"));
         Assert.AreEqual("A good title", engine.Workspace.Chat.GetString("name"));
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Manual title" });
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Follow-up" }, "env_title", "Preserved the title.");
@@ -262,7 +265,7 @@ public sealed class ConversationFlowTests
     }
 
     [TestMethod]
-    public async Task DisabledSearchAgentExposesItsToolsDirectlyToChat()
+    public async Task DisabledSearchAgentExposesResearchToChatThroughCodeMode()
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
@@ -270,11 +273,12 @@ public sealed class ConversationFlowTests
         await Run(engine, new() { ["op"] = "save_search_mode", ["enabled"] = false });
         var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "virtual_search", "I checked the cache.");
         var requests = events.Where(item => item.GetString("kind") == "http_request").Select(item => JsonValues.ParseObject(item.GetString("body"))).ToArray();
-        var tools = requests[0].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
+        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" },
+            requests[0].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
         foreach (var tool in new[] { "search", "open_url", "real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page" })
-            CollectionAssert.Contains(tools, tool);
+            Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
         foreach (var tool in new[] { "submit_search_results", "submit_page", "fail_request", "finish_search", "finish_fetch" })
-            CollectionAssert.DoesNotContain(tools, tool);
+            Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
         var prompt = requests[0].GetArray("messages")[0].GetString("content");
         StringAssert.Contains(prompt, "search-full");
         Assert.IsFalse(prompt.Contains("direct-research", StringComparison.Ordinal));
@@ -477,13 +481,14 @@ public sealed class ConversationFlowTests
         return (await Wait(engine, "library_page")).GetArray("items");
     }
 
-    private static async Task<JsonObject> Wait(Engine engine, string kind)
+    private static async Task<JsonObject> Wait(Engine engine, string kind, MiniRP.Desktop.PluginScripts? scripts = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (true)
         {
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
+                if (scripts is not null && ExtensionTestFixtures.Script(engine.Port, scripts, item, timeout.Token)) continue;
                 Assert.AreNotEqual("error", item.GetString("kind"), item.GetString("message"));
                 if (item.GetString("kind") == kind)
                 {
@@ -523,7 +528,7 @@ public sealed class ConversationFlowTests
                 {
                     var body = JsonValues.ParseObject(item.GetString("body"));
                     Assert.IsLessThan(responses.Length, response, "Unexpected model call.");
-                    var text = responses[response++];
+                    var text = responses[response];
                     var tool = text switch
                     {
                         "activate_search" => ("activate_skill", """{"name":"web-research"}"""),
@@ -538,8 +543,10 @@ public sealed class ConversationFlowTests
                         "env_rename" => ("set_room_title", """{"title":"New requested title","replace_manual":true}"""),
                         _ => ("", "")
                     };
+                    response++;
                     var delta = tool.Item1.Length > 0
-                        ? new JsonObject { ["tool_calls"] = new JsonArray(new JsonObject { ["id"] = $"tool-{response}", ["type"] = "function", ["function"] = new JsonObject { ["name"] = tool.Item1, ["arguments"] = tool.Item2 } }) }
+                        ? new JsonObject { ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(tool.Item1,
+                            JsonValues.ParseObject(tool.Item2), body, $"tool-{response}")) }
                         : new JsonObject { ["content"] = text };
                     if (text == "checkpoint_note") delta["content"] = "Checking the result.";
                     var stream = body switch

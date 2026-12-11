@@ -26,12 +26,10 @@ public sealed class PluginSearchFlowTests
         await Until(engine, "loaded", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Research harbor signals and record a fact." });
         var model = await NextModel(engine, scripts);
-        var tools = JsonValues.ParseObject(model.GetString("body")).GetArray("tools")
-            .Select(tool => tool.GetObject("function").GetString("name")).ToArray();
-        CollectionAssert.Contains(tools, "search");
-        CollectionAssert.Contains(tools, "open_url");
-        CollectionAssert.DoesNotContain(tools, "real_search");
-        CollectionAssert.DoesNotContain(tools, "cache_search_results");
+        Assert.IsTrue(Offers(model, "search"));
+        Assert.IsTrue(Offers(model, "open_url"));
+        Assert.IsFalse(Offers(model, "real_search"));
+        Assert.IsFalse(Offers(model, "cache_search_results"));
         ReplyTool(engine, model, "search", new() { ["query"] = "harbor signals" });
         var search = await NextModel(engine, scripts);
         Assert.AreEqual("https://research.fixture.invalid/v1/tools/search", search.GetString("url"));
@@ -163,17 +161,9 @@ public sealed class PluginSearchFlowTests
         Assert.AreEqual(url, result.GetString("url"));
         Assert.IsFalse(content.Contains("junk", StringComparison.Ordinal));
         Assert.IsFalse(content.Contains("<html>", StringComparison.Ordinal));
-        if (longPage)
-        {
-            Assert.IsFalse(result.ContainsKey("content"));
-            Assert.AreEqual(asset, result.GetString("source_asset_url"));
-            Assert.IsTrue(AgentAssetStorage.IsUrl(result.GetString("asset_url")));
-        }
-        else
-        {
-            Assert.AreEqual(content, result.GetString("content"));
-            Assert.AreEqual(asset, result.GetString("asset_url"));
-        }
+        Assert.AreEqual(asset, result.GetString("asset_url"));
+        if (longPage) StringAssert.Contains(result.GetString("content"), "Final paragraph marker");
+        else Assert.AreEqual(content, result.GetString("content"));
         ReplyTool(engine, chat, "activate_skill", new() { ["name"] = "view_asset" });
         ReplyTool(engine, await NextModel(engine, scripts), "grep", new()
         {

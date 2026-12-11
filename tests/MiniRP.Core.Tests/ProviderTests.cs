@@ -9,6 +9,60 @@ namespace MiniRP.Core.Tests;
 public sealed class ProviderTests
 {
     [TestMethod]
+    [DataRow(32768, null, 32768)]
+    [DataRow(32768, 32768, 32768)]
+    [DataRow(32768, 16384, 16384)]
+    [DataRow(32768, 32769, 32768)]
+    [DataRow(32768, 2048, 2048)]
+    [DataRow(32768, 2047, 32768)]
+    [DataRow(1024, null, 1024)]
+    [DataRow(1024, 4096, 1024)]
+    [DataRow(null, 12000, 12000)]
+    [DataRow(null, 150000, 128000)]
+    public void ContextWindowOverrideHonorsTheModelLimit(int? declared, int? custom, int effective)
+    {
+        var settings = new JsonObject { ["max_output"] = 1024, ["compact_at_percent"] = 75 };
+        if (declared is { } limit) settings["context_window"] = limit;
+        if (custom is { } window) settings["context_window_override"] = window;
+        var provider = Provider.From(settings);
+
+        Assert.AreEqual(effective, provider.ContextWindow);
+        Assert.AreEqual(effective * 3 / 4, new ContextBudget(provider).Hard);
+        Assert.AreEqual(1024, provider.MaxOutput);
+        Assert.AreEqual(declared, settings["context_window"]?.GetValue<int>());
+    }
+
+    [TestMethod]
+    public void DesktopAssignmentsUseTheSavedModelWindowWithinItsDeclaredLimit()
+    {
+        var folder = Directory.CreateTempSubdirectory("minirp-model-window-");
+        try
+        {
+            var settings = new EnvironmentSettings(folder.FullName);
+            settings.SaveDesktop(JsonValues.ParseObject("""
+                {
+                  "providers": [{"id": "fixture", "context_window": 128000, "model_options": {
+                    "custom": {"context_window": 32768, "context_window_override": 16384},
+                    "default": {"context_window": 48000}
+                  }}],
+                  "agents": {
+                    "chat": {"provider": "fixture", "model": "custom"},
+                    "search": {"provider": "fixture", "model": "custom", "options": {"context_window": 65536, "context_window_override": 65536}},
+                    "preset": {"provider": "fixture", "model": "default"}
+                  }
+                }
+                """));
+            var configuration = settings.Configure();
+            var agents = configuration.GetObject("agents");
+            Assert.AreEqual(16384, Provider.From(configuration.GetObject("provider")).ContextWindow);
+            Assert.AreEqual(16384, Provider.From(agents.GetObject("chat")).ContextWindow);
+            Assert.AreEqual(32768, Provider.From(agents.GetObject("search")).ContextWindow);
+            Assert.AreEqual(48000, Provider.From(agents.GetObject("preset")).ContextWindow);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     public void ExplicitCopilotModelDoesNotReplaceTheExistingChatProvider()
     {
         var folder = Directory.CreateTempSubdirectory("minirp-copilot-route-");
@@ -650,6 +704,51 @@ public sealed class ProviderTests
     }
 
     private static string Event(JsonObject data) => "data: " + JsonValues.Serialize(data) + "\n\n";
+
+    [TestMethod]
+    [DataRow("openai")]
+    [DataRow("responses")]
+    [DataRow("anthropic")]
+    [DataRow("gemini")]
+    [DataRow("ollama")]
+    public async Task CheckpointReadbackKeepsTheRuleAndCheckpointInTheirWireRoles(string protocol)
+    {
+        const string key = "notes/route";
+        const string label = "Check the route before moving the crate.";
+        var model = Fixture(protocol, (request, _) =>
+        {
+            var body = JsonValues.ParseObject(request.GetString("body"));
+            var wireMessages = body.GetArray(protocol switch { "responses" => "input", "gemini" => "contents", _ => "messages" });
+            var instructions = protocol switch
+            {
+                "anthropic" => body.GetString("system"),
+                "gemini" => body.GetObject("systemInstruction").GetArray("parts")[0].GetString("text"),
+                "responses" => body.GetString("instructions"),
+                _ => string.Join('\n', wireMessages.Where(item => item.GetString("role") == "system")
+                    .Select(item => item.GetString("content")))
+            };
+            Assert.HasCount(2, instructions.Split(ContextCheckpoint.ReadbackReminder, StringSplitOptions.None));
+            Assert.DoesNotContain(label, instructions);
+            Assert.DoesNotContain(key, instructions);
+            var summary = wireMessages.Single(item => JsonValues.Serialize(item).Contains(label, StringComparison.Ordinal));
+            Assert.AreEqual("user", summary.GetString("role"));
+            StringAssert.Contains(JsonValues.Serialize(summary), key);
+            Assert.DoesNotContain("route via blue arch", JsonValues.Serialize(body));
+            return protocol switch
+            {
+                "responses" => Event(JsonValues.ParseObject("""{"type":"response.output_text.done","text":"Done."}""")),
+                "anthropic" => Event(JsonValues.ParseObject("""{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done."}}""")),
+                "gemini" => Event(JsonValues.ParseObject("""{"candidates":[{"content":{"parts":[{"text":"Done."}]}}]}""")),
+                "ollama" => """{"message":{"content":"Done."},"done":true}""" + "\n",
+                _ => Event(JsonValues.ParseObject("""{"choices":[{"delta":{"content":"Done."}}]}"""))
+            };
+        });
+        using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
+        session.Db.Write(key, "Take the route via blue arch.");
+        session.Restore([], "The crate needs moving.\n## Memory DB index\n" +
+            JsonValues.Serialize(new JsonObject { ["key"] = key, ["when"] = label }));
+        Assert.AreEqual("Done.", (await session.Run("Track state.", "Say hello.", CancellationToken.None)).GetString("content"));
+    }
 
     private static ModelClient Fixture(string protocol, Func<JsonObject, int, string> respond, bool splitBytes = false)
     {

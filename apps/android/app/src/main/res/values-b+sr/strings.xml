@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Учитавање нивоа размишљања…</string>
     <string name="thinking_effort_load_failed">Учитавање нивоа размишљања није успело.</string>
     <string name="context_size">Величина контекста</string>
+    <string name="context_size_range">Унесите од %1$d до %2$d токена.</string>
     <string name="compaction_threshold">Сажимање контекста</string>
     <string name="compaction_context_percentage">Контекстни прозор (%)</string>
     <string name="compaction_percentage_range">Унесите број од 1 до 100</string>

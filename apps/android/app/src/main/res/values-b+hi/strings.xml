@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">सोचने के स्तर लोड हो रहे हैं…</string>
     <string name="thinking_effort_load_failed">सोचने के स्तर लोड नहीं हो सके।</string>
     <string name="context_size">कॉन्टेक्स्ट आकार</string>
+    <string name="context_size_range">%1$d से %2$d टोकन डालें।</string>
     <string name="max_output">अधिकतम आउटपुट</string>
     <string name="no_provider_configured">मॉडल चुनने के लिए कोई प्रदाता जोड़ें।</string>
     <string name="provider_saved">प्रदाता सहेजा गया</string>

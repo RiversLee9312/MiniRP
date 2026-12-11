@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Memuatkan tahap pemikiran…</string>
     <string name="thinking_effort_load_failed">Tahap pemikiran tidak dapat dimuatkan.</string>
     <string name="context_size">Saiz konteks</string>
+    <string name="context_size_range">Masukkan %1$d hingga %2$d token.</string>
     <string name="compaction_threshold">Pemadatan konteks</string>
     <string name="compaction_context_percentage">Tetingkap konteks (%)</string>
     <string name="compaction_percentage_range">Masukkan 1 hingga 100</string>

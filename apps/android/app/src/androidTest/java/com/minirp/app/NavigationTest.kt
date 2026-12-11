@@ -71,7 +71,8 @@ class NavigationTest : NavigationFixture() {
                     if (request.method == "GET")
                         return MockResponse.Builder().setHeader("Content-Type", "application/json")
                             .body("""{"data":[{"id":"fixture"}]}""").build()
-                    val ready = """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"ready","type":"function","function":{"name":"room_progress","arguments":"{\"percent\":100}"}}]}}]}"""
+                    val delta = CodeModeFixture.delta("ready", "room_progress", org.json.JSONObject().put("percent", 100))
+                    val ready = """{"choices":[{"delta":$delta}]}"""
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: $ready\n\ndata: [DONE]\n\n").build()
                 }

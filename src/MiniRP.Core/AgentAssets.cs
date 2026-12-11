@@ -233,7 +233,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                     PluginUrls.Route(url, "assets").Length > 0:
                     if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal) ||
                         CanReferenceCoreLibrary(url) ||
-                        (AgentAssetStorage.IsUrl(url) ? (storage.Find(url) ?? ReceivedFile(url)) is not null :
+                        (PluginProjectAssets.IsHandle(url) ? Project?.HasHandle(url) == true :
+                        AgentAssetStorage.IsUrl(url) ? (storage.Find(url) ?? ReceivedFile(url)) is not null :
                         ResearchAssets.IsUrl(url) ? db.Get(ResearchGrants + url) is not null && CurrentResearch()?.Contains(url) == true :
                         MessageAttachments.IsAttachmentUrl(url) ? FileGrant(url) is not null : grants.ContainsKey(url)))
                         allowed.Add(url);
@@ -249,6 +250,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal PluginRuntime.AssetContent Open(string url, JsonObject options)
     {
+        if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Open(url);
         if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) && templateWorkspace is { } owner &&
             owner.PresetId == environment().GetString("preset") && owner.Config.GetObject("agentTemplateAssets")[url] is JsonObject document)
             return AgentTemplate.AsAsset(document);
@@ -278,6 +280,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal PluginRuntime.AssetWatchState Watch(string url)
     {
+        if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Watch(url);
         if (Load()[url] is JsonObject grant)
             return runtime.WatchAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), environment().GetString("preset"));
         _ = Open(url, new());
@@ -286,6 +289,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct)
     {
+        if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Edit(method, url, args, ct);
         if (protectDraftAssets) PluginProjectAssets.RequireWritable(db, url);
         if (AgentAssetStorage.IsUrl(url)) return storage.Edit(method, url, args, ct);
         if (ResearchAssets.IsUrl(url)) return EditResearch(url, (store, token) => store.Edit(method, url, args, token), ct);
@@ -296,6 +300,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareWrite(string url)
     {
+        if (PluginProjectAssets.IsHandle(url))
+        {
+            var project = Project ?? throw MissingGrant();
+            _ = project.Open(url);
+            return (input, ct) => project.Import(url, input, ct);
+        }
         if (protectDraftAssets) PluginProjectAssets.RequireWritable(db, url);
         if (AgentAssetStorage.IsUrl(url))
         {

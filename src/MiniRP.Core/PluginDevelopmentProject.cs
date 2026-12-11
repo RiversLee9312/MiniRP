@@ -26,17 +26,20 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
         {
             case "plugin_debug":
             case "plugin_publish":
-                return await Build(draft, action == "plugin_publish", args, ct);
+                return await draft.WithClosedFiles(() => Build(draft, action == "plugin_publish", args, ct), ct);
             case "plugin_verify":
-                var package = runtime.DevelopmentDeployment(PackageId, DeploymentSigner());
-                var workspace = Path.Combine(root, ".verify-" + WorkspaceIds.New());
-                try { return await Verify(package, workspace, args, ct); }
-                finally { if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true); }
+                return await draft.WithClosedFiles(async () =>
+                {
+                    var package = runtime.DevelopmentDeployment(PackageId, DeploymentSigner());
+                    var workspace = Path.Combine(root, ".verify-" + WorkspaceIds.New());
+                    try { return await Verify(package, workspace, args, ct); }
+                    finally { if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true); }
+                }, ct);
             case "plugin_card_catalog":
                 return await runtime.OpenUiCatalog(args, ct);
             case "plugin_card_preview":
                 var card = PluginPackage.Identifier(args.GetString("id"));
-                return await Build(draft, false, args, ct, card, imageOutput);
+                return await draft.WithClosedFiles(() => Build(draft, false, args, ct, card, imageOutput), ct);
             case "plugin_uninstall":
                 runtime.RemoveDevelopment(PackageId, DeploymentSigner());
                 changed();

@@ -189,7 +189,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
 
     internal JsonObject Request(Provider provider, JsonArray messages, AgentSkill.Turn? skills, string? openCodeSession = null)
     {
-        var (path, body) = ModelRequestEncoder.Build(attachmentRoot, provider, messages, skills?.Definitions() ?? new(), includeMediaData: true);
+        var (path, body) = ModelRequestEncoder.Build(attachmentRoot, provider, messages, skills?.ModelDefinitions() ?? new(), includeMediaData: true);
         var gateway = ProviderPlans.Find(provider)?.Wire ?? ProviderPlans.Gateway.Standard;
         var headers = Headers(provider, gateway);
         if (gateway == ProviderPlans.Gateway.OpenCodeGo && openCodeSession is not null)

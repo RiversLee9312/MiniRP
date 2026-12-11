@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
 import { Confirm, DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
-import { modelMetadata, Models, routedModel } from "./ModelSettings.jsx";
+import { Models, routedModel } from "./ModelSettings.jsx";
+import { mergeModelMetadata, modelMetadata } from "./ModelOptionFields.jsx";
 import { ModelHelp } from "./ModelHelp.jsx";
 import { PluginMarkdown, PluginSetting, settingTitle, useSettingPageRequest } from "./WorkspaceTools.jsx";
 import { ReadingSpeedSetting } from "./CopilotWindow.jsx";
@@ -90,7 +91,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
         const modelOptions = Object.fromEntries(items.filter((item) => item.id).map((item) => {
           const metadata = modelMetadata(item);
           if (current.protocol === "ollama" && !metadata.effort_levels?.length) delete metadata.effort_levels;
-          return [item.id, { ...options[item.id], ...metadata }];
+          return [item.id, mergeModelMetadata(options[item.id], metadata, current.context_window)];
         }));
         return { ...current, models: [...new Set([...current.models, ...items.map((item) => item.id).filter(Boolean)])],
           model_options: { ...options, ...modelOptions } };

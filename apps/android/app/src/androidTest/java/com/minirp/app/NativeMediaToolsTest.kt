@@ -61,9 +61,7 @@ class NativeMediaToolsTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val model = JSONObject(checkNotNull(request.body).utf8())
-                    fun tool(name: String, args: JSONObject) = JSONObject().put("tool_calls", JSONArray().put(
-                        JSONObject().put("index", 0).put("id", "media-${round.get()}").put("type", "function")
-                            .put("function", JSONObject().put("name", name).put("arguments", args.toString()))))
+                    fun tool(name: String, args: JSONObject) = CodeModeFixture.delta("media-${round.get()}", name, args)
                     fun activate(name: String) = tool("activate_skill", JSONObject().put("name", name))
                     fun result(): JSONObject {
                         val messages = model.getJSONArray("messages")
@@ -83,8 +81,7 @@ class NativeMediaToolsTest {
                     else when (round.getAndIncrement()) {
                         0 -> activate("ffprobe")
                         1 -> {
-                            val tools = model.getJSONArray("tools")
-                            val names = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }
+                            val names = CodeModeFixture.activeTools(model)
                             assertTrue("ffprobe" in names)
                             assertFalse("ffmpeg" in names)
                             probe(input)
@@ -212,11 +209,8 @@ class NativeMediaToolsTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val model = JSONObject(checkNotNull(request.body).utf8())
-                    val tools = model.getJSONArray("tools")
-                    val names = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function").getString("name") }
-                    fun call(name: String, args: JSONObject) = JSONObject().put("tool_calls", JSONArray().put(
-                        JSONObject().put("index", 0).put("id", "temporary-media-${round.get()}").put("type", "function")
-                            .put("function", JSONObject().put("name", name).put("arguments", args.toString()))))
+                    val names = CodeModeFixture.activeTools(model)
+                    fun call(name: String, args: JSONObject) = CodeModeFixture.delta("temporary-media-${round.get()}", name, args)
                     fun version(name: String) = call(name, JSONObject().put("args", JSONArray(listOf("-version"))))
                     fun result(): JSONObject {
                         val messages = model.getJSONArray("messages")

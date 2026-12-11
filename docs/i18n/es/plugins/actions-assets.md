@@ -33,16 +33,12 @@ Las Actions se entregan de forma asíncrona. Si hace falta respuesta, acuerde en
 
 ### Salidas extensas de herramientas
 
-Entregue páginas web, registros de comandos e informes generados a `api.actions.publishOutput`. El resultado se puede combinar con el código de salida, título o URL de origen. El Asset temporal conserva el texto UTF-8 completo hasta 128 MiB, solo es legible en la sesión actual y el anfitrión lo elimina a los siete días. El agente puede buscar contenido con `assets` o incluir un enlace de descarga en su respuesta. Un enlace ya compartido conserva la versión publicada del archivo.
+Devuelve el texto de páginas o los registros junto con títulos, códigos de salida o URL de origen. Code Mode recibe el resultado íntegro y puede filtrarlo o combinarlo. Si el resultado final de `exec` supera el presupuesto del modelo, se devuelve una vista previa. Las sesiones con acceso a Assets reciben además la URL del resultado completo, que pueden consultar con `assets`. Reduce los resultados JSON de más de 8 MiB antes de devolverlos.
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

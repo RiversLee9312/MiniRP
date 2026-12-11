@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">சிந்தனை அளவுகள் ஏற்றப்படுகின்றன…</string>
     <string name="thinking_effort_load_failed">சிந்தனை அளவுகளை ஏற்ற முடியவில்லை.</string>
     <string name="context_size">சூழலின் அளவு</string>
+    <string name="context_size_range">%1$d முதல் %2$d வரையிலான டோக்கன்களை உள்ளிடவும்.</string>
     <string name="compaction_threshold">சூழல் சுருக்கம்</string>
     <string name="compaction_context_percentage">சூழல் சாளரம் (%)</string>
     <string name="compaction_percentage_range">1 முதல் 100 வரை உள்ள எண்ணை உள்ளிடு</string>

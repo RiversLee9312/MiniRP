@@ -80,7 +80,8 @@ public sealed class RoomMembershipFlowTests
         ReplyTool(engine, sent, "send_message", new() { ["to"] = "navigator", ["text"] = "Check your gauges." });
         var events = new List<JsonObject>();
         Reply(engine, await NextModel(engine, scripts, events.Add), "Done.");
-        var personal = events.Single(item => item.GetString("kind") == "player_agent_message");
+        var personal = events.SingleOrDefault(item => item.GetString("kind") == "player_agent_message") ??
+            await Until(engine, "player_agent_message", scripts);
         Assert.AreEqual("Ada", personal.GetString("sender"));
         Assert.AreEqual("Check your gauges.", personal.GetString("text"));
         await Until(engine, "ensemble_activity", scripts, match: item =>

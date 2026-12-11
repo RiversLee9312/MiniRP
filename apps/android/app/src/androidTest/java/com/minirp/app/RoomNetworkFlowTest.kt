@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,6 +25,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
+import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import com.minirp.app.ui.RoomNetwork
@@ -65,6 +67,7 @@ class RoomNetworkFlowTest {
     private fun recover(ensemble: Boolean, worldPanel: Boolean = false) {
         val application = compose.activity.application
         assumeTrue(application.packageName.endsWith(".qa"))
+        val measureStop = worldPanel && InstrumentationRegistry.getArguments().getString("profileWorldStop") == "true"
         compose.runOnIdle {
             compose.activity.enableEdgeToEdge()
             compose.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -95,21 +98,30 @@ class RoomNetworkFlowTest {
         val answer = "The observatory connection is back."
         val envStarted = CountDownLatch(1)
         val idleFollowUp = CountDownLatch(1)
+        val worldRequestStarted = CountDownLatch(1)
+        val finishWorldRequest = CountDownLatch(1)
+        val stopPrompt = "Watch the observatory until asked to stop."
         val modelActivity = ConcurrentLinkedQueue<String>()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val text = request.body?.utf8().orEmpty()
-                    val tool = JSONObject(text).optJSONArray("tools") ?: JSONArray()
-                    val names = (0 until tool.length()).map { tool.getJSONObject(it).getString("name") }
-                    modelActivity.add(when {
+                    val names = CodeModeFixture.activeTools(JSONObject(text))
+                    val role = when {
                         "inspect_world" in names -> if ("The room is idle." in text) "env-idle" else "env"
                         "show_chat" in names -> if ("fixture-camera" in text) "copilot-continuation" else "copilot-camera"
                         "room_progress" in names -> "opening"
                         else -> "other"
-                    })
+                    }
+                    modelActivity.add(if (prompt in text) "$role:player-input" else role)
+                    fun responseId() = Regex("Current response_id: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
                     return when {
-                        "inspect_world" in names && "The room is still idle after the previous notification." in text -> {
+                        measureStop && "inspect_world" in names && stopPrompt in text -> {
+                            worldRequestStarted.countDown()
+                            finishWorldRequest.await(20, TimeUnit.SECONDS)
+                            responsesFixture("stop-fixture", "fixture", text = "The fixture request has ended.")
+                        }
+                        "inspect_world" in names && prompt !in text && "The room is still idle after the previous notification." in text -> {
                             idleFollowUp.countDown()
                             responsesFixture("env-idle-follow-up", "fixture")
                         }
@@ -121,11 +133,15 @@ class RoomNetworkFlowTest {
                         "ready_for_copilot" in names -> {
                             val barrier = Regex("barrier_id ([0-9a-f-]{36})").find(text)?.groupValues?.get(1).orEmpty()
                             if (readinessAttempts.incrementAndGet() <= 2) responsesFixture("missed-confirmation", "fixture")
-                            else responsesFixture("ready", "fixture", listOf(MockFunctionCall("ready-fixture", "ready_for_copilot",
-                                    JSONObject().put("barrier_id", barrier).toString())))
+                            else responsesFixture("ready", "fixture", listOf(CodeModeFixture.responseCall("ready-fixture", "ready_for_copilot",
+                                    JSONObject().put("barrier_id", barrier))))
                         }
                         "room_progress" in names -> responsesFixture("opening", "fixture", listOf(
-                            MockFunctionCall("open", "room_progress", """{"percent":100}""")))
+                            CodeModeFixture.responseCall("open", "room_progress", JSONObject().put("percent", 100))))
+                        ensemble && !worldPanel && "resume_room" in names && "fixture-recovered-status" in text &&
+                            "fixture-recovered-resume" !in text ->
+                            responsesFixture("recovered-resume", "fixture", listOf(CodeModeFixture.responseCall(
+                                "fixture-recovered-resume", "resume_room", JSONObject().put("response_id", responseId()))))
                         prompt in text && answer !in text && when {
                             worldPanel -> "inspect_world" in names
                             ensemble -> "update_copilot_status" in names
@@ -135,12 +151,15 @@ class RoomNetworkFlowTest {
                             if (attempt <= 11) MockResponse.Builder().code(503).build()
                             else {
                                 allowNetworkReply.await(12, TimeUnit.SECONDS)
-                                responsesFixture("recovered", "fixture", text = answer)
+                                if (ensemble && !worldPanel) responsesFixture("recovered", "fixture", listOf(
+                                    CodeModeFixture.responseCall("fixture-recovered-status", "update_copilot_status", JSONObject()
+                                        .put("text", answer).put("style", "full").put("response_id", responseId()))))
+                                else responsesFixture("recovered", "fixture", text = answer)
                             }
                         }
                         ensemble && "show_chat" in names && "fixture-camera" !in text ->
-                            responsesFixture("camera", "fixture", listOf(MockFunctionCall("fixture-camera", "show_chat",
-                                JSONObject().put("chat", scene).toString())))
+                            responsesFixture("camera", "fixture", listOf(CodeModeFixture.responseCall("fixture-camera", "show_chat",
+                                JSONObject().put("chat", scene))))
                         else -> responsesFixture("quiet", "fixture")
                     }
                 }
@@ -198,7 +217,13 @@ class RoomNetworkFlowTest {
                 val roomScreen = ensemble && !worldPanel
                 val recovery = compose.onNodeWithTag(if (roomScreen) "room-network-screen" else "chat-network-card")
                 val retry = compose.onNodeWithTag("retry-room-network")
-                compose.waitUntil(50_000) { model.state.value.roomNetwork == RoomNetwork.Disconnected && retry.isDisplayed() }
+                try {
+                    compose.waitUntil(50_000) { model.state.value.roomNetwork == RoomNetwork.Disconnected && retry.isDisplayed() }
+                } catch (error: ComposeTimeoutException) {
+                    throw AssertionError("Recovery did not appear with ${networkAttempts.get()} provider failures, " +
+                        "network=${model.state.value.roomNetwork}, retry=${retry.isDisplayed()}, " +
+                        "model activity=${modelActivity.toList().takeLast(16)}", error)
+                }
                 recovery.assertIsDisplayed()
                 if (worldPanel) {
                     compose.onNodeWithTag("room-network-screen").assertDoesNotExist()
@@ -223,6 +248,17 @@ class RoomNetworkFlowTest {
                     roomScreen -> "room-network-resumed"
                     else -> "single-network-resumed"
                 })
+                if (measureStop) {
+                    composer.performTextInput(stopPrompt)
+                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.send)).performClick()
+                    val stop = compose.onNodeWithContentDescription(compose.activity.getString(R.string.stop))
+                    compose.waitUntil(12_000) { worldRequestStarted.count == 0L && stop.isDisplayed() }
+                    profileFrames(application.packageName, "MiniRPCopilotMotion", "phase=world-agent-stop") {
+                        stop.performClick()
+                        compose.waitUntil(5_000) { !model.state.value.isGenerating(AgentRole.World) && !stop.isDisplayed() }
+                    }
+                    finishWorldRequest.countDown()
+                }
                 if (roomScreen) {
                     val retryReadiness = compose.onNodeWithTag("retry-copilot-readiness")
                     compose.waitUntil(12_000) { model.state.value.copilot.waitingForCharacters && retryReadiness.isDisplayed() }
@@ -236,6 +272,7 @@ class RoomNetworkFlowTest {
             } finally {
                 allowEnvReply.countDown()
                 allowNetworkReply.countDown()
+                finishWorldRequest.countDown()
                 scope.cancel()
             }
         }

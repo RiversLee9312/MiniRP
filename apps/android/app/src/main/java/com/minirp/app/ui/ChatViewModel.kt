@@ -397,7 +397,8 @@ internal constructor(
     fun saveModelSettings(
         model: SavedModel, settings: CompactionSettings, reasoningEffort: String,
         effortLevels: List<String>?, mediaInput: MediaInputSettings = model.mediaInput,
-    ) = modelSettings.saveModelSettings(model, settings, reasoningEffort, effortLevels, mediaInput)
+        contextWindowOverride: Int? = model.contextWindowOverride,
+    ) = modelSettings.saveModelSettings(model, settings, reasoningEffort, effortLevels, mediaInput, contextWindowOverride)
 
     fun assign(role: AgentRole, model: SavedModel?) = modelSettings.assign(role, model)
 

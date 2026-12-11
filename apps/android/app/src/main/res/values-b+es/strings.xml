@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Cargando los niveles de razonamiento…</string>
     <string name="thinking_effort_load_failed">No se han podido cargar los niveles de razonamiento.</string>
     <string name="context_size">Tamaño del contexto</string>
+    <string name="context_size_range">Introduce entre %1$d y %2$d tokens.</string>
     <string name="max_output">Salida máxima</string>
     <string name="no_provider_configured">Añade un proveedor para elegir un modelo.</string>
     <string name="provider_saved">Proveedor guardado</string>

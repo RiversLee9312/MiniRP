@@ -30,6 +30,7 @@ internal sealed class CopilotResponse
     public bool IsActive => Current is Stage.WaitingForReply or Stage.Replied or Stage.Posted;
     public bool Acknowledged => saved.GetBoolean("response_acknowledged");
     public bool ActionPosted => Current == Stage.Posted;
+    public bool RequiresPrivateAudience => IsActive && saved.GetBoolean("response_private_audience");
     public bool HasRoomEffect => ActionPosted || saved.GetBoolean("response_room_effect");
     public bool Started => Owns(startedId);
     public bool NeedsRecoveryReminder => Owns(recoveredId);
@@ -88,6 +89,13 @@ internal sealed class CopilotResponse
         if (IsActive) saved["response_room_effect"] = true;
     }
 
+    public bool KeepPrivateAudience()
+    {
+        if (!IsActive || RequiresPrivateAudience) return false;
+        saved["response_private_audience"] = true;
+        return true;
+    }
+
     public (string Id, bool Handoff) Finish()
     {
         var result = (ResponseId, Acknowledged);
@@ -97,6 +105,7 @@ internal sealed class CopilotResponse
         saved.Remove("response_acknowledged");
         saved.Remove("response_posted");
         saved.Remove("response_room_effect");
+        saved.Remove("response_private_audience");
         startedId = "";
         recoveredId = "";
         return result;
@@ -106,6 +115,7 @@ internal sealed class CopilotResponse
     {
         var carryRoomEffect = (IsActive || ResponseId == id) &&
             (saved.GetBoolean("response_posted") || saved.GetBoolean("response_room_effect"));
+        if (ResponseId != id) saved.Remove("response_private_audience");
         saved["awaiting_status"] = true;
         saved["response_id"] = id;
         saved.Remove("response_acknowledged");

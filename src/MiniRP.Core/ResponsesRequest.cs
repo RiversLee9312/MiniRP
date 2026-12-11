@@ -40,7 +40,9 @@ internal static class ResponsesRequest
             var text = MessageAttachments.RequestText(message);
             switch (message.GetString("role"))
             {
-                case "system" when ReferenceEquals(message, messages[0]): instructions.AppendLine(text); break;
+                case "system" when ReferenceEquals(message, messages[0]) || message.GetBoolean(ContextCheckpoint.ReminderMarker):
+                    instructions.AppendLine(text);
+                    break;
                 case "system": input.AddNode(new JsonObject { ["role"] = "developer", ["content"] = text }); break;
                 case "tool": input.AddNode(new JsonObject { ["type"] = "function_call_output",
                     ["call_id"] = message.GetString("tool_call_id"), ["output"] = message.GetString("content") }); break;

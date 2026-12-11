@@ -1,9 +1,12 @@
 import { useEffect, useId, useState } from "react";
 import { send } from "./api.js";
-import { Modal, SaveBar, Select, SettingToggle } from "./ui.jsx";
+import { IconButton, Modal, SaveBar, Select, SettingToggle } from "./ui.jsx";
 
 const defaultCompaction = 80;
 const defaultBackgroundCompaction = 70;
+const defaultContextWindow = 128000;
+const minimumContextWindow = 2048;
+const maximumContextWindow = 10000000;
 const effortRanks = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 function highestEffort(levels) {
   return levels.every((level) => effortRanks.includes(level.toLowerCase()))
@@ -25,7 +28,7 @@ export function changedCompaction(options, saved) {
     (options.background_compaction !== false) !== (saved.background_compaction !== false);
 }
 
-export function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, context, fallbackContext }) {
+export function ModelOptionFields({ options, change: patch, t, efforts, effortFailed, context, fallbackContext, windowControl }) {
   const limit = options.compact_at_percent ?? defaultCompaction;
   const start = options.background_compact_at_percent ?? defaultBackgroundCompaction;
   const background = options.background_compaction !== false;
@@ -37,6 +40,7 @@ export function ModelOptionFields({ options, change: patch, t, efforts, effortFa
   const contextHelp = useId();
   const backgroundHelp = useId();
   return <>
+    {windowControl}
     <label>{t("thinking_effort")}
       {efforts?.length ? <Select value={chosen ? options.reasoning_effort : highestEffort(efforts)}
         onChange={(event) => patch("reasoning_effort", event.target.value)}>
@@ -53,8 +57,8 @@ export function ModelOptionFields({ options, change: patch, t, efforts, effortFa
     </div>
     <section className="stack">
       <h3>{t("compaction_threshold")}</h3>
-      <p className="settings-caption">{context ? t("compaction_model_context", context)
-        : t("compaction_fallback_context", fallbackContext || 128000)}</p>
+      {!windowControl && <p className="settings-caption">{t(context > 0 ? "compaction_model_context"
+        : "compaction_fallback_context", contextLimit(context, fallbackContext))}</p>}
       <label><span id={contextHelp + "-label"}>{t("compaction_context_percentage")}</span>
         <input type="number" required min="1" max="100" value={limit} aria-labelledby={contextHelp + "-label"} aria-describedby={contextHelp}
           aria-invalid={!Number.isInteger(limit) || limit < 1 || limit > 100}
@@ -92,8 +96,35 @@ export function modelMetadata(model) {
     ...(efforts && { effort_levels: efforts, effort_levels_reported: true }) };
 }
 
+function contextLimit(declared, fallback) {
+  const limit = declared ?? fallback ?? defaultContextWindow;
+  return limit > 0 ? Math.min(limit, maximumContextWindow) : minimumContextWindow;
+}
+
+function boundedWindow(value, limit) {
+  return Number.isInteger(value) && value >= minimumContextWindow && limit >= minimumContextWindow
+    ? Math.min(value, limit) : undefined;
+}
+
+export function mergeModelMetadata(previous, metadata, fallbackContext) {
+  const next = { ...previous, ...metadata };
+  const window = boundedWindow(next.context_window_override, contextLimit(next.context_window, fallbackContext));
+  if (window === undefined) delete next.context_window_override;
+  else next.context_window_override = window;
+  return next;
+}
+
 export function ModelOptionsDialog({ model, initial, t, close, save, provider, metadata }) {
   const [options, setOptions] = useState(initial);
+  const context = modelMetadata(metadata).context_window ?? initial.context_window;
+  const limit = contextLimit(context, provider.context_window);
+  const [windowInput, setWindowInput] = useState(() => String(boundedWindow(initial.context_window_override, limit) ?? ""));
+  const [badWindowInput, setBadWindowInput] = useState(false);
+  const windowId = useId();
+  const customWindow = windowInput === "" ? undefined : Number(windowInput);
+  const validWindow = !badWindowInput && (customWindow === undefined ||
+    Number.isInteger(customWindow) && customWindow >= minimumContextWindow && customWindow <= limit);
+  const windowChanged = customWindow !== initial.context_window_override;
   const [fetched, setFetched] = useState(null);
   const [effortFailed, setEffortFailed] = useState(false);
   const listed = advertisedEfforts(metadata);
@@ -106,7 +137,25 @@ export function ModelOptionsDialog({ model, initial, t, close, save, provider, m
     JSON.stringify(efforts) !== JSON.stringify(initial.effort_levels));
   const effectiveOptions = { ...provider, ...modelMetadata(metadata), ...options };
   const validThresholds = validCompaction(effectiveOptions);
-  const canSave = validThresholds || !changedCompaction(effectiveOptions, { ...provider, ...initial });
+  const compactionChanged = changedCompaction(effectiveOptions, { ...provider, ...initial });
+  const canSave = validWindow && (validThresholds || !compactionChanged);
+  const windowControl = limit >= minimumContextWindow ? <div className="model-context-field">
+    <label htmlFor={windowId}>{t("context_size")}</label>
+    <div className="model-context-input">
+      <input id={windowId} type="number" inputMode="numeric" min={minimumContextWindow} max={limit} step="1"
+        value={windowInput} placeholder={String(limit)} aria-invalid={!validWindow} aria-describedby={windowId + "-help"}
+        onChange={(event) => {
+          setWindowInput(event.target.value);
+          setBadWindowInput(event.target.validity.badInput);
+        }} />
+      {(windowInput !== "" || badWindowInput) && <IconButton icon="close" label={t("reset")}
+        onClick={() => { setWindowInput(""); setBadWindowInput(false); }} />}
+    </div>
+    <small className={validWindow ? "muted" : "setting-error"} id={windowId + "-help"} aria-live="polite">
+      {validWindow ? t(context > 0 ? "compaction_model_context" : "compaction_fallback_context", limit)
+        : t("context_size_range", minimumContextWindow, limit)}
+    </small>
+  </div> : null;
   useEffect(() => {
     if (!fetchDetails) return;
     const abort = new AbortController();
@@ -122,6 +171,9 @@ export function ModelOptionsDialog({ model, initial, t, close, save, provider, m
       event.stopPropagation();
       if (!canSave) return;
       const next = { ...options };
+      if (context !== undefined) next.context_window = context;
+      if (customWindow === undefined) delete next.context_window_override;
+      else next.context_window_override = customWindow;
       if (validThresholds) {
         next.compact_at_percent = effectiveOptions.compact_at_percent ?? defaultCompaction;
         next.background_compact_at_percent = effectiveOptions.background_compact_at_percent || defaultBackgroundCompaction;
@@ -133,12 +185,15 @@ export function ModelOptionsDialog({ model, initial, t, close, save, provider, m
       }
       save(next);
     }}>
-      <h3 className="model-identifier" dir="auto">{model}</h3>
-      <ModelOptionFields {...{ t, efforts, effortFailed }} options={effectiveOptions}
-        change={(key, value) => setOptions((previous) => ({ ...previous, [key]: value }))}
-        context={modelMetadata(metadata).context_window || initial.context_window} fallbackContext={provider.context_window} />
-      {!canSave && <p role="alert" className="setting-error">{t("compaction_invalid")}</p>}
-      <SaveBar t={t} changed={(options !== initial || defaultsChanged) && canSave} />
+      <div className="model-option-scroll">
+        <h3 className="model-identifier" dir="auto">{model}</h3>
+        <ModelOptionFields {...{ t, efforts, effortFailed, windowControl }} options={effectiveOptions}
+          change={(key, value) => setOptions((previous) => ({ ...previous, [key]: value }))}
+          context={context} fallbackContext={provider.context_window} />
+        {!validThresholds && compactionChanged &&
+          <p role="alert" className="setting-error">{t("compaction_invalid")}</p>}
+      </div>
+      <SaveBar t={t} changed={(options !== initial || defaultsChanged || windowChanged) && canSave} />
     </form>
   </Modal>;
 }

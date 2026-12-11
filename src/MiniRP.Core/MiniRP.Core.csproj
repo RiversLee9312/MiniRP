@@ -20,11 +20,13 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MiniRP.Core.Tests" />
     <EmbeddedResource Include="PluginBootstrap.js" LogicalName="MiniRP.PluginBootstrap.js" />
+    <EmbeddedResource Include="CodeModeBootstrap.js" LogicalName="MiniRP.CodeModeBootstrap.js" />
     <EmbeddedResource Include="PluginWebCrypto.js" LogicalName="MiniRP.PluginWebCrypto.js" />
     <EmbeddedResource Include="PluginWebCryptoProvider.js" LogicalName="MiniRP.PluginWebCryptoProvider.js" />
     <EmbeddedResource Include="Vendor/web-streams-polyfill.js" LogicalName="MiniRP.WebStreams.js" />
     <EmbeddedResource Include="BasePlugin/agents/*.json" LogicalName="MiniRP.BasePlugin.agents.%(Filename).json" />
     <EmbeddedResource Include="BasePlugin/manifest.json" LogicalName="MiniRP.BasePlugin.manifest.json" />
+    <EmbeddedResource Include="BasePlugin/codemode/*.md" LogicalName="MiniRP.BasePlugin.codemode.%(Filename)" />
     <EmbeddedResource Include="BasePlugin/licenses.zip" LogicalName="MiniRP.BasePlugin.licenses" />
     <EmbeddedResource Include="BasePlugin/app-info.openui" LogicalName="MiniRP.BasePlugin.appinfo" />
     <EmbeddedResource Include="BasePlugin/index.js" LogicalName="MiniRP.BasePlugin.index.js" />

@@ -12,8 +12,8 @@
 
 「人物が当番の状態を報告できるように」という依頼を考えます。「引き継ぎ完了」と入力したらカードにもそう表示される、という目に見える結果を一つ決めます。その操作を軸に仕様を調べ、ソースを編集し、テストします。フィールドや動作が曖昧なら原文の該当箇所を読み、一つの入力で確かめます。
 
-1. **契約を確認する。** `activate_skill({"name":"library"})` を呼ぶと次のモデルリクエストから `read_manual` が使えます。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.set","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
-2. **割り当てられたソースを開く。** `plugin-dev` を有効化して `plugin_file_list({})` を呼びます。新規草稿にはすでに `manifest.json` と `index.js` があり、各パッケージ内パスに対応する Asset URL が返ります。`assets` を有効化し、`grep` にそのままの `url`、`pattern:"^"`、小さめの `limit` を渡して読みます。`text_edit` で読み取った `old_string` と照合し、`new_string` に置換します。ホストが割り当てた `id`、`packageName`、`presetId` を保持してください。デバッグと公開は毎回、関連付けた Asset の最新内容を読みます。
+1. **契約を確認する。** `library` を有効にし、次のリクエストで `exec` から `skills.library.read_manual` を呼び出します。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.set","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
+2. **割り当てられたソースを開く。** `activate_skill` の `names` で `plugin-dev` と `assets` をまとめて有効にします。`plugin_file_list` で `manifest.json` や `index.js` などのパスを確認します。`plugin_file_open({path})` は読み取り、編集、監視ができる Asset URL を返します。`grep` で読み取り、`text_edit` で編集し、`id`、`packageName`、`presetId` を保持してください。デバッグ、プレビュー、検証、公開の前に、開いた URL をすべて閉じます。
 3. **Action を一つ実行する。** Action は URL で識別するプラグインのハンドラーです。以下は当番の例のマニフェストフィールドです。草稿の `manifest.json` に統合し、既存の識別情報と入口を残します。例の `<packageName>` は自身のパッケージ名に置き換えます。`agents` は ChatAgent がこのスキルを有効にできることを示し、`parameters` はツールに渡せる引数を定義します。
 
    ```json
@@ -148,7 +148,7 @@ PresetAgent は `subagents` の `subagent_spawn` で子エージェントを作�
 
 追加の指示は `send_message` の `to` に子の ID を指定して送ります。チャットへの投稿には `chat_send` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。
 
-ファイル追加時は `assets` を有効化し、`create_asset` で `text` として新しく書くか、`source_url` で既存リソースを複製します。続いて `plugin_file_add` で返された `url` をパッケージ内相対パス `path` に関連付けます。この方法で一時リソースを永続ファイルにコピーできます。一つの関連付けを外すには `plugin_file_remove` に `url` と `path` を同時に渡します。元の Asset は残ります。
+必要に応じて `create_asset` で元の Asset を作成し、`plugin_file_add({path, url})` で内容を草稿へコピーして開きます。`plugin_file_close` に `url` を渡すとその URL が閉じ、`path` を渡すとファイルやディレクトリのすべての URL が閉じます。`path: "."` でプロジェクト全体を閉じます。`plugin_file_remove({path})` は草稿のファイルを削除し、元の Asset は保持されます。開いたままのファイルは診断にパスと URL が表示されます。
 
 同じプリセットの PresetAgent と PluginAgent は Asset URL を渡し合い、コンテナの `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、実際の結果に基づいて修正を依頼します。元の PluginAgent が関連ソースを更新して再検証します。PluginAgent はホストの `curl` スキルでダウンロードを Asset に保存できます。`search` スキルの `search` と `open_url` で、アプリ設定の検索・取得サービスとローカルブラウザーへのフォールバックも利用できます。
 

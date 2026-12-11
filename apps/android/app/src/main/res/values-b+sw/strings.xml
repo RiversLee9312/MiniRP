@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Inapakia viwango vya kufikiri…</string>
     <string name="thinking_effort_load_failed">Viwango vya kufikiri havikupakiwa.</string>
     <string name="context_size">Ukubwa wa muktadha</string>
+    <string name="context_size_range">Weka kati ya tokeni %1$d na %2$d.</string>
     <string name="compaction_threshold">Ufupishaji wa muktadha</string>
     <string name="compaction_context_percentage">Dirisha la muktadha (%)</string>
     <string name="compaction_percentage_range">Weka nambari kati ya 1 na 100</string>

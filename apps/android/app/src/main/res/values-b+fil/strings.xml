@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Nilo-load ang mga antas ng pangangatwiran…</string>
     <string name="thinking_effort_load_failed">Hindi na-load ang mga antas ng pangangatwiran.</string>
     <string name="context_size">Laki ng konteksto</string>
+    <string name="context_size_range">Maglagay ng %1$d hanggang %2$d token.</string>
     <string name="compaction_threshold">Pagpapaikli ng konteksto</string>
     <string name="compaction_context_percentage">Saklaw ng konteksto (%)</string>
     <string name="compaction_percentage_range">Maglagay ng 1 hanggang 100</string>

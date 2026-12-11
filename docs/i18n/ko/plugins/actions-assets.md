@@ -33,16 +33,12 @@ Actions는 비동기 전달 방식입니다. 응답이 필요하면 두 번째 H
 
 ### 긴 도구 출력
 
-페이지 본문, 명령 로그, 생성한 보고서를 `api.actions.publishOutput`에 전달합니다. 반환값은 종료 코드, 제목, 출처 URL 등 요약 필드와 합칠 수 있습니다. 임시 Asset은 전체 UTF-8 내용을 최대 128 MiB까지 보관하며 해당 에이전트 세션만 읽을 수 있고 7일 후 호스트가 회수합니다. 에이전트는 `assets`로 내용을 찾거나 답변에 다운로드 링크를 제공할 수 있습니다. 공유된 링크에는 게시 당시 파일 버전이 유지됩니다.
+페이지 본문이나 로그를 제목, 종료 코드, 출처 URL과 함께 반환할 수 있습니다. Code Mode는 전체 결과를 받아 필터링하거나 합칠 수 있습니다. 최종 `exec` 결과가 모델의 예산을 초과하면 미리 보기를 반환합니다. Asset에 접근할 수 있는 세션에는 `assets`로 검색할 수 있는 전체 결과의 URL도 반환합니다. JSON 결과가 8 MiB를 넘으면 반환하기 전에 줄이세요.
 
 ```js
 return {
   source: page.url,
-  ...await api.actions.publishOutput({
-    text: page.markdown,
-    name: "webpage.md",
-    mime: "text/markdown",
-  }),
+  output: page.markdown,
 };
 ```
 

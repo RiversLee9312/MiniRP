@@ -539,8 +539,10 @@ class PlatformToolFlowTest {
                 importMenu.performClick()
                 waitFor { importPreset.isDisplayed() }
                 importPreset.performClick()
-                waitFor { !model.state.value.archiveBusy && model.state.value.chatId.isBlank() }
+                waitFor { document.get() == null && !model.state.value.archiveBusy }
+                assertTrue(model.state.value.error, model.state.value.error == null)
                 assertEquals(preset, model.state.value.preset)
+                assertEquals(room, model.state.value.chatId)
                 val standalone = directory.resolve("standalone.plugin")
                 val fixtureSettings = compose.onNodeWithText(PluginSettingsTitle)
                 waitFor {
@@ -682,10 +684,7 @@ class PlatformToolFlowTest {
                 !body.has("tools") -> json("content" to "Tabletop test")
                 history.any { it.optString("content").startsWith(AssetRequest) } -> assetReply(result, history)
                 history.any { it.optString("content") == DiceRequest } -> {
-                    val definitions = body.getJSONArray("tools")
-                    val offered = (0 until definitions.length()).map {
-                        definitions.getJSONObject(it).getJSONObject("function").getString("name")
-                    }
+                    val offered = CodeModeFixture.activeTools(body)
                     assertFalse("The built-in tabletop Skill was offered", system.contains("- tabletop:"))
                     assertFalse("The built-in roll_dice was offered", "roll_dice" in offered)
                     diceReply(result, offered)
@@ -743,19 +742,30 @@ class PlatformToolFlowTest {
         }
 
         private fun workerReply(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
-            0 -> tools(tool("activate_skill", "name" to "plugin-dev"))
+            0 -> tools(tool("activate_skill", "names" to JSONArray(listOf("plugin-dev", "assets"))))
             1 -> tools(tool("plugin_file_list"))
             2 -> {
                 val listed = JSONObject(result).getJSONArray("files")
-                val urls = (0 until listed.length()).map(listed::getJSONObject).associate {
-                    it.getString("path") to it.getString("url")
+                val files = (0 until listed.length()).map(listed::getJSONObject).associateBy { it.getString("path") }
+                for (path in listOf("manifest.json", "index.js")) {
+                    assertEquals(0, files.getValue(path).getJSONArray("open_urls").length())
                 }
-                manifestUrl = urls.getValue("manifest.json")
-                indexUrl = urls.getValue("index.js")
-                assertTrue(manifestUrl.startsWith("minirp://assets/minirp.agent/"))
-                tools(tool("activate_skill", "name" to "assets"))
+                tools(tool("exec", "code" to """
+                    const draft = skills["plugin-dev"];
+                    return await Promise.all([
+                        draft.plugin_file_open({path: "manifest.json"}),
+                        draft.plugin_file_open({path: "index.js"})
+                    ]);
+                """.trimIndent()))
             }
-            3 -> tools(tool("grep", "url" to manifestUrl, "pattern" to "^", "limit" to 1))
+            3 -> {
+                val opened = JSONArray(result)
+                manifestUrl = opened.getJSONObject(0).getString("url")
+                indexUrl = opened.getJSONObject(1).getString("url")
+                assertTrue(manifestUrl.startsWith("minirp://assets/minirp.draft/file-"))
+                assertTrue(indexUrl.startsWith("minirp://assets/minirp.draft/file-") && indexUrl != manifestUrl)
+                tools(tool("grep", "url" to manifestUrl, "pattern" to "^", "limit" to 1))
+            }
             4 -> {
                 val original = JSONObject(result).getJSONArray("lines").getJSONObject(0).getString("text")
                 manifest = JSONObject(original)
@@ -845,9 +855,28 @@ class PlatformToolFlowTest {
                 draft = workspace.resolve("preset_sessions").listFiles()!!.single()
                     .resolve("plugin_agents").listFiles()!!.single()
                 assertFalse(draft.resolve("signer.json").exists())
-                tools(tool("plugin_debug", "handler" to fixtureHandler, "event" to json("message" to "debug fixture")))
+                val handler = JSONObject.quote(fixtureHandler)
+                tools(tool("exec", "code" to """
+                    const draft = skills["plugin-dev"];
+                    let blocked;
+                    try { await draft.plugin_debug({handler: $handler, event: {message: "debug fixture"}}); }
+                    catch (error) { blocked = error.toolResult; }
+                    const result = await draft.plugin_file_close({path: "."});
+                    return {blocked, closed: result.closed};
+                """.trimIndent()))
             }
             7 -> {
+                val closure = JSONObject(result)
+                val diagnostic = closure.getJSONObject("blocked").getJSONObject("diagnostic")
+                assertEquals("draft_files_open", diagnostic.getString("code"))
+                val files = diagnostic.getJSONObject("details").getJSONArray("open_files")
+                assertEquals(5, files.length())
+                val closed = closure.getJSONArray("closed")
+                val urls = (0 until closed.length()).map { closed.getJSONObject(it).getString("url") }.toSet()
+                assertEquals((0 until files.length()).map { files.getJSONObject(it).getString("url") }.toSet(), urls)
+                tools(tool("plugin_debug", "handler" to fixtureHandler, "event" to json("message" to "debug fixture")))
+            }
+            8 -> {
                 val debug = JSONObject(result)
                 assertTrue(result, debug.getBoolean("ok"))
                 assertEquals("debug fixture", debug.getJSONObject("result").getString("echoed"))
@@ -856,13 +885,13 @@ class PlatformToolFlowTest {
                     .joinToString("") { "%02X".format(it) }
                 tools(tool("plugin_card_catalog", "query" to "Button(label:", "length" to 800))
             }
-            8 -> {
+            9 -> {
                 val catalog = JSONObject(result)
                 assertTrue(catalog.getBoolean("available"))
                 assertTrue(result, catalog.getString("text").contains("Button(label:"))
                 tools(tool("plugin_card_preview", "id" to "gate"))
             }
-            9 -> {
+            10 -> {
                 val invalid = JSONObject(result)
                 assertTrue(result, invalid.getBoolean("available"))
                 assertFalse(result, invalid.getBoolean("ok"))
@@ -871,9 +900,15 @@ class PlatformToolFlowTest {
                     it.getString("code") == "unknown-component" && it.getString("component") == "WrongTitle"
                 })
                 assertFalse(workspace.resolve("plugins/${manifest.getString("id")}.plugin").exists())
-                tools(tool("text_edit", "url" to manifestUrl, "old_string" to "WrongTitle(", "new_string" to "Title("))
+                tools(tool("exec", "code" to """
+                    const draft = skills["plugin-dev"];
+                    const file = await draft.plugin_file_open({path: "manifest.json"});
+                    const result = await skills.assets.text_edit({url: file.url, old_string: "WrongTitle(", new_string: "Title("});
+                    await draft.plugin_file_close({url: file.url});
+                    return result;
+                """.trimIndent()))
             }
-            10 -> {
+            11 -> {
                 assertEquals(result, 1, JSONObject(result).getInt("changes"))
                 tools(tool("plugin_card_preview",
                     "id" to "gate", "handler" to fixtureHandler, "ensemble" to true, "screenshot" to true,
@@ -882,7 +917,7 @@ class PlatformToolFlowTest {
                         .put(json("control" to "Add step")).put(json("control" to "Inspect gate"))
                         .put(json("control" to "Manual"))))
             }
-            11 -> {
+            12 -> {
                 val preview = JSONObject(result)
                 assertTrue(result, preview.getBoolean("ok"))
                 assertEquals("room fixture", preview.getJSONObject("handler_result").getString("echoed"))
@@ -919,7 +954,7 @@ class PlatformToolFlowTest {
                 tools(tool("plugin_card_preview", "id" to "gate", "ensemble" to true,
                     "viewport" to json("x" to 0, "y" to 0, "width" to 128, "height" to 80)))
             }
-            12 -> {
+            13 -> {
                 val clean = JSONObject(result)
                 assertTrue(result, clean.getBoolean("ok"))
                 val text = clean.getJSONObject("view").getString("text")
@@ -932,7 +967,7 @@ class PlatformToolFlowTest {
                 assertTrue(draft.listFiles()!!.none { it.name.startsWith(".build-") })
                 tools(tool("plugin_publish"))
             }
-            13 -> {
+            14 -> {
                 val published = JSONObject(result)
                 assertTrue(result, published.getJSONObject("verification").getBoolean("ok"))
                 assertEquals(result, manifest.getString("id"), published.getString("id"))
@@ -957,8 +992,8 @@ class PlatformToolFlowTest {
             return when (assetRound.getAndIncrement()) {
                 0 -> tools(tool("activate_skill", "name" to "assets"))
                 1 -> {
-                    val names = JSONObject(result).getJSONArray("tools")
-                    val offered = (0 until names.length()).map(names::getString).toSet()
+                    val names = JSONObject(result).getJSONArray("skills").getJSONObject(0).getJSONArray("tools")
+                    val offered = (0 until names.length()).map { names.getJSONObject(it).getString("name") }.toSet()
                     assertTrue(offered.containsAll(setOf("view_url_metadata", "view_pdf_metadata", "view_pdf_page",
                         "view_image_metadata", "view_image", "raw_grep", "watch_asset", "unwatch_asset")))
                     tools(tool("view_url_metadata", "url" to url))
@@ -1012,15 +1047,15 @@ class PlatformToolFlowTest {
             }
         }
 
-        private fun diceReply(result: String, offered: List<String>): JSONObject = when (diceRound.getAndIncrement()) {
+        private fun diceReply(result: String, offered: Set<String>): JSONObject = when (diceRound.getAndIncrement()) {
             0 -> tools(tool("activate_skill", "name" to "${manifest.getString("id")}-session"))
             1 -> tools(tool("roll_dice", "count" to 1, "sides" to 6))
             2 -> {
                 val failure = JSONObject(result)
                 assertTrue(result, failure.has("error"))
                 val diagnostic = failure.getJSONObject("diagnostic")
-                assertEquals("roll_dice", diagnostic.getString("tool"))
-                assertEquals("tool_unavailable", diagnostic.getString("code"))
+                assertEquals("exec", diagnostic.getString("tool"))
+                assertEquals("script_error", diagnostic.getString("code"))
                 val pluginTool = "plugin_${manifest.getString("id")}_roll_dice"
                 assertTrue("The plugin roll_dice was not offered", pluginTool in offered)
                 tools(tool(pluginTool, "count" to 30, "sides" to 1000, "modifier" to -7))
@@ -1080,8 +1115,7 @@ class PlatformToolFlowTest {
             json("tool_calls" to JSONArray().apply { calls.forEachIndexed { i, call -> put(call.put("index", i)) } })
 
         private fun tool(name: String, vararg arguments: Pair<String, Any>) =
-            json("id" to "call-${callId.incrementAndGet()}", "type" to "function",
-                "function" to json("name" to name, "arguments" to json(*arguments).toString()))
+            CodeModeFixture.call("call-${callId.incrementAndGet()}", name, json(*arguments))
     }
 
     private companion object {

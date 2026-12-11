@@ -104,8 +104,6 @@ internal fun rememberTranscriptViewport(
         releaseAnchor = { traceAnchor = null },
     )
     val pins = rememberTranscriptPins(list, entries, expanded)
-    val pinned = pins.headers
-    val pinnedTool = pinned.lastOrNull()?.takeIf { it.item is TimelineItem.ActivityStep }
     fun captureTraceBottom(lastRow: Int): TraceBottomAnchor? {
         if (lastRow !in entries.indices) return null
         val placed = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entries[lastRow].id } ?: return null
@@ -169,8 +167,11 @@ internal fun rememberTranscriptViewport(
         val open = expansion[item.id] == true
         val index = entries.indexOfFirst { it.id == item.id }
         val anchor = captureTraceBottom(index)
-        if (anchor == null && open && pinnedTool?.item?.id == item.id && index >= 0)
-            list.requestScrollToItem(index, -pinned.dropLast(1).sumOf { it.height })
+        if (anchor == null && open && index >= 0) {
+            val pinned = pins.headers.value
+            if (pinned.lastOrNull()?.item?.id == item.id)
+                list.requestScrollToItem(index, -pinned.dropLast(1).sumOf { it.height })
+        }
         animateTrace(item.id, !open, anchor)
     }
     return TranscriptViewport(entries, expanded, traceMotion, pins, ::toggleTrace, ::toggleStep, returnToLatest)

@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Зареждане на нивата на разсъждение…</string>
     <string name="thinking_effort_load_failed">Неуспешно зареждане на нивата на разсъждение.</string>
     <string name="context_size">Размер на контекста</string>
+    <string name="context_size_range">Въведете от %1$d до %2$d токена.</string>
     <string name="compaction_threshold">Съкращаване на контекста</string>
     <string name="compaction_context_percentage">Прозорец на контекста (%)</string>
     <string name="compaction_percentage_range">Въведете стойност от 1 до 100</string>

@@ -203,7 +203,7 @@ class AssetResponsesStressTest {
             val calls = when (stage) {
                 "activate-assets" -> {
                     stage = "activate-container"
-                    listOf(Call("activate_skill", json("name" to "assets")))
+                    listOf(Call("activate_skill", json("names" to JSONArray(listOf("assets")))))
                 }
                 "activate-container" -> {
                     stage = "batches"
@@ -262,7 +262,8 @@ class AssetResponsesStressTest {
                 "call_${ordinal}_$index" to call
             }
             return responsesFixture(ordinal.toString(), "fixture", pending.map { (id, call) ->
-                MockFunctionCall(id, call.name, call.args.toString())
+                val function = CodeModeFixture.function(call.name, call.args)
+                MockFunctionCall(id, function.getString("name"), function.getString("arguments"))
             }, text = if (stage == "done") "Asset stress complete." else null)
         }
 

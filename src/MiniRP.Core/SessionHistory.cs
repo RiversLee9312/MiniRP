@@ -73,11 +73,8 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
             if (!IsVisible(message)) continue;
             var role = message.GetString("role");
 
-            var content = message.GetString("content");
-            if (role == "user")
-            {
-                content = OriginalRequest(content);
-            }
+            var original = role == "user" ? OriginalRequest(message.GetString("content")) : null;
+            var content = MessageAttachments.Text(message, original);
             if (string.IsNullOrWhiteSpace(content))
             {
                 continue;

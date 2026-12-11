@@ -15,6 +15,8 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
     private static readonly byte[] Reserved = [];
     internal const int ChunkBytes = 64 * 1024;
 
+    internal void CloseScriptIsolate(string isolate) => emit(new() { ["kind"] = "plugin_isolate_close", ["isolate"] = isolate });
+
     internal string ReserveBinary()
     {
         var id = JsonValues.NewId();

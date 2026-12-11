@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Φόρτωση επιπέδων σκέψης…</string>
     <string name="thinking_effort_load_failed">Δεν ήταν δυνατή η φόρτωση των επιπέδων σκέψης.</string>
     <string name="context_size">Μέγεθος περιβάλλοντος</string>
+    <string name="context_size_range">Εισαγάγετε από %1$d έως %2$d διακριτικά.</string>
     <string name="max_output">Μέγιστη έξοδος</string>
     <string name="no_provider_configured">Προσθέστε πάροχο για να επιλέξετε μοντέλο.</string>
     <string name="provider_saved">Ο πάροχος αποθηκεύτηκε</string>

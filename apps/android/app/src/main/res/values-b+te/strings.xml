@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">ఆలోచన స్థాయిలు లోడ్ అవుతున్నాయి…</string>
     <string name="thinking_effort_load_failed">ఆలోచన స్థాయిలను లోడ్ చేయలేకపోయాం.</string>
     <string name="context_size">సందర్భం పరిమాణం</string>
+    <string name="context_size_range">%1$d నుంచి %2$d వరకు టోకెన్‌లను నమోదు చేయండి.</string>
     <string name="compaction_threshold">సందర్భ సంక్షేపణ</string>
     <string name="compaction_context_percentage">సందర్భ విండో (%)</string>
     <string name="compaction_percentage_range">1 నుంచి 100 వరకు ఒక సంఖ్యను నమోదు చేయండి</string>

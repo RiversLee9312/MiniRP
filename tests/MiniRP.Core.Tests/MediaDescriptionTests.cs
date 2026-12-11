@@ -108,8 +108,11 @@ public sealed class MediaDescriptionTests
                     var body = JsonValues.Serialize(request);
                     Assert.IsFalse(body.Contains("Private conversation text.", StringComparison.Ordinal));
                     Assert.IsFalse(body.Contains("private", StringComparison.Ordinal));
-                    CollectionAssert.AreEquivalent(new[] { "activate_skill", "watch", "unwatch", "inbox_status", "outbox_status", "cancel_call" },
+                    CollectionAssert.AreEqual(new[] { "activate_skill", "exec" },
                         request.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
+                    var active = ExtensionTestFixtures.CodeCatalog(request);
+                    CollectionAssert.AreEquivalent(new[] { "watch", "unwatch", "inbox_status", "outbox_status", "cancel_call" },
+                        active.SelectMany(skill => ((JsonArray)skill.Value!).Select(name => JsonValues.GetText(name))).ToArray());
                 }
             }
             foreach (var request in requests.TakeLast(2))

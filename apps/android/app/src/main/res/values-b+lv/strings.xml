@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">Ielādē spriešanas līmeņus…</string>
     <string name="thinking_effort_load_failed">Neizdevās ielādēt spriešanas līmeņus.</string>
     <string name="context_size">Konteksta lielums</string>
+    <string name="context_size_range">Ievadiet no %1$d līdz %2$d marķieriem.</string>
     <string name="compaction_threshold">Konteksta saspiešana</string>
     <string name="compaction_context_percentage">Konteksta logs (%)</string>
     <string name="compaction_percentage_range">Ievadiet skaitli no 1 līdz 100</string>

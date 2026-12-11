@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">استدلال کی سطحیں لوڈ ہو رہی ہیں…</string>
     <string name="thinking_effort_load_failed">استدلال کی سطحیں لوڈ نہیں ہو سکیں۔</string>
     <string name="context_size">سیاق و سباق کا حجم</string>
+    <string name="context_size_range">%1$d سے %2$d تک ٹوکن درج کریں۔</string>
     <string name="compaction_threshold">سیاق و سباق کو مختصر کرنا</string>
     <string name="compaction_context_percentage">سیاق و سباق کی گنجائش (%)</string>
     <string name="compaction_percentage_range">1 سے 100 تک درج کریں</string>

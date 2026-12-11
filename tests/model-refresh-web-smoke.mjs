@@ -33,11 +33,14 @@ const fixture = createServer((request, response) => {
   if (mode === "failure" && cursor) return response.writeHead(503).end("Fixture unavailable");
   response.writeHead(200, { "Content-Type": "application/json" });
   const saved = { id: "saved", name: "Saved model",
-    ...(mode === "initial" ? { context_length: 32768, capabilities: { reasoning: { effort: ["low", "high"] } } } : {}) };
+    ...(mode === "initial" ? { context_length: 32768, capabilities: { reasoning: { effort: ["low", "high"] } } } : {}),
+    ...(mode === "smaller" ? { context_length: 12288 } : {}) };
   if (cursor) {
     assert.equal(cursor, "saved");
-    return response.end(JSON.stringify({ data: [{ id: "saved" },
-      mode === "refresh" ? { id: "fresh", name: "New page model" } : { id: "second", name: "Second page model" }] }));
+    const next = mode === "refresh" ? { id: "fresh", name: "New page model" }
+      : mode === "smaller" ? { id: "smaller", name: "Smaller window model" }
+      : { id: "second", name: "Second page model" };
+    return response.end(JSON.stringify({ data: [{ id: "saved" }, next] }));
   }
   response.end(JSON.stringify({ data: mode === "failure" ? [{ id: "partial-only" }] : [saved],
     has_more: true, last_id: "saved" }));
@@ -90,14 +93,43 @@ try {
   await help.getByText("Select a default chat model to ask questions.").waitFor();
   await button(help, "Close").click();
 
+  await button(catalog, "Model settings · Saved model").click();
+  const options = dialog("Model settings");
+  const contextSize = options.getByRole("spinbutton", { name: "Context size", exact: true });
+  assert.equal(await contextSize.inputValue(), "");
+  await options.getByText("Model context window (32,768 tokens)", { exact: true }).waitFor();
+  const visual = process.env.MINIRP_VISUAL_CAPTURE;
+  if (visual) {
+    await mkdir(visual, { recursive: true });
+    await page.screenshot({ path: join(visual, "web-context-window-default.png"), animations: "disabled" });
+  }
+  await contextSize.fill("16384");
+  if (visual) await page.screenshot({ path: join(visual, "web-context-window.png"), animations: "disabled" });
+  await button(options, "Save").click();
+
   mode = "refresh";
   await button(catalog, "Refresh models").click();
   await catalog.getByRole("switch", { name: "New page model", exact: true }).waitFor();
   await button(catalog, "Model settings · Saved model").click();
-  const options = dialog("Model settings");
   await options.getByText("Model context window (32,768 tokens)", { exact: true }).waitFor();
+  assert.equal(await contextSize.inputValue(), "16384");
   assert.equal(await options.getByRole("combobox", { name: /Thinking effort/ }).inputValue(), "high");
   await button(options, "Close").click();
+  await options.waitFor({ state: "hidden" });
+
+  mode = "smaller";
+  await button(catalog, "Refresh models").click();
+  await catalog.getByRole("switch", { name: "Smaller window model", exact: true }).waitFor();
+  await button(catalog, "Model settings · Saved model").click();
+  assert.equal(await contextSize.getAttribute("max"), "12288");
+  assert.equal(await contextSize.inputValue(), "12288");
+  await options.getByText("Model context window (12,288 tokens)", { exact: true }).waitFor();
+  await button(options, "Reset").click();
+  assert.equal(await contextSize.inputValue(), "");
+  await button(options, "Save").click();
+  mode = "refresh";
+  await button(catalog, "Refresh models").click();
+  await catalog.getByRole("switch", { name: "New page model", exact: true }).waitFor();
   await catalog.getByRole("switch", { name: "New page model", exact: true }).click();
   await button(catalog, "Model settings · New page model").click();
   const fetched = options.getByRole("combobox", { name: /Thinking effort/ });
@@ -126,6 +158,8 @@ try {
   const stored = await (await page.request.get(new URL("/api/settings", page.url()).href)).json();
   assert.equal(stored.model_assignment_mode, "tiers");
   assert.equal(stored.agents["tier:primary"].model, "fresh");
+  assert.equal(stored.providers[0].model_options.saved.context_window, 12288);
+  assert.equal(stored.providers[0].model_options.saved.context_window_override, undefined);
   await button(menus, "Models").click();
   assert.equal(await button(models, "By capability tier").getAttribute("aria-pressed"), "true");
   if (process.env.MINIRP_VISUAL_CAPTURE) {
@@ -165,6 +199,19 @@ try {
   await compact.keyboard.press("Enter");
   await variants.waitFor({ state: "hidden" });
   assert.equal(await choice.textContent().then((text) => text.includes("Dark")), true);
+  if (visual) {
+    await compact.locator('html[data-theme="dark"]').waitFor({ state: "attached" });
+    await compact.setViewportSize({ width: 393, height: 852 });
+    mode = "smaller";
+    await button(compact.getByRole("dialog", { name: "Appearance and behavior" }), "Back").click();
+    await button(compact.getByRole("dialog", { name: "Settings", exact: true }), "Models and providers").click();
+    await button(compact.getByRole("dialog", { name: "Models and providers", exact: true }), "Models").click();
+    await button(compact.getByRole("region", { name: "Available models" }), "Model settings · Saved model").click();
+    const compactOptions = compact.getByRole("dialog", { name: "Model settings", exact: true });
+    await compactOptions.getByRole("spinbutton", { name: "Context size", exact: true }).fill("12289");
+    await compactOptions.getByText("Enter 2,048–12,288 tokens.", { exact: true }).waitFor();
+    await compact.screenshot({ path: join(visual, "web-context-window-error.png"), animations: "disabled" });
+  }
   await compact.close();
   console.log("Desktop model catalog, tier routing and model help passed");
 } finally {

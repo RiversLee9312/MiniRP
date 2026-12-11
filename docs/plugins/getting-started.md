@@ -4,8 +4,8 @@
 
 假设委派要求是「让角色能报告值班状态」。先选一个看得见的结果，例如输入「已交班」后，状态卡显示「已交班」。围绕这一次操作查文档、改源码和测试。遇到字段或行为不确定，先查一段原文，再用一个输入试出来。
 
-1. **查契约。** 调用 `activate_skill({"name":"library"})`。从下一次模型请求起可用 `read_manual`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清单字段，用 `{"topic":"state","query":"state.set","length":1000}` 查状态更新。返回的 `next_offset` 可作为下次的 `offset`，继续读时保留 `topic`、省略 `query`。`found:false` 表示未找到这串文字，可换字段名或主题。
-2. **打开分配给你的源码。** 激活 `plugin-dev`，调用 `plugin_file_list({})`。新草稿已有 `manifest.json` 和 `index.js`，结果为每个包内路径给出一个 Asset URL。激活 `assets`，用 `grep` 传入原样的 `url`、`pattern:"^"` 和较小的 `limit` 读文件。再用 `text_edit` 对照读到的 `old_string` 替换为 `new_string`。保留宿主分配的 `id`、`packageName` 和 `presetId`。每次调试和发布都会读取关联 Asset 的最新内容。
+1. **查契约。** 激活 `library`。下一次请求用 `exec` 调用 `skills.library.read_manual`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清单字段，用 `{"topic":"state","query":"state.set","length":1000}` 查状态更新。返回的 `next_offset` 可作为下次的 `offset`，继续读时保留 `topic`、省略 `query`。`found:false` 表示未找到这串文字，可换字段名或主题。
+2. **打开分配给你的源码。** 用 `activate_skill` 的 `names` 同时激活 `plugin-dev` 和 `assets`。调用 `plugin_file_list` 查看路径，新草稿已有 `manifest.json` 和 `index.js`。用 `plugin_file_open({path})` 获取可读、可写、可监听的 Asset URL，再用 `grep` 阅读或用 `text_edit` 编辑。保留宿主分配的 `id`、`packageName` 和 `presetId`。调试、预览、验证和发布前，关闭所有打开的文件 URL。
 3. **先跑一个 Action。** Action 是插件用 URL 标识的处理函数。下面是值班示例的两个清单字段。把它们合入草稿的 `manifest.json`，保留原来的身份和入口字段。将示例中的 `<packageName>` 换为本项目的包名。`agents` 指定 ChatAgent 可激活这个技能，`parameters` 描述它可以传给工具的参数。
 
    ```json
@@ -132,7 +132,7 @@ PluginAgent 用 `create_asset` 创建这两个源码文件，选择 `text/javasc
 
 使用 `send_message` 发送后续指令，`to` 填子代理 ID。用 `chat_send` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
 
-要给项目添加文件，激活 `assets` 并用 `create_asset` 以 `text` 写入新内容，或用 `source_url` 复制已有资源。再用 `plugin_file_add` 将返回的 `url` 关联到包内相对路径 `path`。临时资源可这样复制为持久文件。要解除单个关联，用 `plugin_file_remove` 同时传入 `url` 和 `path`。原 Asset 会保留。
+要添加文件，可以用 `create_asset` 创建源 Asset，再调用 `plugin_file_add({path, url})`。它把内容复制到草稿并返回打开的文件 URL。用 `plugin_file_close` 传 `url` 关闭单个 URL，传 `path` 关闭该文件或目录下的全部 URL。`path: "."` 会关闭整个项目。用 `plugin_file_remove({path})` 移除草稿文件，源 Asset 会保留。若还有打开的文件，构建类操作的诊断会列出对应的路径和 URL。
 
 同一预设中的 PresetAgent 和 PluginAgent 可以传递 Asset URL，共用容器 `/workspace`。PresetAgent 可只读查看收到的草稿 Asset，按实际使用结果提出修改。由原 PluginAgent 更新项目关联的源文件并复测。PluginAgent 可用宿主 `curl` 技能将下载保存为 Asset，也可通过 `search` 技能调用 `search` 和 `open_url`，使用应用配置的搜索、抓取服务和本地浏览器回退。
 

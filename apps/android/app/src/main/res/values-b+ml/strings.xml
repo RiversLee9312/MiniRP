@@ -99,6 +99,7 @@
     <string name="thinking_effort_loading">ചിന്തന നിലകൾ ലോഡ് ചെയ്യുന്നു…</string>
     <string name="thinking_effort_load_failed">ചിന്തന നിലകൾ ലോഡ് ചെയ്യാനായില്ല.</string>
     <string name="context_size">സന്ദർഭത്തിന്റെ വലുപ്പം</string>
+    <string name="context_size_range">%1$d മുതൽ %2$d വരെ ടോക്കണുകൾ നൽകുക.</string>
     <string name="compaction_threshold">സന്ദർഭം ചുരുക്കൽ</string>
     <string name="compaction_context_percentage">സന്ദർഭ ജാലകം (%)</string>
     <string name="compaction_percentage_range">1 മുതൽ 100 വരെ നൽകുക</string>

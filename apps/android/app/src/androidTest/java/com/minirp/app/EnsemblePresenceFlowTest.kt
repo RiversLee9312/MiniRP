@@ -92,8 +92,9 @@ class EnsemblePresenceFlowTest {
                         if ("You are EnvAgent" in body) envSawNote.set(true)
                         if ("Your character is Ada" in body) characterSawNote.set(true)
                     }
-                    val delta = if ("\"name\":\"room_progress\"" in body) {
-                        """{"tool_calls":[{"index":0,"id":"progress","type":"function","function":{"name":"room_progress","arguments":"{\"percent\":100}"}}]}"""
+                    val model = org.json.JSONObject(body)
+                    val delta = if ("room_progress" in CodeModeFixture.activeTools(model)) {
+                        CodeModeFixture.delta("progress", "room_progress", org.json.JSONObject().put("percent", 100)).toString()
                     } else """{"content":""}"""
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n").build()

@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Caricamento dei livelli di ragionamento…</string>
     <string name="thinking_effort_load_failed">Impossibile caricare i livelli di ragionamento.</string>
     <string name="context_size">Dimensione del contesto</string>
+    <string name="context_size_range">Inserisci da %1$d a %2$d token.</string>
     <string name="max_output">Output massimo</string>
     <string name="no_provider_configured">Aggiungi un provider per scegliere un modello.</string>
     <string name="provider_saved">Provider salvato</string>

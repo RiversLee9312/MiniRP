@@ -56,8 +56,8 @@ public sealed class AgentInterjectionFlowTests
         engine.Dispatch(new() { ["op"] = "_curl_available" });
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Start." });
         ReplyTool(engine, await Until(engine, "http_request"), "activate_skill", new() { ["name"] = "curl" });
-        ReplyTool(engine, await Until(engine, "http_request"), "curl", new() { ["args"] = new JsonArray("--version") });
-        var blocked = await Until(engine, "curl_download");
+        ReplyTool(engine, await NextModel(engine, scripts), "curl", new() { ["args"] = new JsonArray("--version") });
+        var blocked = await Until(engine, "curl_download", scripts);
 
         var file = WorkspaceIds.New();
         Directory.CreateDirectory(Path.Combine(root, "attachments"));

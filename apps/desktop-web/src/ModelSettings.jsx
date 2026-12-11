@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { send } from "./api.js";
-import { changedCompaction, modelMetadata, ModelOptionFields, ModelOptionsDialog, reportedEfforts, validCompaction } from "./ModelOptionFields.jsx";
-export { modelMetadata } from "./ModelOptionFields.jsx";
+import { changedCompaction, mergeModelMetadata, modelMetadata, ModelOptionFields, ModelOptionsDialog, reportedEfforts, validCompaction } from "./ModelOptionFields.jsx";
 import { DisclosureChevron, Icon, IconButton, LinearProgress, Modal, SaveBar, Select, SettingToggle, Surface, useScrollEdgeFade } from "./ui.jsx";
 
 const empty = Object.freeze({});
@@ -236,7 +235,8 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
     model_assignment_mode: savedMode });
   const [providerId, setProviderId] = useState("");
   const [role, setRole] = useState("");
-  const [editing, setEditing] = useState("");
+  const [editing, setEditing] = useState(null);
+  const editSequence = useRef(0);
   const [catalogs, setCatalogs] = useState(() => new Map());
   const assignmentId = useId();
   const reportCatalog = useCallback((id, items) => {
@@ -252,7 +252,7 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
           if (!catalog.has(model)) continue;
           const previous = modelOptions[model] || empty;
           const metadata = modelMetadata(catalog.get(model));
-          const next = { ...previous, ...metadata };
+          const next = mergeModelMetadata(previous, metadata, provider.context_window);
           if (metadata.effort_levels && !metadata.effort_levels.includes(next.reasoning_effort)) delete next.reasoning_effort;
           if (JSON.stringify(next) === JSON.stringify(previous)) continue;
           modelOptions[model] = next;
@@ -342,9 +342,10 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
   }
 
   const closeAssignment = () => setRole("");
-  const closeOptions = () => setEditing("");
+  const openOptions = (model) => setEditing({ model, sequence: ++editSequence.current });
+  const closeOptions = () => setEditing(null);
   const storedOptions = provider?.model_options || empty;
-  const editingOptions = editing && Object.hasOwn(storedOptions, editing) ? storedOptions[editing] || empty : empty;
+  const editingOptions = editing && Object.hasOwn(storedOptions, editing.model) ? storedOptions[editing.model] || empty : empty;
   const kind = mediaKind(role);
   const assignmentChoices = kind ? choices.filter(({ protocol, modalities }) =>
     (kind !== "audio" || !protocol || ["openai", "gemini"].includes(protocol)) &&
@@ -378,9 +379,9 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
           setEnabled={(model, enabled) => updateProvider((item) => ({
             ...item, models: enabled ? [...new Set([...(item.models || []), model])] : (item.models || []).filter((id) => id !== model),
             ...(enabled && catalogs.get(item.id)?.has(model) && { model_options: { ...item.model_options,
-              [model]: { ...item.model_options?.[model], ...modelMetadata(catalogs.get(item.id).get(model)) } } }),
+              [model]: mergeModelMetadata(item.model_options?.[model], modelMetadata(catalogs.get(item.id).get(model)), item.context_window) } }),
           }), enabled ? undefined : model)}
-          edit={setEditing} />
+          edit={openOptions} />
       </> : <button type="button" className="tonal" onClick={addProvider} disabled={saving}>
         <Icon name="add" />{t("add_provider")}
       </button>}
@@ -400,10 +401,10 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
             assign(role, item ? { provider: item.provider, model: item.model } : item, item?.modalities);
           closeAssignment();
         }} />}</Surface>
-      <Surface>{editing && <ModelOptionsDialog key={JSON.stringify([provider.id, editing])} model={editing} initial={editingOptions} t={t}
-        provider={provider} metadata={catalogs.get(provider.id)?.get(editing)}
+      <Surface>{editing && <ModelOptionsDialog key={JSON.stringify([provider.id, editing.sequence])} model={editing.model}
+        initial={editingOptions} t={t} provider={provider} metadata={catalogs.get(provider.id)?.get(editing.model)}
         close={closeOptions} save={(options) => {
-          updateProvider((item) => ({ ...item, model_options: { ...item.model_options, [editing]: options } }));
+          updateProvider((item) => ({ ...item, model_options: { ...item.model_options, [editing.model]: options } }));
           closeOptions();
         }} />}</Surface>
     </>, document.getElementById("app"))}

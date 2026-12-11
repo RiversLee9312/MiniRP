@@ -101,6 +101,7 @@
     <string name="thinking_effort_loading">Loading thinking levels…</string>
     <string name="thinking_effort_load_failed">Couldn’t load thinking levels.</string>
     <string name="context_size">Context size</string>
+    <string name="context_size_range">Enter %1$d–%2$d tokens.</string>
     <string name="compaction_threshold">Context compaction</string>
     <string name="compaction_context_percentage">Context window (%)</string>
     <string name="compaction_percentage_range">Enter 1 to 100</string>

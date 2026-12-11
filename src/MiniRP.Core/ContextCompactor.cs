@@ -10,8 +10,7 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
     private (string Route, int Failures, long RetryAt, bool OverCapacity)? failedForeground;
 
     public async Task<string> Compact(ModelClient selected, JsonArray history, string summary, string instructions, ContextBudget budget,
-        Func<JsonArray, string, bool, int> measure, Func<JsonObject, int> messageCost,
-        JsonObject input, JsonObject request, IEnumerable<JsonObject> interruptions, Func<JsonObject, bool> isCommitted,
+        Func<JsonArray, string, bool, int> measure, IEnumerable<JsonObject> pending, Func<JsonObject, bool> isCommitted,
         Action<string, bool> applied, Func<JsonArray, string, JsonArray> prompt,
         Func<JsonArray, Action<string>?, CancellationToken, Task<string>> fork,
         CancellationToken cancellationToken, bool prepareOnly = false, int? initialTokens = null)
@@ -30,30 +29,17 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
             if (!prepareOnly) budget.EnsureFits(used);
             return summary;
         }
-        bool Fits(JsonObject edit, out int after)
+        bool Fits(int cut, string next, IReadOnlyDictionary<int, JsonObject?>? retained, out int after)
         {
-            var checkpoint = ContextCheckpoint.WithArchive(edit.GetString("summary"), ContextCheckpoint.ArchivePlaceholder);
-            after = measure(Preview(history, edit), checkpoint, false);
+            var checkpoint = ContextCheckpoint.WithArchive(next, ContextCheckpoint.ArchivePlaceholder);
+            after = measure(Preview(history, cut, retained), checkpoint, false);
             return after <= budget.Capacity && after < measure(history, summary, false);
-        }
-
-        (JsonObject Edit, JsonObject[] Removed) MakePlan(bool mustFit)
-        {
-            var raw = measure(history, summary, false);
-            var scale = Math.Min(1, (double)raw / Math.Max(1, used));
-            var target = Math.Max(0, (int)(budget.Hard * .75 * scale) - fixedTokens - ContextBudget.Text(summary));
-            var (edit, removed) = CompactionPlan.Plan(history, input, request, interruptions, target, messageCost, mustFit);
-            edit["count"] = history.Count;
-            return (edit, removed);
         }
 
         void Prepare()
         {
-            if (ready is not null || preparation is not null || failed) return;
-            var (edit, removed) = MakePlan(mustFit: false);
-            if (removed.Length == 0) return;
-            key.Stamp(edit);
-            background.Start(edit, prompt(history, summary), fork, cancellationToken);
+            if (ready is not null || preparation is not null || failed || history.Count == 0) return;
+            background.Start(key.Snapshot(), prompt(history, summary), fork, cancellationToken);
         }
 
         var mustWait = used >= budget.BlockingThreshold;
@@ -73,16 +59,24 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
         if (reportFailure) ReportBackgroundFailure();
         if (ready is not null)
         {
-            if (Fits(ready, out var after))
+            var cut = ready.GetInt32("count");
+            var next = ContextCheckpoint.ValidateSavedIndex(ready.GetString("summary"), db);
+            // An interrupted request can still have undelivered input inside the snapshot.
+            // Let it reach the model, or use foreground compaction to protect it if the window is full.
+            var containsPending = pending.Any(message => history.IndexOf(message) is >= 0 and var index && index < cut);
+            if (!containsPending)
             {
-                summary = Apply(history, summary, ready, isCommitted, applied, preparedInBackground: true);
-                Invalidate();
-                used = after;
-            }
-            else
-            {
-                background.Reject(ready);
-                ReportBackgroundFailure();
+                if (Fits(cut, next, null, out var after))
+                {
+                    summary = Apply(history, summary, cut, next, null, isCommitted, applied, preparedInBackground: true).Summary;
+                    Invalidate();
+                    used = after;
+                }
+                else
+                {
+                    background.Reject(ready);
+                    ReportBackgroundFailure();
+                }
             }
         }
         if (used < budget.BlockingThreshold) return summary;
@@ -96,8 +90,10 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
             return summary;
         }
 
-        var (foreground, dropped) = MakePlan(used >= budget.SafetyThreshold);
-        if (dropped.Length == 0)
+        var foregroundCut = history.Count;
+        var inputBudget = Math.Max(0, budget.Hard - fixedTokens - ContextBudget.Text(summary));
+        var retained = KeepPending(history, pending, inputBudget, used >= budget.SafetyThreshold);
+        if (retained.Count == foregroundCut && retained.Values.All(value => value is null))
         {
             budget.EnsureFits(used);
             return summary;
@@ -108,14 +104,15 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
         var didApply = false;
         try
         {
+            string next;
             try
             {
-                var next = await fork(prompt(history, summary),
+                next = await fork(prompt(history, summary),
                     reasoning => emit(new() { ["kind"] = "delta", ["agent"] = agent, ["block"] = block,
                         ["type"] = "reasoning", ["text"] = reasoning }), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                foreground["summary"] = next;
-                if (!Fits(foreground, out _)) throw new IOException(status);
+                next = ContextCheckpoint.ValidateSavedIndex(next, db);
+                if (!Fits(foregroundCut, next, retained, out _)) throw new IOException(status);
             }
             catch (IOException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -125,11 +122,11 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
                 budget.EnsureFits(used);
                 return summary;
             }
-            var result = Apply(history, summary, foreground, isCommitted, applied, false);
+            var result = Apply(history, summary, foregroundCut, next, retained, isCommitted, applied, false);
             didApply = true;
             Invalidate();
-            status = "Full history retained at " + foreground.GetString("archive");
-            return result;
+            status = "Full history retained at " + result.Archive;
+            return result.Summary;
         }
         finally
         {
@@ -137,36 +134,36 @@ internal sealed class ContextCompactor(MemoryDb db, string agent,
         }
     }
 
-    private string Apply(JsonArray history, string previousSummary, JsonObject edit, Func<JsonObject, bool> isCommitted,
-        Action<string, bool> applied, bool preparedInBackground)
+    private (string Summary, string Archive) Apply(JsonArray history, string previousSummary, int cut, string next,
+        IReadOnlyDictionary<int, JsonObject?>? pending, Func<JsonObject, bool> isCommitted, Action<string, bool> applied,
+        bool preparedInBackground)
     {
-        var count = edit.GetInt32("count");
         var key = archive(JsonValues.Serialize(new JsonObject
         {
-            ["history"] = CopyPrefix(history, count), ["previous_summary"] = previousSummary
+            ["history"] = CopyPrefix(history, cut), ["previous_summary"] = previousSummary
         }), "history");
-        var changes = edit.GetObject("edits");
         var committedOnly = true;
-        for (var i = count - 1; i >= 0; i--)
+        for (var index = cut - 1; index >= 0; index--)
         {
-            if (!changes.TryGetPropertyValue(Index(i), out var change)) continue;
-            committedOnly &= isCommitted((JsonObject)history[i]!);
-            if (change is not JsonObject preview)
+            if (pending is null || !pending.TryGetValue(index, out var preview))
             {
-                history.RemoveAt(i);
-                continue;
+                if (history[index] is JsonObject removed) committedOnly &= isCommitted(removed);
+                history.RemoveAt(index);
             }
-            var message = (JsonObject)history[i]!;
-            message["content"] = JsonValues.Clone(preview["content"]);
-            if (preview.ContainsKey("attachments")) message["attachments"] = JsonValues.Clone(preview["attachments"]);
+            else if (preview is not null)
+            {
+                var message = (JsonObject)history[index]!;
+                committedOnly &= isCommitted(message);
+                message["content"] = JsonValues.Clone(preview["content"]);
+                if (preview.ContainsKey("attachments")) message["attachments"] = JsonValues.Clone(preview["attachments"]);
+            }
         }
-        var summary = ContextCheckpoint.WithArchive(edit.GetString("summary"), key);
+        var summary = ContextCheckpoint.WithArchive(next, key);
         applied(summary, committedOnly);
-        if (!preparedInBackground) edit["archive"] = key;
         var block = preparedInBackground ? StartTrace() : null;
         emit(new() { ["kind"] = "compacted", ["agent"] = agent, ["key"] = key });
         if (block is not null) EndTrace(block, "Used the background checkpoint. Full history retained at " + key);
-        return summary;
+        return (summary, key);
     }
 
     public void Invalidate()

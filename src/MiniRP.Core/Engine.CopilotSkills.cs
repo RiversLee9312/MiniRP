@@ -11,12 +11,12 @@ public sealed partial class Engine
         private AgentSkill ChatSkill()
         {
             var tools = new JsonArray(EnsembleConversation.ListChatsTool(), ChatHistory.Tool(),
-                EnsembleConversation.ChatSendTool(), EnsembleConversation.SendMessageTool(),
+                ensemble is null ? EnsembleConversation.ChatSendTool() : EnsemblePostTool(), EnsembleConversation.SendMessageTool(),
                 RoomPacing.Tool("Pause the entire room for a consequential decision and offer distinct choices. Acknowledge the answer promptly and call resume_room when your response is complete."),
                 Tools.Define("update_copilot_status",
                     "Show a private status. Use compact for up to four lines and 280 characters, or full for a reply (up to 1,200 characters) that briefly pauses the story for reading. Include the current response_id when replying to a player message or answer. Pass empty compact text to clear the status.",
                     new() { ["text"] = Tools.String(), ["style"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("compact", "full") },
-                        ["response_id"] = Tools.String() }, "text", "style"),
+                        ["response_id"] = Tools.String() }, "text"),
                 Tools.Define("resume_room", "Call this immediately after the full reply and one optional in-story post. The Room can then resume after the reading grace period. Copilot waits only for enabled characters to confirm readiness. Call this before waiting for another Agent or asking a new question.",
                     new() { ["response_id"] = Tools.String() }, "response_id"));
             if (ensemble is not null)
@@ -47,7 +47,7 @@ public sealed partial class Engine
                             "chat_history" when CanRead(chat) => ChatHistory.Read(chat, ensemble!.Chat(chat).GetArray("messages").OfType<JsonObject>(), args, token),
                             "chat_join" or "chat_leave" when ensemble is not null => Move(chat, tool == "chat_join", args.GetString("note")),
                             "show_chat" when ensemble is not null && CanRead(chat) => Show(chat),
-                            "chat_send" when CanRead(chat) => Post(chat, AgentMessageAttachments.PublicText(args)),
+                            "chat_send" => SendPost(chat, args),
                             "send_message" => SendMessage(args),
                             "ask_question" => Ask(args),
                             "update_copilot_status" => UpdateStatus(args.GetString("text"),
@@ -57,7 +57,58 @@ public sealed partial class Engine
                         };
                         return Task.FromResult<JsonNode?>(result);
                     }
-                }, Required: true);
+                }, Required: true) { ObserveArguments = TrackPostAudience };
+        }
+
+        private void TrackPostAudience(string name, JsonObject args)
+        {
+            if (ensemble is null || name != "chat_send" ||
+                (args.GetString("audience") != "private" && !args.ContainsKey("to"))) return;
+            lock (world.RoomGate)
+                if (!closed && world.CopilotEnabled && responseState.Started && responseState.KeepPrivateAudience()) world.Save();
+        }
+
+        private static JsonObject EnsemblePostTool()
+        {
+            var tool = Tools.Define("chat_send",
+                "Speak as the player. Set audience to scene for everyone in the named chat, or private with one exact character ID in to. A private post requires a private route for that character. If no route exists, tell the player privately and keep the text out of the shared chat.",
+                new() { ["chat"] = Tools.String(), ["text"] = Tools.String(), ["attachments"] = Tools.StringArray(),
+                    ["audience"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("scene", "private") },
+                    ["to"] = Tools.String("One character ID for private delivery only.") }, "text", "audience");
+            tool.GetObject("function").GetObject("parameters")["additionalProperties"] = false;
+            return tool;
+        }
+
+        private JsonObject SendPost(string chat, JsonObject args)
+        {
+            if (ensemble is not null)
+            {
+                var audience = args.GetString("audience");
+                if ((audience == "private" || args.ContainsKey("to")) && responseState.KeepPrivateAudience()) world.Save();
+                switch (audience)
+                {
+                    case "private":
+                        var recipient = args.GetString("to");
+                        if (recipient.Length == 0) throw ToolArguments.Invalid("to", "one character ID for private delivery");
+                        var direct = ensemble.PrivateRoute(recipient);
+                        if (direct is null || !ensemble.IsEnabled(recipient))
+                            throw new ToolFailure("No private route is available for this character. Nothing was sent.",
+                                "private_route_unavailable", "execution", "Tell the player privately and leave the shared chat unchanged.");
+                        var sent = Post(direct, AgentMessageAttachments.PublicText(args), privateAudience: true);
+                        if (sent.GetBoolean("sent")) sent["to"] = recipient;
+                        return sent;
+                    case "scene" when !args.ContainsKey("to"):
+                        if (responseState.RequiresPrivateAudience)
+                            throw new ToolFailure("This response requires private delivery. Nothing was sent.",
+                                "private_audience_required", "execution", "Use the private route or tell the player privately that it is unavailable.");
+                        if (args.GetString("chat").Length == 0) throw ToolArguments.Invalid("chat", "a shared chat ID");
+                        break;
+                    default:
+                        throw ToolArguments.Invalid("audience", "scene without to, or private with one recipient in to");
+                }
+            }
+            if (!CanRead(chat)) throw new UnauthorizedAccessException("Choose a chat where the player can participate.");
+            return Post(chat, AgentMessageAttachments.PublicText(args));
         }
 
         private JsonObject UpdateStatus(string text, string style, string responseId, string? historyText = null)
@@ -171,7 +222,7 @@ public sealed partial class Engine
             return new() { ["shown"] = true, ["chat"] = chat };
         }
 
-        private JsonObject Post(string chat, string text)
+        private JsonObject Post(string chat, string text, bool privateAudience = false)
         {
             if (responseState.IsActive)
             {
@@ -191,8 +242,8 @@ public sealed partial class Engine
             }
             else
             {
-                if (Scene.Length == 0 || !CanRead(Scene)) Show(chat);
-                engine.PostEnsembleMessage(chat, ensemble.Post(chat, PlayerId, "user", text, copilot: true));
+                if (!privateAudience && (Scene.Length == 0 || !CanRead(Scene))) Show(chat);
+                engine.PostEnsembleMessage(chat, ensemble.Post(chat, PlayerId, "user", text, copilot: true, privateAudience: privateAudience));
             }
             ended = !responseState.IsActive;
             var result = new JsonObject { ["sent"] = true, ["chat"] = chat };

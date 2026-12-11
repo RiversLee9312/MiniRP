@@ -1,3 +1,4 @@
+using MiniRP.Desktop;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -49,7 +50,7 @@ public sealed class AgentCapabilityTests
     }
 
     [TestMethod]
-    public async Task PresetAgentCanReadButCannotChangeSharedPluginDraftAssets()
+    public async Task DraftAliasesHaveIndependentLifetimesAndGateBuilds()
     {
         var root = Directory.CreateTempSubdirectory("minirp-draft-assets-").FullName;
         try
@@ -67,31 +68,69 @@ public sealed class AgentCapabilityTests
             var worker = new AgentAssets(runtime, connection, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
             var parentTools = new AgentSkill.Turn(runtime.Skills("preset", new() { ["preset"] = preset },
                 assets: parent, manageAssets: true), ["assets"]);
-            var created = await parentTools.Invoke("create_asset", new() { ["name"] = "fixture.txt", ["text"] = "original" },
-                CancellationToken.None);
-            var url = created.GetString("url");
-            Assert.IsTrue(parent.Open(url, new()).Writable);
-
-            worker.BindProject(Path.Combine(root, "draft"), WorkspaceIds.New(), preset, "Fixture");
+            var created = await parentTools.Invoke("create_asset", new() { ["name"] = "fixture.txt", ["text"] = "original" }, default);
+            var source = created.GetString("url");
+            var draft = worker.BindProject(Path.Combine(root, "draft"), WorkspaceIds.New(), preset, "Fixture");
+            var watches = new AgentAssetWatches(connection, worker);
             var draftTools = new AgentSkill.Turn(runtime.Skills("plugin", new() { ["preset"] = preset },
-                assets: worker, manageAssets: true), ["project_assets"]);
-            Assert.AreEqual("plugin-dev", draftTools.OwnerOf("plugin_file_add"));
-            Assert.IsTrue(draftTools.Offers("plugin_debug"));
-            Assert.IsFalse(draftTools.Offers("project_asset_add"));
+                assets: worker, manageAssets: true, watches: watches), ["plugin-dev", "assets"]);
             Assert.IsNull(parentTools.OwnerOf("plugin_file_add"));
-            await draftTools.Invoke("plugin_file_add", new() { ["path"] = "fixture.txt", ["url"] = url }, CancellationToken.None);
+            var added = await draftTools.Invoke("plugin_file_add", new() { ["path"] = "lib/fixture.txt", ["url"] = source }, default);
+            var first = added.GetString("url");
+            var other = (await draftTools.Invoke("plugin_file_open", new() { ["path"] = "lib/fixture.txt" }, default)).GetString("url");
+            var outside = (await draftTools.Invoke("plugin_file_add",
+                new() { ["path"] = "library/unchanged.txt", ["url"] = source }, default)).GetString("url");
+            Assert.AreNotEqual(source, first);
+            Assert.AreNotEqual(first, other);
+            Assert.IsTrue(worker.Open(first, new()).Writable);
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => parent.Open(first, new()));
+            await draftTools.Invoke("watch_asset", new() { ["url"] = other }, default);
+            var revision = worker.Watch(other).Revision;
+            var error = await Assert.ThrowsExactlyAsync<ToolFailure>(() => draft.WithClosedFiles(
+                () => throw new AssertFailedException("A build started with open files."), default));
+            Assert.AreEqual("draft_files_open", error.Code);
+            CollectionAssert.AreEquivalent(new[] { first, other, outside },
+                error.Details.GetArray("open_files").Select(item => item.GetString("url")).ToArray());
+            Assert.HasCount(2, error.Details.GetArray("open_files").Where(item => item.GetString("path") == "lib/fixture.txt").ToArray());
 
-            Assert.AreEqual(8L, parent.Open(url, new()).Length);
-            Assert.IsFalse(parent.Open(url, new()).Writable);
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => parent.PrepareWrite(url));
-            var edit = new JsonObject { ["old_string"] = "original", ["new_string"] = "edited" };
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
-                parent.Edit("textEdit", url, edit, CancellationToken.None));
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
-                parentTools.Invoke("rename_asset", new() { ["url"] = url, ["name"] = "changed.txt" }, CancellationToken.None));
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
-                parentTools.Invoke("delete_asset", new() { ["url"] = url }, CancellationToken.None));
-            Assert.AreEqual(1, (await worker.Edit("textEdit", url, edit, CancellationToken.None)).GetInt32("changes"));
+            await worker.Edit("textEdit", first, new() { ["old_string"] = "original", ["new_string"] = "edited" }, default);
+            Assert.AreNotEqual(revision, worker.Watch(other).Revision);
+            var notifications = new JsonArray();
+            watches.AppendUpdates(notifications, null);
+            StringAssert.Contains(notifications.Single().GetString("content"), other);
+            Assert.AreEqual(6L, worker.Open(other, new()).Length);
+            Assert.AreEqual(8L, worker.Open(outside, new()).Length);
+            Assert.AreEqual(8L, parent.Open(source, new()).Length);
+            Assert.IsTrue(parent.Open(source, new()).Writable);
+
+            await draftTools.Invoke("plugin_file_close", new() { ["url"] = first }, default);
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(first, new()));
+            Assert.IsTrue(worker.Open(other, new()).Writable);
+            var third = (await draftTools.Invoke("plugin_file_open", new() { ["path"] = "lib/fixture.txt" }, default)).GetString("url");
+            var closed = await draftTools.Invoke("plugin_file_close", new() { ["path"] = "lib/" }, default);
+            Assert.HasCount(2, closed.GetArray("closed"));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(other, new()));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(third, new()));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Watch(other));
+            Assert.IsTrue(worker.Open(outside, new()).Writable);
+
+            var outsideAlias = (await draftTools.Invoke("plugin_file_open",
+                new() { ["path"] = "library/unchanged.txt" }, default)).GetString("url");
+            closed = await draftTools.Invoke("plugin_file_close", new() { ["path"] = "library/unchanged.txt" }, default);
+            CollectionAssert.AreEquivalent(new[] { outside, outsideAlias },
+                closed.GetArray("closed").Select(item => item.GetString("url")).ToArray());
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(outsideAlias, new()));
+            var staged = Path.Combine(root, "staged");
+            await draft.WithClosedFiles(async () =>
+            {
+                await draft.Stage(staged, default);
+                return null;
+            }, default);
+            Assert.AreEqual("edited", await File.ReadAllTextAsync(Path.Combine(staged, "lib", "fixture.txt")));
+            Assert.AreEqual("original", await File.ReadAllTextAsync(Path.Combine(staged, "library", "unchanged.txt")));
+            var invalid = await Assert.ThrowsExactlyAsync<ToolFailure>(() => draftTools.Invoke("plugin_file_add",
+                new() { ["path"] = "text.txt", ["text"] = "invalid" }, default));
+            Assert.AreEqual("url", invalid.Details.GetString("field"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -118,13 +157,13 @@ public sealed class AgentCapabilityTests
             foreach (var legacy in new[] { "view_asset", "edit_asset", "asset_storage" })
             {
                 var turn = Turn(true);
-                var result = await turn.Invoke("activate_skill", new() { ["name"] = legacy }, default);
+                var result = (await turn.Invoke("activate_skill", new() { ["names"] = new JsonArray(legacy) }, default)).GetArray("skills")[0];
                 Assert.AreEqual("assets", result.GetString("name"));
                 Assert.HasCount(20, result.GetArray("tools"));
                 Assert.IsFalse(turn.Offers("grep"));
                 Assert.IsFalse(turn.Offers("watch_asset"));
                 var restored = Turn(true, legacy);
-                CollectionAssert.AreEqual(new[] { "assets" }, restored.ActiveNames.ToArray());
+                CollectionAssert.AreEquivalent(new[] { "assets", CodeMode.Skill }, restored.ActiveNames.ToArray());
                 Assert.IsTrue(restored.Offers("grep"));
                 Assert.IsTrue(restored.Offers("text_edit"));
                 Assert.IsTrue(restored.Offers("create_asset"));
@@ -165,12 +204,14 @@ public sealed class AgentCapabilityTests
         var root = Directory.CreateTempSubdirectory("minirp-temporary-media-").FullName;
         try
         {
+            using var scripts = new PluginScripts();
             var calls = new List<string>();
             var outputs = new List<string>();
             var round = 0;
             HostPort? port = null;
             port = new(request =>
             {
+                if (ExtensionTestFixtures.Script(port!, scripts, request)) return;
                 var id = request.GetString("id");
                 if (request.GetString("kind") == "ffmpeg_run")
                 {
@@ -182,7 +223,7 @@ public sealed class AgentCapabilityTests
                 if (request.GetString("kind") != "http_request") return;
 
                 var body = JsonValues.ParseObject(request.GetString("body"));
-                var names = body.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
+                var names = ExtensionTestFixtures.CodeCatalog(body).SelectMany(entry => (JsonArray)entry.Value!).Select(item => JsonValues.GetText(item)).ToArray();
                 var messages = body.GetArray("messages");
                 string tool;
                 JsonObject arguments;
@@ -220,8 +261,7 @@ public sealed class AgentCapabilityTests
                     default:
                         throw new InvalidOperationException("Unexpected fixture request.");
                 }
-                var call = new JsonObject { ["index"] = 0, ["id"] = $"media-{round}", ["type"] = "function",
-                    ["function"] = new JsonObject { ["name"] = tool, ["arguments"] = JsonValues.Serialize(arguments) } };
+                var call = ExtensionTestFixtures.CodeCall(tool, arguments, body, $"media-{round}");
                 var choice = new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } };
                 port!.Reply(new() { ["id"] = id, ["done"] = true,
                     ["data"] = "data: " + JsonValues.Serialize(new JsonObject { ["choices"] = new JsonArray(choice) }) + "\n\n" });

@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">Chargement des niveaux de réflexion…</string>
     <string name="thinking_effort_load_failed">Impossible de charger les niveaux de réflexion.</string>
     <string name="context_size">Taille du contexte</string>
+    <string name="context_size_range">Saisissez entre %1$d et %2$d jetons.</string>
     <string name="max_output">Sortie maximale</string>
     <string name="no_provider_configured">Ajoutez un fournisseur pour choisir un modèle.</string>
     <string name="provider_saved">Fournisseur enregistré</string>

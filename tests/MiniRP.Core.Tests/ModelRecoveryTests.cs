@@ -77,9 +77,11 @@ public sealed class ModelRecoveryTests
             var attempts = 0;
             var executions = 0;
             var delays = new List<TimeSpan>();
+            using var scripts = new MiniRP.Desktop.PluginScripts();
             HostPort? port = null;
             port = new(item =>
             {
+                if (ExtensionTestFixtures.Script(port!, scripts, item)) return;
                 if (item.GetString("kind") != "http_request") return;
                 switch (++attempts)
                 {
@@ -143,9 +145,11 @@ public sealed class ModelRecoveryTests
         var events = new List<JsonObject>();
         var cancelled = new List<string>();
         var executions = 0;
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         HostPort? port = null;
         port = new(item =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, item)) return;
             if (item.GetString("kind") == "cancel_io") cancelled.Add(item.GetString("id"));
             if (item.GetString("kind") != "http_request") return;
             requests.Add(item);
@@ -179,7 +183,8 @@ public sealed class ModelRecoveryTests
         Assert.AreEqual("Recovered answer.", answer.GetString("content"));
         Assert.AreEqual(1, executions);
         Assert.HasCount(4, requests.Select(item => item.GetString("id")).Distinct());
-        CollectionAssert.AreEquivalent(requests.Select(item => item.GetString("id")).ToArray(), cancelled.ToArray());
+        var stagedRequests = requests.Select(item => item.GetString("id")).ToHashSet(StringComparer.Ordinal);
+        CollectionAssert.AreEquivalent(stagedRequests.ToArray(), cancelled.Where(stagedRequests.Contains).ToArray());
         Assert.AreEqual(requests[0].GetString("body"), requests[1].GetString("body"));
         Assert.AreEqual(requests[2].GetString("body"), requests[3].GetString("body"));
         Assert.IsTrue(Messages(requests[3]).Any(item => item.GetString("tool_call_id") == "committed"));
@@ -196,9 +201,11 @@ public sealed class ModelRecoveryTests
         var database = Path.Combine(directory.FullName, "worker.sqlite");
         var executions = 0;
         var attempts = 0;
+        using var scripts = new MiniRP.Desktop.PluginScripts();
         HostPort? port = null;
         port = new(item =>
         {
+            if (ExtensionTestFixtures.Script(port!, scripts, item)) return;
             if (item.GetString("kind") != "http_request") return;
             switch (++attempts)
             {
@@ -367,8 +374,11 @@ public sealed class ModelRecoveryTests
             var statuses = Channel.CreateUnbounded<JsonObject>();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var token = timeout.Token;
-            var port = new HostPort(item =>
+            using var scripts = new MiniRP.Desktop.PluginScripts();
+            HostPort? port = null;
+            port = new HostPort(item =>
             {
+                if (ExtensionTestFixtures.Script(port!, scripts, item, token)) return;
                 if (item.GetString("kind") == "http_request") requests.Writer.TryWrite(item);
             }, token) { ModelRetryDelay = (_, _) => Task.CompletedTask };
             await using var runtime = new PluginRuntime(root, port, _ => { },
@@ -446,6 +456,7 @@ public sealed class ModelRecoveryTests
 
     private static void Frame(HostPort port, JsonObject request, JsonObject delta, bool done = true)
     {
+        delta = ExtensionTestFixtures.CodeCalls(delta, JsonValues.ParseObject(request.GetString("body")));
         var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
         port.Reply(new() { ["id"] = request.GetString("id"), ["done"] = done, ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
     }

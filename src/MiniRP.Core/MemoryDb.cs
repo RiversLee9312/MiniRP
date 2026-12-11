@@ -11,6 +11,8 @@ public sealed partial class MemoryDb : IDisposable
     private readonly bool _fts;
     private const string EntrySchema = "entries(key TEXT PRIMARY KEY,content TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)";
     private const string HistoryMessages = "_history/messages/";
+    private const string NoteWithContent = "substr(key,1,1)<>'_' AND length(trim(content,?))>0";
+    private const string NoteWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
     private const string IndexedKeys = "key GLOB '" + HistoryMessages + "*' OR " +
         "(key NOT GLOB '_context/*' AND key NOT GLOB '_archive/*' AND key NOT GLOB '_history/*')";
     public string Path
@@ -72,6 +74,12 @@ public sealed partial class MemoryDb : IDisposable
     internal static MemoryDb OpenScratch(string path) => new(path, readOnly: false, initialize: false);
 
     internal bool HasEntriesTable() => Query("SELECT name FROM sqlite_master WHERE type='table' AND name='entries'").Count > 0;
+
+    internal string[] CheckpointNoteKeys(int limit) => Query("SELECT key FROM entries WHERE " + NoteWithContent +
+        " ORDER BY updated_at DESC, key LIMIT ?", NoteWhitespace, limit).Select(row => row["key"]).ToArray();
+
+    internal bool HasCheckpointNote(string key) => Query("SELECT 1 FROM entries WHERE key=? AND " + NoteWithContent,
+        key, NoteWhitespace).Count != 0;
 
     public void Execute(string sql, params object?[] values)
     {

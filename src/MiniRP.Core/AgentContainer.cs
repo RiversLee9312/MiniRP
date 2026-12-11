@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
 using Org.BouncyCastle.Crypto.Digests;
 
@@ -14,13 +15,14 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     private const int HeaderSize = 64 * 1024;
     private const int Chunk = 4 * 1024 * 1024;
     private const int DiskSize = 512 * 1024 * 1024;
+    private const int MaxSynchronousOutput = 1024 * 1024;
     private static readonly ConcurrentDictionary<(string Database, string Key), byte> Jobs = new();
     private static readonly ConcurrentDictionary<string, byte> ActiveRuns = new();
     internal static bool ActiveRun(string directory) => ActiveRuns.ContainsKey(directory);
 
     public AgentSkill Skill() => new("container", "Run commands in a portable x86-64 Alpine Linux workspace.",
         new JsonArray(
-            Tools.Define("shell", "Run a Bash command. Long output returns an Asset URL. Use async to get an output Asset URL and a watchable DB key immediately.", new()
+            Tools.Define("shell", "Run a Bash command and return up to 1 MiB of text output. Set async to get an output Asset URL and a watchable DB key immediately.", new()
             {
                 ["command"] = Tools.String(), ["seconds"] = Tools.Integer(),
                 ["memory_mib"] = Tools.Integer(), ["async"] = Tools.Boolean()
@@ -137,6 +139,22 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
                     var size = response.GetInt32("size", -1);
                     if (size < 0 || size > MessageAttachments.MaxAssetBytes) throw new IOException("Invalid shell output size.");
                     await using var result = vm.ReadOutput();
+                    if (outputUrl is null)
+                    {
+                        var bytes = new byte[Math.Min(size, MaxSynchronousOutput)];
+                        await result.ReadExactlyAsync(bytes, ct);
+                        var complete = size == bytes.Length;
+                        var text = new char[bytes.Length];
+                        var length = Encoding.UTF8.GetDecoder().GetChars(bytes, text, flush: complete);
+                        response["output"] = new string(text, 0, length);
+                        response.Remove("size");
+                        if (!complete)
+                        {
+                            response["output_truncated"] = true;
+                            response["output_bytes"] = size;
+                        }
+                        return response;
+                    }
                     stored = await output.StoreStream("shell-output.txt", "text/plain", outputUrl,
                         (destination, token) => CopyExactly(result, destination, size, token), ct);
                 }

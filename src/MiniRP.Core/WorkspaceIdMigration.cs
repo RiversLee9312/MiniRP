@@ -10,6 +10,7 @@ internal sealed class WorkspaceIdMigration(string root)
     private const string BackupDirectory = "identity-backup";
     private static readonly string[] SessionRoles = ["chat", "env", "search", "fetch", "title"];
     private static readonly string[] DatabaseSuffixes = [".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal"];
+    private JsonObject journal = new();
 
     public static void Run(string root) => new WorkspaceIdMigration(Path.GetFullPath(root)).Run();
 
@@ -24,6 +25,7 @@ internal sealed class WorkspaceIdMigration(string root)
             plan = Plan();
             AtomicFile.Write(journalPath, JsonValues.Serialize(plan));
         }
+        journal = plan;
         var presets = plan.GetArray("presets").OfType<JsonObject>().ToArray();
         foreach (var preset in presets) MigratePreset(preset);
         MigrateWorld();
@@ -65,7 +67,7 @@ internal sealed class WorkspaceIdMigration(string root)
             }
             items.AddNode(new JsonObject { ["old"] = legacy, ["id"] = preset, ["rooms"] = rooms });
         }
-        return new JsonObject { ["presets"] = items, ["complete"] = false };
+        return new JsonObject { ["presets"] = items, ["case_moves"] = new JsonObject(), ["complete"] = false };
     }
 
     private void MigratePreset(JsonObject entry)
@@ -375,13 +377,50 @@ internal sealed class WorkspaceIdMigration(string root)
 
     private void Move(string source, string target)
     {
-        var caseOnly = ChangesNameCase(source, target);
-        if (caseOnly ? !HasExactEntry(source) :
-            SamePath(source, target) || (!File.Exists(source) && !Directory.Exists(source))) return;
+        if (ChangesNameCase(source, target))
+        {
+            MoveCaseOnly(source, target);
+            return;
+        }
+        if (SamePath(source, target) || (!File.Exists(source) && !Directory.Exists(source))) return;
         VerifyPath(source);
         VerifyPath(target);
-        if (caseOnly ? HasExactEntry(target) : File.Exists(target) || Directory.Exists(target))
-            target = ConflictPath(source);
+        MoveEntry(source, File.Exists(target) || Directory.Exists(target) ? ConflictPath(source) : target);
+    }
+
+    private void MoveCaseOnly(string source, string target)
+    {
+        VerifyPath(source);
+        VerifyPath(target);
+        var moves = journal.GetObject("case_moves");
+        var key = Path.GetRelativePath(root, source).Replace(Path.DirectorySeparatorChar, '/');
+        var id = moves.GetString(key);
+        var hasSource = HasExactEntry(source);
+        var hasTarget = HasExactEntry(target);
+        if (id.Length == 0)
+        {
+            if (!hasSource) return;
+            if (hasTarget)
+            {
+                MoveEntry(source, ConflictPath(source));
+                return;
+            }
+            id = WorkspaceIds.New();
+            moves[key] = id;
+            if (moves.Parent is null) journal["case_moves"] = moves;
+            AtomicFile.Write(At(Journal), JsonValues.Serialize(journal));
+        }
+
+        // Persist the name before moving so a restart can recover the same staged entry.
+        var temporary = At(BackupDirectory, "case-renames", WorkspaceIds.Require(id));
+        VerifyPath(temporary);
+        if (hasSource && !HasExactEntry(temporary)) MoveEntry(source, temporary);
+        if (HasExactEntry(temporary)) MoveEntry(temporary, hasTarget ? ConflictPath(source) : target);
+        if (HasExactEntry(source)) MoveEntry(source, ConflictPath(source));
+    }
+
+    private static void MoveEntry(string source, string target)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (Directory.Exists(source)) Directory.Move(source, target);
         else File.Move(source, target);

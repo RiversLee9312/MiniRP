@@ -15,7 +15,7 @@ public sealed partial class Engine
             SingleReader = true,
             FullMode = BoundedChannelFullMode.DropWrite
         });
-        private JsonObject? inFlight;
+        private (string Id, JsonObject Input)? inFlight;
         private TurnInbox? activeInbox;
         private string confirmedLifecycle = "";
         public bool HasWork => room.CharacterState(Id) switch
@@ -50,11 +50,13 @@ public sealed partial class Engine
 
         private void BeginStop()
         {
-            var deliveries = Session.PendingSteers().ToArray();
+            var deliveries = Session.PendingSteers().ToList();
+            if (inFlight is { } current && !deliveries.Any(delivery => delivery.Id == current.Id))
+                deliveries.Insert(0, current);
             var work = new JsonArray(deliveries.Select(delivery => (JsonNode?)new JsonObject
             {
                 ["chat"] = delivery.Input.GetString("_room_chat"),
-                ["current"] = JsonNode.DeepEquals(delivery.Input, inFlight),
+                ["current"] = delivery.Id == inFlight?.Id,
                 ["id"] = delivery.Id, ["text"] = delivery.Input.GetString("content"),
             }).ToArray());
             var change = new JsonObject { ["state"] = "stopping", ["pending"] = work };

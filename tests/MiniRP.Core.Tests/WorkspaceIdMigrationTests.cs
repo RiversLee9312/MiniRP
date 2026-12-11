@@ -14,14 +14,39 @@ public sealed class WorkspaceIdMigrationTests
         var room = "b34c0d00-4fdc-41b5-870a-849036e75d9d";
         var oldPreset = preset.ToUpperInvariant();
         var oldRoom = room.ToUpperInvariant();
+        var sidecar = Path.Combine(root, "presets", preset + ".json.identity-case");
+        AtomicFile.Write(sidecar, "A file with an unrelated name.");
         AtomicFile.Write(Path.Combine(root, "presets", oldPreset + ".json"), """{"name":"Uppercase fixture"}""");
         AtomicFile.Write(Path.Combine(root, "conversations", oldPreset, oldRoom + ".json"),
             JsonValues.Serialize(new JsonObject { ["id"] = oldRoom, ["preset"] = oldPreset }));
 
         await using var engine = new Engine(root, seedDefaultPreset: false);
         Assert.AreEqual(preset, engine.Workspace.PresetId);
-        Assert.AreEqual(preset + ".json", Path.GetFileName(Directory.GetFiles(Path.Combine(root, "presets")).Single()));
+        Assert.AreEqual(preset + ".json", Path.GetFileName(Directory.GetFiles(Path.Combine(root, "presets"), "*.json").Single()));
+        Assert.AreEqual("A file with an unrelated name.", AtomicFile.Read(sidecar));
         Assert.AreEqual(room + ".json", Path.GetFileName(Directory.GetFiles(Path.Combine(root, "conversations", preset)).Single()));
+    }
+
+    [TestMethod]
+    public async Task ResumesAnInterruptedCaseOnlyRenameWithoutDroppingThePreset()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Inconclusive("Windows case-only migration fixture.");
+        var root = Path.Combine(Path.GetTempPath(), "minirp-id-case-resume-" + Guid.NewGuid().ToString("N"));
+        const string preset = "a06bbc72-2d6f-4db4-a415-86c875ac2d43";
+        var stageId = WorkspaceIds.New();
+        var record = Path.Combine(root, "presets", preset + ".json");
+        var staged = Path.Combine(root, "identity-backup", "case-renames", stageId);
+        AtomicFile.Write(staged, """{"name":"Interrupted rename fixture"}""");
+        AtomicFile.Write(Path.Combine(root, "identity-migration.json"), JsonValues.Serialize(new JsonObject
+        {
+            ["presets"] = new JsonArray(new JsonObject { ["old"] = preset.ToUpperInvariant(), ["id"] = preset }),
+            ["case_moves"] = new JsonObject { ["presets/" + preset.ToUpperInvariant() + ".json"] = stageId }
+        }));
+
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        Assert.AreEqual(preset, engine.Workspace.PresetId);
+        Assert.AreEqual("Interrupted rename fixture", ReadObject(record).GetString("name"));
+        Assert.IsFalse(File.Exists(staged));
     }
 
     [TestMethod]

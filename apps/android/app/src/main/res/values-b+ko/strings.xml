@@ -82,6 +82,7 @@
     <string name="thinking_effort_loading">사고 수준을 불러오는 중…</string>
     <string name="thinking_effort_load_failed">사고 수준을 불러오지 못했습니다.</string>
     <string name="context_size">컨텍스트 크기</string>
+    <string name="context_size_range">%1$d~%2$d 토큰을 입력하세요.</string>
     <string name="max_output">최대 출력</string>
     <string name="no_provider_configured">모델을 선택하려면 제공자를 추가하세요.</string>
     <string name="provider_saved">제공자 저장됨</string>

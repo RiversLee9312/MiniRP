@@ -49,9 +49,7 @@ class NativeCurlTest {
                     if (request.url.encodedPath == "/artifact") return MockResponse.Builder().body("Portable curl marker\n").build()
                     return try {
                         val model = JSONObject(checkNotNull(request.body).utf8())
-                        fun call(name: String, args: JSONObject): JSONObject = JSONObject().put("tool_calls", JSONArray().put(
-                            JSONObject().put("index", 0).put("id", "curl-${round.get()}").put("type", "function")
-                                .put("function", JSONObject().put("name", name).put("arguments", args.toString()))))
+                        fun call(name: String, args: JSONObject) = CodeModeFixture.delta("curl-${round.get()}", name, args)
                         fun activate(name: String) = call("activate_skill", JSONObject().put("name", name))
                         fun result(): JSONObject {
                             val messages = model.getJSONArray("messages")

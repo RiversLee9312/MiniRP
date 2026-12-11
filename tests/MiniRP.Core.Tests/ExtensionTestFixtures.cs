@@ -58,15 +58,47 @@ internal static class ExtensionTestFixtures
     internal static void Configure(Engine engine) => engine.Dispatch(new() { ["op"] = "configure",
         ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
 
-    internal static bool Offers(JsonObject request, string tool) => JsonValues.ParseObject(request.GetString("body")).GetArray("tools")
-        .Any(item => item.GetObject("function").GetString("name") == tool);
+    internal static bool Script(HostPort port, PluginScripts scripts, JsonObject item, CancellationToken token = default)
+    {
+        if (item.GetString("kind") == "plugin_isolate_close")
+        {
+            scripts.Close(item.GetString("isolate"));
+            return true;
+        }
+        if (item.GetString("kind") != "plugin_script") return false;
+        var reply = new JsonObject { ["id"] = item.GetString("id") };
+        try { reply["result"] = scripts.Step(item, token, port.TakeBinary, port.WriteBinary); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            reply["error"] = error.Message;
+            reply["timed_out"] = error is TimeoutException;
+        }
+        port.Reply(reply);
+        return true;
+    }
+
+    internal static JsonObject CodeCatalog(JsonObject body)
+    {
+        var wire = body.GetArray("tools").Select(item => item.GetObject("function"))
+            .FirstOrDefault(item => item.GetString("name") == CodeMode.Name);
+        var description = wire.GetString("description");
+        var index = description.LastIndexOf(CodeMode.CatalogLabel, StringComparison.Ordinal);
+        return index < 0 ? new() : JsonValues.ParseObject(description[(index + CodeMode.CatalogLabel.Length)..]);
+    }
+
+    internal static bool Offers(JsonObject request, string tool) =>
+        request.GetString("body") is { Length: > 0 } body && OffersInBody(JsonValues.ParseObject(body), tool);
+
+    internal static bool OffersInBody(JsonObject body, string tool) => body.GetArray("tools")
+        .Any(item => item.GetObject("function").GetString("name") == tool) ||
+        CodeCatalog(body).Any(entry => entry.Value is JsonArray tools && tools.Any(name => JsonValues.GetText(name) == tool));
 
     internal static void CompletePreparation(Engine engine, JsonObject request)
     {
-        var definition = JsonValues.ParseObject(request.GetString("body")).GetArray("tools")
-            .Select(tool => tool.GetObject("function")).Single(tool => tool.GetString("name") == "room_progress");
-        var (field, schema) = definition.GetObject("parameters").GetObject("properties").Single();
-        ReplyTool(engine, request, "room_progress", new() { [field] = schema.GetInt32("maximum") });
+        Assert.IsTrue(Offers(request, "room_progress"));
+        var maximum = Regex.Match(request.GetString("body"), @"Report (percent|progress) = (\d+)");
+        Assert.IsTrue(maximum.Success, "The preparation request must describe its progress range.");
+        ReplyTool(engine, request, "room_progress", new() { [maximum.Groups[1].Value] = int.Parse(maximum.Groups[2].Value) });
     }
 
     internal static void Reply(Engine engine, JsonObject request, string text)
@@ -84,13 +116,47 @@ internal static class ExtensionTestFixtures
 
     internal static void ReplyTool(Engine engine, JsonObject request, string name, JsonObject args, int promptTokens = 0)
     {
-        var call = new JsonObject { ["id"] = JsonValues.NewId(), ["type"] = "function",
-            ["function"] = new JsonObject { ["name"] = name, ["arguments"] = JsonValues.Serialize(args) } };
+        var call = CodeCall(name, args, JsonValues.ParseObject(request.GetString("body")));
         var frame = new JsonObject { ["choices"] = new JsonArray(new JsonObject
             { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } }) };
         if (promptTokens > 0) frame["usage"] = new JsonObject { ["prompt_tokens"] = promptTokens };
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
             ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
+    }
+
+    internal static JsonObject CodeCall(string name, JsonObject args, JsonObject? body = null, string? id = null)
+    {
+        if (name == AgentSkill.Turn.Activate)
+        {
+            if (args.GetString("name") is { Length: > 0 } legacy) args = new() { ["names"] = new JsonArray(legacy) };
+        }
+        else if (name != CodeMode.Name)
+        {
+            var nameJson = JsonValues.Serialize(JsonValue.Create(name));
+            var owner = body is null ? null : CodeCatalog(body).Where(entry => entry.Value is JsonArray tools &&
+                tools.Any(tool => JsonValues.GetText(tool) == name)).Select(entry => entry.Key).SingleOrDefault();
+            var code = owner is null ?
+                $"const owner = Object.keys(skills).find(id => Object.hasOwn(skills[id], {nameJson})); return await skills[owner][{nameJson}]({JsonValues.Serialize(args)});" :
+                $"return await skills[{JsonValues.Serialize(JsonValue.Create(owner))}][{nameJson}]({JsonValues.Serialize(args)});";
+            name = CodeMode.Name;
+            args = new() { ["code"] = code };
+        }
+        return new() { ["id"] = id ?? JsonValues.NewId(), ["type"] = "function",
+            ["function"] = new JsonObject { ["name"] = name, ["arguments"] = JsonValues.Serialize(args) } };
+    }
+
+    internal static JsonObject CodeCalls(JsonObject delta, JsonObject body)
+    {
+        if (delta["tool_calls"] is not JsonArray calls) return delta;
+        delta["tool_calls"] = new JsonArray(calls.Select((call, index) =>
+        {
+            var function = call.GetObject("function");
+            var converted = CodeCall(function.GetString("name"), JsonValues.ParseObject(function.GetString("arguments", "{}")), body,
+                call.GetString("id"));
+            converted["index"] = index;
+            return (JsonNode?)converted;
+        }).ToArray());
+        return delta;
     }
 
     internal static async Task<JsonObject> NextModel(Engine engine, PluginScripts scripts, Action<JsonObject>? observe = null,
@@ -138,7 +204,7 @@ internal static class ExtensionTestFixtures
 
     internal static bool IsBackgroundEnvRequest(JsonObject request)
     {
-        if (!request.GetString("body").Contains("\"inspect_world\"", StringComparison.Ordinal) || !Offers(request, "inspect_world")) return false;
+        if (!Offers(request, "inspect_world")) return false;
         var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         return messages.Reverse().Where(message => message.GetString("role") is "user" or "system")
             .Select(message => message.GetString("content")).FirstOrDefault(text => text.Length > 0 &&
@@ -162,7 +228,7 @@ internal static class ExtensionTestFixtures
         if (name == "plugin_isolate_close") scripts.Close(item.GetString("isolate"));
         if (name == "http_request")
         {
-            if (item.GetString("body").Contains("\"room_progress\"", StringComparison.Ordinal) && Offers(item, "room_progress"))
+            if (Offers(item, "room_progress"))
                 CompletePreparation(engine, item);
             else Reply(engine, item, """["One","Two","Three","Four","Five","Six"]""");
         }

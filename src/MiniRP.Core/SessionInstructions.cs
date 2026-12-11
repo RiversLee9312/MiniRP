@@ -27,9 +27,10 @@ internal sealed class SessionInstructions(JsonObject saved)
         }
         var active = new JsonArray(skills.ActiveNames.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
         var previous = State;
+        var basePrompt = previous.GetString("base");
         State = new()
         {
-            ["base"] = previous.GetString("base", system + skills.Prompt),
+            ["base"] = basePrompt.Contains(CodeMode.PromptMarker, StringComparison.Ordinal) ? basePrompt : system + skills.Prompt,
             ["system"] = system,
             ["skills"] = instructions,
             ["tools"] = definitions,
