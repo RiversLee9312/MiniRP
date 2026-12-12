@@ -137,7 +137,7 @@
     <string name="internal_memory">Ügynökelőzmények és archívumok</string>
     <string name="add_attachment">Melléklet hozzáadása</string>
     <string name="remove_attachment">%1$s eltávolítása</string>
-    <string name="attachment_too_large">A mellékletek teljes mérete legfeljebb 16 MB lehet.</string>
+    <string name="attachment_quote_too_long">Az idézet túl hosszú.</string>
     <string name="attachment_type_unsupported">Ez a modellprotokoll nem tud ilyen típusú mellékletet küldeni.</string>
     <string name="attachment_read_failed">A melléklet nem olvasható.</string>
     <string name="agentic_search">Ügynöki keresés</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Egy válasz megszakadt. Kapcsold be a háttérben készülő válaszokat, hogy a következő válasz a MiniRP elhagyása után is elkészülhessen.</string>
     <string name="background_turns_enable">Bekapcsolás</string>
     <string name="background_turns_later">Most nem</string>
-    <string name="background_turn_running">A MiniRP választ készít</string>
+    <string name="background_turn_running">Fut</string>
     <string name="background_turn_battery">Akkumulátoroptimalizálás</string>
     <string name="background_turn_battery_exempt">A MiniRP mentesül az Android akkumulátoroptimalizálása alól.</string>
     <string name="background_turn_battery_description">Ha a válaszok a képernyő kikapcsolásakor megszakadnak, mentesítheted a MiniRP-t az akkumulátoroptimalizálás alól.</string>

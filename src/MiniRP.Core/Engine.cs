@@ -82,7 +82,13 @@ public sealed partial class Engine : IAsyncDisposable
         var initialWorkspace = Workspace;
         catalog = Task.Run(() => new WorkspaceCatalog(initialWorkspace));
         commands = new(lifetime.Token);
-        Port = new(Emit, lifetime.Token);
+        Port = new(Emit, lifetime.Token)
+        {
+            RunStateChanged = (run, status) => Emit(new()
+            {
+                ["kind"] = "run_state", ["run"] = run.Id, ["session"] = run.SessionId, ["status"] = status
+            })
+        };
         plugins = new(Workspace.Root, Port, Emit, PluginApi, stateChanged: change =>
             Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }), clock: clock);
         displayAssets = new(plugins);

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 using MiniRP.Protocol;
 
 namespace MiniRP.Desktop;
@@ -110,19 +112,22 @@ internal sealed class WebSession : IAsyncDisposable
     public bool CompleteInteraction(string id, JsonObject result) =>
         interactions.TryGetValue(id, out var pending) && pending.TrySetResult(result);
 
-    public async Task<JsonObject> StageAttachments(IFormFileCollection files, CancellationToken ct, JsonObject? picker = null,
+    public async Task<JsonObject> StageAttachments(MultipartReader upload, CancellationToken ct, JsonObject? picker = null,
         Func<JsonObject, bool>? deliver = null)
     {
-        if (files.Count > 20 || files.Sum(file => file.Length) > 16_000_000)
-            throw new InvalidOperationException("Choose up to 20 files with a combined size of 16 MB.");
         var directory = Path.Combine(Root, "attachments");
         Directory.CreateDirectory(directory);
         var stored = new List<string>();
         var items = new JsonArray();
         try
         {
-            foreach (var file in files)
+            var count = 0;
+            while (await upload.ReadNextSectionAsync(ct) is { } section)
             {
+                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ||
+                    !disposition.IsFileDisposition()) continue;
+                if (++count > 20) throw new InterfaceError("core_error_attachment_limit", "Choose up to 20 files.");
+                var file = new FileMultipartSection(section, disposition);
                 var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
                 var mime = WebDesktop.ContentType(name);
                 if (picker is not null && !PickerAccepts(picker, mime)) continue;
@@ -130,8 +135,8 @@ internal sealed class WebSession : IAsyncDisposable
                 var path = Path.Combine(directory, id);
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 stored.Add(path);
-                await file.CopyToAsync(output, ct);
-                items.Add(new JsonObject { ["id"] = id, ["name"] = name, ["mime"] = mime, ["size"] = file.Length });
+                await section.Body.CopyToAsync(output, ct);
+                items.Add(new JsonObject { ["id"] = id, ["name"] = name, ["mime"] = mime, ["size"] = output.Length });
             }
             var result = new JsonObject { ["files"] = items };
             if (deliver?.Invoke(result) == false) throw new InvalidOperationException("This file request has expired.");

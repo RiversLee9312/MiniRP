@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktyvus atsakymas nebepasiekiamas.</string>
     <string name="core_error_interaction_size">Interaktyvaus atsakymo duomenys per dideli.</string>
     <string name="core_error_preset_setup">Prieš pradėdami pokalbį baikite nustatyti išankstinę nuostatą naudodami „PresetAgent“.</string>
-    <string name="core_error_attachment_limit">Pasirinkite iki 20 failų, kurių bendras dydis neviršija 16 MB.</string>
+    <string name="core_error_attachment_limit">Pasirinkite iki 20 priedų.</string>
     <string name="core_error_request_expired">Baigėsi šios užklausos galiojimas.</string>
     <string name="core_error_language">Pasirinkite rodymo kalbą.</string>
     <string name="core_error_operation">„MiniRP“ nepavyko atlikti šio veiksmo.</string>

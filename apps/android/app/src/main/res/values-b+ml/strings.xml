@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ഒരു മറുപടി തടസ്സപ്പെട്ടു. MiniRP വിട്ടാലും അടുത്ത മറുപടി പൂർത്തിയാക്കാൻ പശ്ചാത്തല മറുപടികൾ പ്രവർത്തനക്ഷമമാക്കുക.</string>
     <string name="background_turns_enable">പ്രവർത്തനക്ഷമമാക്കുക</string>
     <string name="background_turns_later">ഇപ്പോൾ വേണ്ട</string>
-    <string name="background_turn_running">MiniRP മറുപടി തയ്യാറാക്കുന്നു</string>
+    <string name="background_turn_running">സജീവം</string>
     <string name="background_turn_battery">ബാറ്ററി ഒപ്റ്റിമൈസേഷൻ</string>
     <string name="background_turn_battery_exempt">Android-ലെ ബാറ്ററി ഒപ്റ്റിമൈസേഷൻ MiniRP-യ്ക്ക് ബാധകമല്ല.</string>
     <string name="background_turn_battery_description">സ്ക്രീൻ ഓഫാകുമ്പോൾ മറുപടി നിലയ്ക്കുന്നെങ്കിൽ ബാറ്ററി ഒപ്റ്റിമൈസേഷൻ കൂടാതെ MiniRP പ്രവർത്തിക്കാൻ അനുവദിക്കാം.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">ഏജന്റിന്റെ ചരിത്രവും ആർക്കൈവുകളും</string>
     <string name="add_attachment">അറ്റാച്ച്മെന്റ് ചേർക്കുക</string>
     <string name="remove_attachment">%1$s നീക്കം ചെയ്യുക</string>
-    <string name="attachment_too_large">അറ്റാച്ച്മെന്റുകളുടെ ആകെ വലുപ്പം 16 MB കവിയരുത്.</string>
+    <string name="attachment_quote_too_long">ഉദ്ധരണി വളരെ ദൈർഘ്യമേറിയതാണ്.</string>
     <string name="attachment_type_unsupported">ഈ തരം അറ്റാച്ച്മെന്റ് അയയ്ക്കാൻ മോഡലിന്റെ ഈ പ്രോട്ടോക്കോളിന് കഴിയില്ല.</string>
     <string name="attachment_read_failed">അറ്റാച്ച്മെന്റ് വായിക്കാനായില്ല.</string>
     <string name="agentic_search">തിരയൽ ഏജന്റ്</string>

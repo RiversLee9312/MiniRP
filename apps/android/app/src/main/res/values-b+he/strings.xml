@@ -137,7 +137,7 @@
     <string name="internal_memory">היסטוריית הסוכן והארכיונים</string>
     <string name="add_attachment">הוספת קובץ מצורף</string>
     <string name="remove_attachment">הסרת %1$s</string>
-    <string name="attachment_too_large">הגודל הכולל של הקבצים המצורפים לא יכול לעלות על 16 MB.</string>
+    <string name="attachment_quote_too_long">הציטוט ארוך מדי.</string>
     <string name="attachment_type_unsupported">פרוטוקול המודל הזה לא יכול לשלוח קובץ מצורף מסוג זה.</string>
     <string name="attachment_read_failed">לא ניתן לקרוא את הקובץ המצורף.</string>
     <string name="agentic_search">חיפוש באמצעות הסוכן</string>
@@ -218,7 +218,7 @@
     <string name="background_turns_interrupted">יצירת תשובה נקטעה. אפשר להפעיל תשובות ברקע כדי שהתשובה הבאה תוכל להסתיים גם אחרי שיוצאים מ־\u2066MiniRP\u2069.</string>
     <string name="background_turns_enable">הפעלה</string>
     <string name="background_turns_later">לא עכשיו</string>
-    <string name="background_turn_running">יצירת תשובה ב־\u2066MiniRP\u2069</string>
+    <string name="background_turn_running">בביצוע</string>
     <string name="background_turn_battery">מיטוב הסוללה</string>
     <string name="background_turn_battery_exempt">מיטוב הסוללה של \u2066Android\u2069 לא חל על \u2066MiniRP\u2069.</string>
     <string name="background_turn_battery_description">אם תשובות נקטעות כשהמסך כבוי, אפשר להחריג את \u2066MiniRP\u2069 ממיטוב הסוללה.</string>

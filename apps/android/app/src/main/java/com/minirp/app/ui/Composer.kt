@@ -76,17 +76,21 @@ internal fun Composer(
             value = AttachmentStore(context).describe(submittedFiles, retained)
         }
     var previewUri by rememberSaveable { mutableStateOf<String?>(null) }
-    drafts.firstOrNull { it.uri == previewUri }?.preview?.let { AttachmentPreviewDialog(it) { previewUri = null } }
+    var previewOrigin by remember { mutableStateOf<AttachmentOrigin?>(null) }
+    drafts.firstOrNull { it.uri == previewUri }?.preview?.let {
+        AttachmentPreviewDialog(it, previewOrigin) { previewUri = null; previewOrigin = null }
+    }
     val sender = rememberComposerSender(
         canSubmit = (!busy || steering) && !preparing && attachmentsAvailable,
         defaultSystem = systemMessageMode == true,
         allowAttachments, textState, filesState, quotesState, attachedTypeState, selectedType, onSubmit,
     )
+    val inCard = cardInputInteraction != null
     val attachments: @Composable () -> Unit = {
         if (drafts.isNotEmpty() || submittedQuotes.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier.testTag("composer-attachments"),
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (inCard) 8.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(submittedQuotes, key = { it.id }) { quote ->
@@ -109,7 +113,7 @@ internal fun Composer(
                     AttachmentChip(
                         name = draft.name,
                         file = draft.preview,
-                        open = { previewUri = draft.uri },
+                        open = { previewOrigin = it; previewUri = draft.uri },
                         enabled = !sender.submitting,
                         remove = { files = ArrayList(files.filterNot { it == draft.uri }) },
                         modifier = Modifier.testTag("draft-file"),
@@ -118,7 +122,6 @@ internal fun Composer(
             }
         }
     }
-    val inCard = cardInputInteraction != null
     val picker = rememberComposerAttachmentPicker(fileLimit, filesState, pendingTypeState, attachedTypeState)
     val addAttachment: @Composable () -> Unit = {
         if (allowAttachments) ComposerAttachmentButton(

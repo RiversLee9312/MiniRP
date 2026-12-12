@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">لم يعد الرد التفاعلي متاحًا.</string>
     <string name="core_error_interaction_size">بيانات الرد التفاعلي كبيرة جدًا.</string>
     <string name="core_error_preset_setup">أكمِل إعداد القالب باستخدام PresetAgent قبل بدء المحادثة.</string>
-    <string name="core_error_attachment_limit">اختر ما يصل إلى 20 ملفًا بحجم إجمالي لا يتجاوز 16 ميغابايت.</string>
+    <string name="core_error_attachment_limit">اختر ما يصل إلى 20 مرفقًا.</string>
     <string name="core_error_request_expired">انتهت صلاحية هذا الطلب.</string>
     <string name="core_error_language">اختر لغة العرض.</string>
     <string name="core_error_operation">تعذّر على MiniRP إكمال هذا الإجراء.</string>

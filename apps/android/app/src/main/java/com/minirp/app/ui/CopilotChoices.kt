@@ -47,7 +47,7 @@ internal fun CopilotChoices(
     modifier: Modifier = Modifier,
     speaker: String = "",
 ) {
-    val loading = info.question == null && info.replying && !info.responseAcknowledged
+    val loading = info.question == null && info.replying && !info.responseAcknowledged && info.update?.full != true
     AnimatedContent(
         targetState = Triple(info.question, loading, info.update),
         modifier = modifier.fillMaxWidth(),

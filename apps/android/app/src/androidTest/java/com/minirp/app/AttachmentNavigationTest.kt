@@ -18,6 +18,7 @@ import com.minirp.app.ui.Choice
 import com.minirp.app.ui.ProviderConfig
 import com.minirp.app.ui.SavedModel
 import com.minirp.app.ui.objects
+import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import mockwebserver3.Dispatcher
@@ -37,7 +38,9 @@ class AttachmentNavigationTest : NavigationFixture() {
         checkNotNull(presetFile.parentFile?.parentFile).resolve("conversations/$preset").apply { mkdirs() }
             .resolve("$chatId.json").writeText("""{"id":"$chatId","name":"Attachment fixture","messages":[],"blocks":[]}""")
         val files = temporary.newFolder()
-        val note = files.resolve("attachment-fixture.txt").apply { writeText("Synthetic attachment contents.") }
+        val note = files.resolve("attachment-fixture.txt")
+        val noteSize = 129L * 1024 * 1024
+        RandomAccessFile(note, "rw").use { it.setLength(noteSize) }
         val image = files.resolve("attachment-fixture.png")
         val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         try {
@@ -94,6 +97,9 @@ class AttachmentNavigationTest : NavigationFixture() {
                     state.blocks.any { it.attachments.map { file -> file.name }.containsAll(listOf(note.name, image.name)) } &&
                     state.blocks.any { it.content.contains("Attachment fixture reply.") }
             }
+            val storedNote = model.state.value.blocks.flatMap { it.attachments }.first { it.name == note.name }
+            val storedFile = checkNotNull(presetFile.parentFile?.parentFile).resolve("attachments/${storedNote.id}")
+            assertEquals(noteSize, storedFile.length())
             compose.onNodeWithTag("draft-file").assertDoesNotExist()
             val followUp = "Verify attachment follow-up"
             val input = compose.onNodeWithTag("composer")

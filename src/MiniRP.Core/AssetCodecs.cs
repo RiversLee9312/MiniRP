@@ -28,7 +28,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
             throw new ArgumentException("The Asset does not contain text.");
         var charset = parts.Skip(1).FirstOrDefault(part => part.StartsWith("charset=", StringComparison.OrdinalIgnoreCase));
         var encoding = args.GetString("encoding", charset is null ? "utf-8" : charset[8..].Trim('"'));
-        await using var stream = new AssetStream(asset, ct);
+        await using var stream = new AssetStream(asset, ct, limit: null);
         using var reader = new StreamReader(stream, EncodingFor(encoding), detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         return await read(reader, args, ct);
     }
@@ -75,7 +75,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
         if (mode == "image_encode" && format is not ("png" or "jpeg" or "webp"))
             throw new ArgumentException("Choose png, jpeg, or webp.");
         var viewport = mode is "image_preview" or "pdf_page" or "video_frame" ? ImageViewport.Read(args) : null;
-        var source = await Stage(directory, asset, "asset-source-", MessageAttachments.MaxAssetBytes, ct);
+        var source = await Stage(directory, asset, "asset-source-", null, ct);
         var output = Path.Combine(directory, "asset-sample-" + JsonValues.NewId());
         var retain = false;
         try
@@ -92,7 +92,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
             }, ct, TimeSpan.FromSeconds(45));
             if (mode.EndsWith("_metadata", StringComparison.Ordinal)) return (response, null);
             var file = new FileInfo(output);
-            if (!file.Exists || file.Length is 0 or > MessageAttachments.MaxAssetBytes)
+            if (!file.Exists || file.Length == 0)
                 throw new IOException("The codec did not produce a usable resource.");
             var result = PluginRuntime.OpenSample(output, response.GetString("mime"), asset.Name);
             outputs.Add(output);
@@ -106,7 +106,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
         }
     }
 
-    internal static async Task<string> Stage(string directory, PluginRuntime.AssetContent asset, string prefix, long limit, CancellationToken ct)
+    internal static async Task<string> Stage(string directory, PluginRuntime.AssetContent asset, string prefix, long? limit, CancellationToken ct)
     {
         if (asset.Length > limit) throw new IOException("The Asset exceeds the supported size for this operation.");
         Directory.CreateDirectory(directory);

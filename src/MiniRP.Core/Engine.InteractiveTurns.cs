@@ -21,7 +21,7 @@ public sealed partial class Engine
 
     private async Task RunMessage(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
         string inputRole = "user", string request = "", JsonObject? openUiAction = null, bool editorTurn = false,
-        bool hiddenInput = false, bool userInitiated = true, bool allowSilence = false, RoomAgentMail? backgroundMail = null,
+        bool hiddenInput = false, bool allowSilence = false, RoomAgentMail? backgroundMail = null,
         InteractiveRun? resume = null)
     {
         var gate = (backgroundMail ?? Volatile.Read(ref roomAgentMail))?.Turn(role);
@@ -36,7 +36,7 @@ public sealed partial class Engine
                 if (!AgentSession.HasPendingSteers(session.Db)) return;
             }
             await RunMessageCore(role, input, advanceRequested, attachments, token, inputRole, request, openUiAction,
-                editorTurn, hiddenInput, userInitiated, allowSilence, backgroundMail, resume);
+                editorTurn, hiddenInput, allowSilence, backgroundMail, resume);
         }
         finally
         {
@@ -47,7 +47,7 @@ public sealed partial class Engine
     }
 
     private async Task RunMessageCore(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
-        string inputRole, string request, JsonObject? openUiAction, bool editorTurn, bool hiddenInput, bool userInitiated,
+        string inputRole, string request, JsonObject? openUiAction, bool editorTurn, bool hiddenInput,
         bool allowSilence, RoomAgentMail? backgroundMail, InteractiveRun? resume)
     {
         var modelInput = PrepareModelInput(role, input, inputRole, attachments, openUiAction, resume);
@@ -60,12 +60,11 @@ public sealed partial class Engine
         var operation = interaction is null ? null : commands.Active;
         var turn = CreateTurnInbox(role, interaction);
         session.Inbox = turn;
-        BeginInteractiveTurn(turn, editorTurn, userInitiated, backgroundMail);
+        BeginInteractiveTurn(turn, editorTurn, backgroundMail);
         var activity = role == "env" ? Volatile.Read(ref roomActivity) : null;
         activity?.Report(Workspace, "", EnsembleConversation.EnvironmentAgent, "", running: true);
         var transcript = role == "preset" ? new TurnTranscript(presetConversation!.Blocks, presetTraceGate)
             : new TurnTranscript(Workspace.Chat.GetArray("blocks"), Workspace.RoomGate);
-        var completed = false;
         try
         {
             var delivery = RecordTurnInput(role, input, modelInput, inputRole, attachments, openUiAction, session, interaction, resume is not null,
@@ -87,7 +86,6 @@ public sealed partial class Engine
             if (interaction is not null) CommitInteractiveTurn(role, interaction, operation);
             Emit(new() { ["kind"] = "completed", ["agent"] = role, ["text"] = answer }, session.SessionInfo);
             if (role == "preset") await PublishPresetTurn(presetNameBefore);
-            completed = true;
         }
         catch (Exception error) when (backgroundMail is not null)
         {
@@ -97,7 +95,7 @@ public sealed partial class Engine
         finally
         {
             activity?.Report(Workspace, "", EnsembleConversation.EnvironmentAgent, "", running: false);
-            EndInteractiveTurn(turn, session, interrupted: !completed && !token.IsCancellationRequested, backgroundMail: backgroundMail);
+            EndInteractiveTurn(turn, session, backgroundMail);
             if (interaction is not null) EmitRunRecovery(role);
         }
         if (backgroundMail is not null)
@@ -205,26 +203,24 @@ public sealed partial class Engine
         }
     }
 
-    private void BeginInteractiveTurn(TurnInbox turn, bool editorTurn = false, bool userInitiated = true, RoomAgentMail? backgroundMail = null)
+    private void BeginInteractiveTurn(TurnInbox turn, bool editorTurn, RoomAgentMail? backgroundMail)
     {
         if (backgroundMail is null) Volatile.Write(ref inbox, turn);
         else backgroundMail.SetInbox(turn.Agent, turn);
-        Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = true, ["editor_turn"] = editorTurn,
-            ["user_initiated"] = userInitiated });
+        Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = true, ["editor_turn"] = editorTurn });
     }
 
-    private void EndInteractiveTurn(TurnInbox turn, AgentSession? session = null, bool interrupted = false, RoomAgentMail? backgroundMail = null)
+    private void EndInteractiveTurn(TurnInbox turn, AgentSession session, RoomAgentMail? backgroundMail)
     {
         try
         {
-            if (session is null) turn.Complete();
-            else session.CompleteInbox();
+            session.CompleteInbox();
         }
         finally
         {
             if (backgroundMail is null) Volatile.Write(ref inbox, null);
             else backgroundMail.SetInbox(turn.Agent, null);
-            Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = false, ["interrupted"] = interrupted });
+            Emit(new() { ["kind"] = "generating", ["agent"] = turn.Agent, ["value"] = false });
         }
     }
 

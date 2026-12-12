@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Balasan interaktif tidak lagi tersedia.</string>
     <string name="core_error_interaction_size">Data balasan interaktif terlalu besar.</string>
     <string name="core_error_preset_setup">Selesaikan penyiapan preset dengan PresetAgent sebelum memulai percakapan.</string>
-    <string name="core_error_attachment_limit">Pilih hingga 20 berkas dengan ukuran total maksimal 16 MB.</string>
+    <string name="core_error_attachment_limit">Pilih hingga 20 lampiran.</string>
     <string name="core_error_request_expired">Permintaan ini telah kedaluwarsa.</string>
     <string name="core_error_language">Pilih bahasa tampilan.</string>
     <string name="core_error_operation">MiniRP tidak dapat menyelesaikan tindakan ini.</string>

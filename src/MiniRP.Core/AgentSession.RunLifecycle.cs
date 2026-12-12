@@ -61,6 +61,7 @@ public sealed partial class AgentSession
                 var status = "failed";
                 try
                 {
+                    model.Port.RunStateChanged?.Invoke(run, "running");
                     var result = interaction is { Resuming: true } && interaction.ReadFinal() is { } final ? final
                         : await RunTurnCore(system, message, taskSkills, ct, submitted, terminalTools, historyInput,
                             historySubmission, reference, checkpointBranch, finishAfterTool, taskSkillsOnly, inputId, interaction);
@@ -72,7 +73,12 @@ public sealed partial class AgentSession
                 {
                     if (HookBus is not null) HookBus.AgentHookPublished -= WakeOnHook;
                     try { run.End(status); }
-                    finally { ActiveRun = null; if (ownsInbox) CompleteInbox(); }
+                    finally
+                    {
+                        ActiveRun = null;
+                        try { if (ownsInbox) CompleteInbox(); }
+                        finally { model.Port.RunStateChanged?.Invoke(run, status); }
+                    }
                 }
             });
         }

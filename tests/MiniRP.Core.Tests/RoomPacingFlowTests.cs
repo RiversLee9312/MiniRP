@@ -15,6 +15,49 @@ namespace MiniRP.Core.Tests;
 public sealed class RoomPacingFlowTests
 {
     [TestMethod]
+    [DataRow("A. 去看灯塔（走北边）\nB. 坐船回去\nC. 原地等候", "A 去灯塔", "B 坐船", "C 等候")]
+    [DataRow("1、North\r\n2、East\r\n3、West", "North", "East", "West")]
+    [DataRow("Ａ．甲\nＢ．乙\nＣ．丙", "甲", "乙", "丙")]
+    public void RoomQuestionsShowChoicesOnlyOnceInNewAndRestoredRooms(string list, string a, string b, string c)
+    {
+        var world = new Workspace(NewRoot(), seedDefaultPreset: false);
+        const string prompt = "请选择路线：";
+        var options = new JsonArray(new JsonObject { ["label"] = a, ["description"] = "Details" },
+            new JsonObject { ["label"] = b }, new JsonObject { ["label"] = c });
+        var input = new JsonObject { ["question"] = prompt + "\n\n" + list, ["options"] = options };
+        foreach (var scene in new[] { "", WorkspaceIds.New() })
+        {
+            var created = world.Pacing.CreateQuestion(input, scene);
+            Assert.AreEqual(prompt, created.GetString("question"));
+            created["question"] = input.GetString("question");
+            created["reveal_ms"] = 5000;
+            var visible = RoomPacing.PresentQuestion(created)!;
+            Assert.AreEqual(prompt, visible.GetString("question"));
+            Assert.AreEqual(created.GetString("id"), visible.GetString("id"));
+            Assert.AreEqual(input.GetString("question"), created.GetString("question"));
+            Assert.IsTrue(visible.GetInt32("reveal_ms") < 5000);
+            Assert.AreEqual("Details", visible.GetArray("options")[0].GetString("description"));
+            Assert.AreEqual(b, RoomPacing.ReadAnswer(new() { ["option"] = 1 }, visible));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("Clues:\nA. Wind\nB. Rain")]
+    [DataRow("Route?\nA. North")]
+    [DataRow("Route?\nB. East\nA. North")]
+    [DataRow("Route?\nA. North\nB. East\nKeep quiet.")]
+    [DataRow("A. North\nB. East")]
+    [DataRow("Do you prefer A. North or B. East?")]
+    public void RoomQuestionKeepsUnrelatedOrIncompleteLists(string text)
+    {
+        var question = new JsonObject { ["question"] = text, ["options"] = new JsonArray(
+            new JsonObject { ["label"] = "North" }, new JsonObject { ["label"] = "East" }) };
+        Assert.AreEqual(text, RoomPacing.PresentQuestion(question)!.GetString("question"));
+        question["options"] = new JsonArray(new JsonObject { ["label"] = "A North" }, new JsonObject { ["label"] = "B East" });
+        Assert.AreEqual(text, RoomPacing.PresentQuestion(question)!.GetString("question"));
+    }
+
+    [TestMethod]
     public async Task PendingRoomQuestionPausesAllAgentsUntilTheAnswer()
     {
         var world = new Workspace(NewRoot(), seedDefaultPreset: false);

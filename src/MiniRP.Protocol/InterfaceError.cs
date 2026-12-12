@@ -33,7 +33,7 @@ public sealed class InterfaceError(string key, string diagnostic, params string[
         "The interactive reply is no longer available." or "This chat's interactive reply is unavailable." => "core_error_interaction_unavailable",
         "The interactive reply data is too large." => "core_error_interaction_size",
         "Finish setting up the preset with PresetAgent before starting a chat." => "core_error_preset_setup",
-        "Choose up to 20 files with a combined size of 16 MB." => "core_error_attachment_limit",
+        "Too many attachments." => "core_error_attachment_limit",
         "This file request has expired." or "This request has expired." => "core_error_request_expired",
         "Choose a display language." => "core_error_language",
         _ when detail.StartsWith("HTTP 401", StringComparison.Ordinal) || detail.StartsWith("HTTP 403", StringComparison.Ordinal) =>

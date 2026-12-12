@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Naputol ang isang sagot. Paganahin ang pagsagot sa background para matapos ang susunod na sagot kahit lumabas ka sa MiniRP.</string>
     <string name="background_turns_enable">Paganahin</string>
     <string name="background_turns_later">Huwag muna</string>
-    <string name="background_turn_running">Bumubuo ng sagot ang MiniRP</string>
+    <string name="background_turn_running">Aktibo</string>
     <string name="background_turn_battery">Pag-optimize ng baterya</string>
     <string name="background_turn_battery_exempt">Hindi sakop ang MiniRP ng pag-optimize ng baterya ng Android.</string>
     <string name="background_turn_battery_description">Kung tumitigil ang pagsagot kapag nakapatay ang screen, maaari mong payagang tumakbo ang MiniRP nang walang pag-optimize ng baterya.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Kasaysayan at mga archive ng ahente</string>
     <string name="add_attachment">Magdagdag ng attachment</string>
     <string name="remove_attachment">Alisin ang %1$s</string>
-    <string name="attachment_too_large">Hindi dapat lumampas sa 16 MB ang kabuuang laki ng mga attachment.</string>
+    <string name="attachment_quote_too_long">Masyadong mahaba ang sipi.</string>
     <string name="attachment_type_unsupported">Hindi makapagpadala ng ganitong attachment ang protocol ng modelong ito.</string>
     <string name="attachment_read_failed">Hindi mabasa ang attachment.</string>
     <string name="agentic_search">Ahente sa paghahanap</string>

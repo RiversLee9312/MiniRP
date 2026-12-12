@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktivní odpověď už není dostupná.</string>
     <string name="core_error_interaction_size">Data interaktivní odpovědi jsou příliš velká.</string>
     <string name="core_error_preset_setup">Než zahájíte chat, dokončete nastavení předvolby pomocí PresetAgent.</string>
-    <string name="core_error_attachment_limit">Vyberte až 20 souborů o celkové velikosti nejvýše 16 MB.</string>
+    <string name="core_error_attachment_limit">Vyberte nejvýše 20 příloh.</string>
     <string name="core_error_request_expired">Platnost tohoto požadavku vypršela.</string>
     <string name="core_error_language">Vyberte jazyk zobrazení.</string>
     <string name="core_error_operation">MiniRP tuto akci nemohl dokončit.</string>

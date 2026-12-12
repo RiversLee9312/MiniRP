@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Інтерактивна відповідь більше недоступна.</string>
     <string name="core_error_interaction_size">Дані інтерактивної відповіді завеликі.</string>
     <string name="core_error_preset_setup">Перш ніж почати розмову, завершіть налаштування пресета за допомогою PresetAgent.</string>
-    <string name="core_error_attachment_limit">Виберіть до 20 файлів загальним розміром не більше 16 МБ.</string>
+    <string name="core_error_attachment_limit">Виберіть до 20 вкладень.</string>
     <string name="core_error_request_expired">Термін дії запиту минув.</string>
     <string name="core_error_language">Виберіть мову інтерфейсу.</string>
     <string name="core_error_operation">MiniRP не вдалося виконати цю дію.</string>

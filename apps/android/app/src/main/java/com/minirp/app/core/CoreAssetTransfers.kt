@@ -64,7 +64,6 @@ internal class CoreAssetTransfers(
         return mime to object : java.io.InputStream() {
             private var chunk = ByteArray(0)
             private var position = 0
-            private var received = 0
             @Volatile private var ended = false
 
             override fun read(): Int {
@@ -81,8 +80,6 @@ internal class CoreAssetTransfers(
                             close()
                             return -1
                         }
-                        received += chunk.size
-                        check(received <= 128 * 1024 * 1024) { "Asset exceeds the permitted size." }
                         position = 0
                     }
                     val count = minOf(length, chunk.size - position)

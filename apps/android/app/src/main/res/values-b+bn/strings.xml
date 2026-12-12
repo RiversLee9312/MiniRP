@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">একটি উত্তর মাঝপথে থেমে গেছে। MiniRP থেকে বের হওয়ার পরও পরের উত্তরটি শেষ করতে পটভূমিতে উত্তর চালু করুন।</string>
     <string name="background_turns_enable">চালু করুন</string>
     <string name="background_turns_later">এখন নয়</string>
-    <string name="background_turn_running">MiniRP উত্তর তৈরি করছে</string>
+    <string name="background_turn_running">চলছে</string>
     <string name="background_turn_battery">ব্যাটারি অপ্টিমাইজেশন</string>
     <string name="background_turn_battery_exempt">Android-এর ব্যাটারি অপ্টিমাইজেশন থেকে MiniRP-কে বাদ দেওয়া হয়েছে।</string>
     <string name="background_turn_battery_description">স্ক্রিন বন্ধ হলে উত্তর থেমে গেলে MiniRP-কে ব্যাটারি অপ্টিমাইজেশন ছাড়াই চলতে দিতে পারেন।</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">এজেন্টের ইতিহাস ও আর্কাইভ</string>
     <string name="add_attachment">সংযুক্তি যোগ করুন</string>
     <string name="remove_attachment">%1$s সরান</string>
-    <string name="attachment_too_large">সব সংযুক্তির মোট আকার সর্বোচ্চ ১৬ MB হতে হবে।</string>
+    <string name="attachment_quote_too_long">উদ্ধৃতিটি খুব দীর্ঘ।</string>
     <string name="attachment_type_unsupported">এই মডেলের প্রোটোকলে এ ধরনের সংযুক্তি পাঠানো যায় না।</string>
     <string name="attachment_read_failed">সংযুক্তিটি পড়া যায়নি।</string>
     <string name="agentic_search">অনুসন্ধান এজেন্ট</string>

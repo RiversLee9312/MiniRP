@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Интерактивният отговор вече не е наличен.</string>
     <string name="core_error_interaction_size">Данните на интерактивния отговор са прекалено големи.</string>
     <string name="core_error_preset_setup">Завършете предварителната настройка с PresetAgent, преди да започнете чат.</string>
-    <string name="core_error_attachment_limit">Изберете до 20 файла с общ размер до 16 MB.</string>
+    <string name="core_error_attachment_limit">Изберете до 20 прикачени файла.</string>
     <string name="core_error_request_expired">Срокът на тази заявка изтече.</string>
     <string name="core_error_language">Изберете език на интерфейса.</string>
     <string name="core_error_operation">MiniRP не можа да изпълни това действие.</string>

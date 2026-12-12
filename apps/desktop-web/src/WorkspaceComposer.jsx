@@ -3,6 +3,7 @@ import { Composer } from "./Composer.jsx";
 import { CopilotActivity, CopilotPanel } from "./CopilotWindow.jsx";
 import { ComposerModelPickers, modelAssignmentKey } from "./ModelSettings.jsx";
 import { Select } from "./ui.jsx";
+import { filesForChoice } from "./useConversationDraft.js";
 
 export function WorkspaceComposer({
   t, role, scope, draft, changeDraft, chooseFiles, connected, sending, busy, privateChat, ensembleRoom,
@@ -25,7 +26,7 @@ export function WorkspaceComposer({
       disabled={!connected || sending || (!framedComposer && busy && !generating)}
       delivery={framedComposer ? "user" : privateChat ? "system" : "both"}
       header={framedComposer && <CopilotPanel key={question?.id || "status"} info={questionPanel}
-        answer={(option) => roomQuestion ? sendRoomAnswer("", option) : sendCopilot("", option, draft.files)} disabled={!connected || sending} t={t} />}
+        answer={option => (roomQuestion ? sendRoomAnswer : sendCopilot)("", option, filesForChoice(draft.files, question?.id))} disabled={!connected || sending} t={t} />}
       activity={framedComposer && <CopilotActivity info={questionPanel} t={t} />}
       prompt={question ? "copilot_answer_hint" : copilotInput ? "copilot_message_hint" : undefined}
       submit={submit} stop={stop}

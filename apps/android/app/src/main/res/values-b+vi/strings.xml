@@ -137,7 +137,7 @@
     <string name="internal_memory">Lịch sử và lưu trữ của tác nhân</string>
     <string name="add_attachment">Thêm tệp đính kèm</string>
     <string name="remove_attachment">Xóa %1$s</string>
-    <string name="attachment_too_large">Tổng dung lượng tệp đính kèm không được vượt quá 16 MB.</string>
+    <string name="attachment_quote_too_long">Đoạn trích dẫn quá dài.</string>
     <string name="attachment_type_unsupported">Giao thức mô hình này không thể gửi loại tệp đính kèm này.</string>
     <string name="attachment_read_failed">Không thể đọc tệp đính kèm.</string>
     <string name="agentic_search">Tìm kiếm bằng tác nhân</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">Một phản hồi đã bị gián đoạn. Bật phản hồi trong nền để phản hồi tiếp theo có thể hoàn tất khi bạn rời MiniRP.</string>
     <string name="background_turns_enable">Bật</string>
     <string name="background_turns_later">Để sau</string>
-    <string name="background_turn_running">MiniRP đang tạo phản hồi</string>
+    <string name="background_turn_running">Đang xử lý</string>
     <string name="background_turn_battery">Tối ưu hóa pin</string>
     <string name="background_turn_battery_exempt">MiniRP được miễn tối ưu hóa pin của Android.</string>
     <string name="background_turn_battery_description">Nếu phản hồi dừng khi màn hình tắt, bạn có thể miễn tối ưu hóa pin cho MiniRP.</string>

@@ -200,7 +200,7 @@ public sealed partial class Engine
         {
             await RunMessage("preset",
                 "Process the notifications in your inbox. Continue the user's outstanding request when appropriate.",
-                false, new(), token, inputRole: "system", hiddenInput: true, userInitiated: false);
+                false, new(), token, inputRole: "system", hiddenInput: true);
         }
         finally
         {

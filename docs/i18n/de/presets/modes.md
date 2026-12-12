@@ -6,7 +6,7 @@
 
 Bitte PresetAgent im Vorlageneditor, Copilot zu aktivieren. `configure_copilot` setzt `enabled` und optional `player_prompt` für die Rolle, den Wissensstand und das anfängliche Ziel des Spielers. Copilot unterstützt einzelne Chats und Ensembles.
 
-Copilot verfolgt das Ziel des Spielers. Bei Entscheidungen, die die Handlung verändern, pausiert er und zeigt Optionen über dem Eingabefeld. Wähle eine aus oder schreibe eine eigene Antwort. Ansonsten dient das Feld für private Anweisungen an Copilot.
+Copilot verfolgt das Ziel des Spielers. Bei Entscheidungen, die die Handlung verändern, pausiert er und zeigt Optionen über dem Eingabefeld. Wähle eine aus oder schreibe eine eigene Antwort. Ansonsten dient das Feld für private Anweisungen an Copilot. Copilot bestätigt deine Nachricht oder Auswahl kurz und informiert dich über neue Hinweise, Szenenwechsel und den Fortgang der Handlung. Kurze Meldungen unterbrechen die Handlung nicht. Bei längeren Antworten hast du Zeit zum Lesen.
 
 Im Ensemble gelten für Copilot die Regeln der Chatgruppen. Beim Lesen anderer Chats zeigt ein schwebendes Fenster die aktuelle Szene. Tippe es an, um Copilot zu öffnen. Zurück führt zur vorherigen Seite. Im manuellen Modus trittst du unten bei und verlässt den Chat über das Ausgangssymbol oben. Eine Notiz kannst du über Weitere Optionen hinzufügen.
 

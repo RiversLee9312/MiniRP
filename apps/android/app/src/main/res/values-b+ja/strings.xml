@@ -137,7 +137,7 @@
     <string name="internal_memory">エージェントの履歴とアーカイブ</string>
     <string name="add_attachment">添付ファイルを追加</string>
     <string name="remove_attachment">%1$sを削除</string>
-    <string name="attachment_too_large">添付ファイルの合計サイズは16 MB以下にしてください。</string>
+    <string name="attachment_quote_too_long">引用が長すぎます。</string>
     <string name="attachment_type_unsupported">このモデルプロトコルでは、この種類の添付ファイルを送信できません。</string>
     <string name="attachment_read_failed">添付ファイルを読み込めませんでした。</string>
     <string name="agentic_search">エージェント検索</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">返信が中断されました。バックグラウンドでの返信を有効にすると、次回は MiniRP を離れても返信を続けられます。</string>
     <string name="background_turns_enable">有効にする</string>
     <string name="background_turns_later">今はしない</string>
-    <string name="background_turn_running">MiniRP が返信を生成中</string>
+    <string name="background_turn_running">処理中</string>
     <string name="background_turn_battery">バッテリーの最適化</string>
     <string name="background_turn_battery_exempt">MiniRP は Android のバッテリー最適化の対象外です。</string>
     <string name="background_turn_battery_description">画面をオフにすると返信が中断される場合は、MiniRP をバッテリー最適化の対象外にできます。</string>

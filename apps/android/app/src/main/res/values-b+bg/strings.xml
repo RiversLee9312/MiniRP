@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Един отговор бе прекъснат. Включете отговорите във фонов режим, за да може следващият да бъде завършен, след като излезете от MiniRP.</string>
     <string name="background_turns_enable">Включване</string>
     <string name="background_turns_later">Не сега</string>
-    <string name="background_turn_running">MiniRP подготвя отговор</string>
+    <string name="background_turn_running">Работи</string>
     <string name="background_turn_battery">Оптимизация на батерията</string>
     <string name="background_turn_battery_exempt">Оптимизацията на батерията на Android не се прилага за MiniRP.</string>
     <string name="background_turn_battery_description">Ако отговорите спират при изключен екран, разрешете на MiniRP да работи без оптимизация на батерията.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">История и архиви на агентите</string>
     <string name="add_attachment">Добавяне на прикачен файл</string>
     <string name="remove_attachment">Премахване на %1$s</string>
-    <string name="attachment_too_large">Общият размер на прикачените файлове не трябва да надвишава 16 MB.</string>
+    <string name="attachment_quote_too_long">Цитатът е твърде дълъг.</string>
     <string name="attachment_type_unsupported">Протоколът на този модел не поддържа изпращане на този тип прикачен файл.</string>
     <string name="attachment_read_failed">Прикаченият файл не може да бъде прочетен.</string>
     <string name="agentic_search">Агент за търсене</string>

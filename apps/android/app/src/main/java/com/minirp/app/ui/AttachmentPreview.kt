@@ -1,42 +1,65 @@
 package com.minirp.app.ui
 
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.graphics.graphicsLayer
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
+import android.text.format.Formatter
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
@@ -44,19 +67,24 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.minirp.app.R
 import com.minirp.app.data.AttachmentFile
 import java.io.File
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import me.saket.telephoto.zoomable.ZoomableContentLocation
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableState
+import me.saket.telephoto.zoomable.zoomable
 
 @Composable
 internal fun rememberAttachmentThumbnail(
@@ -78,115 +106,123 @@ internal fun rememberAttachmentThumbnail(
 }
 
 @Composable
-internal fun AttachmentChip(
-    name: String,
-    file: AttachmentFile?,
-    open: () -> Unit,
-    modifier: Modifier = Modifier,
-    preview: Bitmap? = null,
-    remove: (() -> Unit)? = null,
-    enabled: Boolean = true,
-) {
-    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.widthIn(max = 226.dp).heightIn(min = 48.dp)
-                    .clickable(enabled = enabled && file != null, onClickLabel = stringResource(R.string.preview_attachment, name),
-                        role = Role.Button, onClick = open)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val square = Modifier.size(34.dp).clip(MaterialTheme.shapes.small)
-                when {
-                    preview != null -> Image(preview.asImageBitmap(), null, square, contentScale = ContentScale.Crop)
-                    file?.mime?.startsWith("image/") == true ->
-                        AsyncImage(file.uri, null, square, contentScale = ContentScale.Crop)
-                    else -> Symbol(
-                        if (file?.mime?.let { it.startsWith("video/") || it.startsWith("audio/") } == true) "play_arrow" else "browse",
-                        size = 20,
-                    )
+internal fun AttachmentPreviewDialog(file: AttachmentFile, origin: AttachmentOrigin?, close: () -> Unit) = key(file.uri) {
+    val context = LocalContext.current
+    val kind = file.previewKind
+    val previewState = rememberSaveableStateHolder()
+    fun openExternal() {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(file.openUri(context), file.mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(context, R.string.attachment_preview_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+    AttachmentPreviewSurface(origin, close) { dismiss ->
+        PreviewHeader(file, dismiss, if (kind == AttachmentKind.Other) null else ::openExternal)
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
+            previewState.SaveableStateProvider(file.uri.toString()) {
+                when (kind) {
+                    AttachmentKind.Image -> ImagePreview(file)
+                    AttachmentKind.Video, AttachmentKind.Audio -> MediaPreview(file)
+                    AttachmentKind.Pdf -> PdfPreview(file)
+                    AttachmentKind.Text -> TextPreview(file)
+                    AttachmentKind.Other -> UnsupportedPreview(::openExternal)
                 }
-                Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (remove != null) IconButton(onClick = remove, enabled = enabled) {
-                Symbol("close", stringResource(R.string.remove_attachment, name), size = 20)
             }
         }
     }
 }
 
 @Composable
-internal fun AttachmentPreviewDialog(file: AttachmentFile, close: () -> Unit) = key(file.uri) {
+private fun PreviewHeader(file: AttachmentFile, close: () -> Unit, openExternal: (() -> Unit)?) {
     val context = LocalContext.current
-    val audioOnly = file.mime.startsWith("audio/")
-    val motion = rememberSurfaceDismissal()
-    val onClose by rememberUpdatedState(close)
-    fun dismiss() = motion.close { onClose() }
-    LaunchedEffect(motion) { motion.show() }
-    Dialog(onDismissRequest = ::dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false)) {
-        val view = LocalView.current
-        SideEffect { (view.parent as? DialogWindowProvider)?.window?.setWindowAnimations(0) }
-        WindowNavigation { motion.HandleBack(enabled = true) { onClose() } }
-        Surface(
-            Modifier.widthIn(max = if (audioOnly) 460.dp else 880.dp).fillMaxWidth()
-                .then(if (audioOnly) Modifier.height(180.dp) else Modifier.fillMaxHeight(.90f))
-                .padding(horizontal = 12.dp).testTag("attachment-preview").graphicsLayer {
-                    val progress = motion.progress
-                    translationY = 24.dp.toPx() * (1f - progress)
-                    scaleX = .96f + .04f * progress
-                    scaleY = scaleX
-                    alpha = surfaceFade(progress, 0f, .92f)
-                },
-            shape = MaterialTheme.shapes.extraLarge,
-        ) {
-            Column {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp).heightIn(min = 64.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = {
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(file.openUri(context), file.mime)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            context.startActivity(intent)
-                        }.onFailure {
-                            Toast.makeText(context, R.string.attachment_preview_unavailable, Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Symbol("arrow_forward", stringResource(R.string.open_attachment_external)) }
-                    IconButton(onClick = ::dismiss) { Symbol("close", stringResource(R.string.close)) }
+    val size by produceState<String?>(null, file.uri) {
+        value = readPreview {
+            val bytes = if (file.uri.scheme == "file") {
+                File(checkNotNull(file.uri.path)).takeIf { it.isFile }?.length()
+            } else {
+                context.contentResolver.query(file.uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
                 }
-                Surface(
-                    Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    key(file.uri) {
-                        when {
-                            file.mime.startsWith("image/") -> ImagePreview(file)
-                            file.mime.startsWith("video/") || file.mime.startsWith("audio/") -> MediaPreview(file)
-                            file.mime == "application/pdf" -> PdfPreview(file)
-                            file.mime.startsWith("text/") || file.mime in setOf("application/json", "application/xml") -> TextPreview(file)
-                            else -> PreviewMessage(R.string.attachment_preview_unavailable)
-                        }
-                    }
-                }
+            }
+            bytes?.takeIf { it >= 0 }?.let { Formatter.formatShortFileSize(context, it) }
+        }.getOrNull()
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalIconButton(onClick = close, shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .80f),
+                contentColor = MaterialTheme.colorScheme.onSurface)) {
+            Symbol("close", stringResource(R.string.close))
+        }
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+            Text(file.name, Modifier.testTag("attachment-title"),
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val metadata = listOfNotNull(file.formatLabel, size).joinToString("  ·  ")
+            if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (openExternal != null) {
+            FilledIconButton(onClick = openExternal, shapes = IconButtonDefaults.shapes()) {
+                Icon(painterResource(R.drawable.ic_attachment_open_in_new), stringResource(R.string.open_attachment_external))
             }
         }
     }
 }
 
+@Composable
+private fun UnsupportedPreview(openExternal: () -> Unit) {
+    Column(
+        Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Surface(Modifier.size(112.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.extraLarge) {
+            Box(contentAlignment = Alignment.Center) { Symbol("browse", size = 48) }
+        }
+        Text(stringResource(R.string.attachment_preview_unavailable), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium)
+        Button(onClick = openExternal) {
+            Icon(painterResource(R.drawable.ic_attachment_open_in_new), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.open_attachment_external), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PreviewMessage(label: Int, loading: Boolean = false) {
-    Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (loading) CircularProgressIndicator()
-            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
-        }
+    if (loading && !showPreviewProgress()) return
+    Column(
+        Modifier.fillMaxWidth().wrapContentHeight().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (loading) LoadingIndicator()
+        else Symbol("info", size = 32)
+        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+// Local attachments usually load before the dialog finishes opening.
+@Composable
+private fun showPreviewProgress(): Boolean {
+    val show by produceState(false) {
+        delay(150)
+        value = true
+    }
+    return show
 }
 
 @Composable
@@ -203,7 +239,7 @@ private fun ImagePreview(file: AttachmentFile) {
             }
             ZoomableAsyncImage(model = request, contentDescription = file.name, modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit)
-            if (!loaded) CircularProgressIndicator()
+            if (!loaded) PreviewMessage(R.string.attachment_loading, loading = true)
         }
     }
 }
@@ -215,7 +251,8 @@ private fun MediaPreview(file: AttachmentFile) {
     val audioOnly = file.mime.startsWith("audio/")
     var failed by remember { mutableStateOf(false) }
     val player = remember(file.uri) {
-        ExoPlayer.Builder(context)
+        // Some hardware codecs advertise support but reject small video frames at configuration.
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -236,12 +273,12 @@ private fun MediaPreview(file: AttachmentFile) {
     if (failed) PreviewMessage(R.string.attachment_read_failed)
     else if (audioOnly) AttachmentAudioControls(player)
     else AndroidView(
-        factory = { PlayerView(it).apply {
+        factory = { (LayoutInflater.from(it).inflate(R.layout.attachment_video_player, null) as PlayerView).apply {
             this.player = player
             setShowPreviousButton(false)
             setShowNextButton(false)
         } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("attachment-video"),
         onRelease = { it.player = null },
     )
 }
@@ -279,8 +316,12 @@ private fun TextPreview(file: AttachmentFile) {
         result == null -> PreviewMessage(R.string.attachment_loading, loading = true)
         contents == null -> PreviewMessage(R.string.attachment_read_failed)
         else -> SelectionContainer {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Text(contents.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("attachment-text"))
+            val scroll = rememberScrollState()
+            Column(Modifier.fillMaxSize().fadingScrollEdges(scroll, Orientation.Vertical)
+                .verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(contents.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("attachment-text"))
                 if (contents.truncated) Text(stringResource(R.string.attachment_preview_truncated),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
             }
@@ -288,13 +329,14 @@ private fun TextPreview(file: AttachmentFile) {
     }
 }
 
-private data class PreviewPage(val image: Bitmap, val pageCount: Int)
+private data class PreviewPage(val image: Bitmap, val index: Int, val pageCount: Int)
 
 @Composable
 private fun PdfPreview(file: AttachmentFile) {
     val context = LocalContext.current
     var index by rememberSaveable { mutableIntStateOf(0) }
-    val result by produceState<Result<PreviewPage>?>(null, file.uri, index) {
+    val requested = index
+    val result by produceState<Result<PreviewPage>?>(null, file.uri, requested) {
         value = readPreview {
             suspend fun render(descriptor: ParcelFileDescriptor): PreviewPage {
                 val pdf = try { PdfRenderer(descriptor) } catch (failure: Exception) {
@@ -302,13 +344,13 @@ private fun PdfPreview(file: AttachmentFile) {
                     throw failure
                 }
                 return pdf.use {
-                    pdf.openPage(index).use { page ->
+                    pdf.openPage(requested).use { page ->
                         val scale = 1800f / maxOf(page.width, page.height)
                         val bitmap = Bitmap.createBitmap((scale * page.width).roundToInt().coerceAtLeast(1),
                             (scale * page.height).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        PreviewPage(bitmap, pdf.pageCount)
+                        PreviewPage(bitmap, requested, pdf.pageCount)
                     }
                 }
             }
@@ -323,13 +365,10 @@ private fun PdfPreview(file: AttachmentFile) {
                     checkNotNull(resolver.openInputStream(file.uri)).use { input ->
                         copy.outputStream().use { output ->
                             val buffer = ByteArray(32 * 1024)
-                            var size = 0L
                             while (true) {
                                 ensureActive()
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                size += count
-                                check(size <= 128L * 1024 * 1024)
                                 output.write(buffer, 0, count)
                             }
                         }
@@ -343,18 +382,140 @@ private fun PdfPreview(file: AttachmentFile) {
     when {
         result == null -> PreviewMessage(R.string.attachment_loading, loading = true)
         page == null -> PreviewMessage(R.string.attachment_read_failed)
-        else -> Column(Modifier.fillMaxSize()) {
-            Image(page.image.asImageBitmap(), stringResource(R.string.preview_pdf_page, index + 1, page.pageCount),
-                Modifier.weight(1f).fillMaxWidth().padding(8.dp), contentScale = ContentScale.Fit)
-            if (page.pageCount > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { index-- }, enabled = index > 0) {
-                    Symbol("chevron_left", stringResource(R.string.preview_previous))
+        else -> PdfPreviewLayout(page, requested == page.index, onPage = { index = it })
+    }
+}
+
+@Composable
+private fun PdfPreviewLayout(page: PreviewPage, ready: Boolean, onPage: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("attachment-pdf-layout")) {
+        val window = LocalWindowInfo.current.containerSize
+        val label = stringResource(R.string.preview_pdf_page, page.index + 1, page.pageCount)
+        val previous = { onPage(page.index - 1) }
+        val next = { onPage(page.index + 1) }
+        val hasPrevious = ready && page.index > 0
+        val hasNext = ready && page.index + 1 < page.pageCount
+        when {
+            page.pageCount < 2 -> PdfPageViewport(page, ready, Modifier.fillMaxSize())
+            window.width > window.height && maxWidth >= 560.dp -> {
+                val digits = page.pageCount.toString().length
+                val railWidth = with(LocalDensity.current) { 12.sp.toDp() * digits + 16.dp }.coerceIn(56.dp, 88.dp)
+                val gutter = railWidth + 24.dp
+                // Center portrait pages in the safe area. Wide pages can use the entire left gutter.
+                val fittedWidth = maxHeight * page.image.width.toFloat() / page.image.height
+                val left = (maxWidth - gutter - fittedWidth).coerceIn(0.dp, gutter)
+                PdfPageViewport(page, ready, Modifier.fillMaxSize().absolutePadding(left = left, right = gutter),
+                    vertical = true)
+                PdfPageRail(page, label, hasPrevious, hasNext, previous, next,
+                    modifier = Modifier.align(AbsoluteAlignment.CenterRight).absolutePadding(right = 12.dp).width(railWidth))
+            }
+            else -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                PdfPageViewport(page, ready, Modifier.weight(1f).fillMaxWidth())
+                PdfPageControls(label, hasPrevious, hasNext, previous, next)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPageViewport(page: PreviewPage, ready: Boolean, modifier: Modifier, vertical: Boolean = false) {
+    Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        val motion = MaterialTheme.motionScheme
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+        AnimatedContent(page, transitionSpec = {
+            val sign = if (targetState.index > initialState.index) 1 else -1
+            val slide = if (vertical) slideInVertically(motion.fastSpatialSpec()) { sign * it / 12 }
+                else slideInHorizontally(motion.fastSpatialSpec()) { direction * sign * it / 16 }
+            (fadeIn(motion.fastEffectsSpec()) + slide) togetherWith
+                fadeOut(motion.fastEffectsSpec())
+        }, label = "PDF page") { displayed ->
+            val painter = remember(displayed.image) { BitmapPainter(displayed.image.asImageBitmap()) }
+            val zoom = rememberZoomableState().apply {
+                setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(painter.intrinsicSize))
+            }
+            Image(painter, stringResource(R.string.preview_pdf_page, displayed.index + 1, displayed.pageCount),
+                Modifier.fillMaxSize().zoomable(zoom), contentScale = ContentScale.Inside)
+        }
+        if (!ready && showPreviewProgress())
+            LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+    }
+}
+
+@Composable
+private fun PdfPageRail(
+    page: PreviewPage,
+    label: String,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    previous: () -> Unit,
+    next: () -> Unit,
+    modifier: Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0]
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false } }
+    val current = numbers.format(page.index + 1)
+    val total = numbers.format(page.pageCount)
+    val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+    )
+    Surface(modifier.testTag("attachment-pdf-rail"), shape = CircleShape,
+        color = scheme.surfaceContainerHigh.copy(alpha = .94f), shadowElevation = 2.dp) {
+        Column(Modifier.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            FilledTonalIconButton(onClick = previous, enabled = hasPrevious, colors = buttonColors,
+                modifier = Modifier.size(48.dp).testTag("attachment-pdf-previous"),
+                shapes = IconButtonDefaults.shapes()) {
+                Symbol("expand_less", stringResource(R.string.preview_previous))
+            }
+            BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth().clearAndSetSemantics {
+                text = AnnotatedString(label)
+                liveRegion = LiveRegionMode.Polite
+            }, contentAlignment = Alignment.Center) {
+                val style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+                if (maxHeight < 64.dp) {
+                    Text("$current/$total", maxLines = 1, style = style.copy(textDirection = TextDirection.Ltr),
+                        autoSize = TextAutoSize.StepBased(8.sp, 16.sp))
+                } else {
+                    Column(Modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(current, Modifier.weight(1f, fill = false), maxLines = 1,
+                            style = style, autoSize = TextAutoSize.StepBased(8.sp, 18.sp))
+                        HorizontalDivider(Modifier.width(24.dp).padding(vertical = 4.dp), color = scheme.outlineVariant)
+                        Text(total, Modifier.weight(1f, fill = false), maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = scheme.onSurfaceVariant, autoSize = TextAutoSize.StepBased(8.sp, 13.sp))
+                    }
                 }
-                Text(stringResource(R.string.preview_pdf_page, index + 1, page.pageCount), style = MaterialTheme.typography.labelLarge)
-                IconButton(onClick = { index++ }, enabled = index + 1 < page.pageCount) {
-                    Symbol("chevron_right", stringResource(R.string.preview_next))
-                }
+            }
+            FilledTonalIconButton(onClick = next, enabled = hasNext, colors = buttonColors,
+                modifier = Modifier.size(48.dp).testTag("attachment-pdf-next"),
+                shapes = IconButtonDefaults.shapes()) {
+                Symbol("expand_more", stringResource(R.string.preview_next))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPageControls(
+    label: String,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    previous: () -> Unit,
+    next: () -> Unit,
+) {
+    Surface(Modifier.padding(12.dp), shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .86f), shadowElevation = 2.dp) {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(onClick = previous, enabled = hasPrevious, shapes = IconButtonDefaults.shapes()) {
+                Symbol("chevron_left", stringResource(R.string.preview_previous))
+            }
+            Text(label, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+            FilledTonalIconButton(onClick = next, enabled = hasNext, shapes = IconButtonDefaults.shapes()) {
+                Symbol("chevron_right", stringResource(R.string.preview_next))
             }
         }
     }

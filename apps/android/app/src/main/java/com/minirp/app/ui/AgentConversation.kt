@@ -95,22 +95,31 @@ internal fun AgentConversation(
         it.agent == agent && (it.conversation.isBlank() || it.conversation == state.ensembleChatId)
     }
     val draftText = editorDraft?.text ?: rememberSaveable { mutableStateOf(draft?.text.orEmpty()) }
-    val answerText = rememberSaveable(question?.id) { mutableStateOf("") }
+    // A question changes where Copilot sends the draft, never which editor owns it.
+    // Outside Copilot, a room question still needs its own draft over the regular chat.
+    val separateAnswer = question?.takeUnless { copilot }
+    val textState = separateAnswer?.let { rememberSaveable(it.id) { mutableStateOf("") } } ?: draftText
     val draftFiles = editorDraft?.files ?: rememberDraftFiles(draft)
     val draftQuotes = editorDraft?.quotes ?: rememberDraftQuotes(draft)
     val pendingType = editorDraft?.pendingType ?: rememberSaveable { mutableStateOf("") }
     val attachedType = editorDraft?.attachedType ?: rememberSaveable { mutableStateOf("") }
-    val filesState = question?.let { key(it.id) { rememberDraftFiles(null) } } ?: draftFiles
-    val quotesState = question?.let { key(it.id) { rememberDraftQuotes(null) } } ?: draftQuotes
-    val pendingTypeState = question?.let { rememberSaveable(it.id) { mutableStateOf("") } } ?: pendingType
-    val attachedTypeState = question?.let { rememberSaveable(it.id) { mutableStateOf("") } } ?: attachedType
+    val filesState = separateAnswer?.let { key(it.id) { rememberDraftFiles(null) } } ?: draftFiles
+    val quotesState = separateAnswer?.let { key(it.id) { rememberDraftQuotes(null) } } ?: draftQuotes
+    val pendingTypeState = separateAnswer?.let { rememberSaveable(it.id) { mutableStateOf("") } } ?: pendingType
+    val attachedTypeState = separateAnswer?.let { rememberSaveable(it.id) { mutableStateOf("") } } ?: attachedType
+    // A choice must not send attachments that were part of an unfinished message.
+    val priorFiles = if (copilot && question != null) rememberSaveable(question.id) { ArrayList(filesState.value) } else emptyList()
+    val priorQuotes = if (copilot && question != null) rememberSaveable(question.id) {
+        quotesState.value.mapTo(arrayListOf()) { it.id }
+    } else emptyList()
     val pluginTypes = remember(state.installedPlugins, state.preset) {
         state.installedPlugins.filter { it.availableIn(state.preset) }.flatMap { it.attachments }
     }
     val context = LocalContext.current
     val addQuote: (String) -> Unit = { selection ->
         if (selection.length > maxQuoteLength || filesState.value.size + quotesState.value.size >= maxMessageAttachments) {
-            Toast.makeText(context, R.string.attachment_too_large, Toast.LENGTH_SHORT).show()
+            val message = if (selection.length > maxQuoteLength) R.string.attachment_quote_too_long else R.string.core_error_attachment_limit
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         } else {
             quotesState.value = quotesState.value + QuoteAttachment(UUID.randomUUID().toString(), selection)
         }
@@ -225,7 +234,7 @@ internal fun AgentConversation(
                                 steering = allowSteering && !copilot && environmentQuestion == null && state.isGenerating(agent),
                                 pluginTypes = pluginTypes,
                                 draft = draft.takeIf { question == null },
-                                textState = if (question == null) draftText else answerText,
+                                textState = textState,
                                 systemMessageMode = if (copilot || environmentQuestion != null) false else systemMessageMode,
                                 filesState = filesState,
                                 quotesState = quotesState,
@@ -239,8 +248,8 @@ internal fun AgentConversation(
                                 attachedTypeState = attachedTypeState,
                                 cardHeader = if (environmentQuestion != null || copilot && onCopilotAnswer != null) { headerModifier ->
                                     CopilotChoices(questionPanel, { question, option ->
-                                        val files = filesState.value.toList()
-                                        val quotes = quotesState.value.toList()
+                                        val files = filesState.value.filterNot { it in priorFiles }
+                                        val quotes = quotesState.value.filterNot { it.id in priorQuotes }
                                         val type = pluginTypes.firstOrNull { it.key == attachedTypeState.value }
                                         val draft = ComposerSubmission("", files, false, type, quotes)
                                         val accepted = environmentQuestion?.answer?.invoke(draft, option)

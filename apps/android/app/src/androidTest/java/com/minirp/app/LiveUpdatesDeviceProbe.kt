@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
 import com.minirp.app.core.TurnProtection
+import com.minirp.app.core.localizedAppContext
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatViewModel
 import java.util.UUID
@@ -56,14 +57,22 @@ class LiveUpdatesDeviceProbe {
         val firstUse = !runBlocking { preferences.loadTurnProtection().asked }
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val helpStarted = CountDownLatch(1)
+        val releaseHelp = CountDownLatch(1)
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    if (request.body?.utf8()?.contains(PROMPT) == true) {
+                    val body = request.body?.utf8().orEmpty()
+                    val answer = if (body.contains(HELP_PROMPT)) {
+                        helpStarted.countDown()
+                        releaseHelp.await(30, TimeUnit.SECONDS)
+                        HELP_ANSWER
+                    } else ANSWER
+                    if (body.contains(PROMPT)) {
                         started.countDown()
                         release.await(30, TimeUnit.SECONDS)
                     }
-                    val delta = JSONObject().put("content", ANSWER)
+                    val delta = JSONObject().put("content", answer)
                     val data = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: $data\n\ndata: [DONE]\n\n").build()
@@ -117,19 +126,41 @@ class LiveUpdatesDeviceProbe {
                         .firstOrNull { it.notification.channelId == "background_turns" }?.notification
                     await("foreground notification") { posted() != null }
                     report("foregroundTurn", checkNotNull(posted()))
+                    instrumentation.runOnMainSync {
+                        model.openModelHelp()
+                        assertTrue(model.sendModelHelp(HELP_PROMPT))
+                    }
+                    assertTrue("Mock model should receive the concurrent run", helpStarted.await(10, TimeUnit.SECONDS))
+                    release.countDown()
+                    await("chat completes while the model help run remains active") {
+                        model.state.value.blocks.any { it.content == ANSWER } && model.modelHelp.value?.turn != null
+                    }
                     shell("input keyevent KEYCODE_HOME")
                     SystemClock.sleep(4_000)
-                    report("backgroundTurn", checkNotNull(posted()))
+                    val background = checkNotNull(posted()) { "The concurrent run lost its notification when the chat ended." }
+                    assertTrue(NotificationCompat.isRequestPromotedOngoing(background))
+                    assertTrue(background.hasPromotableCharacteristics())
+                    val icon = background.smallIcon
+                    assertTrue(
+                        "The notification should use the MiniRP mark.",
+                        icon.resPackage == app.packageName &&
+                            (icon.resId == R.drawable.ic_notification || icon.resId == app.applicationInfo.icon),
+                    )
+                    val title = background.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                    assertTrue(title == app.localizedAppContext().getString(R.string.background_turn_running))
+                    assertTrue(background.shortCriticalText == title)
+                    report("backgroundTurn", background)
                     captureStatusBar("background-turn")
-                    release.countDown()
+                    releaseHelp.countDown()
                     await("reply completion and notification removal") {
-                        posted() == null && model.state.value.blocks.any { it.content == ANSWER }
+                        posted() == null && model.modelHelp.value?.messages?.any { it.text == HELP_ANSWER } == true
                     }
                 } finally {
                     instrumentation.runOnMainSync { activity.finish() }
                 }
             } finally {
                 release.countDown()
+                releaseHelp.countDown()
             }
         }
     }
@@ -173,5 +204,7 @@ class LiveUpdatesDeviceProbe {
     private companion object {
         const val PROMPT = "Continue the fixture after Home."
         const val ANSWER = "Background fixture completed."
+        const val HELP_PROMPT = "Keep the model help fixture running."
+        const val HELP_ANSWER = "Model help fixture completed."
     }
 }

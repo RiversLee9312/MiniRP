@@ -9,12 +9,12 @@
         android:scaleX="0.79"
         android:scaleY="0.79">
         <path
-            android:pathData="M 151.5055 151.7502 A 49.2035 49.2035 0 1 1 104.2498 104.4945"
+            android:pathData="@string/brand_mark_curve"
             android:strokeColor="#010101"
             android:strokeLineCap="round"
             android:strokeWidth="18.6640" />
         <path
             android:fillColor="#010101"
-            android:pathData="M 116.3807 61.4155 C 127.0956 84.6190 126.4507 116.3988 115.2093 139.4840 C 138.9936 128.1135 171.0850 128.9733 195.2666 139.7207 C 184.4226 114.9375 182.9722 86.1128 195.6216 61.5230 C 171.2033 74.4307 141.1747 72.2053 116.3807 61.4155 Z" />
+            android:pathData="@string/brand_mark_star" />
     </group>
 </vector>

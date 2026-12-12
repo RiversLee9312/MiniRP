@@ -1,9 +1,11 @@
 package com.minirp.app.ui
 
 import androidx.annotation.OptIn
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,28 +36,32 @@ internal fun AttachmentAudioControls(player: Player) {
     val playLabel = stringResource(if (play.showPlay) R.string.audio_play else R.string.audio_pause)
     val seekLabel = stringResource(R.string.audio_position)
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 14.dp).testTag("attachment-audio"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val corner by animateDpAsState(
+        if (play.showPlay) 80.dp else 40.dp, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Playback button corners",
+    )
+    BoxWithConstraints(Modifier.widthIn(max = 480.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val playSize = (maxHeight * .34f).coerceIn(72.dp, 160.dp)
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp).testTag("attachment-audio"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy((maxHeight * .065f).coerceIn(12.dp, 40.dp)),
         ) {
             FilledIconButton(
                 onClick = play::onClick,
                 enabled = play.isEnabled,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = playLabel },
+                shape = RoundedCornerShape(corner.coerceAtMost(playSize / 2)),
+                modifier = Modifier.size(playSize).semantics { contentDescription = playLabel },
             ) {
-                if (play.showPlay) Symbol("play_arrow")
-                else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(2) {
-                        Box(Modifier.size(4.dp, 16.dp).background(LocalContentColor.current, RoundedCornerShape(1.dp)))
-                    }
-                }
+                Symbol(if (play.showPlay) "play_arrow" else "pause", size = (playSize.value * .55f).toInt())
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column(Modifier.weight(1f)) {
+                Column {
+                    val slider = rememberSliderState(fraction)
+                    slider.value = fraction
                     Slider(
-                        value = fraction,
+                        state = slider,
                         onValueChange = { scrub = it },
                         onValueChangeFinished = {
                             scrub?.let(progress::updateCurrentPositionProgress)
@@ -67,11 +73,10 @@ internal fun AttachmentAudioControls(player: Player) {
                             stateDescription = elapsed
                         },
                     )
-                    val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-                    val color = MaterialTheme.colorScheme.onSurfaceVariant
+                    val style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(elapsed, style = style, color = color)
-                        Text(duration, style = style, color = color)
+                        Text(elapsed, style = style, color = MaterialTheme.colorScheme.primary)
+                        Text(duration, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

@@ -108,6 +108,8 @@ Desktop tool traces use [Microsoft jsonc-parser](https://github.com/microsoft/no
 
 Material Symbols Rounded: Google Fonts official subset. Source and SHA-256 are in `assets/branding/material-symbols-source.json`; the Apache-2.0 license is bundled with the app.
 
+The Android external-open action also uses the [Material Symbols Rounded open_in_new icon](https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/open_in_new/default/24px.svg) under the same license.
+
 ## Google Sans Flex
 
 Desktop WebUI typography uses the Google Fonts subsets of [Google Sans Flex](https://github.com/googlefonts/googlesans-flex), licensed under SIL Open Font License 1.1. The WebUI bundles the Google Sans Flex and Material Symbols Rounded notices in its `licenses` directory.

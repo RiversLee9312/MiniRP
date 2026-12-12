@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Răspunsul interactiv nu mai este disponibil.</string>
     <string name="core_error_interaction_size">Datele răspunsului interactiv sunt prea mari.</string>
     <string name="core_error_preset_setup">Înainte de a începe o conversație, termină configurarea presetării cu PresetAgent.</string>
-    <string name="core_error_attachment_limit">Alege până la 20 de fișiere, în limita a 16 MB în total.</string>
+    <string name="core_error_attachment_limit">Alege până la 20 de atașamente.</string>
     <string name="core_error_request_expired">Această solicitare a expirat.</string>
     <string name="core_error_language">Alege o limbă de afișare.</string>
     <string name="core_error_operation">MiniRP nu a putut finaliza această acțiune.</string>

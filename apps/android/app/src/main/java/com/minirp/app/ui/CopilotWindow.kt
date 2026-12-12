@@ -118,6 +118,7 @@ internal fun CopilotWindow(
                     }
                     val status = when {
                         info.question != null -> info.question.text
+                        (if (info.awaitingStatus) info.responseAcknowledged else info.working) && info.update?.full == false -> info.status
                         info.replying -> stringResource(R.string.copilot_replying)
                         info.preview.isNotBlank() -> info.preview
                         info.status.isNotBlank() -> info.status

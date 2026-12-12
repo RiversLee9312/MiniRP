@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ਇੱਕ ਜਵਾਬ ਵਿਚਾਲੇ ਰੁਕ ਗਿਆ। ਪਿਛੋਕੜ ਵਿੱਚ ਜਵਾਬ ਚਾਲੂ ਕਰੋ ਤਾਂ ਜੋ MiniRP ਤੋਂ ਬਾਹਰ ਜਾਣ ਮਗਰੋਂ ਵੀ ਅਗਲਾ ਜਵਾਬ ਪੂਰਾ ਹੋ ਸਕੇ।</string>
     <string name="background_turns_enable">ਚਾਲੂ ਕਰੋ</string>
     <string name="background_turns_later">ਹੁਣ ਨਹੀਂ</string>
-    <string name="background_turn_running">MiniRP ਜਵਾਬ ਤਿਆਰ ਕਰ ਰਿਹਾ ਹੈ</string>
+    <string name="background_turn_running">ਜਾਰੀ</string>
     <string name="background_turn_battery">ਬੈਟਰੀ ਅਨੁਕੂਲਨ</string>
     <string name="background_turn_battery_exempt">MiniRP ਨੂੰ Android ਦੇ ਬੈਟਰੀ ਅਨੁਕੂਲਨ ਤੋਂ ਛੋਟ ਹੈ।</string>
     <string name="background_turn_battery_description">ਜੇ ਸਕ੍ਰੀਨ ਬੰਦ ਹੋਣ ’ਤੇ ਜਵਾਬ ਰੁਕਦੇ ਹਨ ਤਾਂ MiniRP ਨੂੰ ਬੈਟਰੀ ਅਨੁਕੂਲਨ ਤੋਂ ਬਿਨਾਂ ਚੱਲਣ ਦੀ ਇਜਾਜ਼ਤ ਦੇ ਸਕਦੇ ਹੋ।</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">ਏਜੰਟ ਦਾ ਇਤਿਹਾਸ ਅਤੇ ਪੁਰਾਲੇਖ</string>
     <string name="add_attachment">ਨੱਥੀ ਫ਼ਾਈਲ ਜੋੜੋ</string>
     <string name="remove_attachment">%1$s ਹਟਾਓ</string>
-    <string name="attachment_too_large">ਸਾਰੀਆਂ ਨੱਥੀ ਫ਼ਾਈਲਾਂ ਦਾ ਕੁੱਲ ਆਕਾਰ 16 MB ਤੋਂ ਵੱਧ ਨਹੀਂ ਹੋ ਸਕਦਾ।</string>
+    <string name="attachment_quote_too_long">ਹਵਾਲਾ ਬਹੁਤ ਲੰਮਾ ਹੈ।</string>
     <string name="attachment_type_unsupported">ਇਸ ਮਾਡਲ ਦਾ ਪ੍ਰੋਟੋਕੋਲ ਇਸ ਕਿਸਮ ਦੀ ਨੱਥੀ ਫ਼ਾਈਲ ਨਹੀਂ ਭੇਜ ਸਕਦਾ।</string>
     <string name="attachment_read_failed">ਨੱਥੀ ਫ਼ਾਈਲ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ।</string>
     <string name="agentic_search">ਖੋਜ ਏਜੰਟ</string>

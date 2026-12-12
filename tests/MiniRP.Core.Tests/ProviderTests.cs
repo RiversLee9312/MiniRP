@@ -415,6 +415,39 @@ public sealed class ProviderTests
     }
 
     [TestMethod]
+    public void LargeFilesPassAttachmentValidationAndReachInlineMediaRequests()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            JsonObject Attachment(string name, long length)
+            {
+                using var file = File.Create(Path.Combine(directory.FullName, name));
+                file.SetLength(length);
+                return new() { ["id"] = name, ["name"] = name + ".pdf", ["mime"] = "application/pdf" };
+            }
+
+            var large = Attachment("large", 129L * 1024 * 1024);
+            var attachments = new MessageAttachments(directory.FullName);
+            attachments.ValidateAssets(new JsonArray(large));
+
+            const int inlineSize = 17_000_000;
+            var files = new JsonArray(Attachment("inline", inlineSize));
+            var provider = new Provider("fixture", "Fixture", "gemini", "https://fixture.invalid/v1", "", "fixture");
+            attachments.Validate(files, provider);
+            var messages = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Inspect the PDF.",
+                ["_harness_asset"] = true, ["attachments"] = files });
+            var (_, body) = ModelRequestEncoder.Build(directory.FullName, provider, messages, [], includeMediaData: true);
+            var parts = body.GetArray("contents")[0].GetArray("parts");
+            Assert.AreEqual(2, parts.Count);
+            Assert.AreEqual((inlineSize + 2) / 3 * 4, parts[1].GetObject("inlineData").GetString("data").Length);
+            files.Add(large.DeepClone());
+            Assert.ThrowsExactly<InvalidOperationException>(() => attachments.Resolve(messages, provider));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     [DataRow("openai")]
     [DataRow("responses")]
     [DataRow("anthropic")]

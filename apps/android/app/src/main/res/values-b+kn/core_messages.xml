@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">ಈ ಸಂವಾದಾತ್ಮಕ ಉತ್ತರ ಈಗ ಲಭ್ಯವಿಲ್ಲ.</string>
     <string name="core_error_interaction_size">ಸಂವಾದಾತ್ಮಕ ಉತ್ತರದ ಡೇಟಾ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ.</string>
     <string name="core_error_preset_setup">ಚಾಟ್ ಪ್ರಾರಂಭಿಸುವ ಮೊದಲು PresetAgent ಬಳಸಿ ಪೂರ್ವಸಂಯೋಜನೆಯ ಸೆಟಪ್ ಪೂರ್ಣಗೊಳಿಸಿ.</string>
-    <string name="core_error_attachment_limit">ಒಟ್ಟು ಗಾತ್ರ 16 MB ಮೀರದಂತೆ ಗರಿಷ್ಠ 20 ಫೈಲ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
+    <string name="core_error_attachment_limit">ಗರಿಷ್ಠ 20 ಲಗತ್ತುಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
     <string name="core_error_request_expired">ಈ ವಿನಂತಿಯ ಅವಧಿ ಮುಗಿದಿದೆ.</string>
     <string name="core_error_language">ಪ್ರದರ್ಶನದ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</string>
     <string name="core_error_operation">MiniRP ಈ ಕ್ರಿಯೆಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>

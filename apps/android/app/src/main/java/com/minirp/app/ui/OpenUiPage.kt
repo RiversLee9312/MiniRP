@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.RectF
 import android.net.Uri
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -23,6 +24,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import kotlin.math.abs
 
 internal class OpenUiPage(
     context: Context,
@@ -31,6 +33,7 @@ internal class OpenUiPage(
     private val toolPresentation: Boolean = false,
     private val prepare: Boolean = false,
 ) : WebView(context) {
+    var previewOnly = false
     private var ready = false
     private var latest = ""
     private var initialState: JSONObject? = null
@@ -40,8 +43,15 @@ internal class OpenUiPage(
     private var document = 0
     private var rendererGone = false
     private data class MediaReader(val document: Int, val open: suspend (String) -> Pair<String, InputStream>?)
-    private var toolScrollRegions: List<RectF> = emptyList()
-    private var handlingVerticalScroll = false
+    private data class ScrollRegion(val bounds: RectF, val horizontal: Boolean, val vertical: Boolean)
+    private var scrollRegions: List<ScrollRegion> = emptyList()
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var canPanHorizontally = false
+    private var canPanVertically = false
+    private var holdingGesture = false
+    private var directionDecided = false
     var callback: ((JSONObject) -> Unit)? = null
     @Volatile private var mediaReader: MediaReader? = null
     val hasDocumentContent: Boolean get() = latest.isNotEmpty()
@@ -151,7 +161,8 @@ internal class OpenUiPage(
         pendingState = null
         height = null
         status = null
-        toolScrollRegions = emptyList()
+        scrollRegions = emptyList()
+        releaseGesture()
         mediaReader = null
         clearFocus()
         scrollTo(0, 0)
@@ -178,8 +189,7 @@ internal class OpenUiPage(
     }
 
     fun detach() {
-        if (handlingVerticalScroll) parent?.requestDisallowInterceptTouchEvent(false)
-        handlingVerticalScroll = false
+        releaseGesture()
         callback = null
         mediaReader = null
         clearFocus()
@@ -199,8 +209,7 @@ internal class OpenUiPage(
         when (event.optString("type")) {
             "height" -> {
                 height = event
-                if (toolPresentation && !ownsVerticalScroll)
-                    toolScrollRegions = event.toolScrollBounds()
+                scrollRegions = event.scrollBounds()
             }
             "rendered",
             "error", "page_error" -> status = event
@@ -220,25 +229,35 @@ internal class OpenUiPage(
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            // The sheet body owns its scroll. Inline cards claim only gestures
-            // starting within a scrollable read-only field.
-            handlingVerticalScroll = ownsVerticalScroll || toolScrollRegions.any { it.contains(event.x, event.y) }
-            if (handlingVerticalScroll) parent?.requestDisallowInterceptTouchEvent(true)
+            downX = event.x
+            downY = event.y
+            val regions = scrollRegions.filter { it.bounds.contains(downX, downY) }
+            canPanHorizontally = regions.any { it.horizontal }
+            canPanVertically = ownsVerticalScroll || regions.any { it.vertical }
+            if (previewOnly && !canPanHorizontally && !canPanVertically) return false
+            directionDecided = ownsVerticalScroll
+            holdingGesture = canPanHorizontally || canPanVertically
+            if (holdingGesture) parent?.requestDisallowInterceptTouchEvent(true)
+        } else if (event.actionMasked == MotionEvent.ACTION_MOVE && holdingGesture && !directionDecided) {
+            val dx = abs(event.x - downX)
+            val dy = abs(event.y - downY)
+            if (maxOf(dx, dy) > touchSlop) {
+                directionDecided = true
+                if (if (dx > dy) !canPanHorizontally else !canPanVertically) releaseGesture()
+            }
         }
         val handled = super.dispatchTouchEvent(event)
-        if (
-            handlingVerticalScroll &&
-                (!handled ||
-                    event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL)
-        ) {
-            parent?.requestDisallowInterceptTouchEvent(false)
-            handlingVerticalScroll = false
-        }
+        if (!handled || event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+            releaseGesture()
         return handled
     }
 
-    private fun JSONObject.toolScrollBounds(): List<RectF> {
+    private fun releaseGesture() {
+        if (holdingGesture) parent?.requestDisallowInterceptTouchEvent(false)
+        holdingGesture = false
+    }
+
+    private fun JSONObject.scrollBounds(): List<ScrollRegion> {
         val regions = optJSONArray("scrollRegions") ?: return emptyList()
         return (0 until regions.length().coerceAtMost(64)).mapNotNull { index ->
             val bounds = regions.optJSONArray(index) ?: return@mapNotNull null
@@ -247,7 +266,7 @@ internal class OpenUiPage(
             val right = bounds.optDouble(2).toFloat()
             val bottom = bounds.optDouble(3).toFloat()
             if (listOf(left, top, right, bottom).any { !it.isFinite() } || right <= left || bottom <= top) null
-            else RectF(left, top, right, bottom)
+            else ScrollRegion(RectF(left, top, right, bottom), bounds.optBoolean(4), bounds.optBoolean(5))
         }
     }
 

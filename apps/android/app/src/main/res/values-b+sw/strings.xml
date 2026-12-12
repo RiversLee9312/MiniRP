@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Jibu lilikatizwa. Washa majibu ya chinichini ili jibu linalofuata likamilike hata ukiondoka kwenye MiniRP.</string>
     <string name="background_turns_enable">Washa</string>
     <string name="background_turns_later">Si sasa</string>
-    <string name="background_turn_running">MiniRP inatayarisha jibu</string>
+    <string name="background_turn_running">Inaendelea</string>
     <string name="background_turn_battery">Uboreshaji wa betri</string>
     <string name="background_turn_battery_exempt">MiniRP haijawekewa uboreshaji wa betri wa Android.</string>
     <string name="background_turn_battery_description">Majibu yakikoma skrini inapozimwa, unaweza kuruhusu MiniRP iendelee bila uboreshaji wa betri.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Historia na kumbukumbu za wakala</string>
     <string name="add_attachment">Ongeza kiambatisho</string>
     <string name="remove_attachment">Ondoa %1$s</string>
-    <string name="attachment_too_large">Ukubwa wa jumla wa viambatisho usizidi MB 16.</string>
+    <string name="attachment_quote_too_long">Nukuu ni ndefu sana.</string>
     <string name="attachment_type_unsupported">Itifaki ya modeli hii haiwezi kutuma kiambatisho cha aina hii.</string>
     <string name="attachment_read_failed">Kiambatisho hakikuweza kusomwa.</string>
     <string name="agentic_search">Wakala wa utafutaji</string>

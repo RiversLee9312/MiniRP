@@ -39,4 +39,8 @@ ChatAgent 和 EnvAgent 可以用 `chat_history` 按 Chat 讀取歷史記錄、�
 
 `RoomPacing` 分別處理手動暫停、待答問題、Copilot 處理玩家輸入和 Full 回覆閱讀時間。EnvAgent 持續運行並收到暫停及恢復通知。回答 EnvAgent 會解除問題。回答或傳訊給 Copilot 時，Room 會等待它回覆。Compact 狀態不暫停，Full 回覆提供閱讀時間並多留 750 毫秒。`resume_room` 只要求其他已啟用角色用 `ready_for_copilot` 確認。停用即退出等待，新角色下輪加入。重開 Room 可提醒仍在等待的角色。觀看中的 Chat 播放訊息時，後續 `chat_send` 會等待，其他工具及模型回合可以繼續。
 
+Copilot 先以 Compact 簡短回應玩家的訊息或選擇，也能用同一格式更新進度和提供答案。處理玩家輸入時，每次更新都要帶上目前的 `response_id`。自主推進劇情時省略這個參數。下一次 `update_copilot_status` 可立即取代 Compact，遇到 Full 則等文字全部顯示後再更新。額外的 750 毫秒只影響劇情播放。兩種格式都能直接呼叫 `resume_room` 結束回應，不必另發結語。
+
+Copilot 在同一個 Room 共用一份草稿。切換場景、提問、更新狀態及交接都會保留輸入內容。送出時會回答目前的問題，沒有問題時則傳給 Copilot。點選選項會保留文字，只附上該問題出現後加入的附件和引用。傳送失敗也會保留草稿。
+
 啟用 Copilot 的群像 Room 若所有角色、Copilot 和 EnvAgent 均已閒置，且房間未暫停，就會向 EnvAgent 的收件匣投遞推進劇情的提醒。EnvAgent 結束後若房間仍然閒置，可再提醒一次。新的劇情互動或玩家輸入會重設計數。

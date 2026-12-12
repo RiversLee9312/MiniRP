@@ -94,12 +94,11 @@ internal static partial class WebDesktop
     private static void MapFileEndpoints(WebApplication app, WebSession session)
     {
         app.MapPost("/api/attachments", async (HttpContext context) =>
-            await WriteJson(context, await session.StageAttachments((await context.Request.ReadFormAsync()).Files, context.RequestAborted)));
+            await WriteJson(context, await session.StageAttachments(ReadUpload(context, "Choose files to attach."), context.RequestAborted)));
         app.MapPost("/api/picker/{id}", async (HttpContext context, string id) =>
         {
             var picker = session.Picker(id) ?? throw new InvalidOperationException("This file request has expired.");
-            var files = (await context.Request.ReadFormAsync()).Files;
-            var result = await session.StageAttachments(files, context.RequestAborted, picker,
+            var result = await session.StageAttachments(ReadUpload(context, "Choose files to attach."), context.RequestAborted, picker,
                 result => session.CompleteInteraction(id, result));
             await WriteJson(context, result);
         });

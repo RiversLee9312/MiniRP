@@ -6,7 +6,7 @@
 
 Ask PresetAgent to turn on Copilot in the preset editor. It uses `configure_copilot` with `enabled` and an optional `player_prompt` describing the player character, their knowledge, and their opening objective. Copilot works in single-chat and ensemble rooms.
 
-Copilot acts within the player’s objective. It pauses at decisions that would change the story’s direction and shows choices above the message field. Select one or type a custom answer. At other times the same field gives Copilot private direction.
+Copilot acts within the player’s objective. It pauses at decisions that would change the story’s direction and shows choices above the message field. Select one or type a custom answer. At other times the same field gives Copilot private direction. Copilot briefly acknowledges your message or choice and shares updates as it checks clues, changes scenes, or moves the story forward. Short updates keep the story playing. Longer replies give you time to read.
 
 In an ensemble, Copilot follows the group’s rules when joining and leaving scenes. You can browse other chats while its floating preview shows its current scene. Tap the preview to open Copilot. Back returns to the previous page. In manual play, use Join chat at the bottom and the exit icon in the toolbar. Add a note through More options.
 

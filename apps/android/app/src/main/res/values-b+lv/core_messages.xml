@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktīvā atbilde vairs nav pieejama.</string>
     <string name="core_error_interaction_size">Interaktīvās atbildes dati ir pārāk lieli.</string>
     <string name="core_error_preset_setup">Pirms sākat sarunu, pabeidziet priekšiestatījuma iestatīšanu ar PresetAgent.</string>
-    <string name="core_error_attachment_limit">Izvēlieties līdz 20 failiem, kuru kopējais lielums nepārsniedz 16 MB.</string>
+    <string name="core_error_attachment_limit">Izvēlieties līdz 20 pielikumiem.</string>
     <string name="core_error_request_expired">Šis pieprasījums vairs nav spēkā.</string>
     <string name="core_error_language">Izvēlieties saskarnes valodu.</string>
     <string name="core_error_operation">MiniRP nevarēja pabeigt šo darbību.</string>

@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">ఇంటరాక్టివ్ ప్రత్యుత్తరం ఇక అందుబాటులో లేదు.</string>
     <string name="core_error_interaction_size">ఇంటరాక్టివ్ ప్రత్యుత్తరం డేటా చాలా పెద్దగా ఉంది.</string>
     <string name="core_error_preset_setup">చాట్ ప్రారంభించే ముందు PresetAgent సాయంతో ప్రీసెట్ సెటప్‌ను పూర్తి చేయండి.</string>
-    <string name="core_error_attachment_limit">మొత్తం 16 MB మించకుండా గరిష్ఠంగా 20 ఫైళ్లను ఎంచుకోండి.</string>
+    <string name="core_error_attachment_limit">గరిష్ఠంగా 20 జోడింపులను ఎంచుకోండి.</string>
     <string name="core_error_request_expired">ఈ అభ్యర్థన గడువు ముగిసింది.</string>
     <string name="core_error_language">ప్రదర్శన భాషను ఎంచుకోండి.</string>
     <string name="core_error_operation">MiniRP ఈ చర్యను పూర్తి చేయలేకపోయింది.</string>

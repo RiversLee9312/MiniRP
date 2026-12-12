@@ -439,13 +439,14 @@ try {
       content: "# Scene heading\n\nA **formatted** paragraph.\n\n> An example quote." } }]);
   const message = playback.locator("[data-transcript-row=paced-format] .assistant-reply");
   await message.getByRole("heading", { name: "Scene heading" }).waitFor({ state: "attached" });
-  const measure = element => ["h1", "p", "blockquote"].map(selector => {
+  await message.getByText("A formatted", { exact: false }).waitFor();
+  assert.equal(await message.getByText("An example quote.", { exact: true }).count(), 0);
+  const measure = element => ["h1", "p"].map(selector => {
     const style = getComputedStyle(element.querySelector(selector));
     return [style.fontSize, style.lineHeight];
   });
-  assert.ok(await message.evaluate(element => element.getAnimations().some(animation => animation.playState === "running")));
   const during = await message.evaluate(measure);
-  await message.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+  await message.getByText("An example quote.", { exact: true }).waitFor();
   assert.deepEqual(await message.evaluate(measure), during);
   await playback.close();
 

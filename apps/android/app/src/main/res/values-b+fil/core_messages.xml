@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Hindi na available ang interaktibong tugon.</string>
     <string name="core_error_interaction_size">Masyadong malaki ang data ng interaktibong tugon.</string>
     <string name="core_error_preset_setup">Tapusin ang pag-set up ng preset gamit ang PresetAgent bago magsimula ng chat.</string>
-    <string name="core_error_attachment_limit">Pumili ng hanggang 20 file na may kabuuang laki na hanggang 16 MB.</string>
+    <string name="core_error_attachment_limit">Pumili ng hanggang 20 attachment.</string>
     <string name="core_error_request_expired">Nag-expire na ang kahilingang ito.</string>
     <string name="core_error_language">Pumili ng wikang ipapakita.</string>
     <string name="core_error_operation">Hindi nakumpleto ng MiniRP ang pagkilos na ito.</string>

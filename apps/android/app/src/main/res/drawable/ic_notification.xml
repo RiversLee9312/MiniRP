@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="176"
+    android:viewportHeight="176">
+    <group android:translateX="-40" android:translateY="-40">
+        <path
+            android:pathData="@string/brand_mark_curve"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="18.6640" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="@string/brand_mark_star" />
+    </group>
+</vector>

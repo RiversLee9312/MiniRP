@@ -14,7 +14,7 @@ internal sealed class RoomPacing
         network = new(world.RoomGate, Changed);
     }
 
-    private enum Effect { None, Story, Post, Question }
+    private enum Effect { None, Story, Post, Question, Status }
 
     public const int DefaultReadingSpeed = 16;
     private TaskCompletionSource changed = NewSignal();
@@ -176,6 +176,12 @@ internal sealed class RoomPacing
         if (remaining != 0) return remaining;
         if (copilotResponse && (effect == Effect.Question || effect is (Effect.Story or Effect.Post) && !ResponsePending) &&
             (remaining = RemainingResponseReading) > 0) return remaining;
+        // Only the full text reveal serializes status writes. The reading grace period still paces the room.
+        if (effect == Effect.Status && world.Chat["_copilot"] is JsonObject status && status.GetString("status_style") == "full")
+        {
+            var started = status["status_started_ms"]?.GetValue<long>() ?? 0;
+            return Math.Max(0, started + status.GetInt32("status_reveal_ms") - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
         // Showing a message only paces the next public post. Other work can continue.
         return effect == Effect.Post ? Math.Max(0, revealUntil - Environment.TickCount64) : 0;
     }
@@ -215,12 +221,13 @@ internal sealed class RoomPacing
             "chat_send" => Effect.Post,
             "send_message" or "chat_join" or "chat_leave" or "show_chat" => Effect.Story,
             "ask_question" => Effect.Question,
+            "update_copilot_status" => Effect.Status,
             _ => Effect.None
         };
         while (true)
         {
             await Wait(token, copilotResponse, environment, effect);
-            if (effect == Effect.None && tool is not ("update_copilot_status" or "resume_room"))
+            if (effect == Effect.None && tool != "resume_room")
                 return await action();
             Task<T> result;
             lock (world.RoomGate)
@@ -256,6 +263,7 @@ internal sealed class RoomPacing
             }
             choices.AddNode(choice);
         }
+        text = QuestionPrompt(text, choices);
         var question = new JsonObject { ["id"] = WorkspaceIds.New(), ["question"] = text,
             ["options"] = choices, ["conversation"] = conversation };
         if (IsEnsemble)
@@ -266,9 +274,56 @@ internal sealed class RoomPacing
         return question;
     }
 
+    // Some models also put a numbered copy of the choices at the end of the prompt.
+    // Require a complete, ordered match so a list of clues in the question survives.
+    private static string QuestionPrompt(string text, JsonArray options)
+    {
+        if (options.Count is < 2 or > 5 || !text.Contains('\n')) return text;
+        var lines = text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var first = lines.Length - options.Count;
+        if (first < 1) return text;
+        var start = char.ToUpperInvariant(lines[first][0]);
+        if (start is not ('A' or '1' or 'Ａ' or '１')) return text;
+        var matches = 0;
+        for (var i = 0; i < options.Count; i++)
+        {
+            var line = lines[first + i];
+            var label = options[i].GetString("label").Trim();
+            var marker = start + i;
+            if (line.Length < 3 || char.ToUpperInvariant(line[0]) != marker || !".．、:：)）".Contains(line[1]))
+                return text;
+            var body = line[2..].TrimStart();
+            var indexed = label.Length > 1 && char.ToUpperInvariant(label[0]) == marker &&
+                (char.IsWhiteSpace(label[1]) || ".．、:：)）".Contains(label[1]));
+            if (indexed) label = label[2..].TrimStart();
+            if (label.Length == 0 || body.Length == 0) return text;
+            if (body.StartsWith(label, StringComparison.OrdinalIgnoreCase)) matches++;
+            else if (!indexed) return text;
+            else if (label.Length >= 2 && Enumerable.Range(0, label.Length - 1).Any(j =>
+                label[j] is >= '\u3400' and <= '\u9fff' && body.AsSpan().Contains(label.AsSpan(j, 2), StringComparison.Ordinal)))
+                matches++;
+        }
+        // Numbered labels may paraphrase a choice, but numbering alone isn't evidence.
+        if (matches * 2 <= options.Count) return text;
+        var cut = text.Length;
+        for (var i = lines.Length - 1; i >= first; i--)
+            cut = text.LastIndexOf(lines[i], cut - 1, StringComparison.Ordinal);
+        return text[..cut].TrimEnd();
+    }
+
     internal static JsonObject? PresentQuestion(JsonObject? question)
     {
         if (question?.DeepClone() is not JsonObject visible) return null;
+        // Old saves retain the original question and answer IDs.
+        var original = visible.GetString("question");
+        var prompt = QuestionPrompt(original, visible.GetArray("options"));
+        if (prompt != original)
+        {
+            visible["question"] = prompt;
+            var duration = visible.GetInt32("reveal_ms");
+            if (duration > 0)
+                visible["reveal_ms"] = Math.Max(180, (int)((long)duration * prompt.Length / original.Length));
+        }
         if (visible.Remove("_reveal_started_ms", out var started) && started is not null)
             visible["reveal_elapsed_ms"] = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - started.GetValue<long>());
         return visible;
@@ -283,7 +338,8 @@ internal sealed class RoomPacing
         return options[index].GetString("label");
     }
 
-    internal static JsonObject Tool(string guidance) => Tools.Define("ask_question", guidance, new()
+    internal static JsonObject Tool(string guidance) => Tools.Define("ask_question",
+        guidance + " Write only the situation and question in question. Put all choices exclusively in options. Do not list them in the prompt or add A/B/C or numeric prefixes to labels.", new()
     {
         ["question"] = Tools.String(),
         ["options"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject

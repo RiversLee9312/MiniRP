@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { createSmokeWorkspace } from "./smoke-storage.mjs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
@@ -224,6 +224,29 @@ try {
   await page.keyboard.press("Escape");
   await composer.getByRole("button", { name: "Remove Draft.png" }).click();
   await composer.getByRole("button", { name: "Preview Draft.png" }).waitFor({ state: "hidden" });
+  const largeName = "Large attachment.txt";
+  const largePath = join(workspace, largeName);
+  const largeSize = 129 * 1024 * 1024;
+  await writeFile(largePath, "Large attachment fixture\n");
+  await truncate(largePath, largeSize);
+  const [uploadResponse] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/api/attachments"), { timeout: 60_000 }),
+    composer.locator("input[type=file]").setInputFiles(largePath),
+  ]);
+  assert.equal(uploadResponse.status(), 200);
+  const [staged] = (await uploadResponse.json()).files;
+  assert.equal(staged.size, largeSize);
+  assert.equal((await stat(join(workspace, "attachments", staged.id))).size, largeSize);
+  await composer.getByRole("button", { name: `Remove ${largeName}` }).click();
+  const beforeRejectedUpload = await readdir(join(workspace, "attachments"));
+  const rejectedUpload = await page.evaluate(async () => {
+    const form = new FormData();
+    for (let i = 0; i < 21; i++) form.append("files", new File(["fixture"], `file-${i}.txt`));
+    const response = await fetch("/api/attachments", { method: "POST", body: form });
+    return { status: response.status, key: (await response.json()).message_key };
+  });
+  assert.deepEqual(rejectedUpload, { status: 400, key: "core_error_attachment_limit" });
+  assert.deepEqual(await readdir(join(workspace, "attachments")), beforeRejectedUpload);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 960, height: 230 });
   const toolbarMenu = page.locator(".toolbar-actions").getByRole("button", { name: "More options" });

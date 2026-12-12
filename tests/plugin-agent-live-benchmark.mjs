@@ -182,12 +182,30 @@ async function runHost(program, root, preset, { delegate, validator, worker, tas
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
-      const tools = new Set(body.tools?.map(tool => tool.function?.name) ?? []);
+      const mode = body.tools?.find(tool => ["exec", "codemode"].includes(tool.function?.name));
+      const catalog = mode ? JSON.parse(mode.function.description.split("\nActive functions by skill: ")[1]) : null;
+      const tools = new Set(catalog ? Object.values(catalog).flat() : body.tools?.map(tool => tool.function?.name) ?? []);
       const makeStep = body.model === "bench-validator" ? validator : delegate;
       if (typeof makeStep !== "function") throw new Error("Unexpected fixture route");
-      const step = makeStep(tools);
-      const delta = Array.isArray(step) ? { tool_calls: [{ index: 0, id: randomUUID(), type: "function",
-        function: { name: step[0], arguments: JSON.stringify(step[1]) } }] } : { content: step };
+      const step = !mode && tools.has("activate_skill") &&
+        body.messages?.[0]?.content?.includes("- codemode:")
+        ? ["activate_skill", { names: ["codemode"] }]
+        : makeStep(tools);
+      let delta = { content: step };
+      if (Array.isArray(step)) {
+        const [name, args] = step;
+        let command = { name, arguments: JSON.stringify(args) };
+        if (catalog && name === "activate_skill" && body.tools.some(tool => tool.function?.name === name)) {
+          command = { name, arguments: JSON.stringify({ names: args.names ?? [args.name] }) };
+        } else if (catalog) {
+          const owner = Object.keys(catalog).find(id => catalog[id].includes(name));
+          const code = name === "activate_skill"
+            ? `return await activate_skill(${JSON.stringify({ names: [args.name] })});`
+            : `return await skills[${JSON.stringify(owner)}][${JSON.stringify(name)}](${JSON.stringify(args)});`;
+          command = { name: mode.function.name, arguments: JSON.stringify({ code }) };
+        }
+        delta = { tool_calls: [{ index: 0, id: randomUUID(), type: "function", function: command }] };
+      }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       response.end("data: " + JSON.stringify({ choices: [{ index: 0, delta,
         finish_reason: Array.isArray(step) ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");

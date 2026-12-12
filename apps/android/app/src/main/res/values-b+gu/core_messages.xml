@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">ઇન્ટરેક્ટિવ જવાબ હવે ઉપલબ્ધ નથી.</string>
     <string name="core_error_interaction_size">ઇન્ટરેક્ટિવ જવાબનો ડેટા ખૂબ મોટો છે.</string>
     <string name="core_error_preset_setup">ચેટ શરૂ કરતાં પહેલાં PresetAgent વડે પ્રીસેટ સેટ કરવાનું પૂરું કરો.</string>
-    <string name="core_error_attachment_limit">કુલ ૧૬ એમબી સુધીની વધુમાં વધુ ૨૦ ફાઇલો પસંદ કરો.</string>
+    <string name="core_error_attachment_limit">વધુમાં વધુ ૨૦ જોડાણો પસંદ કરો.</string>
     <string name="core_error_request_expired">આ વિનંતીની સમયમર્યાદા પૂરી થઈ ગઈ છે.</string>
     <string name="core_error_language">ડિસ્પ્લેની ભાષા પસંદ કરો.</string>
     <string name="core_error_operation">MiniRP આ ક્રિયા પૂરી કરી શક્યું નથી.</string>

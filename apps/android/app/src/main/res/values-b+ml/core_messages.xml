@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">സംവേദനാത്മക മറുപടി ഇനി ലഭ്യമല്ല.</string>
     <string name="core_error_interaction_size">സംവേദനാത്മക മറുപടിയുടെ ഡാറ്റ വളരെ വലുതാണ്.</string>
     <string name="core_error_preset_setup">ചാറ്റ് ആരംഭിക്കുന്നതിനുമുമ്പ് PresetAgent ഉപയോഗിച്ച് പ്രീസെറ്റിന്റെ സജ്ജീകരണം പൂർത്തിയാക്കുക.</string>
-    <string name="core_error_attachment_limit">ആകെ 16 MB കവിയാതെ പരമാവധി 20 ഫയലുകൾ തിരഞ്ഞെടുക്കുക.</string>
+    <string name="core_error_attachment_limit">പരമാവധി 20 അറ്റാച്ച്മെന്റുകൾ തിരഞ്ഞെടുക്കുക.</string>
     <string name="core_error_request_expired">ഈ അഭ്യർഥനയുടെ കാലാവധി കഴിഞ്ഞു.</string>
     <string name="core_error_language">പ്രദർശന ഭാഷ തിരഞ്ഞെടുക്കുക.</string>
     <string name="core_error_operation">MiniRP-ക്ക് ഈ പ്രവർത്തനം പൂർത്തിയാക്കാനായില്ല.</string>

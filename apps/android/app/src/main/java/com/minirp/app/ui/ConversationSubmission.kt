@@ -43,10 +43,14 @@ internal class ConversationSubmission(
         if (role == AgentRole.Chat && current.ensembleChats?.any {
                 it.id == current.ensembleChatId && it.singleThreaded && !it.playerJoined
             } == true) return false
-        if (quotes.size + documents.size > maxMessageAttachments || quotes.any {
-                it.text.isBlank() || it.text.length > maxQuoteLength
-            }) {
-            state.update { it.copy(error = getString(R.string.attachment_too_large)) }
+        val attachmentError = when {
+            quotes.size + documents.size > maxMessageAttachments -> R.string.core_error_attachment_limit
+            quotes.any { it.text.isBlank() } -> R.string.attachment_read_failed
+            quotes.any { it.text.length > maxQuoteLength } -> R.string.attachment_quote_too_long
+            else -> null
+        }
+        if (attachmentError != null) {
+            state.update { it.copy(error = getString(attachmentError)) }
             return false
         }
         if (current.isGenerating(role) && (role != AgentRole.Chat || current.ensembleChats == null)) {

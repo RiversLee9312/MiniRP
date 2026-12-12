@@ -137,7 +137,7 @@
     <string name="internal_memory">Riwayat dan arsip agen</string>
     <string name="add_attachment">Tambah lampiran</string>
     <string name="remove_attachment">Hapus %1$s</string>
-    <string name="attachment_too_large">Total ukuran lampiran tidak boleh lebih dari 16 MB.</string>
+    <string name="attachment_quote_too_long">Kutipan terlalu panjang.</string>
     <string name="attachment_type_unsupported">Protokol model ini tidak dapat mengirim jenis lampiran ini.</string>
     <string name="attachment_read_failed">Lampiran tidak dapat dibaca.</string>
     <string name="agentic_search">Pencarian agen</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">Pembuatan balasan terhenti. Aktifkan balasan di latar belakang agar balasan berikutnya dapat selesai setelah Anda meninggalkan MiniRP.</string>
     <string name="background_turns_enable">Aktifkan</string>
     <string name="background_turns_later">Nanti saja</string>
-    <string name="background_turn_running">MiniRP sedang membuat balasan</string>
+    <string name="background_turn_running">Aktif</string>
     <string name="background_turn_battery">Pengoptimalan baterai</string>
     <string name="background_turn_battery_exempt">MiniRP dikecualikan dari pengoptimalan baterai Android.</string>
     <string name="background_turn_battery_description">Jika balasan terhenti saat layar mati, Anda dapat mengecualikan MiniRP dari pengoptimalan baterai.</string>

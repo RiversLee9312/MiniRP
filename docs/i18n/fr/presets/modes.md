@@ -6,7 +6,7 @@
 
 Dans l’éditeur de préréglages, demandez à PresetAgent d’activer Copilot. `configure_copilot` définit `enabled` et, si besoin, `player_prompt` pour préciser le personnage du joueur, ce qu’il sait et son objectif initial. Copilot fonctionne dans les salles à une discussion et en mode ensemble.
 
-Copilot suit l’objectif du joueur. Lors d’une décision qui change le cours de l’histoire, il se met en pause et affiche les choix au-dessus du champ de saisie. Sélectionnez un choix ou saisissez votre propre réponse. Le reste du temps, ce champ transmet des directives privées à Copilot.
+Copilot suit l’objectif du joueur. Lors d’une décision qui change le cours de l’histoire, il se met en pause et affiche les choix au-dessus du champ de saisie. Sélectionnez un choix ou saisissez votre propre réponse. Le reste du temps, ce champ transmet des directives privées à Copilot. Copilot confirme votre message ou votre choix en quelques mots et vous tient au courant quand il examine un indice, change de scène ou fait avancer le récit. Les messages courts laissent le récit se poursuivre. Les réponses longues vous donnent le temps de lire.
 
 En mode ensemble, Copilot suit les règles du groupe lorsqu’il rejoint ou quitte une scène. Une fenêtre flottante affiche sa scène pendant que vous consultez d’autres discussions. Touchez-la pour ouvrir Copilot. Le retour restaure la page précédente. En mode manuel, rejoignez la discussion en bas et quittez-la avec l’icône de sortie en haut. Une note peut être ajoutée via Plus d’options.
 

@@ -8,7 +8,12 @@ import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Choreographer
+import android.view.PixelCopy
+import android.view.Window
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,9 +43,43 @@ import androidx.compose.ui.unit.roundToIntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 private const val SOFTWARE_DOWNSCALE = 8
+
+// Sample only the parent window, never other apps, system UI or the overlay itself.
+internal suspend fun windowBackdropGlass(window: Window, dark: Boolean, sigma: Float): ImageBitmap? {
+    if (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return null
+    val view = window.peekDecorView() ?: return null
+    if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return null
+    val sample = suspendCancellableCoroutine<Bitmap?> { continuation ->
+        val bitmap = Bitmap.createBitmap((view.width / SOFTWARE_DOWNSCALE).coerceAtLeast(1),
+            (view.height / SOFTWARE_DOWNSCALE).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(window, bitmap, { status ->
+                // PixelCopy may still own the destination after the dialog was closed.
+                if (status == PixelCopy.SUCCESS) {
+                    continuation.resume(bitmap) { _, undelivered, _ -> undelivered?.recycle() }
+                } else {
+                    bitmap.recycle()
+                    continuation.resume(null)
+                }
+            }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            bitmap.recycle()
+            continuation.resume(null)
+        }
+    } ?: return null
+    return try {
+        withContext(Dispatchers.Default) {
+            softenBackdrop(sample, (sigma / SOFTWARE_DOWNSCALE).toInt().coerceIn(1, 24), BackdropMaterial(dark).colorFilter)
+        }
+    } finally {
+        sample.recycle()
+    }
+}
 
 // systemMaterial from react-native-blur (MIT, see assets/licenses/react-native-blur.txt).
 private class BackdropMaterial(dark: Boolean) {

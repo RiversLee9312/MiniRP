@@ -59,10 +59,9 @@ internal sealed class MediaDescriptions(HostPort port, string directory, Provide
     private async Task<string> Describe(PluginRuntime.AssetContent asset, string mime, Provider model, CancellationToken ct)
     {
         var isImage = mime.StartsWith("image/", StringComparison.Ordinal);
-        var budget = MessageAttachments.Budget(model.Protocol);
         using var codecs = new AssetCodecs(directory, port);
         var excerpt = false;
-        if (!MessageAttachments.Supports(model, mime) || asset.Length > budget)
+        if (!MessageAttachments.Supports(model, mime))
         {
             PluginRuntime.AssetContent? converted;
             if (isImage && ImageFormats.FirstOrDefault(value => MessageAttachments.Supports(model, "image/" + value)) is { } format)
@@ -78,7 +77,7 @@ internal sealed class MediaDescriptions(HostPort port, string directory, Provide
             mime = converted.MimeType;
             if (!MessageAttachments.Supports(model, mime)) throw new IOException("The codec returned an unsupported format.");
         }
-        var path = await AssetCodecs.Stage(directory, asset, "asset-source-", budget, ct);
+        var path = await AssetCodecs.Stage(directory, asset, "asset-source-", null, ct);
         try
         {
             if (new FileInfo(path).Length == 0) throw new IOException("The attachment contains no media.");

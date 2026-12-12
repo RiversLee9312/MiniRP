@@ -145,7 +145,7 @@
     <string name="internal_memory">智能体历史记录和归档</string>
     <string name="add_attachment">添加附件</string>
     <string name="remove_attachment">移除 %1$s</string>
-    <string name="attachment_too_large">附件总大小不得超过 16 MB。</string>
+    <string name="attachment_quote_too_long">引用内容过长。</string>
     <string name="attachment_type_unsupported">此模型协议无法发送此类型的附件。</string>
     <string name="attachment_read_failed">无法读取附件。</string>
     <string name="agentic_search">智能体搜索</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">回复生成中断了。开启后台回复，下次离开 MiniRP 时也能继续生成回复。</string>
     <string name="background_turns_enable">开启</string>
     <string name="background_turns_later">暂不开启</string>
-    <string name="background_turn_running">MiniRP 正在生成回复</string>
+    <string name="background_turn_running">处理中</string>
     <string name="background_turn_battery">电池优化</string>
     <string name="background_turn_battery_exempt">MiniRP 已获准忽略 Android 电池优化。</string>
     <string name="background_turn_battery_description">如果锁屏后回复中断，可以允许 MiniRP 忽略电池优化。</string>

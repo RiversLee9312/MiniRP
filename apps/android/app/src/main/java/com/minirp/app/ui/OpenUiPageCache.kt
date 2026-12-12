@@ -4,7 +4,6 @@ import com.minirp.app.MiniRPWebViews.Surface as WebSurface
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -70,9 +69,6 @@ internal class OpenUiSlot(context: Context) : FrameLayout(context) {
         importantForAccessibility = if (value) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
-
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        !previewOnly && super.dispatchTouchEvent(event)
 
     fun bind(
         id: String,

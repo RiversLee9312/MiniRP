@@ -19,7 +19,6 @@ import com.minirp.app.R
 class TurnForegroundService : Service() {
     private val protection get() = (application as MiniRPApplication).turnProtection
     private val notifications get() = getSystemService(NotificationManager::class.java)
-    private var requestPromotion = false
     private var protectingTurns = false
 
     internal class RunController(private val protectingTurns: () -> Boolean) : android.os.Binder() {
@@ -54,7 +53,7 @@ class TurnForegroundService : Service() {
         }
     }
 
-    private val controller = RunController { protectingTurns }
+    private val controller = RunController { protectingTurns || protection.startingService }
 
     override fun onBind(intent: Intent?): IBinder = controller
 
@@ -67,11 +66,10 @@ class TurnForegroundService : Service() {
                     CHANNEL, strings.getString(R.string.background_turns), NotificationManager.IMPORTANCE_LOW
                 )
             )
-            requestPromotion = requested && shouldPromote()
             // A turn may have ended while Android was creating the service. Satisfy the promotion
             // deadline before stopping the service in that case.
             ServiceCompat.startForeground(
-                this, NOTIFICATION, notification(immediate = requested), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                this, NOTIFICATION, notification(active = requested), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
             protectingTurns = requested
             if (!requested) finish()
@@ -85,17 +83,9 @@ class TurnForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun shouldPromote(): Boolean = Build.VERSION.SDK_INT >= 36 && protection.hasUserInitiatedTurn
-
-    internal fun updatePromotion() {
-        val requested = shouldPromote()
-        if (requestPromotion == requested) return
-        requestPromotion = requested
-        notifications.notify(NOTIFICATION, notification())
-    }
-
-    private fun notification(immediate: Boolean = true): Notification {
+    private fun notification(active: Boolean): Notification {
         val strings = localizedAppContext()
+        val status = strings.getString(R.string.background_turn_running)
         val openApp = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java)
@@ -103,17 +93,18 @@ class TurnForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle(strings.getString(R.string.background_turn_running))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(status)
             .setContentIntent(openApp)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .apply {
-                if (immediate) setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                if (requestPromotion) {
+                if (active) setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                if (active && Build.VERSION.SDK_INT >= 36) {
                     setStyle(NotificationCompat.ProgressStyle().setProgressIndeterminate(true))
+                    setShortCriticalText(status)
                     setRequestPromotedOngoing(true)
                 }
             }

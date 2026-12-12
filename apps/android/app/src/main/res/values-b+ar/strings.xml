@@ -137,7 +137,7 @@
     <string name="internal_memory">سجل الوكيل والأرشيف</string>
     <string name="add_attachment">إضافة مرفق</string>
     <string name="remove_attachment">إزالة %1$s</string>
-    <string name="attachment_too_large">يجب ألا يتجاوز إجمالي حجم المرفقات 16 م.ب.</string>
+    <string name="attachment_quote_too_long">الاقتباس طويل جدًا.</string>
     <string name="attachment_type_unsupported">لا يمكن لهذا البروتوكول إرسال هذا النوع من المرفقات.</string>
     <string name="attachment_read_failed">تعذرت قراءة المرفق.</string>
     <string name="agentic_search">بحث الوكيل</string>
@@ -224,7 +224,7 @@
     <string name="background_turns_interrupted">انقطع أحد الردود. فعّل الردود في الخلفية للمساعدة في إكمال الرد التالي عند مغادرة \u2066MiniRP\u2069.</string>
     <string name="background_turns_enable">تفعيل</string>
     <string name="background_turns_later">ليس الآن</string>
-    <string name="background_turn_running">ينشئ \u2066MiniRP\u2069 ردًا</string>
+    <string name="background_turn_running">جارٍ</string>
     <string name="background_turn_battery">تحسين البطارية</string>
     <string name="background_turn_battery_exempt">يعمل \u2066MiniRP\u2069 دون قيود تحسين البطارية في \u2066Android\u2069.</string>
     <string name="background_turn_battery_description">إذا توقفت الردود عند إطفاء الشاشة، يمكنك السماح لـ \u2066MiniRP\u2069 بالعمل دون تحسين البطارية.</string>

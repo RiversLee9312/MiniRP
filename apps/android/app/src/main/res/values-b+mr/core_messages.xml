@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">परस्परसंवादी उत्तर आता उपलब्ध नाही.</string>
     <string name="core_error_interaction_size">परस्परसंवादी उत्तराचा डेटा खूप मोठा आहे.</string>
     <string name="core_error_preset_setup">चॅट सुरू करण्यापूर्वी PresetAgent वापरून प्रीसेटचे सेटअप पूर्ण करा.</string>
-    <string name="core_error_attachment_limit">एकूण 16 एमबीपर्यंतच्या जास्तीत जास्त 20 फाइल निवडा.</string>
+    <string name="core_error_attachment_limit">जास्तीत जास्त २० संलग्नके निवडा.</string>
     <string name="core_error_request_expired">या विनंतीची मुदत संपली आहे.</string>
     <string name="core_error_language">इंटरफेसची भाषा निवडा.</string>
     <string name="core_error_operation">MiniRP ला ही कृती पूर्ण करता आली नाही.</string>

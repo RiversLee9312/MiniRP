@@ -17,6 +17,7 @@ const nativeDocument = new URLSearchParams(location.search).get("document");
 const toolPresentation = document.documentElement.dataset.surface === "tool-presentation";
 let initialState;
 let preview;
+let readOnly = false;
 
 function desktopTypography(theme) {
     const families = {
@@ -63,7 +64,7 @@ function action(event) {
 }
 
 function sendAction(type, data) {
-    if (toolPresentation) return;
+    if (toolPresentation || readOnly) return;
     if (preview) preview.action({ type, ...data });
     else post(type, data);
 }
@@ -80,6 +81,8 @@ window.renderOpenUi = (state) => {
     document.documentElement.lang = state.locale || "en";
     document.documentElement.dir = state.rtl ? "rtl" : "ltr";
     document.documentElement.classList.toggle("expanded", state.expanded);
+    readOnly = state.readOnly === true;
+    document.documentElement.classList.toggle("read-only", readOnly);
     document.documentElement.style.colorScheme = state.dark ? "dark" : "light";
     if (desktop) {
         document.documentElement.style.setProperty("--selection-background", state.theme?.selectionBackground || "");
@@ -125,27 +128,57 @@ document.addEventListener("click", (event) => {
 }, true);
 
 let previousHeight = -1;
-const reportToolScroll = toolPresentation && !desktop;
 let previousScrollRegions = "[]";
+let layoutFrame = 0;
+
+function scheduleLayout() {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+        layoutFrame = 0;
+        reportLayout();
+    });
+}
+
+function discoverScrollRegions() {
+    const regions = [];
+    const canScroll = (overflow) => overflow === "auto" || overflow === "scroll";
+    for (const element of container.querySelectorAll("*")) {
+        if (!element.clientWidth || !element.clientHeight) continue;
+        const overflowsX = element.scrollWidth - element.clientWidth > 1;
+        const overflowsY = element.scrollHeight - element.clientHeight > 1;
+        if (!overflowsX && !overflowsY) continue;
+        const style = getComputedStyle(element);
+        const x = overflowsX && canScroll(style.overflowX);
+        const y = overflowsY && canScroll(style.overflowY);
+        if (!x && !y) continue;
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        if (right <= 0 || bottom <= 0 || left >= innerWidth || top >= innerHeight) continue;
+        const bounds = [left, top, right, bottom].map((value) => Math.round(value * devicePixelRatio));
+        regions.push([...bounds, x, y]);
+        if (regions.length === 64) break;
+    }
+    return regions;
+}
 
 function reportLayout() {
     const height = Math.ceil(container.getBoundingClientRect().height);
-    const scrollRegions = reportToolScroll
-        ? [...container.querySelectorAll(".tool-fact-full")]
-            .filter((field) => field.clientHeight > 0 && field.scrollHeight - field.clientHeight > 1)
-            .slice(0, 64)
-            .map((field) => {
-                const { left, top, right, bottom } = field.getBoundingClientRect();
-                return [left, top, right, bottom].map((value) => Math.round(value * devicePixelRatio));
-            })
-        : [];
+    const scrollRegions = desktop ? [] : discoverScrollRegions();
     const layout = JSON.stringify(scrollRegions);
     if (height !== previousHeight || layout !== previousScrollRegions) {
         previousHeight = height;
         previousScrollRegions = layout;
-        post("height", reportToolScroll ? { height, scrollRegions } : { height });
+        post("height", desktop ? { height } : { height, scrollRegions });
     }
 }
-new ResizeObserver(reportLayout).observe(container);
-if (reportToolScroll) document.addEventListener("toggle", reportLayout, true);
+new ResizeObserver(scheduleLayout).observe(container);
+if (!desktop) {
+    new MutationObserver(scheduleLayout).observe(container, {
+        subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ["class", "style", "hidden", "open", "dir"],
+    });
+    document.addEventListener("toggle", scheduleLayout, true);
+    document.addEventListener("scroll", scheduleLayout, { capture: true, passive: true });
+    window.addEventListener("resize", scheduleLayout);
+    document.fonts.ready.then(scheduleLayout);
+}
 post("ready");

@@ -137,7 +137,7 @@
     <string name="internal_memory">Historial y archivos del agente</string>
     <string name="add_attachment">Añadir archivo adjunto</string>
     <string name="remove_attachment">Quitar %1$s</string>
-    <string name="attachment_too_large">Los archivos adjuntos no pueden superar los 16 MB en total.</string>
+    <string name="attachment_quote_too_long">La cita es demasiado larga.</string>
     <string name="attachment_type_unsupported">Este protocolo de modelo no puede enviar este tipo de archivo adjunto.</string>
     <string name="attachment_read_failed">No se pudo leer el archivo adjunto.</string>
     <string name="agentic_search">Búsqueda del agente</string>
@@ -218,7 +218,7 @@
     <string name="background_turns_interrupted">Se interrumpió una respuesta. Activa las respuestas en segundo plano para que la próxima pueda terminar aunque salgas de MiniRP.</string>
     <string name="background_turns_enable">Activar</string>
     <string name="background_turns_later">Ahora no</string>
-    <string name="background_turn_running">MiniRP está generando una respuesta</string>
+    <string name="background_turn_running">En curso</string>
     <string name="background_turn_battery">Optimización de batería</string>
     <string name="background_turn_battery_exempt">MiniRP está exento de la optimización de batería de Android.</string>
     <string name="background_turn_battery_description">Si las respuestas se interrumpen al apagar la pantalla, puedes excluir MiniRP de la optimización de batería.</string>

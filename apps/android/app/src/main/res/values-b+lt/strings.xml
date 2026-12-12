@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Atsakymo rengimas nutrūko. Įjunkite atsakymus fone, kad išėjus iš „MiniRP“ kitą atsakymą būtų galima užbaigti.</string>
     <string name="background_turns_enable">Įjungti</string>
     <string name="background_turns_later">Ne dabar</string>
-    <string name="background_turn_running">„MiniRP“ rengia atsakymą</string>
+    <string name="background_turn_running">Vykdoma</string>
     <string name="background_turn_battery">Akumuliatoriaus optimizavimas</string>
     <string name="background_turn_battery_exempt">„Android“ akumuliatoriaus optimizavimas netaikomas „MiniRP“.</string>
     <string name="background_turn_battery_description">Jei išjungus ekraną atsakymai neberengiami, leiskite „MiniRP“ veikti be akumuliatoriaus optimizavimo.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Agentų istorija ir archyvai</string>
     <string name="add_attachment">Pridėti priedą</string>
     <string name="remove_attachment">Pašalinti %1$s</string>
-    <string name="attachment_too_large">Bendras priedų dydis negali viršyti 16 MB.</string>
+    <string name="attachment_quote_too_long">Citata per ilga.</string>
     <string name="attachment_type_unsupported">Šio modelio protokolu negalima siųsti šio tipo priedų.</string>
     <string name="attachment_read_failed">Nepavyko perskaityti priedo.</string>
     <string name="agentic_search">Paieškos agentas</string>

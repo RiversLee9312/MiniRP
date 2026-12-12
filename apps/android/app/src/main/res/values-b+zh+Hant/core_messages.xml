@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">這則互動回覆已無法使用。</string>
     <string name="core_error_interaction_size">互動回覆的資料過大。</string>
     <string name="core_error_preset_setup">請先用 PresetAgent 完成預設設定，再開始對話。</string>
-    <string name="core_error_attachment_limit">最多可選擇 20 個檔案，總大小不得超過 16 MB。</string>
+    <string name="core_error_attachment_limit">最多可加入 20 個附件。</string>
     <string name="core_error_request_expired">此要求已過期。</string>
     <string name="core_error_language">請選擇顯示語言。</string>
     <string name="core_error_operation">MiniRP 無法完成這項操作。</string>

@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ایک جواب درمیان میں رک گیا۔ پس منظر میں جوابات فعال کریں تاکہ اگلا جواب آپ کے MiniRP چھوڑنے کے بعد بھی مکمل ہو سکے۔</string>
     <string name="background_turns_enable">فعال کریں</string>
     <string name="background_turns_later">ابھی نہیں</string>
-    <string name="background_turn_running">MiniRP جواب تیار کر رہا ہے</string>
+    <string name="background_turn_running">جاری ہے</string>
     <string name="background_turn_battery">بیٹری کی بچت</string>
     <string name="background_turn_battery_exempt">MiniRP پر Android کی بیٹری بچت کی پابندی نہیں ہے۔</string>
     <string name="background_turn_battery_description">اگر اسکرین بند ہونے پر جواب رک جاتا ہے تو MiniRP کو بیٹری کی محدودیت کے بغیر چلنے کی اجازت دیں۔</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">ایجنٹ کی تاریخ اور محفوظ ریکارڈ</string>
     <string name="add_attachment">منسلکہ شامل کریں</string>
     <string name="remove_attachment">%1$s ہٹائیں</string>
-    <string name="attachment_too_large">منسلکات کا کل حجم 16 MB یا اس سے کم ہو۔</string>
+    <string name="attachment_quote_too_long">اقتباس بہت طویل ہے۔</string>
     <string name="attachment_type_unsupported">اس ماڈل کا پروٹوکول ایسے منسلکات نہیں بھیج سکتا۔</string>
     <string name="attachment_read_failed">منسلکہ پڑھا نہیں جا سکا۔</string>
     <string name="agentic_search">تلاش کا ایجنٹ</string>

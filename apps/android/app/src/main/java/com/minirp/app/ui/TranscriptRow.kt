@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.intellij.markdown.MarkdownTokenTypes
 
 @Composable
 internal fun TranscriptRow(
@@ -45,12 +47,26 @@ internal fun TranscriptRow(
         )
         is TimelineItem.Message -> if (item.block.user) {
             UserMessage(item.block, onBranch, loadThumbnail) { markRevealed(item.block.id) }
-        } else if (item.block.revealMs > 0) {
-            ReadAtPace(item.block.content, item.block.revealMs, item.block.revealedFrom) {
-                markRevealed(item.block.id)
+        } else if (item.block.revealMs > 0 || item.block.revealedFrom > 0) {
+            // Keep the paced Markdown renderer until the prepared paragraphs take over.
+            val visible = if (item.block.revealMs == 0) item.block.content else
+                rememberPacedText(item.block.content, item.block.revealMs, item.block.revealedFrom) {
+                    markRevealed(item.block.id)
+                }
+            val parts = rememberStreamingParagraphs(visible)
+            val nodes = parts?.nodes?.filter { it.type != MarkdownTokenTypes.EOL }.orEmpty()
+            if (parts != null && nodes.isNotEmpty()) {
+                Column {
+                    nodes.forEachIndexed { index, node ->
+                        key(node.startOffset) {
+                            ReplyParagraph(TimelineItem.Paragraph(item.block, parts.document, node,
+                                first = index == 0, last = index == nodes.lastIndex), displayAssets, formulas)
+                        }
+                    }
+                }
             }
         } else {
-            Text(item.block.content, style = MaterialTheme.typography.bodyMedium)
+            Text(item.block.content, style = chatMarkdownTypography().paragraph)
         }
         is TimelineItem.Paragraph -> ReplyParagraph(item, displayAssets, formulas)
     }

@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">एक उत्तर मध्येच थांबले. MiniRP मधून बाहेर पडल्यानंतरही पुढील उत्तर पूर्ण होण्यासाठी पार्श्वभूमीतील उत्तरे सुरू करा.</string>
     <string name="background_turns_enable">सुरू करा</string>
     <string name="background_turns_later">आत्ता नको</string>
-    <string name="background_turn_running">MiniRP उत्तर तयार करत आहे</string>
+    <string name="background_turn_running">सुरू आहे</string>
     <string name="background_turn_battery">बॅटरी ऑप्टिमायझेशन</string>
     <string name="background_turn_battery_exempt">MiniRP ला Android च्या बॅटरी ऑप्टिमायझेशनमधून सूट आहे.</string>
     <string name="background_turn_battery_description">स्क्रीन बंद झाल्यावर उत्तरे थांबत असतील, तर MiniRP ला बॅटरी ऑप्टिमायझेशनशिवाय चालण्याची परवानगी द्या.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">एजंटचा इतिहास आणि संग्रह</string>
     <string name="add_attachment">संलग्नक जोडा</string>
     <string name="remove_attachment">%1$s काढा</string>
-    <string name="attachment_too_large">सर्व संलग्नकांचा एकूण आकार १६ MB किंवा त्यापेक्षा कमी असावा.</string>
+    <string name="attachment_quote_too_long">उद्धरण खूप लांब आहे.</string>
     <string name="attachment_type_unsupported">या मॉडेलचा प्रोटोकॉल अशा प्रकारचे संलग्नक पाठवू शकत नाही.</string>
     <string name="attachment_read_failed">संलग्नक वाचता आले नाही.</string>
     <string name="agentic_search">शोध एजंट</string>

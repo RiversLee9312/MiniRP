@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Az interaktív válasz már nem érhető el.</string>
     <string name="core_error_interaction_size">Az interaktív válasz adatai túl nagyok.</string>
     <string name="core_error_preset_setup">A beszélgetés megkezdése előtt fejezd be az előbeállítás beállítását a PresetAgent segítségével.</string>
-    <string name="core_error_attachment_limit">Legfeljebb 20 fájlt választhatsz, összesen legfeljebb 16 MB méretben.</string>
+    <string name="core_error_attachment_limit">Legfeljebb 20 mellékletet választhatsz.</string>
     <string name="core_error_request_expired">Ez a kérés lejárt.</string>
     <string name="core_error_language">Válassz megjelenítési nyelvet.</string>
     <string name="core_error_operation">A MiniRP nem tudta végrehajtani ezt a műveletet.</string>

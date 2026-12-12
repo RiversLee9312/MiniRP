@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktivni odgovor ni več na voljo.</string>
     <string name="core_error_interaction_size">Podatki interaktivnega odgovora so preveliki.</string>
     <string name="core_error_preset_setup">Preden začnete klepet, dokončajte nastavitev prednastavitve s pomočjo PresetAgent.</string>
-    <string name="core_error_attachment_limit">Izberite največ 20 datotek s skupno velikostjo do 16 MB.</string>
+    <string name="core_error_attachment_limit">Izberite največ 20 prilog.</string>
     <string name="core_error_request_expired">Ta zahteva je potekla.</string>
     <string name="core_error_language">Izberite jezik prikaza.</string>
     <string name="core_error_operation">MiniRP ni mogel dokončati tega dejanja.</string>

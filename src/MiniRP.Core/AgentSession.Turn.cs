@@ -41,7 +41,6 @@ public sealed partial class AgentSession
         try
         {
             await context.DescribeInput();
-            var checkpointToolRounds = 0;
             var finishingCheckpoint = false;
             while (true)
             {
@@ -102,7 +101,7 @@ public sealed partial class AgentSession
                 await toolQueue.RunBatch(enabled, calls, (name, modelTool, id, index) => context.RoomPostCheckpoint(message, name, modelTool, id, index),
                     () => context.MeasureSessionInfo(definitions));
                 if (checkpointBranch)
-                    finishingCheckpoint = context.FitCheckpointBatch(definitions, firstResult, ++checkpointToolRounds >= CheckpointReadRounds);
+                    finishingCheckpoint = context.FitCheckpointBatch(definitions, firstResult);
                 context.CompleteBatch(enabled.ActiveNames);
                 await toolQueue.DrainCompleted();
                 if (!toolQueue.HasPending && (submitted?.Invoke() == true || finishAfterTool?.Invoke() == true || tools.SentReply))

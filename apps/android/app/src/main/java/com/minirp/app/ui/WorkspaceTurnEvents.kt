@@ -1,40 +1,13 @@
 package com.minirp.app.ui
 
-import com.minirp.app.core.TurnProtection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 internal class WorkspaceTurnEvents(
     private val state: MutableStateFlow<ChatState>,
-    private val protection: TurnProtection?,
     private val defaultError: () -> String,
 ) {
-    suspend fun trackProtection(event: JSONObject) {
-        when (event.optString("kind")) {
-            "generating" -> {
-                protection?.turnChanged(
-                    "conversation:${event.optString("agent")}",
-                    running = event.optBoolean("value"),
-                    interrupted = event.optBoolean("interrupted"),
-                    userInitiated = event.optBoolean("user_initiated"),
-                )
-            }
-            "plugin_agent_status" -> {
-                val run = event.optString("plugin_run")
-                val status = event.optString("status")
-                if (run.isNotBlank()) {
-                    protection?.turnChanged(
-                        run,
-                        running = status == "running",
-                        interrupted = status == "failed",
-                        userInitiated = false,
-                    )
-                }
-            }
-        }
-    }
-
     fun receive(event: JSONObject): Boolean {
         when (event.optString("kind")) {
             "generating" -> {

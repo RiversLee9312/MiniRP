@@ -461,7 +461,19 @@ public sealed class CopilotConversationTests
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetBoolean("response_started"));
         const string acknowledgement = "I'll search the lockers first.";
         var responseId = CopilotResponseId(answer);
-        ReplyTool(engine, answer, "update_copilot_status", new() { ["text"] = acknowledgement, ["response_id"] = responseId });
+        StringAssert.Contains(answer.GetString("body"), "brief, specific acknowledgment");
+        foreach (var update in new[] { "Got it, the lockers.", "I'm checking the locker numbers." })
+        {
+            ReplyTool(engine, answer, "update_copilot_status", new()
+                { ["style"] = "compact", ["text"] = update, ["response_id"] = responseId });
+            var progress = await Next("copilot_state", item => item.GetString("status") == update);
+            Assert.AreEqual("compact", progress.GetString("status_style"));
+            Assert.IsTrue(progress.GetBoolean("awaiting_status"));
+            Assert.IsTrue(progress.GetBoolean("response_acknowledged"));
+            Assert.IsFalse(progress.GetBoolean("waiting_for_characters"));
+            answer = await Model();
+        }
+        ReplyTool(engine, answer, "update_copilot_status", new() { ["text"] = acknowledgement, ["style"] = "full", ["response_id"] = responseId });
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("status") == acknowledgement);
         var inFlight = await Model();
         Pause(true);
@@ -692,9 +704,18 @@ public sealed class CopilotConversationTests
         var queued = await Model("update_copilot_status", "Keep going.");
         var queuedId = CopilotResponseId(queued);
         Assert.AreNotEqual(response, queuedId);
-        ReplyTool(engine, queued, "update_copilot_status", new() { ["response_id"] = queuedId, ["text"] = "Moving on." });
-        ReplyTool(engine, await Model("resume_room"), "resume_room", new() { ["response_id"] = queuedId });
+        // The second promise must wait for the full reveal, then commit in this same exec.
+        ReplyTool(engine, queued, CodeMode.Name, new() { ["code"] = $$"""
+            const room = skills["ensemble-chats"];
+            const response_id = "{{queuedId}}";
+            await room.update_copilot_status({ response_id, text: "Ready to go.", style: "full" });
+            await room.update_copilot_status({ response_id, text: "Moving on.", style: "compact" });
+            return await room.resume_room({ response_id });
+            """ });
+        var firstStatus = await Take("copilot_state", item => item.GetString("status") == "Ready to go.");
+        Assert.AreEqual("full", firstStatus.GetString("status_style"));
         var noWait = await Take("copilot_state", item => item.GetString("status") == "Moving on." && !item.GetBoolean("awaiting_status"));
+        Assert.AreEqual("compact", noWait.GetString("status_style"));
         Assert.IsFalse(noWait.GetBoolean("waiting_for_characters"));
     }
 
@@ -875,6 +896,45 @@ public sealed class CopilotConversationTests
         }
         await ordinaryModel;
         Assert.AreEqual("searched", await environmentTool);
+    }
+
+    [TestMethod]
+    public async Task CopilotUpdatesOnlyWaitForFullRevealsAndRespectCancellation()
+    {
+        var world = new Workspace(NewRoot(), seedDefaultPreset: false);
+        world.Config["copilot"] = new JsonObject { ["enabled"] = true };
+        var state = new JsonObject { ["awaiting_status"] = true, ["status_style"] = "compact",
+            ["status_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["status_reveal_ms"] = 60_000 };
+        world.Chat["_copilot"] = state;
+        var pacing = world.Pacing;
+        pacing.Activate();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<string> Update(string style, CancellationToken token) =>
+            pacing.Execute("update_copilot_status", () =>
+            {
+                state["status_style"] = style;
+                return Task.FromResult(style);
+            }, token, copilotResponse: true);
+
+        Assert.AreEqual("compact", await Update("compact", timeout.Token));
+        Assert.AreEqual("full", await Update("full", timeout.Token));
+        using var cancel = new CancellationTokenSource();
+        var cancelled = Update("compact", cancel.Token);
+        Assert.IsFalse(cancelled.IsCompleted);
+        cancel.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
+        Assert.AreEqual("full", state.GetString("status_style"));
+
+        var next = Update("full", timeout.Token);
+        Assert.IsFalse(next.IsCompleted);
+        lock (world.RoomGate)
+        {
+            state["status_reveal_ms"] = 0;
+            state["status_read_until_ms"] = DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeMilliseconds();
+            pacing.Changed();
+        }
+        Assert.AreEqual("full", await next);
+        Assert.AreEqual("compact", await Update("compact", timeout.Token));
     }
 
     [TestMethod]

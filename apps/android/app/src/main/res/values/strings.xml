@@ -14,7 +14,7 @@
     <string name="background_turns_interrupted">A reply was interrupted. Enable background replies to help the next one finish when you leave MiniRP.</string>
     <string name="background_turns_enable">Enable</string>
     <string name="background_turns_later">Not now</string>
-    <string name="background_turn_running">MiniRP is generating a reply</string>
+    <string name="background_turn_running">Working</string>
     <string name="background_turn_battery">Battery optimization</string>
     <string name="background_turn_battery_exempt">MiniRP is exempt from Android battery optimization.</string>
     <string name="background_turn_battery_description">If replies stop with the screen off, you can allow MiniRP to run without battery optimization.</string>
@@ -164,7 +164,7 @@
     <string name="internal_memory">Agent history and archives</string>
     <string name="add_attachment">Add attachment</string>
     <string name="remove_attachment">Remove %1$s</string>
-    <string name="attachment_too_large">Attachments must be 16 MB or smaller in total.</string>
+    <string name="attachment_quote_too_long">The quote is too long.</string>
     <string name="attachment_type_unsupported">This model protocol cannot send this type of attachment.</string>
     <string name="attachment_read_failed">Could not read the attachment.</string>
     <string name="agentic_search">Search agent</string>

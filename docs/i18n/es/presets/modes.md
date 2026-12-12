@@ -6,7 +6,7 @@
 
 Pide a PresetAgent que active Copilot en el editor de preajustes. `configure_copilot` configura `enabled` y, si se indica, `player_prompt` con el personaje, lo que sabe y su objetivo inicial. Funciona en salas con un solo chat y en el modo de elenco.
 
-Copilot sigue el objetivo del jugador. Si hay una decisión que cambia el rumbo de la historia, se detiene y muestra opciones encima del campo de texto. Elige una o escribe tu propia respuesta. En los demás momentos, usa el campo para darle instrucciones privadas.
+Copilot sigue el objetivo del jugador. Si hay una decisión que cambia el rumbo de la historia, se detiene y muestra opciones encima del campo de texto. Elige una o escribe tu propia respuesta. En los demás momentos, usa el campo para darle instrucciones privadas. Copilot responde brevemente a tu mensaje o elección y te informa al revisar pistas, cambiar de escena o avanzar en la historia. Los mensajes cortos no interrumpen la historia y las respuestas largas te dan tiempo para leer.
 
 En el modo de elenco, Copilot sigue las reglas de cada grupo al entrar y salir de escenas. Al explorar otros chats, una ventana flotante muestra su escena actual. Tócala para abrir Copilot y vuelve para regresar a la página anterior. En el modo manual, únete desde abajo y sal con el icono de salida superior. Puedes añadir una nota en Más opciones.
 

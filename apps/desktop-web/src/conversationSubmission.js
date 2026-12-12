@@ -28,7 +28,7 @@ export function conversationSubmission({
     const attachments = reply ? [] : draft.files;
     const operation = steering ? "steer" : asSystem && !attachments.length ? "system_message" : "message";
     if (attachments.length > 20) {
-      setNotice(t("attachment_too_large"));
+      setNotice(t("core_error_attachment_limit"));
       return;
     }
     setSending(true);
@@ -42,13 +42,13 @@ export function conversationSubmission({
       } finally { setSending(false); }
     });
   }
-  function sendRoomAnswer(text, option) {
+  function sendRoomAnswer(text, option, attachments = draft.files) {
     if (sending || !connected) return;
     setSending(true);
     run(async () => {
       try {
-        await send("answer_room_question", { chat, preset, question: roomQuestion.id, text, option, attachments: draft.files });
-        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, action: null });
+        await send("answer_room_question", { chat, preset, question: roomQuestion.id, text, option, attachments });
+        clearSentDraft({ ...draft, text: option === undefined ? draft.text : null, files: attachments, action: null });
       } finally { setSending(false); }
     });
   }

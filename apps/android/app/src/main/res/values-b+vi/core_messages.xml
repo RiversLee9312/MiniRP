@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Phản hồi tương tác không còn khả dụng.</string>
     <string name="core_error_interaction_size">Dữ liệu của phản hồi tương tác quá lớn.</string>
     <string name="core_error_preset_setup">Hoàn tất thiết lập preset bằng PresetAgent trước khi bắt đầu cuộc trò chuyện.</string>
-    <string name="core_error_attachment_limit">Chọn tối đa 20 tệp với tổng dung lượng không quá 16 MB.</string>
+    <string name="core_error_attachment_limit">Chọn tối đa 20 tệp đính kèm.</string>
     <string name="core_error_request_expired">Yêu cầu này đã hết hạn.</string>
     <string name="core_error_language">Chọn ngôn ngữ hiển thị.</string>
     <string name="core_error_operation">MiniRP không thể hoàn tất thao tác này.</string>

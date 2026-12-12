@@ -12,16 +12,17 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Tracks active turns on the main thread and owns the foreground-service request. */
+/** Tracks active runs on the main thread and owns the foreground-service request. */
 internal class TurnProtection(private val context: Context, private val preferences: Preferences) {
     enum class Prompt { FirstUse, Interrupted }
     data class State(val enabled: Boolean = false, val prompt: Prompt? = null)
 
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
-    private val activeTurns = mutableMapOf<String, Boolean>()
-    val hasUserInitiatedTurn get() = activeTurns.values.any { it }
-    private var startingService = false
+    private data class Run(val owner: Any, val session: String, val id: String)
+    private val activeRuns = mutableSetOf<Run>()
+    internal var startingService = false
+        private set
     private var service: TurnForegroundService? = null
 
     suspend fun initialize() {
@@ -52,19 +53,26 @@ internal class TurnProtection(private val context: Context, private val preferen
         }
     }
 
-    suspend fun turnChanged(id: String, running: Boolean, interrupted: Boolean, userInitiated: Boolean) {
-        val wasActive = activeTurns.isNotEmpty()
-        if (running) {
-            if (id in activeTurns) return
-            activeTurns[id] = userInitiated
-        } else if (activeTurns.remove(id) == null) {
-            return
+    suspend fun runChanged(owner: Any, session: String, run: String, status: String) {
+        val wasActive = activeRuns.isNotEmpty()
+        val id = Run(owner, session, run)
+        val changed = when (status) {
+            "running" -> activeRuns.add(id)
+            "completed", "failed", "interrupted" -> activeRuns.remove(id)
+            else -> false
         }
+        if (!changed) return
         updateService()
-        if (interrupted && !mutableState.value.enabled)
+        if (status == "failed" && !mutableState.value.enabled)
             mutableState.value = State(prompt = Prompt.Interrupted)
-        val isActive = activeTurns.isNotEmpty()
+        val isActive = activeRuns.isNotEmpty()
         if (wasActive != isActive) storeMarker(if (isActive) System.currentTimeMillis() else null)
+    }
+
+    suspend fun clearRuns(owner: Any) {
+        if (!activeRuns.removeAll { it.owner === owner }) return
+        updateService()
+        if (activeRuns.isEmpty()) storeMarker(null)
     }
 
     private suspend fun storeMarker(startedAt: Long?) {
@@ -89,19 +97,14 @@ internal class TurnProtection(private val context: Context, private val preferen
     private fun canNotify(): Boolean =
         context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    private fun protectionRequested(): Boolean = activeTurns.isNotEmpty() && mutableState.value.enabled && canNotify()
+    private fun protectionRequested(): Boolean = activeRuns.isNotEmpty() && mutableState.value.enabled && canNotify()
 
     fun updateService() {
         if (!protectionRequested()) {
             service?.finish()
             return
         }
-        val running = service
-        if (running != null) {
-            running.updatePromotion()
-            return
-        }
-        if (startingService) return
+        if (service != null || startingService) return
         try {
             startingService = context.startForegroundService(Intent(context, TurnForegroundService::class.java)) != null
         } catch (error: IllegalStateException) {

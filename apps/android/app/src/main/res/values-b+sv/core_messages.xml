@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Det interaktiva svaret är inte längre tillgängligt.</string>
     <string name="core_error_interaction_size">Data i det interaktiva svaret är för stora.</string>
     <string name="core_error_preset_setup">Konfigurera förinställningen med PresetAgent innan du startar en chatt.</string>
-    <string name="core_error_attachment_limit">Välj upp till 20 filer med en sammanlagd storlek på högst 16 MB.</string>
+    <string name="core_error_attachment_limit">Välj upp till 20 bilagor.</string>
     <string name="core_error_request_expired">Begäran har upphört att gälla.</string>
     <string name="core_error_language">Välj ett visningsspråk.</string>
     <string name="core_error_operation">MiniRP kunde inte slutföra åtgärden.</string>

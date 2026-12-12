@@ -438,9 +438,6 @@ internal object AgentMediaSampler {
                         val buffer = checkNotNull(decoder.getOutputBuffer(slot))
                         buffer.position(info.offset + first * frameSize)
                         buffer.get(bytes)
-                        check(file.length() + bytes.size <= 16_000_000) {
-                            "Request a shorter audio clip"
-                        }
                         file.write(bytes)
                     }
                     decoder.releaseOutputBuffer(slot, false)

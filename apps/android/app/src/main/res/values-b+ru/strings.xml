@@ -137,7 +137,7 @@
     <string name="internal_memory">История агента и архивы</string>
     <string name="add_attachment">Добавить вложение</string>
     <string name="remove_attachment">Удалить %1$s</string>
-    <string name="attachment_too_large">Общий размер вложений не должен превышать 16 МБ.</string>
+    <string name="attachment_quote_too_long">Цитата слишком длинная.</string>
     <string name="attachment_type_unsupported">Этот протокол модели не поддерживает отправку вложений такого типа.</string>
     <string name="attachment_read_failed">Не удалось прочитать вложение.</string>
     <string name="agentic_search">Поиск агента</string>
@@ -220,7 +220,7 @@
     <string name="background_turns_interrupted">Генерация ответа прервалась. Включите фоновый режим, чтобы следующий ответ мог завершиться после выхода из MiniRP.</string>
     <string name="background_turns_enable">Включить</string>
     <string name="background_turns_later">Не сейчас</string>
-    <string name="background_turn_running">MiniRP генерирует ответ</string>
+    <string name="background_turn_running">Работа</string>
     <string name="background_turn_battery">Оптимизация батареи</string>
     <string name="background_turn_battery_exempt">Для MiniRP отключена оптимизация батареи Android.</string>
     <string name="background_turn_battery_description">Если генерация прерывается при выключенном экране, отключите оптимизацию батареи для MiniRP.</string>

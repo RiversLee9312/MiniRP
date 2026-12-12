@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ಒಂದು ಪ್ರತ್ಯುತ್ತರ ಮಧ್ಯದಲ್ಲೇ ನಿಂತಿದೆ. MiniRP ನಿಂದ ನಿರ್ಗಮಿಸಿದ ಮೇಲೂ ಮುಂದಿನ ಪ್ರತ್ಯುತ್ತರ ಪೂರ್ಣಗೊಳ್ಳಲು ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಪ್ರತ್ಯುತ್ತರಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ.</string>
     <string name="background_turns_enable">ಸಕ್ರಿಯಗೊಳಿಸಿ</string>
     <string name="background_turns_later">ಈಗ ಬೇಡ</string>
-    <string name="background_turn_running">MiniRP ಪ್ರತ್ಯುತ್ತರವನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದೆ</string>
+    <string name="background_turn_running">ನಡೆಯುತ್ತಿದೆ</string>
     <string name="background_turn_battery">ಬ್ಯಾಟರಿ ಆಪ್ಟಿಮೈಸೇಶನ್</string>
     <string name="background_turn_battery_exempt">Android ನ ಬ್ಯಾಟರಿ ಆಪ್ಟಿಮೈಸೇಶನ್‌ನಿಂದ MiniRP ಗೆ ವಿನಾಯಿತಿ ಇದೆ.</string>
     <string name="background_turn_battery_description">ಪರದೆ ಆಫ್ ಆಗಿರುವಾಗ ಪ್ರತ್ಯುತ್ತರಗಳು ನಿಂತರೆ, ಬ್ಯಾಟರಿ ಆಪ್ಟಿಮೈಸೇಶನ್ ಇಲ್ಲದೆ MiniRP ರನ್ ಆಗಲು ಅನುಮತಿಸಬಹುದು.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">ಏಜೆಂಟ್ ಇತಿಹಾಸ ಮತ್ತು ಸಂಗ್ರಹಗಳು</string>
     <string name="add_attachment">ಲಗತ್ತನ್ನು ಸೇರಿಸಿ</string>
     <string name="remove_attachment">%1$s ಅನ್ನು ತೆಗೆದುಹಾಕಿ</string>
-    <string name="attachment_too_large">ಲಗತ್ತುಗಳ ಒಟ್ಟು ಗಾತ್ರ 16 MB ಅಥವಾ ಅದಕ್ಕಿಂತ ಕಡಿಮೆ ಇರಬೇಕು.</string>
+    <string name="attachment_quote_too_long">ಉಲ್ಲೇಖವು ತುಂಬಾ ಉದ್ದವಾಗಿದೆ.</string>
     <string name="attachment_type_unsupported">ಈ ಮಾದರಿಯ ಪ್ರೋಟೋಕಾಲ್ ಈ ರೀತಿಯ ಲಗತ್ತನ್ನು ಕಳುಹಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</string>
     <string name="attachment_read_failed">ಲಗತ್ತನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
     <string name="agentic_search">ಹುಡುಕಾಟ ಏಜೆಂಟ್</string>

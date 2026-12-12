@@ -137,7 +137,7 @@
     <string name="internal_memory">تاریخچه و بایگانی عامل</string>
     <string name="add_attachment">افزودن پیوست</string>
     <string name="remove_attachment">حذف %1$s</string>
-    <string name="attachment_too_large">مجموع پیوست‌ها باید حداکثر ۱۶ مگابایت باشد.</string>
+    <string name="attachment_quote_too_long">نقل‌قول بیش از حد طولانی است.</string>
     <string name="attachment_type_unsupported">این پروتکل مدل نمی‌تواند این نوع پیوست را ارسال کند.</string>
     <string name="attachment_read_failed">خواندن پیوست ممکن نشد.</string>
     <string name="agentic_search">جست‌وجوی عامل</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">تولید یک پاسخ قطع شد. این گزینه را فعال کنید تا پاسخ بعدی بتواند پس از خروج از \u2066MiniRP\u2069 کامل شود.</string>
     <string name="background_turns_enable">فعال کردن</string>
     <string name="background_turns_later">فعلاً نه</string>
-    <string name="background_turn_running">در حال تولید پاسخ در \u2066MiniRP\u2069</string>
+    <string name="background_turn_running">در جریان</string>
     <string name="background_turn_battery">بهینه‌سازی باتری</string>
     <string name="background_turn_battery_exempt">بهینه‌سازی باتری اندروید برای \u2066MiniRP\u2069 اعمال نمی‌شود.</string>
     <string name="background_turn_battery_description">اگر پاسخ‌ها هنگام خاموش شدن صفحه قطع می‌شوند، می‌توانید \u2066MiniRP\u2069 را از بهینه‌سازی باتری مستثنا کنید.</string>

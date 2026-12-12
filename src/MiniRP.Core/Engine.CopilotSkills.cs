@@ -12,12 +12,12 @@ public sealed partial class Engine
         {
             var tools = new JsonArray(EnsembleConversation.ListChatsTool(), ChatHistory.Tool(),
                 ensemble is null ? EnsembleConversation.ChatSendTool() : EnsemblePostTool(), EnsembleConversation.SendMessageTool(),
-                RoomPacing.Tool("Pause the entire room for a consequential decision and offer distinct choices. Acknowledge the answer promptly and call resume_room when your response is complete."),
+                RoomPacing.Tool("Pause the entire room for a consequential decision and offer distinct choices. Acknowledge their choice in compact, then call resume_room when done."),
                 Tools.Define("update_copilot_status",
-                    "Show a private status. Use compact for up to four lines and 280 characters, or full for a reply (up to 1,200 characters) that briefly pauses the story for reading. Include the current response_id when replying to a player message or answer. Pass empty compact text to clear the status.",
+                    "Show a private status. Use compact frequently for concrete progress and scene changes (up to four lines and 280 characters). Compact replaces compact immediately. Updates wait for full text to finish appearing. Use compact for short answers too. Use full only for longer text (up to 1,200 characters) that briefly pauses the story for reading. Include the current response_id for every progress update and reply while handling player input. Pass empty compact text to clear the status.",
                     new() { ["text"] = Tools.String(), ["style"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("compact", "full") },
                         ["response_id"] = Tools.String() }, "text"),
-                Tools.Define("resume_room", "Call this immediately after the full reply and one optional in-story post. The Room can then resume after the reading grace period. Copilot waits only for enabled characters to confirm readiness. Call this before waiting for another Agent or asking a new question.",
+                Tools.Define("resume_room", "Declare the current player request complete after one or more compact or full updates and an optional in-story post. No extra reply is required. The Room can then resume after the reading grace period. Copilot waits only for enabled characters to confirm readiness. Call this before waiting for another Agent or asking a new question.",
                     new() { ["response_id"] = Tools.String() }, "response_id"));
             if (ensemble is not null)
             {
@@ -51,7 +51,7 @@ public sealed partial class Engine
                             "send_message" => SendMessage(args),
                             "ask_question" => Ask(args),
                             "update_copilot_status" => UpdateStatus(args.GetString("text"),
-                                args.GetString("style", responseState.IsActive ? "full" : "compact"), args.GetString("response_id")),
+                                args.GetString("style", "compact"), args.GetString("response_id")),
                             "resume_room" => ResumeRoom(args.GetString("response_id")),
                             _ => throw new UnauthorizedAccessException("Choose a chat where the player can participate.")
                         };
@@ -122,12 +122,11 @@ public sealed partial class Engine
                 throw new ArgumentException("Keep the Copilot update to four lines and 280 characters.");
             if (responseState.IsActive && (text.Length == 0 || responseId != responseState.ActiveId))
                 throw new ArgumentException("Acknowledge the current player input with a nonempty status and its response_id.");
-            var changed = state.GetString("status") != text || state.GetString("status_style", "compact") != style ||
-                responseState.IsActive && !responseState.Acknowledged;
-            if (changed)
+            if (!responseState.IsActive && responseId.Length > 0)
+                throw new InvalidOperationException("That player request has ended.");
+            var firstUpdate = responseState.IsActive && !responseState.Acknowledged;
+            if (firstUpdate || state.GetString("status") != text || state.GetString("status_style", "compact") != style)
             {
-                if (StatusRemaining > 0 && (!full || !responseState.IsActive || responseState.Acknowledged))
-                    return new() { ["updated"] = false, ["reading"] = true };
                 var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var reveal = world.Pacing.RevealDuration(text);
                 var status = history.RecordStatus(historyText ?? text, style);
@@ -136,10 +135,10 @@ public sealed partial class Engine
                 state["status_style"] = style;
                 state["status_reveal_ms"] = reveal;
                 state["status_started_ms"] = now;
-                state["status_read_until_ms"] = full ? now + reveal + 750 : 0;
-                if (full) responseState.Acknowledge();
+                if (full) state["status_read_until_ms"] = now + reveal + 750;
+                responseState.Acknowledge();
                 world.Save();
-                world.Pacing.Changed();
+                if (full) world.Pacing.Changed();
                 EmitState();
             }
             return new() { ["updated"] = true };
@@ -150,7 +149,7 @@ public sealed partial class Engine
             if (!responseState.Owns(responseId))
                 throw new InvalidOperationException("Use the current player input's response_id.");
             if (!responseState.Acknowledged)
-                throw new InvalidOperationException("Reply to the player with update_copilot_status in full mode before resuming the Room.");
+                throw new InvalidOperationException("Reply to the player with update_copilot_status before resuming the Room.");
             FinishResponse();
             return new() { ["resumed"] = true, ["waiting_for_characters"] = readiness.WaitingForCharacters };
         }
@@ -227,7 +226,7 @@ public sealed partial class Engine
             if (responseState.IsActive)
             {
                 if (!responseState.Acknowledged)
-                    throw new InvalidOperationException("Send the full private reply before taking an in-story action.");
+                    throw new InvalidOperationException("Update the player before taking an in-story action.");
                 if (responseState.ActionPosted)
                 {
                     FinishResponse();

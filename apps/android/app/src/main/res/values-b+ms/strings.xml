@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Satu balasan terhenti. Dayakan balasan di latar belakang supaya balasan seterusnya boleh disiapkan apabila anda meninggalkan MiniRP.</string>
     <string name="background_turns_enable">Dayakan</string>
     <string name="background_turns_later">Bukan sekarang</string>
-    <string name="background_turn_running">MiniRP sedang menyediakan balasan</string>
+    <string name="background_turn_running">Aktif</string>
     <string name="background_turn_battery">Pengoptimuman bateri</string>
     <string name="background_turn_battery_exempt">MiniRP dikecualikan daripada pengoptimuman bateri Android.</string>
     <string name="background_turn_battery_description">Jika balasan terhenti apabila skrin dimatikan, anda boleh membenarkan MiniRP berjalan tanpa pengoptimuman bateri.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Sejarah dan arkib ejen</string>
     <string name="add_attachment">Tambah lampiran</string>
     <string name="remove_attachment">Alih keluar %1$s</string>
-    <string name="attachment_too_large">Jumlah saiz lampiran mesti 16 MB atau kurang.</string>
+    <string name="attachment_quote_too_long">Petikan terlalu panjang.</string>
     <string name="attachment_type_unsupported">Protokol model ini tidak boleh menghantar lampiran jenis ini.</string>
     <string name="attachment_read_failed">Lampiran tidak dapat dibaca.</string>
     <string name="agentic_search">Ejen carian</string>

@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">התשובה האינטראקטיבית אינה זמינה עוד.</string>
     <string name="core_error_interaction_size">נפח הנתונים של התשובה האינטראקטיבית גדול מדי.</string>
     <string name="core_error_preset_setup">יש להשלים את הגדרת התבנית באמצעות PresetAgent לפני שמתחילים שיחה.</string>
-    <string name="core_error_attachment_limit">יש לבחור עד 20 קבצים בנפח כולל של עד 16 מגה־בייט.</string>
+    <string name="core_error_attachment_limit">יש לבחור עד 20 קבצים מצורפים.</string>
     <string name="core_error_request_expired">תוקף הבקשה פג.</string>
     <string name="core_error_language">יש לבחור שפת תצוגה.</string>
     <string name="core_error_operation">MiniRP לא הצליח להשלים את הפעולה.</string>

@@ -67,7 +67,7 @@ class AndroidLocalizationFlowTest {
                     core.events.first { it.optString("kind") == "error" && it.optString("agent") == "chat" }
                 }
                 assertEquals("core_error_choose_chat", error.optString("message_key"))
-                WorkspaceTurnEvents(state, null) { context.getString(R.string.error) }.receive(error)
+                WorkspaceTurnEvents(state) { context.getString(R.string.error) }.receive(error)
             }
         }
         compose.setContent {

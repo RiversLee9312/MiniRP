@@ -77,17 +77,14 @@ internal class AttachmentStore(private val context: Context) {
         retained: Map<String, JSONObject> = emptyMap(),
     ): JSONArray =
         withContext(Dispatchers.IO) {
-            var remaining = 128L * 1024 * 1024
             val created = mutableListOf<File>()
-            check(values.size <= 20) { context.getString(R.string.attachment_too_large) }
+            check(values.size <= 20) { context.getString(R.string.core_error_attachment_limit) }
             try {
                 val files = JSONArray()
                 for (draft in describe(values, retained)) {
                     ensureActive()
                     val saved = retained[draft.uri]
                     if (saved != null) {
-                        remaining -= directory.resolve(saved.getString("id")).length()
-                        check(remaining >= 0) { context.getString(R.string.attachment_too_large) }
                         files.put(saved)
                         continue
                     }
@@ -115,10 +112,6 @@ internal class AttachmentStore(private val context: Context) {
                                 ensureActive()
                                 val read = source.read(buffer)
                                 if (read < 0) break
-                                remaining -= read
-                                check(remaining >= 0) {
-                                    context.getString(R.string.attachment_too_large)
-                                }
                                 output.write(buffer, 0, read)
                             }
                         }

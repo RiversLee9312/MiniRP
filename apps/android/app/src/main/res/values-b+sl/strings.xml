@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Odgovor je bil prekinjen. Omogočite odgovore v ozadju, da se bo naslednji lahko dokončal, ko zapustite MiniRP.</string>
     <string name="background_turns_enable">Omogoči</string>
     <string name="background_turns_later">Ne zdaj</string>
-    <string name="background_turn_running">MiniRP pripravlja odgovor</string>
+    <string name="background_turn_running">Poteka</string>
     <string name="background_turn_battery">Optimizacija porabe baterije</string>
     <string name="background_turn_battery_exempt">Optimizacija porabe baterije sistema Android ne velja za MiniRP.</string>
     <string name="background_turn_battery_description">Če se priprava odgovorov ob izklopu zaslona ustavi, dovolite aplikaciji MiniRP delovanje brez optimizacije porabe baterije.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Zgodovina in arhivi agentov</string>
     <string name="add_attachment">Dodaj prilogo</string>
     <string name="remove_attachment">Odstrani %1$s</string>
-    <string name="attachment_too_large">Skupna velikost prilog ne sme preseči 16 MB.</string>
+    <string name="attachment_quote_too_long">Citat je predolg.</string>
     <string name="attachment_type_unsupported">Protokol tega modela ne podpira pošiljanja te vrste priloge.</string>
     <string name="attachment_read_failed">Priloge ni bilo mogoče prebrati.</string>
     <string name="agentic_search">Iskalni agent</string>

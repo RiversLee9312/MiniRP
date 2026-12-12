@@ -137,7 +137,7 @@
     <string name="internal_memory">एजेंट इतिहास और संग्रह</string>
     <string name="add_attachment">अटैचमेंट जोड़ें</string>
     <string name="remove_attachment">%1$s हटाएँ</string>
-    <string name="attachment_too_large">अटैचमेंट का कुल आकार 16 MB या उससे कम होना चाहिए।</string>
+    <string name="attachment_quote_too_long">उद्धरण बहुत लंबा है।</string>
     <string name="attachment_type_unsupported">यह मॉडल प्रोटोकॉल इस प्रकार का अटैचमेंट नहीं भेज सकता।</string>
     <string name="attachment_read_failed">अटैचमेंट पढ़ा नहीं जा सका।</string>
     <string name="agentic_search">एजेंट खोज</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">एक जवाब बीच में रुक गया। बैकग्राउंड में जवाब चालू करें, ताकि अगला जवाब MiniRP से बाहर जाने के बाद भी पूरा हो सके।</string>
     <string name="background_turns_enable">चालू करें</string>
     <string name="background_turns_later">अभी नहीं</string>
-    <string name="background_turn_running">MiniRP जवाब बना रहा है</string>
+    <string name="background_turn_running">जारी</string>
     <string name="background_turn_battery">बैटरी ऑप्टिमाइज़ेशन</string>
     <string name="background_turn_battery_exempt">MiniRP को Android के बैटरी ऑप्टिमाइज़ेशन से छूट मिली है।</string>
     <string name="background_turn_battery_description">अगर स्क्रीन बंद होने पर जवाब रुकते हैं, तो आप MiniRP को बैटरी ऑप्टिमाइज़ेशन से छूट दे सकते हैं।</string>

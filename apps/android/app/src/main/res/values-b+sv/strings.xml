@@ -137,7 +137,7 @@
     <string name="internal_memory">Agenthistorik och arkiv</string>
     <string name="add_attachment">Lägg till bilaga</string>
     <string name="remove_attachment">Ta bort %1$s</string>
-    <string name="attachment_too_large">Bilagor får vara högst 16 MB totalt.</string>
+    <string name="attachment_quote_too_long">Citatet är för långt.</string>
     <string name="attachment_type_unsupported">Det här modellprotokollet kan inte skicka den här typen av bilaga.</string>
     <string name="attachment_read_failed">Det gick inte att läsa bilagan.</string>
     <string name="agentic_search">Agentsökning</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Ett svar avbröts. Aktivera svar i bakgrunden så att nästa svar kan bli klart när du lämnar MiniRP.</string>
     <string name="background_turns_enable">Aktivera</string>
     <string name="background_turns_later">Inte nu</string>
-    <string name="background_turn_running">MiniRP skapar ett svar</string>
+    <string name="background_turn_running">Pågår</string>
     <string name="background_turn_battery">Batterioptimering</string>
     <string name="background_turn_battery_exempt">MiniRP är undantaget från Androids batterioptimering.</string>
     <string name="background_turn_battery_description">Om svar avbryts när skärmen släcks kan du undanta MiniRP från batterioptimeringen.</string>

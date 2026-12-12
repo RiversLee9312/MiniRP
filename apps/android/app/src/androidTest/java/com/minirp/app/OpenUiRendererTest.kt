@@ -341,7 +341,7 @@ class OpenUiRendererTest {
     @Test
     fun openUiTablesWrapLongValuesAndKeepWideColumnsReachable() {
         val longText = "x".repeat(120) + "-visible-ending"
-        val markdown = "| Header | Result |\n| --- | --- |\n| $longText | Done |"
+        val markdown = "| Header | Two | Three | Four | Result |\n| --- | --- | --- | --- | --- |\n| $longText | B | C | D | Done |"
         val program = """
             root = Col([wide, markdown])
             wide = Table(["One", "Two", "Three", "Four", "Five"], [["$longText", "B", "C", "D", "Last column"]])
@@ -368,18 +368,59 @@ class OpenUiRendererTest {
                         text.getClientRects().length > 1 && cell.textContent.endsWith("-visible-ending");
                 }
                 const viewport = wide.parentElement;
-                const last = wide.querySelector("tbody td:last-child");
-                last.scrollIntoView({block:"nearest", inline:"end"});
-                const bounds = viewport.getBoundingClientRect();
-                const cellBounds = last.getBoundingClientRect();
-                const reachable = viewport.scrollWidth > viewport.clientWidth &&
-                    cellBounds.left >= bounds.left - 1 && cellBounds.right <= bounds.right + 1;
-                return [wraps(wide), wraps(markdown), reachable];
+                return [wraps(wide), wraps(markdown), viewport.scrollWidth > viewport.clientWidth];
             })()
             """.trimIndent(),
             cardId = "tables",
         )
         assertEquals("[true,true,true]", measurements)
+        swipeTable("tables", 0)
+        swipeTable("tables", 1)
+    }
+
+    @Test
+    fun collapsedOpenUiKeepsWideTablesReachable() {
+        val headings = (1..10).joinToString { "\"Column $it\"" }
+        val cells = (1..10).joinToString { "\"Value $it\"" }
+        val program = "root = Table([$headings], [[$cells]])"
+        compose.setContent {
+            MaterialExpressiveTheme {
+                Box(Modifier.width(320.dp)) {
+                    TraceLog(listOf(TraceBlock("collapsed-table", openUi = program, openUiCollapsed = true)), false)
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            js(
+                """document.documentElement.classList.contains("read-only") &&
+                    document.querySelector("table")?.parentElement.scrollWidth > innerWidth""",
+                cardId = "collapsed-table",
+            ) == "true"
+        }
+        swipeTable("collapsed-table", 0)
+        compose.onNodeWithText(compose.activity.getString(R.string.expand)).assertIsDisplayed()
+    }
+
+    private fun swipeTable(cardId: String, index: Int) {
+        compose.onNodeWithTag("open-ui-rendered:$cardId").assertIsDisplayed()
+        val origin = IntArray(2)
+        compose.activityRule.scenario.onActivity { activity ->
+            checkNotNull(findWebView(activity.window.decorView, cardId)).getLocationOnScreen(origin)
+        }
+        val bounds = JSONArray(checkNotNull(js("""
+                (() => {
+                  const port = document.querySelectorAll('table')[$index].parentElement;
+                  const { left, top, right, bottom } = port.getBoundingClientRect();
+                  const x = Math.max(0, left), width = Math.min(right, innerWidth) - x;
+                  const y = (Math.max(0, top) + Math.min(bottom, innerHeight)) / 2;
+                  return [x + width * .8, x + width * .2, y].map(value => value * devicePixelRatio);
+                })()
+            """.trimIndent(), cardId = cardId)))
+        val y = origin[1] + bounds.getDouble(2).toFloat()
+        swipeAt(origin[0] + bounds.getDouble(0).toFloat(), y, y, origin[0] + bounds.getDouble(1).toFloat())
+        compose.waitUntil(5_000) {
+            js("Math.abs(document.querySelectorAll('table')[$index].parentElement.scrollLeft) > 20", cardId = cardId) == "true"
+        }
     }
 
     @Test
@@ -700,27 +741,37 @@ class OpenUiRendererTest {
         compose.onNodeWithText("Read documentation").performClick()
         compose.waitUntil(12_000) { textContains("Excerpt line 0", id) }
         assertTrue(!textContains("Excerpt line 99", id))
-        click(cardId = id, selector = ".tool-fact-toggle")
+        js("document.querySelector('.tool-fact-toggle').click()", cardId = id)
         compose.waitUntil(5_000) {
-            js("document.querySelector('.tool-fact-full').clientHeight > 0", cardId = id) == "true"
+            js("""(() => {
+                const field = document.querySelector('.tool-fact-full');
+                return field.clientHeight > 0 && field.getBoundingClientRect().bottom <= innerHeight + 1;
+            })()""", cardId = id) == "true"
         }
+        compose.runOnIdle { list.requestScrollToItem(0) }
+        compose.onNodeWithTag("open-ui-rendered:$id").assertIsDisplayed()
         val center = JSONArray(checkNotNull(js("""
             (() => {
-                const { x, y, width, height } = document.querySelector('.tool-fact-full').getBoundingClientRect();
-                return [(x + width / 2) * devicePixelRatio, (y + height * .8) * devicePixelRatio,
-                    (y + height * .25) * devicePixelRatio];
+                const field = document.querySelector('.tool-fact-full');
+                const { x, y, width, height } = field.getBoundingClientRect();
+                return [x + width / 2, y, y + height].map(value => value * devicePixelRatio);
             })()
         """.trimIndent(), cardId = id)))
         val origin = IntArray(2)
+        val visible = android.graphics.Rect()
         compose.activityRule.scenario.onActivity { activity ->
-            checkNotNull(findWebView(activity.window.decorView, id)).getLocationOnScreen(origin)
+            val fieldView = checkNotNull(findWebView(activity.window.decorView, id))
+            fieldView.getLocationOnScreen(origin)
+            assertTrue(fieldView.getLocalVisibleRect(visible))
         }
         compose.runOnIdle { assertTrue(list.canScrollForward) }
-        swipeAt(
-            origin[0] + center.getDouble(0).toFloat(),
-            origin[1] + center.getDouble(1).toFloat(),
-            origin[1] + center.getDouble(2).toFloat(),
-        )
+        val top = maxOf(visible.top.toFloat(), center.getDouble(1).toFloat())
+        val bottom = minOf(visible.bottom.toFloat(), center.getDouble(2).toFloat())
+        assertTrue("Substantial scrollable field should be visible, found ${bottom - top}px", bottom - top > 160)
+        val x = origin[0] + center.getDouble(0).toFloat()
+        val start = origin[1] + top + (bottom - top) * .8f
+        val end = origin[1] + top + (bottom - top) * .2f
+        swipeAt(x, start, end)
         compose.waitUntil(5_000) { js("document.querySelector('.tool-fact-full').scrollTop > 40", cardId = id) == "true" }
         compose.runOnIdle {
             assertEquals(0, list.firstVisibleItemIndex)
@@ -831,7 +882,7 @@ class OpenUiRendererTest {
         swipeAt(x, start, end)
     }
 
-    private fun swipeAt(x: Float, start: Float, end: Float) {
+    private fun swipeAt(x: Float, start: Float, end: Float, endX: Float = x) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
         for (step in 0..14) {
@@ -842,7 +893,8 @@ class OpenUiRendererTest {
                     else -> MotionEvent.ACTION_MOVE
                 }
             val y = start + (end - start) * step / 14f
-            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+            val currentX = x + (endX - x) * step / 14f
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, currentX, y, 0)
             try {
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                 check(automation.injectInputEvent(event, true))

@@ -10,6 +10,7 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
 {
     internal CancellationToken Lifetime { get; } = lifetime;
     internal Func<TimeSpan, CancellationToken, Task> ModelRetryDelay { get; init; } = Task.Delay;
+    internal Action<AgentRun, string>? RunStateChanged { get; init; }
     readonly ConcurrentDictionary<string, Channel<JsonObject>> pending = new();
     private readonly ConcurrentDictionary<string, byte[]> transfers = new();
     private static readonly byte[] Reserved = [];

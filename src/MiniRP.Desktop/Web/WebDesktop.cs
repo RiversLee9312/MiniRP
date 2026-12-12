@@ -46,7 +46,6 @@ internal static partial class WebDesktop
             options.Listen(IPAddress.Loopback, 0);
         });
         builder.Host.UseConsoleLifetime();
-        builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 16_000_000);
         builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 17_000_000);
         builder.Logging.ClearProviders();
         await using var app = builder.Build();
@@ -136,17 +135,23 @@ internal static partial class WebDesktop
         finally { if (!keep) File.Delete(path); }
     }
 
+    private static MultipartReader ReadUpload(HttpContext context, string invalidUploadMessage, long? requestLimit = null)
+    {
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = requestLimit;
+        if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var contentType) ||
+            contentType.MediaType != "multipart/form-data" ||
+            HeaderUtilities.RemoveQuotes(contentType.Boundary).Value is not { Length: > 0 and <= 128 } boundary)
+            throw new ArgumentException(invalidUploadMessage);
+        return new MultipartReader(boundary, context.Request.Body);
+    }
+
     private static async Task UploadArchive(HttpContext context, string path, CancellationToken ct)
     {
         // The workspace format permits up to 8 GiB of expanded data. Leave room for ZIP and multipart headers.
         const long archiveSize = 8L * 1024 * 1024 * 1024 + 64 * 1024 * 1024;
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            limit.MaxRequestBodySize = archiveSize + 1024 * 1024;
-        if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var contentType) ||
-            contentType.MediaType != "multipart/form-data" ||
-            HeaderUtilities.RemoveQuotes(contentType.Boundary).Value is not { Length: > 0 and <= 128 } boundary)
-            throw new ArgumentException("Choose an archive.");
-        var multipart = new MultipartReader(boundary, context.Request.Body) { BodyLengthLimit = archiveSize };
+        var multipart = ReadUpload(context, "Choose an archive.", archiveSize + 1024 * 1024);
+        multipart.BodyLengthLimit = archiveSize;
         var section = await multipart.ReadNextSectionAsync(ct);
         if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ||
             !disposition.IsFileDisposition())

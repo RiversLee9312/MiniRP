@@ -65,13 +65,14 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
   const [showFullMessage, setShowFullMessage] = useState(false);
   const clipped = user && block.content?.length > 12000 && !showFullMessage;
   const text = clipped ? block.content.slice(0, 12000).replace(/[\uD800-\uDBFF]$/, "") + "…" : block.content;
-  const formatted = clipped ? { ...block, content: text } : block;
   const playerLine = user && scope.conversation && Boolean(block.speaker) && !narration;
   const revealed = useRevealedText(block.content, block.reveal_ms, block.reveal_started);
+  const visible = revealed ?? text;
+  const formatted = visible !== block.content ? { ...block, content: visible } : block;
   const markdown = renderMarkdown ?
-    <Suspense fallback={<p className="plain" dir="auto">{text}</p>}>
-      <ReplyMarkdown block={formatted} {...{ openAction: user ? undefined : openAction, display, t }} />
-    </Suspense> : <p className="plain" dir="auto">{text}</p>;
+    <Suspense fallback={<p className="plain" dir="auto">{visible}</p>}>
+      <ReplyMarkdown block={formatted} {...{ openAction: user || revealed !== null ? undefined : openAction, display, t }} />
+    </Suspense> : <p className="plain" dir="auto">{visible}</p>;
 
   if (block.kind === "reply_end") {
     return <div className="message-actions" data-transcript-row={row}>
@@ -96,8 +97,8 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
           <IconButton icon="share" label={t("export_transcript")} disabled={busy} onClick={() => runExport(block.plugin_run)} />}
       </header>}
     {trace && <Trace block={block} expanded={expanded && Boolean(block.reasoning)} t={t} view={{ scope, locale, dark, theme }} />}
-    {text && (user && !playerLine || revealed !== null
-      ? <p className="plain" dir="auto" aria-label={revealed !== null ? text : undefined}>{revealed ?? text}</p>
+    {text && (user && !playerLine
+      ? <p className="plain" dir="auto" aria-label={revealed !== null ? text : undefined}>{visible}</p>
       : <div className="markdown assistant-reply" dir="auto">{markdown}</div>)}
     {user && block.content?.length > 12000 && <button type="button" className="text-button long-message-toggle"
       aria-expanded={showFullMessage} onClick={() => setShowFullMessage(!showFullMessage)}>

@@ -124,31 +124,25 @@ class TraceInteractionTest {
     fun pacedMarkdownKeepsHeadingAndParagraphTypography() {
         val message = TraceBlock("formatted", content = "# Scene heading\n\nA **formatted** paragraph.").finishMarkdown()
         val start = SystemClock.elapsedRealtime()
-        var playback by mutableStateOf(true)
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                MiniRPTheme {
-                    TraceLog(listOf(message.copy(revealMs = if (playback) 4000 else 0, revealedFrom = start)),
-                        expandThoughts = false, list = rememberLazyListState())
-                }
+        compose.setContent {
+            MiniRPTheme {
+                TraceLog(listOf(message.copy(revealMs = 4500, revealedFrom = start)), expandThoughts = false,
+                    list = rememberLazyListState())
             }
-            compose.mainClock.advanceTimeBy(1600)
-            fun layout(label: String): TextLayoutResult {
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                return layouts.single()
-            }
-            val heading = layout("Scene heading").layoutInput.style
-            val body = layout("A formatted paragraph.").layoutInput.style
-            assertTrue(heading.fontSize.value > body.fontSize.value)
-            compose.runOnIdle { playback = false }
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(heading, layout("Scene heading").layoutInput.style)
-            assertEquals(body, layout("A formatted paragraph.").layoutInput.style)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
+        fun layout(label: String, substring: Boolean = false): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label, substring = substring).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single()
+        }
+        compose.waitUntil(4000) { compose.onNodeWithText("A formatted", substring = true).isDisplayed() }
+        compose.onNodeWithText("A formatted paragraph.").assertDoesNotExist()
+        val heading = layout("Scene heading").layoutInput.style
+        val body = layout("A formatted", substring = true).layoutInput.style
+        assertTrue(heading.fontSize.value > body.fontSize.value)
+        compose.waitUntil(5000) { compose.onNodeWithText("A formatted paragraph.").isDisplayed() }
+        assertEquals(heading, layout("Scene heading").layoutInput.style)
+        assertEquals(body, layout("A formatted paragraph.").layoutInput.style)
     }
 
     @Test

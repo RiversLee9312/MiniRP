@@ -377,9 +377,9 @@ public sealed class WorkspaceAgentTests
     }
 
     [TestMethod]
-    [DataRow(6)]
-    [DataRow(30)]
-    public async Task CheckpointKeepsToolsWhenItNeedsToFinish(int readRounds)
+    [DataRow(6, true)]
+    [DataRow(36, false)]
+    public async Task CheckpointToolReadsCanContinueWhileTheyFitTheWindow(int readRounds, bool fillsWindow)
     {
         var requests = new List<JsonObject>();
         var calls = 0;
@@ -394,6 +394,9 @@ public sealed class WorkspaceAgentTests
             CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "db_search", "history_search", "history_recall" },
                 ExtensionTestFixtures.CodeCatalog(body).GetArray("session-memory").Select(item => JsonValues.GetText(item)).ToArray());
             Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(body) + body.GetInt32("max_tokens"));
+            const string finishInstruction = "Write the final checkpoint";
+            if (!fillsWindow || calls < readRounds)
+                Assert.DoesNotContain(finishInstruction, messages[^1].GetString("content"));
             var results = messages.Where(message => message.GetString("role") == "tool" &&
                 message.GetString("name") != AgentSkill.Turn.Activate).ToArray();
             if (calls == 1)
@@ -404,8 +407,12 @@ public sealed class WorkspaceAgentTests
             }
             if (calls == readRounds)
             {
-                if (readRounds == 6) StringAssert.Contains(results[^1].GetString("content"), "Result shortened");
-                StringAssert.Contains(messages[^1].GetString("content"), "Write the final checkpoint");
+                if (fillsWindow)
+                {
+                    StringAssert.Contains(results[^1].GetString("content"), "Result shortened");
+                    StringAssert.Contains(messages[^1].GetString("content"), finishInstruction);
+                }
+                Assert.HasCount(readRounds + 3, results);
                 return new() { ["content"] = "The green lantern was recorded." };
             }
 
@@ -414,7 +421,7 @@ public sealed class WorkspaceAgentTests
                 0 => Assistant(Call("db_read", new() { ["key"] = "note/00", ["length"] = 2400 }),
                     Call("db_list", new() { ["prefix"] = "note/", ["limit"] = 9 }),
                     Call("db_read", new() { ["key"] = "note/01" }), Call("db_read", new() { ["key"] = "note/02" })),
-                5 when readRounds == 6 => Assistant(Call("db_read", new() { ["key"] = "large", ["length"] = 64000 })),
+                5 when fillsWindow => Assistant(Call("db_read", new() { ["key"] = "large", ["length"] = 64000 })),
                 _ => Assistant(Call("db_read", new() { ["key"] = "note/01" }))
             };
         }, requests.Add, provider);

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
@@ -28,7 +29,6 @@ import com.mikepenz.markdown.model.State
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.mikepenz.markdown.model.rememberStreamingMarkdownState
 import com.minirp.app.R
-import com.minirp.app.data.AttachmentFile
 import com.minirp.app.data.AttachmentStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
@@ -164,8 +164,19 @@ internal fun UserMessage(
 ) {
     val context = LocalContext.current
     val store = remember(context) { AttachmentStore(context) }
-    var preview by remember(block.id) { mutableStateOf<AttachmentFile?>(null) }
-    preview?.let { AttachmentPreviewDialog(it) { preview = null } }
+    var previewId by rememberSaveable(block.id) { mutableStateOf<String?>(null) }
+    var previewOrigin by remember(block.id) { mutableStateOf<AttachmentOrigin?>(null) }
+    block.attachments.firstOrNull { it.id == previewId }?.let { selected ->
+        val file = remember(store, selected.id, selected.name, selected.mime) {
+            store.saved(selected.id, selected.name, selected.mime)
+        }
+        file?.let {
+            AttachmentPreviewDialog(it, previewOrigin) {
+                previewId = null
+                previewOrigin = null
+            }
+        }
+    }
     var menu by remember(block.id) { mutableStateOf(false) }
     val canCopy = block.content.isNotBlank()
     val canBranch = branch != null && block.version.isNotBlank()
@@ -210,7 +221,10 @@ internal fun UserMessage(
                                 store.saved(attachment.id, attachment.name, attachment.mime)
                             }
                             val thumbnail = rememberAttachmentThumbnail(attachment.thumbnail, loadThumbnail)
-                            AttachmentChip(attachment.name, file, { preview = file }, preview = thumbnail,
+                            AttachmentChip(attachment.name, file, {
+                                previewOrigin = it
+                                previewId = attachment.id
+                            }, preview = thumbnail,
                                 modifier = Modifier.padding(bottom = 5.dp))
                         }
                     }

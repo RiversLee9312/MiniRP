@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Het interactieve antwoord is niet meer beschikbaar.</string>
     <string name="core_error_interaction_size">De gegevens van het interactieve antwoord zijn te groot.</string>
     <string name="core_error_preset_setup">Rond de configuratie van de preset af met PresetAgent voordat je een gesprek begint.</string>
-    <string name="core_error_attachment_limit">Kies maximaal 20 bestanden met een gezamenlijke grootte van hoogstens 16 MB.</string>
+    <string name="core_error_attachment_limit">Kies maximaal 20 bijlagen.</string>
     <string name="core_error_request_expired">Dit verzoek is verlopen.</string>
     <string name="core_error_language">Kies een weergavetaal.</string>
     <string name="core_error_operation">MiniRP kon deze actie niet voltooien.</string>

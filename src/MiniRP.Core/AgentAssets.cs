@@ -397,7 +397,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             if (converted is null || converted.MimeType != mime) throw new IOException("The image codec returned a different format.");
             asset = converted with { Name = Path.ChangeExtension(converted.Name, format) };
         }
-        var path = await AssetCodecs.Stage(directory, asset, "asset-sample-", MessageAttachments.Budget(provider.Protocol), ct);
+        var path = await AssetCodecs.Stage(directory, asset, "asset-sample-", null, ct);
         var retained = false;
         try
         {

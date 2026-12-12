@@ -137,7 +137,7 @@
     <string name="internal_memory">Historia agenta i archiwa</string>
     <string name="add_attachment">Dodaj załącznik</string>
     <string name="remove_attachment">Usuń %1$s</string>
-    <string name="attachment_too_large">Łączny rozmiar załączników nie może przekraczać 16 MB.</string>
+    <string name="attachment_quote_too_long">Cytat jest za długi.</string>
     <string name="attachment_type_unsupported">Ten protokół modelu nie obsługuje wysyłania tego typu załącznika.</string>
     <string name="attachment_read_failed">Nie udało się odczytać załącznika.</string>
     <string name="agentic_search">Wyszukiwanie agenta</string>
@@ -220,7 +220,7 @@
     <string name="background_turns_interrupted">Tworzenie odpowiedzi zostało przerwane. Włącz odpowiedzi w tle, aby następna mogła zostać dokończona po opuszczeniu MiniRP.</string>
     <string name="background_turns_enable">Włącz</string>
     <string name="background_turns_later">Nie teraz</string>
-    <string name="background_turn_running">MiniRP tworzy odpowiedź</string>
+    <string name="background_turn_running">W toku</string>
     <string name="background_turn_battery">Optymalizacja baterii</string>
     <string name="background_turn_battery_exempt">MiniRP jest wykluczone z optymalizacji baterii Androida.</string>
     <string name="background_turn_battery_description">Jeśli odpowiedzi są przerywane po wyłączeniu ekranu, możesz wykluczyć MiniRP z optymalizacji baterii.</string>

@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">La resposta interactiva ja no està disponible.</string>
     <string name="core_error_interaction_size">Les dades de la resposta interactiva són massa grans.</string>
     <string name="core_error_preset_setup">Acaba de configurar la preconfiguració amb PresetAgent abans d’iniciar un xat.</string>
-    <string name="core_error_attachment_limit">Tria fins a 20 fitxers amb una mida total de 16 MB com a màxim.</string>
+    <string name="core_error_attachment_limit">Tria fins a 20 fitxers adjunts.</string>
     <string name="core_error_request_expired">Aquesta sol·licitud ha caducat.</string>
     <string name="core_error_language">Tria un idioma de visualització.</string>
     <string name="core_error_operation">El MiniRP no ha pogut completar aquesta acció.</string>

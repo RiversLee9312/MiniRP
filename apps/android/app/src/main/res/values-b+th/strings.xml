@@ -137,7 +137,7 @@
     <string name="internal_memory">ประวัติและคลังเก็บของเอเจนต์</string>
     <string name="add_attachment">เพิ่มไฟล์แนบ</string>
     <string name="remove_attachment">นำ %1$s ออก</string>
-    <string name="attachment_too_large">ไฟล์แนบมีขนาดรวมได้ไม่เกิน 16 MB</string>
+    <string name="attachment_quote_too_long">ข้อความอ้างอิงยาวเกินไป</string>
     <string name="attachment_type_unsupported">โปรโตคอลโมเดลนี้ไม่สามารถส่งไฟล์แนบประเภทนี้ได้</string>
     <string name="attachment_read_failed">อ่านไฟล์แนบไม่สำเร็จ</string>
     <string name="agentic_search">ค้นหาด้วยเอเจนต์</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">การสร้างคำตอบถูกขัดจังหวะ เปิดการตอบกลับในเบื้องหลังเพื่อให้คำตอบถัดไปสร้างจนเสร็จได้เมื่อออกจาก MiniRP</string>
     <string name="background_turns_enable">เปิดใช้</string>
     <string name="background_turns_later">ไว้ทีหลัง</string>
-    <string name="background_turn_running">MiniRP กำลังสร้างคำตอบ</string>
+    <string name="background_turn_running">กำลังทำ</string>
     <string name="background_turn_battery">การเพิ่มประสิทธิภาพแบตเตอรี่</string>
     <string name="background_turn_battery_exempt">MiniRP ได้รับการยกเว้นจากการเพิ่มประสิทธิภาพแบตเตอรี่ของ Android</string>
     <string name="background_turn_battery_description">หากคำตอบหยุดสร้างเมื่อปิดหน้าจอ คุณสามารถยกเว้น MiniRP จากการเพิ่มประสิทธิภาพแบตเตอรี่ได้</string>

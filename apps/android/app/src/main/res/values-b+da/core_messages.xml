@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Det interaktive svar er ikke længere tilgængeligt.</string>
     <string name="core_error_interaction_size">Dataene i det interaktive svar fylder for meget.</string>
     <string name="core_error_preset_setup">Færdiggør opsætningen af dit preset med PresetAgent, før du starter en chat.</string>
-    <string name="core_error_attachment_limit">Vælg op til 20 filer med en samlet størrelse på højst 16 MB.</string>
+    <string name="core_error_attachment_limit">Vælg højst 20 vedhæftede filer.</string>
     <string name="core_error_request_expired">Anmodningen er udløbet.</string>
     <string name="core_error_language">Vælg et visningssprog.</string>
     <string name="core_error_operation">MiniRP kunne ikke fuldføre handlingen.</string>

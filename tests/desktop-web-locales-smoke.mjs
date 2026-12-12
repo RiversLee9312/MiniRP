@@ -78,7 +78,10 @@ try {
     await settings.getByRole("button", { name: "Appearance and behavior", exact: true }).click();
     await settings.getByRole("button", { name: "Language", exact: true }).click();
     const updated = localeRequest(page, locale);
-    await settings.getByRole("combobox", { name: "Language", exact: true }).selectOption(locale);
+    const picker = settings.getByRole("combobox", { name: "Language", exact: true });
+    const languages = await picker.locator("option").evaluateAll(options => options.filter(o => o.lang).map(o => o.value));
+    assert.equal(new Set(languages).size, 50);
+    await picker.selectOption(locale);
     await updated;
     await page.locator(`html[lang="${locale}"]`).waitFor({ state: "attached" });
     await settings.locator(".dialog-header button").last().click();

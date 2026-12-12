@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktívna odpoveď už nie je dostupná.</string>
     <string name="core_error_interaction_size">Údaje interaktívnej odpovede sú príliš veľké.</string>
     <string name="core_error_preset_setup">Pred začatím četu dokončite nastavenie predvoľby pomocou PresetAgent.</string>
-    <string name="core_error_attachment_limit">Vyberte najviac 20 súborov s celkovou veľkosťou do 16 MB.</string>
+    <string name="core_error_attachment_limit">Vyberte najviac 20 príloh.</string>
     <string name="core_error_request_expired">Platnosť tejto požiadavky vypršala.</string>
     <string name="core_error_language">Vyberte jazyk zobrazenia.</string>
     <string name="core_error_operation">MiniRP túto akciu nedokázal dokončiť.</string>

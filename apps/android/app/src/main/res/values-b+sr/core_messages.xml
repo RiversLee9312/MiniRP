@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Интерактивни одговор више није доступан.</string>
     <string name="core_error_interaction_size">Подаци интерактивног одговора су превелики.</string>
     <string name="core_error_preset_setup">Довршите подешавање предлошка уз PresetAgent пре него што започнете разговор.</string>
-    <string name="core_error_attachment_limit">Изаберите до 20 датотека укупне величине до 16 MB.</string>
+    <string name="core_error_attachment_limit">Изаберите до 20 прилога.</string>
     <string name="core_error_request_expired">Овај захтев је истекао.</string>
     <string name="core_error_language">Изаберите језик приказа.</string>
     <string name="core_error_operation">MiniRP није могао да доврши ову радњу.</string>

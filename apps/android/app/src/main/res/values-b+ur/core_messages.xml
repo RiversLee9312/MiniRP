@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">انٹرایکٹو جواب اب دستیاب نہیں ہے۔</string>
     <string name="core_error_interaction_size">انٹرایکٹو جواب کا ڈیٹا بہت بڑا ہے۔</string>
     <string name="core_error_preset_setup">گفتگو شروع کرنے سے پہلے PresetAgent سے پیش سیٹ کی تیاری مکمل کریں۔</string>
-    <string name="core_error_attachment_limit">زیادہ سے زیادہ 20 فائلیں منتخب کریں، جن کا مجموعی سائز 16 ایم بی سے زیادہ نہ ہو۔</string>
+    <string name="core_error_attachment_limit">زیادہ سے زیادہ 20 منسلکات منتخب کریں۔</string>
     <string name="core_error_request_expired">اس درخواست کی مدت ختم ہو چکی ہے۔</string>
     <string name="core_error_language">ڈسپلے کی زبان منتخب کریں۔</string>
     <string name="core_error_operation">MiniRP یہ کارروائی مکمل نہیں کر سکا۔</string>

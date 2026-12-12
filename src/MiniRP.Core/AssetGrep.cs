@@ -12,7 +12,7 @@ internal static class AssetGrep
     private const int OutputLength = 6000;
     private const int MaxLineChars = 2 * 1024 * 1024;
 
-    private sealed record Row(int Position, string Text, int? Match);
+    private sealed record Row(long Position, string Text, int? Match);
 
     public static Task<JsonObject> Text(TextReader reader, JsonObject args, CancellationToken ct)
     {
@@ -34,9 +34,9 @@ internal static class AssetGrep
         var literal = args.GetBoolean("literal");
         var bytes = literal ? ParseHex(pattern) : [];
         var match = literal ? null : Compile(pattern, args.GetBoolean("ignore_case", true));
-        var from = Math.Clamp(args.GetInt32("from_offset"), 0, MessageAttachments.MaxAssetBytes);
+        var from = long.TryParse(args["from_offset"]?.ToString(), out var offset) ? Math.Max(0, offset) : 0;
         var start = from - Math.Min(Context(args), from / RowBytes) * RowBytes;
-        await using var stream = new AssetStream(asset, ct);
+        await using var stream = new AssetStream(asset, ct, limit: null);
         return await Search(RawRows(stream, start, from, bytes, match, ct), args, from, raw: true, ct);
     }
 
@@ -63,17 +63,17 @@ internal static class AssetGrep
         return Convert.FromHexString(string.Concat(parts));
     }
 
-    private static async Task<JsonObject> Search(IAsyncEnumerable<Row> rows, JsonObject args, int from, bool raw, CancellationToken ct)
+    private static async Task<JsonObject> Search(IAsyncEnumerable<Row> rows, JsonObject args, long from, bool raw, CancellationToken ct)
     {
         var context = Context(args);
         var limit = Math.Clamp(args.GetInt32("limit", 20), 1, 100);
         var preceding = new Queue<Row>();
         var output = new JsonArray();
-        var lastOutput = -1;
+        var lastOutput = -1L;
         var after = 0;
         var matched = 0;
         var available = OutputLength;
-        int? next = null;
+        long? next = null;
 
         void Print(Row row, int width)
         {
@@ -170,16 +170,16 @@ internal static class AssetGrep
         }
     }
 
-    private static async IAsyncEnumerable<Row> RawRows(Stream stream, int start, int from, byte[] literal, Func<string, int?>? regex,
+    private static async IAsyncEnumerable<Row> RawRows(Stream stream, long start, long from, byte[] literal, Func<string, int?>? regex,
         [EnumeratorCancellation] CancellationToken ct)
     {
         if (start > 0)
         {
-            var skip = new byte[Math.Min(65536, start)];
+            var skip = new byte[(int)Math.Min(65536, start)];
             var remaining = start;
             while (remaining > 0)
             {
-                var read = await stream.ReadAsync(skip.AsMemory(0, Math.Min(skip.Length, remaining)), ct);
+                var read = await stream.ReadAsync(skip.AsMemory(0, (int)Math.Min(skip.Length, remaining)), ct);
                 if (read == 0) yield break;
                 remaining -= read;
             }

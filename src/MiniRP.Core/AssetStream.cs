@@ -4,13 +4,15 @@ namespace MiniRP.Core;
 internal sealed class AssetStream : Stream
 {
     private readonly IAsyncEnumerator<byte[]> source;
+    private readonly long? limit;
     private ReadOnlyMemory<byte> pending;
     private long received;
 
-    public AssetStream(PluginRuntime.AssetContent asset, CancellationToken ct)
+    public AssetStream(PluginRuntime.AssetContent asset, CancellationToken ct, long? limit = MessageAttachments.MaxAssetBytes)
     {
-        if (asset.Length > MessageAttachments.MaxAssetBytes)
+        if (asset.Length > limit)
             throw new IOException("The Asset exceeds the supported size for this operation.");
+        this.limit = limit;
         source = asset.Chunks(ct).GetAsyncEnumerator(ct);
     }
 
@@ -25,7 +27,7 @@ internal sealed class AssetStream : Stream
                 if (!await source.MoveNextAsync()) break;
                 pending = source.Current;
                 received += pending.Length;
-                if (received > MessageAttachments.MaxAssetBytes)
+                if (received > limit)
                     throw new IOException("The Asset exceeds the supported size for this operation.");
             }
             var count = Math.Min(buffer.Length, pending.Length);

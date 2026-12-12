@@ -4,7 +4,6 @@ namespace MiniRP.Core;
 
 public sealed partial class AgentSession
 {
-    private const int CheckpointReadRounds = 30;
     private const string OverflowKey = "_archive/public/checkpoint/overflow";
     private const string SystemEventContinue = "Apply the preceding system instruction and respond as appropriate.";
     private const string FinishCheckpoint = "Write the final checkpoint as plain text now. Do not call more tools.";

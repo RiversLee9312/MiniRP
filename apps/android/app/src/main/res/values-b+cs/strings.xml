@@ -137,7 +137,7 @@
     <string name="internal_memory">Historie a archivy agenta</string>
     <string name="add_attachment">Přidat přílohu</string>
     <string name="remove_attachment">Odebrat %1$s</string>
-    <string name="attachment_too_large">Celková velikost příloh může být nejvýše 16 MB.</string>
+    <string name="attachment_quote_too_long">Citace je příliš dlouhá.</string>
     <string name="attachment_type_unsupported">Tento protokol modelu neumí odesílat tento typ přílohy.</string>
     <string name="attachment_read_failed">Přílohu se nepodařilo přečíst.</string>
     <string name="agentic_search">Vyhledávání agentem</string>
@@ -220,7 +220,7 @@
     <string name="background_turns_interrupted">Odpověď byla přerušena. Povolte odpovědi na pozadí, aby se příští odpověď mohla dokončit i po opuštění MiniRP.</string>
     <string name="background_turns_enable">Povolit</string>
     <string name="background_turns_later">Teď ne</string>
-    <string name="background_turn_running">MiniRP vytváří odpověď</string>
+    <string name="background_turn_running">V běhu</string>
     <string name="background_turn_battery">Optimalizace baterie</string>
     <string name="background_turn_battery_exempt">MiniRP má v Androidu výjimku z optimalizace baterie.</string>
     <string name="background_turn_battery_description">Pokud se odpovědi po zhasnutí displeje zastavují, můžete pro MiniRP vypnout optimalizaci baterie.</string>

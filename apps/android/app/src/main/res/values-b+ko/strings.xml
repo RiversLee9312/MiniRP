@@ -137,7 +137,7 @@
     <string name="internal_memory">에이전트 기록 및 보관함</string>
     <string name="add_attachment">첨부 파일 추가</string>
     <string name="remove_attachment">%1$s 제거</string>
-    <string name="attachment_too_large">첨부 파일의 총 크기는 16MB 이하여야 합니다.</string>
+    <string name="attachment_quote_too_long">인용문이 너무 깁니다.</string>
     <string name="attachment_type_unsupported">이 모델 프로토콜은 이 유형의 첨부 파일을 보낼 수 없습니다.</string>
     <string name="attachment_read_failed">첨부 파일을 읽을 수 없습니다.</string>
     <string name="agentic_search">에이전트 검색</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">응답이 중단되었습니다. 백그라운드 응답을 켜면 다음에는 MiniRP를 벗어나도 응답을 계속 생성할 수 있습니다.</string>
     <string name="background_turns_enable">켜기</string>
     <string name="background_turns_later">나중에</string>
-    <string name="background_turn_running">MiniRP가 응답을 생성하는 중</string>
+    <string name="background_turn_running">작업 중</string>
     <string name="background_turn_battery">배터리 최적화</string>
     <string name="background_turn_battery_exempt">MiniRP는 Android 배터리 최적화에서 제외되어 있습니다.</string>
     <string name="background_turn_battery_description">화면을 끄면 응답이 중단되는 경우 MiniRP를 배터리 최적화에서 제외할 수 있습니다.</string>

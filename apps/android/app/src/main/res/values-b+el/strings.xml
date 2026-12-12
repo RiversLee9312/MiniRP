@@ -137,7 +137,7 @@
     <string name="internal_memory">Ιστορικό και αρχεία πράκτορα</string>
     <string name="add_attachment">Προσθήκη συνημμένου</string>
     <string name="remove_attachment">Αφαίρεση %1$s</string>
-    <string name="attachment_too_large">Το συνολικό μέγεθος των συνημμένων πρέπει να είναι έως 16 MB.</string>
+    <string name="attachment_quote_too_long">Το απόσπασμα είναι πολύ μεγάλο.</string>
     <string name="attachment_type_unsupported">Αυτό το πρωτόκολλο μοντέλου δεν μπορεί να στείλει αυτόν τον τύπο συνημμένου.</string>
     <string name="attachment_read_failed">Δεν ήταν δυνατή η ανάγνωση του συνημμένου.</string>
     <string name="agentic_search">Αναζήτηση μέσω πράκτορα</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Μια απάντηση διακόπηκε. Ενεργοποίησε τις απαντήσεις στο παρασκήνιο για να μπορεί να ολοκληρωθεί η επόμενη όταν βγεις από το MiniRP.</string>
     <string name="background_turns_enable">Ενεργοποίηση</string>
     <string name="background_turns_later">Όχι τώρα</string>
-    <string name="background_turn_running">Το MiniRP δημιουργεί μια απάντηση</string>
+    <string name="background_turn_running">Ενεργό</string>
     <string name="background_turn_battery">Βελτιστοποίηση μπαταρίας</string>
     <string name="background_turn_battery_exempt">Το MiniRP εξαιρείται από τη βελτιστοποίηση μπαταρίας του Android.</string>
     <string name="background_turn_battery_description">Αν οι απαντήσεις διακόπτονται όταν σβήνει η οθόνη, μπορείς να εξαιρέσεις το MiniRP από τη βελτιστοποίηση μπαταρίας.</string>

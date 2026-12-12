@@ -35,6 +35,11 @@ const answerStatus = "I’ll ask Ada where she last saw it.\n" + Array.from({ le
 const worldQuestion = "Should the lookout signal the ship?";
 let worldAnswerReceived = false;
 let diagnosticReceived = false;
+let allowFinalReply;
+const finalReply = new Promise(resolve => { allowFinalReply = resolve; });
+const progressText = "I’ll check where Ada last saw it.";
+const ask = Promise.withResolvers();
+const unfinished = "Keep this unsent while I decide.";
 let allowAcknowledgement;
 const acknowledgement = new Promise(resolve => { allowAcknowledgement = resolve; });
 let allowResume;
@@ -105,37 +110,44 @@ const endpoint = createServer(async (request, response) => {
           call = ["update_copilot_status", { text: status }];
           break;
         case 2:
-          call = ["ask_question", { question: scenePrompt, options }];
+          await ask.promise;
+          call = ["ask_question", { question: scenePrompt + "\n\n" +
+            options.map(({ label }, i) => String.fromCharCode(65 + i) + ". " + label).join("\n"), options }];
           break;
         case 3:
           assert.match(text, /The player answered this story question/);
           assert.match(text, /Ask Ada/);
+          assert.ok(!text.includes(unfinished));
           await acknowledgement;
           assert.ok(responseId);
-          call = ["update_copilot_status", { text: answerStatus, style: "full", response_id: responseId }];
+          call = ["update_copilot_status", { text: progressText, style: "compact", response_id: responseId }];
           break;
         case 4:
-          call = ["chat_send", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
+          await finalReply;
+          call = ["update_copilot_status", { text: answerStatus, style: "full", response_id: responseId }];
           break;
         case 5:
+          call = ["chat_send", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
+          break;
+        case 6:
           await resume;
           firstBarrier = responseId;
           call = ["resume_room", { response_id: responseId }];
           break;
-        case 6:
+        case 7:
           assert.match(text, /Try the bridge/);
           assert.match(text, /route-notes\.txt/);
           await steerAcknowledgement;
           assert.ok(responseId);
-          call = ["update_copilot_status", { text: "I’ll head to the bridge.", style: "full", response_id: responseId }];
-          break;
-        case 7:
-          call = ["chat_join", { chat: bridge }];
+          call = ["update_copilot_status", { text: "I’ll head to the bridge.", style: "compact", response_id: responseId }];
           break;
         case 8:
-          call = ["chat_send", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
+          call = ["chat_join", { chat: bridge }];
           break;
         case 9:
+          call = ["chat_send", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
+          break;
+        case 10:
           call = ["resume_room", { response_id: responseId }];
           break;
       }
@@ -220,11 +232,18 @@ try {
     await page.getByRole("button", { name: "Test room", exact: true }).click();
   }
   const preview = page.locator(".copilot-window");
-  await page.locator('main[data-copilot-camera="true"] .composer').getByText(scenePrompt).waitFor();
+  const draftInput = page.locator('main[data-copilot-camera="true"] .composer textarea');
+  await draftInput.fill(unfinished);
+  await draftInput.evaluate(field => field.setSelectionRange(2, 6));
+  ask.resolve();
+  await page.locator('main[data-copilot-camera="true"] .composer').getByRole('heading', { name: scenePrompt }).waitFor();
+  assert.deepEqual(await draftInput.evaluate(field => [field.value, field.selectionStart, field.selectionEnd,
+    field === document.activeElement]), [unfinished, 2, 6, true]);
   await capture("web-copilot-default-open");
   const hint = page.locator(".notice").filter({ hasText: "Take part in the story through Copilot." });
   await page.getByRole("button", { name: "Minimize Copilot", exact: true }).click();
-  await preview.getByText(scenePrompt).waitFor();
+  await preview.locator(".copilot-window-preview").filter({ visible: true }).waitFor();
+  assert.equal(await preview.locator(".copilot-window-preview").getAttribute("aria-label"), scenePrompt);
   await hint.waitFor();
   await capture("web-copilot-first-minimize");
   await hint.getByRole("button", { name: "Close", exact: true }).click();
@@ -343,6 +362,7 @@ try {
   await choices.nth(0).click();
   const pending = page.locator(".copilot-status-pending");
   await pending.waitFor();
+  assert.equal(await draftInput.inputValue(), unfinished);
   await page.locator(".copilot-response-placeholder").waitFor();
   assert.ok(await pending.evaluate(element => {
     const content = element.querySelector(".copilot-activity-label").getBoundingClientRect();
@@ -351,6 +371,10 @@ try {
   }));
   await capture("web-copilot-answer-pending");
   allowAcknowledgement();
+  await page.locator('.composer .copilot-update[data-style="compact"]').getByText(progressText, { exact: true }).waitFor();
+  assert.ok(await pending.isVisible());
+  assert.equal(await page.locator(".copilot-response-placeholder,.copilot-full-reply").count(), 0);
+  allowFinalReply();
   await page.locator(".transcript").getByText("Ada, where is the key?", { exact: true }).waitFor();
   await page.locator(".composer").getByText(answerStatus, { exact: true }).waitFor();
   await page.locator(".copilot-response-placeholder").waitFor({ state: "hidden" });
@@ -388,18 +412,20 @@ try {
   });
   const fileChip = page.locator(".composer").getByRole("button", { name: "Preview route-notes.txt" });
   await fileChip.waitFor();
+  assert.equal(await steer.inputValue(), unfinished);
   await steer.fill("Try the bridge");
   const [queued] = await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === "/api/command" &&
     response.request().postDataJSON()?.op === "copilot_input"), steer.press("Enter")]);
   assert.ok(queued.ok());
   await waitingLabel.waitFor();
-  assert.equal(turn, 6, "Copilot must wait for the characters before processing the queued message.");
+  assert.equal(turn, 7, "Copilot must wait for the characters before processing the queued message.");
   allowCharacters();
   await page.locator(".composer-actions .copilot-status-pending").waitFor();
   allowSteer();
   await page.getByRole("heading", { name: bridgeName, exact: true }).waitFor();
   await page.locator(".transcript").getByText("I reach the bridge.", { exact: true }).waitFor();
   await pending.waitFor({ state: "hidden" });
+  await page.locator('.composer .copilot-update[data-style="compact"]').getByText("I’ll head to the bridge.").waitFor();
   const playerMessage = page.locator(".transcript [data-copy-message]").filter({ hasText: "I reach the bridge." });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await playerMessage.click({ button: "right" });
@@ -529,7 +555,9 @@ try {
   console.error("Local command results:", operations);
   throw error;
 } finally {
+  ask.resolve();
   allowAcknowledgement();
+  allowFinalReply();
   allowResume();
   allowCharacters();
   allowSteer();

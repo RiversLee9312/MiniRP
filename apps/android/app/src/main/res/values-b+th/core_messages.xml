@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">การตอบกลับแบบโต้ตอบนี้ใช้ไม่ได้แล้ว</string>
     <string name="core_error_interaction_size">ข้อมูลของการตอบกลับแบบโต้ตอบมีขนาดใหญ่เกินไป</string>
     <string name="core_error_preset_setup">ตั้งค่าพรีเซ็ตด้วย PresetAgent ให้เสร็จก่อนเริ่มแชท</string>
-    <string name="core_error_attachment_limit">เลือกได้ไม่เกิน 20 ไฟล์ โดยขนาดรวมไม่เกิน 16 MB</string>
+    <string name="core_error_attachment_limit">เลือกไฟล์แนบได้สูงสุด 20 รายการ</string>
     <string name="core_error_request_expired">คำขอนี้หมดอายุแล้ว</string>
     <string name="core_error_language">เลือกภาษาที่ใช้แสดงผล</string>
     <string name="core_error_operation">MiniRP ทำการดำเนินการนี้ไม่สำเร็จ</string>

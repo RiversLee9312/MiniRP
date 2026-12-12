@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">このインタラクティブな返信は利用できなくなりました。</string>
     <string name="core_error_interaction_size">インタラクティブな返信のデータが大きすぎます。</string>
     <string name="core_error_preset_setup">チャットを開始する前に、PresetAgentでプリセットの設定を完了してください。</string>
-    <string name="core_error_attachment_limit">合計16 MB以内で、最大20個のファイルを選択してください。</string>
+    <string name="core_error_attachment_limit">添付は最大20件まで選択できます。</string>
     <string name="core_error_request_expired">このリクエストの有効期限が切れました。</string>
     <string name="core_error_language">表示言語を選択してください。</string>
     <string name="core_error_operation">MiniRPでこの操作を完了できませんでした。</string>

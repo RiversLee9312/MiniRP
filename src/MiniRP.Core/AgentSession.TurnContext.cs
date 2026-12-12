@@ -167,11 +167,11 @@ public sealed partial class AgentSession
             return (messages, estimatedInput);
         }
 
-        public bool FitCheckpointBatch(JsonArray definitions, int firstResult, bool reachedRoundLimit)
+        public bool FitCheckpointBatch(JsonArray definitions, int firstResult)
         {
             int Measure() => Model.EstimateInput(Prompt(Working, summary), definitions);
             var target = Budget.Capacity - CheckpointReserve(Budget);
-            if (!reachedRoundLimit && Measure() <= target) return false;
+            if (Measure() <= target) return false;
 
             var results = Working.Skip(firstResult).OfType<JsonObject>().Where(message => message.GetString("role") == "tool")
                 .Select(message => (Message: message, Text: message.GetString("content"))).ToArray();

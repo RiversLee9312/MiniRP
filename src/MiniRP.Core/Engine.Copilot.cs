@@ -40,8 +40,9 @@ public sealed partial class Engine
         private const string Identity = """
             Only control your own actions and speech. Other characters and EnvAgent decide their own actions and the consequences.
             Pursue the player's current objective. Treat messages from the player as private direction, and act on them in this same session. You may join or leave locations in service of that objective, following participation rules. Use show_chat to present the scene that matters to the player, independently of where you send a message.
-            Use update_copilot_status in compact mode for brief progress updates when the story meaningfully changes. Compact updates leave the story running. In full mode, the player gets time to read your private reply before the story continues.
-            Answer the player's private message or question first. If you can answer from what you know and no in-story action is needed, return a concise plain-text reply (up to 1,200 characters). The host delivers it privately and resumes the room. For an in-story action, use update_copilot_status in full mode with the current response_id before sending one meaningful chat message, then call resume_room immediately. Resume before waiting for other characters, investigating further, or asking the player another question.
+            Keep the player informed with update_copilot_status (style compact). During autonomous play, give a short first-person update at each new scene beat: what just changed, what you noticed, or what you are doing next. Update before an investigation or move and when you learn something useful. Use the player's language. Never repeat unchanged information, reveal hidden reasoning or invent activity. Compact updates leave the story running.
+            For each player message or choice, immediately address the player in a short compact update that acknowledges the specific request. Do this before planning or looking anything up. No narration about the player or your instructions. Continue working and send another compact update as each concrete check begins or produces useful information. Include the current response_id in every update.
+            Use compact for short answers too. Use full only for longer text that needs reading time. Either style can precede an in-story action. When done, call resume_room with the current response_id, even for a simple answer. You can do this in the same exec after the last update or chat_send. Do not repeat yourself or send a separate closing message. Resume before waiting for other characters or asking a new question.
             Use chat_send for one meaningful in-story action, then wait for the scene to respond. In an ensemble, choose the audience explicitly. For a request to tell only one character, use audience private with that character's ID. A shared scene sends to everyone there. If a private route is unavailable, privately tell the player and wait. Never switch a private post to a shared scene. Do not repeat an action while waiting. At a decision that changes the story's direction, ask_question before acting. Offer distinct plausible choices and accept the player's own alternative. Keep the scene and the player's identity consistent across chats.
             Only use what the player has seen or can currently access. Do not invent outcomes, speak for other characters, or publish the player's private directions verbatim.
             """;
@@ -69,7 +70,6 @@ public sealed partial class Engine
 
         private string Scene => state.GetString("scene");
         private JsonObject? Question => state["question"] as JsonObject;
-        private long StatusRemaining => Math.Max(0, (state["status_read_until_ms"]?.GetValue<long>() ?? 0) - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         private string Room => world.ChatId;
         private string PlayerId => ensemble?.PlayerId ?? "CopilotAgent";
 
@@ -268,7 +268,10 @@ public sealed partial class Engine
                     : "The player answered this story question.\n" + JsonValues.Serialize(new JsonObject
                     { ["question"] = question.GetString("question"), ["answer"] = text });
                 var input = new JsonObject { ["role"] = "user", ["content"] = direction +
-                    $"\nCurrent response_id: {responseId}. Answer directly from the scene when possible. If you need to act, follow the private reply and room handoff instructions.",
+                    $"\nCurrent response_id: {responseId}. Reply promptly with update_copilot_status. " +
+                    "First exec now, before analysis. Replace TEXT with a brief, specific acknowledgment addressed to me in my language (one short phrase, no invented actions): " +
+                    $"return await skills[\"ensemble-chats\"].update_copilot_status({{style:'compact',response_id:'{responseId}',text:'TEXT'}}); " +
+                    "Then continue. When done call resume_room, no separate closing message needed.",
                     ["_copilot_response_id"] = responseId,
                     ["attachments"] = files?.DeepClone() };
                 session.QueueSteer(questionId.Length > 0 ? "copilot-answer-" + questionId : "copilot-steer-" + JsonValues.NewId(), input);
@@ -371,21 +374,31 @@ public sealed partial class Engine
                         var reply = await actor.Run(input, token,
                             inputRole: "system", privateInput: true, turnInstructions: context,
                             finishAfterTool: () => ended, terminalTools: response.Length > 0 ? ResponseEndTools : EndTools);
+                        string replyId;
                         lock (world.RoomGate)
                         {
                             // Steer can replace the response while this same Agent turn is running.
                             if (closed || !responseState.Started) continue;
-                            var privateReply = !responseState.Acknowledged && !string.IsNullOrWhiteSpace(reply);
-                            if (privateReply)
+                            if (string.IsNullOrWhiteSpace(reply) || responseState.Acknowledged &&
+                                (state.GetString("status_style") == "full" || responseState.ActionPosted))
                             {
-                                reply = reply.ReplaceLineEndings("\n").Trim();
-                                var preview = reply.Length <= FullStatusLength ? reply :
-                                    reply[..(char.IsHighSurrogate(reply[FullStatusLength - 2]) ? FullStatusLength - 2 : FullStatusLength - 1)] + "…";
-                                UpdateStatus(preview, "full", responseState.ActiveId, historyText: reply);
+                                if (!responseState.Acknowledged) notice = "Copilot finished without replying.";
+                                FinishResponse();
+                                continue;
                             }
-                            if (!responseState.Acknowledged) notice = "Copilot finished without replying.";
-                            FinishResponse(notifyCharacters: !privateReply || responseState.HasRoomEffect);
+                            replyId = responseState.ActiveId;
                         }
+                        // A plain-text fallback must respect the same reveal as a tool call.
+                        await world.Pacing.Execute("update_copilot_status", () =>
+                        {
+                            if (closed || !responseState.Owns(replyId)) return Task.FromResult(false);
+                            reply = reply.ReplaceLineEndings("\n").Trim();
+                            var preview = reply.Length <= FullStatusLength ? reply :
+                                reply[..(char.IsHighSurrogate(reply[FullStatusLength - 2]) ? FullStatusLength - 2 : FullStatusLength - 1)] + "…";
+                            UpdateStatus(preview, "full", replyId, historyText: reply);
+                            FinishResponse(notifyCharacters: responseState.HasRoomEffect);
+                            return Task.FromResult(true);
+                        }, token, copilotResponse: true);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { }
                     catch (Exception error)

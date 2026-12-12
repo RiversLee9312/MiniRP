@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">ইন্টার‌্যাক্টিভ উত্তরটি আর পাওয়া যাচ্ছে না।</string>
     <string name="core_error_interaction_size">ইন্টার‌্যাক্টিভ উত্তরের ডেটা খুব বড়।</string>
     <string name="core_error_preset_setup">চ্যাট শুরু করার আগে PresetAgent দিয়ে প্রিসেট সেটআপ শেষ করুন।</string>
-    <string name="core_error_attachment_limit">মোট ১৬ এমবির মধ্যে সর্বোচ্চ ২০টি ফাইল বেছে নিন।</string>
+    <string name="core_error_attachment_limit">সর্বোচ্চ ২০টি সংযুক্তি বেছে নিন।</string>
     <string name="core_error_request_expired">এই অনুরোধের মেয়াদ শেষ হয়েছে।</string>
     <string name="core_error_language">প্রদর্শনের ভাষা বেছে নিন।</string>
     <string name="core_error_operation">MiniRP এই কাজটি সম্পূর্ণ করতে পারেনি।</string>

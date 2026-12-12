@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">यह इंटरैक्टिव जवाब अब उपलब्ध नहीं है।</string>
     <string name="core_error_interaction_size">इंटरैक्टिव जवाब का डेटा बहुत बड़ा है।</string>
     <string name="core_error_preset_setup">चैट शुरू करने से पहले PresetAgent की मदद से प्रीसेट का सेटअप पूरा करें।</string>
-    <string name="core_error_attachment_limit">ज़्यादा से ज़्यादा 20 फ़ाइलें चुनें। उनका कुल आकार 16 एमबी से अधिक न हो।</string>
+    <string name="core_error_attachment_limit">ज़्यादा से ज़्यादा 20 अटैचमेंट चुनें।</string>
     <string name="core_error_request_expired">इस अनुरोध की समय सीमा समाप्त हो गई है।</string>
     <string name="core_error_language">इंटरफ़ेस की भाषा चुनें।</string>
     <string name="core_error_operation">MiniRP यह काम पूरा नहीं कर सका।</string>

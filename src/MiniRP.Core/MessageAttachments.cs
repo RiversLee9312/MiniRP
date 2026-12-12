@@ -4,10 +4,8 @@ namespace MiniRP.Core;
 
 internal sealed class MessageAttachments(string root)
 {
-    public const int MaxBytes = 16_000_000;
     public const int MaxAssetBytes = 128 * 1024 * 1024;
     private const int MaxQuoteLength = 32_768;
-    private const int GeminiMaxBytes = 14_000_000;
     internal const string AssetPrefix = "minirp://assets/minirp.attachments/";
 
     internal static bool IsAttachmentUrl(string url) =>
@@ -72,7 +70,6 @@ internal sealed class MessageAttachments(string root)
     public void ValidateAssets(JsonArray attachments)
     {
         if (attachments.Count > 20) throw new InvalidOperationException("Too many attachments.");
-        long total = 0;
         foreach (var item in attachments)
         {
             if (IsQuote(item))
@@ -83,40 +80,27 @@ internal sealed class MessageAttachments(string root)
             var info = FileFor(item);
             if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.Length == 0)
                 throw new FileNotFoundException("The original attachment is unavailable.");
-            if ((total += info.Length) > MaxAssetBytes)
-                throw new InvalidOperationException("Attachments exceed the workspace resource limit.");
         }
     }
 
     public void Validate(JsonArray attachments, Provider provider)
     {
-        long total = 0;
-        if (attachments.Count > 20)
-        {
-            throw new InvalidOperationException("Too many attachments.");
-        }
+        ValidateAssets(attachments);
         foreach (var item in attachments)
         {
-            if (IsQuote(item))
-            {
-                ValidateQuote(item);
-                continue;
-            }
+            if (IsQuote(item)) continue;
             if (!Supports(provider, Mime(item)))
             {
                 throw new InvalidOperationException("This model protocol cannot send this type of attachment.");
-            }
-            total += FileFor(item).Length;
-            if (total > Budget(provider.Protocol))
-            {
-                throw new InvalidOperationException("Attachments exceed this protocol's inline upload limit.");
             }
         }
     }
 
     public Dictionary<JsonNode, List<Media>> Resolve(JsonArray messages, Provider provider, bool includeData = true)
     {
-        var remaining = Budget(provider.Protocol);
+        // Bound the combined Base64 and JSON allocations across the entire request.
+        // Stored resources and streamed reads do not consume this budget.
+        long remaining = 64 * 1024 * 1024;
         var result = new Dictionary<JsonNode, List<Media>>(ReferenceEqualityComparer.Instance);
         foreach (var message in messages.Reverse().OfType<JsonObject>())
         {
@@ -134,11 +118,12 @@ internal sealed class MessageAttachments(string root)
                     continue;
                 }
                 var source = FileFor(file);
-                if (!source.Exists || source.Length > remaining)
+                if (!source.Exists || (source.Attributes & FileAttributes.ReparsePoint) != 0)
                 {
                     continue;
                 }
-                remaining -= (int)source.Length;
+                if (includeData && (remaining -= source.Length) < 0)
+                    throw new InvalidOperationException("Inline media exceeds 64 MiB. Use a smaller sample or read the asset in chunks.");
                 media.Add(new(file.GetString("name"), mime, Format(mime),
                     includeData ? Convert.ToBase64String(File.ReadAllBytes(source.FullName)) : ""));
             }
@@ -148,7 +133,6 @@ internal sealed class MessageAttachments(string root)
     }
 
     internal FileInfo FileFor(JsonNode? file) => new(Path.Combine(root, Workspace.Safe(file.GetString("id"))));
-    internal static int Budget(string protocol) => protocol == "gemini" ? GeminiMaxBytes : MaxBytes;
 
     public static string Text(JsonNode? message, string? original = null)
     {

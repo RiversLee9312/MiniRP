@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">S’ha interromput una resposta. Activa les respostes en segon pla perquè la següent pugui acabar encara que surtis de MiniRP.</string>
     <string name="background_turns_enable">Activa</string>
     <string name="background_turns_later">Ara no</string>
-    <string name="background_turn_running">MiniRP està preparant una resposta</string>
+    <string name="background_turn_running">En curs</string>
     <string name="background_turn_battery">Optimització de la bateria</string>
     <string name="background_turn_battery_exempt">MiniRP està exempt de l’optimització de la bateria d’Android.</string>
     <string name="background_turn_battery_description">Si les respostes s’aturen amb la pantalla apagada, pots permetre que MiniRP funcioni sense optimització de la bateria.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Historial i arxius de l’agent</string>
     <string name="add_attachment">Afegeix un adjunt</string>
     <string name="remove_attachment">Elimina %1$s</string>
-    <string name="attachment_too_large">La mida total dels adjunts no pot superar els 16 MB.</string>
+    <string name="attachment_quote_too_long">La citació és massa llarga.</string>
     <string name="attachment_type_unsupported">El protocol d’aquest model no pot enviar aquest tipus d’adjunt.</string>
     <string name="attachment_read_failed">No s’ha pogut llegir l’adjunt.</string>
     <string name="agentic_search">Agent de cerca</string>

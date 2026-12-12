@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Odpoveď bola prerušená. Povoľte odpovede na pozadí, aby sa ďalšia mohla dokončiť po opustení MiniRP.</string>
     <string name="background_turns_enable">Povoliť</string>
     <string name="background_turns_later">Teraz nie</string>
-    <string name="background_turn_running">MiniRP vytvára odpoveď</string>
+    <string name="background_turn_running">V behu</string>
     <string name="background_turn_battery">Optimalizácia batérie</string>
     <string name="background_turn_battery_exempt">Optimalizácia batérie Androidu sa na MiniRP nevzťahuje.</string>
     <string name="background_turn_battery_description">Ak sa odpovede pri vypnutej obrazovke zastavujú, povoľte aplikácii MiniRP pracovať bez optimalizácie batérie.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">História a archívy agentov</string>
     <string name="add_attachment">Pridať prílohu</string>
     <string name="remove_attachment">Odstrániť %1$s</string>
-    <string name="attachment_too_large">Celková veľkosť príloh nesmie presiahnuť 16 MB.</string>
+    <string name="attachment_quote_too_long">Citát je príliš dlhý.</string>
     <string name="attachment_type_unsupported">Protokol tohto modelu nepodporuje odosielanie tohto typu prílohy.</string>
     <string name="attachment_read_failed">Prílohu sa nepodarilo prečítať.</string>
     <string name="agentic_search">Vyhľadávací agent</string>

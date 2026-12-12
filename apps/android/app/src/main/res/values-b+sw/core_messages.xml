@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Jibu shirikishi halipatikani tena.</string>
     <string name="core_error_interaction_size">Data ya jibu shirikishi ni kubwa mno.</string>
     <string name="core_error_preset_setup">Maliza kuweka mpangilio wa awali ukitumia PresetAgent kabla ya kuanza mazungumzo.</string>
-    <string name="core_error_attachment_limit">Chagua hadi faili 20 zenye ukubwa wa jumla usiozidi MB 16.</string>
+    <string name="core_error_attachment_limit">Chagua hadi viambatisho 20.</string>
     <string name="core_error_request_expired">Muda wa ombi hili umeisha.</string>
     <string name="core_error_language">Chagua lugha ya kuonyesha.</string>
     <string name="core_error_operation">MiniRP haikuweza kukamilisha kitendo hiki.</string>

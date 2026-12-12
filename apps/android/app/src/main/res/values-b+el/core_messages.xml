@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Η διαδραστική απάντηση δεν είναι πλέον διαθέσιμη.</string>
     <string name="core_error_interaction_size">Τα δεδομένα της διαδραστικής απάντησης είναι πολύ μεγάλα.</string>
     <string name="core_error_preset_setup">Ολοκληρώστε τη ρύθμιση της προεπιλογής με το PresetAgent πριν ξεκινήσετε συνομιλία.</string>
-    <string name="core_error_attachment_limit">Επιλέξτε έως 20 αρχεία με συνολικό μέγεθος έως 16 MB.</string>
+    <string name="core_error_attachment_limit">Επιλέξτε έως 20 συνημμένα.</string>
     <string name="core_error_request_expired">Αυτό το αίτημα έχει λήξει.</string>
     <string name="core_error_language">Επιλέξτε γλώσσα εμφάνισης.</string>
     <string name="core_error_operation">Το MiniRP δεν μπόρεσε να ολοκληρώσει αυτή την ενέργεια.</string>

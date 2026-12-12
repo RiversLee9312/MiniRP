@@ -137,7 +137,7 @@
     <string name="internal_memory">Agentin historia ja arkistot</string>
     <string name="add_attachment">Lisää liite</string>
     <string name="remove_attachment">Poista %1$s</string>
-    <string name="attachment_too_large">Liitteiden koko saa olla yhteensä enintään 16 Mt.</string>
+    <string name="attachment_quote_too_long">Lainaus on liian pitkä.</string>
     <string name="attachment_type_unsupported">Tämä malliprotokolla ei voi lähettää tämän tyyppistä liitettä.</string>
     <string name="attachment_read_failed">Liitettä ei voitu lukea.</string>
     <string name="agentic_search">Agenttihaku</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Vastauksen luonti keskeytyi. Ota taustavastaukset käyttöön, jotta seuraava vastaus voi valmistua MiniRP:stä poistumisen jälkeen.</string>
     <string name="background_turns_enable">Ota käyttöön</string>
     <string name="background_turns_later">Ei nyt</string>
-    <string name="background_turn_running">MiniRP luo vastausta</string>
+    <string name="background_turn_running">Käynnissä</string>
     <string name="background_turn_battery">Akun optimointi</string>
     <string name="background_turn_battery_exempt">MiniRP on vapautettu Androidin akun optimoinnista.</string>
     <string name="background_turn_battery_description">Jos vastaukset keskeytyvät näytön sammuessa, voit vapauttaa MiniRP:n akun optimoinnista.</string>

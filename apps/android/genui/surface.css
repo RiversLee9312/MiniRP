@@ -12,6 +12,10 @@
     font-family: inherit;
 }
 
+html.read-only :is(button, input, select, textarea, a[href], [contenteditable], [role="button"], [role="switch"]) {
+    interactivity: inert;
+}
+
 html[data-host="desktop"] :where(.openui-table-container, .openui-intelligent-markdown-table-scroll, pre) {
     overscroll-behavior-inline: contain;
 }

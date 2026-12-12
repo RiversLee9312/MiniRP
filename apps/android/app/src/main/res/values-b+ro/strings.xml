@@ -137,7 +137,7 @@
     <string name="internal_memory">Istoricul și arhivele agentului</string>
     <string name="add_attachment">Adaugă atașament</string>
     <string name="remove_attachment">Elimină %1$s</string>
-    <string name="attachment_too_large">Dimensiunea totală a atașamentelor nu poate depăși 16 MB.</string>
+    <string name="attachment_quote_too_long">Citatul este prea lung.</string>
     <string name="attachment_type_unsupported">Acest protocol de model nu poate trimite acest tip de atașament.</string>
     <string name="attachment_read_failed">Atașamentul nu a putut fi citit.</string>
     <string name="agentic_search">Căutare prin agent</string>
@@ -218,7 +218,7 @@
     <string name="background_turns_interrupted">Un răspuns a fost întrerupt. Activează răspunsurile în fundal pentru ca următorul să se poată termina după ce părăsești MiniRP.</string>
     <string name="background_turns_enable">Activează</string>
     <string name="background_turns_later">Nu acum</string>
-    <string name="background_turn_running">MiniRP generează un răspuns</string>
+    <string name="background_turn_running">În curs</string>
     <string name="background_turn_battery">Optimizarea bateriei</string>
     <string name="background_turn_battery_exempt">MiniRP este exceptată de la optimizarea bateriei din Android.</string>
     <string name="background_turn_battery_description">Dacă răspunsurile se întrerup când ecranul se stinge, poți exclude MiniRP de la optimizarea bateriei.</string>

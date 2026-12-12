@@ -137,7 +137,7 @@
     <string name="internal_memory">Agenthistorikk og arkiver</string>
     <string name="add_attachment">Legg til vedlegg</string>
     <string name="remove_attachment">Fjern %1$s</string>
-    <string name="attachment_too_large">Vedlegg kan være maksimalt 16 MB totalt.</string>
+    <string name="attachment_quote_too_long">Sitatet er for langt.</string>
     <string name="attachment_type_unsupported">Denne modellprotokollen kan ikke sende denne typen vedlegg.</string>
     <string name="attachment_read_failed">Kunne ikke lese vedlegget.</string>
     <string name="agentic_search">Agentsøk</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Et svar ble avbrutt. Slå på svar i bakgrunnen slik at neste svar kan bli ferdig når du forlater MiniRP.</string>
     <string name="background_turns_enable">Slå på</string>
     <string name="background_turns_later">Ikke nå</string>
-    <string name="background_turn_running">MiniRP genererer et svar</string>
+    <string name="background_turn_running">I gang</string>
     <string name="background_turn_battery">Batterioptimalisering</string>
     <string name="background_turn_battery_exempt">MiniRP er unntatt fra batterioptimalisering i Android.</string>
     <string name="background_turn_battery_description">Hvis svar stopper når skjermen slås av, kan du unnta MiniRP fra batterioptimalisering.</string>

@@ -128,7 +128,9 @@ internal fun OpenUiReply(
     }
 
     fun handleMessage(message: JSONObject) {
-        when (message.optString("type")) {
+        val type = message.optString("type")
+        if (hasPreview && !expanded && (type == "state" || type == "reply" || type == "link")) return
+        when (type) {
             "height" -> measuredHeight = message.optInt("height", 120).coerceAtLeast(1)
             "rendered" -> {
                 loaded = true
@@ -273,6 +275,7 @@ private fun OpenUiWebView(
             locale,
             theme,
             expanded,
+            previewOnly,
         ) {
             openUiPayload(
                 block.openUi.orEmpty(), block.openUiState?.let(::JSONObject), block.openUiRevision,
@@ -280,6 +283,7 @@ private fun OpenUiWebView(
             )
                 .put("streaming", block.streaming)
                 .put("expanded", expanded)
+                .put("readOnly", previewOnly)
                 .toString()
         }
     AndroidView(
@@ -288,6 +292,7 @@ private fun OpenUiWebView(
         update = { slot ->
             slot.setPreviewOnly(previewOnly)
             val page = slot.bind(viewKey, expanded, pages, toolPresentation, onMessage)
+            page.previewOnly = previewOnly
             page.ownsVerticalScroll = expanded
             page.setMediaReader(if (toolPresentation) null
                 else displayAssets?.let { assets -> { url -> assets.openMedia(block.id, url) } }

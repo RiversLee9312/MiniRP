@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ఒక జవాబు మధ్యలో ఆగిపోయింది. MiniRP నుంచి బయటకు వెళ్లినా తర్వాతి జవాబు పూర్తవడానికి నేపథ్య జవాబులను ఆన్ చేయండి.</string>
     <string name="background_turns_enable">ఆన్ చేయండి</string>
     <string name="background_turns_later">ఇప్పుడు వద్దు</string>
-    <string name="background_turn_running">MiniRP జవాబును రూపొందిస్తోంది</string>
+    <string name="background_turn_running">కొనసాగుతోంది</string>
     <string name="background_turn_battery">బ్యాటరీ ఆప్టిమైజేషన్</string>
     <string name="background_turn_battery_exempt">Android బ్యాటరీ ఆప్టిమైజేషన్ నుంచి MiniRPకి మినహాయింపు ఉంది.</string>
     <string name="background_turn_battery_description">తెర ఆఫ్ అయినప్పుడు జవాబులు ఆగితే, MiniRPని బ్యాటరీ ఆప్టిమైజేషన్ లేకుండా నడవనివ్వవచ్చు.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">ఏజెంట్ చరిత్ర, ఆర్కైవ్‌లు</string>
     <string name="add_attachment">అటాచ్‌మెంట్‌ను జోడించండి</string>
     <string name="remove_attachment">%1$s తీసివేయండి</string>
-    <string name="attachment_too_large">అటాచ్‌మెంట్‌ల మొత్తం పరిమాణం 16 MB లేదా అంతకంటే తక్కువ ఉండాలి.</string>
+    <string name="attachment_quote_too_long">ఉల్లేఖనం చాలా పొడవుగా ఉంది.</string>
     <string name="attachment_type_unsupported">ఈ మోడల్ ప్రోటోకాల్ ఈ రకం అటాచ్‌మెంట్‌ను పంపలేదు.</string>
     <string name="attachment_read_failed">అటాచ్‌మెంట్‌ను చదవలేకపోయాం.</string>
     <string name="agentic_search">శోధన ఏజెంట్</string>

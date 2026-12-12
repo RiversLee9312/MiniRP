@@ -137,7 +137,7 @@
     <string name="internal_memory">Agentgeschiedenis en archieven</string>
     <string name="add_attachment">Bijlage toevoegen</string>
     <string name="remove_attachment">%1$s verwijderen</string>
-    <string name="attachment_too_large">Bijlagen mogen samen maximaal 16 MB groot zijn.</string>
+    <string name="attachment_quote_too_long">Het citaat is te lang.</string>
     <string name="attachment_type_unsupported">Dit modelprotocol kan dit type bijlage niet verzenden.</string>
     <string name="attachment_read_failed">De bijlage kan niet worden gelezen.</string>
     <string name="agentic_search">Zoeken met agent</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Een antwoord is onderbroken. Zet antwoorden op de achtergrond aan zodat het volgende antwoord kan worden voltooid als je MiniRP verlaat.</string>
     <string name="background_turns_enable">Aanzetten</string>
     <string name="background_turns_later">Niet nu</string>
-    <string name="background_turn_running">MiniRP genereert een antwoord</string>
+    <string name="background_turn_running">Actief</string>
     <string name="background_turn_battery">Batterijoptimalisatie</string>
     <string name="background_turn_battery_exempt">MiniRP is vrijgesteld van Android-batterijoptimalisatie.</string>
     <string name="background_turn_battery_description">Als antwoorden stoppen wanneer het scherm uitgaat, kun je MiniRP vrijstellen van batterijoptimalisatie.</string>

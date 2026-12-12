@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">این پاسخ تعاملی دیگر در دسترس نیست.</string>
     <string name="core_error_interaction_size">حجم داده‌های پاسخ تعاملی بیش از حد است.</string>
     <string name="core_error_preset_setup">پیش از آغاز گفت‌وگو، تنظیم قالب را با PresetAgent کامل کنید.</string>
-    <string name="core_error_attachment_limit">حداکثر ۲۰ پرونده با حجم کلی تا ۱۶ مگابایت انتخاب کنید.</string>
+    <string name="core_error_attachment_limit">حداکثر ۲۰ پیوست انتخاب کنید.</string>
     <string name="core_error_request_expired">مهلت این درخواست به پایان رسیده است.</string>
     <string name="core_error_language">زبان نمایش را انتخاب کنید.</string>
     <string name="core_error_operation">MiniRP نتوانست این کار را کامل کند.</string>

@@ -94,7 +94,7 @@ public sealed partial class Engine
                         engine.roomMailRouting.Value = selected;
                         await engine.RunMessage(role,
                             "Process your inbox. Choose whether to respond. Use send_message for private agent replies and chat_send for visible chat messages when it is available.",
-                            false, new(), turn.Token, inputRole: "system", hiddenInput: true, userInitiated: false,
+                            false, new(), turn.Token, inputRole: "system", hiddenInput: true,
                             allowSilence: true, backgroundMail: this);
                         if (role == "chat" && Volatile.Read(ref engine.copilot)?.RemindReadiness(workspace, role, engine.sessions[role]) == true)
                             Wake(role);

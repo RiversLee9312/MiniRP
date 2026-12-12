@@ -1,6 +1,5 @@
 package com.minirp.app.ui
 
-import com.minirp.app.core.TurnProtection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,13 +13,12 @@ internal class WorkspaceEvents(
     private val presetEditor: PresetWorkspaceEditor,
     private val modelHelpSession: ModelHelpSession,
     private val modelSettings: WorkspaceModelSettings,
-    turnProtection: TurnProtection?,
     defaultError: () -> String,
     private val command: (String, JSONObject.() -> Unit) -> Unit,
     private val persist: () -> Unit,
     private val report: (Exception) -> Unit,
 ) {
-    private val turns = WorkspaceTurnEvents(mutableState, turnProtection, defaultError)
+    private val turns = WorkspaceTurnEvents(mutableState, defaultError)
     private val room = WorkspaceRoomEvents(mutableState)
 
     val actions =
@@ -29,7 +27,6 @@ internal class WorkspaceEvents(
     val playerMessages = Channel<String>(Channel.BUFFERED)
 
     suspend fun receiveFromCore(event: JSONObject, options: JSONObject) {
-        turns.trackProtection(event)
         val savedPreset = options.optString("preset")
         when (event.optString("kind")) {
             "ready" -> {
@@ -255,9 +252,9 @@ internal class WorkspaceEvents(
             (conversation.isEmpty() || conversation == ensembleChatId)
         if (!mutableState.value.showsMessage()) return
         val item = event.getJSONObject("item")
-        val message = if (conversation.isNotEmpty() && item.optInt("reveal_ms") > 0) {
+        val message = if (item.optInt("reveal_ms") > 0) {
             withContext(Dispatchers.Default) { decodeBlock(item).finishMarkdown() }
-        } else decodeBlock(item)
+        } else decodeBlock(item).deferMarkdown()
         mutableState.update {
             when {
                 !it.showsMessage() -> it

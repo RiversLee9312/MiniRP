@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Interaktywna odpowiedź nie jest już dostępna.</string>
     <string name="core_error_interaction_size">Dane interaktywnej odpowiedzi są za duże.</string>
     <string name="core_error_preset_setup">Przed rozpoczęciem rozmowy dokończ konfigurację presetu przy użyciu PresetAgent.</string>
-    <string name="core_error_attachment_limit">Wybierz do 20 plików o łącznym rozmiarze do 16 MB.</string>
+    <string name="core_error_attachment_limit">Wybierz do 20 załączników.</string>
     <string name="core_error_request_expired">To żądanie wygasło.</string>
     <string name="core_error_language">Wybierz język wyświetlania.</string>
     <string name="core_error_operation">MiniRP nie mógł ukończyć tej czynności.</string>

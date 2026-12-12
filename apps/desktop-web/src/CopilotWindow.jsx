@@ -10,7 +10,7 @@ const showingWork = info => info.working && (!info.awaiting_status || replying(i
 
 export function CopilotPanel({ info, answer, disabled, t }) {
   const question = info.question;
-  const pending = replying(info) && !info.response_acknowledged;
+  const pending = replying(info) && !info.response_acknowledged && info.status_style !== "full";
   const full = !pending && info.status_style === "full" && info.status;
   const visible = useRevealedText(question || pending ? "" : info.status || "", info.status_reveal_ms, info.statusStarted);
   const animating = !matchMedia("(prefers-reduced-motion: reduce)").matches &&
@@ -282,7 +282,9 @@ export function CopilotWindow({ info, open, visible, t }) {
   }
 
   const waiting = waitingForHandoff(info);
-  const text = info.question?.question || (replying(info) && t("copilot_replying")) ||
+  const text = info.question?.question ||
+    ((info.awaiting_status ? info.response_acknowledged : info.working) && info.status_style === "compact" && info.status) ||
+    (replying(info) && t("copilot_replying")) ||
     info.preview || info.status || (waiting && t("copilot_waiting_for_characters")) ||
     t(showingWork(info) ? info.scene_name ? "running" : "copilot_selecting_chat" : "copilot_idle");
   const [revealMs, started] = info.question ? [info.question.reveal_ms, info.question.reveal_started]

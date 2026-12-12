@@ -137,7 +137,7 @@
     <string name="internal_memory">Ajan geçmişi ve arşivler</string>
     <string name="add_attachment">Ek ekle</string>
     <string name="remove_attachment">%1$s öğesini kaldır</string>
-    <string name="attachment_too_large">Eklerin toplam boyutu en fazla 16 MB olmalıdır.</string>
+    <string name="attachment_quote_too_long">Alıntı çok uzun.</string>
     <string name="attachment_type_unsupported">Bu model protokolü bu tür bir eki gönderemez.</string>
     <string name="attachment_read_failed">Ek okunamadı.</string>
     <string name="agentic_search">Ajan araması</string>
@@ -216,7 +216,7 @@
     <string name="background_turns_interrupted">Bir yanıt kesintiye uğradı. Sonraki yanıtın MiniRP’den çıktıktan sonra tamamlanabilmesi için arka planda yanıtları aç.</string>
     <string name="background_turns_enable">Aç</string>
     <string name="background_turns_later">Şimdi değil</string>
-    <string name="background_turn_running">MiniRP yanıt oluşturuyor</string>
+    <string name="background_turn_running">Sürüyor</string>
     <string name="background_turn_battery">Pil optimizasyonu</string>
     <string name="background_turn_battery_exempt">MiniRP, Android pil optimizasyonundan muaf.</string>
     <string name="background_turn_battery_description">Ekran kapandığında yanıtlar kesiliyorsa MiniRP’yi pil optimizasyonundan muaf tutabilirsin.</string>

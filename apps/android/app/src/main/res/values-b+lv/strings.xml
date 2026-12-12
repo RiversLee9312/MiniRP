@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">Atbildes veidošana tika pārtraukta. Iespējojiet atbildes fonā, lai nākamo varētu pabeigt arī pēc iziešanas no MiniRP.</string>
     <string name="background_turns_enable">Iespējot</string>
     <string name="background_turns_later">Ne tagad</string>
-    <string name="background_turn_running">MiniRP veido atbildi</string>
+    <string name="background_turn_running">Notiek</string>
     <string name="background_turn_battery">Akumulatora optimizācija</string>
     <string name="background_turn_battery_exempt">Android akumulatora optimizācija uz MiniRP neattiecas.</string>
     <string name="background_turn_battery_description">Ja atbilžu veidošana apstājas, kad ekrāns ir izslēgts, ļaujiet MiniRP darboties bez akumulatora optimizācijas.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">Aģentu vēsture un arhīvi</string>
     <string name="add_attachment">Pievienot pielikumu</string>
     <string name="remove_attachment">Noņemt %1$s</string>
-    <string name="attachment_too_large">Pielikumu kopējais izmērs nedrīkst pārsniegt 16 MB.</string>
+    <string name="attachment_quote_too_long">Citāts ir pārāk garš.</string>
     <string name="attachment_type_unsupported">Šī modeļa protokols neatbalsta šāda veida pielikumu sūtīšanu.</string>
     <string name="attachment_read_failed">Neizdevās nolasīt pielikumu.</string>
     <string name="agentic_search">Meklēšanas aģents</string>

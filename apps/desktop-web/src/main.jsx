@@ -103,7 +103,7 @@ function App() {
   }, [routeKey]);
   const transcriptKey = routeKey + ":" + (history?.version ?? "");
   const { draft, changeDraft, clearSentDraft, quoteReply, addFiles } = useConversationDraft({
-    preset, chat, conversation, role, roomQuestion, copilotInput, question, roomDraft,
+    preset, chat, conversation, role, roomQuestion, question, copilotInput, roomDraft,
     roomDraftAgent, presetDraft: workspace.presetDraft, setNotice, t,
   });
 

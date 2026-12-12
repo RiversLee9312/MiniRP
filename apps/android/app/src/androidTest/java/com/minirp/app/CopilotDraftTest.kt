@@ -1,0 +1,158 @@
+package com.minirp.app
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
+import com.minirp.app.ui.AgentConversation
+import com.minirp.app.ui.AgentEditorDraft
+import com.minirp.app.ui.AgentRole
+import com.minirp.app.ui.QuoteAttachment
+import com.minirp.app.ui.ChatState
+import com.minirp.app.ui.CopilotChoice
+import com.minirp.app.ui.CopilotQuestion
+import com.minirp.app.ui.CopilotState
+import com.minirp.app.ui.CopilotUpdate
+import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.RoomQuestionPrompt
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class CopilotDraftTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val idle = CopilotState(enabled = true)
+    private val working = idle.copy(working = true)
+    private val replying = working.copy(awaitingStatus = true)
+    private val status = CopilotUpdate("progress", "Checking the map.", full = false)
+    private val prompt = CopilotQuestion("first", "Where next?",
+        listOf(CopilotChoice("North", ""), CopilotChoice("South", "")))
+    private val asking = idle.copy(question = prompt)
+    private val current = mutableStateOf(idle)
+    private val environment = idle.copy(question = prompt.copy(id = "world"))
+    private val input get() = compose.onNodeWithTag("composer")
+    private val text get() = input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private val sent = mutableListOf<Pair<String, String>>()
+    private var accept = false
+    private var receipt: CompletableDeferred<Boolean>? = null
+
+    private val sentQuotes = mutableListOf<String>()
+
+    private fun open(editor: AgentEditorDraft? = null) {
+        compose.setContent {
+            MiniRPTheme {
+                val info = current.value
+                val world = if (info == environment) RoomQuestionPrompt(checkNotNull(info.question), "Narrator") { draft, _ ->
+                    sent += "world" to draft.text
+                    accept
+                } else null
+                AgentConversation(
+                    ChatState(ready = true, preset = "fixture", chatId = "room", copilot = if (world == null) info else idle),
+                    AgentRole.Chat, Modifier, onCancel = {}, onModels = {},
+                    onSend = { draft ->
+                        sent += (info.question?.id ?: "message") to draft.text
+                        receipt?.await() ?: accept
+                    },
+                    onCopilotAnswer = { question, option, draft ->
+                        sent += "${question.id}-$option" to draft.text
+                        sentQuotes += draft.quotes.map { it.id }
+                        current.value = replying
+                        true
+                    },
+                    editorDraft = editor, environmentQuestion = world, showTranscript = false,
+                    sceneKey = if (info == working) "market" else "station",
+                )
+            }
+        }
+        input.performClick().performTextInput("先看看地图")
+    }
+
+    @Test
+    fun everyPanelTransitionPreservesEditorFocusSelectionAndText() {
+        open()
+        val selection = TextRange(1, 3)
+        input.performTextInputSelection(selection)
+        val id = input.fetchSemanticsNode().id
+        val states = listOf(idle, working, working.copy(update = status), replying,
+            replying.copy(responseAcknowledged = true, update = status),
+            replying.copy(responseAcknowledged = true, update = status.copy(id = "long", full = true)),
+            idle.copy(waitingForCharacters = true), idle.copy(responseQueued = true, awaitingStatus = true),
+            asking, asking.copy(question = prompt.copy(id = "second")), environment)
+        fun show(info: CopilotState) {
+            compose.runOnIdle { current.value = info }
+            val node = input.assertIsFocused().fetchSemanticsNode()
+            assertEquals(id, node.id)
+            assertEquals(selection, node.config[SemanticsProperties.TextSelectionRange])
+            assertEquals("先看看地图", node.config[SemanticsProperties.EditableText].text)
+        }
+        states.forEachIndexed { index, from ->
+            show(from)
+            for (to in states.drop(index + 1)) {
+                show(to)
+                show(from)
+            }
+        }
+    }
+
+    @Test
+    fun lateReceiptDoesNotClearAnAnswerToANewQuestion() {
+        val editor = AgentEditorDraft(null, null)
+        val pending = CompletableDeferred<Boolean>()
+        receipt = pending
+        open(editor)
+        input.performImeAction()
+        compose.waitForIdle()
+        assertEquals("message" to "先看看地图", sent.single())
+        compose.runOnIdle {
+            current.value = asking
+            editor.text.value = "改走南边"
+            pending.complete(true)
+        }
+        compose.waitForIdle()
+        assertEquals("改走南边", text)
+    }
+
+    @Test
+    fun choosingAnOptionOnlyAttachesQuotesAddedDuringTheQuestion() {
+        val editor = AgentEditorDraft(null, null)
+        val prior = QuoteAttachment("prior", "Unsent note")
+        editor.quotes.value = listOf(prior)
+        open(editor)
+        compose.runOnIdle { current.value = asking }
+        compose.runOnIdle { editor.quotes.value += QuoteAttachment("answer", "Map reference") }
+        compose.onNodeWithTag("copilot-choice-0").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("answer"), sentQuotes)
+        assertEquals(listOf(prior), editor.quotes.value)
+        assertEquals("先看看地图", text)
+    }
+
+    @Test
+    fun optionDoesNotSendTextAndFailedSubmissionKeepsDraft() {
+        open()
+        compose.runOnIdle { current.value = asking }
+        compose.onNodeWithTag("copilot-choice-0").performClick()
+        compose.waitForIdle()
+        assertEquals("first-0" to "", sent.single())
+        assertEquals("先看看地图", text)
+        compose.runOnIdle { current.value = asking.copy(question = prompt.copy(id = "next")) }
+        input.performClick().performImeAction()
+        compose.waitForIdle()
+        assertEquals("next" to "先看看地图", sent.last())
+        assertEquals("先看看地图", text)
+        compose.runOnIdle { accept = true }
+        input.performImeAction()
+        compose.waitUntil(5_000) { text.isEmpty() }
+        compose.runOnIdle { current.value = idle }
+        assertEquals("", text)
+    }
+}

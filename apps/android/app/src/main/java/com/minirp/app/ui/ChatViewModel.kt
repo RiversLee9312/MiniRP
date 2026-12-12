@@ -85,7 +85,7 @@ internal constructor(
     )
 
     private val events = WorkspaceEvents(
-        mutableState, library, presetEditor, modelHelpSession, modelSettings, turnProtection,
+        mutableState, library, presetEditor, modelHelpSession, modelSettings,
         { localizedString(R.string.error) }, ::command, ::persist, ::report,
     )
 
@@ -105,7 +105,7 @@ internal constructor(
                                         .use { it.readText() }
                                 }
                                 .getOrDefault("")
-                        CoreClient(workspace, viewModelScope, preferences = preferences)
+                        CoreClient(workspace, viewModelScope, preferences = preferences, turnProtection = turnProtection)
                     }
                 client.browser = browser::execute
                 client.picker = picker::request

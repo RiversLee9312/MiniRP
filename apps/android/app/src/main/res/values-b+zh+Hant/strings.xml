@@ -145,7 +145,7 @@
     <string name="internal_memory">智能體記錄與封存</string>
     <string name="add_attachment">新增附件</string>
     <string name="remove_attachment">移除 %1$s</string>
-    <string name="attachment_too_large">附件總大小不得超過 16 MB。</string>
+    <string name="attachment_quote_too_long">引用內容過長。</string>
     <string name="attachment_type_unsupported">此模型通訊協定無法傳送此類型的附件。</string>
     <string name="attachment_read_failed">無法讀取附件。</string>
     <string name="agentic_search">智能體搜尋</string>
@@ -214,7 +214,7 @@
     <string name="background_turns_interrupted">回覆產生中斷了。開啟背景回覆，下次離開 MiniRP 時也能繼續產生回覆。</string>
     <string name="background_turns_enable">開啟</string>
     <string name="background_turns_later">暫不開啟</string>
-    <string name="background_turn_running">MiniRP 正在產生回覆</string>
+    <string name="background_turn_running">處理中</string>
     <string name="background_turn_battery">電池最佳化</string>
     <string name="background_turn_battery_exempt">已允許 MiniRP 忽略 Android 電池最佳化。</string>
     <string name="background_turn_battery_description">如果鎖定螢幕後回覆中斷，可以允許 MiniRP 忽略電池最佳化。</string>

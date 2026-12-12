@@ -137,10 +137,15 @@ try {
               trace.state = item;
               if (sample && item.chat === sample.room) {
                 if (item.response_started && sample.started === null) sample.started = now - sample.at;
-                if (item.status_style === "full" && item.status_id !== sample.priorStatus && !sample.answer) {
+                if (item.response_acknowledged && item.status_id !== sample.priorStatus && item.status) {
                   sample.answer = item.status;
+                  sample.style = item.status_style;
                   sample.privateReply = now - sample.at;
+                  sample.priorStatus = item.status_id;
+                  sample.updates++;
                 }
+                if (sample.started !== null && !item.awaiting_status && sample.completed === null)
+                  sample.completed = now - sample.at;
                 if (item.notice && !item.working) sample.error = true;
               }
             } else if (sample?.peer && item.kind === "ensemble_message" && item.item.participant === "player") {
@@ -195,10 +200,10 @@ try {
     await page.evaluate(async ({ room, preset, text, peer }) => {
       const trace = window.benchmark;
       const sample = trace.sample = { room, peer, at: performance.now(), priorStatus: trace.state.status_id,
-        started: null, privateReply: null, firstVisible: null, post: null, peerReply: null };
+        started: null, completed: null, updates: 0, privateReply: null, firstVisible: null, post: null, peerReply: null };
       const observe = () => {
         if (trace.sample !== sample || sample.firstVisible !== null) return;
-        const visible = document.querySelector(".copilot-full-reply");
+        const visible = document.querySelector(".copilot-full-reply, .copilot-update[data-style=compact] p");
         if (sample.answer && visible?.offsetWidth && visible.textContent?.trim() &&
             sample.answer.startsWith(visible.textContent.trim()))
           sample.firstVisible = performance.now() - sample.at;
@@ -213,7 +218,7 @@ try {
     try {
       await page.waitForFunction(peer => {
         const sample = window.benchmark.sample;
-        return sample.error || (sample.firstVisible !== null && (!peer || sample.peerReply !== null));
+        return sample.error || (sample.firstVisible !== null && sample.completed !== null && (!peer || sample.peerReply !== null));
       }, peer, { timeout: 55000 });
     } catch (error) {
       if (error.name !== "TimeoutError") throw error;
@@ -221,9 +226,10 @@ try {
     const sample = await page.evaluate(() => window.benchmark.sample);
     const ms = value => value === null ? null : Math.round(value);
     const result = { sample: index + 1, peer, modelStartedMs: ms(sample.started), firstVisibleMs: ms(sample.firstVisible),
+      updates: sample.updates, lastStyle: sample.style, completedMs: ms(sample.completed),
       privateReplyMs: ms(sample.privateReply), actorPostMs: ms(sample.post), characterFirstPostMs: ms(sample.peerReply),
       characterAfterActorMs: sample.peerReply === null || sample.post === null ? null : ms(sample.peerReply - sample.post),
-      valid: Boolean(sample.answer) && (peer || expected.test(sample.answer)), error: Boolean(sample.error) };
+      valid: sample.completed !== null && Boolean(sample.answer) && (peer || expected.test(sample.answer)), error: Boolean(sample.error) };
     samples.push(result);
     console.log(JSON.stringify(result));
     if (index === 0 && result.privateReplyMs === null) throw new Error("The live model did not produce a private reply.");

@@ -12,7 +12,7 @@
     <string name="background_turns_interrupted">ஒரு பதில் இடையில் நின்றுவிட்டது. MiniRP இலிருந்து நீங்கள் வெளியேறிய பின்னும் அடுத்த பதில் நிறைவடையப் பின்னணிப் பதில்களை இயக்குங்கள்.</string>
     <string name="background_turns_enable">இயக்கு</string>
     <string name="background_turns_later">இப்போது வேண்டாம்</string>
-    <string name="background_turn_running">MiniRP பதிலை உருவாக்குகிறது</string>
+    <string name="background_turn_running">இயங்குகிறது</string>
     <string name="background_turn_battery">பேட்டரி மேம்படுத்தல்</string>
     <string name="background_turn_battery_exempt">Android பேட்டரி மேம்படுத்தலில் இருந்து MiniRPக்கு விலக்கு அளிக்கப்பட்டுள்ளது.</string>
     <string name="background_turn_battery_description">திரை அணையும்போது பதில்கள் நிறுத்தப்பட்டால், பேட்டரி மேம்படுத்தல் இல்லாமல் MiniRP இயங்க அனுமதிக்கலாம்.</string>
@@ -162,7 +162,7 @@
     <string name="internal_memory">முகவர் வரலாறும் காப்பகங்களும்</string>
     <string name="add_attachment">இணைப்பைச் சேர்</string>
     <string name="remove_attachment">%1$s ஐ அகற்று</string>
-    <string name="attachment_too_large">எல்லா இணைப்புகளின் மொத்த அளவும் 16 MB அல்லது அதற்குக் குறைவாக இருக்க வேண்டும்.</string>
+    <string name="attachment_quote_too_long">மேற்கோள் மிக நீளமாக உள்ளது.</string>
     <string name="attachment_type_unsupported">இந்த மாதிரியின் நெறிமுறையால் இவ்வகை இணைப்பை அனுப்ப முடியாது.</string>
     <string name="attachment_read_failed">இணைப்பைப் படிக்க முடியவில்லை.</string>
     <string name="agentic_search">தேடல் முகவர்</string>

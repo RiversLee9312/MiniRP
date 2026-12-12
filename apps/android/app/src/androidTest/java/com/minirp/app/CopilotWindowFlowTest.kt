@@ -97,6 +97,31 @@ class CopilotWindowFlowTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun compactUpdatesReplaceProgressAndRemainVisibleAfterResume() {
+        val info = mutableStateOf(CopilotState(enabled = true, working = true, awaitingStatus = true))
+        compose.setContent { MiniRPTheme { CopilotChoices(info.value, answer = { _, _ -> false }) } }
+        compose.onNodeWithTag("copilot-response-placeholder").assertExists()
+        fun update(id: String, text: String, full: Boolean = false) {
+            compose.runOnIdle {
+                info.value = info.value.copy(status = text, responseAcknowledged = true,
+                    update = CopilotUpdate(id, text, full))
+            }
+            compose.waitUntil(5_000) { compose.onNodeWithText(text).isDisplayed() }
+            compose.onNodeWithTag("copilot-response-placeholder").assertDoesNotExist()
+        }
+        update("a", "I’ll check the map.")
+        update("b", "The exit is west.")
+        compose.runOnIdle {
+            info.value = info.value.copy(awaitingStatus = false, responseAcknowledged = false, working = false)
+        }
+        compose.onNodeWithText("The exit is west.").assertExists()
+        update("c", "Here is the route.", full = true)
+        compose.runOnIdle { info.value = info.value.copy(awaitingStatus = true, responseAcknowledged = false) }
+        compose.onNodeWithTag("copilot-status-full").assertExists()
+        update("d", "I’ll check the bridge.")
+    }
+
+    @Test
     fun ensembleQuestionRevealsTextWithoutMovingItsOptions() {
         val label = "Check under the bench"
         val question = mutableStateOf(CopilotQuestion("fixture", "Where should we look for the missing key?",
@@ -250,6 +275,8 @@ class CopilotWindowFlowTest {
 
         val step = AtomicInteger()
         val acknowledge = CountDownLatch(1)
+        val finishReply = CountDownLatch(1)
+        val progressText = "Got it, I’ll check the bench."
         val allowResume = CountDownLatch(1)
         val acknowledgeSteer = CountDownLatch(1)
         val firstBarrier = AtomicReference<String>()
@@ -351,19 +378,24 @@ class CopilotWindowFlowTest {
                                 check("Look under the bench" in text)
                                 check("update_copilot_status" in text)
                                 check(acknowledge.await(12, TimeUnit.SECONDS))
-                                call("update_copilot_status", JSONObject().put("text", answerStatus).put("style", "full")
+                                call("update_copilot_status", JSONObject().put("text", progressText).put("style", "compact")
                                     .put("response_id", responseId()).toString())
                             }
                             4 -> {
-                                call("chat_send", """{"chat":"$lab","text":"I check under the bench.","audience":"scene"}""")
+                                check(finishReply.await(12, TimeUnit.SECONDS))
+                                call("update_copilot_status", JSONObject().put("text", answerStatus).put("style", "full")
+                                    .put("response_id", responseId()).toString())
                             }
                             5 -> {
+                                call("chat_send", """{"chat":"$lab","text":"I check under the bench.","audience":"scene"}""")
+                            }
+                            6 -> {
                                 val id = responseId()
                                 firstBarrier.set(id)
                                 check(allowResume.await(if (frameSpeed == null) 35 else 90, TimeUnit.SECONDS))
                                 call("resume_room", JSONObject().put("response_id", id).toString())
                             }
-                            6 -> {
+                            7 -> {
                                 copilotReceivedSteer.countDown()
                                 check("Try the bridge" in text && "route-notes.txt" in text && adaReply in text)
                                 check(releaseBryn.count == 0L)
@@ -371,11 +403,11 @@ class CopilotWindowFlowTest {
                                 call("update_copilot_status", JSONObject().put("text", "I’ll head to the bridge.").put("style", "full")
                                     .put("response_id", responseId()).toString())
                             }
-                            7 -> {
+                            8 -> {
                                 call("chat_join", """{"chat":"$bridge"}""")
                             }
-                            8 -> call("chat_send", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""")
-                            9 -> call("resume_room", JSONObject().put("response_id", responseId()).toString())
+                            9 -> call("chat_send", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""")
+                            10 -> call("resume_room", JSONObject().put("response_id", responseId()).toString())
                             else -> responsesFixture("copilot_quiet", "fixture")
                         }
                     }
@@ -536,6 +568,11 @@ class CopilotWindowFlowTest {
                 assertEquals(composerCard.center.x, acknowledgement.center.x, 1f)
                 compose.onRoot().captureBottomBar("copilot-answer-pending")
                 acknowledge.countDown()
+                waitFor { compose.onNodeWithText(progressText).isDisplayed() }
+                compose.onNodeWithTag("copilot-response-placeholder").assertDoesNotExist()
+                compose.onNodeWithTag("copilot-status-full").assertDoesNotExist()
+                assertTrue(model.state.value.copilot.awaitingStatus)
+                finishReply.countDown()
                 try {
                     waitFor { model.state.value.let { state ->
                         state.copilot.question == null && state.ensembleBlocks.any { "I check under the bench." in it.content }
@@ -775,6 +812,7 @@ class CopilotWindowFlowTest {
                 compose.onRoot().captureBottomBar("copilot-branch-resumed-scene")
             } finally {
                 acknowledge.countDown()
+                finishReply.countDown()
                 allowResume.countDown()
                 acknowledgeSteer.countDown()
                 releaseBryn.countDown()

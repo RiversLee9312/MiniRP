@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">ਇਹ ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।</string>
     <string name="core_error_interaction_size">ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਦਾ ਡਾਟਾ ਬਹੁਤ ਵੱਡਾ ਹੈ।</string>
     <string name="core_error_preset_setup">ਚੈਟ ਸ਼ੁਰੂ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ PresetAgent ਨਾਲ ਪ੍ਰੀਸੈੱਟ ਦਾ ਸੈੱਟਅੱਪ ਪੂਰਾ ਕਰੋ।</string>
-    <string name="core_error_attachment_limit">ਵੱਧ ਤੋਂ ਵੱਧ 20 ਫਾਈਲਾਂ ਚੁਣੋ, ਜਿਨ੍ਹਾਂ ਦਾ ਕੁੱਲ ਆਕਾਰ 16 ਐੱਮਬੀ ਤੋਂ ਵੱਧ ਨਾ ਹੋਵੇ।</string>
+    <string name="core_error_attachment_limit">ਵੱਧ ਤੋਂ ਵੱਧ 20 ਅਟੈਚਮੈਂਟਾਂ ਚੁਣੋ।</string>
     <string name="core_error_request_expired">ਇਸ ਬੇਨਤੀ ਦੀ ਮਿਆਦ ਪੁੱਗ ਗਈ ਹੈ।</string>
     <string name="core_error_language">ਡਿਸਪਲੇਅ ਦੀ ਭਾਸ਼ਾ ਚੁਣੋ।</string>
     <string name="core_error_operation">MiniRP ਇਹ ਕਾਰਵਾਈ ਪੂਰੀ ਨਹੀਂ ਕਰ ਸਕਿਆ।</string>

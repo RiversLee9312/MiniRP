@@ -26,11 +26,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The platform boundary performs only I/O. All agent decisions stay in the NativeAOT core. */
-class CoreClient(
+internal class CoreClient(
     private val context: Context,
     private val scope: CoroutineScope,
     seedDefaultPreset: Boolean = false,
     private val preferences: Preferences = Preferences(context),
+    private val turnProtection: TurnProtection? = null,
 ) : AutoCloseable {
     private val owner = SupervisorJob(scope.coroutineContext[Job])
     private val clientScope = CoroutineScope(scope.coroutineContext + owner)
@@ -99,6 +100,9 @@ class CoreClient(
                 val events = JSONArray(NativeBridge.poll(handle).toString(Charsets.UTF_8))
                 for (event in events.coalescedDeltas()) {
                     when (event.optString("kind")) {
+                        "run_state" -> if (turnProtection != null) withContext(Dispatchers.Main.immediate) {
+                            turnProtection.runChanged(owner, event.getString("session"), event.getString("run"), event.getString("status"))
+                        }
                         "http_request" -> startPlatformJob(event.getString("id")) { request(event) }
                         "browser_request" ->
                             startPlatformJob(event.getString("id")) {
@@ -413,6 +417,9 @@ class CoreClient(
         commands.close()
         for (reply in replies.values) reply.cancel(CancellationException("The chat engine is closed."))
         owner.cancel()
+        if (turnProtection != null) clientScope.launch(NonCancellable + Dispatchers.Main.immediate) {
+            turnProtection.clearRuns(owner)
+        }
         calls.values.forEach(Call::cancel)
         clientScope.launch(NonCancellable + Dispatchers.IO) {
             owner.join()

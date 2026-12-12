@@ -12,7 +12,7 @@
     <string name="core_error_interaction_unavailable">Vuorovaikutteinen vastaus ei ole enää käytettävissä.</string>
     <string name="core_error_interaction_size">Vuorovaikutteisen vastauksen tiedot ovat liian suuret.</string>
     <string name="core_error_preset_setup">Viimeistele esiasetuksen määritys PresetAgentin avulla ennen keskustelun aloittamista.</string>
-    <string name="core_error_attachment_limit">Valitse enintään 20 tiedostoa, joiden yhteiskoko on enintään 16 Mt.</string>
+    <string name="core_error_attachment_limit">Valitse enintään 20 liitettä.</string>
     <string name="core_error_request_expired">Tämän pyynnön voimassaolo on päättynyt.</string>
     <string name="core_error_language">Valitse näytön kieli.</string>
     <string name="core_error_operation">MiniRP ei voinut suorittaa toimintoa loppuun.</string>

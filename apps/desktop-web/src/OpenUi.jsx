@@ -59,8 +59,9 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
   const long = !preview && !failed && (toolPresentation ? height > foldHeight : block.open_ui_collapsed);
   const expanded = long && expandedCard === identity;
   const collapsed = long && !expanded;
+  const actionsDisabled = readOnly || collapsed;
   const callbacks = useRef(null);
-  callbacks.current = { onAction, onPreview, onRenderStatus, scope, block };
+  callbacks.current = { onAction, onPreview, onRenderStatus, scope, block, actionsDisabled };
   useLayoutEffect(() => {
     if (preview) return;
     const element = viewport.current;
@@ -109,7 +110,9 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
           break;
         }
         case "link":
-        case "reply": callbacks.current.onAction?.(message); break;
+        case "reply":
+          if (!callbacks.current.actionsDisabled) callbacks.current.onAction?.(message);
+          break;
       }
     }
     frameMessages.set(source, receive);
@@ -129,7 +132,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
   useEffect(() => {
     if (!resident || !ready) return;
     const state = {
-      program, expanded, streaming: Boolean(block.streaming), locale,
+      program, expanded, streaming: Boolean(block.streaming), locale, readOnly: actionsDisabled,
       rtl: isRightToLeft(locale), dark, theme,
       managedState: block.open_ui_state, managedRevision: block.open_ui_revision,
       initialState: savedState.get(identity)?.form,
@@ -142,7 +145,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       scope: { preset, room, conversation, agent, mode: "display", block: block.id }, state,
     } }, "*");
   }, [resident, ready, identity, locale, dark, theme, preset, room, conversation, agent,
-    block.id, program, expanded, block.streaming, block.open_ui_state, block.open_ui_revision, preview]);
+    block.id, program, expanded, block.streaming, block.open_ui_state, block.open_ui_revision, preview, actionsDisabled]);
   return <div className="open-ui-card" data-card-expanded={expanded || undefined}
     role={long ? "group" : undefined} aria-label={long ? title : undefined}>
     {long && <div className="open-ui-controls">
@@ -157,7 +160,7 @@ export function OpenUi({ block, scope, identity, locale, dark, theme, t, onActio
       style={{ "--open-ui-height": `${height}px` }}
       data-inline-reply={!toolPresentation && !preview || undefined} data-collapse-preview={collapsed || undefined}>
       {resident ? <iframe ref={iframe} id={frameId} className="open-ui" src={toolPresentation ? "/openui/tool.html" : preview ? "/openui/preview.html" : "/openui/index.html"}
-        title={title} inert={collapsed || readOnly} aria-hidden={collapsed || undefined}
+        title={title} tabIndex={collapsed ? -1 : undefined} aria-hidden={collapsed || undefined}
         data-expanded={expanded || undefined} sandbox="allow-scripts" />
         : <div className="open-ui" id={frameId} data-expanded={expanded || undefined} aria-hidden="true" />}
     </div>

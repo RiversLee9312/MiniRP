@@ -27,6 +27,9 @@ private fun previousTranscriptPage(blocks: List<TraceBlock>, end: Int): Int {
     return start
 }
 
+private val TraceBlock.needsMarkdown: Boolean
+    get() = !user && !streaming && markdown == null && (deferredMarkdown || revealMs > 0 || revealedFrom > 0)
+
 @Composable
 internal fun rememberTranscriptContent(firstId: Any?, blocks: List<TraceBlock>): TranscriptContent {
     // Keep heavy paragraph trees out of the opening frame. Prepend fully prepared
@@ -54,8 +57,7 @@ internal fun rememberTranscriptContent(firstId: Any?, blocks: List<TraceBlock>):
             buildMap {
                 for (block in rows) {
                     ensureActive()
-                    if (!block.deferredMarkdown || block.streaming || block.markdown != null ||
-                        known[block.id]?.content == block.content) continue
+                    if (!block.needsMarkdown || known[block.id]?.content == block.content) continue
                     put(block.id, block.finishMarkdown())
                 }
             }
@@ -67,7 +69,7 @@ internal fun rememberTranscriptContent(firstId: Any?, blocks: List<TraceBlock>):
         // Let the opening frame and composer lay out before improving prose rendering.
         withFrameNanos { }
         snapshotFlow { latestWindow }.conflate().collect { rows ->
-            val pending = rows.filter { it.deferredMarkdown && prepared[it.id]?.content != it.content }
+            val pending = rows.filter { it.needsMarkdown && prepared[it.id]?.content != it.content }
             for (batch in pending.asReversed().chunked(8)) {
                 prepare(batch)
             }

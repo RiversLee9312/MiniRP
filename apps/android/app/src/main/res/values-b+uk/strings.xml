@@ -137,7 +137,7 @@
     <string name="internal_memory">Історія агента й архіви</string>
     <string name="add_attachment">Додати вкладення</string>
     <string name="remove_attachment">Вилучити %1$s</string>
-    <string name="attachment_too_large">Загальний розмір вкладень не має перевищувати 16 МБ.</string>
+    <string name="attachment_quote_too_long">Цитата задовга.</string>
     <string name="attachment_type_unsupported">Цей протокол моделі не підтримує надсилання вкладень такого типу.</string>
     <string name="attachment_read_failed">Не вдалося прочитати вкладення.</string>
     <string name="agentic_search">Пошук агента</string>
@@ -220,7 +220,7 @@
     <string name="background_turns_interrupted">Генерування відповіді перервано. Увімкніть фонові відповіді, щоб наступна відповідь могла завершитися після виходу з MiniRP.</string>
     <string name="background_turns_enable">Увімкнути</string>
     <string name="background_turns_later">Не зараз</string>
-    <string name="background_turn_running">MiniRP генерує відповідь</string>
+    <string name="background_turn_running">Триває</string>
     <string name="background_turn_battery">Оптимізація заряду</string>
     <string name="background_turn_battery_exempt">Для MiniRP вимкнено оптимізацію використання акумулятора в Android.</string>
     <string name="background_turn_battery_description">Якщо генерування переривається після вимкнення екрана, вимкніть оптимізацію заряду для MiniRP.</string>
