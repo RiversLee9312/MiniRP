@@ -8,7 +8,7 @@ namespace MiniRP.Core;
 internal static class ConversationStorage
 {
     private static readonly EnumerationOptions Safe = new() { AttributesToSkip = FileAttributes.ReparsePoint };
-    private static readonly EnumerationOptions Recursive = new() { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true };
+    private static readonly EnumerationOptions Recursive = new() { AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true, IgnoreInaccessible = false };
 
     public static void Capture(MemoryDb db, string path, Action<MemoryDb>? apply = null)
     {
@@ -73,17 +73,33 @@ internal static class ConversationStorage
             if (Directory.GetLastWriteTimeUtc(run) < now.AddDays(-1)) Try(() => DeleteDirectory(run));
         }
         Try(() => PruneVersions(root, old, ct));
-        Try(() => PruneOwnedAssets(root, old, ct));
+        Try(() => PruneSessionFiles(root, old, ct));
     }
 
-    private static void PruneOwnedAssets(string root, DateTime old, CancellationToken ct)
+    private static void PruneSessionFiles(string root, DateTime old, CancellationToken ct)
     {
         var attachments = Path.Combine(root, "attachments");
-        if (!Directory.Exists(attachments)) return;
-        var candidates = Directory.EnumerateFiles(attachments, AgentAssetStorage.FilePrefix + "*", Safe)
-            .Where(file => File.GetLastWriteTimeUtc(file) < old)
-            .ToDictionary(file => Path.GetFileName(file), StringComparer.Ordinal);
-        if (candidates.Count == 0) return;
+        var candidates = Directory.Exists(attachments)
+            ? Directory.EnumerateFiles(attachments, AgentAssetStorage.FilePrefix + "*", Safe)
+                .Where(file => File.GetLastWriteTimeUtc(file) < old)
+                .ToDictionary(file => Path.GetFileName(file), StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+
+        var chunks = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var storage = Path.Combine(root, AgentContainer.Storage);
+        if (Directory.Exists(storage) && !File.GetAttributes(storage).HasFlag(FileAttributes.ReparsePoint))
+        {
+            foreach (var folder in Directories(root, AgentContainer.Storage).Where(d => WorkspaceIds.IsValid(Path.GetFileName(d))))
+            foreach (var file in Directory.EnumerateFiles(folder, "*", Safe))
+            {
+                ct.ThrowIfCancellationRequested();
+                var hash = Path.GetFileName(file);
+                if (!AgentContainer.IsHash(hash) || File.GetLastWriteTimeUtc(file) >= old) continue;
+                if (!chunks.TryGetValue(hash, out var files)) chunks.Add(hash, files = []);
+                files.Add(file);
+            }
+        }
+        if (candidates.Count == 0 && chunks.Count == 0) return;
 
         void KeepDocument(JsonNode? node)
         {
@@ -98,12 +114,15 @@ internal static class ConversationStorage
         void KeepDatabase(string file)
         {
             using var db = MemoryDb.ReadOnly(file);
-            foreach (var id in AgentAssetStorage.Files(db)) candidates.Remove(id);
+            if (candidates.Count > 0)
+                foreach (var id in AgentAssetStorage.Files(db)) candidates.Remove(id);
+            if (chunks.Count > 0 && db.HasEntriesTable() && db.Get(AgentContainer.StateKey) is { } state)
+                foreach (var hash in AgentContainer.References(JsonValues.ParseObject(state))) chunks.Remove(hash);
         }
 
         void KeepSnapshot(Stream input, bool compressed)
         {
-            var temporary = Path.Combine(attachments, "asset-scan-" + JsonValues.NewId());
+            var temporary = Path.Combine(root, "asset-scan-" + JsonValues.NewId());
             try
             {
                 using var gzip = compressed ? new GZipStream(input, CompressionMode.Decompress, leaveOpen: true) : null;
@@ -120,7 +139,7 @@ internal static class ConversationStorage
             foreach (var file in Directory.EnumerateFiles(directory, "*", Recursive))
             {
                 ct.ThrowIfCancellationRequested();
-                if (candidates.Count == 0) return;
+                if (candidates.Count == 0 && chunks.Count == 0) return;
                 if (file.EndsWith(".sqlite", StringComparison.Ordinal)) KeepDatabase(file);
                 else if (file.EndsWith(".sqlite.gz", StringComparison.Ordinal))
                 {
@@ -168,6 +187,11 @@ internal static class ConversationStorage
                     }
                 }
             }
+        }
+        foreach (var file in chunks.Values.SelectMany(files => files))
+        {
+            ct.ThrowIfCancellationRequested();
+            Try(() => AgentContainer.PruneBlob(file, old));
         }
         foreach (var file in candidates.Values)
         {
@@ -320,7 +344,7 @@ internal static class ConversationStorage
         var temporary = target + "." + JsonValues.NewId() + ".tmp";
         try
         {
-            using (var output = new GZipStream(File.Create(temporary), CompressionLevel.Fastest))
+            using (var output = new GZipStream(File.Create(temporary), CompressionLevel.Optimal))
                 write(output);
             File.Move(temporary, target, overwrite: true);
         }
@@ -331,6 +355,7 @@ internal static class ConversationStorage
     {
         try { action(); }
         catch (IOException) { }
+        catch (InvalidDataException) { }
         catch (UnauthorizedAccessException) { }
         catch (JsonException) { }
         catch (InvalidOperationException) { }

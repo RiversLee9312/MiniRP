@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifest
 
-`manifest.json` is read-only UTF-8 at the ZIP root and is covered by the package signature. See the [example manifest](../../../../examples/stream-assets/plugin/manifest.json).
+`manifest.library` is read-only UTF-8 at the ZIP root and is covered by the package signature. See the [example manifest](../../../../examples/stream-assets/plugin/manifest.library).
 
 | Field | Type and meaning |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | Name shown during installation, 1–120 characters. |
 | `apiVersion` | Host contract version, currently `2`. |
 | `entry` | UTF-8 entry point path inside the ZIP. `.js` is one script up to 2 MiB. `.mjs` is an ES module entry. All packaged `.js` and `.mjs` files together may total at most 2 MiB. |
-| `permissions` | Optional. Declares `db`, `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets` and `settings`. |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | List exact HTTP(S) origins for HTTP access, e.g. `https://example.com`. Paths, wildcards and automatic redirects do not grant access. |
-| `actions` | `handlers` maps Hook IDs to JS export names. `events` declares this package’s event source IDs. `subscriptions` maps source URLs to Hook URLs in the package. |
+| `actions` | `handlers` maps Hook IDs to JS export names. `events` declares this package’s event source IDs. `subscriptions` maps source URLs to a local Action specified as `{service, method}`. |
 | `hooks` | Maps host event names to the package’s Hook URLs. |
 | `roomLoading` | Optional. Declares maximum preparation progress for ensemble characters. |
 | `assets` | Array of resource declarations. See Assets. |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Array of settings nodes. |
 | `i18n` | Optional. Override declared translatable manifest text by language. |
 
-Hook implementations are invoked as `handlers[导出名](event, api)` and may return a Promise. Only `actions.handlers` in the manifest uses JS export names. Callbacks in host events, Skill Hooks, Skill tools, attachment types and dynamic Assets all use package-local Hook URLs.
+The host calls local handlers as `handlers[exportName](event, api)`. They may return a Promise. `actions.handlers` maps package-local Hook IDs to JS exports for local host-event callbacks, attachment handlers and dynamic Asset handlers. Static subscriptions call a typed Action exported by a Skill in the receiving package. Public Skill Hooks are readonly event fields on the typed service. See [Plugins and Skills](foundations.md).
 
 Keys in `actions.handlers` are Hook IDs in URLs, for example `show-count`. Values are JS names in `globalThis.handlers` such as `showCount`. JS names allow ASCII letters, digits, `_` and `$`, maximum 64 characters. Handlers needing the host API receive `api` as their second argument and can pass it on to other modules.
 
@@ -70,7 +70,7 @@ Modules load by package path in their respective isolates. A file is evaluated o
 
 `api.environment` is a read-only snapshot at invocation time. It can contain `locale`, `session`, `room`, `chat`, `preset`, `agent` and ensemble character `participant`. Fields without context may be `null` or absent. For example `app.ready` has no session. Ordinary Chat and Room share a UUID. In ensembles the Env session belongs to the Room. Each character’s Chat and Search sessions are stored in that Room, while the event’s `chat` identifies the Chat where the interaction occurs. Preset sessions are shared by preset. Fetch and temporary agent sessions are created per task. See [database and state](state.md) for scope details.
 
-Users set preset scope in plugin management. Third-party plugins default to all presets and can be limited to selected presets or exclude selected presets. Inclusion mode skips events without preset context. Exclusion mode still receives them. Built-in plugins are always global. The host stores scope configuration. Signed packages and their `manifest.json` stay read-only.
+Users set preset scope in plugin management. Third-party plugins default to all presets and can be limited to selected presets or exclude selected presets. Inclusion mode skips events without preset context. Exclusion mode still receives them. Built-in plugins are always global. The host stores scope configuration. Signed packages and their `manifest.library` stay read-only.
 
 Scope covers events, skills, attachments, settings, and Hooks and Assets accessed by URL. Explicit preset targets in Harness calls are also checked. `harness.listPresets()` paginates within scope. Removing a preset does not automatically broaden plugin scope.
 
@@ -96,7 +96,7 @@ When valid declarations exist, undeclared characters still confirm readiness. Th
 
 ## Localization
 
-Keep source text in the manifest and put translations in `i18n.locales`. Each entry uses a case-sensitive RFC 6901 JSON Pointer with zero-based array indexes. Escape slashes as `~1` and tildes as `~0` within path segments. The following excerpt comes from the [room duty status example](../../../../examples/room-status/plugin/manifest.json).
+Keep source text in the manifest and put translations in `i18n.locales`. Each entry uses a case-sensitive RFC 6901 JSON Pointer with zero-based array indexes. Escape slashes as `~1` and tildes as `~0` within path segments. The following excerpt comes from the [room duty status example](../../../../examples/room-status/plugin/manifest.library).
 
 ```json
 {
@@ -119,7 +119,7 @@ The host accepts pointers only to existing string fields. `i18n.locales` must co
 - Top-level `name` and `description`.
 - Attachment type `name` and `description`, card `title` and individual strings in `labels`, and the state entry’s `description`.
 - Settings node `title`, `description` and inline `markdown` at any depth, and option `title`.
-- Skill `title`, `description` and `instructions`, tool `title` and `description`, and `title`, `description` and `markdownDescription` in nested tool-argument JSON schemas at every level. For example, `/skills/0/tools/0/title` translates the first tool’s display name.
+- Skill `title`, `description` and `instructions`, tool `title` and `description`, and `title`, `description` and `markdownDescription` in nested tool-argument JSON schemas at every level. For example, `/skills/0/display/report/title` translates the first tool’s display name.
 
 Identifiers, permissions, URLs, option values, schema constraints, programs and external Asset content keep their manifest values. Reference `$title` and `$labels` in [OpenUI cards](state.md#topic-4) or include runtime translations in card data.
 
@@ -163,7 +163,7 @@ All host events include `name`. Detailed chat, tool and similar payloads require
 | --- | --- |
 | `app.ready` | Plugin loaded. No chat context. |
 | `plugin.enabled` | Enabled package installed or updated successfully, or user re-enabled it. |
-| `plugin.command` | User selects Run on the plugin page or enters `/plugin-run <id>`. |
+| `plugin.command` | The user selects Run in the plugin details on Android or in the desktop WebUI. |
 | `chat.loaded` | An ordinary chat or one Chat in an ensemble Room opens. Ensembles supply `room`, `chat` and `preset`. |
 | `room.loaded` | The ensemble Room is ready and its scenes can be entered. Supplies `room`, `preset`, `chats` and `config`. |
 | `chat.changed` | Home opened or preset changed, `preset` and `config`. |

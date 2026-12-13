@@ -28,7 +28,7 @@ function delta(response, text) {
   response.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
 }
 function memoryCall(response, id, tool, args) {
-  const code = `return await skills["session-memory"][${JSON.stringify(tool)}](${JSON.stringify(args)});`;
+  const code = `return await skills["library"][${JSON.stringify(tool)}](${JSON.stringify(args)});`;
   response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
     id, index: 0, type: "function", function: { name: "exec", arguments: JSON.stringify({ code }) },
   }] }, finish_reason: "tool_calls" }] }) + "\n\n");

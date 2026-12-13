@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Rekodi ya shughuli</string>
     <string name="ensemble_no_trace">Bado hakuna shughuli</string>
     <string name="ensemble_trace_load_failed">Shughuli haikuweza kupakiwa.</string>
+    <string name="embedding_model">Muundo wa upachikaji</string>
     <string name="image_description_model">Modeli ya kueleza picha</string>
     <string name="audio_description_model">Modeli ya kueleza sauti</string>
     <string name="media_description_off">Imezimwa</string>
@@ -308,6 +309,7 @@
         <item quantity="one">Modeli %1$d</item>
         <item quantity="other">Modeli %1$d</item>
     </plurals>
+    <string name="ffmpeg_source">Msimbo chanzo wa FFmpeg na vitegemezi vyake kwenye GitHub Releases</string>
     <string name="open_source_licenses">Leseni za programu huria</string>
     <string name="copilot_response">Jibu la Copilot</string>
     <string name="copilot_status_update">Hali ya Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Hadithi inaendelea</string>
     <string name="share_room">Shiriki chumba</string>
     <string name="model_media_input">Ingizo la midia</string>
+    <string name="plugin_credential_id">Kitambulisho cha taarifa za uthibitishaji</string>
+    <string name="plugin_oauth_client_id">Kitambulisho cha mteja</string>
+    <string name="plugin_oauth_scope">Upeo wa OAuth</string>
+    <string name="plugin_oauth_device_url">URL ya kuidhinisha kifaa</string>
+    <string name="plugin_oauth_token_url">URL ya tokeni</string>
+    <string name="plugin_oauth_revoke_url">URL ya kubatilisha ruhusa</string>
+    <string name="permission_workspace_execute">Tekeleza amri katika eneo la kazi la Linux</string>
 </resources>

@@ -18,7 +18,9 @@ ChatAgent 和 EnvAgent 可以用 `chat_history` 按 Chat 讀取歷史記錄、�
 
 ## 智能體執行時
 
-- Chat、Env、Preset、Search、Fetch、Plugin、Temporary 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。外掛短生成使用當輪記憶體會話和空業務工具目錄。EnvAgent 使用 `world-state` 的 `set_room_title` 更新房間標題，玩家要求重新產生標題時也走相同流程。
+- Chat、Env、Preset、Search、Fetch、Plugin、Temporary 和外掛短生成統一透過 `AgentSession.Factory` 建立會話。角色宣告身分、模型路由、儲存範圍、業務 Skill 和宿主權限。群像提供參與者作用域。外掛短生成使用當輪記憶體會話和空業務工具目錄。
+
+- 普通對話的手動標題產生由 TitleAgent 處理，只使用 ChatAgent 的會話，依標題、聊天、世界模型的順序選擇第一個可用模型。群像中由使用者要求產生標題時，EnvAgent 仍使用 `world-state` 的 `set_room_title`，也用這個工具主動修改房間標題。
 - Session 持久化儲存對話上下文和收件匣。同一 Session 同時最多有一個 Run，由 Agent 服務執行緒處理。宿主撤銷前景執行授權時會停止執行，已記錄的輸入、軌跡和工具結果仍可復原。如果中斷時工具結果未知，請先確認它實際產生的效果，再決定是否重新呼叫。
 - 同批工具可以並行執行。若收到收件匣通知而打斷等待，或同批工具已等待五秒，尚未完成的呼叫會回傳 `status: pending`、原呼叫 ID、Outbox ID 及完成事件的 Hook URL。執行階段會自動訂閱這個 Hook，把結果與原呼叫 ID 一起投遞至同一 Session 的收件匣。`communications` 的 `watch` 和 `unwatch` 管理可存取的 Hook 訂閱，`inbox_status` 查看通知和訂閱，`outbox_status` 查看工具呼叫，`cancel_call` 請求取消仍在執行的呼叫。
 - `AgentSession` 在每次模型請求送出前重新整理 Skill 目錄，保留仍獲授權的已啟用技能，並用 `SessionInstructions` 生成系統提示詞、技能和工具定義的變更幀。隨後估算模型實際輸入，判斷並應用壓縮，再使用同一迴圈處理流式回應、工具呼叫、轉向輸入、取消和儲存。可繼續的會話在提交後可以預生成背景檢查點。單輪任務也經過請求前的用量和壓縮判斷。

@@ -140,38 +140,9 @@ internal sealed partial class PluginManifestLocalization
         {
             yield return (skill, "title", 120);
             yield return (skill, "description", 1024);
-            yield return (skill, "instructions", 64 * 1024);
-            foreach (var tool in skill.GetArray("tools").OfType<JsonObject>())
-            {
-                yield return (tool, "title", 120);
-                yield return (tool, "description", 1024);
-                foreach (var schema in Schemas(tool["parameters"]))
-                {
-                    yield return (schema, "title", 1024);
-                    yield return (schema, "description", 64 * 1024);
-                    yield return (schema, "markdownDescription", 64 * 1024);
-                }
-            }
-        }
-    }
-
-    private static IEnumerable<JsonObject> Schemas(JsonNode? node)
-    {
-        if (node is not JsonObject schema) yield break;
-        yield return schema;
-        foreach (var (keyword, value) in schema)
-        {
-            var children = keyword switch
-            {
-                "properties" or "patternProperties" or "$defs" or "definitions" or "dependentSchemas" or "dependencies"
-                    when value is JsonObject properties => properties.Select(property => property.Value),
-                "allOf" or "anyOf" or "oneOf" or "prefixItems" or "items" when value is JsonArray list => list,
-                "items" or "not" or "if" or "then" or "else" or "additionalProperties" or "unevaluatedProperties" or
-                    "additionalItems" or "unevaluatedItems" or "contains" or "propertyNames" or "contentSchema" => [value],
-                _ => (IEnumerable<JsonNode?>)[]
-            };
-            foreach (var child in children)
-                foreach (var nested in Schemas(child)) yield return nested;
+            yield return (skill, "important", 512);
+            foreach (var (_, display) in skill.GetObject("display"))
+                if (display is JsonObject labels) yield return (labels, "title", 120);
         }
     }
 

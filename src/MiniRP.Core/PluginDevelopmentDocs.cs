@@ -9,8 +9,8 @@ internal static class PluginDevelopmentDocs
     private const string SdkGuide = """
         # Bundled MiniRP plugin SDK
 
-        The app already provides the plugin API to handlers. Use plain JavaScript and the plugin-dev tools to edit,
-        test and publish a draft. The built-in tools handle validation, packaging and signing.
+        Use TypeScript in index.ts or an index.mts module. The plugin-dev tools compile the draft to JavaScript
+        for debugging and signing. Use .js or .mjs in relative imports. Type checking is a separate development step.
 
         Use these files from the running app when you need types, a manifest template or SDK helpers.
         - [TypeScript declarations](minirp://assets/minirp.library/sdk-types)
@@ -18,7 +18,7 @@ internal static class PluginDevelopmentDocs
         - [Manifest JSON Schema](minirp://assets/minirp.library/schema)
         - [Local SDK package metadata](minirp://assets/minirp.library/sdk-package)
 
-        If your plugin uses helpers, link sdk-runtime with plugin_file_add at lib/minirp-sdk.mjs.
+        If your plugin uses helpers, use containerFS.getFile with create:true and sdk-runtime as source at lib/minirp-sdk.mjs.
         With an .mjs entry, import the helpers from ./lib/minirp-sdk.mjs. The bundled module has no external dependencies.
         For an optional local TypeScript check, use container export_asset to write the files as index.d.ts, index.js,
         manifest.schema.json and package.json in the same SDK directory inside your project. Keep the type-checking files outside the plugin draft.
@@ -32,8 +32,10 @@ internal static class PluginDevelopmentDocs
     };
     private static readonly Dictionary<string, string[]> Topics = new(StringComparer.Ordinal)
     {
-        ["development"] = ["plugins.getting-started", "plugins.packaging"],
-        ["api"] = ["plugins.runtime", "plugins.actions-assets", "plugins.harness", "plugins.state", "plugins.skills-settings"],
+        ["development"] = ["plugins.foundations", "plugins.getting-started", "plugins.packaging"],
+        ["api"] = ["plugins.host-skills"],
+        ["skills"] = ["plugins.foundations", "plugins.host-skills"],
+        ["storage"] = ["plugins.library", "plugins.state"],
         ["assets"] = ["plugins.actions-assets"],
         ["schema"] = ["schema"],
         ["sdk"] = ["sdk"],

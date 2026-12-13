@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Tala ng aktibidad</string>
     <string name="ensemble_no_trace">Wala pang aktibidad</string>
     <string name="ensemble_trace_load_failed">Hindi na-load ang aktibidad.</string>
+    <string name="embedding_model">Modelo ng embedding</string>
     <string name="image_description_model">Modelo sa paglalarawan ng larawan</string>
     <string name="audio_description_model">Modelo sa paglalarawan ng audio</string>
     <string name="media_description_off">Naka-off</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d modelo</item>
         <item quantity="other">%1$d modelo</item>
     </plurals>
+    <string name="ffmpeg_source">Source code ng FFmpeg at mga dependency sa GitHub Releases</string>
     <string name="open_source_licenses">Mga lisensya ng open source</string>
     <string name="copilot_response">Sagot ng Copilot</string>
     <string name="copilot_status_update">Status ng Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Umuusad ang kuwento</string>
     <string name="share_room">Ibahagi ang kuwarto</string>
     <string name="model_media_input">Input ng media</string>
+    <string name="plugin_credential_id">ID ng kredensyal</string>
+    <string name="plugin_oauth_client_id">ID ng client</string>
+    <string name="plugin_oauth_scope">Saklaw ng OAuth</string>
+    <string name="plugin_oauth_device_url">URL ng awtorisasyon ng device</string>
+    <string name="plugin_oauth_token_url">URL ng token</string>
+    <string name="plugin_oauth_revoke_url">URL ng pagbawi ng awtorisasyon</string>
+    <string name="permission_workspace_execute">Magpatakbo ng mga command sa workspace ng Linux</string>
 </resources>

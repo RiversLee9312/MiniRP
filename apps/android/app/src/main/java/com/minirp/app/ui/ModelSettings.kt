@@ -85,11 +85,11 @@ private fun ModelTierAssignments(
     state: ChatState, onAssign: (AgentRole) -> Unit, onAssignTier: (AgentModelTier) -> Unit,
     scroll: LazyListState, modifier: Modifier,
 ) {
-    val mediaRoles = remember { AgentRole.entries.filter { it.descriptionKind != null } }
+    val mediaRoles = remember { AgentRole.entries.filter { it.independentModel } }
     LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         itemsIndexed(AgentModelTier.entries, key = { _, tier -> "tier:${tier.id}" }, contentType = { _, _ -> "tier" }) { index, tier ->
-            val roles = AgentRole.entries.filter { it.modelTier == tier && it.descriptionKind == null }
+            val roles = AgentRole.entries.filter { it.modelTier == tier && !it.independentModel }
             val roleLabels = roles.map { stringResource(it.modelLabel) }.joinToString(" · ")
             val fallback = if (tier == AgentModelTier.Primary) R.string.select_model else R.string.use_chat_model
             SegmentedListItem(
@@ -119,8 +119,8 @@ private fun ModelAssignments(
     scroll: LazyListState,
     modifier: Modifier,
 ) {
-    val assignmentRoles = remember { AgentRole.entries.filter { it.descriptionKind == null } }
-    val descriptionRoles = remember { AgentRole.entries.filter { it.descriptionKind != null } }
+    val assignmentRoles = remember { AgentRole.entries.filter { !it.independentModel } }
+    val descriptionRoles = remember { AgentRole.entries.filter { it.independentModel } }
     LazyColumn(modifier, state = scroll, contentPadding = ModelListPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         modelAssignmentRows(assignmentRoles, state, onAssign)
@@ -138,7 +138,7 @@ private fun LazyListScope.modelAssignmentRows(roles: List<AgentRole>, state: Cha
             colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             supportingContent = {
                 SecondaryLabel(selection?.choice?.name ?: stringResource(
-                    if (role.descriptionKind == null) R.string.select_model else R.string.media_description_off,
+                    if (!role.independentModel) R.string.select_model else R.string.media_description_off,
                 ))
             },
             leadingContent = { Symbol(role.assignmentSymbol, size = 20) },
@@ -157,6 +157,7 @@ internal val AgentRole.assignmentSymbol: String
         AgentRole.Plugin -> "extension"
         AgentRole.ImageDescription -> "image"
         AgentRole.AudioDescription -> "graphic_eq"
+        AgentRole.Embedding -> "search"
     }
 
 @Composable
@@ -206,7 +207,10 @@ private fun ModelCatalogContent(
             Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ModelProviderPicker(provider, state.providers, onProvider, onProviders)
                 ModelSearchField(query, onQueryChange)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilledTonalButton(onClick = { addingById = true }) {
                         Symbol("add", size = 18)
                         Spacer(Modifier.width(8.dp))

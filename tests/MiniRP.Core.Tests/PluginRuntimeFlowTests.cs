@@ -234,14 +234,13 @@ public sealed class PluginRuntimeFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = Pack(root, "session-info", signer, """
+        var archive = PackService(root, "session-info", signer,
+            "read(): Promise<{info:{model:string,provider:string,contextWindow:number,usedTokens:number,remainingTokens:number},rejectsTarget:boolean}>", "read", """
             {"id":"session-info","packageName":"test.sessioninfo","name":"Session info","apiVersion":2,"entry":"index.js",
-             "permissions":["harness.read","db"],"actions":{"handlers":{"read":"read","check":"check"}},
+             "permissions":["harness.read"],"actions":{"handlers":{"read":"read","check":"check"}},
              "hooks":{"plugin.command":"minirp://actions/test.sessioninfo/hooks/check"},
-             "skills":[{"name":"measure","description":"Read the session budget.","agents":["preset"],"tools":[
-               {"name":"read","description":"Read the measured session budget.","parameters":{"type":"object"},
-                "handler":"minirp://actions/test.sessioninfo/hooks/read"}]}]}
-            """, """
+             "skills":[{"name":"measure","description":"Read the session budget.","access":{"agents":["preset"]}}]}
+            """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
                 async read(_, api) {
                     let rejectsTarget = false;
@@ -250,7 +249,7 @@ public sealed class PluginRuntimeFlowTests
                 },
                 async check(_, api) {
                     const info = await api.harness.getSessionInfo();
-                    await api.db.put({scope: "preset", key: "unbound", content: JSON.stringify(info)});
+                    await fixtureRecord(api, {scope: "preset", key: "unbound", content: JSON.stringify(info)});
                 }
             };
             """);
@@ -267,7 +266,7 @@ public sealed class PluginRuntimeFlowTests
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "session-info" });
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the session budget." });
         ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "session-info-measure" });
-        ReplyTool(engine, await NextModel(engine, scripts), "plugin_session-info_read", new(), promptTokens: 18800);
+        ReplyTool(engine, await NextModel(engine, scripts), "read", new(), promptTokens: 18800);
         var last = await NextModel(engine, scripts);
         var result = JsonValues.ParseObject(JsonValues.ParseObject(last.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool").GetString("content"));
@@ -282,20 +281,15 @@ public sealed class PluginRuntimeFlowTests
         Assert.AreEqual(64000 - used, info.GetInt32("remainingTokens"));
         Reply(engine, last, "Budget read.");
         await Until(engine, "completed", scripts);
-        var path = Path.Combine(root, "plugins", "data", "test.sessioninfo." + signer.GetCertHashString(HashAlgorithmName.SHA256),
-            "preset", preset + ".sqlite");
+        var db = new PluginLibraryProbe(root, "test.sessioninfo", signer, preset);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (true)
         {
             foreach (var item in engine.Poll().OfType<JsonObject>()) Process(engine, item, scripts, deadline.Token);
-            if (File.Exists(path))
+            if (db.Get("unbound") is { } unbound)
             {
-                using var db = new MemoryDb(path);
-                if (db.Get("unbound") is { } unbound)
-                {
-                    Assert.AreEqual("null", unbound);
-                    break;
-                }
+                Assert.AreEqual("null", unbound);
+                break;
             }
             await Task.Delay(8, deadline.Token);
         }
@@ -332,17 +326,17 @@ public sealed class PluginRuntimeFlowTests
         using var certificate = Certificate();
         Configure(engine);
         var plugin = Pack(root, "fixture", certificate, """
-                {"id":"fixture","packageName":"test.fixture","name":"Fixture","apiVersion":2,"entry":"index.js","permissions":["db"],
+                {"id":"fixture","packageName":"test.fixture","name":"Fixture","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"store":"store","relay":"relay"}},
                  "hooks":{"message.system":"minirp://actions/test.fixture/hooks/relay","plugin.command":"minirp://actions/test.fixture/hooks/store"},
                  "settings":[{"key":"options","type":"page","title":"Options","items":[{"key":"flag","type":"boolean","title":"Flag","default":true}]}]}
-                """, """
+                """, PluginLibraryProbe.Source + """
                 let calls = 0;
                 globalThis.handlers = {
-                  async relay(_, api) { await api.actions.invoke({url: "minirp://actions/test.fixture/hooks/store"}); },
+                  async relay(_, api) { await globalThis.handlers.store({sender: "test.fixture"}, api); },
                   async store(event, api) {
-                    const entry = await api.db.get({scope:"chat",key:"test"});
-                    await api.db.put({scope:"chat",key:"test",expected_revision:entry.missing ? 0 : entry.revision,
+                    const entry = await fixtureRecord(api, {scope:"chat",key:"test"});
+                    await fixtureRecord(api, {scope:"chat",key:"test",expected_revision:entry.missing ? 0 : entry.revision,
                       content: (event.sender ?? "command") + ":" + api.environment.agent + ":" + ++calls});
                   }
                 };
@@ -351,19 +345,18 @@ public sealed class PluginRuntimeFlowTests
         Assert.AreEqual("fixture", (await Until(engine, "plugin", scripts)).GetObject("item").GetString("id"));
         engine.Dispatch(new() { ["op"] = "system_message", ["text"] = "Trigger" });
         await Until(engine, "system", scripts);
-        var database = ChatDb(root, "test.fixture", certificate, engine.Workspace.ChatId);
-        using var db = new MemoryDb(database);
+        var db = new PluginLibraryProbe(root, "test.fixture", certificate, engine.Workspace.ChatId);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await WaitForWrite(previous: null);
+        await WaitForWrite("test.fixture:chat:1");
         Assert.AreEqual("test.fixture:chat:1", db.Get("test"));
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "fixture" });
-        await WaitForWrite("test.fixture:chat:1");
+        await WaitForWrite("command:null:2");
         Assert.AreEqual("command:null:2", db.Get("test"));
         Assert.IsTrue(File.ReadAllBytes(plugin).SequenceEqual(File.ReadAllBytes(Path.Combine(root, "plugins", "fixture.plugin"))));
 
-        async Task WaitForWrite(string? previous)
+        async Task WaitForWrite(string expected)
         {
-            while (db.Get("test") == previous)
+            while (db.Get("test") != expected)
             {
                 foreach (var item in engine.Poll().OfType<JsonObject>()) Process(engine, item, scripts, deadline.Token);
                 await Task.Delay(8, deadline.Token);
@@ -383,14 +376,14 @@ public sealed class PluginRuntimeFlowTests
              "permissions":["http"],"network":["https://fixture.invalid"],"actions":{"handlers":{"run":"run"}},
              "hooks":{"plugin.command":"minirp://actions/test.slow/hooks/run"}}
             """, """
-            globalThis.handlers = { async run(_, api) { await api.http.request({url:"https://fixture.invalid/wait"}); } };
+            globalThis.handlers = { async run(_, api) { await api.network.curl({args:["https://fixture.invalid/wait"]}); } };
             """);
         var fast = Pack(root, "fast", signer, """
             {"id":"fast","packageName":"test.fast","name":"Fast","apiVersion":2,"entry":"index.js",
-             "permissions":["db"],"actions":{"handlers":{"run":"run"}},
+             "actions":{"handlers":{"run":"run"}},
              "hooks":{"plugin.command":"minirp://actions/test.fast/hooks/run"}}
-            """, """
-            globalThis.handlers = { async run(_, api) { await api.db.put({scope:"chat",key:"ready",content:"yes"}); } };
+            """, PluginLibraryProbe.Source + """
+            globalThis.handlers = { async run(_, api) { await fixtureRecord(api, {scope:"chat",key:"ready",content:"yes"}); } };
             """);
         foreach (var path in new[] { slow, fast })
         {
@@ -400,18 +393,17 @@ public sealed class PluginRuntimeFlowTests
         engine.Dispatch(new() { ["op"] = "system_message", ["text"] = "Fixture context" });
         await Until(engine, "system", scripts);
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "slow" });
-        var waiting = await Until(engine, "plugin_http", scripts);
+        var waiting = await Until(engine, "curl_download", scripts);
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "fast" });
-        var database = ChatDb(root, "test.fast", signer, engine.Workspace.ChatId);
-        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
-        using var db = new MemoryDb(database);
+        var db = new PluginLibraryProbe(root, "test.fast", signer, engine.Workspace.ChatId);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (db.Get("ready") != "yes")
         {
             foreach (var item in engine.Poll().OfType<JsonObject>()) Process(engine, item, scripts, deadline.Token);
             await Task.Delay(8, deadline.Token);
         }
-        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = waiting.GetString("id"), ["result"] = new JsonObject { ["status"] = 200 } });
+        File.WriteAllText(Path.Combine(root, "curl-runs", waiting.GetString("run"), "stdout"), "");
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = waiting.GetString("id"), ["result"] = new JsonObject { ["exit_code"] = 0 } });
     }
 
     [TestMethod]

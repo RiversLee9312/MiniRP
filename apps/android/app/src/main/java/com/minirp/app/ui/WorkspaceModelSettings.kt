@@ -167,9 +167,10 @@ internal class WorkspaceModelSettings(
 
     fun assign(role: AgentRole, model: SavedModel?) {
         mutableState.update {
-            when (it.modelAssignmentMode) {
-                AgentModelMode.Roles -> it.copy(assignments = if (model == null) it.assignments - role else it.assignments + (role to model))
-                AgentModelMode.Tiers -> {
+            when {
+                role == AgentRole.Embedding || it.modelAssignmentMode == AgentModelMode.Roles ->
+                    it.copy(assignments = if (model == null) it.assignments - role else it.assignments + (role to model))
+                else -> {
                     if (role.descriptionKind != null) it.copy(tierMediaAssignments = it.tierMediaAssignments + (role to model))
                     else {
                         val tier = role.modelTier

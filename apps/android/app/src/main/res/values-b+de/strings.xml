@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Aktivitätsprotokoll</string>
     <string name="ensemble_no_trace">Noch keine Aktivität</string>
     <string name="ensemble_trace_load_failed">Aktivität konnte nicht geladen werden.</string>
+    <string name="embedding_model">Embedding-Modell</string>
     <string name="image_description_model">Modell für Bildbeschreibungen</string>
     <string name="audio_description_model">Modell für Audiobeschreibungen</string>
     <string name="media_description_off">Aus</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Download wird überprüft</string>
     <string name="browser_runtime_extracting">CEF wird installiert</string>
     <string name="browser_runtime_checking">Browserfunktionen werden geprüft</string>
+    <string name="ffmpeg_source">Quellcode von FFmpeg und Abhängigkeiten auf GitHub Releases</string>
     <string name="open_source_licenses">Open-Source-Lizenzen</string>
     <string name="copilot_response">Copilot-Antwort</string>
     <string name="copilot_status_update">Copilot-Status</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Handlung läuft</string>
     <string name="share_room">Raum teilen</string>
     <string name="model_media_input">Medieneingabe</string>
+    <string name="plugin_credential_id">Zugangsdaten-ID</string>
+    <string name="plugin_oauth_client_id">Client-ID</string>
+    <string name="plugin_oauth_scope">OAuth-Berechtigungsumfang</string>
+    <string name="plugin_oauth_device_url">URL für die Geräteautorisierung</string>
+    <string name="plugin_oauth_token_url">Token-URL</string>
+    <string name="plugin_oauth_revoke_url">URL zum Widerruf</string>
+    <string name="permission_workspace_execute">Befehle im Linux-Arbeitsbereich ausführen</string>
 </resources>

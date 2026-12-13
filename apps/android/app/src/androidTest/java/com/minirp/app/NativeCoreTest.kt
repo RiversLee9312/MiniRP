@@ -70,7 +70,7 @@ class NativeCoreTest {
                             assertEquals(setOf("activate_skill", "exec"), names)
                             check("Code Mode is active by default." in payload)
                             code("""
-                                const memory = skills["session-memory"];
+                                const memory = skills["library"];
                                 let error;
                                 try { await memory.db_write({key: "fixture-note", value: "x".repeat(623)}); }
                                 catch (failure) { error = failure.toolResult; }
@@ -96,8 +96,7 @@ class NativeCoreTest {
                             })
                             check("knowledge" in active.getJSONObject(0).getString("description"))
                             code("""
-                                globalThis.fixtureMarker = true;
-                                const reference = await skills.library.search_library({
+                                const reference = await skills.library.query({
                                     library: "minirp://assets/minirp.base/codemode-library"
                                 });
                                 if (!reference.items.some(item => item.asset_url === "minirp://assets/minirp.base/codemode-guide" && !item.writable))
@@ -105,12 +104,12 @@ class NativeCoreTest {
                                 const write = skills.library.write_library_entry({category: "Rules", title: "Harbor rules", body: ${JSONObject.quote(longEntry)}});
                                 if (!(write instanceof Promise)) throw new Error("Expected a Promise");
                                 const [result, docs] = await Promise.all([write, inspect_skill("assets")]);
-                                if (!docs.tools.some(tool => tool.name === "grep")) throw new Error("Missing skill documentation");
+                                const ref = await skills.library.transaction({url:docs.documentation,store:"methods",operations:[{op:"get",key:"grep"}]});
+                                if (docs.methods || ref.results[0].name !== "grep") throw new Error("Missing skill documentation");
                                 return result;
                             """.trimIndent())
                         }
                         3 -> code("""
-                            if (globalThis.fixtureMarker !== undefined) throw new Error("The V8 isolate was reused");
                             return await skills.library.read_library_entry({asset_url: ${JSONObject.quote(checkNotNull(knowledgeUrl.find(payload)).value)}});
                         """.trimIndent())
                         4 -> {
@@ -128,8 +127,8 @@ class NativeCoreTest {
                         }
                     }
                 } catch (error: Throwable) {
-                    failure.set(error)
-                    MockResponse.Builder().code(500).body("Knowledge fixture failed").build()
+                    failure.compareAndSet(null, error)
+                    MockResponse.Builder().code(400).body("Knowledge fixture failed").build()
                 }
             }
             server.start()
@@ -140,7 +139,13 @@ class NativeCoreTest {
                 core.send(JSONObject().put("op", "configure").put("provider", JSONObject().put("id", "fixture")
                     .put("protocol", "responses").put("model", "fixture").put("url", server.url("/v1").toString())))
                 val completed = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeout(15_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "preset" } }
+                    withTimeout(15_000) {
+                        core.events.first {
+                            failure.get()?.let { error -> throw AssertionError("Knowledge fixture failed", error) }
+                            check(it.optString("kind") != "error") { it.optString("message") }
+                            it.optString("kind") == "completed" && it.optString("agent") == "preset"
+                        }
+                    }
                 }
                 core.send(JSONObject().put("op", "message").put("agent", "preset").put("preset", preset)
                     .put("text", "Store the harbor rules in the knowledge base."))
@@ -230,6 +235,38 @@ class NativeCoreTest {
                 scope.cancel()
             }
         }
+    }
+
+    @Test
+    fun readyStartsOnSavedPresetWithoutShowingAnotherPresetFirst() = runBlocking {
+        val root = temporary.newFolder()
+        val presets = root.resolve("presets").apply { mkdirs() }
+        val ids = List(2) { UUID.randomUUID().toString() }
+        ids.forEach { id -> presets.resolve("$id.json").writeText(JSONObject().put("name", "Title $id").toString()) }
+        suspend fun ready(preferred: String): JSONObject {
+            val handle = NativeBridge.create(root.path.toByteArray(), false, preferred.toByteArray())
+            assertNotEquals(0L, handle)
+            try {
+                return withTimeout(10_000) {
+                    var result: JSONObject? = null
+                    while (result == null) {
+                        val batch = JSONArray(NativeBridge.poll(handle).decodeToString())
+                        for (i in 0 until batch.length()) {
+                            val event = batch.getJSONObject(i)
+                            if (event.optString("kind") == "ready") result = event
+                        }
+                        if (result == null) delay(10)
+                    }
+                    checkNotNull(result)
+                }
+            } finally { NativeBridge.destroy(handle) }
+        }
+        val first = ready("").getString("preset")
+        val target = ids.single { it != first }
+        val restored = ready(target)
+        assertEquals(target, restored.getString("preset"))
+        assertEquals("Title $target", restored.getString("preset_name"))
+        assertTrue(ready(UUID.randomUUID().toString()).getString("preset") in ids)
     }
 
     @Test
@@ -386,7 +423,7 @@ class NativeCoreTest {
                             4 -> tool("cache_library_research", JSONObject().put("page", true).put("ref", pageRef.get()))
                             5 -> {
                                 assertTrue(JSONObject(latest.getString("content")).getBoolean("cached"))
-                                tool("search_library", JSONObject().put("library", "minirp://assets/minirp.knowledge/research")
+                                tool("query", JSONObject().put("library", "minirp://assets/minirp.knowledge/research")
                                     .put("query", "Article"))
                             }
                             6 -> {
@@ -529,8 +566,8 @@ class NativeCoreTest {
                 val tool = tools.getJSONObject(0).getJSONObject("function")
                 assertEquals("exec", tool.getString("name"))
                 val memory = JSONObject(tool.getString("description").substringAfter("Active functions by skill: "))
-                    .getJSONArray("session-memory")
-                assertEquals(setOf("db_list", "db_read", "db_search", "history_search", "history_recall"),
+                    .getJSONArray("library")
+                assertEquals(setOf("db_list", "db_read", "query", "history_recall", "transaction"),
                     (0 until memory.length()).map(memory::getString).toSet())
                 assertEquals(4, messages[4].length())
                 assertEquals("继续编辑预设", messages[4].getJSONObject(3).getString("content"))

@@ -135,8 +135,8 @@ public sealed partial class AgentSession
         Func<string, JsonObject, CancellationToken, Task<JsonNode?>> read, string locale)
     {
         var definitions = new JsonArray(Tools.Memory().Where(tool => tool.GetObject("function").GetString("name") is
-            "db_list" or "db_read" or "db_search" or "history_search" or "history_recall").Select(JsonValues.Clone).ToArray());
-        return new([new("session-memory", "Read durable notes and recall earlier messages.", definitions, read, Required: true)],
+            "db_list" or "db_read" or "history_recall").Select(JsonValues.Clone).ToArray());
+        return new([new("library", "Read durable notes and recall earlier messages.", definitions, read, Required: true) { IsSessionLibrary = true }],
             locale: locale, allowActivation: false);
     }
 

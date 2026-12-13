@@ -1,28 +1,37 @@
 param(
     [Parameter(Mandatory)][string]$Qemu,
-    [Parameter(Mandatory)][string]$Destination
+    [Parameter(Mandatory)][string]$Destination,
+    [string]$DependencyDirectory
 )
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $Qemu).Path
+$search = @($source)
+if ($DependencyDirectory) { $search += (Resolve-Path -LiteralPath $DependencyDirectory).Path }
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $dumpbin = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
 if (!$dumpbin) { throw 'Install the Visual Studio C++ desktop build tools.' }
 $queue = [Collections.Generic.Queue[string]]::new()
 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-$queue.Enqueue('qemu-system-x86_64.exe')
+$queue.Enqueue((Join-Path $source 'qemu-system-x86_64.exe'))
 New-Item -ItemType Directory -Force $destinationPath | Out-Null
 while ($queue.Count) {
-    $name = $queue.Dequeue()
+    $path = $queue.Dequeue()
+    $name = Split-Path -Leaf $path
     if (!$seen.Add($name)) { continue }
-    $path = Join-Path $source $name
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing QEMU binary $name." }
     Copy-Item -LiteralPath $path -Destination $destinationPath
     $result = & $dumpbin /dependents $path
     if ($LASTEXITCODE -ne 0) { throw "Could not inspect $name." }
     foreach ($line in $result) {
-        if ($line -match '^\s+([\w.+-]+\.dll)\s*$' -and (Test-Path -LiteralPath (Join-Path $source $Matches[1]) -PathType Leaf)) {
-            $queue.Enqueue($Matches[1])
+        if ($line -notmatch '^\s+([\w.+-]+\.dll)\s*$') { continue }
+        $library = $Matches[1]
+        foreach ($directory in $search) {
+            $dependency = Join-Path $directory $library
+            if (Test-Path -LiteralPath $dependency -PathType Leaf) {
+                $queue.Enqueue($dependency)
+                break
+            }
         }
     }
 }

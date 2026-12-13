@@ -23,10 +23,10 @@ internal static partial class WebDesktop
         "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset", "save_prompt", "save_search_mode",
         "model_help_send", "model_help_stop", "model_help_close",
         "reset_world", "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
-        "plugin_setting", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
+        "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
-        { "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
+        { "plugin_secret_configure", "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
 
     public static string ContentType(string name) =>
         Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run as root on an x86-64 Linux builder with curl, cpio, kmod and squashfs-tools.
+# Run as root on an x86-64 Linux builder with curl, cpio, kmod, xz and squashfs-tools.
 set -eu
 destination=$(realpath -m "${1:?output directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -26,9 +26,10 @@ tar -xzf "$archive" -C root
 cp -L /etc/resolv.conf root/etc/resolv.conf
 printf '%s\n' "$base/$series/main" "$base/$series/community" >root/etc/apk/repositories
 chroot root /sbin/apk add --no-cache \
-    apk-tools linux-virt busybox-static bash curl nodejs python3 e2fsprogs \
+    apk-tools linux-virt busybox-static bash curl nodejs python3 e2fsprogs e2fsprogs-extra \
     jq ripgrep sqlite py3-pip npm git poppler-utils unzip zstd diffutils
 chroot root /sbin/apk --version
+test -x root/usr/sbin/resize2fs
 test ! -e root/usr/bin/ffmpeg && test ! -e root/usr/bin/ffprobe
 sh "$scripts/build-musl.sh" "$temporary/root"
 chroot root /usr/sbin/adduser -D -H -u 1000 -h /workspace -s /bin/bash agent
@@ -54,12 +55,19 @@ cp "$scripts/guest.py" root/minirp-guest.py
 mkdir -p root/workspace root/run root/tmp root/proc root/sys root/dev
 rm -rf root/lib/modules root/boot root/usr/lib/firmware
 rm -f root/bin/busybox.static
-(cd initrd && find . -print0 | cpio --null -o -H newc --quiet | gzip -9) >"$destination/initrd.gz"
-mksquashfs root "$destination/root.squashfs" -noappend -comp xz -b 256K -Xbcj x86 -processors 2 -quiet
+(cd initrd && find . -print0 | cpio --null -o -H newc --quiet) > initrd.cpio
+# The Alpine kernel unpacks XZ with the x86 BCJ filter and CRC32 before /init.
+xz --check=crc32 --x86 --lzma2=dict=4MiB -c initrd.cpio > "$destination/initrd.img"
+python3 "$scripts/store-wheel.py" root
+chroot root /usr/bin/python3 -IB - < "$scripts/cold-bytecode.py" > cold-bytecode
+mksquashfs root "$destination/root.squashfs" -noappend -comp xz -b 1M -always-use-fragments -Xbcj x86 \
+    -ef cold-bytecode -processors 2 -quiet
 touch "$destination/MICROVM"
 touch "$destination/ROOM_VM"
 touch "$destination/HOST_FFMPEG"
 (
     cd "$destination"
-    sha256sum kernel initrd.gz root.squashfs > SHA256SUMS
+    sha256sum kernel initrd.img root.squashfs > SHA256SUMS
+    sha256sum "$temporary/initrd/init" "$temporary/root/minirp-guest.py" initrd.img root.squashfs > "$temporary/input-hashes"
+    cut -d' ' -f1 "$temporary/input-hashes" > guest.sha256
 )

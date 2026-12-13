@@ -19,17 +19,23 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MiniRP.Core.Tests" />
+    <EmbeddedResource Include="Storage/Library.js" LogicalName="MiniRP.Library.js" />
+    <EmbeddedResource Include="Flows.js" LogicalName="MiniRP.Flows.js" />
     <EmbeddedResource Include="PluginBootstrap.js" LogicalName="MiniRP.PluginBootstrap.js" />
     <EmbeddedResource Include="CodeModeBootstrap.js" LogicalName="MiniRP.CodeModeBootstrap.js" />
+    <EmbeddedResource Include="Vendor/psychoscript.js.br" LogicalName="MiniRP.PsychoScript.br" />
+    <EmbeddedResource Include="Vendor/plugin-compiler.js.br" LogicalName="MiniRP.PluginCompiler.br" />
     <EmbeddedResource Include="PluginWebCrypto.js" LogicalName="MiniRP.PluginWebCrypto.js" />
     <EmbeddedResource Include="PluginWebCryptoProvider.js" LogicalName="MiniRP.PluginWebCryptoProvider.js" />
     <EmbeddedResource Include="Vendor/web-streams-polyfill.js" LogicalName="MiniRP.WebStreams.js" />
-    <EmbeddedResource Include="BasePlugin/agents/*.json" LogicalName="MiniRP.BasePlugin.agents.%(Filename).json" />
-    <EmbeddedResource Include="BasePlugin/manifest.json" LogicalName="MiniRP.BasePlugin.manifest.json" />
+    <EmbeddedResource Include="BasePlugin/agents/*.library" LogicalName="MiniRP.BasePlugin.agents.%(Filename).library" />
+    <EmbeddedResource Include="BasePlugin/skills/*.library" LogicalName="MiniRP.BasePlugin.skills.%(Filename).library" />
+    <EmbeddedResource Include="BasePlugin/manifest.library" LogicalName="MiniRP.BasePlugin.manifest.library" />
     <EmbeddedResource Include="BasePlugin/codemode/*.md" LogicalName="MiniRP.BasePlugin.codemode.%(Filename)" />
     <EmbeddedResource Include="BasePlugin/licenses.zip" LogicalName="MiniRP.BasePlugin.licenses" />
     <EmbeddedResource Include="BasePlugin/app-info.openui" LogicalName="MiniRP.BasePlugin.appinfo" />
     <EmbeddedResource Include="BasePlugin/index.js" LogicalName="MiniRP.BasePlugin.index.js" />
+    <EmbeddedResource Include="../../sdk/javascript/host-skills.json" LogicalName="MiniRP.HostSkills.json" />
     <EmbeddedResource Include="AgentSkillNames.json" LogicalName="MiniRP.AgentSkillNames.json" />
     <EmbeddedResource Include="AgentToolNames.json" LogicalName="MiniRP.AgentToolNames.json" />
     <EmbeddedResource Include="ToolCardLabels.json" LogicalName="MiniRP.ToolCardLabels.json" />
@@ -47,6 +53,7 @@
     <PackageReference Include="Scout.Text.Regex" Version="0.8.0" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.11" />
+    <PackageReference Include="UTF.Unknown" Version="2.8.0" />
     <ProjectReference Include="../MiniRP.Protocol/MiniRP.Protocol.csproj" />
   </ItemGroup>
   <Import Project="../../eng/AndroidNativeAot.targets" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))" />

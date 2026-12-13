@@ -285,7 +285,7 @@ class NavigationTest : NavigationFixture() {
         fun label(id: Int) = compose.activity.getString(id)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = instrumentation.context.assets
-        val files = listOf("manifest.json", "index.js").associateWith { name ->
+        val files = listOf("manifest.library", "index.js", "guide.library").associateWith { name ->
             assets.open("asset-watch/$name").use { it.readBytes() }
         }
         val archive = writeSignedPlugin(presetFile.parentFile!!.parentFile!!, preset, "asset-watch-probe", files,

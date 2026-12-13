@@ -56,8 +56,7 @@ public sealed partial class Engine
 
     private bool IsEnsemblePreset(string preset)
     {
-        var file = Path.Combine(Workspace.Root, "presets", WorkspaceIds.Require(preset) + ".json");
-        try { return JsonValues.ParseObject(File.ReadAllText(file)).GetString("chat_mode") == "ensemble"; }
+        try { return PresetLibrary.Read(Workspace.Root, preset).GetString("chat_mode") == "ensemble"; }
         catch (FileNotFoundException) { return false; }
     }
 

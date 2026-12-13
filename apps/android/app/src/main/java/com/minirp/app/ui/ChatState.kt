@@ -121,7 +121,10 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
     Plugin("plugin", "PluginAgent", com.minirp.app.R.string.plugin_agent),
     Browser("fetch", "BrowserAgent", com.minirp.app.R.string.fetch_agent),
     ImageDescription("image_description", "ImageDescription", com.minirp.app.R.string.image_description_model),
+    Embedding("embedding", "Embedding", com.minirp.app.R.string.embedding_model),
     AudioDescription("audio_description", "AudioDescription", com.minirp.app.R.string.audio_description_model);
+
+    val independentModel: Boolean get() = this == Embedding || descriptionKind != null
 
     val descriptionKind: String?
         get() = when (this) {
@@ -134,7 +137,7 @@ enum class AgentRole(val id: String, val agentName: String, val label: Int) {
         get() = when (this) {
             Chat, World, Preset -> AgentModelTier.Primary
             Search, Plugin, Browser -> AgentModelTier.Auxiliary
-            ImageDescription, AudioDescription -> AgentModelTier.Utility
+            ImageDescription, AudioDescription, Embedding -> AgentModelTier.Utility
         }
 }
 
@@ -331,6 +334,7 @@ data class ChatState(
         tierAssignments[tier] ?: assignments[AgentRole.Chat].takeIf { tier == AgentModelTier.Primary }
 
     internal fun canAssignModel(role: AgentRole, model: SavedModel): Boolean {
+        if (role == AgentRole.Embedding) return providers.any { it.id == model.provider && it.protocol == "openai" }
         val kind = role.descriptionKind ?: return true
         val protocol = providers.find { it.id == model.provider }?.protocol ?: return false
         return (kind != "audio" || protocol in listOf("openai", "gemini")) &&
@@ -346,7 +350,8 @@ data class ChatState(
     }
 
     internal fun configuredAssignment(role: AgentRole): SavedModel? =
-        when (modelAssignmentMode) {
+        if (role == AgentRole.Embedding) assignments[role]?.takeIf { canAssignModel(role, it) }
+        else when (modelAssignmentMode) {
             AgentModelMode.Roles -> assignments[role]
             AgentModelMode.Tiers -> when {
                 role.descriptionKind == null -> tierSelection(role.modelTier)
@@ -357,5 +362,5 @@ data class ChatState(
 
     fun assigned(role: AgentRole): SavedModel? = configuredAssignment(role)
         ?: configuredAssignment(AgentRole.Preset).takeIf { role == AgentRole.Plugin }
-        ?: configuredAssignment(AgentRole.Chat).takeIf { role.descriptionKind == null }
+        ?: configuredAssignment(AgentRole.Chat).takeIf { !role.independentModel }
 }

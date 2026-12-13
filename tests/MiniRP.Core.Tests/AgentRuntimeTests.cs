@@ -346,8 +346,11 @@ public sealed class AgentRuntimeTests
         var skill = new AgentSkill("fixture", "Advance the task.", new JsonArray(Tools.Define("advance", "Advance the task.")),
             (_, _, _) =>
             {
-                executed++;
+                Assert.IsLessThanOrEqualTo(steps, ++executed);
+                // Bound stalls per step. The test exercises 64 complete V8 calls
+                // and explicit cancellation, independent of host throughput.
                 if (cancel && executed == steps) cancellation.Cancel();
+                else cancellation.CancelAfter(TimeSpan.FromSeconds(15));
                 return Task.FromResult<JsonNode?>(JsonValue.Create("Advanced."));
             }, Required: true);
         Task<JsonObject> Run() => session.Run("Instructions.", "Run the task.", skill, cancellation.Token);
@@ -608,7 +611,7 @@ public sealed class AgentRuntimeTests
         });
         await using var runtime = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
         var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "");
-        using var session = factory.Open("temporary", Path.Combine(root, "session.sqlite"), () => provider, () => new(), _ => { });
+        using var session = factory.Open(AgentTemplate.BuiltIn("temporary"), Path.Combine(root, "session.sqlite"), () => provider, () => new(), _ => { });
         var output = new string('x', 3500);
         var skill = new AgentSkill("fixture", "Change the configured model.", new JsonArray(Tools.Define("update_model", "Update the route.")),
             (_, _, _) =>

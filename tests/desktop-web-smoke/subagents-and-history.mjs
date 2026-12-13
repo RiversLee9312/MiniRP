@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   workspace,
@@ -215,8 +216,13 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await page.waitForFunction((text) => document.querySelector(".composer textarea")?.value === text, presetPrompt);
   assert.equal(await page.locator(".user-message").filter({ hasText: presetPrompt }).count(), 0);
   const presetFiles = await readdir(join(workspace, "presets"));
-  const savedPresets = await Promise.all(presetFiles.filter((file) => file.endsWith(".json"))
-    .map(async (file) => JSON.parse((await readFile(join(workspace, "presets", file), "utf8")).replace(/^\uFEFF/, ""))));
+  const savedPresets = presetFiles.filter(file => file.endsWith(".library")).map(file => {
+    const db = new DatabaseSync(join(workspace, "presets", file), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT value FROM records WHERE store = ? AND original = ?").get("preset", JSON.stringify("root"));
+      return JSON.parse(row.value);
+    } finally { db.close(); }
+  });
   assert.ok(savedPresets.some((config) => config.id !== greetingPreset &&
     config.parent_preset === greetingPreset && config.parent_message === forkCommand.block));
   await presetBack.click();

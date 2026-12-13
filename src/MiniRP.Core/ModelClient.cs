@@ -42,6 +42,45 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
 
         return h;
     }
+    internal static async Task<JsonArray> Embed(HostPort port, Provider? provider, string text, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (provider is not { Protocol: "openai", Url.Length: > 0, Model.Length: > 0 })
+            throw new InvalidOperationException("Choose an OpenAI-compatible embedding model in Settings.");
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Provide text to embed.");
+        var request = new JsonObject
+        {
+            ["url"] = Endpoint(provider.Url, "/embeddings"), ["method"] = "POST",
+            ["headers"] = Headers(provider, ProviderPlans.Gateway.Standard), ["stream"] = false,
+            ["body"] = JsonValues.Serialize(new JsonObject
+                { ["model"] = provider.Model, ["input"] = text, ["encoding_format"] = "float" })
+        };
+        JsonObject response;
+        try { response = await port.Request(request, ct); }
+        catch (HostPort.HttpError error)
+        {
+            // Provider errors can echo credentials and input. Never expose the body to a plugin.
+            throw new IOException($"The embedding provider returned HTTP {error.Status}.");
+        }
+        catch (Exception error) when (error is IOException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            throw new IOException("Could not read the embedding response.");
+        }
+        if (response["data"] is not JsonArray { Count: 1 } data ||
+            data[0] is not JsonObject row || row["embedding"] is not JsonArray { Count: > 0 and <= 65536 } vector)
+            throw new InvalidDataException("Expected one embedding vector.");
+        var nonzero = false;
+        foreach (var component in vector)
+        {
+            if (component is not JsonValue value || !value.TryGetValue<float>(out var x) || !float.IsFinite(x))
+                throw new InvalidDataException("Invalid embedding component.");
+            nonzero |= x != 0;
+        }
+        if (!nonzero) throw new InvalidDataException("Empty embedding vector.");
+        row.Remove("embedding");
+        return vector;
+    }
+
     public async Task<JsonArray> Models(Provider p, CancellationToken ct)
     {
         var endpoint = new UriBuilder(p.Url) { Fragment = "" };

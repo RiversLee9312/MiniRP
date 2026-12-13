@@ -138,7 +138,7 @@ internal sealed class PresetConversation(Workspace workspace)
         if (draft is not null)
             AtomicFile.Write(Path.Combine(target, "draft.json"), JsonValues.Serialize(draft));
         ct.ThrowIfCancellationRequested();
-        AtomicFile.Write(Path.Combine(workspace.Root, "presets", id + ".json"), JsonValues.Serialize(config));
+        PresetLibrary.Write(workspace.Root, id, config);
         return (id, name);
     }
 

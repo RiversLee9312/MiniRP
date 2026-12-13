@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · **Español** · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
+Consulta [Plugins y Skills](foundations.md) para declarar y descubrir servicios y configurar el acceso. [Libraries y archivos de contenedor](library.md) cubre el almacenamiento, los permisos, las transacciones y los índices.
+
+Cada Action, Hook o evento público se exporta mediante un Skill, incluso si solo lo usan otros plugins. Los controladores locales siguen siendo privados. El host verifica los permisos del Skill al descubrirlo, invocarlo y entregar eventos.
+
 En la conversación del escenario, pida a PresetAgent que delegue el desarrollo. En el [primer borrador](getting-started.md#topic-2), PluginAgent sigue un ejemplo de estado de guardia para consultar la documentación, editar archivos y probar una Action. Para trabajar en su editor, empiece por el [entorno local y los ejemplos](getting-started.md#topic-5).
 
 Para conectar agentes, estados y tarjetas, consulte el [ejemplo completo de integración](automation.md). Si ya tiene el código, véase [empaquetado, instalación y depuración](packaging.md). Tras publicar, [verifique el complemento desde una entrada real](packaging.md#topic-6).
+
+## Skills integrados
+
+El [índice de Skills integrados](host-skills.md) enumera la finalidad, los permisos y la Library de cada API. En la aplicación, abre el tema `skills` de `read_manual`.
 
 <a id="topic-2"></a>
 

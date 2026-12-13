@@ -18,7 +18,6 @@ Preset, Room et Chat utilisent des UUID standard en minuscules, par exemple `784
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → liste des conversations d’un scénario ordinaire ou `[{id,name,members}]` dans le Room d’une distribution. `members` contient les identifiants de personnages. |
-| `harness.getPreset` | `harness.read` | `{preset?}` → configuration JSON du scénario. |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`. Les messages d’une distribution peuvent inclure `participant` et `speaker`. |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → liste des Room du scénario `[{id,name}]`. En mode ordinaire, Room et Chat partagent un identifiant. |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`, où `chats` est la liste des Chat de ce Room. |
@@ -34,9 +33,7 @@ Preset, Room et Chat utilisent des UUID standard en minuscules, par exemple `784
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → insère un message système pendant la génération ordinaire et renvoie `{accepted:true}`. Au repos, le message est mis en file pour inscription dans l’historique. Pour écrire à `chat` dans une distribution, utilisez `participant` pour un personnage ou `room` pour la salle. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → modifie le titre d’un Chat ordinaire ou du Chat désigné d’un Room à plusieurs personnages. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → modifie manuellement le titre du Room. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → demande à EnvAgent de renommer la salle actuelle avec l’outil `set_room_title` de `world-state`. |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → modifie l’activation de la recherche déléguée pour le scénario actuel. |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → enregistre l’invite système de l’agent, limitée à 16 000 caractères. Prend aussi en charge `search`, `fetch` et `title`. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → Demande un titre pour la conversation active. Dans un chat ordinaire, TitleAgent lit seulement la session de ChatAgent et prend le premier modèle disponible parmi Titre, Chat et Monde, dans cet ordre. Dans une distribution, EnvAgent actualise le titre du Room avec `set_room_title` de `world-state`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → crée une branche depuis l’identifiant d’un message utilisateur muni d’un point de contrôle, puis rejoue ce message. |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`. Crée en mémoire une session avec le modèle de Chat actuel, sans l’ajouter à la liste. Limite totale de 16 par hôte. |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Exécute dans la session temporaire de l’extension en conservant les échanges antérieurs de cette session. |

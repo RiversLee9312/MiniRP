@@ -99,7 +99,7 @@ globalThis.handlers = {
             case "url_metadata": return asset;
             case "pdf_metadata": return { ...asset, metadata: await api.pdf.metadata(url) };
             case "image_metadata": return { ...asset, metadata: await api.image.metadata(url) };
-            case "video_metadata": return { ...asset, metadata: await api.media.videoMetadata(url) };
+            case "video_metadata": return { ...asset, metadata: await api.viewer.videoMetadata(url) };
             case "audio":
             case "video":
                 if (!asset.mime.startsWith(mode + "/")) throw new TypeError("The Asset has a different media type.");
@@ -109,10 +109,10 @@ globalThis.handlers = {
         switch (mode) {
             case "image": sample = await api.image.preview(url, options); break;
             case "pdf_page": sample = await api.pdf.renderPage(url, options); break;
-            case "video_frame": sample = await api.media.decodeFrame(url, options); break;
+            case "video_frame": sample = await api.viewer.decodeFrame(url, options); break;
             case "video_audio_clip":
                 if (!asset.mime.startsWith("video/")) throw new TypeError("Use a video Asset URL.");
-                sample = await api.media.decodeAudio(url, options);
+                sample = await api.viewer.decodeAudio(url, options);
                 break;
             default: throw new TypeError("Unknown Asset viewer.");
         }

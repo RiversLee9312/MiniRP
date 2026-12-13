@@ -266,6 +266,7 @@
     <string name="ensemble_member_trace">Log aktivitas</string>
     <string name="ensemble_no_trace">Belum ada aktivitas</string>
     <string name="ensemble_trace_load_failed">Aktivitas tidak dapat dimuat.</string>
+    <string name="embedding_model">Model embedding</string>
     <string name="image_description_model">Model deskripsi gambar</string>
     <string name="audio_description_model">Model deskripsi audio</string>
     <string name="media_description_off">Nonaktif</string>
@@ -306,6 +307,7 @@
     <string name="browser_runtime_verifying">Memverifikasi unduhan</string>
     <string name="browser_runtime_extracting">Memasang CEF</string>
     <string name="browser_runtime_checking">Memeriksa kemampuan browser</string>
+    <string name="ffmpeg_source">Kode sumber FFmpeg dan dependensinya di GitHub Releases</string>
     <string name="open_source_licenses">Lisensi sumber terbuka</string>
     <string name="copilot_response">Balasan Copilot</string>
     <string name="copilot_status_update">Status Copilot</string>
@@ -325,4 +327,11 @@
     <string name="room_story_advancing">Cerita berlanjut</string>
     <string name="share_room">Bagikan ruang</string>
     <string name="model_media_input">Input media</string>
+    <string name="plugin_credential_id">ID kredensial</string>
+    <string name="plugin_oauth_client_id">ID klien</string>
+    <string name="plugin_oauth_scope">Cakupan OAuth</string>
+    <string name="plugin_oauth_device_url">URL otorisasi perangkat</string>
+    <string name="plugin_oauth_token_url">URL token</string>
+    <string name="plugin_oauth_revoke_url">URL pencabutan akses</string>
+    <string name="permission_workspace_execute">Jalankan perintah di ruang kerja Linux</string>
 </resources>

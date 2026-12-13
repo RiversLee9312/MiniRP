@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP 無法完成這項操作。</string>
     <string name="provider_authorization_failed">供應商拒絕了請求。請檢查 API 金鑰及模型的存取權限。</string>
     <string name="compaction_failed">上下文壓縮未完成，已保留原始歷史記錄。</string>
+    <string name="core_error_title_model">請設定模型以產生標題。</string>
+    <string name="core_error_world_title_model">請設定世界模型以產生房間標題。</string>
 </resources>

@@ -19,12 +19,11 @@ public sealed class PluginAssetPresentationTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = Pack(root, "report", signer, """
+        var archive = PackService(root, "report", signer,
+            "write(): Promise<{inlineCorrect:boolean,legacyAsset:boolean,output:string}>", "write", """
             {"id":"report","packageName":"test.longreport","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"write":"write"}},
-             "skills":[{"name":"reports","description":"Generate reports.","agents":["chat"],"tools":[
-                {"name":"write","description":"Generate a report.","parameters":{"type":"object"},
-                 "handler":"minirp://actions/test.longreport/hooks/write"}]}]}
+             "skills":[{"name":"reports","description":"Generate reports.","access":{"agents":["chat"]}}]}
             """, """
             globalThis.handlers = { async write(_, api) {
               const boundary = "😀".repeat(8192);
@@ -44,7 +43,7 @@ public sealed class PluginAssetPresentationTests
         ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
         {
             ["code"] = """
-                const result = await skills["report-reports"].plugin_report_write();
+                const result = await skills["report-reports"].write();
                 return { inlineCorrect: result.inlineCorrect, legacyAsset: result.legacyAsset, complete: result.output?.endsWith("\nfinal report line"),
                     wrapped: Object.hasOwn(result, "asset_url") };
                 """
@@ -60,7 +59,7 @@ public sealed class PluginAssetPresentationTests
         Assert.IsFalse(projected.ContainsKey("asset_url"));
         ReplyTool(engine, next, "exec", new()
         {
-            ["code"] = """return (await skills["report-reports"].plugin_report_write()).output;"""
+            ["code"] = """return (await skills["report-reports"].write()).output;"""
         });
         next = await NextModel(engine, scripts);
         var published = Result(next);
@@ -203,6 +202,13 @@ public sealed class PluginAssetPresentationTests
         var tool = CodeCall("activate_skill", new() { ["names"] = new JsonArray("interactive-ui") });
         ReplyDelta(first, new() { ["tool_calls"] = new JsonArray(tool) }, done: true);
         var second = await NextModel(engine, scripts);
+        Assert.IsFalse(second.GetString("body").Contains("OpenUI test catalog", StringComparison.Ordinal));
+        ReplyDelta(second, new() { ["tool_calls"] = new JsonArray(CodeCall("exec", new() { ["code"] = """
+            const {documentation: url} = await inspect_skill("interactive-ui");
+            const {results} = await skills.library.transaction({url,store:"documentation",operations:[{op:"get",key:"root"}]});
+            return results[0].instructions;
+            """ })) }, done: true);
+        second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "OpenUI test catalog");
 
         ReplyDelta(second, new() { ["content"] = "Before\n````markdown\n```openui-lang\nliteral\n```\n````\n``" });

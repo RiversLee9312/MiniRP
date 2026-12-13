@@ -73,7 +73,7 @@ public sealed partial class Engine
             Agent = CreateAgent();
         }
 
-        private AgentSession ChatSession() => engine.agentSessions.Open("chat", room.Database(Id, "chat"),
+        private AgentSession ChatSession() => engine.agentSessions.Open(AgentTemplate.BuiltIn("chat"), room.Database(Id, "chat"),
             () => Volatile.Read(ref engine.routing).For("chat"), () => Context("chat"), (item, info) => Record("chat", item, info),
             CharacterSkills, CanReadChat,
             conversationWorkspace: workspace);
@@ -274,7 +274,7 @@ public sealed partial class Engine
             ["participant"] = Id, ["session"] = role + "-" + workspace.ChatId + "-" + Id
         };
 
-        private AgentSession SearchSession() => search ??= engine.agentSessions.Open("search", room.Database(Id, "search"),
+        private AgentSession SearchSession() => search ??= engine.agentSessions.Open(AgentTemplate.BuiltIn("search"), room.Database(Id, "search"),
             () => Volatile.Read(ref engine.routing).For("search"), () => Context("search"), (item, info) => Record("search", item, info),
             canReadChat: CanReadChat, conversationWorkspace: workspace);
 
@@ -285,7 +285,7 @@ public sealed partial class Engine
             {
                 var context = Context("fetch");
                 context["session"] = "fetch-" + job;
-                return engine.agentSessions.Open("fetch", SessionFiles.Fetch(workspace.ChatRoot, job), () => Selected().For("fetch"),
+                return engine.agentSessions.Open(AgentTemplate.BuiltIn("fetch"), SessionFiles.Fetch(workspace.ChatRoot, job), () => Selected().For("fetch"),
                     () => context, (item, info) =>
                     {
                         if (parent is not null) item["parent_agent"] = parent;

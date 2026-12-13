@@ -2,10 +2,19 @@
   "name": "@minirp/plugin-sdk",
   "version": "2.0.0",
   "private": true,
+  "scripts": {
+    "check": "node host-skills.mjs --check && tsc --noEmit --strict --target es2023 --module esnext --moduleResolution bundler --allowJs flows.test.ts ../../examples/typed-actions/plugin/index.mts ../../examples/room-status/plugin/index.ts ../../examples/stream-assets/plugin/index.mts"
+  },
   "type": "module",
   "types": "./index.d.ts",
   "exports": {
-    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
     "./manifest.schema.json": "./manifest.schema.json"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

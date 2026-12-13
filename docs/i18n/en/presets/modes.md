@@ -4,7 +4,7 @@
 
 ## Copilot automatic play
 
-Ask PresetAgent to turn on Copilot in the preset editor. It uses `configure_copilot` with `enabled` and an optional `player_prompt` describing the player character, their knowledge, and their opening objective. Copilot works in single-chat and ensemble rooms.
+Ask PresetAgent to turn on Copilot in the preset editor. It uses `copilot` with `enabled` and an optional `player_prompt` describing the player character, their knowledge, and their opening objective. Copilot works in single-chat and ensemble rooms.
 
 Copilot acts within the player’s objective. It pauses at decisions that would change the story’s direction and shows choices above the message field. Select one or type a custom answer. At other times the same field gives Copilot private direction. Copilot briefly acknowledges your message or choice and shares updates as it checks clues, changes scenes, or moves the story forward. Short updates keep the story playing. Longer replies give you time to read.
 
@@ -50,16 +50,16 @@ In the WebUI or Android room overview, choose More → Archived group chats to r
 
 The room lists group chats and character debugging channels under their respective groups. Enable Professional mode in Settings → Appearance and behavior to show the Debug characters switch and the model shortcuts in the composer. Character debugging delivers the player's text as an out-of-character system message.
 
-PresetAgent enables private chats through `ensemble.private_chat_group` in `configure_experience`. Set its `name`, and use `prompt` to explain the channel to characters, including who can see messages. Set the group to `null` to disable it. Existing private chats migrate with their IDs and history intact. The character defined in `ensemble.player` keeps the same agent ID in manual and Copilot play.
+PresetAgent enables private chats through `ensemble.private_chat_group` in `preset.library`. Set its `name`, and use `prompt` to explain the channel to characters, including who can see messages. Set the group to `null` to disable it. Existing private chats migrate with their IDs and history intact. The character defined in `ensemble.player` keeps the same agent ID in manual and Copilot play.
 
-PresetAgent uses `configure_experience` and its `ensemble.loading_messages` field to supply 3–6 rotating lines in the user’s language. Draw each brief image from the world’s places, everyday sights, sounds or objects. Avoid secrets, future events and invented loading progress. For a space station: “Outside the observation window, a row of beacons drifts past.” “Last night’s duty roster is still clipped to the board by the cargo bay.” The UI shows actual room preparation progress.
+PresetAgent uses `preset.library` and its `ensemble.loading_messages` field to supply 3–6 rotating lines in the user’s language. Draw each brief image from the world’s places, everyday sights, sounds or objects. Avoid secrets, future events and invented loading progress. For a space station: “Outside the observation window, a row of beacons drifts past.” “Last night’s duty roster is still clipped to the board by the cargo bay.” The UI shows actual room preparation progress.
 
 When designing an ensemble, PresetAgent should first identify who owns each piece of state, who can change or see it, and how it stays in sync.
 
 - **Room state** records shared facts, task stages and public events. Use the preset plugin’s `room` state as the authoritative record. Authorized characters confirm and change it with the plugin’s domain tools. Define initial values for new Rooms and the conditions that advance the scene.
 - **Chat state and messages** hold agreements, local clues and communication among the members of one Chat. Use the plugin’s `chat` state for structured data. Characters send messages to their chats with `chat_send`. EnvAgent targets its announcements with `chat_send`. Stable Chat IDs distinguish channels with the same name.
 
-In PresetAgent, set EnvAgent’s chat identity to a name such as GM, Narrator, or Status Announcer. `configure_env_chat` stores that name in `env_agent.chat_identity`. EnvAgent then posts under that name with `chat_send` in regular Chats and public ensemble Chats. Clear the name to disable posting. Older presets start with posting disabled. Use this for tabletop game mastering, status updates, and story advancement. Set each Agent’s prompt to define who runs the game and who plays a character.
+In PresetAgent, set EnvAgent’s chat identity to a name such as GM, Narrator, or Status Announcer. `env_agent.chat_identity` stores that name in `env_agent.chat_identity`. EnvAgent then posts under that name with `chat_send` in regular Chats and public ensemble Chats. Clear the name to disable posting. Older presets start with posting disabled. Use this for tabletop game mastering, status updates, and story advancement. Set each Agent’s prompt to define who runs the game and who plays a character.
 - **Private character information** belongs in the character’s session, private messages or plugin state explicitly restricted to that character. Keep secrets specific to a Chat within that Chat’s scope. Preset scope suits rules and starting templates shared by Rooms.
 - **Synchronization:** the plugin validates and commits a revision, then publishes a Chat message identifying its source to the characters who should know. Recipients can read and subscribe to structured state through a plugin Skill and verify key facts against the latest revision before their next action. Give retried events stable identifiers. Use revisions to detect concurrent changes. On conflict, reread before deciding how to proceed.
 

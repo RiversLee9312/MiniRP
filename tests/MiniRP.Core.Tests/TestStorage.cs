@@ -13,7 +13,8 @@ public sealed class TestStorage
     {
         var configured = Environment.GetEnvironmentVariable("MINIRP_BUILD_SCRATCH");
         var parent = Path.GetFullPath(string.IsNullOrEmpty(configured) ? Path.GetTempPath() : configured);
-        var root = Directory.CreateDirectory(Path.Combine(parent, "minirp-core-test-runs"));
+        // Chromium appends a SingletonSocket name to TMPDIR. Linux limits the entire socket path to 107 bytes.
+        var root = Directory.CreateDirectory(Path.Combine(parent, OperatingSystem.IsLinux() ? "mr-tests" : "minirp-core-test-runs"));
         if (root.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("The core test staging root must be a real directory.");
         PruneAbandonedRuns(root);
@@ -27,7 +28,8 @@ public sealed class TestStorage
                 $"{available / (1024 * 1024)} MiB free, {minimum / (1024 * 1024)} MiB required. " +
                 "Free space or set MINIRP_BUILD_SCRATCH to another volume.");
 
-        run = root.CreateSubdirectory($"run-{Guid.NewGuid():N}");
+        var id = OperatingSystem.IsLinux() ? System.Security.Cryptography.RandomNumberGenerator.GetHexString(16) : Guid.NewGuid().ToString("N");
+        run = root.CreateSubdirectory($"run-{id}");
         try
         {
             lease = OpenLease(run, FileMode.CreateNew);
@@ -77,7 +79,10 @@ public sealed class TestStorage
         var cutoff = DateTime.UtcNow.AddDays(-1);
         foreach (var candidate in root.EnumerateDirectories("run-*"))
         {
-            if (!Guid.TryParseExact(candidate.Name.AsSpan(4), "N", out _) ||
+            var isRun = OperatingSystem.IsLinux()
+                ? candidate.Name.Length == 20 && candidate.Name.Skip(4).All(char.IsAsciiHexDigit)
+                : Guid.TryParseExact(candidate.Name.AsSpan(4), "N", out _);
+            if (!isRun ||
                 candidate.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 continue;
             var marker = new FileInfo(Path.Combine(candidate.FullName, ".lease"));

@@ -272,6 +272,7 @@
     <string name="ensemble_member_trace">Záznam aktivity</string>
     <string name="ensemble_no_trace">Zatím žádná aktivita</string>
     <string name="ensemble_trace_load_failed">Aktivitu se nepodařilo načíst.</string>
+    <string name="embedding_model">Model pro vektorizaci</string>
     <string name="image_description_model">Model pro popis obrázků</string>
     <string name="audio_description_model">Model pro popis zvuku</string>
     <string name="media_description_off">Vypnuto</string>
@@ -312,6 +313,7 @@
     <string name="browser_runtime_verifying">Ověřuje se stažený soubor</string>
     <string name="browser_runtime_extracting">Instaluje se CEF</string>
     <string name="browser_runtime_checking">Kontrolují se možnosti prohlížeče</string>
+    <string name="ffmpeg_source">Zdrojový kód FFmpeg a závislostí na GitHub Releases</string>
     <string name="open_source_licenses">Licence otevřeného softwaru</string>
     <string name="copilot_response">Odpověď Copilotu</string>
     <string name="copilot_status_update">Stav Copilotu</string>
@@ -331,4 +333,11 @@
     <string name="room_story_advancing">Příběh se posouvá</string>
     <string name="share_room">Sdílet místnost</string>
     <string name="model_media_input">Multimediální vstup</string>
+    <string name="plugin_credential_id">ID přihlašovacího údaje</string>
+    <string name="plugin_oauth_client_id">ID klienta</string>
+    <string name="plugin_oauth_scope">Rozsah OAuth</string>
+    <string name="plugin_oauth_device_url">URL autorizace zařízení</string>
+    <string name="plugin_oauth_token_url">URL tokenu</string>
+    <string name="plugin_oauth_revoke_url">URL odvolání oprávnění</string>
+    <string name="permission_workspace_execute">Spouštět příkazy v pracovním prostoru Linuxu</string>
 </resources>

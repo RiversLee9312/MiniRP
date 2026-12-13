@@ -79,7 +79,16 @@ if ($Runtime -eq 'win-x64') {
     }
     $ffmpegOutput = Join-Path $output 'ffmpeg'
     New-Item -ItemType Directory -Force $ffmpegOutput | Out-Null
-    Get-ChildItem -LiteralPath $FfmpegRuntime -File | Copy-Item -Destination $ffmpegOutput -Force
+    if ((Resolve-Path -LiteralPath $FfmpegRuntime).Path -eq (Resolve-Path -LiteralPath $ffmpegOutput).Path) {
+        throw 'Use a separate FFmpeg runtime directory.'
+    }
+    $archive = 'ffmpeg-source.tar.xz'
+    $hash = (Get-FileHash -LiteralPath (Join-Path $FfmpegRuntime $archive) -Algorithm SHA256).Hash.ToLowerInvariant()
+    Get-ChildItem -LiteralPath $FfmpegRuntime -File | Where-Object Name -ne $archive | Copy-Item -Destination $ffmpegOutput -Force
+    # Incremental builds may still have the old embedded archive.
+    $oldArchive = Join-Path $ffmpegOutput $archive
+    if (Test-Path -LiteralPath $oldArchive -PathType Leaf) { Remove-Item -LiteralPath $oldArchive }
+    [IO.File]::WriteAllText((Join-Path $ffmpegOutput 'ffmpeg-source.sha256'), "$hash  ffmpeg-source-windows.tar.xz`n")
     if (!$ContainerImage) { $ContainerImage = Join-Path $workspace 'artifacts/container-image' }
     if (!$QemuRuntime) { $QemuRuntime = Join-Path $workspace 'artifacts/container-runtime/windows' }
     if (!(Test-Path -LiteralPath (Join-Path $ContainerImage 'SHA256SUMS')) -or
@@ -88,10 +97,17 @@ if ($Runtime -eq 'win-x64') {
         !(Test-Path -LiteralPath (Join-Path $QemuRuntime 'qemu-system-x86_64.exe'))) {
         throw 'Build the bundled x86-64 Alpine image and headless QEMU runtime first. See docs/project/agent-container.md.'
     }
+    $guestHash = Join-Path $ContainerImage 'guest.sha256'
+    $inputs = @((Join-Path $workspace 'eng/container/init'), (Join-Path $workspace 'eng/container/guest.py'),
+        (Join-Path $ContainerImage 'initrd.img'), (Join-Path $ContainerImage 'root.squashfs'))
+    if (!(Test-Path -LiteralPath $guestHash -PathType Leaf) -or
+        ((Get-Content -LiteralPath $guestHash) -join ',') -ne ((Get-FileHash -LiteralPath $inputs).Hash -join ',')) {
+        throw 'Rebuild the Alpine image with the current guest scripts.'
+    }
     $imageOutput = Join-Path $output 'container-image'
     $qemuOutput = Join-Path $output 'qemu'
     New-Item -ItemType Directory -Force $imageOutput,$qemuOutput | Out-Null
-    foreach ($name in @('kernel', 'initrd.gz', 'root.squashfs', 'SHA256SUMS', 'ROOM_VM')) {
+    foreach ($name in @('kernel', 'initrd.img', 'root.squashfs', 'SHA256SUMS', 'ROOM_VM')) {
         Copy-Item -LiteralPath (Join-Path $ContainerImage $name) -Destination $imageOutput
     }
     Get-ChildItem -LiteralPath $QemuRuntime | Copy-Item -Destination $qemuOutput -Recurse -Force

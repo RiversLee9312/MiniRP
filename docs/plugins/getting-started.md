@@ -2,137 +2,93 @@
 
 ## PluginAgent 第一次接手草稿
 
-假设委派要求是「让角色能报告值班状态」。先选一个看得见的结果，例如输入「已交班」后，状态卡显示「已交班」。围绕这一次操作查文档、改源码和测试。遇到字段或行为不确定，先查一段原文，再用一个输入试出来。
+假设委派要求是「让角色能报告值班状态」。先验证一次调用，例如提交带空格的「 已交班 」后，得到「已交班」。围绕这一次操作查文档、改源码和测试。遇到字段或行为不确定，先查一段原文，再用一个输入试出来。
 
-1. **查契约。** 激活 `library`。下一次请求用 `exec` 调用 `skills.library.read_manual`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清单字段，用 `{"topic":"state","query":"state.set","length":1000}` 查状态更新。返回的 `next_offset` 可作为下次的 `offset`，继续读时保留 `topic`、省略 `query`。`found:false` 表示未找到这串文字，可换字段名或主题。
-2. **打开分配给你的源码。** 用 `activate_skill` 的 `names` 同时激活 `plugin-dev` 和 `assets`。调用 `plugin_file_list` 查看路径，新草稿已有 `manifest.json` 和 `index.js`。用 `plugin_file_open({path})` 获取可读、可写、可监听的 Asset URL，再用 `grep` 阅读或用 `text_edit` 编辑。保留宿主分配的 `id`、`packageName` 和 `presetId`。调试、预览、验证和发布前，关闭所有打开的文件 URL。
-3. **先跑一个 Action。** Action 是插件用 URL 标识的处理函数。下面是值班示例的两个清单字段。把它们合入草稿的 `manifest.json`，保留原来的身份和入口字段。将示例中的 `<packageName>` 换为本项目的包名。`agents` 指定 ChatAgent 可激活这个技能，`parameters` 描述它可以传给工具的参数。
+1. **查契约。** 激活 `library`。下一次请求用 `exec` 调用 `skills.library.read_manual`。例如用 `{"topic":"schema","query":"stateEntries","length":1000}` 查清单字段，用 `{"topic":"state","query":"state.library","length":1000}` 查状态更新。返回的 `next_offset` 可作为下次的 `offset`，继续读时保留 `topic`、省略 `query`。`found:false` 表示未找到这串文字，可换字段名或主题。
+2. **打开分配给你的源码。** `plugin-dev` + `assets` + `library`
+
+   ```js
+   const container = await skills["plugin-dev"].getContainer({})
+   const fs = skills.containerFS
+   const { files } = await fs.entries({container})
+   const file = await fs.getFile({container, path:"manifest.library"})
+   const url = await fs.open({file})
+   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
+   await fs.close({url})
+   return {files,manifest}
+   ```
+3. **写服务。** 在 `index.ts` 声明接口，给每个方法写 JSDoc，并注册实现。
+
+   ```ts
+   interface Reports {
+       /** 去掉行首尾空白，拒绝空白报告。 */
+       report(input: {line: string}): Promise<{line: string}>
+   }
+   const reports: Reports = {
+       async report({line}) {
+           line = line.trim()
+           if (!line) throw new Error("请填写值班状态")
+           return {line}
+       }
+   }
+   globalThis.services = {reports}
+   ```
+
+4. **写文档。** 用 `containerFS.getFile({container,path:"guide.library",create:true})` 创建文件，打开后把返回的 AssetURL 传给以下事务。仅在首次创建时建立仓库，编辑已有文档用 `readwrite` 和 `put`。完成后关闭句柄。
+
+   ```js
+   await skills.library.transaction({
+       url, store:"documentation", mode:"versionchange", version:1,
+       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
+           body:"用 report 提交一行值班状态。例如传入 {line:' 已交班 '}，收到 {line:'已交班'}。"
+       }}]
+   })
+   ```
+
+5. **声明导出和权限。** 把以下字段合入 `manifest` 仓库的 `root` 记录，保留原来的身份和入口。将示例中的 `example.duty` 换成当前草稿的 `packageName`。例子只允许相同签名的插件调用。需要允许 ChatAgent 时，在 `access` 中加入 `"agents":["chat"]`。
 
    ```json
    {
-     "actions": { "handlers": { "report": "report" } },
+     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
+     "assets": [{"id":"guide","type":"file","path":"guide.library",
+                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name": "duty",
-       "description": "报告值班状态",
-       "agents": ["chat"],
-       "tools": [{
-         "name": "report",
-         "description": "提交一条值班状态",
-         "parameters": {
-           "type": "object",
-           "properties": { "line": { "type": "string" } },
-           "required": ["line"]
-         },
-         "handler": "minirp://hooks/<packageName>/report"
-       }]
+       "name":"duty", "description":"提交值班状态。",
+       "service":"minirp://actions/example.duty/reports",
+       "documentation":"minirp://assets/example.duty/guide",
+       "access":{"plugins":["same-signer"]}
      }]
    }
    ```
 
-   在新草稿 `index.js` 已有的 `globalThis.handlers = {};` 后添加处理器。
+6. **检查和验证。** 用 `skills.containerFS.close({container,path:"."})` 关闭项目内的句柄。调用 `plugin_debug({})` 验证编译、清单、文档和入口加载。部署后从获得授权的插件调用 `api.skills.open<Reports>("minirp://skills/example.duty/duty")`，用返回的 `actions.report` 分别提交正常和空白输入。再用另一个签名确认该 Skill 不可见、调用被拒绝。参见[打包和部署](packaging.md)。
 
-   ```js
-   globalThis.handlers.report = function (event) {
-       const line = String(event.arguments?.line ?? "").trim();
-       if (!line) throw new Error("请填写值班状态");
-       return { line };
-   };
-   ```
+## 按任务读内置文档
 
-   激活 `plugin-dev`，调用 `plugin_debug`。将下面 URL 中的 `<packageName>` 替换成刚读到的包名，`report` 对应清单的映射键。
+用 `read_manual` 的 `skills` 主题查阅[授权与导出](foundations.md)和[内置 Skill 索引](host-skills.md)。`schema` 主题提供清单 Schema，`sdk-types` 提供 TypeScript 声明。具体方法的签名、参数类型和用法保存在相应 Skill 的文档 Library。
 
-   ```json
-   {
-     "handler": "minirp://hooks/<packageName>/report",
-     "event": { "arguments": { "line": " 已交班 " } }
-   }
-   ```
+## TypeScript 开发与发布
 
-   预期得到 `{"ok":true,"result":{"line":"已交班"}}`。把输入改成一个空格，应看到「请填写值班状态」。按实际返回值或错误修正，重跑同一输入。工具只传 `{}` 时只会加载脚本。要查实际聊天中的工具调用契约，用 `topic:"api", query:"skill.tool"`。
-4. **接入实际功能。** 此例接下来要保存状态并显示卡片。用 `topic:"automation", query:"声明状态和卡片"` 查声明和渲染示例。需要卡片时，用 `plugin_card_catalog` 查所需组件，再用 Android 的 `plugin_card_preview` 传卡片 `id`、测试用的 `handler` 和 `event`。检查渲染文字是否包含刚写入的值。有交互时，用返回的控件名称重放一步，核对操作参数和结果。详见[在草稿中调试卡片](automation.md#在草稿中调试卡片)。
-5. **部署后复测。** 委派要求部署时，在 `plugin_publish` 中传入刚才通过的 `handler`、`event`，以及 `expected_result_json: "{\"line\":\"已交班\"}"`。宿主用同一输入检查签名草稿和已安装版本。查看返回的 `verification`、启用状态和作用域，再从真实入口验收。向 PresetAgent 交付时写明测试角色或界面、输入和预期结果。详见[验证已部署的插件](packaging.md#验证已部署的插件)。
+新草稿默认使用 `index.ts`。脚本入口用 `.ts`，模块入口用 `.mts`。调试和发布时会分别编译成 `.js` 和 `.mjs`，只改写包内清单。相对导入写编译后的扩展名，例如从 `index.mts` 导入 `format.ts` 时写 `import { format } from "./format.js"`。只用于类型的引用请写 `import type`。插件在自己的 V8 环境中运行 JavaScript。智能体的 `exec` 使用 PsychoScript。
 
-### 按任务读内置文档
+[TypeScript 示例](../../examples/typed-actions/plugin/) 可以直接打包。编译时擦除类型并检查输出语法。需要严格的类型检查时，在仓库根目录执行以下命令。
 
-- `development` 含本指南和打包、安装与调试。`api` 可按方法名、事件名查权限、参数和返回值。`schema` 是随宿主发布的清单 JSON Schema。
-- `assets` 可用 `query:"## Assets"` 直接查资源声明、权限和读取方式。
-- `state` 讲状态的作用域、修订和卡片。`automation` 演示用技能、事件、状态和卡片连接多个智能体，也包含 Android 卡片预览步骤。
-- 工具有适合视觉展示的结构化参数或结果时，用 `topic:"api", query:"工具轨迹展示"` 查只读卡片声明和原始数据回退的验证方法。
-- `preset` 介绍预设内的对话分工、搜索和工作流程。只需了解群像房间或智能体搜索时，分别查 `rooms` 或 `search`。
+    npm ci --prefix sdk/javascript --ignore-scripts
+    npm run check --prefix sdk/javascript
 
 ## 多文件 JavaScript
 
-在 `manifest.json` 中设置 `"entry": "index.mjs"`，然后用相对路径导入包内文件。以下示例在 `actions.handlers` 中声明 `"report": "report"`，入口将同名函数登记到 `globalThis.handlers`。
-
-`index.mjs`
-
-```javascript
-import { formatStatus } from "./lib/status.js";
-
-globalThis.handlers = {
-    report(event) {
-        return formatStatus(event.arguments?.line);
-    },
-};
-```
-
-`lib/status.js`
-
-```javascript
-export function formatStatus(line) {
-    return { line: String(line ?? "").trim() };
-}
-```
-
-PluginAgent 用 `create_asset` 创建这两个源码文件，选择 `text/javascript`，再用 `plugin_file_add` 分别关联到 `index.mjs` 和 `lib/status.js`。修改清单入口后，用 `plugin_debug` 传入 `handler: "minirp://hooks/<packageName>/report"` 和 `event: {"arguments":{"line":" 已交班 "}}`，检查返回的 `line` 是 `已交班`。迁移旧草稿时，确认新入口可用后再解除旧入口的文件关联。发布后用同一输入检查 `verification`。
-
-导入路径从写下 `import` 的文件算起。用 `./` 或 `../`、准确的大小写和 `.js` 或 `.mjs` 扩展名。每个模块都要打进同一个签名包。使用旧版 MiniRP 时，继续发布 `.js` 单文件入口。
-
-## 在本地开发插件
-
-应用内的 PluginAgent 可以直接用 `plugin-dev` 编辑、调试和发布 JavaScript 插件。通过 `read_manual` 的 `sdk` 主题获取随应用提供的 TypeScript 声明、JavaScript helper 和清单 Schema。用 `plugin_file_add` 把 `minirp://assets/minirp.library/sdk-runtime` 关联到包内的 `lib/minirp-sdk.mjs`，即可从 `.mjs` 入口导入 helper。需要在开发容器里运行类型检查时，用 `export_asset` 把 SDK 文件复制到项目的开发目录。
-
-在应用外使用仓库的签名和打包工具时，需要 [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0)，版本见仓库的 [global.json](../../global.json)。使用 TypeScript 或第三方模块时，再安装 [Node.js LTS](https://nodejs.org/) 和你选用的打包器。Android 端运行插件需要 Android 10 或以上，桌面交互版在同一 V8 API 契约下运行。
-
-开启编辑器的 JavaScript 类型检查，或把 [JavaScript SDK](../../sdk/javascript/) 作为工作区依赖。SDK 提供 TypeScript 声明、URL helper、[运行时本地化 helper](runtime.md#在处理器中翻译文本) 与清单 Schema。发布包内放清单、入口、包内模块和声明资源。TypeScript、npm 配置和依赖目录放在包外。
-
-## 从示例开始
-
-[Stream assets 示例](../../examples/stream-assets/plugin/) 已包含可直接打包的入口、动态资源、事件源、订阅者和资源驱动的设置页。插件入口将函数登记到全局对象。宿主根据 Actions URL 找到对应声明，再调用其中绑定的导出名。
-
-    globalThis.handlers = {
-        async run(event, api) {
-            const resource = await api.assets.open(api.assets.url("sample"));
-            let size = 0;
-            for await (const chunk of resource.body) size += chunk.byteLength;
-            return { size };
-        }
-    };
-
-使用 SDK 做静态类型检查时，可以在源码顶部声明以下 JSDoc。将示例中的相对路径改成你项目实际引用的 SDK 路径。
-
-    /** @typedef {import("../../../sdk/javascript/index.js").MiniRPApi} MiniRPApi */
-    /** @type {import("../../../sdk/javascript/index.js").Handler} */
-    async function run(event, api) {
-        return { chat: api.environment.chat ?? null };
-    }
-    globalThis.handlers = { run };
-
-如果需要打包 TypeScript 或 npm 依赖，选择 ECMAScript 2022、IIFE 输出，并将你的入口赋给 `globalThis.handlers`。例如在已安装 esbuild 的插件工作目录执行下列命令。
-
-    npx esbuild src/index.ts --bundle --format=iife --target=es2022 --outfile=plugin/index.js
-
-宿主只加载清单指定的 JavaScript 入口。依赖宿主模型、网络、文件或持久化时，使用 [插件 API](README.md) 中对应的入口。
+在模块入口 `index.mts` 里用 `import {format} from "./format.js"` 引用 `format.ts`。发布后清单入口是 `index.mjs`，两个编译后的文件都在签名包中。导入路径区分大小写。入口负责将服务注册到 `globalThis.services`，将本包内部的 Hook 处理函数注册到 `globalThis.handlers`。对外开放 Hook 时，按[插件与 Skill](foundations.md)在服务接口中声明只读的事件字段，并在 Skill 中配置 `access`。
 
 ## 在预设中委派插件开发
 
-在预设对话里，PresetAgent 用 `subagents` 的 `subagent_spawn` 创建子代理。必填的 `template` 是 JSON 模板的 Asset URL。插件在清单的 `agentTemplates` 数组列出本包公开的 `application/json` Assets，模板包含 `role`、`name` 和 `instructions`。内置插件开发模板是 `minirp://assets/minirp.base/agent-plugin`。
+在预设对话里，PresetAgent 用 `subagents` 的 `subagent_spawn` 创建子代理。必填的 `template` 是 SQLite Library 模板的 Asset URL。内置 Agent 也由相同的模板记录构造。角色决定可用权限，名称与指令不能扩大权限。Copilot 使用独立的 `copilot` 角色。插件在清单的 `agentTemplates` 数组列出本包公开的 `application/vnd.sqlite3` Assets，模板包含 `role`、`name` 和 `instructions`。内置插件开发模板是 `minirp://assets/minirp.base/agent-plugin`。 (`*.library`, `store = "template"`, `key = "root"`)
 
-预设的 `agents` 技能列出、读取、编辑和分配模板。编辑插件模板会在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `library` 的 `read_manual` 阅读同一本文档。子代理完成后，报告送达父代理的 Inbox。
+PresetAgent 通过 `skills["preset-editing"].getContainer({})` 获取预设容器。读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。编辑 `templates/<role>.library` 中的 `template/root` 时，宿主在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `library` 的 `read_manual` 阅读同一本文档。子代理完成后，报告送达父代理的 Inbox。
 
 使用 `send_message` 发送后续指令，`to` 填子代理 ID。用 `chat_send` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
 
-要添加文件，可以用 `create_asset` 创建源 Asset，再调用 `plugin_file_add({path, url})`。它把内容复制到草稿并返回打开的文件 URL。用 `plugin_file_close` 传 `url` 关闭单个 URL，传 `path` 关闭该文件或目录下的全部 URL。`path: "."` 会关闭整个项目。用 `plugin_file_remove({path})` 移除草稿文件，源 Asset 会保留。若还有打开的文件，构建类操作的诊断会列出对应的路径和 URL。
+要添加文件，先用 `create_asset` 创建源 Asset，再调用 `skills.containerFS.getFile({container,path,create:true,source})` 得到 FileURL。用 `open({file})` 获取 AssetURL，使用后调用 `close({url})`。用 `remove({file})` 移除草稿文件，源 Asset 会保留。
 
 同一预设中的 PresetAgent 和 PluginAgent 可以传递 Asset URL，共用容器 `/workspace`。PresetAgent 可只读查看收到的草稿 Asset，按实际使用结果提出修改。由原 PluginAgent 更新项目关联的源文件并复测。PluginAgent 可用宿主 `curl` 技能将下载保存为 Asset，也可通过 `search` 技能调用 `search` 和 `open_url`，使用应用配置的搜索、抓取服务和本地浏览器回退。
 

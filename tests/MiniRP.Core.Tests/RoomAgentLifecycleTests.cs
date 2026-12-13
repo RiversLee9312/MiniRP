@@ -306,8 +306,9 @@ public sealed class RoomAgentLifecycleTests
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = input, ["name"] = "ada.png", ["mime"] = "image/png" }),
         });
         var turn = await Until(engine, "http_request");
-        Assert.IsTrue(Offers(turn, "set_character_avatar"));
-        ReplyTool(engine, turn, "set_character_avatar", new() { ["character"] = "ada", ["avatar_url"] = MessageAttachments.AssetPrefix + input });
+        Assert.IsTrue(Offers(turn, "getContainer") && !Offers(turn, "set_character_avatar"));
+        ReplyTool(engine, turn, "exec", PresetScript.Edit("doc.appearance = {character_avatars:{ada:input.url}};",
+            new() { ["url"] = MessageAttachments.AssetPrefix + input }));
         Reply(engine, await NextModel(engine, scripts), "Avatar saved.");
         var saved = await Until(engine, "preset_config");
         var config = saved.GetObject("config");

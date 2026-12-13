@@ -270,6 +270,7 @@
     <string name="ensemble_member_trace">Registro de actividad</string>
     <string name="ensemble_no_trace">Aún no hay actividad</string>
     <string name="ensemble_trace_load_failed">No se pudo cargar la actividad.</string>
+    <string name="embedding_model">Modelo de vectorización</string>
     <string name="image_description_model">Modelo para describir imágenes</string>
     <string name="audio_description_model">Modelo para describir audio</string>
     <string name="media_description_off">Desactivado</string>
@@ -310,6 +311,7 @@
     <string name="browser_runtime_verifying">Verificando la descarga</string>
     <string name="browser_runtime_extracting">Instalando CEF</string>
     <string name="browser_runtime_checking">Comprobando las funciones del navegador</string>
+    <string name="ffmpeg_source">Código fuente de FFmpeg y sus dependencias en GitHub Releases</string>
     <string name="open_source_licenses">Licencias de código abierto</string>
     <string name="copilot_response">Respuesta de Copilot</string>
     <string name="copilot_status_update">Estado de Copilot</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">Historia en curso</string>
     <string name="share_room">Compartir sala</string>
     <string name="model_media_input">Entrada multimedia</string>
+    <string name="plugin_credential_id">ID de la credencial</string>
+    <string name="plugin_oauth_client_id">ID de cliente</string>
+    <string name="plugin_oauth_scope">Ámbito de OAuth</string>
+    <string name="plugin_oauth_device_url">URL de autorización del dispositivo</string>
+    <string name="plugin_oauth_token_url">URL del token</string>
+    <string name="plugin_oauth_revoke_url">URL de revocación</string>
+    <string name="permission_workspace_execute">Ejecutar comandos en el espacio de trabajo Linux</string>
 </resources>

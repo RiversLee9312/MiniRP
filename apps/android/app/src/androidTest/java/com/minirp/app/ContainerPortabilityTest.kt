@@ -49,6 +49,8 @@ class ContainerPortabilityTest {
                     val history = (0 until messages.length()).map(messages::getJSONObject)
                     val commands = mapOf(
                         "room-write" to "printf room > marker; cat marker",
+                        // Exercise both cached startup dependencies and an uncached module (csv).
+                        "python-imports" to "python3 -c 'import asyncio, sqlite3, ssl, zipfile, pip, csv' && printf ok",
                         "preset-write" to "test ! -e marker && printf preset > marker && cat marker",
                         "room-read" to "cat marker",
                         "preset-read" to "cat marker",
@@ -67,11 +69,16 @@ class ContainerPortabilityTest {
                             val args = JSONObject().put("id", result.getString("id"))
                             delta.put("tool_calls", JSONArray().put(CodeModeFixture.call("container-${callId.incrementAndGet()}", "outbox_status", args)))
                         } else if (result != null && !result.has("skills")) {
-                            val answer = if (result.optString("status") == "completed") JSONObject(result.getString("result")) else result
+                            // Polling can wrap the completed shell call in a second outbox result.
+                            var answer: JSONObject = result
+                            while (answer.optString("status") == "completed" && answer.has("result")) {
+                                answer = JSONObject(answer.getString("result"))
+                            }
                             delta.put("content", if (answer.optInt("exit_code", -1) == 0) answer.getString("output") else answer.toString())
                         } else {
                             val shell = "shell" in CodeModeFixture.activeTools(body)
-                            val arguments = if (shell) JSONObject().put("command", command).put("seconds", 10)
+                            val seconds = if (prompt == "python-imports") 60 else 10
+                            val arguments = if (shell) JSONObject().put("command", command).put("seconds", seconds)
                                 else JSONObject().put("name", "container")
                             val name = if (shell) "shell" else "activate_skill"
                             delta.put("tool_calls", JSONArray().put(CodeModeFixture.call("container-${callId.incrementAndGet()}", name, arguments)))
@@ -103,6 +110,7 @@ class ContainerPortabilityTest {
                     assertEquals(prompt, expected, result.getString("text"))
                 }
                 turn("chat", "room-write", "room")
+                turn("chat", "python-imports", "ok")
                 turn("preset", "preset-write", "preset")
                 turn("chat", "room-read", "room")
                 turn("preset", "preset-read", "preset")
@@ -203,7 +211,7 @@ class ContainerPortabilityTest {
                                     checkedOutput = true
                                     JSONObject().put("content", "Output recovered")
                                 }
-                                latest.has("tools") -> call("grep", JSONObject().put("url", jobUrl).put("pattern", "timeout marker"))
+                                latest.has("skills") -> call("grep", JSONObject().put("url", jobUrl).put("pattern", "timeout marker"))
                                 else -> {
                                     check(latest.has("content")) { latest.toString() }
                                     val status = JSONObject(latest.getString("content"))

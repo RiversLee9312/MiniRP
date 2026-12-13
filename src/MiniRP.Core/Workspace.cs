@@ -35,36 +35,39 @@ public sealed class Workspace
     {
         Root = Path.GetFullPath(root);
         Directory.CreateDirectory(Path.Combine(Root, "presets"));
-        if (seedDefaultPreset && !Directory.EnumerateFiles(Path.Combine(Root, "presets"), "*.json").Any())
+        if (seedDefaultPreset && !PresetLibrary.Ids(Root).Any())
         {
             var id = WorkspaceIds.New();
             var preset = Default();
             preset["id"] = id;
             AgentTemplate.Migrate(preset);
-            AtomicFile.Write(Path.Combine(Root, "presets", id + ".json"), JsonValues.Serialize(preset));
+            PresetLibrary.Write(Root, id, preset);
         }
     }
     public static JsonObject Default() => new() { ["name"] = "Default", ["date_mode"] = WorldCalendar.Real, ["phase"] = "", ["canon"] = new JsonArray(), ["world"] = new JsonObject { ["summary"] = "", ["rules"] = new JsonArray() }, ["chat_agent"] = new JsonObject(), ["search_editor"] = new JsonObject(), ["page_editor"] = new JsonObject(), ["page_generator"] = new JsonObject(), ["stage"] = new JsonObject() };
-    public (string Id, string Name) InitialPreset()
+    public (string Id, string Name) InitialPreset(string preferred = "")
     {
-        var preset = PresetEntries().FirstOrDefault();
+        var ids = PresetLibrary.Ids(Root);
+        if (WorkspaceIds.IsValid(preferred)) ids = ids.Where(id => id != preferred).Prepend(preferred);
+        var preset = PresetEntries(ids).FirstOrDefault();
         return (preset.GetString("id"), preset.GetString("name"));
     }
 
     public JsonArray Presets() => new(PresetEntries().ToArray());
 
-    internal IEnumerable<JsonNode> PresetEntries()
+    internal IEnumerable<JsonNode> PresetEntries() => PresetEntries(PresetLibrary.Ids(Root));
+
+    private IEnumerable<JsonNode> PresetEntries(IEnumerable<string> candidates)
     {
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(Root, "presets"), "*.json"))
+        foreach (var id in candidates)
         {
-            var id = Path.GetFileNameWithoutExtension(file);
-            if (!WorkspaceIds.IsValid(id)) continue;
             JsonObject? config = null;
             try
             {
-                config = JsonValues.ParseObject(AtomicFile.Read(file));
+                config = ReadPreset(id);
             }
             catch (System.Text.Json.JsonException) { }
+            catch (InvalidDataException) { }
             catch (FileNotFoundException) { }
             if (config is not null)
             {
@@ -153,14 +156,14 @@ public sealed class Workspace
         var legacy = !config.ContainsKey("agentTemplates") || AgentTemplate.Roles.Any(role => config[role + "_agent"] is JsonObject settings && settings.ContainsKey("system_prompt"));
         AgentTemplate.Migrate(config);
         Config = config;
-        if (legacy) AtomicFile.Write(Path.Combine(Root, "presets", preset + ".json"), config.ToJsonString());
+        if (legacy) PresetLibrary.Write(Root, preset, config);
     }
 
     internal bool PresetSetupPending(string preset) => preset.Length > 0 &&
         (preset == PresetId ? SetupPending : ReadPreset(preset).GetString("setup_status") == "draft");
 
     private JsonObject ReadPreset(string preset) =>
-        JsonValues.ParseObject(AtomicFile.Read(Path.Combine(Root, "presets", WorkspaceIds.Require(preset) + ".json")));
+        PresetLibrary.Read(Root, preset);
 
     internal void Trash(string preset, string? chat)
     {
@@ -177,7 +180,7 @@ public sealed class Workspace
         }
         if (chat is null)
         {
-            MoveFile(Path.Combine(Root, "presets", preset + ".json"), "preset.json");
+            PresetLibrary.Trash(Root, preset, target);
             MoveDirectory(parent, "conversations");
             MoveDirectory(Path.Combine(Root, "preset_sessions", preset), "preset-session");
         }
@@ -210,7 +213,7 @@ public sealed class Workspace
     public void CommitConfig(JsonObject config)
     {
         AgentTemplate.Migrate(config);
-        AtomicFile.Write(Path.Combine(Root, "presets", WorkspaceIds.Require(PresetId) + ".json"), JsonValues.Serialize(config));
+        PresetLibrary.Write(Root, PresetId, config);
         Config = config;
         Save();
     }
@@ -222,7 +225,7 @@ public sealed class Workspace
         var id = WorkspaceIds.New();
         config["id"] = id;
         AgentTemplate.Migrate(config);
-        AtomicFile.Write(Path.Combine(Root, "presets", id + ".json"), JsonValues.Serialize(config));
+        PresetLibrary.Write(Root, id, config);
         return id;
     }
     internal JsonObject InitialWorld() => new()

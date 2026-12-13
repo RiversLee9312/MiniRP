@@ -34,12 +34,22 @@ function TranscriptChunk({ chunk, latest, separators, view }) {
   </div>;
 }
 
-const TranscriptRows = memo(function TranscriptRows({ blocks, precedingStamp, latest = false, t, ...view }) {
+const TranscriptRows = memo(function TranscriptRows({ pages, latest = false, t, ...view }) {
+  const { blocks, locations } = useMemo(() => {
+    const blocks = pages.length === 1 ? pages[0] : pages.flat();
+    const locations = new Map();
+    for (const page of pages) {
+      for (const [index, block] of page.entries()) {
+        const position = block.kind === "reply_end" && index > 0 ? index - 1 : index;
+        locations.set(block.id, { page, chunk: page[0].id + ":" + Math.floor(position / 12) });
+      }
+    }
+    return { blocks, locations };
+  }, [pages]);
   const separators = useMemo(() => {
     const labels = new Map();
-    const ids = new Set(blocks.map(block => block.id));
     const replies = new Map(blocks.filter(block => block.kind === "reply_end" && block.sent_at_ms)
-      .map(block => [ids.has(block.first_block) ? block.first_block : block.id, block]));
+      .map(block => [locations.has(block.first_block) ? block.first_block : block.id, block]));
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const week = new Date(today);
@@ -50,7 +60,7 @@ const TranscriptRows = memo(function TranscriptRows({ blocks, precedingStamp, la
     const day = new Intl.DateTimeFormat(view.locale, { weekday: "long" });
     const month = new Intl.DateTimeFormat(view.locale, { month: "short", day: "numeric" });
     const year = new Intl.DateTimeFormat(view.locale, { year: "numeric", month: "short", day: "numeric" });
-    let previous = precedingStamp;
+    let previous;
     for (const block of blocks) {
       const stamp = block.kind !== "reply_end" && block.sent_at_ms ? block : replies.get(block.id);
       if (!stamp || !Number.isFinite(stamp.sent_at_ms)) continue;
@@ -65,17 +75,23 @@ const TranscriptRows = memo(function TranscriptRows({ blocks, precedingStamp, la
       previous = stamp;
     }
     return labels;
-  }, [blocks, precedingStamp, t, view.locale]);
+  }, [blocks, locations, view.locale]);
   const chunks = useMemo(() => {
-    const pages = [];
+    const chunks = [];
     for (const row of groupTraceRows(blocks, (block) => block, (block) => separators.has(block.id))) {
-      const last = pages.at(-1);
-      if (!last || (last.length >= 12 && row.row?.kind !== "reply_end")) pages.push([row]);
-      else last.push(row);
+      // Keep chunks tied to the same blocks when older pages are prepended. For a
+      // trace spanning pages, keep its identity in the newest page it touches.
+      const page = row.trace && locations.get(row.trace.at(-1).id).page;
+      const id = page ? row.trace.find(block => locations.get(block.id).page === page).id : row.id;
+      const key = locations.get(id).chunk;
+      const last = chunks.at(-1);
+      const entry = row.trace ? { ...row, id: "activity:" + id } : row;
+      if (last?.key === key) last.rows.push(entry);
+      else chunks.push({ key, rows: [entry] });
     }
-    return pages;
-  }, [blocks, separators]);
-  return chunks.map((chunk, i) => <TranscriptChunk key={chunk[0].id} chunk={chunk}
+    return chunks;
+  }, [blocks, locations, separators]);
+  return chunks.map(({ key, rows }, i) => <TranscriptChunk key={key} chunk={rows}
     latest={latest && i === chunks.length - 1} separators={separators} view={{ t, ...view }} />);
 });
 
@@ -197,7 +213,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   const rowPrefix = controls + "-row-";
   const turnPages = history?.ruler ? [history.ruler] : history?.pages;
   const turns = useMemo(() => transcriptTurns(turnPages, blocks), [history?.ruler, history?.pages, blocks]);
-  const rendered = useMemo(() => history?.pages?.length ? [...history.pages.flat(), ...blocks] : blocks, [history?.pages, blocks]);
+  const pages = useMemo(() => [...history?.pages ?? [], blocks], [history?.pages, blocks]);
   const expansion = useMemo(() => new Map(), [contextKey]);
   const list = useRef(null);
   const loadButton = useRef(null);
@@ -324,7 +340,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
         {introduction}
         {before && <button className="text-button transcript-load-older" type="button" ref={loadButton}
           aria-disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? "running" : "load_more")}</button>}
-        <TranscriptRows latest blocks={rendered} rowPrefix={rowPrefix} expansion={expansion} t={t} {...view} />
+        <TranscriptRows latest pages={pages} rowPrefix={rowPrefix} expansion={expansion} t={t} {...view} />
         {latestAccessory}
       </div>
     </div>

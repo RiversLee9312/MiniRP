@@ -1,3 +1,4 @@
-root = Card([Title("MiniRP", "lg"), Text($appPlatform + " · " + $appVersion), Link("GitHub", "https://github.com/RiversLee9312/MiniRP")], "soft")
+root = Card([Title("MiniRP", "lg"), Text($appPlatform + " · " + $appVersion), Link("GitHub", "https://github.com/RiversLee9312/MiniRP"), Link($ffmpegSource, "https://github.com/RiversLee9312/MiniRP/releases/tag/v" + $appVersion)], "soft")
 $appPlatform = ""
 $appVersion = ""
+$ffmpegSource = "FFmpeg · GitHub Releases"

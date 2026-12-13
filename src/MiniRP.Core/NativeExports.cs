@@ -17,11 +17,16 @@ public static class NativeExports
     [UnmanagedCallersOnly(EntryPoint = "mc_create_with_options", CallConvs = [typeof(CallConvCdecl)])]
     public static long CreateWithOptions(nint root, int seedDefaultPreset) => Create(root, seedDefaultPreset != 0);
 
-    private static long Create(nint root, bool seedDefaultPreset)
+    [UnmanagedCallersOnly(EntryPoint = "mc_create_with_preset", CallConvs = [typeof(CallConvCdecl)])]
+    public static long CreateWithPreset(nint root, int seedDefaultPreset, nint preset) =>
+        Create(root, seedDefaultPreset != 0, preset);
+
+    private static long Create(nint root, bool seedDefaultPreset, nint preset = 0)
     {
         try
         {
-            var engine = new Engine(Marshal.PtrToStringUTF8(root)!, seedDefaultPreset);
+            var engine = new Engine(Marshal.PtrToStringUTF8(root)!, seedDefaultPreset, TimeProvider.System,
+                Marshal.PtrToStringUTF8(preset) ?? "");
             var id = Interlocked.Increment(ref nextId);
             Engines[id] = engine;
             return id;

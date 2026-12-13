@@ -8,20 +8,23 @@
 
 <a id="topic-2"></a>
 
-## DB
+## Library
 
-永続化には SQLite を使います。プラグインが開けるのは自身の `session`、`room`、`chat`、`preset` パーティションだけで、既定は `session` です。すべてのメソッドに `db` 権限が必要です。キーは 1～500 文字の文字列です。書き込み・置換テキストの上限は UTF-16 で 256 Ki 文字です。`revision` により、他の呼び出しがコミットした変更の上書きを防ぎます。
+```ts
+const volume = await api.storage.plugin()
+const file = await api.containerFS.getFile(volume, "settings.library")
+const asset = await api.containerFS.open(file, ["read"])
+try {
+    const db = await api.library.open(asset)
+    try {
+        const flag = await db.transaction("settings", "readonly",
+            tx => tx.objectStore("settings").get("flag"))
+    } finally { await db.close() }
+} finally { await api.containerFS.close(asset) }
+```
 
-| API | 引数と結果 |
-| --- | --- |
-| `db.get` | `{scope?,key,start?,length?}` → 見つからなければ `{missing:true}`、それ以外は `{key,revision,content,total_chars,start,next_offset}`。`length` は既定 12000、最大 64000。`next_offset:null` は末尾に達したことを示します。 |
-| `db.put` | `{scope?,key,content,expected_revision?}` → `{key,revision,total_chars}`。既存のキーには現在のリビジョンとの一致が必要です。作成時は `0` を渡せます。 |
-| `db.patch` | `{scope?,key,old_string,new_string,replace_all?,expected_revision?}` → `{key,revision,total_chars}`。既定では `old_string` が一意であることを要求し、見つからない場合や競合時には拒否します。 |
-| `db.delete` | `{scope?,key,expected_revision}` → `{deleted:true,key}`。 |
-| `db.list` | `{scope?,prefix?,after?,limit?,notes_only?}` → `{entries,next_after}`。`entries` は `key,revision,chars,snippet` を含みます。前のページの `next_after` を次のページの `after` に指定します。 |
-| `db.search` | `{scope?,query,match?,prefix?,offset?,limit?,newest_first?,notes_only?}` → `{matches,next_offset,algorithm}`。`match` は `all`、`keys`、`content` から選びます。SQLite FTS5 trigram またはリテラル検索を使います。 |
+同じパッケージ ID と署名証明書で更新すると、`storage.plugin(scope)` は初回アクセス時に旧 `db` API のデータを移行します。`containerFS` で `data.library` を開きます。`entries` ストアには元のキーが保持され、レコードには `content`、`revision`、`updatedAt` が含まれます。新しい Library は編集できます。ホストは移行結果を検証し、復旧用に旧データベースを保持します。
 
-`db.list` と `db.search` の `limit` は既定 30、範囲は 1～200 です。`notes_only` でアンダースコアから始まるレコードを除外できます。
 <a id="topic-3"></a>
 
 ## 構造化状態とカード
@@ -30,13 +33,29 @@
 
 | API | 引数と結果 |
 | --- | --- |
-| `state.get` | `{key}` → `{key,scope,value,revision}`。読み取れるのは、このプラグインが宣言し、現在のコンテキストに対応する項目だけです。 |
-| `state.set` | `{key,value,expected_revision}` → 前項と同じ。リビジョンの一致が必要です。`value` は最大 32,768 文字の JSON オブジェクトです。 |
+| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
+| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 新しい値を保存すると、このパッケージの Hook に `{name:"state.changed",key,scope,value,previous,revision}` を送信します。同じ値を書き込む場合は元のリビジョンを維持します。 |
 | `skills[].stateEntries` | 指定の役割に、このプラグインが宣言した項目の読み取りを許可します。生成された読み取りツールは `db_key` を返し、`db_read` と `db_watch` で使用できます。変更はプラグインの業務ツールが処理します。 |
 | `skills[].cards` | 指定の役割に、このプラグインが宣言したカードの参照を許可します。カードにバインドされた状態は現在のスコープで読み取ります。 |
 
-`onChange` を宣言した項目では、SQLite への書き込み前に通知用のキュー枠を確保します。満杯なら `state.set` はエラーを返し、値とリビジョン番号を維持します。呼び出し側は後で現在のリビジョン番号を使って再試行できます。
+`onChange` を宣言した項目では、SQLite への書き込み前に通知用のキュー枠を確保します。満杯なら `db.transaction` はエラーを返し、値とリビジョン番号を維持します。呼び出し側は後で現在のリビジョン番号を使って再試行できます。
+
+```js
+const container = await api.storage.plugin("room")
+const file = await api.containerFS.getFile(container, "state.library")
+const url = await api.containerFS.open(file, ["read", "write"])
+try {
+    const db = await api.library.open(url)
+    try {
+        await db.transaction("state", "readwrite", async tx => {
+            const store = tx.objectStore("state")
+            const {revision} = await store.get("station")
+            await store.put({revision, value: {line: "Ready"}}, "station")
+        })
+    } finally { await db.close() }
+} finally { await api.containerFS.close(url) }
+```
 
 全フィールド、サンプル、購読動作、イベントの重複防止については[プラグイン連携ガイド](automation.md)を参照してください。
 

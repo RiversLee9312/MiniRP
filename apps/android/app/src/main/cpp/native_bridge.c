@@ -5,7 +5,7 @@
 #include <dlfcn.h>
 
 /* JNI is deliberately a byte transport. Java modified UTF-8 would corrupt emoji. */
-static int64_t (*core_create)(const char *, int);
+static int64_t (*core_create)(const char *, int, const char *);
 static char *(*core_dispatch)(int64_t, const char *);
 static char *(*core_poll)(int64_t);
 static void (*core_release)(void *);
@@ -17,7 +17,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)vm; (void)reserved;
     void *library = dlopen("libminirpcore.so", RTLD_NOW | RTLD_LOCAL);
     if (!library) return JNI_ERR;
-    core_create = dlsym(library, "mc_create_with_options");
+    core_create = dlsym(library, "mc_create_with_preset");
     core_dispatch = dlsym(library, "mc_dispatch");
     core_poll = dlsym(library, "mc_poll");
     core_release = dlsym(library, "mc_release");
@@ -45,9 +45,15 @@ static jbyteArray output(JNIEnv *env, char *text) {
     core_release(text);
     return bytes;
 }
-JNIEXPORT jlong JNICALL Java_com_minirp_app_core_NativeBridge_create(JNIEnv *env, jobject self, jbyteArray root, jboolean seed_default_preset) {
-    (void)self; char *path = input(env, root); if (!path) return 0;
-    int64_t handle = core_create(path, seed_default_preset); free(path); return handle;
+JNIEXPORT jlong JNICALL Java_com_minirp_app_core_NativeBridge_create(JNIEnv *env, jobject self, jbyteArray root, jboolean seed_default_preset, jbyteArray preferred) {
+    (void)self;
+    char *path = input(env, root);
+    if (!path) return 0;
+    char *preset = input(env, preferred);
+    int64_t handle = preset ? core_create(path, seed_default_preset, preset) : 0;
+    free(preset);
+    free(path);
+    return handle;
 }
 JNIEXPORT jbyteArray JNICALL Java_com_minirp_app_core_NativeBridge_dispatch(JNIEnv *env, jobject self, jlong handle, jbyteArray json) {
     (void)self; char *text = input(env, json); if (!text) return NULL;

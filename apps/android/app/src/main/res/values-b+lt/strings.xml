@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Veiklos žurnalas</string>
     <string name="ensemble_no_trace">Veiklos dar nėra</string>
     <string name="ensemble_trace_load_failed">Nepavyko įkelti veiklos.</string>
+    <string name="embedding_model">Vektorizavimo modelis</string>
     <string name="image_description_model">Vaizdų aprašymo modelis</string>
     <string name="audio_description_model">Garso aprašymo modelis</string>
     <string name="media_description_off">Išjungta</string>
@@ -312,6 +313,7 @@
         <item quantity="many">%1$d modelio</item>
         <item quantity="other">%1$d modelių</item>
     </plurals>
+    <string name="ffmpeg_source">FFmpeg ir priklausomybių pirminis kodas „GitHub Releases“</string>
     <string name="open_source_licenses">Atvirojo kodo licencijos</string>
     <string name="copilot_response">Copilot atsakymas</string>
     <string name="copilot_status_update">Copilot būsena</string>
@@ -331,4 +333,11 @@
     <string name="room_story_advancing">Istorija tęsiasi</string>
     <string name="share_room">Bendrinti kambarį</string>
     <string name="model_media_input">Medijos įvestis</string>
+    <string name="plugin_credential_id">Prisijungimo duomenų ID</string>
+    <string name="plugin_oauth_client_id">Kliento ID</string>
+    <string name="plugin_oauth_scope">OAuth teisių apimtis</string>
+    <string name="plugin_oauth_device_url">Įrenginio autorizavimo URL</string>
+    <string name="plugin_oauth_token_url">Prieigos rakto URL</string>
+    <string name="plugin_oauth_revoke_url">Teisių atšaukimo URL</string>
+    <string name="permission_workspace_execute">Vykdyti komandas „Linux“ darbo srityje</string>
 </resources>

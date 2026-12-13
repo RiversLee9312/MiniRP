@@ -17,6 +17,19 @@ internal class WorkspacePlugins(
     private val receive: suspend (JSONObject) -> Unit,
     private val report: (Exception) -> Unit,
 ) {
+    fun configureCredential(plugin: PluginInfo, config: JSONObject, done: () -> Unit) =
+        uiScope.launch {
+            try {
+                client().query(JSONObject().put("op", "plugin_secret_configure").put("plugin", plugin.id)
+                    .put("packageName", plugin.packageName).put("signer", plugin.signer).put("config", config))
+                done()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                report(failure)
+            }
+        }
+
     fun updateValue(setting: PluginSetting, value: Any) {
         uiScope.launch {
             try {

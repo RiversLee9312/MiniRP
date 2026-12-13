@@ -25,8 +25,8 @@ class NativeRunRecoveryTest {
         File(context.filesDir, "workspace/presets").apply { mkdirs() }.resolve("$preset.json")
             .writeText("""{"name":"Run recovery fixture"}""")
         MockWebServer().use { server ->
-            val args = JSONObject().put("path", "subtitle").put("value", Subtitle)
-            server.enqueue(stream(CodeModeFixture.delta("staged-subtitle", "set_value", args)))
+            val args = JSONObject().put("code", CodeModeFixture.editPreset("doc.subtitle = ${JSONObject.quote(Subtitle)};"))
+            server.enqueue(stream(CodeModeFixture.delta("staged-subtitle", "exec", args)))
             server.enqueue(stream(JSONObject().put("reasoning_content", Thought), keepOpen = true))
             server.start()
             val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -64,7 +64,7 @@ class NativeRunRecoveryTest {
                     val oldBlocks = before.getJSONArray("blocks").objects()
                     assertEquals(1, oldBlocks.count { it.optString("content") == Input })
                     assertTrue(oldBlocks.any { it.optString("reasoning") == Thought && it.optBoolean("interrupted") })
-                    assertTrue(oldBlocks.any { it.optString("tool") == "set_value" && !it.optBoolean("running") })
+                    assertTrue(oldBlocks.any { it.optString("tool") == "transaction" && !it.optBoolean("running") })
                     assertEquals("preset", recovery.await().getString("agent"))
                     val complete = async(start = CoroutineStart.UNDISPATCHED) {
                         withTimeout(20_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "preset" } }

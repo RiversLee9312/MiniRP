@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP לא הצליח להשלים את הפעולה.</string>
     <string name="provider_authorization_failed">הספק דחה את הבקשה. יש לבדוק את מפתח ה־API ואת הגישה למודל.</string>
     <string name="compaction_failed">דחיסת ההקשר לא הושלמה. ההיסטוריה המקורית נשמרה.</string>
+    <string name="core_error_title_model">יש להגדיר מודל כדי ליצור כותרת.</string>
+    <string name="core_error_world_title_model">יש להגדיר את מודל העולם כדי ליצור כותרת לחדר.</string>
 </resources>

@@ -14,9 +14,15 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
     private readonly List<Task> retirements = [];
     private CancellationToken Stopping { get; } = stopping;
 
-    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
+    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginRuntime.Resource("MiniRP.Library.js") + "\n" + PluginRuntime.Resource("MiniRP.Flows.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
     private static readonly Lazy<string> WebCrypto = new(() => PluginRuntime.Resource("MiniRP.PluginWebCrypto.js"));
     private static readonly Lazy<string> WebCryptoProvider = new(() => PluginRuntime.Resource("MiniRP.PluginWebCryptoProvider.js"));
+
+    internal static JsonObject LoadRequest(string id, string bootstrap) => new()
+    {
+        ["action"] = "load", ["isolate"] = id, ["bootstrap"] = bootstrap,
+        ["web_crypto"] = WebCrypto.Value, ["web_crypto_provider"] = WebCryptoProvider.Value
+    };
 
     public void Retire(PluginPackage[] former, PluginPackage[] installed, Func<string, Task> revokeAssets)
     {
@@ -60,7 +66,12 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
             {
                 if (invocation.Committed is { } committed && !await committed.WaitAsync(token)) continue;
                 if (!canDispatch(invocation)) continue;
-                try { await invoke(invocation, token); }
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    if (invocation.HookDelivery) timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                    await invoke(invocation, timeout.Token);
+                }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (OperationCanceledException) { fault(invocation.Package.Id, "Plugin handler was cancelled or timed out."); }
                 catch (Exception error) { fault(invocation.Package.Id, error.Message); }
@@ -125,6 +136,7 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
             }
         }
 
+
         public bool IsCurrent(Isolate previous)
         {
             lock (loadGate) return isolate == previous;
@@ -145,13 +157,7 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
-            var request = new JsonObject
-            {
-                ["action"] = "load", ["isolate"] = id,
-                ["bootstrap"] = Bootstrap.Value,
-                ["web_crypto"] = WebCrypto.Value,
-                ["web_crypto_provider"] = WebCryptoProvider.Value
-            };
+            var request = LoadRequest(id, Bootstrap.Value);
             if (package.Modules is { } sources)
             {
                 request["entry"] = package.Manifest.GetString("entry");

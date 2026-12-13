@@ -122,15 +122,25 @@ public sealed class PluginLifecycleTests
                 ? releasePicker.Task.WaitAsync(ct) : Task.FromResult(new JsonObject()),
         };
         await fixture.Install(fixture.Package("queue", """
+            async function counter(api, write) {
+                if (api.state) throw new Error("Unexpected state access.");
+                const root = await api.storage.plugin("preset");
+                const file = await api.containerFS.getFile(root, "state.library");
+                const url = await api.containerFS.open(file, write ? ["read","write"] : ["read"]);
+                const db = await api.library.open(url);
+                if (write) await db.transaction("state","readwrite",tx =>
+                    tx.objectStore("state").put({revision:0,value:{value:1}},"counter"));
+                const record = await db.transaction("state","readonly",tx => tx.objectStore("state").get("counter"));
+                await db.close();
+                await api.containerFS.close(url);
+                return Uint8Array.of(record.revision);
+            }
             globalThis.handlers = {
               command(event, api) {
                 return event.hold || event.last ? api.picker.file({hold:event.hold === true}) : null;
               },
-              async write(_, api) {
-                const result = await api.state.set({key:"counter",expected_revision:0,value:{value:1}});
-                return Uint8Array.of(result.revision);
-              },
-              async read(_, api) { return Uint8Array.of((await api.state.get({key:"counter"})).revision); },
+              write(_, api) { return counter(api, true); },
+              read(_, api) { return counter(api, false); },
               changed() {}
             };
             """, hooks: """{"plugin.command":"command"}""", permissions: ["picker"], assets: ["read", "write"],
@@ -268,7 +278,7 @@ public sealed class PluginLifecycleTests
             var manifest = new JsonObject { ["id"] = id, ["packageName"] = package, ["name"] = id, ["apiVersion"] = 2,
                 ["entry"] = "index.js", ["permissions"] = new JsonArray((permissions ?? []).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()),
                 ["actions"] = new JsonObject { ["handlers"] = handlers }, ["hooks"] = hookMap, ["assets"] = declarations, ["stateEntries"] = entries };
-            File.WriteAllText(Path.Combine(directory, "manifest.json"), JsonValues.Serialize(manifest));
+            ExtensionTestFixtures.WriteManifest(directory, JsonValues.Serialize(manifest));
             File.WriteAllText(Path.Combine(directory, "index.js"), code);
             var archive = directory + ".plugin";
             PluginArchive.Pack(directory, archive, certificate);

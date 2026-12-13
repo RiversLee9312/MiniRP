@@ -7,7 +7,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 internal class ContainerImages(private val context: Context) {
-    private val names = listOf("kernel", "initrd.gz", "root.squashfs")
+    private val names = listOf("kernel", "initrd.img", "root.squashfs")
     private val prefix = "container-image"
     private val sums by lazy {
         context.assets.open("$prefix/SHA256SUMS").use { it.readBytes() }.also {
@@ -31,7 +31,7 @@ internal class ContainerImages(private val context: Context) {
     }
 
     fun bootFile(name: String): File {
-        require(name == "kernel" || name == "initrd.gz")
+        require(name == "kernel" || name == "initrd.img")
         val target = context.codeCacheDir.resolve("container-$id").apply { mkdirs() }.resolve(name)
         if (!target.exists()) {
             val stage = File.createTempFile(name, ".tmp", target.parentFile)
@@ -55,8 +55,7 @@ internal class ContainerImages(private val context: Context) {
             "offset=${asset.startOffset},size=${asset.length},read-only=on,node-name=minirp-root"
     }
 
-    private fun openBootAsset(name: String): InputStream =
-        context.assets.open("$prefix/" + if (name == "initrd.gz") "initrd.img" else name)
+    private fun openBootAsset(name: String): InputStream = context.assets.open("$prefix/$name")
 
     private fun hash(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")

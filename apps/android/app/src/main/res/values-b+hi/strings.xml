@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">गतिविधि का विवरण</string>
     <string name="ensemble_no_trace">अभी कोई गतिविधि नहीं है</string>
     <string name="ensemble_trace_load_failed">गतिविधि लोड नहीं हो सकी।</string>
+    <string name="embedding_model">एम्बेडिंग मॉडल</string>
     <string name="image_description_model">चित्र वर्णन मॉडल</string>
     <string name="audio_description_model">ऑडियो वर्णन मॉडल</string>
     <string name="media_description_off">बंद</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">डाउनलोड की पुष्टि हो रही है</string>
     <string name="browser_runtime_extracting">CEF इंस्टॉल हो रहा है</string>
     <string name="browser_runtime_checking">ब्राउज़र की क्षमताएँ जाँची जा रही हैं</string>
+    <string name="ffmpeg_source">GitHub Releases पर FFmpeg और उसकी डिपेंडेंसी का सोर्स कोड</string>
     <string name="open_source_licenses">ओपन सोर्स लाइसेंस</string>
     <string name="copilot_response">Copilot का जवाब</string>
     <string name="copilot_status_update">Copilot की स्थिति</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">कहानी आगे बढ़ रही है</string>
     <string name="share_room">रूम शेयर करें</string>
     <string name="model_media_input">मीडिया इनपुट</string>
+    <string name="plugin_credential_id">क्रेडेंशियल आईडी</string>
+    <string name="plugin_oauth_client_id">क्लाइंट आईडी</string>
+    <string name="plugin_oauth_scope">OAuth का दायरा</string>
+    <string name="plugin_oauth_device_url">डिवाइस की अनुमति का यूआरएल</string>
+    <string name="plugin_oauth_token_url">टोकन का यूआरएल</string>
+    <string name="plugin_oauth_revoke_url">अनुमति रद्द करने का यूआरएल</string>
+    <string name="permission_workspace_execute">Linux कार्यक्षेत्र में कमांड चलाएँ</string>
 </resources>

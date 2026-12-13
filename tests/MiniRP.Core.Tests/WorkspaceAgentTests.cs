@@ -75,7 +75,7 @@ public sealed class WorkspaceAgentTests
     {
         var world = NewWorld();
         var presetModel = Fixture(round => round == 0
-            ? Assistant(Call("configure_date", new() { ["mode"] = "plugin", ["initial_date"] = "2032-02-29" }))
+            ? Assistant(Call("exec", PresetScript.Edit("doc.date_mode = 'plugin'; doc.sim_date = '2032-02-29';")))
             : new JsonObject { ["content"] = "Date source saved." });
         using var preset = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "calendar-preset.sqlite"), presetModel, _ => { });
         await new PresetAgent(world, preset).Run("Use a plugin calendar starting 2032-02-29.", CancellationToken.None);
@@ -104,11 +104,7 @@ public sealed class WorkspaceAgentTests
     {
         var world = NewWorld();
         var model = Fixture(round => round == 0
-            ? Assistant(Call("set_value", new()
-            {
-                ["path"] = "chat_agent.system_prompt",
-                ["value"] = "Date: {date}"
-            }))
+            ? Assistant(Call("exec", PresetScript.Edit("doc.instructions = 'Date: {date}';", store: "template")))
             : new JsonObject { ["content"] = "Saved." });
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "preset-test.sqlite"), model, _ => { });
         await new PresetAgent(world, session).Run("Set prompt", CancellationToken.None);
@@ -147,8 +143,8 @@ public sealed class WorkspaceAgentTests
         var requests = new List<JsonObject>();
         var model = Fixture(round => round switch
         {
-            0 => Assistant(Call("configure_experience", update)),
-            1 => Assistant(Call("configure_copilot", new() { ["enabled"] = true })),
+            0 => Assistant(Call("exec", PresetScript.Edit("doc.chat_mode = input.mode; doc.ensemble = input.ensemble; doc.agentic_search = input.agentic_search;", update))),
+            1 => Assistant(Call("exec", PresetScript.Edit("doc.copilot = {enabled:true};"))),
             _ => new JsonObject { ["content"] = "Saved." }
         }, requests.Add);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "ensemble-update.sqlite"), model, _ => { });
@@ -235,8 +231,8 @@ public sealed class WorkspaceAgentTests
         config["setup_status"] = "complete";
         world.CommitConfig(config);
         var requests = new List<JsonObject>();
-        var model = Fixture(round => round == 0 ? Assistant(Call("configure_experience",
-            new() { ["mode"] = requested, ["agentic_search"] = true })) : new JsonObject { ["content"] = "Create a new preset." },
+        var model = Fixture(round => round == 0 ? Assistant(Call("exec", PresetScript.Edit(
+            "doc.chat_mode = input.mode; doc.agentic_search = true;", new() { ["mode"] = requested }))) : new JsonObject { ["content"] = "Create a new preset." },
             requests.Add);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "mode-test.sqlite"), model, _ => { });
         await new PresetAgent(world, session).Run("Change the chat structure.", CancellationToken.None);
@@ -348,7 +344,7 @@ public sealed class WorkspaceAgentTests
         using var reopened = TestAgentSession.Open("chat", path, Fixture(round => round switch
         {
             0 => Assistant(Call("db_read", new() { ["key"] = key }), Call("db_read", new() { ["key"] = otherKey }),
-                Call("history_search", new() { ["query"] = "amber-latch" })),
+                Call("query", new() { ["source"] = "history", ["query"] = "amber-latch" })),
             1 => new() { ["content"] = requests[^1].GetArray("messages").Where(message => message.GetString("role") == "tool")
                 .Select(message => JsonValues.ParseObject(message.GetString("content"))).Single(item => item.GetString("key") == key).GetString("content") },
             _ => new() { ["content"] = "Hello." }
@@ -364,7 +360,7 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(revision, reads.Select(item => JsonValues.ParseObject(item.GetString("text"))).Single(item => item.GetString("key") == key).GetInt32("revision"));
         Assert.IsTrue(reads.Any(item => item.GetString("text").Contains("entry not found", StringComparison.Ordinal)));
         Assert.HasCount(0, JsonValues.ParseObject(events.Single(item => item.GetString("kind") == "tool_end" &&
-            item.GetString("name") == "history_search").GetString("text")).GetArray("matches"));
+            item.GetString("name") == "query").GetString("text")).GetArray("matches"));
 
         events.Clear();
         reopened.Db.Call("db_delete", new() { ["key"] = key, ["expected_revision"] = revision });
@@ -391,8 +387,8 @@ public sealed class WorkspaceAgentTests
             var messages = body.GetArray("messages");
             if (!IsCheckpointRequest(messages)) return new() { ["content"] = "Normal answer." };
             Assert.AreEqual("exec", body.GetArray("tools").Single().GetObject("function").GetString("name"));
-            CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "db_search", "history_search", "history_recall" },
-                ExtensionTestFixtures.CodeCatalog(body).GetArray("session-memory").Select(item => JsonValues.GetText(item)).ToArray());
+            CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "query", "history_recall", "transaction" },
+                ExtensionTestFixtures.CodeCatalog(body).GetArray("library").Select(item => JsonValues.GetText(item)).ToArray());
             Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(body) + body.GetInt32("max_tokens"));
             const string finishInstruction = "Write the final checkpoint";
             if (!fillsWindow || calls < readRounds)
@@ -513,8 +509,8 @@ public sealed class WorkspaceAgentTests
         CollectionAssert.AreEqual(initial.Select(JsonValues.Serialize).ToArray(), branch.Take(initial.Count).Select(JsonValues.Serialize).ToArray());
         Assert.AreEqual(1, branch.Count(message => message.GetString("content").StartsWith("Watched DB entry note/current", StringComparison.Ordinal)));
         Assert.AreEqual("session-model", requests[1].GetString("model"));
-        CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "db_search", "history_search", "history_recall" },
-            ExtensionTestFixtures.CodeCatalog(requests[1]).GetArray("session-memory").Select(item => JsonValues.GetText(item)).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "db_list", "db_read", "query", "history_recall", "transaction" },
+            ExtensionTestFixtures.CodeCatalog(requests[1]).GetArray("library").Select(item => JsonValues.GetText(item)).ToArray());
         Assert.IsNull(session.Db.Get("note/forbidden"));
         Assert.IsFalse(session.History.Any(message => message.GetString("content").Contains("Write a continuation checkpoint", StringComparison.Ordinal)));
         StringAssert.Contains(session.Summary, "note/current");
@@ -529,9 +525,9 @@ public sealed class WorkspaceAgentTests
         using var session = TestAgentSession.Open("search", Path.Combine(world.ChatRoot, "search-test.sqlite"), model, _ => { });
         var reference = "Recent chat: " + new string('x', 2400);
         var oldSkill = new AgentSkill("research", "Find facts.", new(),
-            (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Instructions: "Policy one.");
+            (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Important: "Policy one.");
         var newSkill = new AgentSkill("research", "Find facts.", new JsonArray(Tools.Define("research_new", "Find sources.")),
-            (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Instructions: "Policy two.");
+            (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Important: "Policy two.");
 
         await session.Run("Old instructions.", "Search first", oldSkill, CancellationToken.None, reference: reference);
         await session.Run("New instructions.", "Search again", newSkill, CancellationToken.None, reference: reference);
@@ -565,12 +561,12 @@ public sealed class WorkspaceAgentTests
             Assert.IsFalse(initial.History.Any(item => item.GetString("content") == original));
         }
 
-        string MessageId() => JsonValues.ParseObject(events.Last(e => e.GetString("name") == "history_search" && e.GetString("kind") == "tool_end").GetString("text"))
+        string MessageId() => JsonValues.ParseObject(events.Last(e => e.GetString("name") == "query" && e.GetString("kind") == "tool_end").GetString("text"))
             .GetArray("matches")[0].GetString("id");
 
         using var resumed = TestAgentSession.Open("chat", path, Fixture(round => round switch
         {
-            0 => Assistant(Call("history_search", new() { ["query"] = "lantern green" })),
+            0 => Assistant(Call("query", new() { ["source"] = "history", ["query"] = "lantern green" })),
             1 => Assistant(Call("history_recall", new() { ["id"] = MessageId(), ["length"] = 25 })),
             _ => new JsonObject { ["content"] = "Recovered." }
         }), events.Add);
@@ -581,9 +577,9 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(25, recalled.GetInt32("next_offset"));
 
         using var other = TestAgentSession.Open("env", Path.Combine(world.ChatRoot, "separate-history-test.sqlite"), Fixture(round => round == 0
-            ? Assistant(Call("history_search", new() { ["query"] = "lantern green" })) : new JsonObject { ["content"] = "No match." }), events.Add);
+            ? Assistant(Call("query", new() { ["source"] = "history", ["query"] = "lantern green" })) : new JsonObject { ["content"] = "No match." }), events.Add);
         await other.Run("Test", "Find a lantern", CancellationToken.None);
-        var otherSearch = events.Last(e => e.GetString("name") == "history_search" && e.GetString("kind") == "tool_end");
+        var otherSearch = events.Last(e => e.GetString("name") == "query" && e.GetString("kind") == "tool_end");
         Assert.AreEqual(0, JsonValues.ParseObject(otherSearch.GetString("text")).GetArray("matches").Count);
     }
 
@@ -630,9 +626,9 @@ public sealed class WorkspaceAgentTests
             item.GetString("name") == tool).GetString("text"));
         using var resumed = TestAgentSession.Open("copilot", database, Fixture(round => round switch
         {
-            0 => Assistant(Call("db_search", new() { ["query"] = "Courier handoff", ["prefix"] = "notes/" })),
-            1 => Assistant(Call("history_search", new() { ["query"] = "Courier handoff:", ["limit"] = 3 })),
-            2 => Assistant(Call("history_recall", new() { ["id"] = LastResult("history_search").GetArray("matches")
+            0 => Assistant(Call("query", new() { ["source"] = "memory", ["query"] = "Courier handoff", ["prefix"] = "notes/" })),
+            1 => Assistant(Call("query", new() { ["source"] = "history", ["query"] = "Courier handoff:", ["limit"] = 3 })),
+            2 => Assistant(Call("history_recall", new() { ["id"] = LastResult("query").GetArray("matches")
                 .Single(item => item.GetString("snippet").Contains("confirmed", StringComparison.Ordinal)).GetString("id") })),
             _ => new JsonObject { ["content"] = LastResult("history_recall").GetString("content") }
         }, requests.Add, provider), events.Add);
@@ -640,8 +636,8 @@ public sealed class WorkspaceAgentTests
         Assert.AreEqual(1, ReadbackReminders(requests[0].GetArray("messages")));
         Assert.DoesNotContain("furnace mezzanine", JsonValues.Serialize(requests[0]));
         Assert.DoesNotContain("violet resin", JsonValues.Serialize(requests[0]));
-        Assert.HasCount(0, LastResult("db_search").GetArray("matches"));
-        var hits = LastResult("history_search").GetArray("matches");
+        Assert.HasCount(0, JsonValues.ParseObject(events.First(e => e.GetString("name") == "query" && e.GetString("kind") == "tool_end").GetString("text")).GetArray("matches"));
+        var hits = LastResult("query").GetArray("matches");
         StringAssert.Contains(hits[0].GetString("snippet"), retelling);
         StringAssert.Contains(hits[1].GetString("snippet"), corrected);
         StringAssert.Contains(hits[2].GetString("snippet"), outdated);
@@ -963,7 +959,7 @@ public sealed class WorkspaceAgentTests
         var requests = new List<JsonObject>();
         var seen = new List<JsonObject>();
         var model = Fixture(round => round % 2 == 0
-            ? Assistant(Call("set_value", new() { ["path"] = "name", ["value"] = "Preset " + round }))
+            ? Assistant(Call("exec", PresetScript.Edit("doc.name = input.value;", new() { ["value"] = "Preset " + round })))
             : new JsonObject { ["content"] = "Saved." },
             inspect: requests.Add, provider: new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
                 ContextWindow: 16000, MaxOutput: 1000, BackgroundCompaction: false));

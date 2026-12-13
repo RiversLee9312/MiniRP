@@ -207,7 +207,7 @@ public sealed class PluginSearchFlowTests
         var env = new AgentSkill.Turn([new AgentLibrary(runtime, envAssets, () => config, "env").Skill()]);
         var search = new AgentSkill.Turn([new AgentLibrary(runtime, searchAssets, () => config, "search").Skill()], ["library"]);
 
-        var facts = await env.Invoke("search_library", new() { ["library"] = RoomFacts.Library }, default);
+        var facts = await env.Invoke("query", new() { ["library"] = RoomFacts.Library }, default);
         var ids = facts.GetArray("items").Select(item => item.GetString("asset_url")).ToArray();
         Assert.HasCount(2, ids.Distinct().ToArray());
         await Apply(env, ids[0], "The eastern bridge reopened.");
@@ -219,10 +219,10 @@ public sealed class PluginSearchFlowTests
         var knowledge = await env.Invoke("write_library_entry",
             new() { ["category"] = "Places", ["title"] = "Almanac", ["body"] = "Reference material." }, default);
 
-        var cached = await search.Invoke("search_library", new() { ["library"] = ResearchAssets.Library, ["query"] = "February" }, default);
+        var cached = await search.Invoke("query", new() { ["library"] = ResearchAssets.Library, ["query"] = "February" }, default);
         var asset = cached.GetArray("items").Single().GetString("asset_url");
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
-        var result = await search.Invoke("search_library", new() { ["library"] = ResearchAssets.Library, ["query"] = "harbor records" }, default);
+        var result = await search.Invoke("query", new() { ["library"] = ResearchAssets.Library, ["query"] = "harbor records" }, default);
         Assert.AreEqual("Search results", result.GetArray("items").Single().GetString("category"));
         var longPage = new string('x', 4100) + "\nThe harbor freezes in March.";
         await Apply(search, asset, longPage);
@@ -237,7 +237,7 @@ public sealed class PluginSearchFlowTests
         Assert.IsTrue((await search.Invoke("read_library_entry", new() { ["asset_url"] = asset }, default)).GetBoolean("text_in_asset"));
         world.Select(preset, null);
         config["room"] = world.ChatId;
-        var anotherRoom = await env.Invoke("search_library", new() { ["library"] = RoomFacts.Library }, default);
+        var anotherRoom = await env.Invoke("query", new() { ["library"] = RoomFacts.Library }, default);
         Assert.IsEmpty(anotherRoom.GetArray("items"));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => searchAssets.Open(asset, new()));
         Assert.AreEqual("Reference material.", (await search.Invoke("read_library_entry",

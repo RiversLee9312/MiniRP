@@ -10,10 +10,18 @@ The example in `plugin/` can be installed for any preset. When adapting it for o
 
 See [packaging and installation](../../docs/plugins/packaging.md).
 
-Activate `stream-example-resources` and call `plugin_stream-example_sample_url` to receive the generated resource's URL. Give that URL or a user attachment URL to `plugin_stream-example_measure` to count the bytes. The tool receives access to the supplied URL for that call. The `assets` skill can inspect its metadata.
+Activate `stream-example-resources` and run this code with `exec`.
 
-`plugin_stream-example_about_url` returns the URL of a dynamic Asset. Its handler reads Markdown via `api.text.read` and encodes it with `api.text.encode`. The tool and caller exchange the URL. The host runs the codec when the resource is opened.
+```ts
+const resources = skills["stream-example-resources"]
+const url = await resources.sample_url({})
+const { bytes } = await resources.measure({ url })
+const about = await resources.about_url({})
+return { url, bytes, about }
+```
 
-Running the plugin changes the generated sample and calls `api.assets.notifyChanged(url)`. The manifest declares a change event for the sample and subscribes its own Hook. The Hook opens the Asset URL from `event.assets.asset` and records the sample size for the active preset.
+You can also pass an authorized user attachment URL to `measure`. The service receives access for that call. Use the `assets` skill to inspect metadata. Opening the dynamic About asset reads Markdown via `api.text.read` and encodes it as UTF-16LE via `api.text.encode`.
+
+Running the plugin invokes `Updates.announce`, which changes the sample, calls `api.assets.notifyChanged(url)` and emits `ready`. The manifest binds each event to a typed Action. `Updates.sampleChanged` opens `event.assets.asset` and records the size for the active preset. `Updates.consume` reads `event.sample` and records the size for the active chat. Both use the plugin’s private `sizes.library`.
 
 For a preset-owned background, add `"backgroundVariants": {"square":"scene-square","landscape":"scene-wide","portrait":"scene-tall"}` to the primary media Asset. Declare those three IDs as media Assets in the same manifest. The preset uses the primary Asset URL. [Background manifest example](../../docs/plugins/actions-assets.md#预设聊天背景)

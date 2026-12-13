@@ -5,7 +5,7 @@ internal object NativeBridge {
         System.loadLibrary("minirpbridge")
     }
 
-    external fun create(root: ByteArray, seedDefaultPreset: Boolean): Long
+    external fun create(root: ByteArray, seedDefaultPreset: Boolean, preferredPreset: ByteArray = byteArrayOf()): Long
 
     external fun dispatch(handle: Long, json: ByteArray): ByteArray
 

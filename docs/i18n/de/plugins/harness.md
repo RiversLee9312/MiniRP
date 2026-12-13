@@ -18,7 +18,6 @@ Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etw
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → Chats einer gewöhnlichen Vorlage oder `[{id,name,members}]` innerhalb eines Ensemble-Rooms. `members` enthält Figuren-IDs. |
-| `harness.getPreset` | `harness.read` | `{preset?}` → Vorlagenkonfiguration als JSON. |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`. Ensemble-Nachrichten können `participant` und `speaker` enthalten. |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → Rooms der Vorlage als `[{id,name}]`. Room und Chat einer gewöhnlichen Vorlage haben dieselbe ID. |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`, wobei `chats` die Chats dieses Rooms enthält. |
@@ -34,9 +33,7 @@ Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etw
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → während der Generierung eines gewöhnlichen Agenten eine Systemnachricht einfügen. Ergebnis ist `{accepted:true}`. Im Leerlauf wird die Nachricht zum Schreiben in den Verlauf eingereiht. Bei `chat` im Ensemble mit `participant` eine Figur auswählen oder mit `room` den Raum benachrichtigen. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → Titel eines gewöhnlichen Chats oder eines angegebenen Chats im Ensemble-Room manuell aktualisieren. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room-Titel manuell aktualisieren. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → EnvAgent benennt den aktuellen Raum mit `set_room_title` aus dem Skill `world-state` um. |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → die Agentensuche der aktuellen Vorlage ein- oder ausschalten. |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → Systemprompt des Agenten mit bis zu 16.000 Zeichen speichern. Ebenfalls unterstützt werden `search`, `fetch` und `title`. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → Fordert einen Titel für das aktive Gespräch an. In einem normalen Chat liest TitleAgent nur die ChatAgent-Sitzung und verwendet das erste verfügbare Modell in der Reihenfolge Titel, Chat, Welt. Im Ensemble ändert EnvAgent den Room-Titel über `set_room_title` in `world-state`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → von der ID einer Nutzernachricht mit Checkpoint verzweigen und die Nachricht erneut ausführen. |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`. Erzeugt mit dem aktuellen Chat-Modell eine Sitzung im Arbeitsspeicher ohne Eintrag in der Sitzungsliste. Hostweites Limit: 16. |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Läuft in der temporären Sitzung des Plugins und behält deren bisherigen Kontext. |

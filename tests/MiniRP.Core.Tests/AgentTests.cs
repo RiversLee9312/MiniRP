@@ -96,7 +96,7 @@ public sealed class AgentTests
         await using var plugins = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new NotSupportedException());
         plugins.Load();
         var factory = new AgentSession.Factory(port, plugins, Path.Combine(root, "attachments"), () => "", () => workspace);
-        using var session = factory.Open("search", Path.Combine(root, "search.sqlite"), () => Model, () => new()
+        using var session = factory.Open(AgentTemplate.BuiltIn("search"), Path.Combine(root, "search.sqlite"), () => Model, () => new()
         {
             ["agent"] = "search", ["preset"] = workspace.PresetId, ["chat"] = workspace.ChatId, ["room"] = workspace.ChatId
         }, _ => { });

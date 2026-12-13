@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">പ്രവർത്തന രേഖ</string>
     <string name="ensemble_no_trace">ഇതുവരെ പ്രവർത്തനമൊന്നുമില്ല</string>
     <string name="ensemble_trace_load_failed">പ്രവർത്തന വിവരം ലോഡ് ചെയ്യാനായില്ല.</string>
+    <string name="embedding_model">എംബെഡിങ് മോഡൽ</string>
     <string name="image_description_model">ചിത്ര വിവരണ മോഡൽ</string>
     <string name="audio_description_model">ഓഡിയോ വിവരണ മോഡൽ</string>
     <string name="media_description_off">ഓഫ്</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d മോഡൽ</item>
         <item quantity="other">%1$d മോഡലുകൾ</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases-ൽ FFmpeg-ന്റെയും അനുബന്ധ ലൈബ്രറികളുടെയും സോഴ്‌സ് കോഡ്</string>
     <string name="open_source_licenses">ഓപ്പൺ സോഴ്‌സ് ലൈസൻസുകൾ</string>
     <string name="copilot_response">Copilot-ന്റെ മറുപടി</string>
     <string name="copilot_status_update">Copilot-ന്റെ നില</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">കഥ മുന്നേറുന്നു</string>
     <string name="share_room">റൂം പങ്കിടുക</string>
     <string name="model_media_input">മീഡിയ ഇൻപുട്ട്</string>
+    <string name="plugin_credential_id">ക്രെഡൻഷ്യൽ ഐഡി</string>
+    <string name="plugin_oauth_client_id">ക്ലയന്റ് ഐഡി</string>
+    <string name="plugin_oauth_scope">OAuth പരിധി</string>
+    <string name="plugin_oauth_device_url">ഉപകരണത്തിന് അംഗീകാരം നൽകുന്ന URL</string>
+    <string name="plugin_oauth_token_url">ടോക്കൺ URL</string>
+    <string name="plugin_oauth_revoke_url">അംഗീകാരം പിൻവലിക്കുന്ന URL</string>
+    <string name="permission_workspace_execute">Linux വർക്ക്‌സ്‌പെയ്‌സിൽ കമാൻഡുകൾ പ്രവർത്തിപ്പിക്കുക</string>
 </resources>

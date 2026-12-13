@@ -288,12 +288,17 @@
 .copilot-window strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .copilot-window-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .85rem; }
 .chat-body:has(.composer[data-copilot="true"]) { container-type: size; }
+.composer-region:has(.composer[data-copilot="true"]) {
+  max-block-size: clamp(0px, max(12rem, calc(100cqh - 1.75rem)), 100cqh);
+}
+.composer-region:has(.composer[data-copilot="true"]),
+.composer-region:has(.composer[data-copilot="true"]) :is(.ensemble-footer-state, .composer-deck),
 .composer[data-copilot="true"] {
   display: flex;
   flex-direction: column;
-  max-block-size: max(12rem, calc(100cqh - 1.75rem));
-  overflow: hidden;
+  min-block-size: 0;
 }
+.composer[data-copilot="true"] { overflow: hidden; }
 .composer[data-copilot="true"] > textarea { flex: 0 1 auto; max-block-size: 6rem; }
 .composer[data-copilot="true"] > .composer-actions {
   display: grid;

@@ -59,23 +59,25 @@ class PluginDraftDeviceTest {
                         worker -> when (workerRound++) {
                             0 -> activate("plugin-dev", "assets")
                             1 -> run("""
-                                const draft = skills['plugin-dev'];
-                                return await Promise.all([draft.plugin_file_open({path:'manifest.json'}), draft.plugin_file_open({path:'index.js'})]);
+                                const container = await skills['plugin-dev'].getContainer({});
+                                const fs = skills.containerFS;
+                                const open = async path => fs.open({file:await fs.getFile({container,path})});
+                                return await Promise.all([open('manifest.library'), open('index.ts')]);
                             """.trimIndent())
                             2 -> {
                                 val files = JSONArray(result)
                                 assertEquals(2, files.length())
-                                assertTrue(files.getJSONObject(0).getString("url").startsWith("minirp://assets/minirp.draft/file-"))
+                                assertTrue(files.getString(0).startsWith("minirp://assets/minirp.draft/file-"))
                                 run("return await skills['plugin-dev'].plugin_publish();")
                             }
                             3 -> {
                                 val rejected = JSONObject(result)
                                 assertEquals("draft_files_open", rejected.getString("code"))
                                 val files = rejected.getJSONObject("diagnostic").getJSONObject("details").getJSONArray("open_files")
-                                assertEquals(setOf("manifest.json", "index.js"), (0 until files.length()).map {
+                                assertEquals(setOf("manifest.library", "index.ts"), (0 until files.length()).map {
                                     files.getJSONObject(it).getString("path")
                                 }.toSet())
-                                run("return await skills['plugin-dev'].plugin_file_close({path:'.'});")
+                                run("return await skills.containerFS.close({container:await skills['plugin-dev'].getContainer({}),path:'.'});")
                             }
                             4 -> {
                                 assertEquals(2, JSONObject(result).getJSONArray("closed").length())
@@ -90,11 +92,19 @@ class PluginDraftDeviceTest {
                             else -> error("Unexpected worker request")
                         }
                         else -> when (presetRound++) {
-                            0 -> activate("subagents")
-                            1 -> run("""return await skills.subagents.subagent_spawn({
+                            0 -> run(CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.agentic_search = false;"))
+                            1 -> {
+                                assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("staged"))
+                                run(CodeModeFixture.editPreset("doc.date_mode = 'plugin'; doc.sim_date = '2032-02-29';"))
+                            }
+                            2 -> {
+                                assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("staged"))
+                                activate("subagents")
+                            }
+                            3 -> run("""return await skills.subagents.subagent_spawn({
                                 template:'minirp://assets/minirp.base/agent-plugin', name:'Draft fixture', message:'Publish the starter draft.'});""")
-                            2 -> obj("content" to "Waiting for draft verification.")
-                            3 -> {
+                            4 -> obj("content" to "Waiting for draft verification.")
+                            5 -> {
                                 assertTrue(messages.any { it.optString("content").contains("Draft verified and published.") })
                                 obj("content" to "Draft lifecycle verified.")
                             }

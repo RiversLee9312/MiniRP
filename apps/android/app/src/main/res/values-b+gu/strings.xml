@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">પ્રવૃત્તિની નોંધ</string>
     <string name="ensemble_no_trace">હજુ સુધી કોઈ પ્રવૃત્તિ નથી</string>
     <string name="ensemble_trace_load_failed">પ્રવૃત્તિ લોડ થઈ શકી નહીં.</string>
+    <string name="embedding_model">એમ્બેડિંગ મૉડલ</string>
     <string name="image_description_model">છબીનું વર્ણન કરતું મૉડલ</string>
     <string name="audio_description_model">ઑડિયોનું વર્ણન કરતું મૉડલ</string>
     <string name="media_description_off">બંધ</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d મૉડલ</item>
         <item quantity="other">%1$d મૉડલ</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases પર FFmpeg અને તેની ડિપેન્ડન્સીનો સોર્સ કોડ</string>
     <string name="open_source_licenses">ઓપન સોર્સ લાઇસન્સ</string>
     <string name="copilot_response">Copilotનો જવાબ</string>
     <string name="copilot_status_update">Copilotની સ્થિતિ</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">વાર્તા આગળ વધી રહી છે</string>
     <string name="share_room">રૂમ શેર કરો</string>
     <string name="model_media_input">મીડિયા ઇનપુટ</string>
+    <string name="plugin_credential_id">ઓળખપત્રનું આઈડી</string>
+    <string name="plugin_oauth_client_id">ક્લાયન્ટ આઈડી</string>
+    <string name="plugin_oauth_scope">OAuthનું કાર્યક્ષેત્ર</string>
+    <string name="plugin_oauth_device_url">ઉપકરણ અધિકૃત કરવાનો URL</string>
+    <string name="plugin_oauth_token_url">ટોકનનો URL</string>
+    <string name="plugin_oauth_revoke_url">અધિકૃતતા રદ કરવાનો URL</string>
+    <string name="permission_workspace_execute">Linux કાર્યક્ષેત્રમાં આદેશો ચલાવવા</string>
 </resources>

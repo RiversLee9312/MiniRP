@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
+import { catalog } from "../code-mode-fixture.mjs";
 import { readFile } from "node:fs/promises";
 import {
-  catalog,
   reply,
   longProvider,
   longModel,
@@ -108,8 +108,10 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.getByRole("heading", { name: generatedTitle, level: 1 }).waitFor();
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
-  assert.equal(titleRequests[0].model, "fixture-model");
-  assert.ok(Object.values(catalog(titleRequests[0])).flat().includes("set_room_title"));
+  // Without a title override, the title session uses the chat model.
+  assert.equal(titleRequests[0].model, longModel);
+  assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activate_skill", "exec"]);
+  assert.deepEqual(Object.keys(catalog(titleRequests[0])).filter(name => name !== "library"), []);
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");

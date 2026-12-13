@@ -86,7 +86,7 @@ public sealed class MediaDescriptionTests
             var audio = target with { Model = "audio", InputModalities = ["audio"], DescribeAudio = false };
             var factory = new AgentSession.Factory(port, runtime, directory, () => "",
                 descriptionModels: () => mode == "disabled" ? (null, null) : (image, audio));
-            using var session = factory.Open("temporary", ":memory:", () => target, () => new() { ["agent"] = "temporary" }, _ => { });
+            using var session = factory.Open(AgentTemplate.BuiltIn("temporary"), ":memory:", () => target, () => new() { ["agent"] = "temporary" }, _ => { });
             var attachments = new JsonArray(
                 new JsonObject { ["id"] = photo, ["name"] = "private.png", ["mime"] = "image/png" },
                 new JsonObject { ["id"] = recording, ["name"] = "private-audio", ["mime"] = mode == "excerpt" ? "audio/ogg" : "audio/wav" });

@@ -266,6 +266,7 @@
     <string name="ensemble_member_trace">활동 기록</string>
     <string name="ensemble_no_trace">아직 활동이 없습니다</string>
     <string name="ensemble_trace_load_failed">활동을 불러오지 못했습니다.</string>
+    <string name="embedding_model">임베딩 모델</string>
     <string name="image_description_model">이미지 설명 모델</string>
     <string name="audio_description_model">오디오 설명 모델</string>
     <string name="media_description_off">끔</string>
@@ -306,6 +307,7 @@
     <string name="browser_runtime_verifying">다운로드 확인 중</string>
     <string name="browser_runtime_extracting">CEF 설치 중</string>
     <string name="browser_runtime_checking">브라우저 기능 확인 중</string>
+    <string name="ffmpeg_source">FFmpeg 및 종속 라이브러리 소스 코드(GitHub Releases)</string>
     <string name="open_source_licenses">오픈 소스 라이선스</string>
     <string name="copilot_response">Copilot 답장</string>
     <string name="copilot_status_update">Copilot 상태</string>
@@ -325,4 +327,11 @@
     <string name="room_story_advancing">이야기 진행 중</string>
     <string name="share_room">방 공유</string>
     <string name="model_media_input">미디어 입력</string>
+    <string name="plugin_credential_id">인증 정보 ID</string>
+    <string name="plugin_oauth_client_id">클라이언트 ID</string>
+    <string name="plugin_oauth_scope">OAuth 범위</string>
+    <string name="plugin_oauth_device_url">기기 승인 URL</string>
+    <string name="plugin_oauth_token_url">토큰 URL</string>
+    <string name="plugin_oauth_revoke_url">토큰 취소 URL</string>
+    <string name="permission_workspace_execute">Linux 작업 공간에서 명령 실행</string>
 </resources>

@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Tevékenységnapló</string>
     <string name="ensemble_no_trace">Még nincs tevékenység</string>
     <string name="ensemble_trace_load_failed">Nem sikerült betölteni a tevékenységet.</string>
+    <string name="embedding_model">Beágyazási modell</string>
     <string name="image_description_model">Képleíró modell</string>
     <string name="audio_description_model">Hangleíró modell</string>
     <string name="media_description_off">Ki</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">A letöltés ellenőrzése</string>
     <string name="browser_runtime_extracting">A CEF telepítése</string>
     <string name="browser_runtime_checking">A böngésző képességeinek ellenőrzése</string>
+    <string name="ffmpeg_source">Az FFmpeg és függőségei forráskódja a GitHub Releases oldalon</string>
     <string name="open_source_licenses">Nyílt forráskódú licencek</string>
     <string name="copilot_response">A Copilot válasza</string>
     <string name="copilot_status_update">A Copilot állapota</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">A történet halad</string>
     <string name="share_room">Szoba megosztása</string>
     <string name="model_media_input">Médiabemenet</string>
+    <string name="plugin_credential_id">Hitelesítő adat azonosítója</string>
+    <string name="plugin_oauth_client_id">Ügyfélazonosító</string>
+    <string name="plugin_oauth_scope">OAuth-jogosultsági kör</string>
+    <string name="plugin_oauth_device_url">Eszközengedélyezési URL</string>
+    <string name="plugin_oauth_token_url">Token URL-je</string>
+    <string name="plugin_oauth_revoke_url">Visszavonási URL</string>
+    <string name="permission_workspace_execute">Parancsok futtatása a Linux-munkaterületen</string>
 </resources>

@@ -24,9 +24,9 @@ public sealed partial class Engine : IAsyncDisposable
         public Provider For(string role) => Agents[role] is JsonObject value
             ? Provider.From(value)
             : role switch { "plugin" => For("preset"), "copilot" => For("chat"), _ => Default };
-        public (Provider? Image, Provider? Audio) DescriptionModels => (Description("image_description"), Description("audio_description"));
+        public (Provider? Image, Provider? Audio) DescriptionModels => (Optional("image_description"), Optional("audio_description"));
 
-        private Provider? Description(string role) =>
+        internal Provider? Optional(string role) =>
             Agents[role] is JsonObject value && Provider.From(value) is { Url.Length: > 0, Model.Length: > 0 } provider
                 ? provider with { DescribeImages = false, DescribeAudio = false } : null;
     }
@@ -71,12 +71,12 @@ public sealed partial class Engine : IAsyncDisposable
 
     public Engine(string root, bool seedDefaultPreset = true) : this(root, seedDefaultPreset, TimeProvider.System) { }
 
-    internal Engine(string root, bool seedDefaultPreset, TimeProvider clock)
+    internal Engine(string root, bool seedDefaultPreset, TimeProvider clock, string preferredPreset = "")
     {
         this.seedDefaultPreset = seedDefaultPreset;
         WorkspaceIdMigration.Run(Path.GetFullPath(root));
         Workspace = new(root, seedDefaultPreset);
-        var initialPreset = Workspace.InitialPreset();
+        var initialPreset = Workspace.InitialPreset(preferredPreset);
         if (initialPreset.Id.Length > 0) Workspace.UsePreset(initialPreset.Id);
         attachmentRoot = Path.Combine(Workspace.Root, "attachments");
         var initialWorkspace = Workspace;
@@ -90,7 +90,10 @@ public sealed partial class Engine : IAsyncDisposable
             })
         };
         plugins = new(Workspace.Root, Port, Emit, PluginApi, stateChanged: change =>
-            Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }), clock: clock);
+            Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }), clock: clock)
+        {
+            EmbeddingProvider = () => Volatile.Read(ref routing).Optional("embedding")
+        };
         displayAssets = new(plugins);
         hostAssets = new(plugins, displayAssets, () => Workspace, PluginEnvironment, Emit, lifetime.Token);
         pluginCommands = new(plugins, () => Workspace.PresetId, PluginEnvironment, change => RefreshCards(change), Emit);
@@ -114,7 +117,7 @@ public sealed partial class Engine : IAsyncDisposable
         temporarySessions = new(plugins, agentSessions, () => Volatile.Read(ref routing).For("chat"), RequireText, PageMessages);
         modelHelp = new(agentSessions, () => Volatile.Read(ref routing).For("chat"), RequireText, Emit, lifetime.Token);
         subagents = new(Workspace.Root, agentSessions, plugins, role => Volatile.Read(ref routing).For(role),
-            (world, agent, trace) => CreatePageSource(world, SessionFiles.PresetDirectory(world.Root, world.PresetId), owner: agent, workerTrace: trace),
+            (world, agent, trace) => CreatePageSource(world, SessionFiles.PresetDirectory(world.Root, world.PresetId), owner: agent, workerTrace: trace, presetTask: true),
             () =>
             {
                 pluginCommands.EmitPluginList();

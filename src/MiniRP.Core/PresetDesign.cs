@@ -22,13 +22,13 @@ internal static class PresetDesign
         Character ChatAgents and their optional SearchAgents prepare concurrently. For shared plugin state needed during preparation or dialogue, declare initial Room state in the manifest or make the first tool invocation initialize it idempotently. Use room.loaded for actions after the opening is ready. Never rely on which character, scene, or search session starts or finishes first.
         Write ensemble greeting instructions as part of the character's loading work. Tell each ChatAgent to decide how to report progress, carry out its opening instructions, and report full progress only after all of its preparation and opening work is complete.
         Declare named groups for the chats. Set singleThreaded for physical locations where a person can occupy only one chat in that group. Use open groups for messaging channels. Tell characters to join a physical location before posting there.
-        Omit the id for a new chat. configure_experience returns the assigned chat IDs. When editing, inspect_preset first and keep the returned IDs for existing chats.
-        In configure_experience, set ensemble.loading_messages before finishing a new ensemble preset. Write three to six short impressions from the setting in the user's language, using places, sounds, scenery, or objects. Avoid secrets, future events, and fictional progress reports. Use an empty array only if the user asks for no loading captions.
+        Omit the id for a new chat. Read back preset.library for assigned chat IDs. When editing, read the preset first and keep the returned IDs for existing chats.
+        In preset.library, set ensemble.loading_messages before finishing a new ensemble preset. Write three to six short impressions from the setting in the user's language, using places, sounds, scenery, or objects. Avoid secrets, future events, and fictional progress reports. Use an empty array only if the user asks for no loading captions.
         """;
 
     internal const string Practice = """
         Design the experience around what the user wants to do. A preset can be an investigation, shared project, living simulation, tabletop game, playable interface or something new.
-        Proactively organize worldbuilding, character histories, locations, and detailed rules into categorized, titled entries with write_library_entry in the library skill. Choose clear categories in the user's language, reuse them for related entries, and use headings for long reference text. Update an existing entry with its Asset URL when its canon changes. Keep system prompts to the Agent's identity, behavioral boundaries, persistent instructions, and when to look up relevant details with search_library and read_library_entry. When a read returns a text Asset URL, activate assets and use grep to read the relevant parts or continue by line.
+        Proactively organize worldbuilding, character histories, locations, and detailed rules into categorized, titled entries with write_library_entry in the library skill. Choose clear categories in the user's language, reuse them for related entries, and use headings for long reference text. Update an existing entry with its Asset URL when its canon changes. Keep system prompts to the Agent's identity, behavioral boundaries, persistent instructions, and when to look up relevant details with library.query and read_library_entry. When a read returns a text Asset URL, activate assets and use grep to read the relevant parts or continue by line.
         Suggest interactions that fit the scenario. Explain what the user would see, do, and change. Reuse suitable installed capabilities. A generated OpenUI card can handle a quick interaction. Persistent state or reusable behavior may call for a scoped plugin.
         Delegate all plugin implementation, draft testing, and deployment to PluginAgent. Describe the feature and how to tell it works. Review the result through the user's entry point and send any fixes back to the same PluginAgent.
         """;
@@ -67,9 +67,9 @@ internal static class PresetDesign
     internal static void RequireSetupChoices(JsonObject config)
     {
         if (config.GetString("setup_status") != "draft" || !config.ContainsKey("chat_mode") || !config.ContainsKey("agentic_search"))
-            throw new InvalidOperationException("Confirm the experience and delegated search choice with configure_experience first.");
+            throw new InvalidOperationException("Confirm the experience and delegated search choice in preset.library first.");
         if (config.GetString("chat_mode") == "ensemble" && config.GetObject("ensemble")["loading_messages"] is not JsonArray)
-            throw new InvalidOperationException("Set ensemble.loading_messages with configure_experience before finishing the ensemble preset.");
+            throw new InvalidOperationException("Set ensemble.loading_messages in preset.library before finishing the ensemble preset.");
     }
 
     public static JsonObject EnsembleDefinition(JsonObject input, bool assignDraftIds = false)
@@ -153,7 +153,7 @@ internal static class PresetDesign
         if (id.Length == 0) return WorkspaceIds.New();
         if (WorkspaceIds.IsValid(id)) return id;
         if (!assignDraftIds)
-            throw new ArgumentException("Use the existing chat's lowercase UUID from inspect_preset, or omit ensemble.chats[].id for a new chat.");
+            throw new ArgumentException("Use the existing chat's lowercase UUID from preset.library, or omit ensemble.chats[].id for a new chat.");
         if (Guid.TryParseExact(id, "D", out var uuid) && uuid != Guid.Empty) return uuid.ToString("D");
         if (!draftAliases.Add(Id(id))) throw new ArgumentException("Draft chat identifiers must be unique. Omit id to let MiniRP assign a UUID.");
         return WorkspaceIds.New();

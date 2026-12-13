@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Záznam aktivity</string>
     <string name="ensemble_no_trace">Zatiaľ žiadna aktivita</string>
     <string name="ensemble_trace_load_failed">Aktivitu sa nepodarilo načítať.</string>
+    <string name="embedding_model">Model na vektorizáciu</string>
     <string name="image_description_model">Model na opis obrázkov</string>
     <string name="audio_description_model">Model na opis zvuku</string>
     <string name="media_description_off">Vypnuté</string>
@@ -312,6 +313,7 @@
         <item quantity="many">%1$d modelu</item>
         <item quantity="other">%1$d modelov</item>
     </plurals>
+    <string name="ffmpeg_source">Zdrojový kód FFmpeg a závislostí na GitHub Releases</string>
     <string name="open_source_licenses">Licencie softvéru s otvoreným kódom</string>
     <string name="copilot_response">Odpoveď Copilota</string>
     <string name="copilot_status_update">Stav Copilota</string>
@@ -331,4 +333,11 @@
     <string name="room_story_advancing">Príbeh napreduje</string>
     <string name="share_room">Zdieľať miestnosť</string>
     <string name="model_media_input">Multimediálny vstup</string>
+    <string name="plugin_credential_id">ID prihlasovacieho údaja</string>
+    <string name="plugin_oauth_client_id">ID klienta</string>
+    <string name="plugin_oauth_scope">Rozsah OAuth</string>
+    <string name="plugin_oauth_device_url">URL autorizácie zariadenia</string>
+    <string name="plugin_oauth_token_url">URL tokenu</string>
+    <string name="plugin_oauth_revoke_url">URL odvolania prístupu</string>
+    <string name="permission_workspace_execute">Spúšťanie príkazov v pracovnom priestore Linuxu</string>
 </resources>

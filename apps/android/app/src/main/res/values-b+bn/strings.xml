@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">কার্যকলাপের রেকর্ড</string>
     <string name="ensemble_no_trace">এখনও কোনো কার্যকলাপ নেই</string>
     <string name="ensemble_trace_load_failed">কার্যকলাপ লোড করা যায়নি।</string>
+    <string name="embedding_model">এমবেডিং মডেল</string>
     <string name="image_description_model">ছবির বিবরণ তৈরির মডেল</string>
     <string name="audio_description_model">অডিওর বিবরণ তৈরির মডেল</string>
     <string name="media_description_off">বন্ধ</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$dটি মডেল</item>
         <item quantity="other">%1$dটি মডেল</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases-এ FFmpeg ও এর নির্ভরতার সোর্স কোড</string>
     <string name="open_source_licenses">মুক্ত উৎসের লাইসেন্স</string>
     <string name="copilot_response">Copilot-এর উত্তর</string>
     <string name="copilot_status_update">Copilot-এর অবস্থা</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">গল্প এগোচ্ছে</string>
     <string name="share_room">রুম শেয়ার করুন</string>
     <string name="model_media_input">মিডিয়া ইনপুট</string>
+    <string name="plugin_credential_id">শংসাপত্রের আইডি</string>
+    <string name="plugin_oauth_client_id">ক্লায়েন্ট আইডি</string>
+    <string name="plugin_oauth_scope">OAuth-এর পরিধি</string>
+    <string name="plugin_oauth_device_url">ডিভাইস অনুমোদনের URL</string>
+    <string name="plugin_oauth_token_url">টোকেনের URL</string>
+    <string name="plugin_oauth_revoke_url">অনুমোদন বাতিলের URL</string>
+    <string name="permission_workspace_execute">Linux ওয়ার্কস্পেসে কমান্ড চালানো</string>
 </resources>

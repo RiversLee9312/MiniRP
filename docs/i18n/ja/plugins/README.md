@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · **日本語** · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
+まず[プラグインと Skill](foundations.md)で、サービスの宣言やアクセスの設定、探索方法を確認します。ストレージ、権限の付与、トランザクション、インデックスは [Library とコンテナーのファイル](library.md)を参照してください。
+
+他のプラグインだけが使う場合も、公開する Action、Hook、イベントは必ず Skill からエクスポートします。ローカルに登録したハンドラーは非公開です。ホストは検索、呼び出し、イベント配信のたびに Skill の権限を確認します。
+
 プリセットの会話で PresetAgent にプラグイン開発を委任できます。PluginAgent は[初めて草稿を引き継ぐ](getting-started.md#topic-2)から始め、当番の状態を例に文書の参照、ファイル編集、Action のテストを進めます。自分のエディターを使う場合は[ローカル環境とサンプル](getting-started.md#topic-5)から始めてください。
 
 複数のエージェント、状態、カードを組み合わせる場合は[連携の実例](automation.md)を参照してください。すでにソースがある場合は[パッケージ化、インストール、デバッグ](packaging.md)へ進みます。公開後は[実際の入口からプラグインを検証](packaging.md#topic-6)してください。
+
+## 組み込みの Skill
+
+[組み込み Skill 一覧](host-skills.md)では用途、権限、ドキュメント Library を確認できます。アプリ内では `read_manual` の `skills` トピックを使います。
 
 <a id="topic-2"></a>
 

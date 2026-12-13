@@ -10,53 +10,37 @@
 
 ## Skills
 
-Una habilidad declara `{name, title?, description, agents, instructions?, tools?, hooks?}`. Puede ofrecer varias herramientas o solo instrucciones. Cada herramienta figura en `tools` de su habilidad. `agents` puede incluir `chat`, `env`, `preset`, `search`, `fetch` y `temporary`. El complemento base integrado también ofrece habilidades al rol `plugin`. Una herramienta declara `{name, title?, description, parameters, handler, returnType?, presentation?}`: `parameters` es un JSON Schema con `type:"object"` en el nivel superior y `handler` es una Hook URL del paquete. El modelo ve el nombre `plugin_<id>_<name>`, de hasta 64 caracteres. Los nombres de herramientas son únicos en todo el complemento.
+El texto de la habilidad solo incluye un resumen, avisos importantes y la URL de la biblioteca pública. Escribe las descripciones en JSDoc y guarda los ejemplos en la biblioteca. La copia firmada incluye el almacén methods con descripciones, firmas, parámetros y tipos de retorno.
 
-Las habilidades y herramientas aceptan un `title` visible para el usuario. En `i18n.locales` traduzca los títulos con `/skills/0/title` o `/skills/0/tools/0/title`. Las llamadas del modelo, las Actions y los archivos siguen usando el `name` estable.
+```json
+{
+  "name": "reports",
+  "description": "Save a short report.",
+  "important": "Keep credentials out of reports.",
+  "access": {"agents":["chat"]},
+  "service": "minirp://actions/example.reports/reports",
+  "documentation": "minirp://assets/example.reports/guide"
+}
+```
 
-El agente ve primero las descripciones. Tras activar una habilidad con `activate_skill`, sus herramientas están disponibles en la siguiente solicitud. Al invocar una herramienta, el anfitrión llama a la Action declarada y proporciona `event.name = "skill.tool"` junto con `skill`, `tool` y `arguments`. Un complemento también puede llamar a la misma Action URL con `actions.invoke`. En ese caso, el manejador recibe un evento `actions.invoke` con autorización normal de Actions. `skills[].hooks` puede vincular `skill.activated`, `turn.started`, `turn.finished`, `tool.started` y `tool.finished`. Todos los valores de callback son Actions Hook URL del paquete.
+Tras la activación, consulta la referencia en la siguiente llamada a exec.
 
-Code Mode está activo por defecto. El mensaje de sistema incluye las instrucciones y `exec` ejecuta JavaScript en un entorno V8 nuevo desde la primera solicitud. Llama a `activate_skill({names: ["skill-id"]})` para cargar las instrucciones de varias habilidades y usar sus herramientas en `exec` desde la siguiente solicitud. `skills[skillId][toolName](args)` e `inspect_skill(skillId)` devuelven promesas. La biblioteca integrada de Code Mode contiene la guía completa.
+```js
+const {documentation: url} = await inspect_skill("reports-reports")
+const {results} = await skills.library.transaction({
+    url, store: "methods", operations: [{op: "get", key: "report"}]
+})
+return results[0]
+```
 
-`returnType` vale `"json"` por defecto. Con `"asset-url"`, el manejador devuelve directamente una Asset URL como cadena o un array de cadenas, por ejemplo `return [api.assets.url("report"), api.assets.url("cover")]`. El anfitrión comprueba el acceso del complemento a cada recurso, autoriza a la sesión del agente que llamó a la herramienta y en cada lectura vuelve a verificar firma, visibilidad y ámbito del escenario.
 
-Los adjuntos y los recursos devueltos por herramientas llegan al agente por Asset URL. La URI de un adjunto tiene la forma `minirp://assets/minirp.attachments/<id>`. El modelo puede activar `assets` o pasar la URL tal cual a herramientas de otras habilidades. La herramienta receptora lee el recurso recibido con `api.assets.open(url)` o `api.assets.read(url)`. La autorización para adjuntos del espacio de trabajo y recursos reenviados por el agente se limita a esa llamada. Una herramienta puede declarar `returnType: "asset-url"` y devolver al mismo agente una URL que ya recibió.
-
-El anfitrión ofrece herramientas según las capacidades de la sesión. Las que devuelven Asset URL aparecen en sesiones autorizadas a leerlas. Las que generan tarjetas aparecen en sesiones Chat, Env y Preset que pueden mostrarlas. Al invocarlas se comprueba que el complemento siga instalado y disponible para el escenario actual.
-
-- `view_url_metadata` consulta el nombre del paquete, identificador del recurso, origen, tipo MIME, tamaño conocido en bytes y posibilidad de observar cambios.
-- `watch_asset({url})` suscribe la sesión a un Asset que puede leer y que declara `listenable: true`. La herramienta devuelve el origen de eventos declarado. Cancele la suscripción con `unwatch_asset({url})`.
-- `grep` busca en el texto original o en el extraído por el manejador de adjuntos. `pattern` usa por defecto la sintaxis de expresiones regulares de ripgrep; `literal: true` busca texto literal. Los resultados indican líneas, columnas y contexto. `from_line` empieza en 1; continúe con `next_line`.
-- `raw_grep` busca bytes sin procesar. Cada línea muestra hasta 32 bytes separados por espacios y agrupados de ocho en ocho con ` | `. Las expresiones regulares se aplican a una sola línea HEX visible. `literal: true` interpreta entradas como `50 4B 03 04` como bytes contiguos, incluso entre líneas o bloques del flujo. `from_offset`, `next_offset` y `match_offset` se cuentan en bytes originales desde 0.
-- `view_image` muestra imágenes; `view_video` y `view_audio` permiten examinar audio y vídeo completos. El vídeo completo se envía por la entrada multimedia de Gemini.
-- `view_video_frame` extrae un fotograma con `start_ms`. `view_video_audio_clip` extrae la pista de audio usando `start_ms` y `duration_ms`: por defecto 10 segundos desde el inicio, hasta 30 por llamada. `view_pdf_page` renderiza la `page` indicada; las páginas empiezan en 1.
-- `view_pdf_metadata`, `view_image_metadata` y `view_video_metadata` consultan respectivamente propiedades de PDF, imágenes y vídeos. Los campos dependen de la plataforma y de los atributos disponibles en el archivo.
-
-Ambas herramientas de búsqueda aceptan `context` para obtener hasta cinco líneas anteriores y posteriores. `limit` vale por defecto 20 líneas coincidentes; también se aplica un límite de longitud de salida. Use `pattern: "^"` para recorrer texto o HEX de forma continua.
-
-El lado mayor de imágenes, fotogramas, páginas PDF y capturas de tarjetas OpenUI se limita a 4096 píxeles. Las herramientas aceptan la región opcional `viewport: {x, y, width, height}` desde la esquina superior izquierda del original. Use píxeles originales en imágenes, fotogramas y tarjetas, y puntos de página en PDF. Primero se recorta o renderiza la región y luego se limita el tamaño. `source_width` y `source_height` indican los límites antes del recorte. La vista previa de una página PDF completa mantiene 1400 píxeles; una región puede alcanzar 4096. Las capturas normales de tarjetas mantienen el menor tamaño de vista previa.
-
-`assets` modifica los Asset escribibles autorizados para la sesión. Un complemento de terceros declara `writable: true` en el manifiesto firmado; la edición se aplica a la copia del recurso del escenario actual. Editar un Asset de investigación actualiza la versión de la rama actual.
-
-Todas las sesiones con `assets` pueden suscribirse, incluidas las temporales. Las suscripciones se guardan por sesión. Los cambios siguen los [eventos de cambio de Asset](actions-assets.md#topic-5) y se notifican antes de la siguiente solicitud al modelo. Si hay varios cambios entre solicitudes, se notifica el más reciente. El anfitrión comprueba permisos y ámbito al entregar. Una sesión inactiva recibe la notificación en la próxima solicitud.
-
-`search` ofrece `search` y `open_url` a ChatAgent con búsqueda delegada activa y a EnvAgent, PresetAgent y PluginAgent. `search-full` ofrece además `real_search`, `real_fetch`, `virtual_search`, `cache_page` y `cache_search_results` a ChatAgent sin delegación, a SearchAgent y a BrowserAgent. Solo se asigna una de las dos habilidades por turno. SearchAgent envía los resultados al llamante con `search-workflow`. Un ChatAgent que busca por sí mismo puede guardarlos en caché y continuar su respuesta.
-
-BrowserAgent usa `browser` para navegar, consultar el árbol de accesibilidad, operar la página y recopilar Markdown. Las tareas de recuperación usan `browser-fetch-workflow` y su `finish_fetch`; las de páginas de resultados usan `browser-search-workflow` y su `finish_search`. Ambos flujos ofrecen `fail_request`.
-
-Las sesiones persistentes también pueden gestionar sus archivos al activar `assets`. Con `create_asset` indique el nombre y opcionalmente el tipo MIME para crear un archivo escribible a partir de texto UTF-8, una Asset URL autorizada o contenido vacío. Gestione los archivos con `list_assets`, `rename_asset` y `delete_asset`; reescriba el contenido con `text_edit`, `bin_patch` o `container.import_asset`. En una respuesta, `[下载报告](minirp://assets/minirp.agent/<uuid>)` permite compartir la URL real devuelta al crear. El enlace conserva el nombre y la versión del archivo en el momento de publicación.
-
-`text_edit` sustituye exactamente `old_string`. Si el contenido se repite, facilite más contexto o indique `replace_all` explícitamente. `bin_patch` comprueba en la posición `offset` el valor `old_hex` antes de escribir `new_hex`, con los espacios del formato `raw_grep` y sus grupos `|`. Las versiones correspondientes de ambos tipos de Asset escribibles se recuperan con la partida.
-
-Todas las herramientas de consulta aceptan `url`. Los modelos compatibles reciben el contenido multimedia; el `sample_url` devuelto puede usarse en otras herramientas. El anfitrión respeta las modalidades de entrada declaradas y los límites del protocolo. Si el modelo no las publica, usa los tipos del protocolo. Android muestrea con componentes del sistema; el escritorio usa Poppler (`pdftoppm`, `pdfinfo`) y FFmpeg (`ffmpeg`, `ffprobe`) en PATH para muestrear y leer metadatos.
-
-Si el modelo actual no admite imágenes o audio y hay un modelo de descripción correspondiente seleccionado en los ajustes, la herramienta devuelve `source_url` y el texto `description`.
+[TypeScript → Skill](getting-started.md) · [SDK](README.md)
 
 <a id="topic-3"></a>
 
 ## Presentación de trazas de herramientas
 
-Puede ampliar `skills[].tools[]` con `presentation` para mostrar tarjetas OpenUI de solo lectura en las trazas de Android y WebUI. `arguments` y `result` indican las tarjetas de argumentos y resultado; basta con una. Sus valores corresponden a los identificadores en la sección superior `cards` del mismo manifiesto firmado, el campo `id`. Puede declararlas por separado de las tarjetas de respuestas ordinarias. Omita `state` en las tarjetas de traza.
+Puede ampliar `skills[].display.<method>` con `presentation` para mostrar tarjetas OpenUI de solo lectura en las trazas de Android y WebUI. `arguments` y `result` indican las tarjetas de argumentos y resultado; basta con una. Sus valores corresponden a los identificadores en la sección superior `cards` del mismo manifiesto firmado, el campo `id`. Puede declararlas por separado de las tarjetas de respuestas ordinarias. Omita `state` en las tarjetas de traza.
 
 Por ejemplo, la herramienta `report` declara `"presentation": {"arguments":"report-input", "result":"report-output"}`. Declare las tarjetas correspondientes en el mismo manifiesto.
 
@@ -70,13 +54,13 @@ Por ejemplo, la herramienta `report` declara `"presentation": {"arguments":"repo
 ```
 
 - `$data` contiene los argumentos o el resultado de esta llamada. Tras analizar el JSON, se pasa como objeto, array, número, booleano, cadena o `null`. Una herramienta que devuelve texto simple proporciona una cadena. En el ejemplo los argumentos incluyen `line` y el resultado `value.line`.
-- `$tool` es el nombre completo de herramienta proporcionado por el anfitrión, por ejemplo `plugin_room-status_report`. `$phase` vale `arguments` o `result`.
+- `$tool` es el nombre completo de herramienta proporcionado por el anfitrión, por ejemplo `report`. `$phase` vale `arguments` o `result`.
 - `$title` es el título resuelto en el idioma actual y se puede mostrar directamente. `$locale` es la etiqueta de idioma solicitada o una cadena vacía si no se indicó.
 - Declare `labels` en la tarjeta y lea los títulos de campos y ayudas traducidos mediante `$labels.<key>`. Las tarjetas de respuestas ordinarias usan el mismo [contrato de localización](state.md#topic-4).
 - Componentes de traza: `Badge`, `Card`, `Chart`, `Col`, `Divider`, `Row`, `Table`, `Text`, `Title` y `ToolFacts`. La página de solo lectura deshabilita acciones y la política de seguridad bloquea red, imágenes, Assets y Workers. Las expresiones puras pueden calcular valores visibles. Pase los argumentos y resultados como datos y mantenga fijo el programa OpenUI firmado.
 - El modelo recibe las definiciones y valores originales de las herramientas. La traza conserva el texto original de argumentos y resultado para copiarlo. Si no se declaró presentación, la tarjeta no está disponible o no se renderiza, la herramienta falla o se superan los límites, el anfitrión muestra el texto o JSON original.
 
-Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos, resultado y copia de los datos originales. Provoque un error o use una tarjeta imposible de renderizar; el texto original debe seguir legible y copiable. Compruebe campos largos en una ventana estrecha o teléfono. Manifiesto completo en el [ejemplo de estado de la terminal](../../../../examples/room-status/plugin/manifest.json).
+Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos, resultado y copia de los datos originales. Provoque un error o use una tarjeta imposible de renderizar; el texto original debe seguir legible y copiable. Compruebe campos largos en una ventana estrecha o teléfono. Manifiesto completo en el [ejemplo de estado de la terminal](../../../../examples/room-status/plugin/manifest.library).
 
 `ToolFacts(rows, status, note, more, less)` se usa en trazas de solo lectura. Proporcione hasta 18 campos de forma `{label, value, mono?}`. Los títulos y valores son cadenas de texto simple; `mono` muestra el valor en fuente monoespaciada. El texto se puede seleccionar y los campos largos se expanden por separado. `status` y `note` se ocultan si están vacíos; `more` y `less` dan las etiquetas de expandir y contraer. Use el `$labels` de la tarjeta para traducir estos textos.
 
@@ -84,25 +68,23 @@ Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos
 
 ## Ajustes
 
-`settings.get({key})` requiere el permiso `settings`. Lee un nodo declarado del paquete que admite valor y devuelve una cadena, un booleano o `null` predeterminado. El anfitrión gestiona las escrituras del usuario y un cambio activa `settings.changed` del paquete.
+[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
-### Secret Storage
+### Secrets API
 
-En `permissions` del manifiesto firmado, declare `secrets`. Guarde el identificador del secreto como ajuste ordinario y lea su valor con `api.secretStorage` en ejecución. Los identificadores admiten de 1 a 128 letras ASCII minúsculas, números o guiones.
+Configura el ID, la URL HTTPS de confianza y el método HTTP en los detalles del complemento. Declara secrets, http y cada origen. El host vincula las claves al paquete y al firmante. El complemento no puede leer ni guardar claves ni cambiar el destino. Evita servicios que devuelvan las cabeceras de la solicitud.
 
-- `getSecret(id)` devuelve una cadena o `null` si no existe el identificador.
-- `setSecret(id, secret)` escribe o sustituye una cadena de hasta 16 KiB en UTF-8.
-- `listSecrets()` enumera los nombres de los secretos del complemento por orden de identificador.
-- `deleteSecret(id)` elimina el secreto indicado; la eliminación se puede repetir sin riesgo.
-
-Las llamadas son asíncronas. Los secretos se aíslan por espacio de trabajo, paquete e identidad de firma y respetan el ámbito del escenario. Una vista previa de borrador no accede a secretos del complemento instalado. Permanecen locales y se excluyen de exportaciones de escenarios y sesiones. Lea sus valores solo para autenticar; los resultados de herramientas y Actions y los registros normales solo deben contener información no sensible necesaria.
-
-```js
-const id = await api.settings.get({ key: "credential" });
-const token = typeof id === "string" && id ? await api.secretStorage.getSecret(id) : null;
+```ts
+const id = "reports"
+const status = await api.secrets.status({ id })
+if (status.authorized) {
+  const { status, body } = await api.secrets.request({ id })
+}
 ```
+
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Los ajustes de búsqueda y recuperación web de Base usan el mismo almacenamiento con el nombre del servicio como identificador. Windows usa DPAPI del usuario actual, Android usa Android Keystore y Linux cifra con una clave del directorio de configuración privado del usuario.
 

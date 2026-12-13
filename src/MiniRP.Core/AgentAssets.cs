@@ -254,6 +254,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) && templateWorkspace is { } owner &&
             owner.PresetId == environment().GetString("preset") && owner.Config.GetObject("agentTemplateAssets")[url] is JsonObject document)
             return AgentTemplate.AsAsset(document);
+        if (url.StartsWith(PluginRuntime.HostSkillAsset, StringComparison.Ordinal) && role is "plugin" or "preset")
+            return PluginRuntime.HostSkillReference(url);
         if (url.StartsWith(PluginDevelopmentDocs.Prefix, StringComparison.Ordinal)) return PluginDevelopmentDocs.Open(url);
         if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal))
         {

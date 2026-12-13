@@ -5,18 +5,19 @@ namespace MiniRP.Core;
 public sealed partial class Engine
 {
     private PageSource CreatePageSource(Workspace workspace, string sessionRoot, string? owner = null,
-        Action<JsonObject>? workerTrace = null, bool copilotResponse = false)
+        Action<JsonObject>? workerTrace = null, bool copilotResponse = false, bool presetTask = false,
+        Func<JsonObject>? fetchContext = null, Func<string, bool>? canReadChat = null)
     {
         var workerRouting = workerTrace is null ? null : Volatile.Read(ref routing);
         Routing Selected() => workerRouting ?? turnRouting;
         var browser = new BrowserAgent(Port, (job, parent) =>
         {
-            var context = owner is "PresetAgent" or "PluginAgent"
+            var context = presetTask
                 ? new JsonObject { ["agent"] = "fetch", ["preset"] = workspace.PresetId }
-                : PluginEnvironment("fetch");
+                : fetchContext?.Invoke() ?? PluginEnvironment("fetch");
             var session = "fetch-" + job;
             context["session"] = session;
-            var fetch = agentSessions.Open("fetch", SessionFiles.Fetch(sessionRoot, job), () => Selected().For("fetch"),
+            var fetch = agentSessions.Open(AgentTemplate.BuiltIn("fetch"), SessionFiles.Fetch(sessionRoot, job), () => Selected().For("fetch"),
                 () => context, (item, info) =>
                 {
                     item["session"] = session;
@@ -28,7 +29,7 @@ public sealed partial class Engine
                     }
                     if (workerTrace is null) Record(item, sessionInfo: info);
                     else workerTrace(item);
-                }, conversationWorkspace: owner is "PresetAgent" or "PluginAgent" ? null : workspace);
+                }, canReadChat: canReadChat, presetWorkspace: presetTask ? workspace : null, conversationWorkspace: presetTask ? null : workspace);
             fetch.CanRunDuringCopilotResponse = copilotResponse;
             fetch.RunsWhileRoomPaused = owner == "EnvAgent";
             return fetch;
@@ -39,13 +40,13 @@ public sealed partial class Engine
     private PresetAgent CreatePresetAgent(AgentSession session)
     {
         var preset = Workspace.PresetId;
-        var web = CreatePageSource(Workspace, SessionFiles.PresetDirectory(Workspace.Root, preset), owner: "PresetAgent");
+        var web = CreatePageSource(Workspace, SessionFiles.PresetDirectory(Workspace.Root, preset), owner: "PresetAgent", presetTask: true);
         return new(Workspace, session, plugins, web);
     }
 
     private AgentSession CreateWorkspaceSession(string role, string database, JsonObject? previous, Workspace workspace)
     {
-        var session = agentSessions.Open(role, database, () => (roomMailRouting.Value ?? turnRouting).For(role), () => PluginEnvironment(role),
+        var session = agentSessions.Open(AgentTemplate.BuiltIn(role), database, () => (roomMailRouting.Value ?? turnRouting).For(role), () => PluginEnvironment(role),
             (item, info) =>
             {
                 if (roomMailRouting.Value is not null && item.GetString("kind") == "delta" && item.GetString("type") == "content") return;

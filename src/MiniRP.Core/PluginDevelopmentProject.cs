@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -6,7 +5,6 @@ namespace MiniRP.Core;
 
 internal sealed class PluginDevelopmentProject(string root, string id, string preset, PluginRuntime runtime, Action changed)
 {
-    private static readonly UTF8Encoding Utf8 = new(false, true);
     private const int MaxManifestBytes = 2 * 1024 * 1024;
     private string PackageId => "draft-" + id;
     private string PackageName => "local.minirp.p" + id;
@@ -59,17 +57,17 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
         try
         {
             await draft.Stage(source, ct);
-            var manifestPath = Path.Combine(source, "manifest.json");
-            if (!File.Exists(manifestPath)) throw new InvalidDataException("Associate a manifest Asset with the path manifest.json.");
+            var manifestPath = Path.Combine(source, PluginPackage.ManifestFile);
+            if (!File.Exists(manifestPath)) throw new InvalidDataException("The draft needs manifest.library.");
             if (new FileInfo(manifestPath).Length > MaxManifestBytes) throw new IOException("The draft manifest is too large.");
-            var manifest = JsonValues.ParseObject(await File.ReadAllTextAsync(manifestPath, Utf8, ct));
+            var manifest = LibraryDb.ReadDocument("manifest", await File.ReadAllBytesAsync(manifestPath, ct));
             var packageName = manifest.GetString("packageName");
             if (manifest.GetString("id") != PackageId || packageName != PackageName && packageName != LegacyPackageName)
                 throw new InvalidDataException("Keep the draft's assigned id and packageName.");
             if (!manifest.ContainsKey("presetId"))
             {
                 manifest["presetId"] = preset;
-                AtomicFile.Write(manifestPath, JsonValues.Serialize(manifest));
+                await File.WriteAllBytesAsync(manifestPath, LibraryDb.Document("manifest", manifest), ct);
             }
             if (manifest.GetString("presetId") != preset)
                 throw new InvalidDataException("Keep the draft's assigned presetId.");

@@ -23,6 +23,7 @@ internal class WorkspaceEvents(
 
     val actions =
         Channel<String>(Channel.BUFFERED)
+    val copilotFocus = Channel<String>(Channel.CONFLATED)
     val roomBranches = Channel<RoomBranch>(Channel.BUFFERED)
     val playerMessages = Channel<String>(Channel.BUFFERED)
 
@@ -37,13 +38,14 @@ internal class WorkspaceEvents(
                 )
                 receiveReady(event, showOnboarding)
                 val initial = event.optString("preset")
-                val preferred = savedPreset.ifBlank { initial }
                 if (savedPreset.isNotBlank() && options.optBoolean("preset_editor_open")) {
                     presetEditor.restoreOnHome(savedPreset)
                 }
-                if (preferred != initial || event.optJSONObject("config").presetSetupPending()) {
+                // Core resolves the saved preset (including a deleted or invalid preference)
+                // before publishing ready. Only a draft needs the setup interview.
+                if (event.optJSONObject("config").presetSetupPending()) {
                     command("home") {
-                        put("preset", preferred)
+                        put("preset", initial)
                         put("restore", true)
                     }
                 } else {
@@ -68,6 +70,8 @@ internal class WorkspaceEvents(
                     event.getJSONArray("blocks").decodeTranscript { !private.isNullOrBlank() || it.isEnsembleMessage() }
                 }
                 receive(event, decoded)
+                if (event.optBoolean("copilot_refocus") && event.optString("preset") == mutableState.value.preset)
+                    copilotFocus.trySend(event.getString("chat"))
             }
             else -> receive(event)
         }

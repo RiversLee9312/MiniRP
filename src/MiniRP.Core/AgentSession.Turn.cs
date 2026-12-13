@@ -25,7 +25,7 @@ public sealed partial class AgentSession
             var guidance = FormatTemplate?.Invoke(Template.Instructions) ?? Template.Instructions;
             if (system.Contains(TemplateSlot, StringComparison.Ordinal))
                 system = system.Replace(TemplateSlot, guidance, StringComparison.Ordinal);
-            else if (AssignedTemplate is not null && guidance.Length > 0 && !system.Contains(guidance, StringComparison.Ordinal))
+            else if (guidance.Length > 0 && !system.Contains(guidance, StringComparison.Ordinal))
                 system += "\n" + guidance;
         }
         if (profile.LanguageGuidance is { } languageGuidance)
@@ -48,12 +48,13 @@ public sealed partial class AgentSession
                 if (!retry.Recovering && Pacing is { } pacing)
                     await pacing.WaitForRoom(ct, CanRunDuringCopilotResponse, RunsWhileRoomPaused);
                 await toolQueue.DrainCompleted();
-                await context.DrainSteers();
                 var firstRequest = previousSkills is null;
                 var enabled = checkpointBranch
                     ? CheckpointSkills(context.MemoryTool, locale)
                     : new AgentSkill.Turn(TurnSkills(context, run, taskSkills, taskSkillsOnly, toolQueue.AddSample),
                         previousSkills?.ActiveNames ?? context.ActiveSkills, locale);
+                run.CurrentSkills = enabled;
+                await context.DrainSteers();
                 previousSkills = enabled;
                 var definitions = enabled.ModelDefinitions();
                 var (messages, estimatedInput) = await context.PreparePrompt(system, enabled, definitions, firstRequest);
@@ -124,8 +125,8 @@ public sealed partial class AgentSession
     {
         if (!taskSkillsOnly || taskSkills.Count > 0) yield return run.Communications();
         if (!taskSkillsOnly && profile.Memory)
-            yield return new("session-memory", "Save durable notes and recall earlier messages.", Tools.Memory(), context.MemoryTool,
-                Required: true, Instructions: MemoryInstructions);
+            yield return new("library", "Save durable notes and recall earlier messages.", Tools.Memory(), context.MemoryTool,
+                Required: true, Instructions: MemoryInstructions) { IsSessionLibrary = true };
         foreach (var skill in taskSkills) yield return skill;
         if (taskSkillsOnly) yield break;
         foreach (var extra in bindings.Skills(context.Model.SelectedProvider, addSample, context.Locale, context.Descriptions, context.AssetWatches))

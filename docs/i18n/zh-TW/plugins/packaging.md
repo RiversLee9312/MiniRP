@@ -31,23 +31,22 @@
 
 ## 安裝和驗證
 
-- Android 在「設定 → 外掛」選擇已簽名的 `.plugin`。檢查安裝確認中的包名、憑證指紋、權限和網路來源（origin）。安裝後可執行範例，並可從設定開啟範例宣告的 Markdown 頁。
-- Android 在「設定 → 外掛」點按外掛開啟詳情。第三方外掛可以啟用、停用、調整預設作用域、匯出或解除安裝。「匯出」透過系統檔案選擇器儲存原始簽名 `.plugin` 包。桌面可用 `/plugin-export stream-example stream-example.plugin`。內建外掛保持啟用，沒有獨立安裝包。
-- 桌面輸入 `/plugin-install path/to/stream-example.plugin`，用 `/plugins` 檢視，用 `/plugin-run stream-example` 執行，用 `/plugin-remove stream-example` 解除安裝。互動檔案選擇需要圖形終端會話。
-- 測試範例時先開啟一場聊天。它會生成 1,000,003 位元組並按塊消費，將大小寫到外掛 chat DB 的 `stream-example/last-size`。可在另一個除錯 Hook 裡用 `api.db.get({scope:"chat",key:"stream-example/last-size"})` 核對。
-- 從舊版包遷移時，加入 `packageName`，設 `apiVersion:2`，把回呼集中登記到 `actions.handlers`，把所有事件和回呼宣告改成 Hook URL，重新簽名。安裝 API 接受已簽名的 v2 包。已在舊版安裝的包有相容讀取路徑，舊的未簽名 DB 與新簽章身分分開儲存。
+- 在 Android 或桌面 WebUI 開啟「設定 → 外掛」，選擇已簽署的 `.plugin` 檔案。確認之前，核對套件名稱、簽署指紋、權限與允許的網路來源。
+- 從清單開啟第三方外掛的詳細資訊，可啟用、停用、調整預設作用域、匯出原始簽署套件或解除安裝。內建外掛固定啟用，沒有獨立套件。外掛已啟用、適用於目前預設並宣告執行入口時，可以在詳細資訊中點按「執行」。外掛也可在其中提供設定或 Markdown 頁面。
+- `stream-example` → `sizes.library` → `sizes` → `api.environment.chat + "/last-size"`
+- 遷移舊套件時使用 `manifest.library`，保留套件名稱、短 ID 與簽署憑證。依[遷移說明](foundations.md)更新 Skill 和文件，再重新簽署。舊的未簽署資料庫與已簽署的套件身分分開儲存。
 
 <a id="topic-4"></a>
 
 ## 歸屬預設
 
-預設自己的外掛在簽名前把 `presetId` 寫入 `manifest.json`，值為預設的小寫 UUID。透過預設委派建立的外掛由宿主填寫該欄位。預設包和存檔包均攜帶歸屬該預設的原始簽名包，匯入時重新驗籤，新裝外掛的作用域預設為該預設。歸屬決定外掛隨哪個預設匯出，執行作用域繼續由宿主管理。舊版已釋出草稿可由本地部署記錄核對歸屬和簽名。
+預設自己的外掛在簽名前把 `presetId` 寫入 `manifest.library`，值為預設的小寫 UUID。透過預設委派建立的外掛由宿主填寫該欄位。預設包和存檔包均攜帶歸屬該預設的原始簽名包，匯入時重新驗籤，新裝外掛的作用域預設為該預設。歸屬決定外掛隨哪個預設匯出，執行作用域繼續由宿主管理。舊版已釋出草稿可由本地部署記錄核對歸屬和簽名。
 
 <a id="topic-5"></a>
 
 ## 除錯與釋出
 
-PluginAgent 啟用 `plugin-dev` 後，用 `plugin_debug({})` 簽名、驗證並載入草稿。要檢查某個行為，傳入草稿宣告的 Action URL 作為 `handler`，並在 `event` 中放入該處理器讀取的欄位。省略事件名時預設為 `actions.invoke`。返回的 `result` 是這次直接呼叫處理器的結果。`skill.tool` 事件由宿主在真實智能體呼叫工具時建立，屆時也會檢查角色、Skill 啟用狀態和資源授權。可執行的參數和預期值見[第一次接手草稿](getting-started.md#topic-2)。
+PluginAgent 啟用 `plugin-dev` 後，用 `plugin_debug({})` 簽名、驗證並載入草稿。 測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[第一次接手草稿](getting-started.md#topic-2)。
 
 普通草稿除錯提供 `preset` 和本次呼叫的 `session`。它可以存取隔離的設定、資料庫和本專案的資源、Actions。涉及 `chat` 或 `room` 狀態的卡片，可在一次 `plugin_card_preview` 呼叫裡用 `handler` 寫入初始資料再渲染。需要真實網路、檔案選擇器、模型、Harness 或另一個外掛配合的部分，留到安裝後從對應入口驗證。
 
@@ -60,7 +59,7 @@ PluginAgent 啟用 `plugin-dev` 後，用 `plugin_debug({})` 簽名、驗證並�
 1. 委派要求部署時，呼叫 `plugin_publish`。有可獨立執行的測試時，傳入在草稿中驗證過的 `handler`、`event` 和 `expected_result_json`。宿主用隔離資料測試簽名草稿，透過後才安裝。省略 `handler` 時，宿主驗證指令碼能載入。更新保留已有設定，尤其要確認目前預設可以使用這個外掛。
 
    第一次用 `plugin_debug` 省略預期結果，核對實際返回是否滿足業務要求。如果回傳結果為 `{"ok":true,"result":{"count":2}}`，釋出時傳 `"expected_result_json":"{\"count\":2}"`。宿主解析這段 JSON，再精確比較欄位、型別和陣列順序。已有呼叫也可以用 `expected_result` 直接傳 JSON 值，一次只傳其中一個欄位。
-2. 選一個使用者實際會用的入口和一組測試資料。例如技能宣告給 ChatAgent 時，在目標預設的測試聊天裡讓角色報告「已交班」再顯示狀態卡，看工具軌跡及卡片文字。宣告給 PresetAgent 的技能，可由 PresetAgent 啟用後呼叫一次。帶 `plugin.command` 的外掛可從 Android 外掛詳情點執行，或在桌面輸入 `/plugin-run <插件短 ID>`。設定、附件或宿主事件則分別開啟設定、選擇測試附件、觸發相應事件。
+2. 選一個使用者實際會用的入口和一組測試資料。例如技能宣告給 ChatAgent 時，在目標預設的測試聊天裡讓角色報告「已交班」再顯示狀態卡，看工具軌跡及卡片文字。宣告給 PresetAgent 的技能，可由 PresetAgent 啟用後呼叫一次。帶有 `plugin.command` 的外掛可在 Android 或桌面 WebUI 的外掛詳細資訊中點按「執行」。設定、附件或宿主事件則分別開啟設定、選擇測試附件、觸發相應事件。
 3. 檢查使用者關心的結果。要儲存狀態就再讀一遍，要通知另一個智能體就觀察接收方的訊息或實際狀態變化。記錄觸發入口、輸入、期望值和實測值。`queued` 或 `accepted` 回傳結果只說明請求已排隊。
 
 釋出返回外掛的 `id`、`packageName`、`enabled`、`scope` 和 `verification`。安裝後宿主會用新隔離資料復跑同一項檢查，在 `verification` 中報告實際測試的 `generation` 和結果。`verification.ok:false` 表示外掛已安裝，但安裝後的檢查失敗。用 `plugin_verify` 提交同樣的參數，可對目前安裝版本複測。它讀取已安裝的程式碼，也遵守草稿除錯的隔離限制。
@@ -73,6 +72,6 @@ PluginAgent 的會話提供內建外掛技能。把部署結果和真實入口�
 
 ### 手動排查
 
-先用打包工具抓清單和簽名錯誤，再分別驗證安裝、Hook、資源讀取和取消。給大資源優先使用 `assets.open`，逐塊處理並在退出時取消 reader。透過 `api.db` 儲存跨呼叫或程序的狀態，透過模組變數儲存可重建的快取。測試兩個外掛共享資源時，要分別覆蓋同憑證、不同憑證和私有 Asset。
+先用打包工具抓清單和簽名錯誤，再分別驗證安裝、Hook、資源讀取和取消。給大資源優先使用 `assets.open`，逐塊處理並在退出時取消 reader。透過 `api.library` 儲存跨呼叫或程序的狀態，透過模組變數儲存可重建的快取。測試兩個外掛共享資源時，要分別覆蓋同憑證、不同憑證和私有 Asset。
 
 外掛失敗由宿主上報 `plugin_error`，錯誤包含外掛短 ID 和失敗訊息。回呼中應顯式處理來自宿主 API 的 Promise 拒絕。同一個外掛的 Hook 可以與本外掛的資源生成交錯執行，更新共享狀態時要考慮 `await` 間的順序。升級和復現版本問題時記錄 SDK API 版本、包名、憑證指紋和相關 Hook URL。

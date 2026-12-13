@@ -126,7 +126,7 @@ class PresetImportDeviceTest {
                     model.state.value.presetEditorOpen && !model.state.value.busy &&
                         model.state.value.blocks.any { it.content == Welcome }
                 }
-                val preset = directory.resolve("workspace/presets/${model.state.value.preset}.json")
+                val preset = directory.resolve("workspace/presets/${model.state.value.preset}.library")
                 val inEditor = hasAnyAncestor(hasTestTag("agent-page"))
                 fun send(file: File, instruction: String) {
                     selected.set(file)
@@ -139,14 +139,16 @@ class PresetImportDeviceTest {
 
                 send(document, ImportSetting)
                 waitFor { !model.state.value.busy && model.state.value.blocks.any { it.content == SettingDone } }
-                assertEquals(Setting, JSONObject(preset.readText()).getJSONObject("world").getString("summary"))
+                assertEquals(Setting, preset.readPresetLibrary().getJSONObject("world").getString("summary"))
 
                 send(card, ImportCard)
                 waitFor(175_000) { !model.state.value.busy && model.state.value.blocks.any { it.content == CardDone } }
-                val imported = JSONObject(preset.readText())
+                val imported = preset.readPresetLibrary()
                 assertEquals(Setting, imported.getJSONObject("world").getString("summary"))
                 val agent = imported.getJSONObject("chat_agent")
-                assertEquals(CharacterDescription, agent.getString("system_prompt"))
+                val chatTemplate = imported.getJSONObject("agentTemplates").getString("chat")
+                assertEquals(CharacterDescription,
+                    imported.getJSONObject("agentTemplateAssets").getJSONObject(chatTemplate).getString("instructions"))
                 assertEquals(CharacterGreeting, agent.getString("greeting_system_message"))
                 assertEquals("", model.state.value.chatId)
                 assertFalse(directory.resolve("workspace/conversations").exists())
@@ -172,7 +174,7 @@ class PresetImportDeviceTest {
                     !model.state.value.busy && !model.state.value.presetSetupPending &&
                         model.state.value.blocks.any { it.content == SetupDone }
                 }
-                assertEquals("complete", JSONObject(preset.readText()).getString("setup_status"))
+                assertEquals("complete", preset.readPresetLibrary().getString("setup_status"))
                 close.performClick()
                 compose.runOnIdle { model.chooseChat(presetId) }
                 waitFor { !model.state.value.presetEditorOpen && compose.onNodeWithText(label(R.string.new_chat)).isDisplayed() }
@@ -221,7 +223,7 @@ class PresetImportDeviceTest {
                 user.startsWith(ImportSetting) -> setting(user, result)
                 user.startsWith(ImportCard) -> card(user, result)
                 user == CompleteSetup -> when (setupRounds.getAndIncrement()) {
-                    0 -> tool("configure_experience", "mode" to "character", "agentic_search" to true)
+                    0 -> tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = true;"))
                     1 -> { assertTrue(JSONObject(result).getBoolean("staged")); tool("finish_preset_setup") }
                     2 -> { assertTrue(JSONObject(result).getBoolean("completed")); json("content" to SetupDone) }
                     else -> error("Unexpected setup completion step")
@@ -247,7 +249,7 @@ class PresetImportDeviceTest {
             2 -> {
                 val text = JSONObject(result).getJSONArray("lines").getJSONObject(0).getString("text")
                 assertEquals(Setting, text)
-                tool("set_value", "path" to "world.summary", "value" to text)
+                tool("exec", "code" to CodeModeFixture.editPreset("doc.world.summary = ${JSONObject.quote(text)};"))
             }
             3 -> { assertTrue(JSONObject(result).getBoolean("staged")); json("content" to SettingDone) }
             else -> error("Unexpected setting import step")
@@ -263,11 +265,11 @@ class PresetImportDeviceTest {
                 character = JSONObject(output.getString("output").trim()).getJSONObject("data")
                 assertEquals("Mira", character.getString("name"))
                 assertEquals(CharacterDescription, character.getString("description"))
-                tool("set_value", "path" to "chat_agent.system_prompt", "value" to character.getString("description"))
+                tool("exec", "code" to CodeModeFixture.editPreset("doc.instructions = ${JSONObject.quote(character.getString("description"))};", template = true))
             }
             4 -> {
                 assertTrue(JSONObject(result).getBoolean("staged"))
-                tool("set_value", "path" to "chat_agent.greeting_system_message", "value" to character.getString("first_mes"))
+                tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_agent.greeting_system_message = ${JSONObject.quote(character.getString("first_mes"))};"))
             }
             5 -> { assertTrue(JSONObject(result).getBoolean("staged")); tool("activate_skill", "name" to "curl") }
             6 -> tool("curl", "args" to JSONArray().put("--fail").put("--silent").put(download))

@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Jejak aktiviti</string>
     <string name="ensemble_no_trace">Belum ada aktiviti</string>
     <string name="ensemble_trace_load_failed">Aktiviti tidak dapat dimuatkan.</string>
+    <string name="embedding_model">Model pembenaman</string>
     <string name="image_description_model">Model penerangan imej</string>
     <string name="audio_description_model">Model penerangan audio</string>
     <string name="media_description_off">Mati</string>
@@ -306,6 +307,7 @@
     <plurals name="model_count">
         <item quantity="other">%1$d model</item>
     </plurals>
+    <string name="ffmpeg_source">Kod sumber FFmpeg dan kebergantungannya di GitHub Releases</string>
     <string name="open_source_licenses">Lesen sumber terbuka</string>
     <string name="copilot_response">Balasan Copilot</string>
     <string name="copilot_status_update">Status Copilot</string>
@@ -325,4 +327,11 @@
     <string name="room_story_advancing">Cerita sedang berjalan</string>
     <string name="share_room">Kongsi bilik</string>
     <string name="model_media_input">Input media</string>
+    <string name="plugin_credential_id">ID kelayakan</string>
+    <string name="plugin_oauth_client_id">ID klien</string>
+    <string name="plugin_oauth_scope">Skop OAuth</string>
+    <string name="plugin_oauth_device_url">URL kebenaran peranti</string>
+    <string name="plugin_oauth_token_url">URL token</string>
+    <string name="plugin_oauth_revoke_url">URL pembatalan kebenaran</string>
+    <string name="permission_workspace_execute">Jalankan perintah dalam ruang kerja Linux</string>
 </resources>

@@ -95,7 +95,7 @@ dotnet tool install --global wix --version 6.0.2
 pwsh -File eng/package-windows.ps1
 ```
 
-Linux は対象アーキテクチャで `dpkg-deb` または `rpmbuild` を使ってビルドします。RPM は対象ディストリビューションで作成します。出力先の既定は `artifacts/installers` です。
+Linux は対象アーキテクチャで `dpkg-deb` または `rpmbuild` を使ってビルドします。RPM は対象ディストリビューションで作成します。出力先の既定は `artifacts/installers` です。Windows x64 と Linux x64 の自己完結型 Release ビルドでは .NET ホストをトリミングします。amd64 DEB の作成には、ClearScript V8 などのネイティブコードを可逆圧縮するために GNU `ar` と `xz` も必要です。
 
 ```sh
 sh eng/package-linux.sh deb

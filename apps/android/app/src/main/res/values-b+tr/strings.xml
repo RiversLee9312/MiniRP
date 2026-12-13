@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Etkinlik günlüğü</string>
     <string name="ensemble_no_trace">Henüz etkinlik yok</string>
     <string name="ensemble_trace_load_failed">Etkinlik yüklenemedi.</string>
+    <string name="embedding_model">Gömme modeli</string>
     <string name="image_description_model">Görüntü açıklama modeli</string>
     <string name="audio_description_model">Ses açıklama modeli</string>
     <string name="media_description_off">Kapalı</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">İndirilen dosya doğrulanıyor</string>
     <string name="browser_runtime_extracting">CEF yükleniyor</string>
     <string name="browser_runtime_checking">Tarayıcı özellikleri denetleniyor</string>
+    <string name="ffmpeg_source">GitHub Releases üzerinde FFmpeg ve bağımlılıklarının kaynak kodu</string>
     <string name="open_source_licenses">Açık kaynak lisansları</string>
     <string name="copilot_response">Copilot yanıtı</string>
     <string name="copilot_status_update">Copilot durumu</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Hikâye ilerliyor</string>
     <string name="share_room">Odayı paylaş</string>
     <string name="model_media_input">Medya girişi</string>
+    <string name="plugin_credential_id">Kimlik bilgisi kimliği</string>
+    <string name="plugin_oauth_client_id">İstemci kimliği</string>
+    <string name="plugin_oauth_scope">OAuth kapsamı</string>
+    <string name="plugin_oauth_device_url">Cihaz yetkilendirme URL’si</string>
+    <string name="plugin_oauth_token_url">Belirteç URL’si</string>
+    <string name="plugin_oauth_revoke_url">Yetki iptali URL’si</string>
+    <string name="permission_workspace_execute">Linux çalışma alanında komut çalıştırma</string>
 </resources>

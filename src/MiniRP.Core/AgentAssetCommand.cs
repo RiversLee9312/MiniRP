@@ -2,8 +2,20 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, string root)
+internal sealed class AgentAssetCommand(HostPort port, string root,
+    Func<string, PluginRuntime.AssetContent> open,
+    Func<string, Func<Stream, CancellationToken, Task<JsonObject>>> prepareWrite,
+    Func<string, Stream, CancellationToken, Task<string>> capture)
 {
+    internal AgentAssetCommand(HostPort port, AgentAssets assets, string root)
+        : this(port, root, url => assets.Open(url, new()), assets.PrepareWrite, async (tool, stream, ct) =>
+        {
+            var stored = await assets.Output.StoreStream(tool + "-output",
+                tool == "ffprobe" ? "text/plain" : "application/octet-stream", null,
+                (output, token) => stream.CopyToAsync(output, token), ct);
+            return stored.GetString("asset_url");
+        }) { }
+
     private sealed record Destination(string Url, string Name, Func<Stream, CancellationToken, Task<JsonObject>> Write);
 
     internal AgentSkill Curl() => new("curl", "Run curl with Asset URLs for local input and output.",
@@ -44,7 +56,7 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
         ["seconds"] = Tools.Integer()
     };
 
-    private async Task<JsonNode?> Run(string tool, JsonObject args, CancellationToken ct)
+    internal async Task<JsonNode?> Run(string tool, JsonObject args, CancellationToken ct)
     {
         var media = tool is "ffmpeg" or "ffprobe";
         var arguments = args.GetArray("args");
@@ -55,8 +67,8 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
         var writes = Urls(args, "write_assets");
         var stdout = args.GetString("asset_url");
         if (writes.Contains(stdout, StringComparer.Ordinal)) throw new ArgumentException("Use a separate Asset for stdout.");
-        var destinations = writes.Select((url, index) => new Destination(url, "write-" + index, assets.PrepareWrite(url))).ToArray();
-        var writeStdout = stdout.Length > 0 ? assets.PrepareWrite(stdout) : null;
+        var destinations = writes.Select((url, index) => new Destination(url, "write-" + index, prepareWrite(url))).ToArray();
+        var writeStdout = stdout.Length > 0 ? prepareWrite(stdout) : null;
         var id = JsonValues.NewId();
         var directory = Path.Combine(root, media ? "ffmpeg-runs" : "curl-runs", id);
         Directory.CreateDirectory(directory);
@@ -108,9 +120,7 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
             await using var contents = Read(output);
             if (writeStdout is null && (contents.Length > 0 || exit == 0 && written.Count == 0) || exit != 0 && contents.Length > 0)
             {
-                var stored = await assets.Output.StoreStream(tool + "-output", tool == "ffprobe" ? "text/plain" : "application/octet-stream", null,
-                    (stream, token) => contents.CopyToAsync(stream, token), ct);
-                stdout = stored.GetString("asset_url");
+                stdout = await capture(tool, contents, ct);
             }
             else if (writeStdout is not null && exit == 0) await writeStdout(contents, ct);
             else if (exit != 0) stdout = "";
@@ -134,7 +144,7 @@ internal sealed class AgentAssetCommand(HostPort port, AgentAssets assets, strin
 
         async Task Stage(string url, string name)
         {
-            var staged = await AssetCodecs.Stage(directory, assets.Open(url, new()), "stage-", MessageAttachments.MaxAssetBytes, ct);
+            var staged = await AssetCodecs.Stage(directory, open(url), "stage-", MessageAttachments.MaxAssetBytes, ct);
             File.Move(staged, Path.Combine(directory, name));
         }
     }

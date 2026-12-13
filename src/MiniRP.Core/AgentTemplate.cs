@@ -2,8 +2,16 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed record AgentTemplate(string Url, string Role, string Name, string Instructions)
+internal sealed record AgentTemplate
 {
+    internal string Url { get; private init; }
+    internal string Role { get; }
+    internal string Name { get; }
+    internal string Instructions { get; private init; }
+
+    private AgentTemplate(string url, string role, string name, string instructions) =>
+        (Url, Role, Name, Instructions) = (url, role, name, instructions);
+
     internal const string Base = "minirp://assets/minirp.base/agent-";
     internal const string Preset = "minirp://assets/minirp.preset/";
     internal static readonly string[] Roles = ["chat", "env", "preset", "search", "fetch", "copilot", "plugin", "temporary",
@@ -21,6 +29,19 @@ internal sealed record AgentTemplate(string Url, string Role, string Name, strin
         return new(url, role, name, instructions);
     }
 
+    internal const int MaxBytes = 2 * 1024 * 1024;
+
+    internal static AgentTemplate Read(string url, Stream input, long length)
+    {
+        if (length is <= 0 or > MaxBytes) throw new InvalidDataException("Invalid template Library size.");
+        var bytes = new byte[length];
+        input.ReadExactly(bytes);
+        return Decode(url, bytes);
+    }
+
+    internal static AgentTemplate Decode(string url, byte[] bytes) =>
+        Parse(url, LibraryDb.ReadDocument("template", bytes));
+
     internal static void ValidateDeclarations(JsonObject manifest, bool signed, IReadOnlyDictionary<string, PluginAsset> assets)
     {
         if (!manifest.ContainsKey("agentTemplates")) return;
@@ -31,8 +52,9 @@ internal sealed record AgentTemplate(string Url, string Role, string Name, strin
         {
             var url = JsonValues.GetText(node);
             if (PluginUrls.Route(url, "assets").Split('/') is not [var package, var id] || package != manifest.GetString("packageName") ||
-                !seen.Add(url) || !assets.TryGetValue(id, out var asset) || asset.Accessibility != "public" || asset.MimeType != "application/json")
-                throw new InvalidDataException("A template must be a unique public JSON Asset owned by the declaring plugin.");
+                !seen.Add(url) || !assets.TryGetValue(id, out var asset) || asset.Accessibility != "public" || asset.MimeType != "application/vnd.sqlite3" ||
+                !asset.Path.EndsWith(".library", StringComparison.Ordinal))
+                throw new InvalidDataException("A template must be a unique public template Library owned by the declaring plugin.");
         }
     }
 
@@ -41,8 +63,7 @@ internal sealed record AgentTemplate(string Url, string Role, string Name, strin
     private static string LocalUrl(JsonObject config, AgentTemplate source) =>
         source.Url.StartsWith(Preset, StringComparison.Ordinal) ? source.Url :
         source.Url == BaseUrl(source.Role) ? PresetUrl(config, source.Role) :
-        PresetUrl(config, source.Role) + "-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(source.Url)))[..16];
+        PresetUrl(config, source.Role) + "-" + AgentSkill.ReferenceId(source.Url)[..16];
 
     internal static AgentTemplate Save(JsonObject config, AgentTemplate source, string prompt)
     {
@@ -89,39 +110,10 @@ internal sealed record AgentTemplate(string Url, string Role, string Name, strin
         if (assets.Count > 0 && assets.Parent is null) config["agentTemplateAssets"] = assets;
     }
 
-    internal static AgentSkill Editing(Workspace world, JsonObject staged, PluginRuntime? plugins)
-    {
-        return new("agents", "Discover agent template Assets and edit this preset's templates.", new(
-            Tools.Define("list_agent_templates", "List available templates and their Asset URLs."),
-            Tools.Define("assign_agent_template", "Use a declared or preset-owned template for its role in this preset.", new() { ["url"] = Tools.String() }, "url"),
-            Tools.Define("read_agent_template", "Read a template by Asset URL.", new() { ["url"] = Tools.String() }, "url"),
-            Tools.Define("edit_agent_template", "Save a preset-owned version of this template. The original plugin Asset stays available.",
-                new() { ["url"] = Tools.String(), ["instructions"] = Tools.String() }, "url", "instructions")),
-            async (tool, args, token) =>
-            {
-                if (tool == "list_agent_templates")
-                    return new JsonArray(Roles.Select(BaseUrl).Concat(plugins?.TemplateUrls(world.PresetId) ?? [])
-                        .Concat(staged.GetObject("agentTemplateAssets").Select(entry => entry.Key)).Distinct()
-                        .Select(url => (JsonNode?)JsonValue.Create(url)).ToArray());
-                var selected = await Resolve(args.GetString("url"), world, staged, plugins, token);
-                if (tool == "read_agent_template") return selected.Document();
-                var references = staged.GetObject("agentTemplates");
-                if (references.Parent is null) staged["agentTemplates"] = references;
-                if (tool == "assign_agent_template")
-                {
-                    references[selected.Role] = selected.Url;
-                    return selected.Document();
-                }
-                if (args["instructions"] is not JsonValue value || !value.TryGetValue<string>(out var prompt) || prompt.Length > 16000)
-                    throw new ArgumentException("Provide up to 16,000 characters of preset instructions.");
-                return Save(staged, selected, prompt).Document();
-            }, Required: true) { UsesSessionState = true };
-    }
-
     internal static PluginRuntime.AssetContent AsAsset(JsonObject document)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString());
-        return new("application/json", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct), Name: document.GetString("role") + ".json");
+        var bytes = LibraryDb.Document("template", document);
+        return new("application/vnd.sqlite3", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct), Name: document.GetString("role") + ".library");
     }
 
     internal JsonObject Document() => new() { ["url"] = Url, ["role"] = Role, ["name"] = Name, ["instructions"] = Instructions };
@@ -162,12 +154,18 @@ internal sealed partial class PluginRuntime
     private static readonly Lazy<Dictionary<string, AgentTemplate>> defaultAgentTemplates = new(() =>
     {
         var package = Base!.Value;
-        return package.Manifest.GetArray("agentTemplates").Select(item =>
+        var templates = package.Manifest.GetArray("agentTemplates").Select(item =>
         {
             var url = JsonValues.GetText(item);
             var asset = package.Assets![PluginUrls.Route(url, "assets").Split('/')[1]];
-            return AgentTemplate.Parse(url, JsonValues.ParseObject(Resource(package.Resources![asset.Path])));
+            using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream(package.Resources![asset.Path])!;
+            var template = AgentTemplate.Read(url, source, source.Length);
+            if (template.Url != AgentTemplate.BaseUrl(template.Role)) throw new InvalidDataException("Mismatched built-in template role.");
+            return template;
         }).ToDictionary(template => template.Role, StringComparer.Ordinal);
+        if (!templates.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(AgentTemplate.Roles))
+            throw new InvalidDataException("Every runtime role must have a declared template Library.");
+        return templates;
     });
 
     internal static IReadOnlyDictionary<string, AgentTemplate> DefaultAgentTemplates => defaultAgentTemplates.Value;
@@ -181,11 +179,6 @@ internal sealed partial class PluginRuntime
             package.Manifest.GetArray("agentTemplates").Any(item => JsonValues.GetText(item) == url))
             ?? throw new UnauthorizedAccessException("Choose an available declared template in this preset.");
         var asset = OpenAgentAsset(url, owner.PackageName, owner.Signer, new() { ["preset"] = preset });
-        await using var stream = new AssetStream(asset, ct);
-        using var reader = new StreamReader(stream);
-        var buffer = new char[65537];
-        var length = await reader.ReadBlockAsync(buffer, ct);
-        if (length == buffer.Length) throw new InvalidDataException("The agent template is too large.");
-        return AgentTemplate.Parse(url, JsonValues.ParseObject(new string(buffer, 0, length)));
+        return AgentTemplate.Decode(url, await LibraryDb.ReadBytes(asset, AgentTemplate.MaxBytes, ct));
     }
 }

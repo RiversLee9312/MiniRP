@@ -378,15 +378,21 @@ class TraceInteractionTest {
 
     @Test
     fun toolDetailsGrowAndShrinkAcrossFrames() {
+        val list = LazyListState()
+        val blocks = listOf(
+            TraceBlock("motion", tool = "fixture_tool", result = "detail\n".repeat(15)),
+            TraceBlock("after-motion", content = "The reply after the tool"),
+        )
         compose.setContent {
             MaterialExpressiveTheme {
-                Column(Modifier.testTag("step")) {
-                    StandaloneStep(TraceBlock("motion", tool = "fixture_tool", result = "detail\n".repeat(15)))
-                }
+                TraceLog(blocks, expandThoughts = true, list = list, expandActivity = true)
             }
         }
         val heading = compose.onNodeWithText("fixture tool")
-        fun height() = compose.onNodeWithTag("step").fetchSemanticsNode().boundsInRoot.height
+        heading.assertIsDisplayed()
+        fun height() = compose.runOnIdle {
+            list.layoutInfo.visibleItemsInfo.first { it.key == "activity-step:motion" }.size
+        }
         val closed = height()
         compose.mainClock.autoAdvance = false
         heading.performClick()
@@ -397,8 +403,8 @@ class TraceInteractionTest {
         heading.performClick()
         compose.mainClock.advanceTimeBy(80)
         val closing = height()
-        assertTrue(closed < opening && opening < open)
-        assertTrue(closed < closing && closing < open)
+        assertTrue("Opening height $opening must be between $closed and $open", closed < opening && opening < open)
+        assertTrue("Closing height $closing must be between $closed and $open", closed < closing && closing < open)
         compose.mainClock.advanceTimeBy(1200)
         assertEquals(closed, height())
     }

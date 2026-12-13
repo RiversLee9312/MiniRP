@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP није могао да доврши ову радњу.</string>
     <string name="provider_authorization_failed">Добављач је одбио захтев. Проверите API кључ и приступ моделу.</string>
     <string name="compaction_failed">Сажимање контекста није завршено. Изворна историја је сачувана.</string>
+    <string name="core_error_title_model">Подесите модел за генерисање наслова.</string>
+    <string name="core_error_world_title_model">Подесите модел света за генерисање наслова собе.</string>
 </resources>

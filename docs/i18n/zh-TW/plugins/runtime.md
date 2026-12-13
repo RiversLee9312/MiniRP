@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 清單
 
-`manifest.json` 位於 ZIP 根目錄，UTF-8 編碼，只讀，由包簽名覆蓋。完整範例見 [範例清單](../../../../examples/stream-assets/plugin/manifest.json)。
+`manifest.library` 位於 ZIP 根目錄，UTF-8 編碼，只讀，由包簽名覆蓋。完整範例見 [範例清單](../../../../examples/stream-assets/plugin/manifest.library)。
 
 | 欄位 | 型別和含義 |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | 安裝介面顯示的名稱，1–120 字元。 |
 | `apiVersion` | 宿主契約版本，目前為 `2`。 |
 | `entry` | ZIP 內的 UTF-8 入口路徑。`.js` 是單指令碼，最大 2 MiB。`.mjs` 是 ES 模組入口，包內 `.js` 和 `.mjs` 檔案合計至多 2 MiB。 |
-| `permissions` | 可選。宣告 `db`、`harness.read`、`harness.write`、`http`、`model`、`picker`、`secrets`、`settings`。 |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | 使用 HTTP 時列出精確 HTTP(S) origin，例如 `https://example.com`。路徑、萬用字元和自動重定向不參與授權。 |
-| `actions` | `handlers` 把 Hook ID 對映到 JS 匯出名，`events` 宣告本包的事件源 ID，`subscriptions` 將事件源 URL 對映到本包的 Hook URL。 |
+| `actions` | `handlers` 把 Hook ID 對映到 JS 匯出名，`events` 宣告本包的事件源 ID，`subscriptions` 將事件源 URL 對映到本包 Action 的 `{service, method}` 物件。 |
 | `hooks` | 宿主事件名到本包 Hook URL 的對映。 |
 | `roomLoading` | 可選。宣告群像角色的準備進度上限。 |
 | `assets` | 資源宣告陣列，詳見 Assets。 |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 設定節點陣列。 |
 | `i18n` | 可選。按語言覆蓋清單中已宣告的可翻譯文字。 |
 
-Hook 的實現以 `handlers[导出名](event, api)` 被呼叫，可回傳 Promise。清單中只有 `actions.handlers` 填寫 JS 匯出名。宿主事件、技能 Hook、技能工具、附件型別和動態 Asset 裡的回呼均使用本包的 Hook URL。
+宿主透過 `handlers[exportName](event, api)` 呼叫本機處理函式，函式可傳回 Promise。`actions.handlers` 將本套件 Hook ID 對應至 JS 匯出名稱，供宿主事件、本機附件處理函式及動態 Asset 處理函式使用。靜態訂閱會呼叫接收套件的 Skill 匯出的具型別 Action。公開的 Skill Hook 是具型別服務上的唯讀事件欄位。參閱[外掛與 Skill](foundations.md)。
 
 `actions.handlers` 的鍵是 URL 裡的 Hook ID，例如 `show-count`。值是 `globalThis.handlers` 裡的 JS 名，例如 `showCount`。JS 名最多 64 字元，可用 ASCII 字母、數字、`_` 和 `$`。需要宿主 API 的處理器在第二個參數接收 `api`，再按需傳給其他模組。
 
@@ -70,7 +70,7 @@ Hook 的實現以 `handlers[导出名](event, api)` 被呼叫，可回傳 Promis
 
 `api.environment` 是呼叫時的只讀快照，可能含有 `locale`、`session`、`room`、`chat`、`preset`、`agent` 和群像角色 `participant`。無上下文的欄位可能為 `null` 或缺失，例如 `app.ready` 沒有會話。普通會話的 Chat 和 Room 使用同一個 UUID。群像的 Env 會話屬於 Room，每個角色的 Chat 和 Search 會話也儲存在 Room 內，事件的 `chat` 則指目前發生互動的那條 Chat。Preset 會話按預設共享，Fetch 和臨時智能體按任務建立會話。作用域詳見 [資料庫與狀態](state.md)。
 
-使用者可在外掛管理中設定預設作用域。第三方外掛預設在所有預設中執行，可僅啟用所選預設，也可排除所選預設。僅啟用所選預設時，外掛也會跳過無預設上下文的事件。排除模式仍接收無預設上下文的事件。內建外掛固定為全域。宿主儲存此配置，簽名包及其 `manifest.json` 保持只讀。
+使用者可在外掛管理中設定預設作用域。第三方外掛預設在所有預設中執行，可僅啟用所選預設，也可排除所選預設。僅啟用所選預設時，外掛也會跳過無預設上下文的事件。排除模式仍接收無預設上下文的事件。內建外掛固定為全域。宿主儲存此配置，簽名包及其 `manifest.library` 保持只讀。
 
 作用域適用於事件、技能、附件、設定和透過 URL 呼叫的 Hook 與 Asset。外掛使用 Harness API 顯式指定預設時，宿主也檢查目標預設。`harness.listPresets()` 按作用域分頁。預設刪除後，外掛的作用域不會自動擴大。
 
@@ -96,7 +96,7 @@ Hook 的實現以 `handlers[导出名](event, api)` 被呼叫，可回傳 Promis
 
 ## 本地化
 
-在清單中保留源文案，將翻譯放在 `i18n.locales` 裡。每項使用區分大小寫的 RFC 6901 JSON Pointer，陣列下標從 0 開始。指標的路徑片段用 `~1` 表示斜槓，用 `~0` 表示波浪號。以下片段來自 [房間值班狀態範例](../../../../examples/room-status/plugin/manifest.json)。
+在清單中保留源文案，將翻譯放在 `i18n.locales` 裡。每項使用區分大小寫的 RFC 6901 JSON Pointer，陣列下標從 0 開始。指標的路徑片段用 `~1` 表示斜槓，用 `~0` 表示波浪號。以下片段來自 [房間值班狀態範例](../../../../examples/room-status/plugin/manifest.library)。
 
 ```json
 {
@@ -119,7 +119,7 @@ Hook 的實現以 `handlers[导出名](event, api)` 被呼叫，可回傳 Promis
 - 頂層 `name` 和 `description`。
 - 附件型別的 `name` 和 `description`，卡片的 `title` 與 `labels` 中的各項文案，狀態條目的 `description`。
 - 任意層級設定節點的 `title`、`description`、內聯 `markdown`，以及選項的 `title`。
-- 技能的 `title`、`description`、`instructions`，工具的 `title`、`description`，以及工具參數 JSON Schema 各級子 schema 的 `title`、`description`、`markdownDescription`。例如 `/skills/0/tools/0/title` 翻譯第一個工具的顯示名稱。
+- 技能的 `title`、`description`、`instructions`，工具的 `title`、`description`，以及工具參數 JSON Schema 各級子 schema 的 `title`、`description`、`markdownDescription`。例如 `/skills/0/display/report/title` 翻譯第一個工具的顯示名稱。
 
 識別符號、權限、URL、選項值、模式約束、程式和獨立 Asset 內容沿用清單原值。在 [OpenUI 卡片](state.md#topic-4)中引用 `$title` 和 `$labels`，或將執行時翻譯寫入卡片資料。
 
@@ -163,7 +163,7 @@ globalThis.handlers = {
 | --- | --- |
 | `app.ready` | 外掛載入完成。無聊天上下文。 |
 | `plugin.enabled` | 啟用的包成功安裝、更新，或使用者重新啟用本包。 |
-| `plugin.command` | 使用者在外掛頁點執行或輸入 `/plugin-run <id>`。 |
+| `plugin.command` | 使用者在 Android 或桌面 WebUI 的外掛詳細資訊中點按「執行」。 |
 | `chat.loaded` | 開啟普通聊天或群像 Room 中的一條 Chat。群像提供 `room`、`chat` 和 `preset`。 |
 | `room.loaded` | 群像 Room 已準備完成並可進入各場景。提供 `room`、`preset`、`chats` 和 `config`。 |
 | `chat.changed` | 開啟首頁或切換預設，`preset`、`config`。 |

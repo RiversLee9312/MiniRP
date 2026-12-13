@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · **English** · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
+Start with [Plugins and Skills](foundations.md) to declare a plugin-facing service, define access and discover Skills. See [Libraries and container files](library.md) for storage, grants, transactions and indexes.
+
+Every public Action, Hook and event belongs to a Skill, including APIs used only by other plugins. Registering a local handler keeps it private. The host checks Skill access when discovering, invoking and delivering events.
+
 In a preset conversation, ask PresetAgent to delegate plugin development. PluginAgent starts with [working on a draft for the first time](getting-started.md#topic-2), following a shift-status example to look up documentation, edit files and test an Action. To develop in your own editor, start with [local setup and examples](getting-started.md#topic-5).
 
 For multiple agents, state and cards, see the [full integration example](automation.md). If you already have source code, see [packaging, installation and debugging](packaging.md). After publishing, [verify the installed plugin from a real entry point](packaging.md#topic-6).
+
+## Built-in Skills
+
+See the [built-in Skill index](host-skills.md) for each API’s purpose, permissions and documentation Library. In the app, use the `skills` topic of `read_manual`.
 
 <a id="topic-2"></a>
 

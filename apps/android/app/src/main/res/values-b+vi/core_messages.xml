@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP không thể hoàn tất thao tác này.</string>
     <string name="provider_authorization_failed">Nhà cung cấp từ chối yêu cầu. Hãy kiểm tra khóa API và quyền truy cập mô hình.</string>
     <string name="compaction_failed">Không thể hoàn tất việc rút gọn ngữ cảnh. Lịch sử gốc được giữ lại.</string>
+    <string name="core_error_title_model">Thiết lập một mô hình để tạo tiêu đề.</string>
+    <string name="core_error_world_title_model">Thiết lập mô hình Thế giới để tạo tiêu đề phòng.</string>
 </resources>

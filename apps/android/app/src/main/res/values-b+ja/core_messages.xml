@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRPでこの操作を完了できませんでした。</string>
     <string name="provider_authorization_failed">プロバイダがリクエストを拒否しました。APIキーとモデルへのアクセス権を確認してください。</string>
     <string name="compaction_failed">コンテキストの圧縮が完了しませんでした。元の履歴は保持されています。</string>
+    <string name="core_error_title_model">タイトルを生成するモデルを設定してください。</string>
+    <string name="core_error_world_title_model">ルームのタイトルを生成するにはワールドのモデルを設定してください。</string>
 </resources>

@@ -29,7 +29,7 @@ internal fun AssignmentSheet(
     AppModalSheet(onDismiss, contentWindowInsets = { WindowInsets.safeDrawing }) { close ->
         var query by rememberSaveable { mutableStateOf("") }
         val kind = role.descriptionKind
-        val useTiers = state.modelAssignmentMode == AgentModelMode.Tiers
+        val useTiers = role != AgentRole.Embedding && state.modelAssignmentMode == AgentModelMode.Tiers
         val tier = tierOverride ?: role.modelTier.takeIf { useTiers && kind == null }
         val useUtility = onUseUtility.takeIf { useTiers && kind != null }
         val followsUtility = useUtility != null && role !in state.tierMediaAssignments
@@ -45,7 +45,7 @@ internal fun AssignmentSheet(
         }
         val hasDefault = if (tier != null) tier != AgentModelTier.Primary else role != AgentRole.Chat
         val defaultLabel = when {
-            kind != null -> R.string.media_description_off
+            role.independentModel -> R.string.media_description_off
             tier == AgentModelTier.Utility -> R.string.media_description_off
             tier == null && role == AgentRole.Plugin -> R.string.use_preset_model
             else -> R.string.use_chat_model

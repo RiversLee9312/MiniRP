@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifest
 
-`manifest.json` liegt schreibgeschützt und UTF-8-codiert im ZIP-Stamm und ist durch die Paketsignatur abgedeckt. Siehe [Beispielmanifest](../../../../examples/stream-assets/plugin/manifest.json).
+`manifest.library` liegt schreibgeschützt und UTF-8-codiert im ZIP-Stamm und ist durch die Paketsignatur abgedeckt. Siehe [Beispielmanifest](../../../../examples/stream-assets/plugin/manifest.library).
 
 | Feld | Typ und Bedeutung |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | Bei der Installation angezeigter Name, 1–120 Zeichen. |
 | `apiVersion` | Version des Host-Vertrags, derzeit `2`. |
 | `entry` | UTF-8-Pfad zum Einstieg im ZIP. `.js` ist ein einzelnes Skript bis 2 MiB. `.mjs` ist ein ES-Modul-Einstieg. Paketinterne Dateien mit `.js` und `.mjs` dürfen zusammen höchstens 2 MiB umfassen. |
-| `permissions` | Optional. Deklariert `db`, `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets` und `settings`. |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Für HTTP-Zugriff die genauen HTTP(S)-Origins aufführen, etwa `https://example.com`. Pfade, Wildcards und automatische Weiterleitungen gewähren keine Freigabe. |
-| `actions` | `handlers` ordnet Hook-IDs JS-Exportnamen zu. `events` deklariert die Ereignisquellen-IDs dieses Pakets. `subscriptions` ordnet Quellen-URLs paketinternen Hook-URLs zu. |
+| `actions` | `handlers` ordnet Hook-IDs JS-Exportnamen zu. `events` deklariert die Ereignisquellen-IDs dieses Pakets. `subscriptions` ordnet Quell-URLs einem lokalen Action-Objekt `{service, method}` zu. |
 | `hooks` | Ordnet Host-Ereignisnamen Hook-URLs des Pakets zu. |
 | `roomLoading` | Optional. Deklariert Höchstwerte für den Vorbereitungsfortschritt von Ensemble-Figuren. |
 | `assets` | Liste der Ressourcendeklarationen, siehe Assets. |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Liste der Einstellungsknoten. |
 | `i18n` | Optional. Überschreibt deklarierte übersetzbare Manifesttexte je Sprache. |
 
-Hook-Implementierungen werden als `handlers[导出名](event, api)` aufgerufen und können ein Promise zurückgeben. Nur `actions.handlers` im Manifest enthält JS-Exportnamen. Callbacks in Host-Ereignissen, Skill-Hooks, Skill-Werkzeugen, Anhangtypen und dynamischen Assets verwenden Hook-URLs des Pakets.
+Der Host ruft lokale Handler als `handlers[exportName](event, api)` auf. Sie können ein Promise zurückgeben. `actions.handlers` ordnet paketeigene Hook-IDs den JS-Exporten für lokale Host-Callbacks, Anhanghandler und dynamische Asset-Handler zu. Statische Abonnements rufen eine typisierte Action auf, die ein Skill des Empfängerpakets exportiert. Öffentliche Skill-Hooks sind schreibgeschützte Ereignisfelder des typisierten Dienstes. Siehe [Plugins und Skills](foundations.md).
 
 Schlüssel in `actions.handlers` sind Hook-IDs aus URLs, etwa `show-count`. Werte sind JS-Namen aus `globalThis.handlers`, beispielsweise `showCount`. JS-Namen erlauben ASCII-Buchstaben, Ziffern, `_` und `$` bis 64 Zeichen. Handler erhalten die Host-API `api` als zweites Argument und können sie an andere Module weiterreichen.
 
@@ -70,7 +70,7 @@ Module werden im jeweiligen Isolate nach Paketpfad geladen. Jede Datei wird je I
 
 `api.environment` ist ein schreibgeschützter Snapshot zum Aufrufzeitpunkt. Er kann `locale`, `session`, `room`, `chat`, `preset`, `agent` und im Ensemble die Figur `participant` enthalten. Felder ohne Kontext können `null` sein oder fehlen. Etwa hat `app.ready` keine Sitzung. In gewöhnlichen Gesprächen teilen Chat und Room eine UUID. Im Ensemble gehört die Env-Sitzung zum Room. Dort liegen auch Chat- und Search-Sitzungen jeder Figur. `chat` des Ereignisses bezeichnet hingegen den Chat der aktuellen Interaktion. Preset-Sitzungen werden pro Vorlage geteilt, Fetch- und temporäre Sitzungen je Aufgabe angelegt. Siehe [Datenbank und Zustand](state.md) zu den Geltungsbereichen.
 
-Nutzer konfigurieren den Vorlagenbereich in der Plugin-Verwaltung. Drittanbieter-Plugins gelten standardmäßig für alle Vorlagen. Man kann sie auf ausgewählte Vorlagen beschränken oder ausgewählte Vorlagen ausschließen. Im Einschlussmodus entfallen Ereignisse ohne Vorlagenkontext. Der Ausschlussmodus empfängt diese weiterhin. Integrierte Plugins gelten stets global. Der Host speichert die Konfiguration. Signierte Pakete und ihr `manifest.json` bleiben schreibgeschützt.
+Nutzer konfigurieren den Vorlagenbereich in der Plugin-Verwaltung. Drittanbieter-Plugins gelten standardmäßig für alle Vorlagen. Man kann sie auf ausgewählte Vorlagen beschränken oder ausgewählte Vorlagen ausschließen. Im Einschlussmodus entfallen Ereignisse ohne Vorlagenkontext. Der Ausschlussmodus empfängt diese weiterhin. Integrierte Plugins gelten stets global. Der Host speichert die Konfiguration. Signierte Pakete und ihr `manifest.library` bleiben schreibgeschützt.
 
 Der Scope gilt für Ereignisse, Skills, Anhänge, Einstellungen sowie über URLs aufgerufene Hooks und Assets. Explizite Zielvorlagen in Harness-Aufrufen werden ebenfalls geprüft. `harness.listPresets()` liefert Seiten innerhalb des Scopes. Beim Löschen einer Vorlage erweitert sich der Plugin-Scope nicht automatisch.
 
@@ -96,7 +96,7 @@ Bei gültigen Deklarationen bestätigen auch nicht deklarierte Figuren ihre Bere
 
 ## Lokalisierung
 
-Belasse Ausgangstexte im Manifest und speichere Übersetzungen in `i18n.locales`. Jeder Eintrag verwendet einen groß-/kleinschreibungssensitiven RFC-6901-JSON-Pointer mit Array-Indizes ab null. In Pfadsegmenten steht `~1` für einen Schrägstrich und `~0` für eine Tilde. Der folgende Ausschnitt stammt aus dem [Beispiel zum Raumdienststatus](../../../../examples/room-status/plugin/manifest.json).
+Belasse Ausgangstexte im Manifest und speichere Übersetzungen in `i18n.locales`. Jeder Eintrag verwendet einen groß-/kleinschreibungssensitiven RFC-6901-JSON-Pointer mit Array-Indizes ab null. In Pfadsegmenten steht `~1` für einen Schrägstrich und `~0` für eine Tilde. Der folgende Ausschnitt stammt aus dem [Beispiel zum Raumdienststatus](../../../../examples/room-status/plugin/manifest.library).
 
 ```json
 {
@@ -119,7 +119,7 @@ Der Host akzeptiert nur Pointer auf bestehende Zeichenfolgenfelder. `i18n.locale
 - `name` und `description` auf oberster Ebene.
 - `name` und `description` bei Anhangtypen, `title` und einzelne Texte in `labels` bei Karten sowie `description` bei Zustandseinträgen.
 - `title`, `description` und eingebettetes `markdown` auf jeder Einstellungsebene sowie `title` bei Optionen.
-- `title`, `description` und `instructions` bei Skills, `title` und `description` bei Werkzeugen sowie `title`, `description` und `markdownDescription` auf allen Unterebenen des JSON-Schemas der Werkzeugargumente. Beispielsweise übersetzt `/skills/0/tools/0/title` den Anzeigenamen des ersten Werkzeugs.
+- `title`, `description` und `instructions` bei Skills, `title` und `description` bei Werkzeugen sowie `title`, `description` und `markdownDescription` auf allen Unterebenen des JSON-Schemas der Werkzeugargumente. Beispielsweise übersetzt `/skills/0/display/report/title` den Anzeigenamen des ersten Werkzeugs.
 
 Bezeichner, Berechtigungen, URLs, Optionswerte, Schemaeinschränkungen, Programme und eigenständige Asset-Inhalte behalten ihre Manifestwerte. Referenziere in [OpenUI-Karten](state.md#topic-4) die Felder `$title` und `$labels` oder schreibe Laufzeitübersetzungen in die Kartendaten.
 
@@ -163,7 +163,7 @@ Alle Host-Ereignisse enthalten `name`. Ausführliche Nutzdaten etwa für Chats o
 | --- | --- |
 | `app.ready` | Plugin geladen, ohne Chatkontext. |
 | `plugin.enabled` | Aktiviertes Paket erfolgreich installiert oder aktualisiert oder vom Nutzer erneut aktiviert. |
-| `plugin.command` | Der Nutzer wählt auf der Plugin-Seite „Ausführen“ oder gibt `/plugin-run <id>` ein. |
+| `plugin.command` | Der Nutzer wählt unter Android oder in der Desktop-WebUI „Ausführen“ in den Plugin-Details. |
 | `chat.loaded` | Ein gewöhnlicher Chat oder ein Chat im Ensemble-Room wird geöffnet. Im Ensemble sind `room`, `chat` und `preset` enthalten. |
 | `room.loaded` | Der Ensemble-Room ist bereit, seine Szenen sind zugänglich. Liefert `room`, `preset`, `chats` und `config`. |
 | `chat.changed` | Startseite geöffnet oder Vorlage gewechselt, `preset` und `config`. |

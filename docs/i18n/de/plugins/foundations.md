@@ -1,0 +1,143 @@
+# Plugins und Skills
+
+## Mit einem Aufruf beginnen
+
+Plugins werden in TypeScript entwickelt und beim Veröffentlichen in JavaScript kompiliert. Agents rufen ihre aktivierten Skills im Code Mode mit PsychoScript auf. Beide Aufrufer nutzen denselben Dienstvertrag.
+
+Jede öffentliche Funktion wird über einen Skill exportiert. Plugins können interne Handler und Ereignisquellen registrieren. Andere Plugins dürfen diese nur aufrufen oder abonnieren, wenn sie die Zugriffsprüfung des exportierenden Skills bestehen. Die URL allein gewährt keinen Zugriff.
+
+## Einen Skill für Plugins deklarieren
+
+Bearbeite den Datensatz `root` im Speicher `manifest` der Datei `manifest.library`. Der folgende Ausschnitt lässt Plugin-Identität und Einstiegspunkt aus. Das Beispielpaket heißt `example.reports`.
+
+```json
+{
+  "actions": {
+    "services": { "reports": { "source": "index.ts", "interface": "Reports" } }
+  },
+  "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "accessibility": "public", "mimeType": "application/vnd.sqlite3"
+  }],
+  "skills": [{
+    "name": "reports",
+    "description": "Berichte speichern und aktualisieren.",
+    "important": "Keine Zugangsdaten in Berichten hinterlegen.",
+    "documentation": "minirp://assets/example.reports/guide",
+    "access": { "plugins": ["same-signer"] },
+    "service": "minirp://actions/example.reports/reports"
+  }]
+}
+```
+
+Jeder öffentliche Dienst gehört zu genau einem Skill. Ein Dienst, der nur Ereignisse anbietet, deklariert in seiner Schnittstelle lediglich schreibgeschützte Ereignisfelder. Der Skill legt die Zugriffsregeln des Dienstes in `access` fest. Die Dokumentations-Library ist öffentlich. Lege dort keine privaten Inhalte ab.
+
+## Von einer älteren Version migrieren
+
+Die Veröffentlichung weist die alten Felder `skills[].exports`, `skills[].tools`, `agents` und `instructions` zurück. Überführe Fachoperationen in TypeScript-Dienstmethoden und Rollen in `access.agents`. Beschreibe Abläufe und Parameter in der Dokumentations-Library. Rufe Methoden direkt beim Namen auf, etwa `skills["room-status-status"].report({line:"Übergabe abgeschlossen"})`. Methodennamen werden innerhalb des aktuellen Skills aufgelöst.
+
+Behalte beim Aktualisieren eines installierten, signierten Pakets seine Kurz-ID, den Paketnamen und das Signaturzertifikat bei. Alte Pakete bleiben bis zum Update deaktiviert. Danach migriert der erste Aufruf von `storage.plugin(scope)` für einen Bereich, der die alte `db`-API verwendete, dessen Daten. Öffne `data.library` über `containerFS` und lies oder aktualisiere mit `library` den Speicher `entries` unter den ursprünglichen Schlüsseln. Migrierte Datensätze enthalten `content`, `revision` und `updatedAt`. Der Host prüft die Migration vor der Umstellung und behält die alte Datenbank zur Wiederherstellung. Der aktuelle Aufrufkontext bestimmt `session`, `chat`, `room` und `preset`. Eine vorhandene `state.library` bleibt separat nutzbar.
+
+Für autorisierte Ausgaben listet `assetResults` die Methoden, die einen AssetURL oder ein Array von AssetURLs zurückgeben. Der Host prüft die tatsächlich zurückgegebenen Ressourcen. Eingaberessourcen sind nur für den aktuellen Aufruf freigegeben. Um eine noch geöffnete Datei aus dem Plugin-Speicher zurückzugeben, benötigt das Handle sowohl `read` als auch `ownership`. Vor Aufrufende kopiert der Host den Inhalt in einen schreibgeschützten Snapshot, den der aktuelle Agent sieben Tage lang lesen kann. Temporäre Ausgaben von Media oder Network lassen sich auf dieselbe Weise zurückgeben. Dateien aus dem Arbeitscontainer und vom Host verwaltete Dateien lassen sich so nicht weitergeben.
+
+Für die Kartenanzeige verwendet `display` Methodennamen als Schlüssel und legt übersetzte Titel und `presentation`-Verweise auf schreibgeschützte Karten fest. `assetResults` und `display` müssen auf Methoden im Dienstvertrag verweisen. `stateEntries` und `cards` begrenzen weiterhin die verfügbaren Zustandsprojektionen und Karten.
+
+## Zugriff festlegen
+
+- `access.plugins` akzeptiert `"same-signer"`, ein bestimmtes Paar `{packageName, signer}` oder das ausdrücklich angegebene `"*"`. Der Signaturfingerabdruck ist ein SHA-256-Wert aus 64 Hexadezimalziffern.
+- `access.agents` listet die Agent-Rollen auf. Ohne das Feld sehen Agents den Skill nicht. Ein Agent muss eine aufgeführte Rolle haben und den Skill aktivieren, um ihn zu verwenden.
+- Beide Gruppen lassen sich kombinieren. Die Laufzeit prüft auch Signatur, Installationsstatus und Vorlagenbereich. Beim Weitergeben eines AssetURLs gelten weiterhin die Zugriffsregeln der Ressource.
+
+## Einen Skill im Plugin finden und verwenden
+
+Der Dienst deklariert Actions als Methoden mit Promise-Rückgabe und Streams als schreibgeschützte Felder. Importiere `AsyncIterable` ausdrücklich aus dem SDK. Es umfasst nur `current()` und `next()`. Die Flow-Adapter des SDK setzen das standardisierte asynchrone Iterationsprotokoll um.
+
+```ts
+import type { AsyncIterable } from "@minirp/plugin-sdk"
+
+interface Reports {
+    /** Einen Bericht speichern und den gespeicherten Wert zurückgeben. */
+    report(input: { line: string }): Promise<{ line: string }>
+    /** Nach dem Speichern den neuesten Bericht ausgeben. */
+    readonly ready: AsyncIterable<{ line: string }>
+}
+```
+
+Das veröffentlichende Plugin implementiert `report` unter `globalThis.services.reports`. Über die URL seines eigenen Dienstes erhält der Produzent eine nur schreibbare `StateSource<T>`. Jedes Feld bietet nur `emit`. Das Promise wird abgeschlossen, sobald der Host den Zustand annimmt, ohne auf Verbraucher zu warten.
+
+```ts
+const service = "minirp://actions/example.reports/reports"
+const output = api.hooks.source<Reports>(service)
+await output.ready.emit({ line: "Übergabe abgeschlossen" })
+```
+
+Das empfangende Plugin erhält denselben Stub über `api.actions.stub<Reports>(service)` oder `await api.skills.open<Reports>(skill.url)`. Nutze `async` und `await`, um Ergebnisse und Fehler von Actions zu behandeln.
+
+```ts
+const reports = api.actions.stub<Reports>(service)
+const before = await reports.ready.current()
+const update = reports.ready.next()
+await reports.report({ line: "Übergabe abgeschlossen" })
+const after = await update
+```
+
+`current()` liest den aktuellen Wert und liefert vor der ersten Ausgabe `undefined`. `next()` wartet auf einen Wert, der nach dem Aufruf ausgegeben wird. Zustände werden nach Vorlage, Installationsinstanz und Feld getrennt und nur im Arbeitsspeicher gehalten. Neuladen oder Neustart löscht den Zustand. Schreibe ihn bei Bedarf dauerhaft in eine Library.
+
+## Einen Stream lesen
+
+```ts
+for await (const report of api.hooks.stateFlow(reports.ready)) {
+    if (report.line === "Übergabe abgeschlossen") break
+}
+```
+
+- `stateFlow(field)` bietet `current()`. Die erste Iteration liest den vorhandenen Zustand. Später fasst der Adapter gleiche Werte zusammen. Langsame Verbraucher sehen nur den neuesten Zustand.
+- `sharedFlow(field)` empfängt neue Werte ab der ersten Anforderung des nächsten Elements. Duplikate bleiben erhalten, der aktuelle Zustand wird nicht wiederholt. Jeder Iterator puffert bis zu 64 Werte und verwirft bei Überlauf den ältesten.
+- Beende das Lesen mit `break` oder mit `return()` des Iterators. Der Host gibt verbleibende Leser am Ende eines Plugin-Aufrufs oder eines einzelnen `exec` frei. Ein Hot Stream endet nicht von allein.
+
+Agents verwenden nach Aktivierung des Skills denselben Stub und dieselben Felder. Verwende im Code Mode `hooks.stateFlow` und `hooks.sharedFlow`. Melde Benachrichtigungen über mehrere Runden hinweg ausdrücklich über den Skill communications an und ab. Benachrichtigungen und aktueller Zustand werden getrennt verwaltet.
+
+```ts
+const info = await inspect_skill("example-reports")
+const reports = actions.stub(info.service)
+await hooks.watch(reports.ready)
+// Zum Abbestellen aufrufen await hooks.unwatch(reports.ready)
+```
+
+## Statische Abonnements
+
+Ordne unter `actions.subscriptions` des Empfängers die Feld-URL einer im eigenen Paket deklarierten Action zu. Dienstname und Feld-URL stehen im Speicher `methods` der Dokumentations-Library. Das Beispielfeld hat den Schlüssel `event:ready`. Die Beispielmethode `receive(input: {line: string}): Promise<void>` gehört zum Dienst `archive` des Empfängers. Dieser benötigt einen eigenen Skill, Zugriffsregeln und Dokumentation. Primitive Werte und Arrays werden der Action als `{value: T}` übergeben.
+
+```json
+{
+  "minirp://hooks/example.reports/ready": {
+    "service": "minirp://actions/example.reader/archive",
+    "method": "receive"
+  }
+}
+```
+
+Die Laufzeit verwaltet Zustellwarteschlangen, Zeitlimits und Ausnahmen für jedes Plugin getrennt. Bei voller Warteschlange wird die statische Zustellung übersprungen. Ein Abonnement erteilt dem Herausgeber weder RPC-Berechtigungen noch zusätzliche Asset-Rechte.
+
+Auch Host-Lebenszyklusereignisse werden unter `actions.subscriptions` einer Action im Empfängerpaket mit Rückgabetyp `Promise<void>` zugeordnet. Ordne beispielsweise `minirp://hooks/minirp.app/chat-loaded` der Methode `observe(input: {name: string})` zu. Der Host wählt die für den aktuellen Vorlagenbereich und die Berechtigungen verfügbaren Felder aus und liefert die Felder gemäß dem Handler-Parameter. Die ursprünglichen `hooks`-Bindungen im Manifest bleiben für lokale Callbacks verfügbar. Existieren beide Bindungen für dasselbe Ereignis, hat das typisierte Abonnement Vorrang.
+
+## Dokumentation bei Bedarf lesen
+
+Die Dokumentations-Library benötigt im Speicher `documentation` einen nicht leeren Beschreibungstext im Datensatz `root`, etwa `{"body":"Nach einer Aktualisierung informiert ready die Abonnenten."}`. Nutze die Library auch für Anwendungshinweise, Grenzen und Beispiele. Bei der Veröffentlichung schreibt der Host die TypeScript-Schnittstelle, JSDoc und Hook-Referenzen in den Speicher `methods` der signierten Kopie und behält die übrigen Speicher des Autors bei. Reserviere `methods` für den Compiler. RPC-Einträge werden über den Methodennamen und Hooks über Schlüssel wie `event:ready` abgefragt.
+
+```ts
+const doc = await api.library.open(skill.documentation)
+try {
+    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+} finally {
+    await doc.close()
+}
+```
+
+Der Agent ruft zunächst `activate_skill` auf. Im nächsten `exec` findet er die Dokumentations-URL mit `await inspect_skill(id)`. Nutze `skills.library.transaction` für die benötigten Datensätze. Nur die Meta-Skills skill-management und codemode stellen dem Modell Werkzeuge bereit.
+
+Siehe auch das [Verzeichnis eingebauter Skills](host-skills.md), [Dateien und Libraries](library.md) und [Paketierung und Signaturprüfung](packaging.md).
+
+<!-- doc-languages -->
+[简体中文](../../../plugins/foundations.md) · [繁體中文](../../zh-TW/plugins/foundations.md) · [English](../../en/plugins/foundations.md) · [日本語](../../ja/plugins/foundations.md) · [한국어](../../ko/plugins/foundations.md) · [Español](../../es/plugins/foundations.md) · [Français](../../fr/plugins/foundations.md) · **Deutsch**
+<!-- /doc-languages -->

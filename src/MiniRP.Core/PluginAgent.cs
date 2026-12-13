@@ -10,7 +10,8 @@ internal sealed class PluginAgent(string name, AgentSession session, PageSource 
 
     public Task<JsonObject> Run(string instruction, CancellationToken ct)
     {
-        Task<JsonObject> Ask() => session.Run(session.Template.Instructions.Replace("{name}", name, StringComparison.Ordinal), instruction, ct);
+        session.FormatTemplate = prompt => prompt.Replace("{name}", name, StringComparison.Ordinal);
+        Task<JsonObject> Ask() => session.Run(AgentSession.TemplateSlot, instruction, ct);
         return session.Assets?.PresetResearch is { } research ? research.Run(session, web, Ask) : Ask();
     }
 }

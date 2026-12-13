@@ -59,21 +59,7 @@ public static class Tools
             ["key"] = String(),
             ["enabled"] = Boolean(),
         }, "key"),
-        Define("db_search", "Literal text search, FTS5 trigram or short-string scan. No embeddings. scope=all|keys|content.", new()
-        {
-            ["query"] = String(),
-            ["prefix"] = String(),
-            ["scope"] = String(),
-            ["offset"] = Integer(),
-            ["limit"] = Integer()
-        }, "query"),
-        Define("history_search", "Search your own earlier conversation, even after compaction. Use a short exact phrase or keyword. Returns message ids, roles and snippets; follow next_offset for more.", new()
-        {
-            ["query"] = String(),
-            ["offset"] = Integer(),
-            ["limit"] = Integer()
-        }, "query"),
-        Define("history_recall", "Read an original message by id from history_search. Follow next_offset for more text (UTF-16 offsets).", new()
+        Define("history_recall", "Read an original message by id from library.query with source=history. Follow next_offset for more text (UTF-16 offsets).", new()
         {
             ["id"] = String(),
             ["start"] = Integer(),

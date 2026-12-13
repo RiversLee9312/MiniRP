@@ -50,8 +50,14 @@ internal sealed partial class PluginRuntime
             _ => false
         };
         if (!valid) throw new ArgumentException("Invalid setting value.");
-        using var db = SettingsDb(package);
-        db.Write("setting/" + key, JsonValues.Serialize(value), internalWrite: true);
+        var path = SettingLibrary(package);
+        using (var lease = new FileLease(path, true))
+        using (var db = new LibraryDb(path, true))
+        {
+            db.Begin(["settings"], "readwrite");
+            db.Put("settings", key, value);
+            db.Commit();
+        }
         Publish("settings.changed", new() { ["key"] = key, ["value"] = JsonValues.Clone(value) }, environment, package.Id);
     }
 
@@ -60,9 +66,58 @@ internal sealed partial class PluginRuntime
         var setting = Setting(package, key);
         if (setting.GetString("type") is not ("boolean" or "choice" or "text") || setting.GetString("binding").Length > 0)
             throw new ArgumentException("This setting does not store a value.");
-        using var db = SettingsDb(package);
-        var value = db.Get("setting/" + key);
-        return value is null ? JsonValues.Clone(setting["default"]) : JsonNode.Parse(value);
+        var path = SettingLibrary(package);
+        using var lease = new FileLease(path, false);
+        using var db = new LibraryDb(path, false);
+        db.Begin(["settings"], "readonly");
+        return db.Get("settings", key) ?? JsonValues.Clone(setting["default"]);
+    }
+
+    private static IEnumerable<JsonObject> UserSettings(PluginPackage package) =>
+        PluginPackage.Settings(package.Manifest.GetArray("settings")).OfType<JsonObject>().Where(setting =>
+            setting.GetString("type") is "boolean" or "choice" or "text" && setting.GetString("binding").Length == 0);
+
+    private string SettingLibrary(PluginPackage package)
+    {
+        lock (PackageGate)
+        {
+            var owner = package.StorageKey;
+            var file = storage.Get(owner, storage.Container(owner), "settings.library", directory: false, create: true);
+            var path = storage.Open(owner, file, ResourceAccess.Read).Path;
+            if (new FileInfo(path).Length > 0) return path;
+            using var lease = new FileLease(path, true);
+            using var legacy = File.Exists(SettingsPath(package)) ? MemoryDb.ReadOnly(SettingsPath(package)) : null;
+            var staging = path + "." + WorkspaceIds.New();
+            try
+            {
+                using (var db = new LibraryDb(staging, true))
+                {
+                    db.Begin([], "versionchange", 1);
+                    db.CreateStore("settings", new());
+                    foreach (var setting in UserSettings(package))
+                    {
+                        var key = setting.GetString("key");
+                        var value = legacy?.Get("setting/" + key) is { } json ? JsonNode.Parse(json) : setting["default"];
+                        if (value is not null) db.Put("settings", key, value);
+                    }
+                    db.Commit();
+                }
+                using (var check = new LibraryDb(staging, false))
+                {
+                    check.Begin(["settings"], "readonly");
+                    foreach (var setting in UserSettings(package))
+                    {
+                        var key = setting.GetString("key");
+                        if (legacy?.Get("setting/" + key) is { } json && !JsonNode.DeepEquals(JsonNode.Parse(json), check.Get("settings", key)))
+                            throw new InvalidDataException("Setting migration verification failed.");
+                    }
+                    check.Commit();
+                }
+                File.Move(staging, path, overwrite: true);
+                return path;
+            }
+            finally { File.Delete(staging); }
+        }
     }
 
     private string SettingsPath(PluginPackage package) => Path.Combine(root, "data", package.StorageKey, "settings.sqlite");

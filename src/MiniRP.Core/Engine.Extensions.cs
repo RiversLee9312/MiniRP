@@ -40,6 +40,10 @@ public sealed partial class Engine
         var request = command.GetString("request");
         switch (command.GetString("op"))
         {
+            case "plugin_secret_configure":
+                await plugins.ConfigureSecret(command, Workspace.PresetId, token);
+                events.Enqueue(new() { ["kind"] = "plugin_secret_configured", ["request"] = request });
+                return true;
             case "archive_export":
                 if (IsTranscriptExport(command))
                 {

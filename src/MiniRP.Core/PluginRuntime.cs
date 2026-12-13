@@ -16,6 +16,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     private object PackageGate => catalog.Gate;
     private readonly PackageCatalog catalog;
     private readonly PluginAssetStore assets;
+    private readonly ContainerFS storage;
     private readonly AgentHookJournal agentHooks;
     private readonly PluginIsolates isolates;
     internal sealed record Invocation(PluginPackage Package, string Handler, JsonObject Event, JsonObject Environment,
@@ -23,7 +24,10 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         Func<string, JsonObject, AssetContent?>? OpenSuppliedAsset = null,
         Func<AssetContent, string, CancellationToken, Task<JsonObject>>? PresentAsset = null,
         Func<string, string, JsonObject, CancellationToken, Task<JsonObject>>? EditSuppliedAsset = null,
-        AgentAssets.ResearchScope? Research = null, AgentToolOutput? Output = null, PluginPackage? AssetOwner = null);
+        AgentAssets.ResearchScope? Research = null, AgentToolOutput? Output = null, PluginPackage? AssetOwner = null,
+        string? RpcService = null, string[]? RpcChain = null, AgentWorkspace? Workspace = null,
+        bool HookDelivery = false,
+        Func<StorageSession, JsonNode?, CancellationToken, Task<JsonNode?>>? ReceiveAssets = null);
 
     public PluginRuntime(string workspace, HostPort port, Action<JsonObject> emit,
         Func<PluginPackage, JsonObject, string, JsonObject, CancellationToken, Task<JsonNode?>> harness, bool preview = false,
@@ -37,6 +41,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         this.harness = harness;
         this.stateChanged = stateChanged;
         this.preview = preview;
+        storage = new ContainerFS(Path.Combine(root, "storage"));
         catalog = new(this);
         agentHooks = new(() => catalog.Current, () => Base.Value, SettingsPath, RequireScope, Available);
         assets = new(root, files, port, clock ?? TimeProvider.System, PackageGate, () => catalog.Current,
@@ -53,8 +58,11 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     private void SetPackages(PluginPackage[] installed) => catalog.Replace(installed);
 
-    private void RetirePackages(PluginPackage[] former, PluginPackage[] installed) =>
+    private void RetirePackages(PluginPackage[] former, PluginPackage[] installed)
+    {
+        RetireTopics(installed);
         isolates.Retire(former, installed, assets.Revoke);
+    }
 
     public JsonArray List(string? locale = null) => new(catalog.Current.Select(package => (JsonNode?)Descriptor(package, locale)).ToArray());
 
@@ -82,43 +90,55 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         ["permissions"] = package.Manifest.GetArray("permissions").DeepClone(),
         ["network"] = package.Manifest.GetArray("network").DeepClone(),
         ["attachments"] = package.LocalizedManifest(locale).GetArray("attachments").DeepClone(),
-        ["command"] = PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.command").Length > 0
+        ["command"] = Subscription(package, PluginActions.SystemUrl("plugin.command")) is not null ||
+            PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.command").Length > 0
     };
 
     public void Publish(string name, JsonObject @event, JsonObject environment, string? only = null, string? exclude = null)
     {
-        if (only is null && environment.GetString("preset") is { Length: > 0 } preset && PluginEvents.Names.Contains(name))
+        if (!ExportsLifecycle(name)) return;
+        var source = PluginActions.SystemUrl(name);
+        if (only is null && environment.GetString("preset") is { Length: > 0 } preset)
         {
             var scope = new JsonObject();
             foreach (var field in new[] { "session", "chat", "room", "participant" })
                 if (environment[field] is { } value) scope[field] = value.DeepClone();
             // Host lifecycle notifications disclose occurrence and scope. Agent transcripts and provider data stay private.
-            agentHooks.Publish(Base.Value, PluginActions.Parse(PluginActions.SystemUrl(name)), preset,
+            agentHooks.Publish(Base.Value, PluginActions.Parse(source), preset,
                 new() { ["name"] = name, ["_scope"] = scope });
         }
         foreach (var package in catalog.Current)
         {
             if ((only is not null && package.Id != only) || package.Id == exclude || !Available(package, environment.GetString("preset"))) continue;
-            var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), name));
-            if (handler.Length == 0) continue;
+            if (!CanUseHostSkill(package, "hooks")) continue;
+            var listener = Subscription(package, source);
+            var handler = listener is null ? package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), name)) : "";
+            if (listener is null && handler.Length == 0) continue;
             // Context identifiers are available to every handler; transcript payloads require permission.
             var payload = package.Has("harness.read") || name is "plugin.command" or "settings.changed" ? (JsonObject)@event.DeepClone() : new JsonObject();
             payload["name"] = name;
-            Enqueue(package, handler, payload, environment);
+            if (listener is not null)
+                QueueListener(package, listener, payload, environment, AppActions);
+            else
+                Enqueue(package, handler, payload, environment);
         }
     }
 
     private void PublishEnabled(PluginPackage package, JsonObject environment)
     {
+        var listener = Subscription(package, PluginActions.SystemUrl("plugin.enabled"));
         var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.enabled"));
-        if (handler.Length == 0 || isolates.For(package) is not { } loop) return;
+        if ((listener is null && handler.Length == 0) || isolates.For(package) is not { } loop) return;
         var scope = Scope(package);
         var preset = environment.GetString("preset");
         var selected = scope.Allows(preset) ? preset : scope.Presets.Order(StringComparer.Ordinal).FirstOrDefault(scope.Allows) ?? "";
         var context = selected == preset && scope.Allows(preset)
             ? (JsonObject)environment.DeepClone()
             : new JsonObject { ["preset"] = selected.Length == 0 ? null : JsonValue.Create(selected) };
-        if (!loop.Queue.Writer.TryWrite(new(package, handler, new() { ["name"] = "plugin.enabled" }, context, Installation: true)))
+        var payload = new JsonObject { ["name"] = "plugin.enabled" };
+        var queued = listener is not null ? QueueListener(package, listener, payload, context, AppActions, installation: true) :
+            loop.Queue.Writer.TryWrite(new(package, handler, payload, context, Installation: true));
+        if (!queued)
             Fault(package.Id, "The plugin was installed but its event queue could not accept plugin.enabled.");
     }
 
@@ -229,9 +249,11 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
+        RetireTopics([]);
         try { await isolates.Stop(); }
         finally
         {
+            storage.Dispose();
             await assets.DisposeAsync();
             stop.Dispose();
         }

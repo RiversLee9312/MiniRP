@@ -124,12 +124,11 @@ public sealed class RoomAgentHistoryTests
             .Single(chat => chat.GetString("name") == "Bridge")["members"] = new JsonArray("ada");
         workspace.CommitConfig(config);
         using var signer = Certificate();
-        var archive = Pack(root, "fetch-scope", signer, """
+        var archive = PackService(root, "fetch-scope", signer,
+            "inspect(): Promise<{room:string,chat:string,participant:string,session:string,actualScene:string}>", "inspect", """
             {"id":"fetch-scope","packageName":"test.fetch.scope","name":"Fetch Scope","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"inspect":"inspect"}},
-             "skills":[{"name":"scope","description":"Read this browser job's scope.","agents":["fetch"],"tools":[
-               {"name":"inspect","description":"Report the acting room, scene and browser job.","handler":"minirp://actions/test.fetch.scope/hooks/inspect",
-                "parameters":{"type":"object"}}]}]}
+             "skills":[{"name":"scope","description":"Read this browser job's scope.","access":{"agents":["fetch"]}}]}
             """, """
             globalThis.handlers = { async inspect(_, api) {
                 const scene = await api.harness.readChat();
@@ -216,7 +215,7 @@ public sealed class RoomAgentHistoryTests
             await Select(scene == bridge ? lab : bridge);
             BrowserReply(await Browser(job, "browser_navigate"), new() { ["snapshot"] = "Fixture page" });
             ReplyTool(engine, await Model("You are BrowserAgent", url), "activate_skill", new() { ["name"] = "fetch-scope-scope" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "plugin_fetch-scope_inspect", new());
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "inspect", new());
             var scoped = await Model("You are BrowserAgent", url);
             var context = LastResult(scoped);
             Assert.AreEqual(room, context.GetString("room"));

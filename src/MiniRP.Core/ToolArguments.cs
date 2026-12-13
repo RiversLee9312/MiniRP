@@ -8,6 +8,8 @@ internal static class ToolArguments
 {
     internal static void Validate(JsonObject arguments, JsonObject schema) => Check(arguments, schema, "");
 
+    internal static void ValidateResult(JsonNode? value, JsonObject schema) => Check(value, schema, "result");
+
     private static void Check(JsonNode? value, JsonObject schema, string path)
     {
         if (schema["type"] is JsonArray alternatives)

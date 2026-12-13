@@ -32,6 +32,7 @@ internal class CoreClient(
     seedDefaultPreset: Boolean = false,
     private val preferences: Preferences = Preferences(context),
     private val turnProtection: TurnProtection? = null,
+    preferredPreset: String = "",
 ) : AutoCloseable {
     private val owner = SupervisorJob(scope.coroutineContext[Job])
     private val clientScope = CoroutineScope(scope.coroutineContext + owner)
@@ -42,6 +43,7 @@ internal class CoreClient(
         NativeBridge.create(
             workspace.path.toByteArray(),
             seedDefaultPreset,
+            preferredPreset.toByteArray(),
         )
     private val http =
         OkHttpClient.Builder()
@@ -68,7 +70,6 @@ internal class CoreClient(
 
     init {
         check(handle != 0L) { "Could not initialize native core" }
-        if (container.available()) send(JSONObject().put("op", "_container_available"))
         if (assetCommands.available("curl")) send(JSONObject().put("op", "_curl_available"))
         if (assetCommands.available("ffmpeg") && assetCommands.available("ffprobe")) {
             send(JSONObject().put("op", "_ffmpeg_available"))

@@ -14,9 +14,9 @@ public sealed class AgentLocaleTests
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-').ToLowerInvariant()).Append("en").ToArray();
         var labels = JsonValues.ParseObject(File.ReadAllText(Path.Combine(root, "src", "MiniRP.Core", "AgentSkillNames.json")));
         string[] builtIn = ["communications", "agents", "assets", "subagents", "plugin-dev",
-            "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
+            "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "containerFS", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
             "interactive-ui", "subagent-task", "preset-editing", "room-loading", "search", "search-full", "search-workflow",
-            "session-memory", "skill-management", "world-state", "library", "codemode"];
+            "skill-management", "world-state", "library", "codemode"];
         CollectionAssert.AreEquivalent(builtIn, labels.Select(item => item.Key).ToArray());
         foreach (var id in builtIn)
         {
@@ -53,7 +53,7 @@ public sealed class AgentLocaleTests
         var activated = (await turn.Invoke("activate_skill", new() { ["names"] = new JsonArray("world-state") }, default)).GetArray("skills")[0];
         Assert.AreEqual("world-state", activated.GetString("name"));
         Assert.AreEqual("世界狀態", activated.GetString("display_name"));
-        CollectionAssert.AreEquivalent(new[] { "world-state", CodeMode.Skill }, turn.ActiveNames.ToArray());
+        CollectionAssert.AreEquivalent(new[] { "world-state", "library", CodeMode.Skill }, turn.ActiveNames.ToArray());
 
         var next = new AgentSkill.Turn([skill, plugin], turn.ActiveNames, "ja");
         Assert.AreEqual("world-state", next.OwnerOf("inspect_world"));
@@ -80,7 +80,7 @@ public sealed class AgentLocaleTests
         });
         string? current = requested;
         var factory = new AgentSession.Factory(port, null, null, () => "", requestedLocale: () => current);
-        using var session = factory.Open(role, ":memory:",
+        using var session = factory.Open(AgentTemplate.BuiltIn(role), ":memory:",
             () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"),
             () => new() { ["locale"] = "de" }, _ => { }, delegatedLocale: delegated);
         var skill = new AgentSkill("preset-editing", "Edit a fixture.", new(),

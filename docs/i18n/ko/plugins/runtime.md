@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 매니페스트
 
-`manifest.json`는 ZIP 루트에 있는 UTF-8 읽기 전용 파일이며 패키지 서명에 포함됩니다. 전체 예시는 [예제 매니페스트](../../../../examples/stream-assets/plugin/manifest.json)를 참고하세요.
+`manifest.library`는 ZIP 루트에 있는 UTF-8 읽기 전용 파일이며 패키지 서명에 포함됩니다. 전체 예시는 [예제 매니페스트](../../../../examples/stream-assets/plugin/manifest.library)를 참고하세요.
 
 | 필드 | 타입 및 의미 |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | 설치 화면에 표시할 이름. 1~120자. |
 | `apiVersion` | 호스트 계약 버전. 현재 `2`. |
 | `entry` | ZIP 내 UTF-8 진입 경로. `.js`는 최대 2 MiB의 단일 스크립트입니다. `.mjs`는 ES 모듈 진입점으로 패키지의 `.js` 및 `.mjs` 파일 합계는 최대 2 MiB입니다. |
-| `permissions` | 선택 사항. `db`, `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `settings`를 선언합니다. |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP 사용 시 `https://example.com`와 같은 정확한 HTTP(S) 출처를 나열합니다. 경로, 와일드카드, 자동 리디렉션은 권한에 포함되지 않습니다. |
-| `actions` | `handlers`는 Hook ID를 JS 내보내기 이름에 매핑하고 `events`는 이벤트 소스 ID를 선언하며 `subscriptions`는 이벤트 소스 URL을 자기 패키지 Hook URL에 매핑합니다. |
+| `actions` | `handlers`는 Hook ID를 JS 내보내기 이름에 매핑하고 `events`는 이벤트 소스 ID를 선언하며 `subscriptions`는 이벤트 소스 URL을 자체 Action의 `{service, method}`에 연결합니다. |
 | `hooks` | 호스트 이벤트명과 자기 패키지 Hook URL의 매핑. |
 | `roomLoading` | 선택 사항. 군상극 인물 준비 진행도의 상한. |
 | `assets` | 리소스 선언 배열. Assets 참조. |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 설정 노드 배열. |
 | `i18n` | 선택 사항. 매니페스트에 선언한 번역 가능한 텍스트를 언어별로 재정의합니다. |
 
-Hook 구현은 `handlers[导出名](event, api)`로 호출되며 Promise를 반환할 수 있습니다. 매니페스트에서 JS 내보내기 이름은 `actions.handlers` 에만 씁니다. 호스트 이벤트, 스킬 Hook, 도구, 첨부 유형 및 동적 Asset의 콜백은 모두 자기 패키지의 Hook URL을 사용합니다.
+호스트는 `handlers[exportName](event, api)`로 로컬 핸들러를 호출하며 핸들러는 Promise를 반환할 수 있습니다. `actions.handlers`는 패키지 내부 Hook ID를 JS 내보내기 이름에 연결합니다. 호스트 이벤트의 로컬 콜백, 첨부 파일 처리, 동적 Asset 처리에 사용합니다. 정적 구독은 수신 패키지의 Skill에서 내보낸 타입 지정 Action을 호출합니다. 공개 Skill Hook은 타입 지정 서비스의 읽기 전용 이벤트 필드입니다. [플러그인과 Skill](foundations.md)을 참고하세요.
 
 `actions.handlers`의 키는 URL 안의 Hook ID(예: `show-count`)이고 값은 `globalThis.handlers`의 JS 이름(예: `showCount`)입니다. JS 이름은 최대 64자로 ASCII 영숫자, `_` 및 `$`를 사용합니다. 호스트 API가 필요한 핸들러는 두 번째 인수로 `api`를 받고 필요에 따라 다른 모듈에 전달합니다.
 
@@ -70,7 +70,7 @@ Hook 구현은 `handlers[导出名](event, api)`로 호출되며 Promise를 반�
 
 `api.environment`는 호출 시점의 읽기 전용 스냅샷이며 `locale`, `session`, `room`, `chat`, `preset`, `agent` 및 군상극 인물 `participant`가 포함될 수 있습니다. 컨텍스트가 없으면 필드가 `null` 이거나 생략됩니다. 예를 들어 `app.ready`는 세션이 없습니다. 일반 대화에서 Chat과 Room은 UUID를 공유합니다. 군상극의 Env와 인물별 Chat/Search 세션은 Room에 속하고 이벤트의 `chat`는 상호작용이 일어난 Chat입니다. Preset 세션은 프리셋별로 공유하고 Fetch와 임시 에이전트는 작업별로 세션을 생성합니다. [데이터베이스와 상태](state.md)를 참고하세요.
 
-플러그인 관리에서 프리셋 범위를 설정합니다. 서드파티 플러그인은 기본적으로 모든 프리셋에 적용되며 선택한 프리셋만 허용하거나 제외할 수 있습니다. 선택한 프리셋만 허용하면 프리셋 컨텍스트가 없는 이벤트도 건너뜁니다. 제외 모드에서는 컨텍스트가 없는 이벤트를 받습니다. 내장 플러그인은 항상 전역입니다. 설정은 호스트가 저장하며 서명 패키지와 그 `manifest.json`는 읽기 전용입니다.
+플러그인 관리에서 프리셋 범위를 설정합니다. 서드파티 플러그인은 기본적으로 모든 프리셋에 적용되며 선택한 프리셋만 허용하거나 제외할 수 있습니다. 선택한 프리셋만 허용하면 프리셋 컨텍스트가 없는 이벤트도 건너뜁니다. 제외 모드에서는 컨텍스트가 없는 이벤트를 받습니다. 내장 플러그인은 항상 전역입니다. 설정은 호스트가 저장하며 서명 패키지와 그 `manifest.library`는 읽기 전용입니다.
 
 범위는 이벤트, 스킬, 첨부, 설정 및 URL로 호출하는 Hook과 Asset에 적용됩니다. Harness API에서 프리셋을 지정하면 대상 프리셋도 확인합니다. `harness.listPresets()`는 범위에 맞춰 페이징합니다. 프리셋을 삭제해도 범위가 자동으로 넓어지지 않습니다.
 
@@ -96,7 +96,7 @@ Hook 구현은 `handlers[导出名](event, api)`로 호출되며 Promise를 반�
 
 ## 현지화
 
-매니페스트에 원문을 남기고 번역을 `i18n.locales`에 둡니다. 각 항목은 대소문자를 구분하는 RFC 6901 JSON Pointer를 사용하며 배열은 0부터 시작합니다. 경로 구간의 슬래시는 `~1`, 물결표는 `~0`로 표기합니다. 아래는 [방 당번 상태 예제](../../../../examples/room-status/plugin/manifest.json)의 일부입니다.
+매니페스트에 원문을 남기고 번역을 `i18n.locales`에 둡니다. 각 항목은 대소문자를 구분하는 RFC 6901 JSON Pointer를 사용하며 배열은 0부터 시작합니다. 경로 구간의 슬래시는 `~1`, 물결표는 `~0`로 표기합니다. 아래는 [방 당번 상태 예제](../../../../examples/room-status/plugin/manifest.library)의 일부입니다.
 
 ```json
 {
@@ -119,7 +119,7 @@ Hook 구현은 `handlers[导出名](event, api)`로 호출되며 Promise를 반�
 - 최상위 `name` 및 `description`.
 - 첨부 유형의 `name` 및 `description`, 카드의 `title`와 `labels` 내 문구, 상태 항목의 `description`.
 - 모든 깊이의 설정 노드에 있는 `title`, `description`, 인라인 `markdown` 및 선택지의 `title`.
-- 스킬의 `title`, `description`, `instructions`, 도구의 `title`, `description` 및 도구 인수 JSON Schema의 각 하위 스키마에 있는 `title`, `description`, `markdownDescription`. 예를 들어 `/skills/0/tools/0/title`는 첫 도구의 표시 이름을 번역합니다.
+- 스킬의 `title`, `description`, `instructions`, 도구의 `title`, `description` 및 도구 인수 JSON Schema의 각 하위 스키마에 있는 `title`, `description`, `markdownDescription`. 예를 들어 `/skills/0/display/report/title`는 첫 도구의 표시 이름을 번역합니다.
 
 식별자, 권한, URL, 선택값, 스키마 제약, 프로그램, 독립 Asset 내용은 매니페스트 원래 값을 사용합니다. [OpenUI 카드](state.md#topic-4)에서는 `$title`와 `$labels`를 참조하거나 카드 데이터에 런타임 번역을 기록합니다.
 
@@ -163,7 +163,7 @@ globalThis.handlers = {
 | --- | --- |
 | `app.ready` | 플러그인 로드 완료. 채팅 컨텍스트 없음. |
 | `plugin.enabled` | 활성 패키지 설치·업데이트 성공 또는 사용자가 다시 활성화. |
-| `plugin.command` | 사용자가 플러그인 페이지에서 실행을 누르거나 `/plugin-run <id>` 입력. |
+| `plugin.command` | Android 또는 데스크톱 WebUI의 플러그인 상세 화면에서 사용자가 ‘실행’을 선택합니다. |
 | `chat.loaded` | 일반 채팅 또는 군상극 Room의 Chat을 열었을 때. 군상극은 `room`, `chat`, `preset` 제공. |
 | `room.loaded` | 군상극 Room 준비 완료 후 장면에 입장 가능. `room`, `preset`, `chats`, `config` 제공. |
 | `chat.changed` | 홈 열기 또는 프리셋 전환. `preset`, `config`. |

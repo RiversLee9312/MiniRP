@@ -16,7 +16,8 @@ internal sealed partial class PluginRuntime
         if (address.Package == AppActions && method == "actions.invoke")
             return OpenAppAction(address, caller.BuiltIn);
 
-        var assets = args.GetObject("assets");
+        var assets = method == "actions.publish" && args["data"] is JsonObject state
+            ? state.GetObject("assets") : args.GetObject("assets");
         if (assets.Count > 16) throw new ArgumentException("An Action supports up to 16 asset references.");
         foreach (var item in assets)
         {
@@ -24,44 +25,33 @@ internal sealed partial class PluginRuntime
             this.assets.OpenAsset(JsonValues.GetText(item.Value), caller, new(), environment);
         }
         var payload = new JsonObject { ["name"] = method, ["url"] = url, ["sender"] = caller.PackageName, ["assets"] = assets.DeepClone() };
-        var installed = catalog.Current;
         if (method == "actions.invoke")
         {
             if (address.Kind == "events") throw new ArgumentException("Invoke requires a Hook URL.");
-            var target = installed.FirstOrDefault(item => item.PackageName == address.Package)
-                ?? throw new ArgumentException("Target plugin is unavailable.");
-            return InvokeAction(target, target.Bind(url), payload, (JsonObject)environment.DeepClone());
+            if (address.Package != caller.PackageName) throw new UnauthorizedAccessException("Private handler.");
+            return InvokeAction(caller, caller.Bind(url), payload, (JsonObject)environment.DeepClone(), caller);
         }
         if (!PluginActions.DeclaresEvent(caller.Manifest, address))
             throw new UnauthorizedAccessException("Only a declared event source can publish this event.");
         if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent).Url == address.Url) == true)
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");
-        agentHooks.Publish(caller, address, environment.GetString("preset"), payload);
-        var count = 0;
-        foreach (var (target, source, handler) in ActionSubscriptions(address))
+        var spec = PluginSkillExports.HookSpec(caller.Manifest, address.Id)
+            ?? throw new UnauthorizedAccessException("Only a Skill can export a state source.");
+        if (spec["data"] is JsonObject schema)
         {
-            var delivered = (JsonObject)payload.DeepClone();
-            delivered["url"] = source;
-            if (EnqueueRoute(target, handler, delivered, (JsonObject)environment.DeepClone()))
-                count++;
+            if (!args.ContainsKey("data")) throw new ArgumentException("Missing flow value.");
+            ToolArguments.ValidateResult(args["data"], schema);
+            payload["data"] = args["data"]?.DeepClone();
         }
+        else throw new UnauthorizedAccessException("Only assets.notifyChanged may produce Asset changes.");
+        var count = PublishHook(caller, address, environment, payload);
         return new() { ["accepted"] = true, ["subscribers"] = count };
     }
 
-    private IEnumerable<(PluginPackage Target, string Source, string Handler)> ActionSubscriptions(PluginActions.Address address)
-    {
-        foreach (var target in catalog.Current)
-        {
-            var (source, listener) = target.Manifest.GetObject("actions").GetObject("subscriptions")
-                .FirstOrDefault(subscription => PluginActions.Parse(subscription.Key).Url == address.Url);
-            if (listener is not null) yield return (target, source, target.Bind(JsonValues.GetText(listener)));
-        }
-    }
-
-    private JsonObject InvokeAction(PluginPackage target, string handler, JsonObject payload, JsonObject environment)
+    private JsonObject InvokeAction(PluginPackage target, string handler, JsonObject payload, JsonObject environment, PluginPackage? caller = null)
     {
         RequireScope(target, environment.GetString("preset"));
-        if (!EnqueueRoute(target, handler, payload, environment)) throw new InvalidOperationException("The plugin event queue is full.");
+        if (!EnqueueRoute(target, handler, payload, environment, assetOwner: caller)) throw new InvalidOperationException("The plugin event queue is full.");
         return new() { ["accepted"] = true };
     }
 

@@ -1,3 +1,4 @@
+import { catalog, codeCall } from "./code-mode-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -15,6 +16,7 @@ const sceneName = "中央测试大厅";
 const prompt = "Update the lookout's avatar.";
 const chatPrompt = "Check the equipment.";
 const assetUrl = id => "minirp://assets/minirp.attachments/" + id;
+const avatarUpdate = "update-avatar";
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAb0lEQVR42mMUyUxhoAZgYqASoJpBLHjkDlj/QRNxOMpCmkGYRiCLYzWOiXhT8CtgItUUXMqYyDAFq2IaRD9JzsHUMvgS5IgwCE8+wgWQtdDGayQ5Ck0xE/EFBX5lTMQoIkYBCx6lVCjYyAiywZcgAaKYJiJb2LsjAAAAAElFTkSuQmCC",
   "base64",
@@ -30,19 +32,36 @@ const model = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks));
     const latest = body.messages.at(-1);
-    const tools = (body.tools || []).map(tool => tool.function.name);
+    const active = catalog(body);
+    const tools = Object.values(active).flat();
     let delta = { content: "" };
     if (tools.includes("room_progress")) {
-      delta = { tool_calls: [{ index: 0, id: "avatar-demo-ready", type: "function",
-        function: { name: "room_progress", arguments: '{"percent":100}' } }] };
-    } else if (tools.includes("set_character_avatar")) {
-      if (latest.role === "tool") delta = { content: "Avatar updated." };
+      delta = codeCall(active, "room_progress", { percent: 100 }, "avatar-demo-ready");
+    } else if (tools.includes("getContainer")) {
+      if (latest.role === "tool" && latest.tool_call_id === avatarUpdate) {
+        assert.deepEqual(JSON.parse(latest.content), { staged: true });
+        delta = { content: "Avatar updated." };
+      }
       else {
         assert.match(JSON.stringify(latest), /Update the lookout/);
+        assert.ok(active["preset-editing"].includes("getContainer"));
+        assert.ok(!tools.includes("set_character_avatar"));
         writeCalls++;
-        delta = { tool_calls: [{ index: 0, id: "update-avatar", type: "function", function: {
-          name: "set_character_avatar", arguments: JSON.stringify({ character: "bryn", avatar_url: assetUrl(replacement) }),
-        } }] };
+        const code = [
+          'const fs = skills.containerFS;',
+          'const container = await skills["preset-editing"].getContainer({});',
+          'const file = await fs.getFile({container, path: "preset.library"});',
+          'const url = await fs.open({file});',
+          'try {',
+          '  const store = "preset";',
+          '  const {results: [doc]} = await skills.library.transaction({url, store, operations: [{op: "get", key: "root"}]});',
+          '  doc.appearance.character_avatars.bryn = ' + JSON.stringify(assetUrl(replacement)) + ';',
+          '  await skills.library.transaction({url, store, mode: "readwrite", operations: [{op: "put", key: "root", value: doc}]});',
+          '  return {staged: true};',
+          '} finally { await fs.close({url}); }',
+        ].join("\n");
+        delta = { tool_calls: [{ index: 0, id: avatarUpdate, type: "function",
+          function: { name: "exec", arguments: JSON.stringify({ code }) } }] };
       }
     } else if (JSON.stringify(latest).includes(chatPrompt)) {
       await holdChat;

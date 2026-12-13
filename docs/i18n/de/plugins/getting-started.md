@@ -10,150 +10,107 @@
 
 ## Der erste Entwurf mit PluginAgent
 
-Angenommen, eine Figur soll ihren Dienststatus melden können. Wähle ein sichtbares Ergebnis: Nach der Eingabe „Übergabe abgeschlossen“ soll genau das auf der Zustandskarte stehen. Richte Dokumentationssuche, Quelltextänderung und Test an diesem Vorgang aus. Ist ein Feld oder Verhalten unklar, lies die betreffende Originalstelle und probiere eine Eingabe aus.
+Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der Aufruf mit „ Übergabe abgeschlossen “ den Text „Übergabe abgeschlossen“ zurückgibt. Prüfe den Vertrag, bearbeite den Quellcode und teste diesen Aufruf.
 
-1. **Vertrag nachschlagen.** Aktiviere `library`. Rufe ab der nächsten Anfrage `skills.library.read_manual` über `exec` auf. Verwende etwa `{"topic":"schema","query":"stateEntries","length":1000}` für Manifestfelder und `{"topic":"state","query":"state.set","length":1000}` für Zustandsänderungen. Das zurückgegebene `next_offset` dient beim nächsten Aufruf als `offset`. Behalte zum Weiterlesen `topic` bei und lasse `query` weg. `found:false` bedeutet, dass der Text nicht gefunden wurde. Versuche einen anderen Feldnamen oder ein anderes Thema.
-2. **Den zugewiesenen Quellcode öffnen.** Aktiviere `plugin-dev` und `assets` gemeinsam mit `activate_skill` und `names`. `plugin_file_list` zeigt die Pfade, darunter `manifest.json` und `index.js`. `plugin_file_open({path})` öffnet eine Asset-URL zum Lesen, Schreiben und Beobachten. Verwende `grep` zum Lesen und `text_edit` zum Bearbeiten. Behalte `id`, `packageName` und `presetId` bei. Schließe vor Debugging, Vorschau, Prüfung und Veröffentlichung alle Datei-URLs.
-3. **Zunächst eine Action ausführen.** Eine Action ist ein Plugin-Handler mit eigener URL. Es folgen zwei Manifestfelder des Dienststatus-Beispiels. Übernimm sie in `manifest.json` des Entwurfs, ohne Identität und Einstiegspunkt zu ändern. Ersetze `<packageName>` im Beispiel durch den Paketnamen des Projekts. `agents` erlaubt ChatAgent die Aktivierung des Skills, `parameters` beschreibt die zulässigen Werkzeugargumente.
+1. **Vertrag nachschlagen.** Aktiviere `library`. Rufe ab der nächsten Anfrage `skills.library.read_manual` über `exec` auf. Verwende etwa `{"topic":"schema","query":"stateEntries","length":1000}` für Manifestfelder und `{"topic":"state","query":"state.library","length":1000}` für Zustandsänderungen. Das zurückgegebene `next_offset` dient beim nächsten Aufruf als `offset`. Behalte zum Weiterlesen `topic` bei und lasse `query` weg. `found:false` bedeutet, dass der Text nicht gefunden wurde. Versuche einen anderen Feldnamen oder ein anderes Thema.
+2. **Den zugewiesenen Quellcode öffnen.** `plugin-dev` + `assets` + `library`
+
+   ```js
+   const container = await skills["plugin-dev"].getContainer({})
+   const fs = skills.containerFS
+   const { files } = await fs.entries({container})
+   const file = await fs.getFile({container, path:"manifest.library"})
+   const url = await fs.open({file})
+   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
+   await fs.close({url})
+   return {files,manifest}
+   ```
+
+3. **Dienst schreiben.** Deklariere die Schnittstelle in `index.ts`, dokumentiere jede Methode mit JSDoc und registriere die Implementierung.
+
+   ```ts
+   interface Reports {
+       /** Leerzeichen an den Rändern entfernen und leere Meldungen ablehnen. */
+       report(input: {line: string}): Promise<{line: string}>
+   }
+   const reports: Reports = {
+       async report({line}) {
+           line = line.trim()
+           if (!line) throw new Error("Gib den Schichtstatus ein.")
+           return {line}
+       }
+   }
+   globalThis.services = {reports}
+   ```
+
+4. **Anleitung schreiben.** Lege `guide.library` mit `containerFS.getFile({container,path:"guide.library",create:true})` an. Öffne die Datei und übergib ihren AssetURL an die folgende Transaktion. Lege den Speicher nur bei einer neuen Datei an. Verwende bei vorhandenen Dokumenten `readwrite` und `put`. Schließe anschließend das Handle.
+
+   ```js
+   await skills.library.transaction({
+       url, store:"documentation", mode:"versionchange", version:1,
+       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
+           body:"Melde den Status mit report. Beispielsweise gibt {line:' Übergabe abgeschlossen '} den Wert {line:'Übergabe abgeschlossen'} zurück."
+       }}]
+   })
+   ```
+
+5. **Export und Zugriff deklarieren.** Übernimm die Angaben in `manifest/root` und behalte Identität und Einstiegspunkt bei. Ersetze `example.duty` durch den `packageName` des Entwurfs. Das Beispiel lässt Plugins mit demselben Signaturzertifikat zu. Erlaube ChatAgent mit `"agents":["chat"]` in `access`.
 
    ```json
    {
-     "actions": { "handlers": { "report": "report" } },
+     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
+     "assets": [{"id":"guide","type":"file","path":"guide.library",
+                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name": "duty",
-       "description": "报告值班状态",
-       "agents": ["chat"],
-       "tools": [{
-         "name": "report",
-         "description": "提交一条值班状态",
-         "parameters": {
-           "type": "object",
-           "properties": { "line": { "type": "string" } },
-           "required": ["line"]
-         },
-         "handler": "minirp://hooks/<packageName>/report"
-       }]
+       "name":"duty", "description":"Schichtstatus melden.",
+       "service":"minirp://actions/example.duty/reports",
+       "documentation":"minirp://assets/example.duty/guide",
+       "access":{"plugins":["same-signer"]}
      }]
    }
    ```
 
-   Füge den Handler in `index.js` des neuen Entwurfs nach dem vorhandenen `globalThis.handlers = {};` hinzu.
-
-   ```js
-   globalThis.handlers.report = function (event) {
-       const line = String(event.arguments?.line ?? "").trim();
-       if (!line) throw new Error("请填写值班状态");
-       return { line };
-   };
-   ```
-
-   Aktiviere `plugin-dev` und rufe `plugin_debug` auf. Ersetze `<packageName>` in der folgenden URL durch den soeben gelesenen Paketnamen. `report` entspricht dem Zuordnungsschlüssel im Manifest.
-
-   ```json
-   {
-     "handler": "minirp://hooks/<packageName>/report",
-     "event": { "arguments": { "line": " 已交班 " } }
-   }
-   ```
-
-   Erwartet wird `{"ok":true,"result":{"line":"已交班"}}`. Eine Eingabe aus einem Leerzeichen sollte „请填写值班状态“ („Dienststatus eingeben“) ergeben. Korrigiere den Code anhand des tatsächlichen Ergebnisses oder Fehlers und teste dieselbe Eingabe erneut. Mit nur `{}` lädt das Werkzeug lediglich das Skript. Den Vertrag für Werkzeugaufrufe im echten Chat findest du mit `topic:"api", query:"skill.tool"`.
-4. **Eigentliche Funktion anbinden.** Nun sollen Zustand gespeichert und Karte angezeigt werden. Suche mit `topic:"automation", query:"声明状态和卡片"` nach Deklarationen und Rendering-Beispielen. Ermittle mit `plugin_card_catalog` die Komponenten und übergib dem Android-Werkzeug `plugin_card_preview` die Karten-`id`, das Test-`handler` und `event`. Prüfe, ob der gerenderte Text den gespeicherten Wert enthält. Spiele bei interaktiven Karten einen Schritt mit dem zurückgegebenen Namen des Bedienelements nach und prüfe Aktionsparameter und Ergebnis. Siehe [Karten im Entwurf debuggen](automation.md#topic-4).
-5. **Nach der Bereitstellung erneut prüfen.** Ist die Bereitstellung beauftragt, übergib in `plugin_publish` die geprüften Werte `handler` und `event` sowie `expected_result_json: "{\"line\":\"已交班\"}"`. Der Host prüft signierten Entwurf und installierte Version mit derselben Eingabe. Prüfe den Rückgabewert `verification`, Aktivierungszustand und Scope, dann den echten Einstieg. Nenne PresetAgent die Testrolle oder Ansicht, die Eingabe und das erwartete Ergebnis. Siehe [Ein bereitgestelltes Plugin prüfen](packaging.md#topic-6).
+6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `skills.containerFS.close({container,path:"."})`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `plugin_debug({})`. Öffne nach der Veröffentlichung `api.skills.open<Reports>("minirp://skills/example.duty/duty")` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
 
 <a id="topic-3"></a>
 
-### Integrierte Dokumentation nach Aufgabe lesen
+## Integrierte Referenz nach Aufgabe
 
-- `development` enthält diesen Leitfaden und Anweisungen zu Paketierung, Installation und Debugging. Suche in `api` nach Methoden- oder Ereignisnamen für Berechtigungen, Argumente und Ergebnisse. `schema` ist das mitgelieferte JSON-Schema des Manifests.
-- In `assets` kannst du mit `query:"## Assets"` Ressourcendeklarationen, Berechtigungen und Lesezugriffe direkt nachschlagen.
-- `state` erklärt Zustands-Scopes, Revisionen und Karten. `automation` zeigt das Zusammenspiel von Skills, Ereignissen, Zustand und Karten mehrerer Agenten, einschließlich der Android-Kartenvorschau.
-- Eignen sich strukturierte Werkzeugargumente oder Ergebnisse zur visuellen Darstellung, suche mit `topic:"api", query:"工具轨迹展示"` nach schreibgeschützten Kartendeklarationen und der Prüfung der Rohdaten-Ersatzansicht.
-- `preset` erläutert Rollenverteilung, Suche und Arbeitsabläufe innerhalb einer Vorlage. Für Ensemble-Räume oder Agentensuche allein schlage entsprechend `rooms` oder `search` nach.
-
-<a id="topic-4"></a>
-
-## JavaScript mit mehreren Dateien
-
-Setze in `manifest.json` den Wert `"entry": "index.mjs"` und importiere Paketdateien über relative Pfade. Das Beispiel deklariert in `actions.handlers` den Eintrag `"report": "report"`. Der Einstiegspunkt registriert die gleichnamige Funktion in `globalThis.handlers`.
-
-`index.mjs`
-
-```javascript
-import { formatStatus } from "./lib/status.js";
-
-globalThis.handlers = {
-    report(event) {
-        return formatStatus(event.arguments?.line);
-    },
-};
-```
-
-`lib/status.js`
-
-```javascript
-export function formatStatus(line) {
-    return { line: String(line ?? "").trim() };
-}
-```
-
-PluginAgent erstellt beide Quelldateien mit `create_asset`, wählt `text/javascript` und verknüpft sie mit `plugin_file_add` jeweils mit `index.mjs` und `lib/status.js`. Rufe nach Änderung des Manifest-Einstiegs `plugin_debug` mit `handler: "minirp://hooks/<packageName>/report"` und `event: {"arguments":{"line":" 已交班 "}}` auf und prüfe, dass `line` den Wert `已交班` hat. Löse beim Migrieren älterer Entwürfe die alte Dateizuordnung erst nach erfolgreicher Prüfung des neuen Einstiegs. Prüfe nach der Veröffentlichung mit derselben Eingabe `verification`.
-
-Löse Importpfade relativ zur Datei mit `import` auf. Verwende `./` oder `../`, exakte Groß- und Kleinschreibung und die Endung `.js` oder `.mjs`. Alle Module müssen im selben signierten Paket liegen. Für ältere MiniRP-Versionen veröffentliche weiterhin einen einzelnen `.js`-Einstieg.
+Das Thema `skills` in `read_manual` enthält [Export und Zugriff](foundations.md) sowie das [Verzeichnis eingebauter Skills](host-skills.md). `schema` liefert das Manifest-Schema, `sdk-types` TypeScript-Deklarationen und `sdk` die mitgelieferten Hilfen. Methodensignaturen und Typen stehen in der Dokumentations-Library des jeweiligen Skills.
 
 <a id="topic-5"></a>
 
-## Ein Plugin lokal entwickeln
+## Mit TypeScript entwickeln und veröffentlichen
 
-Zum Signieren und Paketieren ist das [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0) erforderlich. Die Version steht in [global.json](../../../../global.json). Für reine JavaScript-Plugins genügen Editor und SDK. Für TypeScript oder Drittmodule installiere zusätzlich [Node.js LTS](https://nodejs.org/) und einen Bundler deiner Wahl. Android-Plugins benötigen mindestens Android 10. Die interaktive Desktop-App verwendet denselben V8-API-Vertrag.
+Neue Entwürfe verwenden `index.ts`. Skripte verwenden `.ts`, Module `.mts`. Debuggen und Veröffentlichen kompilieren zu `.js` oder `.mjs` und schreiben nur das Manifest im Paket um. Verwende bei relativen Importen die finale Erweiterung und bei reinen Typimporten `import type`. Plugins führen JavaScript in ihrem eigenen V8-Isolate aus. Agent-`exec` nutzt PsychoScript. Installiere die SDK-Abhängigkeiten im Wurzelverzeichnis des Repository und prüfe die Typen separat.
 
-Aktiviere die JavaScript-Typprüfung im Editor oder binde das [JavaScript-SDK](../../../../sdk/javascript/) als Arbeitsbereichsabhängigkeit ein. Das SDK enthält TypeScript-Deklarationen, URL-Hilfen, [Lokalisierungshelfer für die Laufzeit](runtime.md#topic-7) und das Manifest-Schema. Ins Paket gehören Manifest, Einstiegspunkt, interne Module und deklarierte Ressourcen. TypeScript, npm-Konfiguration und Abhängigkeitsverzeichnisse bleiben außerhalb.
+    npm ci --prefix sdk/javascript --ignore-scripts
+    npm run check --prefix sdk/javascript
 
 <a id="topic-6"></a>
 
-## Mit einem Beispiel beginnen
+### Ein Beispiel als Ausgangspunkt
 
-Das [Beispiel Stream assets](../../../../examples/stream-assets/plugin/) enthält einen paketierbaren Einstiegspunkt, eine dynamische Ressource, Ereignisquelle, Abonnenten und eine ressourcengesteuerte Einstellungsseite. Der Einstieg registriert Funktionen am globalen Objekt. Der Host ermittelt die Deklaration zur Actions-URL und ruft den dort gebundenen Exportnamen auf.
+Das [kürzeste TypeScript-Beispiel](../../../../examples/typed-actions/plugin/) enthält einen typisierten Dienst, einen Hook und eine Dokumentations-Library. Das [Streaming-Beispiel](../../../../examples/stream-assets/plugin/) zeigt eine dynamische Ressource und ein statisches Abonnement.
 
-    globalThis.handlers = {
-        async run(event, api) {
-            const resource = await api.assets.open(api.assets.url("sample"));
-            let size = 0;
-            for await (const chunk of resource.body) size += chunk.byteLength;
-            return { size };
-        }
-    };
+<a id="topic-4"></a>
 
-Für die statische Typprüfung per SDK kannst du den folgenden JSDoc an den Anfang der Quelldatei setzen. Ersetze den relativen Beispielpfad durch den tatsächlichen SDK-Pfad deines Projekts.
+## JavaScript auf mehrere Dateien verteilen
 
-    /** @typedef {import("../../../sdk/javascript/index.js").MiniRPApi} MiniRPApi */
-    /** @type {import("../../../sdk/javascript/index.js").Handler} */
-    async function run(event, api) {
-        return { chat: api.environment.chat ?? null };
-    }
-    globalThis.handlers = { run };
-
-Für TypeScript oder npm-Abhängigkeiten wähle ECMAScript 2022, das Ausgabeformat IIFE und weise den Einstiegspunkt `globalThis.handlers` zu. Führe beispielsweise im Plugin-Arbeitsverzeichnis mit installiertem esbuild folgenden Befehl aus.
-
-    npx esbuild src/index.ts --bundle --format=iife --target=es2022 --outfile=plugin/index.js
-
-Der Host lädt nur den im Manifest angegebenen JavaScript-Einstieg. Nutze für Modelle, Netzwerk, Dateien oder persistente Daten des Hosts die entsprechende [Plugin-API](README.md).
+Importiere `format.ts` aus `index.mts` über `import {format} from "./format.js"`. Das signierte Paket enthält `index.mjs` und das kompilierte Modul. Importpfade beachten Groß- und Kleinschreibung. Registriere Dienste unter `globalThis.services` und interne Hook-Handler unter `globalThis.handlers`. Deklariere zum Export eines Hooks ein schreibgeschütztes Ereignisfeld und konfiguriere `access` des Skills. Siehe [Plugins und Skills](foundations.md).
 
 <a id="topic-7"></a>
 
 ## Plugin-Entwicklung in einer Vorlage delegieren
 
-PresetAgent erstellt mit `subagents` und `subagent_spawn` einen Agenten. `template` enthält die Asset-URL einer JSON-Vorlage. Plugins deklarieren öffentliche JSON-Assets in `agentTemplates`. Jede Vorlage enthält `role`, `name` und `instructions`. Für die Plugin-Entwicklung gibt es `minirp://assets/minirp.base/agent-plugin`.
+PresetAgent startet mit `subagent_spawn` aus `subagents` einen Subagent. Der Pflichtparameter `template` ist der Asset-URL einer SQLite-Library-Vorlage. Eingebaute Agents verwenden dieselben Datensätze. Die Rolle bestimmt die Berechtigungen. Namen und Anweisungen erweitern sie nicht. Copilot hat die Rolle `copilot`. Deklariere öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die eingebaute Entwicklungsvorlage ist `minirp://assets/minirp.base/agent-plugin`.
 
-Der Skill `agents` liest, bearbeitet und weist Vorlagen zu. Änderungen an Plugin-Vorlagen erzeugen eine Kopie im Preset. Beide Agenten lesen dasselbe Handbuch mit `library` und `read_manual`. Der Abschlussbericht erreicht die Inbox des übergeordneten Agenten.
+PresetAgent ruft `skills["preset-editing"].getContainer({})` auf. Lies `catalog/root` in `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Beim Bearbeiten von `template/root` in `templates/<role>.library` speichert der Host eine Kopie in der aktuellen Vorlage. Beide Agents lesen `read_manual` aus `library`. Der fertige Bericht geht in den Posteingang des übergeordneten Agents.
 
-Mit `send_message` gehen weitere Anweisungen an die Agenten-ID in `to`. `chat_send` veröffentlicht Nachrichten im Chat. Beide Werkzeuge akzeptieren autorisierte Asset-URLs in `attachments` und erteilen Leserechte.
+Sende Folgeanweisungen mit `send_message` und der Subagent-ID als `to`. Veröffentliche Chatnachrichten mit `chat_send`. Beide akzeptieren autorisierte Asset-URLs als `attachments` und gewähren dem Empfänger Lesezugriff.
 
-Erstelle bei Bedarf mit `create_asset` ein Quell-Asset und rufe `plugin_file_add({path, url})` auf. Der Aufruf kopiert die Inhalte in den Entwurf und öffnet die Datei. `plugin_file_close` schließt mit `url` eine einzelne URL und mit `path` alle URLs einer Datei oder eines Verzeichnisses. `path: "."` schließt alle Projektdateien. `plugin_file_remove({path})` entfernt eine Entwurfsdatei. Das Quell-Asset bleibt erhalten. Bei offenen Dateien nennt die Diagnose die Pfade und URLs.
+Erstelle zum Hinzufügen einer Datei ein Asset mit `create_asset`. `skills.containerFS.getFile({container,path,create:true,source})` liefert den FileURL. `open({file})` öffnet einen AssetURL. Schließe ihn danach mit `close({url})`. `remove({file})` entfernt die Entwurfsdatei und erhält das Quell-Asset.
 
-PresetAgent und PluginAgent derselben Vorlage können Asset-URLs austauschen und das Containerverzeichnis `/workspace` gemeinsam nutzen. PresetAgent kann empfangene Entwurfs-Assets lesen und aus dem tatsächlichen Einsatz Änderungen vorschlagen. Der ursprüngliche PluginAgent aktualisiert verknüpfte Quellen und testet erneut. Mit dem Host-Skill `curl` kann er Downloads als Assets speichern oder über den Skill `search` die Werkzeuge `search` und `open_url` mit den konfigurierten Such- und Abrufdiensten sowie lokalem Browser-Fallback aufrufen.
+PresetAgent und PluginAgent derselben Vorlage können Asset-URLs weitergeben und `/workspace` teilen. PresetAgent kann empfangene Entwurfs-Assets lesen und Änderungen vorschlagen. Der ursprüngliche PluginAgent bearbeitet und testet das Projekt. Speichere Downloads mit `curl` oder verwende den Skill `search` mit `search` und `open_url` für die eingerichteten Such- und Abrufdienste mit lokalem Browser als Ausweichweg.
 
-Die erste Bereitstellung gilt nur für die aktuelle Vorlage. Updates behalten den eingestellten Geltungsbereich. Bei einem Deinstallationsauftrag entfernt `plugin_uninstall` das installierte Plugin. Der Projektentwurf bleibt zur Bearbeitung erhalten.
-
-## Mit dem integrierten SDK entwickeln
-
-In der App dient `plugin-dev` zum Bearbeiten, Debuggen und Veröffentlichen von JavaScript-Plugins. Das Thema `sdk` in `read_manual` enthält Typdeklarationen, JavaScript-Hilfsfunktionen und das Manifest-Schema. Verknüpfe `minirp://assets/minirp.library/sdk-runtime` per `plugin_file_add` mit `lib/minirp-sdk.mjs` und importiere es im `.mjs`-Einstiegspunkt. Für die Typprüfung im Entwicklungscontainer kopierst du die SDK-Dateien mit `export_asset` ins Entwicklungsverzeichnis.
+Die Erstinstallation ist auf die aktuelle Vorlage beschränkt. Updates behalten den konfigurierten Bereich. `plugin_uninstall` entfernt das installierte Plugin, der Entwurf bleibt bearbeitbar.

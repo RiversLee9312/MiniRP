@@ -73,7 +73,7 @@ internal static class BuiltInToolCards
                     if (tool == "activate_skill" && fields["skills"] is JsonArray skills)
                         AddField(rows, tool, locale, "items", new JsonArray(skills.OfType<JsonObject>().Select(skill =>
                             (JsonNode?)JsonValue.Create(skill.GetString("display_name", skill.GetString("name")))).ToArray()));
-                    if (tool == "plugin_file_close" && fields["closed"] is JsonArray files)
+                    if (tool is "plugin_file_close" or "close" && fields["closed"] is JsonArray files)
                         AddField(rows, tool, locale, "files", files);
                     if (tool == "inspect_preset")
                     {

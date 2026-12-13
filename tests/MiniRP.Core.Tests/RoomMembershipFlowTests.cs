@@ -100,7 +100,7 @@ public sealed class RoomMembershipFlowTests
             Assert.AreEqual(ada, next.GetString("body").Contains("Fixture private answer.", StringComparison.Ordinal));
             Reply(engine, next, "");
         }
-        var roomDocument = JsonValues.ParseObject(File.ReadAllText(Path.Combine(root, "conversations", preset, room + ".json")));
+        var roomDocument = JsonValues.ParseObject(AtomicFile.Read(Path.Combine(root, "conversations", preset, room + ".json")));
         Assert.HasCount(4, roomDocument.GetObject("ensemble").GetArray("chats"));
         Assert.IsFalse(roomDocument.GetObject("ensemble").ContainsKey("private_chats"));
         Assert.IsFalse(roomDocument.GetArray("messages").Any(item => item.GetString("content") == privateMessage));
@@ -226,7 +226,7 @@ public sealed class RoomMembershipFlowTests
         Reply(engine, await NextWorld(), "The workshop is ready.");
         await Until(engine, "completed", scripts);
 
-        var document = JsonValues.ParseObject(File.ReadAllText(Path.Combine(root, "conversations", preset, room + ".json")))
+        var document = JsonValues.ParseObject(AtomicFile.Read(Path.Combine(root, "conversations", preset, room + ".json")))
             .GetObject("ensemble");
         var archived = document.GetArray("archived_chats").Single();
         Assert.AreEqual(scene, archived.GetString("id"));

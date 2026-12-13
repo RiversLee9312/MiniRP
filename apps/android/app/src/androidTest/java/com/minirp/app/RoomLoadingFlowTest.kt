@@ -193,8 +193,9 @@ class RoomLoadingFlowTest {
                             val field = if (usePluginProgress) "progress" else "percent"
                             when (last.optString("tool_call_id").substringBefore(':')) {
                                 "" -> {
-                                    val code = "const {tools} = await inspect_skill('room-loading'); " +
-                                        "return tools.find(tool => tool.name === 'room_progress').parameters.properties.$field.maximum;"
+                                    val code = "const info = await inspect_skill('room-loading'); " +
+                                        "return (await skills.library.transaction({url:info.documentation,store:'methods'," +
+                                        "operations:[{op:'get',key:'room_progress'}]})).results[0].parameters.properties.$field.maximum;"
                                     tool("exec", JSONObject().put("code", code))
                                 }
                                 "exec" -> {
@@ -482,11 +483,11 @@ class RoomLoadingFlowTest {
         val files = mapOf(
             "index.js" to "globalThis.handlers = {};".toByteArray(),
             "station.png" to background.toByteArray(),
-            "manifest.json" to """
+            "manifest.library" to fixtureManifest(workspace, """
                 {"id":"loading-fixture","packageName":"test.loading_fixture","name":"Loading fixture",
                  "apiVersion":2,"entry":"index.js","presetId":"$preset","roomLoading":{"progress":{"ada":7,"bryn":10}},
                  "assets":[{"id":"station","type":"file","path":"station.png","mimeType":"image/png"}]}
-            """.trimIndent().toByteArray(),
+            """.trimIndent()),
         )
         writeSignedPlugin(workspace, preset, "loading-fixture", files)
     }

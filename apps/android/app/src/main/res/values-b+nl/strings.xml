@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Activiteitenlogboek</string>
     <string name="ensemble_no_trace">Nog geen activiteit</string>
     <string name="ensemble_trace_load_failed">De activiteit kon niet worden geladen.</string>
+    <string name="embedding_model">Embeddingmodel</string>
     <string name="image_description_model">Model voor beeldbeschrijvingen</string>
     <string name="audio_description_model">Model voor audiobeschrijvingen</string>
     <string name="media_description_off">Uit</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Download controleren</string>
     <string name="browser_runtime_extracting">CEF installeren</string>
     <string name="browser_runtime_checking">Browserfuncties controleren</string>
+    <string name="ffmpeg_source">Broncode van FFmpeg en afhankelijkheden op GitHub Releases</string>
     <string name="open_source_licenses">Opensourcelicenties</string>
     <string name="copilot_response">Antwoord van Copilot</string>
     <string name="copilot_status_update">Status van Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Het verhaal gaat verder</string>
     <string name="share_room">Ruimte delen</string>
     <string name="model_media_input">Media-invoer</string>
+    <string name="plugin_credential_id">Referentie-ID</string>
+    <string name="plugin_oauth_client_id">Client-ID</string>
+    <string name="plugin_oauth_scope">OAuth-bereik</string>
+    <string name="plugin_oauth_device_url">URL voor apparaatautorisatie</string>
+    <string name="plugin_oauth_token_url">Token-URL</string>
+    <string name="plugin_oauth_revoke_url">URL voor intrekking</string>
+    <string name="permission_workspace_execute">Opdrachten uitvoeren in de Linux-werkruimte</string>
 </resources>

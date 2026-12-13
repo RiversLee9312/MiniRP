@@ -12,6 +12,7 @@ internal sealed partial class PluginRuntime
         RequireInvocation(invocation);
         var loop = isolates.For(invocation.Package) ?? throw new InvalidOperationException("The plugin is no longer loaded.");
         var isolate = loop.EnsureIsolate(invocation.Package);
+        using var flows = new FlowSession(url => PluginFlow(invocation, url));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, loop.Token, isolate.Token);
         var token = cancellation.Token;
         try { await isolate.Ready.WaitAsync(token); }
@@ -21,6 +22,14 @@ internal sealed partial class PluginRuntime
             throw;
         }
         using var codecs = new AssetCodecs(mediaFiles, port);
+        var preset = invocation.Environment.GetString("preset");
+        using var session = new StorageSession(storage, invocation.Package.StorageKey, name =>
+        {
+            var target = catalog.Current.FirstOrDefault(p => p.PackageName == name && (p.Signed || p.BuiltIn))
+                ?? throw new UnauthorizedAccessException("Unknown recipient.");
+            RequireScope(target, invocation.Environment.GetString("preset"));
+            return target.StorageKey;
+        }, new(preset, key => catalog.Current.Any(p => p.StorageKey == key && (p.Signed || p.BuiltIn) && Available(p, preset))));
         await using var readers = new AssetReaders(TimeProvider.System);
         await using var exchange = new PluginScriptExchange(port, loop, isolate, binary);
         var grantedFiles = new HashSet<string>(StringComparer.Ordinal);
@@ -50,31 +59,40 @@ internal sealed partial class PluginRuntime
                 var output = result["result"];
                 if (output is not null && JsonValues.Serialize(output).Length > 1024 * 1024)
                     throw new InvalidOperationException("Plugin result exceeded 1 MiB.");
-                if (!binary) yield return new(JsonValues.Clone(output));
+                if (!binary)
+                {
+                    if (invocation.ReceiveAssets is { } receive)
+                        output = await receive(session, output, token);
+                    yield return new(JsonValues.Clone(output));
+                }
                 yield break;
             }
             var requests = result.GetArray("requests");
-            if (requests.Count == 0)
+            var replies = flows.Register(result.GetArray("flows"));
+            if (requests.Count > 0)
+                await ReplyToHostRequests(invocation, requests, replies, grantedFiles, readers, session, codecs, exchange, token);
+            if (replies.Count == 0 && binary && result.GetBoolean("ready"))
             {
-                if (!binary || !result.GetBoolean("ready"))
-                    throw new InvalidOperationException("Plugin waited without issuing a host request.");
                 request = new() { ["action"] = "pull" };
                 continue;
             }
-            var replies = await ReplyToHostRequests(invocation, requests, grantedFiles, readers, codecs, exchange, token);
+            await flows.Drain(replies, token);
+            if (replies.Count == 0) throw new InvalidOperationException("Plugin waited without issuing a host request.");
             request = new() { ["action"] = "resume", ["replies"] = replies };
         }
     }
 
-    private static JsonObject StartScript(Invocation invocation, bool binary) => new()
+    private JsonObject StartScript(Invocation invocation, bool binary) => new()
     {
         ["action"] = "start",
         ["payload"] = JsonValues.Serialize(new JsonObject
         {
-            ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
+            ["hostSkills"] = HostSkillBindings(invocation.Package),
+            ["services"] = ServiceBindings(invocation.Package, invocation.Environment.GetString("preset")),
+            ["service"] = invocation.RpcService, ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
             ["environment"] = new JsonObject(invocation.Environment.Where(pair => !pair.Key.StartsWith('_'))
                 .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, JsonValues.Clone(pair.Value)))),
-            ["packageName"] = invocation.Package.PackageName, ["legacy"] = !invocation.Package.UsesActions, ["binary"] = binary,
+            ["packageName"] = invocation.Package.PackageName, ["legacy"] = !invocation.Package.UsesActions, ["viewer"] = invocation.Package.BuiltIn && invocation.Package.Id == "base", ["binary"] = binary,
             ["development"] = invocation.Package.BuiltIn && invocation.Package.Id == "base"
         })
     };
@@ -93,10 +111,9 @@ internal sealed partial class PluginRuntime
             diagnostic.GetString("next_step", "Check the handler error and its fixture or required permissions."), details);
     }
 
-    private async Task<JsonArray> ReplyToHostRequests(Invocation invocation, JsonArray pending, HashSet<string> grantedFiles,
-        AssetReaders readers, AssetCodecs codecs, PluginScriptExchange exchange, CancellationToken token)
+    private async Task ReplyToHostRequests(Invocation invocation, JsonArray pending, JsonArray replies, HashSet<string> grantedFiles,
+        AssetReaders readers, StorageSession session, AssetCodecs codecs, PluginScriptExchange exchange, CancellationToken token)
     {
-        var replies = new JsonArray();
         foreach (var item in pending)
         {
             token.ThrowIfCancellationRequested();
@@ -106,6 +123,7 @@ internal sealed partial class PluginRuntime
             try
             {
                 var args = item.GetObject("args");
+                RequireHostSkill(invocation.Package, method);
                 if (method == "assets.pull")
                 {
                     if (await readers.Pull(args.GetString("handle"), token) is { } bytesRead)
@@ -115,7 +133,7 @@ internal sealed partial class PluginRuntime
                     else reply["result"] = null;
                 }
                 else
-                    reply["result"] = await Api(invocation, method, args, grantedFiles, readers, codecs, token);
+                    reply["result"] = await Api(invocation, method, args, grantedFiles, readers, session, codecs, token);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -134,6 +152,5 @@ internal sealed partial class PluginRuntime
             }
             replies.AddNode(reply);
         }
-        return replies;
     }
 }

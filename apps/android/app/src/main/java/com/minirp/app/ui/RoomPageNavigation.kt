@@ -22,6 +22,16 @@ internal fun RoomPageNavigation(
     model: ChatViewModel,
 ) {
     LaunchedEffect(navigation, model) {
+        for (room in model.copilotFocus) {
+            val current = navigation.currentBackStackEntry ?: continue
+            val live = model.state.value
+            if (live.chatId != room || !live.ensembleCamera || !live.copilot.enabled ||
+                !current.destination.hasRoute<AppRoute.EnsembleChat>() ||
+                current.toRoute<AppRoute.EnsembleChat>().room != room) continue
+            navigation.pushPage(AppRoute.Copilot(room), from = current)
+        }
+    }
+    LaunchedEffect(navigation, model) {
         for (branch in model.roomBranches) {
             if (branch.room == model.state.value.chatId) {
                 navigation.navigate(AppRoute.EnsembleChat(branch.room, branch.conversation)) {

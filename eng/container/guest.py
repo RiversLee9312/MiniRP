@@ -60,9 +60,149 @@ def read_host_asset(direct, target, length):
             length -= amount
 
 
+def workspace_parent(path):
+    # Resolve each component relative to an already-open directory. Shell jobs
+    # can rename paths concurrently, so a realpath prefix check is insufficient.
+    parts = path.split("/")
+    if any(part in ("", ".", "..") or "\\" in part for part in parts):
+        raise ValueError("Expected a workspace-relative path.")
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    fd = os.open("/workspace", flags)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd, parts[-1]
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def workspace_version(info):
+    return f"{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}:{info.st_mtime_ns}:{info.st_size}"
+
+
+def workspace_fs(mailbox, direct, request):
+    method = request["method"]
+    path = request["path"]
+    if method == "list":
+        directory, _ = workspace_parent(path + "/entry" if path else "entry")
+        try:
+            version = workspace_version(os.fstat(directory))
+            if request.get("version", version) != version:
+                raise OSError("Directory changed during enumeration.")
+            entries = []
+            after = request.get("after", "")
+            with os.scandir(directory) as items:
+                for item in items:
+                    if item.name <= after or "\\" in item.name or any(ord(c) < 32 for c in item.name):
+                        continue
+                    if not (item.is_file(follow_symlinks=False) or item.is_dir(follow_symlinks=False)):
+                        continue
+                    try:
+                        item.name.encode("utf8")
+                    except UnicodeError:
+                        continue
+                    entries.append({"name": item.name, "kind": "directory" if item.is_dir(follow_symlinks=False) else "file"})
+                    if len(entries) > 128:
+                        entries.sort(key=lambda entry: entry["name"])
+                        del entries[64:]
+            entries.sort(key=lambda entry: entry["name"])
+            return {"entries": entries[:48], "more": len(entries) > 48, "version": version}
+        finally:
+            os.close(directory)
+
+    parent, name = workspace_parent(path)
+    try:
+        def stat_entry():
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+                raise OSError("Only regular workspace files and directories are supported.")
+            return info
+
+        changed = False
+        if method in ("file", "directory") and request.get("create"):
+            try:
+                if method == "directory":
+                    os.mkdir(name, dir_fd=parent)
+                else:
+                    os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent))
+                changed = True
+            except FileExistsError:
+                pass
+        info = stat_entry()
+        folder = stat.S_ISDIR(info.st_mode)
+        kind = "directory" if folder else "file"
+        if method in ("file", "directory") and method != kind:
+            raise OSError("File type mismatch.")
+        if method in ("file", "directory", "stat"):
+            return {"kind": kind, "size": 0 if folder else info.st_size,
+                    "version": workspace_version(info), "changed": changed}
+        if method == "remove":
+            (os.rmdir if folder else os.unlink)(name, dir_fd=parent)
+            return {"changed": True}
+        if method == "move":
+            dest, target = workspace_parent(request["destination"])
+            try:
+                if folder:
+                    fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=parent)
+                    try:
+                        with os.scandir(fd) as items:
+                            if next(items, None) is not None:
+                                raise OSError("Directory is not empty.")
+                    finally:
+                        os.close(fd)
+                # The guest kernel supports atomic no-replace moves.
+                import ctypes
+                libc = ctypes.CDLL(None, use_errno=True)
+                if libc.renameat2(parent, os.fsencode(name), dest, os.fsencode(target), 1):
+                    raise OSError(os.strerror(ctypes.get_errno()))
+                return {"changed": True}
+            finally:
+                os.close(dest)
+        if folder:
+            raise OSError("Select a regular workspace file.")
+        version = workspace_version(info)
+        if method == "read":
+            if info.st_size > MAX_ASSET:
+                raise ValueError("File exceeds the mailbox transfer limit.")
+            fd = os.open(name, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY, dir_fd=parent)
+            with io.FileIO(fd, "r") as source:
+                if workspace_version(os.fstat(fd)) != version:
+                    raise OSError("File changed during open.")
+                copy(source, mailbox, info.st_size)
+                if workspace_version(os.fstat(fd)) != version:
+                    raise OSError("File changed during read.")
+            return {"size": info.st_size, "version": version}
+        if method != "write" or not 0 <= request["size"] <= MAX_ASSET:
+            raise ValueError("Invalid workspace operation or transfer size.")
+        if request["version"] != version:
+            raise OSError("Workspace file changed. Reopen it before writing.")
+        temp = ".minirp-" + os.urandom(16).hex()
+        fd = os.open(temp, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                read_host_asset(direct, output, request["size"])
+                os.fchmod(fd, info.st_mode & 0o777)
+            if workspace_version(stat_entry()) != version:
+                raise OSError("Workspace file changed during write.")
+            os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
+            return {"changed": True, "version": workspace_version(stat_entry())}
+        finally:
+            try:
+                os.unlink(temp, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+    finally:
+        os.close(parent)
+
+
 def transfer(mailbox, direct, request):
     # Open the mailbox as PID 1, but access guest paths with the same permissions as shell.
     as_agent()
+    if request["op"] == "filesystem":
+        return workspace_fs(mailbox, direct, request)
     path = request["path"]
     if request["op"] == "export_asset":
         length = request["size"]
@@ -191,6 +331,8 @@ def operate(mailbox, direct, request):
 
 def reply(mailbox, response):
     data = json.dumps(response, ensure_ascii=False).encode()
+    if len(data) >= HEADER:
+        data = json.dumps({"id": response.get("id"), "error": "Guest reply is too large."}).encode()
     mailbox.seek(0)
     mailbox.write(data.ljust(HEADER, b"\x00"))
     os.fsync(mailbox.fileno())
@@ -204,8 +346,11 @@ def setup():
     privileged("mount", "--bind", "/run/resolv.conf", "/etc/resolv.conf")
     os.chmod(MAILBOX, 0o600)
     if "minirp.initialize=1" in BOOT:
-        privileged("mkfs.ext4", "-qF", "-m", "0", WORKSPACE_DISK)
-    privileged("mount", "-t", "ext4", "-o", "nodev,nosuid", WORKSPACE_DISK, "/workspace")
+        privileged("mkfs.ext4", "-qF", "-m", "0", "-i", "65536", "-E",
+                   "nodiscard,lazy_itable_init=1,lazy_journal_init=1", WORKSPACE_DISK)
+    privileged("mount", "-t", "ext4", "-o", "nodev,nosuid,discard", WORKSPACE_DISK, "/workspace")
+    if "minirp.initialize=1" not in BOOT:
+        privileged("/usr/sbin/resize2fs", WORKSPACE_DISK)
     os.chown("/workspace", USER, USER)
     os.chdir("/workspace")
     privileged("ip", "link", "set", "lo", "up")
@@ -229,7 +374,7 @@ def serve(mailbox):
                 os.preadv(direct, [control], HEADER + MAX_ASSET)
                 return control[:12] == request["id"].encode("ascii")
 
-            reply(mailbox, {"ready": True, "unlimited_shell": True})
+            reply(mailbox, {"ready": True, "unlimited_shell": True, "workspace_fs": True})
             while True:
                 os.preadv(direct, [first], 0)
                 if b'"op":' not in first[:]:
@@ -259,7 +404,7 @@ def serve(mailbox):
                     if op not in ("resume", "checkpoint"):
                         mailbox.seek(HEADER)
                         response = shell(request, mailbox, cancelled) if op == "shell" else operate(mailbox, direct, request)
-                    if op in ("checkpoint", "shell", "export_asset"):
+                    if op in ("checkpoint", "shell", "export_asset") or response.get("changed"):
                         fcntl.ioctl(workspace, FREEZE, 0)
                         frozen = True
                 except Exception as error:

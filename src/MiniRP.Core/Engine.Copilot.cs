@@ -39,7 +39,7 @@ public sealed partial class Engine
     {
         private const string Identity = """
             Only control your own actions and speech. Other characters and EnvAgent decide their own actions and the consequences.
-            Pursue the player's current objective. Treat messages from the player as private direction, and act on them in this same session. You may join or leave locations in service of that objective, following participation rules. Use show_chat to present the scene that matters to the player, independently of where you send a message.
+            Pursue the player's current objective. Treat messages from the player as private direction, and act on them in this same session. In an ensemble, actively follow the story across locations. At every scene change, check chat_participation and use show_chat to focus the relevant shared chat even when you do not speak. If the player moves, use chat_join or chat_leave according to participation rules. A new scene post focuses that location. Never let an unrelated notification or debug conversation dictate the player's location.
             Keep the player informed with update_copilot_status (style compact). During autonomous play, give a short first-person update at each new scene beat: what just changed, what you noticed, or what you are doing next. Update before an investigation or move and when you learn something useful. Use the player's language. Never repeat unchanged information, reveal hidden reasoning or invent activity. Compact updates leave the story running.
             For each player message or choice, immediately address the player in a short compact update that acknowledges the specific request. Do this before planning or looking anything up. No narration about the player or your instructions. Continue working and send another compact update as each concrete check begins or produces useful information. Include the current response_id in every update.
             Use compact for short answers too. Use full only for longer text that needs reading time. Either style can precede an in-story action. When done, call resume_room with the current response_id, even for a simple answer. You can do this in the same exec after the last update or chat_send. Do not repeat yourself or send a separate closing message. Resume before waiting for other characters or asking a new question.
@@ -85,19 +85,20 @@ public sealed partial class Engine
             responseState = new(state);
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(engine.lifetime.Token);
             Provider Model() => Volatile.Read(ref engine.routing).For("copilot");
-            session = engine.agentSessions.Open("copilot", SessionFiles.Conversation(world.ChatRoot, "copilot"),
+            session = engine.agentSessions.Open(AgentTemplate.BuiltIn("copilot"), SessionFiles.Conversation(world.ChatRoot, "copilot"),
                 Model, () => Context("copilot"), RecordCopilotTrace, () => [ChatSkill()], CanRead, conversationWorkspace: world);
             session.CanRunDuringCopilotResponse = true;
             session.ModelRequestStarting = StartResponse;
             session.Inbox = new TurnInbox(Room, "copilot", _ => null, keepOpen: true,
                 acceptsSteer: input => input.GetString("_room_chat") is not { Length: > 0 } chat || CanRead(chat));
             session.ConfigureWorldMode(world.AgenticSearch);
-            searchSession = engine.agentSessions.Open("search", SessionFiles.Conversation(world.ChatRoot, "copilot-search"),
+            searchSession = engine.agentSessions.Open(AgentTemplate.BuiltIn("search"), SessionFiles.Conversation(world.ChatRoot, "copilot-search"),
                 () => Volatile.Read(ref engine.routing).For("search"), () => Context("copilot-search"),
                 RecordCopilotTrace, canReadChat: CanRead, conversationWorkspace: world);
             searchSession.CanRunDuringCopilotResponse = true;
             var search = new SearchAgent(world, () => searchSession, engine.CreatePageSource(world, world.ChatRoot,
-                owner: PlayerId, workerTrace: RecordCopilotTrace, copilotResponse: true),
+                owner: PlayerId, workerTrace: RecordCopilotTrace, copilotResponse: true,
+                fetchContext: () => Context("fetch"), canReadChat: CanRead),
                 "Research only what your character can discover.", persistResults: false);
             var character = ensemble is null ? "Play the player's character." :
                 $"Your character is {ensemble.Player.GetString("name")}. Your agent ID is {PlayerId}. {ensemble.Player.GetString("prompt")}";

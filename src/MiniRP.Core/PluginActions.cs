@@ -46,10 +46,12 @@ internal static class PluginActions
 
     internal static bool DeclaresEvent(JsonObject manifest, Address address) =>
         address.Kind != "hooks" && address.Package == PluginUrls.CanonicalPackage(manifest.GetString("packageName")) &&
-        manifest.GetObject("actions").GetArray("events").Any(item => JsonValues.GetText(item) == address.Id);
+        (manifest.GetObject("actions").GetArray("events").Any(item => JsonValues.GetText(item) == address.Id) ||
+         PluginSkillExports.HookSpec(manifest, address.Id) is not null);
 
     internal static void Validate(JsonObject manifest)
     {
+        PluginRpc.Validate(manifest);
         var actions = manifest.GetObject("actions");
         foreach (var (id, handler) in actions.GetObject("handlers"))
         {
@@ -66,7 +68,12 @@ internal static class PluginActions
             var address = Parse(source);
             if (address.Kind == "hooks") throw new InvalidDataException("Subscriptions must reference event sources.");
             if (!subscriptions.Add(address.Url)) throw new InvalidDataException("Duplicate subscription to the same event source.");
-            BindRequired(manifest, JsonValues.GetText(handler));
+            if (handler is not JsonObject { Count: 2 } listener)
+                throw new InvalidDataException("A static listener must name a local Action returning Promise<void>.");
+            var (package, service) = PluginRpc.Parse(listener.GetString("service"));
+            var method = actions.GetObject("services").GetObject(service).GetObject("methods")[listener.GetString("method")];
+            if (package != manifest.GetString("packageName") || method.GetObject("returns").GetString("type") != "null")
+                throw new InvalidDataException("A static listener must name a local Action returning Promise<void>.");
         }
     }
 }

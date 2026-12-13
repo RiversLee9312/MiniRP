@@ -15,6 +15,13 @@
     function invocation() {
         let nextId = 0;
         const pending = new Map();
+        const flowRequests = [];
+        const flows = createFlows((url, mode, reader) => new Promise((resolve, reject) => {
+            if (closed) throw new Error("Plugin call is closed.");
+            const id = ++nextId;
+            pending.set(id, { resolve, reject });
+            flowRequests.push({ id, url, mode, reader });
+        }));
         const assetHandles = new WeakMap();
         const hostFailures = new WeakMap();
         const requests = [];
@@ -79,10 +86,27 @@
         return freeze({
             start(payload) {
                 const info = parse(payload);
-                const api = freeze({
+                const storage = createStorageApi(call);
+                const groups = freeze({
+                    skills: freeze({
+                        list: () => call("skills.list", {}),
+                        async open(url) {
+                            const info = (await call("skills.list", {})).find(item => item.url === url);
+                            if (!info) throw new Error("Skill unavailable.");
+                            if (url.startsWith("minirp://skills/minirp.api/")) return surface[info.name];
+                            return groups.actions.stub(info.service);
+                        }
+                    }),
+                    storage: freeze({ ...storage.storage, workspace: () => call("storage.workspace", {}) }),
+                    workspace: freeze({
+                        shell: (container, command, options = {}) => call("workspace.shell", {
+                            container, command, seconds: options.seconds, memory_mib: options.memoryMiB,
+                        }),
+                    }),
+                    containerFS: storage.containerFS,
+                    library: storage.library,
                     environment: freeze(info.environment),
-                    harness: bind("harness", ["getSessionInfo", "readSession", "readChat", "listPresets", "listChats", "listRooms", "readRoom", "createChat", "createRoom", "createPreset", "send", "steer", "insertSystemMessage", "createTemporarySession", "runTemporary", "closeTemporary", "renameChat", "renameRoom", "generateTitle", "getPreset", "getWorldDate", "setWorldDate", "setSearchMode", "setPrompt", "branchChat", "generate"]),
-                    state: bind("state", ["get", "set"]),
+                    harness: bind("harness", ["getSessionInfo", "readSession", "readChat", "listPresets", "listChats", "listRooms", "readRoom", "createChat", "createRoom", "createPreset", "send", "steer", "insertSystemMessage", "createTemporarySession", "runTemporary", "closeTemporary", "renameChat", "renameRoom", "generateTitle", "getWorldDate", "setWorldDate", "branchChat", "generate"]),
                     ...(info.development ? {
                         development: bind("development", ["run"]),
                         manual: bind("manual", ["read"]),
@@ -100,22 +124,42 @@
                             },
                         }),
                     } : {}),
-                    db: bind("db", ["get", "put", "patch", "delete", "list", "search"]),
-                    http: bind("http", ["request"]),
+                    network: bind("network", ["curl"]),
                     picker: bind("picker", ["media", "file"]),
                     attachments: freeze({
                         open: ({ id }) => openContent("attachments.open", { id }),
                         ...(info.legacy ? bind("attachments", ["read"]) : {}),
                     }),
-                    settings: bind("settings", ["get"]),
-                    secretStorage: freeze({
-                        getSecret: (id) => call("secretStorage.get", { id }),
-                        async setSecret(id, secret) { await call("secretStorage.set", { id, secret }); },
-                        listSecrets: () => call("secretStorage.list", {}),
-                        async deleteSecret(id) { await call("secretStorage.delete", { id }); },
+                    secrets: bind("secrets", ["status", "authorize", "poll", "refresh", "request", "revoke"]),
+                    hooks: freeze({
+                        source(url) {
+                            const service = info.services[url];
+                            if (!service?.emit) throw new Error("Only the owner may emit to this service.");
+                            const fields = Object.create(null);
+                            for (const [name, source] of Object.entries(service.hooks))
+                                fields[name] = freeze({ async emit(data) {
+                                    await call("hooks.source", { url: source, data });
+                                }});
+                            return freeze(fields);
+                        },
+                        stateFlow: flows.stateFlow,
+                        sharedFlow: flows.sharedFlow
                     }),
-                    actions: bind("actions", ["invoke", "publish", "publishOutput"]),
+                    actions: freeze({
+                        ...bind("actions", ["publishOutput"]),
+                        stub(url) {
+                            if (!info.services[url]?.read) throw new Error("Action unavailable.");
+                            const service = info.services[url];
+                            const target = Object.create(null);
+                            for (const method of service.methods)
+                                target[method] = (input = {}) => call("actions.call", { url, method, input });
+                            for (const [name, source] of Object.entries(service.hooks))
+                                target[name] = flows.field(source);
+                            return freeze(target);
+                        },
+                    }),
                     assets: freeze({
+                        ...storage.assets,
                         url(id) {
                             if (typeof id !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(id)) throw new TypeError("Invalid asset ID.");
                             return "minirp://assets/" + info.packageName + "/" + id;
@@ -135,19 +179,22 @@
                         },
                         read: (url, options = {}) => call("text.read", { ...options, url }),
                     }),
-                    image: freeze({
-                        metadata: (url) => call("codecs.image_metadata", { url }),
-                        preview: (url, options = {}) => openContent("codecs.image_preview", { ...options, url }),
-                        decode: (url) => openContent("codecs.image_decode", { url }),
-                        encode: (url, options = {}) => openContent("codecs.image_encode", { ...options, url }),
-                    }),
-                    media: freeze({
-                        videoMetadata: (url) => call("codecs.video_metadata", { url }),
-                        decodeFrame: (url, options = {}) => openContent("codecs.video_frame", { ...options, url }),
-                        decodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
-                        encodeVideo: (url, options = {}) => openContent("codecs.video_encode", { ...options, url }),
-                        encodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
-                    }),
+                    media: bind("media", ["ffmpeg", "ffprobe"]),
+                    ...(info.viewer ? {
+                        image: freeze({
+                            metadata: (url) => call("codecs.image_metadata", { url }),
+                            preview: (url, options = {}) => openContent("codecs.image_preview", { ...options, url }),
+                            decode: (url) => openContent("codecs.image_decode", { url }),
+                            encode: (url, options = {}) => openContent("codecs.image_encode", { ...options, url }),
+                        }),
+                        viewer: freeze({
+                            videoMetadata: (url) => call("codecs.video_metadata", { url }),
+                            decodeFrame: (url, options = {}) => openContent("codecs.video_frame", { ...options, url }),
+                            decodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
+                            encodeVideo: (url, options = {}) => openContent("codecs.video_encode", { ...options, url }),
+                            encodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
+                        }),
+                    } : {}),
                     pdf: freeze({
                         metadata: (url) => call("codecs.pdf_metadata", { url }),
                         renderPage: (url, options = {}) => openContent("codecs.pdf_page", { ...options, url }),
@@ -155,7 +202,31 @@
                     }),
                     ...(info.legacy ? { url: bind("url", ["open"]) } : {}),
                 });
+                const surface = Object.create(null);
+                surface.environment = groups.environment;
+                for (const [name, methods] of Object.entries(info.hostSkills)) {
+                    const implementation = groups[name];
+                    const exported = Object.create(null);
+                    for (const method of methods) {
+                        if (!Object.hasOwn(implementation, method) || typeof implementation[method] !== "function")
+                            throw new Error("Missing host Skill method: " + name + "." + method);
+                        exported[method] = implementation[method];
+                    }
+                    surface[name] = freeze(exported);
+                }
+                if (info.development) {
+                    for (const name of ["development","manual","subagents","assetEdit","research","assetView","viewer","image"])
+                        surface[name] = groups[name];
+                }
+                const api = freeze(surface);
                 Promise.resolve().then(() => {
+                    if (info.service) {
+                        const service = globalThis.services?.[info.service];
+                        if (!service || !Object.hasOwn(service, info.handler) || typeof service[info.handler] !== "function")
+                            throw new Error("Missing service method: " + info.handler);
+                        const { sender, agent } = info.event;
+                        return service[info.handler](info.event.arguments, api, freeze({sender, agent}));
+                    }
                     const handler = globalThis.handlers?.[info.handler];
                     if (typeof handler !== "function") throw new Error("Missing plugin handler: " + info.handler);
                     return handler(freeze(info.event), api);
@@ -171,7 +242,8 @@
                 }).catch(fail);
             },
             reply(payload, chunk) {
-                const { id, result, error, diagnostic } = parse(payload);
+                const reply = parse(payload);
+                const { id = reply.flow, result, error, diagnostic } = reply;
                 const responder = pending.get(id);
                 if (!responder) throw new Error("Unknown plugin API request");
                 pending.delete(id);
@@ -179,7 +251,7 @@
                     const failure = new Error(error);
                     if (diagnostic) hostFailures.set(failure, diagnostic);
                     responder.reject(failure);
-                } else responder.resolve(chunk ?? result);
+                } else responder.resolve(reply.flow ? reply : chunk ?? result);
             },
             pull() {
                 state = {};
@@ -212,7 +284,9 @@
                 bytes = undefined;
                 return chunk;
             },
-            poll() { return stringify({ ...state, requests: requests.splice(0) }); }
+            poll() {
+                return stringify({ ...state, requests: requests.splice(0), flows: flowRequests.splice(0) });
+            }
         });
     }
 

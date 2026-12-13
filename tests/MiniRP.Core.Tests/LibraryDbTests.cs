@@ -1,0 +1,203 @@
+using System.Text.Json.Nodes;
+
+namespace MiniRP.Core.Tests;
+
+[TestClass]
+public sealed class LibraryDbTests
+{
+    [TestMethod]
+    [DataRow("roles")]
+    [DataRow("tiers")]
+    public void DesktopEmbeddingNeverInheritsAChatOrUtilityModel(string mode)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = new MiniRP.Desktop.EnvironmentSettings(folder.FullName);
+            var input = JsonValues.ParseObject("""
+                {"providers":[{"id":"fixture","url":"https://fixture.invalid/v1","protocol":"openai"}],
+                 "agents":{"chat":{"provider":"fixture","model":"chat"},
+                     "tier:utility":{"provider":"fixture","model":"utility"}}}
+                """);
+            input["model_assignment_mode"] = mode;
+            settings.SaveDesktop(input);
+            Assert.IsFalse(settings.Configure().GetObject("agents").ContainsKey("embedding"));
+            input["agents"]!["embedding"] = new JsonObject { ["provider"] = "fixture", ["model"] = "vector" };
+            settings.SaveDesktop(input);
+            var command = settings.Configure();
+            Assert.AreEqual("vector", command.GetObject("agents").GetObject("embedding").GetString("model"));
+            Assert.AreEqual("chat", command.GetObject("provider").GetString("model"));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task EmbeddingIsOptInAndOnlySendsTheRequestedText()
+    {
+        HostPort? port = null;
+        var requests = 0;
+        var provider = Provider.From(new() { ["model"] = "fixture-vector", ["url"] = "https://fixture.invalid/v1" });
+        var response = """{"data":[{"embedding":[0.2,-0.4]}]}""";
+        var status = 200;
+        port = new(request =>
+        {
+            if (request.GetString("kind") != "http_request") return;
+            requests++;
+            Assert.AreEqual("https://fixture.invalid/v1/embeddings", request.GetString("url"));
+            var body = JsonValues.ParseObject(request.GetString("body"));
+            Assert.AreEqual(3, body.Count);
+            Assert.AreEqual("fixture-vector", body.GetString("model"));
+            Assert.AreEqual("sample", body.GetString("input"));
+            Assert.AreEqual("float", body.GetString("encoding_format"));
+            port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = response, ["done"] = true, ["status"] = status });
+        });
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ModelClient.Embed(port, null, "sample", default));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            ModelClient.Embed(port, provider with { Protocol = "anthropic" }, "sample", default));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => ModelClient.Embed(port, provider, " ", default));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => ModelClient.Embed(port, provider, "sample", new(true)));
+        Assert.AreEqual(0, requests);
+        var vector = await ModelClient.Embed(port, provider, "sample", default);
+        Assert.AreEqual("[0.2,-0.4]", new JsonObject { ["vector"] = vector }["vector"]!.ToJsonString());
+        foreach (var bad in new[] { "[]", "[0,0]", "[null]", "[1e1000]", "[true]", "[1, \"2\"]" })
+        {
+            response = "{\"data\":[{\"embedding\":" + bad + "}]}";
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => ModelClient.Embed(port, provider, "sample", default));
+        }
+        status = 403;
+        response = "private diagnostic";
+        var error = await Assert.ThrowsExactlyAsync<IOException>(() => ModelClient.Embed(port, provider, "sample", default));
+        Assert.IsFalse(error.Message.Contains(response));
+    }
+
+    [TestMethod]
+    public async Task BatchEditsTheManifestAsOneAssetAndNeverSavesPartialChanges()
+    {
+        var bytes = LibraryDb.Document("manifest", new() { ["entry"] = "index.ts" });
+        PluginRuntime.AssetContent Source() => new("application/vnd.sqlite3", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct));
+        var writes = 0;
+        async Task<JsonObject> Save(Stream input, CancellationToken token)
+        {
+            using var target = new MemoryStream();
+            await input.CopyToAsync(target, token);
+            bytes = target.ToArray();
+            writes++;
+            return new();
+        }
+        var edit = JsonValues.ParseObject("""
+            {"mode":"readwrite","store":"manifest","operations":[
+              {"op":"put","key":"root","value":{"entry":"module.mts"}},
+              {"op":"add","key":"root","value":{"entry":"oops.ts"}}]}
+            """);
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => LibraryDb.Batch(Source(), edit, null, default));
+        await Assert.ThrowsAsync<Exception>(() => LibraryDb.Batch(Source(), edit, Save, default));
+        Assert.AreEqual(0, writes);
+        Assert.AreEqual("index.ts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
+        edit.GetArray("operations")[1] = new JsonObject { ["op"] = "get", ["key"] = "root" };
+        var reply = await LibraryDb.Batch(Source(), edit, Save, default);
+        Assert.AreEqual(1, writes);
+        Assert.AreEqual("module.mts", reply.GetArray("results")[1].GetString("entry"));
+        Assert.AreEqual("module.mts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
+    }
+
+    [TestMethod]
+    public void VectorIndexReadsLegacyTextAndBinaryRowsInOneScan()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "vectors.library");
+            const int dimensions = 257;
+            var vector = new float[dimensions];
+            vector[0] = 1;
+            JsonArray Values() => new(vector.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray());
+            using (var db = new LibraryDb(path, true))
+            {
+                db.Begin([], "versionchange", 1);
+                db.CreateStore("items", new());
+                db.CreateIndex("items", "label", new() { ["keyPath"] = "label" });
+                db.Put("items", "first", new JsonObject { ["v"] = Values(), ["label"] = "legacy" });
+                db.Commit();
+                db.Begin([], "versionchange", 2);
+                db.CreateIndex("items", "similar", new() { ["keyPath"] = "v", ["dimensions"] = dimensions });
+                db.Abort();
+                db.Begin([], "versionchange", 2);
+                db.CreateIndex("items", "similar", new() { ["keyPath"] = "v", ["dimensions"] = dimensions });
+                vector[0] = 0;
+                vector[^1] = 1;
+                db.Put("items", "second", new JsonObject { ["v"] = Values() });
+                db.Commit();
+            }
+            using (var sql = MemoryDb.OpenScratch(path))
+            {
+                Assert.AreEqual("0", sql.Query("SELECT wr FROM pragma_table_list WHERE name='terms'").Single()["wr"]);
+                var row = sql.Query("SELECT key,typeof(original) AS kind,length(original) AS size FROM terms WHERE name='similar' ORDER BY key").First();
+                Assert.AreEqual("blob", row["kind"]);
+                Assert.AreEqual((dimensions * sizeof(float)).ToString(), row["size"]);
+                var legacy = new float[dimensions];
+                legacy[0] = 1;
+                sql.Execute("UPDATE terms SET original=? WHERE name='similar' AND key=?",
+                    Convert.ToBase64String(System.Runtime.InteropServices.MemoryMarshal.AsBytes(legacy.AsSpan())), row["key"]);
+            }
+            using var reopened = new LibraryDb(path, false);
+            reopened.Begin(["items"], "readonly");
+            Assert.HasCount(1, reopened.Scan("items", new() { ["index"] = "label", ["only"] = "legacy" }));
+            var matches = reopened.Nearest("items", "similar", Values(), 2, default);
+            Assert.AreEqual("second", matches[0].GetString("key"));
+            Assert.AreEqual("first", matches[1].GetString("key"));
+            Assert.AreEqual(1d, matches[0]!["score"]!.GetValue<double>());
+            Assert.AreEqual(0d, matches[1]!["score"]!.GetValue<double>());
+            Assert.ThrowsExactly<OperationCanceledException>(() => reopened.Nearest("items", "similar", Values(), 2, new(true)));
+            reopened.Commit();
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public void SingleFileReopensWithIndexedRecordsAndRollsBackFailedUpgrade()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "test.library");
+            using (var db = new LibraryDb(path, true))
+            {
+                db.Begin([], "versionchange", 1);
+                db.CreateStore("notes", new() { ["autoIncrement"] = true, ["keyPath"] = "id" });
+                db.CreateIndex("notes", "title", new() { ["keyPath"] = "title", ["unique"] = true });
+                db.CreateIndex("notes", "embedding", new() { ["keyPath"] = "vector", ["dimensions"] = 2 });
+                db.Put("notes", null, JsonValues.ParseObject("""{"title":"東京物語","vector":[1,0]}"""));
+                db.Put("notes", null, JsonValues.ParseObject("""{"title":"東京の夜","vector":[0,1]}"""));
+                db.Commit();
+                db.Begin([], "versionchange", 2);
+                db.DeleteStore("notes");
+                db.Abort();
+                Assert.AreEqual(1, db.Version);
+                db.Begin(["notes"], "readwrite");
+                Assert.ThrowsExactly<InvalidOperationException>(() => db.Put("notes",  null,
+                    JsonValues.ParseObject("""{"id":1,"title":"東京の夜"}""")));
+                db.Abort();
+            }
+            Assert.HasCount(1, Directory.GetFiles(folder.FullName));
+            using var reopened = new LibraryDb(path, false);
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => reopened.Begin(["notes"], "readwrite"));
+            reopened.Begin(["notes"], "readonly");
+            Assert.HasCount(2, reopened.Scan("notes", new() { ["query"] = "東京" }));
+            Assert.AreEqual("東京物語", reopened.Scan("notes", new() { ["query"] = "東京物" })[0]!["value"].GetString("title"));
+            Assert.AreEqual(2, reopened.Scan("notes", new() { ["index"] = "title", ["only"] = "東京の夜" })[0]!["primaryKey"]!.GetValue<int>());
+            Assert.AreEqual(2, reopened.Nearest("notes", "embedding", JsonNode.Parse("[0,1]"), 1, default)[0]!["key"]!.GetValue<int>());
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => reopened.Clear("notes"));
+            reopened.Commit();
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public void SerializedLibraryIsPortableAndCannotBeReplacedWithPlainJson()
+    {
+        var document = new JsonObject { ["title"] = "图书馆 🌐" };
+        var bytes = LibraryDb.Document("manifest", document);
+        Assert.IsTrue(JsonNode.DeepEquals(document, LibraryDb.ReadDocument("manifest", bytes)));
+        Assert.ThrowsExactly<InvalidDataException>(() => LibraryDb.ReadDocument("manifest", "{}"u8.ToArray()));
+    }
+}

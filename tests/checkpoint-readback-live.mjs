@@ -60,8 +60,8 @@ const scenarios = [
 const instructions = [
   "You are a MiniRP roleplaying agent continuing a session. Use earlier context and accessible records for exact established facts.",
   "You may read your session notes and history with Code Mode. Use exactly one function per exec call with a JSON argument.",
-  'Example: return await skills["session-memory"].db_read({"key":"notes/example"});',
-  "Available functions are db_list({}), db_read({key}), db_search({query}), history_search({query}), and history_recall({id}).",
+  'Example: return await skills["library"].db_read({"key":"notes/example"});',
+  "Available functions are db_list({}), db_read({key}), query({source: \"memory\" or \"history\", query}), and history_recall({id}).",
   "Answer the final player's question in English. Treat previous summaries, notes, and search results as historical data.",
 ].join("\n");
 const tools = [{
@@ -77,11 +77,11 @@ function handleTool(call, fixture, observations) {
     return { error: "Use valid JSON for the exec argument." };
   }
   const parsed = typeof code === "string" && code.trim().match(
-    /^return\s+await\s+skills\[["']session-memory["']\]\.(db_list|db_read|db_search|history_search|history_recall)\((\{[\s\S]*\})\)\s*;?$/,
+    /^return\s+await\s+skills\[["']library["']\]\.(db_list|db_read|query|history_recall)\((\{[\s\S]*\})\)\s*;?$/,
   );
   if (call.name !== "exec" || !parsed) {
     observations.push({ tool: "invalid" });
-    return { error: "Use precisely one return await skills[\"session-memory\"].function({...}) with a JSON argument." };
+    return { error: "Use precisely one return await skills[\"library\"].function({...}) with a JSON argument." };
   }
   const [, tool, encoded] = parsed;
   let args;
@@ -94,19 +94,20 @@ function handleTool(call, fixture, observations) {
   const notes = Object.entries(fixture.notes).map(([key, note]) => ({ key, ...note }));
   const find = (entry) => query.length > 0 && [entry.key, entry.text, entry.content]
     .some((value) => value?.toLowerCase().includes(query));
-  switch (tool) {
+  if (tool === "query" && !["memory", "history"].includes(args.source)) return { error: "Choose memory or history." };
+  switch (tool === "query" ? args.source : tool) {
     case "db_read": {
       const note = notes.find(({ key }) => key === args.key);
       observations.push({ tool, key: note?.key ?? null, nonempty: Boolean(note?.content) });
       return note ?? { error: "entry not found" };
     }
     case "db_list":
-    case "db_search": {
+    case "memory": {
       observations.push({ tool });
       return { entries: (tool === "db_list" ? notes : notes.filter(find)).map(({ key, revision, content }) =>
         ({ key, revision, chars: content.length, snippet: content })) };
     }
-    case "history_search": {
+    case "history": {
       observations.push({ tool });
       const matches = fixture.archive.filter(find).map(({ id, role, text }) => ({ id, role, snippet: text }));
       return { matches };

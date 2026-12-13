@@ -1,25 +1,24 @@
 # Actions、Assets 与平台 I/O
 
-插件对外通过 Action URL 提供调用入口，通过 Asset URL 提供资源。Skill 给模型暴露的工具可以引用已声明的 Action URL。插件直接调用该 URL 时走普通 Action 授权。
-
 ## Actions
 
-- Hook URL 为 `minirp://hooks/<packageName>/<id>`。
-- 事件源 URL 为 `minirp://hooks/<packageName>/<id>`。只有声明它的包可以发布。
+服务必须由有文档的 Skill 导出。请先阅读[声明、授权和调用示例](foundations.md)，再查阅[内置 Skill 索引](host-skills.md)。未导出的内部处理函数不会接受来自其他插件的调用。
 
-MiniRP 生成 `minirp://` URL。旧签名包中的 `minichat://` 地址仍可用，Actions 可以跨这两种写法匹配同一个事件源。第三方包的 `packageName` 和证书仍是其身份。
-- 订阅者和被调用方各用自己的权限。`event.sender` 由宿主填写，值为发起方包名。`event.url` 是本次调用的 Hook 或事件源 URL，`event.name` 分别为 `actions.invoke` 或 `actions.publish`。
-- 二进制资源通过 `event.assets` 的命名 URL 引用传递。接收方打开 URL 时按自身身份校验访问权限。普通 JSON Hook 入参适用宿主各自的事件结构。
+## Hooks
+
+服务在 Stub 上提供只读的流字段。字段的地址是 `minirp://hooks/<packageName>/<id>`。静态订阅在 `actions.subscriptions` 中绑定本包声明的 Action。宿主校验导出该字段的 Skill 和接收方的权限。旧地址可匹配同一事件源，旧插件需要先迁移。
 
 | API | 参数与结果 |
 | --- | --- |
-| `actions.invoke({url, assets?})` | 触发自己或其他插件声明的 Hook。返回 `{accepted:true}`，表示已入队。目标不可用、URL 无效、资源访问不满足或队列满时拒绝。 |
-| `actions.publish({url, assets?})` | 发布自己声明的事件。返回 `{accepted:true, subscribers}`，计数是成功加入队列的订阅者数。 |
+| `actions.stub(url)` | 获取服务的 Stub。方法返回 Promise，流字段支持 `current()` 查看和 `next()` 等待。 |
+| `hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
+| `hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
+| `hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
 | `actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{asset_url, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
 | `assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
 | 平台 Action | 内置设置可打开 `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins`，由客户端路由。 |
 
-Actions 是异步投递。需要回复时在协议里约定第二个 Hook 或事件源，先发布数据 Asset，再把 URL 传给接收方。嵌套转发最多 8 层。
+发布通知的 Promise 只确认入队。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
 
 ### 长工具输出
 
@@ -44,15 +43,18 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 
 ### 监听 Asset 变更
 
-在 Asset 声明中设置 `listenable: true`，并将 `changeEvent` 指向本包 `actions.events` 已声明的 Event URL。每个 Asset 使用独立的变更事件源。监听方在 `actions.subscriptions` 将该 Event URL 绑定到自己声明的 Hook URL。所有者也可以用同样的方式订阅。
+在 Asset 声明中设置 `listenable: true`，并将 `changeEvent` 指向本包的事件源 URL。只供包内使用的事件可在 `actions.events` 中声明，跨插件事件必须由 Skill 的服务声明。每个 Asset 使用独立的变更事件源。监听方在 `actions.subscriptions` 将该 URL 绑定到本包 Skill 的 Action。所有者也可以用同样的方式订阅。以下片段使用 `index.ts` 中 `Notes` 接口的 `refresh` 方法，并由本包的 Skill 导出 `minirp://actions/com.example.notes/notes`。
 
 ```json
 {
   "actions": {
     "events": ["notes-changed"],
-    "handlers": { "refresh": "refresh" },
+    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": {
+        "service": "minirp://actions/com.example.notes/notes",
+        "method": "refresh"
+      }
     }
   },
   "assets": [{
@@ -65,7 +67,7 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 
 宿主在可写 Asset 的新版本提交成功后投递 `asset.changed`。动态 Asset 的所有者可以在更新数据后调用 `await api.assets.notifyChanged(api.assets.url("summary"))`。只有声明的动态 Asset 可手动通知。该事件源由宿主生成事件。
 
-Hook 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。写入的原因是 `write`，并带新内容的 `size`。动态通知的原因是 `invalidate`。事件携带资源 URL，读取时会取得对应预设的当前内容。宿主使用变更发生时的预设和语言投递，只允许该预设中获准读取 Asset 的订阅方接收。通知使用有界事件队列，队列满时跳过该订阅方。`notifyChanged` 返回成功入队的订阅方数量。
+监听 Action 的对象参数包含 `name`、`url`、`source`、`sender`、`assets.asset` 及 `reason`。写入的原因是 `write`，并带可选的 `size`。动态通知的原因是 `invalidate`。事件携带资源 URL，读取时会取得对应预设的当前内容。宿主使用变更发生时的预设和语言投递，只允许该预设中获准读取 Asset 的订阅方接收。通知使用有界事件队列，队列满时跳过该订阅方。`notifyChanged` 返回成功入队的订阅方数量。
 
 ### 发布并读取一份动态文本
 
@@ -114,7 +116,7 @@ globalThis.handlers = {
 }
 ```
 
-`search_library` 返回可见资料及其 `writable` 状态。传入库的 Asset URL 可限定搜索范围。用 `read_library_entry` 阅读资料，用 `write_library_entry` 替换可写条目的正文。长文本可以把工具返回的 Asset URL 交给 `assets` 中的 `grep` 阅读。插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
+`query` 返回可见资料及其 `writable` 状态。传入库的 Asset URL 可限定搜索范围。用 `read_library_entry` 阅读资料，用 `write_library_entry` 替换可写条目的正文。长文本可以把工具返回的 Asset URL 交给 `assets` 中的 `grep` 阅读。插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
 
 内置的 World facts 随当前 Room 和分支独立保存，EnvAgent 可以编辑。长期设定保存在 Preset knowledge 中，可由预设 Agent 和 EnvAgent 更新。Research cache 沿用搜索会话原有的 Room 或预设范围，暂存的网页和搜索结果可通过 `cache_library_research` 收录。
 
@@ -122,11 +124,11 @@ globalThis.handlers = {
 
 ## 预设聊天背景
 
-在预设所属的签名插件中声明图片、GIF 或短视频 Asset。插件清单的 `presetId` 必须与预设 UUID 一致，插件作用域也须覆盖该预设。预设智能体使用 `preset-editing` 中的 `list_chat_backgrounds` 查找资源，再用 `configure_chat_appearance` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。视频按静音循环播放。
+在预设所属的签名插件中声明图片、GIF 或短视频 Asset。插件清单的 `presetId` 必须与预设 UUID 一致，插件作用域也须覆盖该预设。预设智能体使用 `preset-editing` 中的 `catalog.library` 查找资源，再用 `appearance.background_url` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。视频按静音循环播放。
 
 预设保存在 `appearance` 中。`background_url` 是已声明的 Asset URL，`background_blur` 默认开启，`theme_color` 可用 `#RRGGBB` 覆盖从背景提取的主题色。动图和视频使用预览帧取色，播放时主题色保持稳定。`background_url` 或 `theme_color` 传空字符串可清除对应设置。Android 12 及以上支持背景模糊。聊天页还会按浅色或深色模式调整背景明暗。背景资源也会随其所属插件一起导出。
 
-同一背景可在主 Asset 上加 `backgroundVariants`，用 `square`、`landscape` 和 `portrait` 指向同一插件内的 Asset ID。三个画幅可按需填写。应用根据可用显示区域切换画幅，宽高相近时选方形。匹配项缺失时使用主 Asset。`list_chat_backgrounds` 在主 Asset 下的 `variants` 字段中列出画幅 URL。`background_url` 始终保存主 Asset URL，引用的画幅文件随插件一起打包。
+同一背景可在主 Asset 上加 `backgroundVariants`，用 `square`、`landscape` 和 `portrait` 指向同一插件内的 Asset ID。三个画幅可按需填写。应用根据可用显示区域切换画幅，宽高相近时选方形。匹配项缺失时使用主 Asset。`catalog.library` 在主 Asset 下的 `variants` 字段中列出画幅 URL。`background_url` 始终保存主 Asset URL，引用的画幅文件随插件一起打包。
 
 ```json
 {
@@ -152,20 +154,18 @@ globalThis.handlers = {
 
 - `api.assets.describe(url)` 返回已授权资源的 MIME 类型、来源、名称和已知大小。
 - `await api.text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.text.decode(bytes, {encoding?})` 返回字符串。使用 `.trim()` 等字符串方法前先等待 Promise。支持 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字符序列会报错。`await api.text.read(url, {encoding?, offset?, length?})` 分页读取文本，优先使用附件处理器提取的文本，文件读取可按字节顺序标记选择编码。
-- `api.image.metadata(url)` 查询尺寸及可用格式信息。`api.image.decode(url)` 返回 `AssetBody`，另含 `width`、`height`、`pixel_format:"rgba8"`。流是按行排列的 RGBA 字节。`api.image.encode(url, {format?, quality?})` 将来源图片编码为 PNG、JPEG 或 WebP。解码与重新编码最长边限制为 2048 像素。
-- `api.media.videoMetadata(url)` 查询视频属性。`api.media.decodeFrame(url, {start_ms?})` 输出 PNG。`api.media.decodeAudio(url, {start_ms?, duration_ms?})` 从音频或视频音轨读取一段 PCM WAV。`api.media.encodeAudio` 也可将同一段音频导出为 PCM WAV。`api.media.encodeVideo` 以相同的时间参数输出 H.264/AAC MP4。每段默认 10 秒，最长 30 秒。
+- Media API 的 `api.media.ffmpeg(command)` 用于转码、裁剪和合成，`api.media.ffprobe(command)` 用于读取媒体属性。两者与 Agent 共用宿主程序，不需要启动 Linux 工作区。输入和输出文件必须使用获授权的 AssetURL，输出格式用 `-f` 指定。
+- Network API 的 `api.network.curl(command)` 需要 `http` 权限，单次仅允许一个清单 `network` 已声明的 HTTP(S) 来源。不允许自动重定向、替换 Host、代理、任意本机路径或额外配置文件。凭据请求使用 Secrets API。
+- 两种 API 都接受 `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`asset_url` 指定标准输出的写入目标。返回值含 `exit_code`、`stderr`、`written_assets`、标准输出字节数 `bytes` 和可为空的 `asset_url`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。小于等于 12 KiB 的非空 ffprobe 输出同时放入 `output`。
+- 例如 `await api.media.ffprobe({args:["-v","error","-show_format","-of","json",url],read_assets:[url]})`，或 `await api.network.curl({args:["--fail","https://example.org/data"]})`。
 - `api.pdf.metadata(url)` 查询页数等文档信息。`api.pdf.renderPage(url, {page?})` 将单页渲染为 PNG，页号从 1 开始。`api.pdf.createPage(imageUrl)` 从一张图片生成单页 PDF。
-
-转换结果是本次调用内可消费的 `AssetBody`。动态 Asset 处理器可以返回 `body`，技能工具再以 `returnType: "asset-url"` 返回对应 URL。Android 使用系统图像、音频和 PDF API，MP4 转码使用 Media3 Transformer。桌面使用 PATH 上的 FFmpeg、Poppler 和用于创建 PDF 的 `img2pdf`。转换继续受 Asset 访问、文件大小、时间和插件调用限制约束。
-
-`image.preview`、`media.decodeFrame` 和 `pdf.renderPage` 接受可选 `viewport`，返回源尺寸和实际输出尺寸。Android 使用区域解码和 PDF 分区渲染，桌面使用 FFmpeg 裁切和 Poppler 渲染。 [Android 区域解码](https://developer.android.com/reference/android/graphics/BitmapRegionDecoder) · [Android PDF 分区渲染](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page) · [FFmpeg crop 滤镜](https://ffmpeg.org/ffmpeg-filters.html#crop)
 
 宿主跨语言每次最多传 64 KiB 原始字节，保留 TypedArray 的视图范围。动态生成最多 128 MiB，`options` 序列化大小最多 8 KiB，每个调用最多打开 16 条流，Asset 嵌套最多 8 层。句柄打开 5 分钟后会自动关闭并释放名额，包括一直没有读取的句柄。资源所属插件更新或卸载时，宿主会撤销由应用打开的旧句柄。
 ## HTTP、Picker 和附件
 
 | API | 权限 | 参数与结果 |
 | --- | --- | --- |
-| `http.request` | `http` | `{url,method?,headers?,body?,timeout_ms?}` → `{status,headers,body}`。方法允许 GET、HEAD、POST、PUT、PATCH、DELETE，默认 GET。请求体上限 256 Ki 字符，UTF-8 响应体上限 1 MiB，超时 1–30 秒，默认 15 秒。3xx 响应如常返回。 |
+| `network.curl` | `http` | 每次请求仅限一个已声明的 HTTP(S) 来源。凭据请使用 Secrets API。 |
 | `picker.media` | `picker` | `{type?}`，类型 `image`、`video` 或 `both`。Android 使用系统 Photo Picker。 |
 | `picker.file` | `picker` | `{mimeTypes?}`，支持具体 MIME 或通配类型。Android 使用系统文档选择器，桌面交互模式使用文件选择器。 |
 | `attachments.open` | 当前调用的文件授权 | `{id}` → 和 `assets.open` 相同的流结构。用户选择或附件处理事件授权的文件才能打开。附件流的 MIME 元数据以 picker 或附件事件给出的类型为准。 |

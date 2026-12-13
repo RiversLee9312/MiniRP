@@ -26,7 +26,7 @@ public sealed class PluginDevelopmentFlowTests
         using var reader = new StreamReader(stream);
         StringAssert.Contains(await reader.ReadToEndAsync(), "Test the result in play");
         var interview = PluginDevelopmentDocs.Read(new() { ["topic"] = "preset-creation" }, presetOnly: true);
-        StringAssert.Contains(interview.GetString("text"), "configure_copilot");
+        StringAssert.Contains(interview.GetString("text"), "copilot.enabled");
     }
 
     [TestMethod]
@@ -167,9 +167,9 @@ public sealed class PluginDevelopmentFlowTests
                     switch (round)
                     {
                         case 0: Tool(item, "activate_skill", new() { ["name"] = "library" }); break;
-                        case 1: Tool(item, "read_manual", new() { ["topic"] = "schema", ["query"] = "returnType" }); break;
+                        case 1: Tool(item, "read_manual", new() { ["topic"] = "schema", ["query"] = "skillAccess" }); break;
                         case 2:
-                            StringAssert.Contains(result, "asset-url");
+                            StringAssert.Contains(result, "skillAccess");
                             Tool(item, "read_manual", new() { ["topic"] = "assets", ["query"] = "## Assets", ["length"] = 2400 });
                             break;
                         case 3:
@@ -206,12 +206,12 @@ public sealed class PluginDevelopmentFlowTests
                                 "import { format } from '../format.mjs'; export function echo(event) { return format(event.arguments); }");
                             AtomicFile.Write(Path.Combine(source, "format.mjs"), "export const format = value => value;");
                             AtomicFile.Write(Path.Combine(source, "legacy.txt"), "Retain this draft file.");
-                            Tool(item, "plugin_file_list", new());
+                            Files(item, "return await fs.entries({container});");
                             break;
                         case 2:
                             var files = JsonValues.ParseObject(result).GetArray("files");
-                            CollectionAssert.AreEqual(new[] { "format.mjs", "index.mjs", "legacy.txt", "lib/echo.js", "manifest.json" },
-                                files.Select(file => file.GetString("path")).ToArray());
+                            CollectionAssert.AreEqual(new[] { "format.mjs", "index.mjs", "legacy.txt", "lib/echo.js", "manifest.library" },
+                                files.Select(file => file.GetString("path")).ToArray(), result);
                             Assert.IsTrue(files.All(file => file.GetArray("open_urls").Count == 0));
                             Tool(item, "activate_skill", new() { ["names"] = new JsonArray("assets") });
                             break;
@@ -220,20 +220,20 @@ public sealed class PluginDevelopmentFlowTests
                             break;
                         case 4:
                             sourceAsset = JsonValues.ParseObject(result).GetString("url");
-                            Tool(item, "plugin_file_add", new() { ["path"] = "README.md", ["url"] = sourceAsset });
+                            Files(item, "return await openFile(\"README.md\", " + JsonValues.Serialize(JsonValue.Create(sourceAsset)) + ");");
                             break;
                         case 5:
                             draftAsset = JsonValues.ParseObject(result).GetString("url");
                             Assert.StartsWith("minirp://assets/minirp.draft/file-", draftAsset);
                             Assert.AreEqual("README.md", JsonValues.ParseObject(result).GetString("path"));
-                            Tool(item, "plugin_file_add", new() { ["path"] = "linked.md", ["url"] = sourceAsset });
+                            Files(item, "return await openFile(\"linked.md\", " + JsonValues.Serialize(JsonValue.Create(sourceAsset)) + ");");
                             break;
                         case 6:
-                            Tool(item, "plugin_file_remove", new() { ["path"] = "linked.md" });
+                            Files(item, "return await fs.remove({file:await fs.getFile({container,path:\"linked.md\"})});");
                             break;
                         case 7:
                             Assert.AreEqual(1, JsonValues.ParseObject(result).GetInt32("removed"), result);
-                            Tool(item, "plugin_file_open", new() { ["path"] = "README.md" });
+                            Files(item, "return await openFile(\"README.md\");");
                             break;
                         case 8:
                             var second = JsonValues.ParseObject(result).GetString("url");
@@ -251,7 +251,7 @@ public sealed class PluginDevelopmentFlowTests
                             Assert.HasCount(2, openFiles);
                             Assert.IsTrue(openFiles.All(entry => entry.GetString("path") == "README.md"));
                             Assert.IsTrue(openFiles.Any(entry => entry.GetString("url") == draftAsset));
-                            Tool(item, "plugin_file_close", new() { ["path"] = "." });
+                            Files(item, "return await fs.close({container,path:\".\"});");
                             break;
                         case 11:
                             Assert.HasCount(2, JsonValues.ParseObject(result).GetArray("closed"));
@@ -364,6 +364,18 @@ public sealed class PluginDevelopmentFlowTests
                 ? JsonValue.Create(JsonValues.Serialize(new JsonObject { ["status"] = expected }))
                 : new JsonObject { ["status"] = expected },
         };
+
+        void Files(JsonObject request, string code) => Tool(request, "exec", new()
+        {
+            ["code"] = """
+                const container = await skills["plugin-dev"].getContainer({});
+                const fs = skills.containerFS;
+                const openFile = async (path, source) => {
+                    const file = await fs.getFile(source ? {container,path,create:true,source} : {container,path});
+                    return {path,url:await fs.open({file})};
+                };
+                """ + code
+        });
 
         void Tool(JsonObject request, string name, JsonObject args) => ReplyTool(engine, request, name, args);
     }

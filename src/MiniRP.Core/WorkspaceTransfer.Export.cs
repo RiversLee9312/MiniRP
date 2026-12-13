@@ -9,7 +9,9 @@ internal sealed partial class WorkspaceTransfer
     private async Task ExportWorkspace(string kind, string preset, string room, string output, CancellationToken ct)
     {
         using var stage = new Staging(workspace.Root);
-        var config = ReadObject(At("presets", preset + ".json"));
+        EnsureUnlinked(At("presets", preset + ".json"), workspace.Root);
+        EnsureUnlinked(PresetLibrary.Location(workspace.Root, preset), workspace.Root);
+        var config = PresetLibrary.Read(workspace.Root, preset);
         config["id"] = preset;
         var bundle = kind == "room" ? [] : plugins.PresetPlugins(preset, config, workspace.Root);
         var legacy = new JsonObject();
@@ -23,10 +25,12 @@ internal sealed partial class WorkspaceTransfer
         File.WriteAllText(configPath, JsonValues.Serialize(config));
         sources.Add($"presets/{preset}.json", configPath);
         foreach (var package in bundle) sources.Add($"plugins/{package.Id}.plugin", package.ArchivePath);
-        foreach (var path in Files(At("preset_sessions", preset, PresetKnowledge.Folder), "*.json"))
+        // Keep the transfer format portable, but never export the rollback copy.
+        foreach (var (id, record) in new PresetKnowledge(workspace.Root, preset).Records(ct))
         {
-            ct.ThrowIfCancellationRequested();
-            if (PresetKnowledge.IsEntryFile(Path.GetFileName(path))) sources.Add(path);
+            var snapshot = Path.Combine(stage.Path, id + ".json");
+            AtomicFile.Write(snapshot, JsonValues.Serialize(record));
+            sources.Add($"preset_sessions/{preset}/{PresetKnowledge.Folder}/{id}.json", snapshot);
         }
 
         if (kind is "save" or "room")
@@ -83,10 +87,15 @@ internal sealed partial class WorkspaceTransfer
                     foreach (var path in Files(package, "*.sqlite", recursive: true))
                         if (ScopedFile(Relative(path).Split('/'), contents, kind == "save")) sources.Add(path);
             }
-            foreach (var hash in contents.ContainerChunks)
+            foreach (var hash in contents.ContainerChunks.Keys)
                 sources.Add(AgentContainer.Blob(workspace.Root, preset, hash));
+            var research = new ResearchLibrary(workspace.Root, preset);
             foreach (var hash in contents.ResearchBlobs)
-                sources.Add(ResearchAssets.PathFor(workspace.Root, preset, hash));
+            {
+                var snapshot = Path.Combine(stage.Path, "research-" + hash);
+                research.Copy(hash, snapshot, ct);
+                sources.Add($"{ResearchAssets.Area}/{preset}/{hash}", snapshot);
+            }
         }
         foreach (var attachment in contents.Attachments.Concat(PresetAvatars.Attachments(config)).Distinct(StringComparer.Ordinal))
         {
@@ -114,7 +123,8 @@ internal sealed partial class WorkspaceTransfer
             ct.ThrowIfCancellationRequested();
             await using var input = file.EndsWith(".gz", StringComparison.Ordinal) ? ConversationStorage.Open(file[..^3]) : File.OpenRead(file);
             await using var target = zip.CreateEntry(entry, entry.StartsWith("attachments/", StringComparison.Ordinal) ||
-                entry.EndsWith(".plugin", StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Fastest).Open();
+                entry.StartsWith(AgentContainer.Storage + "/", StringComparison.Ordinal) ||
+                entry.EndsWith(".plugin", StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
             for (int count; (count = await input.ReadAsync(buffer, ct)) > 0;)
             {
                 total += count;

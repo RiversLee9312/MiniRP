@@ -266,6 +266,7 @@
     <string name="ensemble_member_trace">活動軌跡</string>
     <string name="ensemble_no_trace">暫無活動</string>
     <string name="ensemble_trace_load_failed">無法載入活動。</string>
+    <string name="embedding_model">文字嵌入模型</string>
     <string name="image_description_model">圖像描述模型</string>
     <string name="audio_description_model">音訊描述模型</string>
     <string name="media_description_off">關閉</string>
@@ -306,6 +307,7 @@
     <string name="browser_runtime_verifying">正在驗證下載</string>
     <string name="browser_runtime_extracting">正在安裝 CEF</string>
     <string name="browser_runtime_checking">正在檢查瀏覽器功能</string>
+    <string name="ffmpeg_source">在 GitHub Releases 下載 FFmpeg 和相依套件的原始碼</string>
     <string name="open_source_licenses">開放原始碼授權</string>
     <string name="copilot_response">Copilot 回覆</string>
     <string name="copilot_status_update">Copilot 狀態</string>
@@ -325,4 +327,11 @@
     <string name="room_story_advancing">劇情推進中</string>
     <string name="share_room">分享房間</string>
     <string name="model_media_input">媒體輸入</string>
+    <string name="plugin_credential_id">憑證 ID</string>
+    <string name="plugin_oauth_client_id">用戶端 ID</string>
+    <string name="plugin_oauth_scope">OAuth 授權範圍</string>
+    <string name="plugin_oauth_device_url">裝置授權網址</string>
+    <string name="plugin_oauth_token_url">權杖網址</string>
+    <string name="plugin_oauth_revoke_url">撤銷授權網址</string>
+    <string name="permission_workspace_execute">在 Linux 工作區執行指令</string>
 </resources>

@@ -18,7 +18,6 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → 普通預設的聊天列表，或群像 Room 內的 `[{id,name,members}]`。 `members` 為角色 ID。 |
-| `harness.getPreset` | `harness.read` | `{preset?}` → 預設配置 JSON。 |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`。群像訊息可含 `participant` 與 `speaker`。 |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → 預設下的 Room 列表 `[{id,name}]`。普通預設的 Room 與 Chat 使用同一個 ID。 |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`，其中 `chats` 是該 Room 的 Chat 列表。 |
@@ -34,9 +33,7 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能體生成時可插入系統訊息，返回 `{accepted:true}`。空閒時入隊寫入歷史。群像模式給 `chat` 發訊息時用 `participant` 選擇單個角色，或用 `room` 通知房間。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 手動更新普通 Chat 或群像 Room 中指定 Chat 的標題。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → 手動更新 Room 的標題。 |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → 請 EnvAgent 透過 `world-state` 的 `set_room_title` 工具重新命名目前房間。 |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 更新目前預設的智能體搜尋開關。 |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → 儲存該智能體的系統提示，最多 16000 字元。另支援 `search`、`fetch`、`title`。 |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → 為目前的對話產生標題。普通對話由 TitleAgent 僅使用 ChatAgent 的會話產生標題，依標題、聊天、世界設定選擇第一個可用模型。群像仍由 EnvAgent 使用 `world-state` 的 `set_room_title` 更新 Room 標題。 |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → 從帶檢查點的使用者訊息 ID 分支，並重新執行該條訊息。 |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`。使用目前 Chat 模型建立記憶體會話，不進入會話列表。宿主總數上限 16。 |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。在外掛自己的臨時會話中執行，保留同一臨時會話的前文。 |

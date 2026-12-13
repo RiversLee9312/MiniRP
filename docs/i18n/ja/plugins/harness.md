@@ -18,7 +18,6 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → 通常のプリセットのチャット一覧、または群像劇 Room 内の `[{id,name,members}]`。`members` は人物 ID。 |
-| `harness.getPreset` | `harness.read` | `{preset?}` → プリセット設定の JSON。 |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`。群像劇のメッセージには `participant` と `speaker` が含まれる場合があります。 |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → プリセット内の Room 一覧 `[{id,name}]`。通常のプリセットでは Room と Chat の ID は同じです。 |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`。`chats` はその Room の Chat 一覧です。 |
@@ -34,9 +33,7 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 通常のエージェントの生成中にシステムメッセージを挿入でき、`{accepted:true}` を返します。待機中は履歴に書き込むためにキューに入ります。群像劇で `chat` に送る際は `participant` で一人の人物を選ぶか、`room` でルームに通知します。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 通常の Chat または群像劇の Room 内で指定した Chat のタイトルを手動更新します。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room のタイトルを手動更新します。 |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → EnvAgent に `world-state` の `set_room_title` で現在のルーム名の更新を依頼します。 |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 現在のプリセットのエージェント検索設定を更新します。 |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → このエージェントのシステムプロンプトを最大 16000 文字で保存します。`search`、`fetch`、`title` も利用できます。 |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → 現在の会話のタイトルを生成します。通常のチャットでは TitleAgent が ChatAgent のセッションだけを読み、タイトル、チャット、ワールドの順で最初に利用できるモデルを使います。群像劇では EnvAgent が `world-state` の `set_room_title` で Room のタイトルを更新します。 |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → チェックポイントのあるユーザーメッセージ ID から分岐し、そのメッセージを再実行します。 |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`。現在の Chat モデルでメモリ内セッションを作成します。セッション一覧には載りません。ホスト全体で 16 件までです。 |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。プラグイン自身の一時セッションで実行し、同じセッションの履歴を引き継ぎます。 |

@@ -27,7 +27,7 @@ internal fun LazyListScope.setupModelItems(
 ) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val roles = AgentRole.entries.filter { it.modelTier == tier && it.descriptionKind == null }
+            val roles = AgentRole.entries.filter { it.modelTier == tier && !it.independentModel }
             if (roles.isNotEmpty()) Text(roles.map { stringResource(it.modelLabel) }.joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium)
             Text(provider?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium,

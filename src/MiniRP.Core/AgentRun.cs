@@ -22,6 +22,7 @@ internal sealed class AgentRun
     private readonly Dictionary<string, CancellationTokenSource> executing = new(StringComparer.Ordinal);
     public string Id { get; }
     public string SessionId { get; }
+    internal AgentSkill.Turn? CurrentSkills { get; set; }
     private string batch = "";
     private readonly long started = Stopwatch.GetTimestamp();
     private int requestCount;

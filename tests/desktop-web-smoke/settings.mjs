@@ -282,13 +282,18 @@ export async function verifyDesktopSettings(page) {
     await about.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-about-github.png"), animations: "disabled" });
   }
   const repository = "https://github.com/RiversLee9312/MiniRP";
-  await page.context().route(repository, route => route.fulfill({ body: "Repository fixture" }));
-  const repositoryTab = page.context().waitForEvent("page");
-  await aboutLink.click();
-  const opened = await repositoryTab;
-  await opened.waitForURL(repository);
-  await opened.close();
-  await page.context().unroute(repository);
+  const card = about.locator("iframe").contentFrame();
+  const version = (await card.getByText(/^WebUI · /).innerText()).split(" · ")[1];
+  const sourceLink = card.getByText("FFmpeg and dependencies · Source code on GitHub Releases");
+  for (const [link, url] of [[aboutLink, repository], [sourceLink, repository + "/releases/tag/v" + version]]) {
+    await page.context().route(url, route => route.fulfill({ body: "Repository fixture" }));
+    const tab = page.context().waitForEvent("page");
+    await link.click();
+    const opened = await tab;
+    await opened.waitForURL(url);
+    await opened.close();
+    await page.context().unroute(url);
+  }
   await about.getByRole("button", { name: "Open source licenses" }).click();
   const licenses = page.getByRole("dialog", { name: "Open source licenses", exact: true });
   await licenses.getByRole("button", { name: "MiniRP", exact: true }).click();

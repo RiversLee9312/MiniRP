@@ -53,6 +53,7 @@ internal constructor(
     private var openUiInstructions = ""
     private val openUiDrafts = android.util.LruCache<Pair<String, String>, String>(40)
     internal val actions get() = events.actions
+    internal val copilotFocus get() = events.copilotFocus
     internal val roomBranches get() = events.roomBranches
     internal val playerMessages get() = events.playerMessages
     private val engine = CompletableDeferred<CoreClient>()
@@ -105,7 +106,8 @@ internal constructor(
                                         .use { it.readText() }
                                 }
                                 .getOrDefault("")
-                        CoreClient(workspace, viewModelScope, preferences = preferences, turnProtection = turnProtection)
+                        CoreClient(workspace, viewModelScope, preferences = preferences,
+                            turnProtection = turnProtection, preferredPreset = options.optString("preset"))
                     }
                 client.browser = browser::execute
                 client.picker = picker::request

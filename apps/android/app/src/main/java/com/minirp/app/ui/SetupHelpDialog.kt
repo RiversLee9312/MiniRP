@@ -72,6 +72,11 @@ internal fun SetupHelpDialog(initialTopic: SetupHelpTopic = SetupHelpTopic.Provi
         SetupHelpTopic.Models -> R.string.setup_help_tier_prompt
         SetupHelpTopic.Web -> R.string.setup_help_web_prompt
     })
+    val preview = when (topic) {
+        SetupHelpTopic.Provider -> stringResource(R.string.setup_provider_detail)
+        SetupHelpTopic.Models -> topicPrompt
+        SetupHelpTopic.Web -> stringResource(R.string.research_apis)
+    }
     val prompt = buildList {
         add(stringResource(R.string.setup_help_harness))
         add(promptIntro)
@@ -127,7 +132,7 @@ internal fun SetupHelpDialog(initialTopic: SetupHelpTopic = SetupHelpTopic.Provi
                             DisclosureChevron(showPrompt, size = 18)
                         }
                         SelectionContainer(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                            Text(if (showPrompt) prompt else topicPrompt, Modifier.testTag("setup-prompt-preview"),
+                            Text(if (showPrompt) "$promptIntro\n\n$preview" else preview, Modifier.testTag("setup-prompt-preview"),
                                 maxLines = if (showPrompt) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

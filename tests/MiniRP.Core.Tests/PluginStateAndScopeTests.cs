@@ -55,11 +55,11 @@ public sealed class PluginStateAndScopeTests
         await Tool("db_write", new() { ["key"] = key, ["content"] = """{"line":"Forged"}""" });
         var denied = await NextModel(engine, scripts);
         StringAssert.Contains(denied.GetString("body"), "Plugin state is read-only");
-        ReplyTool(engine, denied, "plugin_room-status_report", new() { ["line"] = "Gate closed." });
+        ReplyTool(engine, denied, "report", new() { ["line"] = "Gate closed." });
         var traceEvents = new List<JsonObject>();
         var notified = await NextModel(engine, scripts, item =>
         {
-            if (item.GetString("name") == "plugin_room-status_report") traceEvents.Add(item);
+            if (item.GetString("name") == "report") traceEvents.Add(item);
         });
         var started = traceEvents.Single(item => item.GetString("kind") == "tool_start");
         var ended = traceEvents.Single(item => item.GetString("kind") == "tool_end");
@@ -85,7 +85,7 @@ public sealed class PluginStateAndScopeTests
         StringAssert.Contains(env.GetString("body"), "A station report changed");
         Assert.IsFalse(Offers(env, "notify_chat"));
         ReplyTool(engine, env, "activate_skill", new() { ["name"] = "room-status-notifications" });
-        ReplyTool(engine, await NextModel(engine, scripts), "plugin_room-status_notify_status",
+        ReplyTool(engine, await NextModel(engine, scripts), "notify_status",
             new() { ["text"] = "Gate closure has been confirmed." });
         var confirmation = await NextModel(engine, scripts);
         var receipt = JsonValues.ParseObject(JsonValues.ParseObject(confirmation.GetString("body")).GetArray("messages").Last(message => message.GetString("role") == "tool")
@@ -104,13 +104,13 @@ public sealed class PluginStateAndScopeTests
         Reply(engine, next, "The gate is closed.");
         await Until(engine, "completed", scripts);
         var saved = engine.Workspace.Chat.GetArray("blocks").OfType<JsonObject>()
-            .Single(item => item.GetString("tool") == "plugin_room-status_report");
+            .Single(item => item.GetString("tool") == "report");
         Assert.IsFalse(saved.ContainsKey("tool_result_ui"));
         Assert.IsTrue(saved.ContainsKey("_tool_result_presentation"));
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId, ["id"] = engine.Workspace.ChatId });
         var loaded = await Until(engine, "loaded", scripts);
         var blocks = loaded.GetObject("chat").GetArray("blocks").OfType<JsonObject>().ToArray();
-        var restored = blocks.Single(item => item.GetString("tool") == "plugin_room-status_report");
+        var restored = blocks.Single(item => item.GetString("tool") == "report");
         var stationCard = blocks.Single(item => item.GetString("open_ui_title") == "Station status");
         Assert.IsFalse(restored.ContainsKey("_tool_result_presentation"));
         Assert.IsFalse(restored.ContainsKey(ToolTrace.Source));
@@ -162,18 +162,18 @@ public sealed class PluginStateAndScopeTests
         using var certificate = Certificate();
         var plugin = Pack(root, "scope-probe", certificate, """
             {"id":"scope-probe","packageName":"test.scopes","name":"Scopes","apiVersion":2,"entry":"index.js",
-             "permissions":["db","harness.read"],"actions":{"handlers":{"run":"run"}},
+             "permissions":["harness.read"],"actions":{"handlers":{"run":"run"}},
              "hooks":{"plugin.command":"minirp://actions/test.scopes/hooks/run"}}
-            """, """
+            """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
               async run(event, api) {
-                if (event.write) await api.db.put({scope:"room",key:"value",content:"room-value"});
-                const room = await api.db.get({scope:"room",key:"value"});
-                const chat = await api.db.get({scope:"chat",key:"value"});
-                if (event.writeChat) await api.db.put({scope:"chat",key:"value",content:"chat-value"});
+                if (event.write) await fixtureRecord(api, {scope:"room",key:"value",content:"room-value"});
+                const room = await fixtureRecord(api, {scope:"room",key:"value"});
+                const chat = await fixtureRecord(api, {scope:"chat",key:"value"});
+                if (event.writeChat) await fixtureRecord(api, {scope:"chat",key:"value",content:"chat-value"});
                 const parent = await api.harness.readRoom();
                 const child = await api.harness.readChat();
-                await api.db.put({scope:"preset",key:event.report,content:JSON.stringify({
+                await fixtureRecord(api, {scope:"preset",key:event.report,content:JSON.stringify({
                   room:api.environment.room,chat:api.environment.chat, r:room.content,c:chat.content,
                   children:parent.chats.map(item=>item.id), child:child.id
                 })});
@@ -203,19 +203,14 @@ public sealed class PluginStateAndScopeTests
         async Task<JsonObject> Report(string name, bool write = false, bool writeChat = false)
         {
             var workingPreset = engine.Workspace.PresetId;
-            var file = Path.Combine(root, "plugins", "data", "test.scopes." + certificate.GetCertHashString(HashAlgorithmName.SHA256),
-                "preset", workingPreset + ".sqlite");
+            var db = new PluginLibraryProbe(root, "test.scopes", certificate, workingPreset);
             engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "scope-probe",
                 ["arguments"] = new JsonObject { ["report"] = name, ["write"] = write, ["writeChat"] = writeChat } });
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             while (true)
             {
                 foreach (var item in engine.Poll().OfType<JsonObject>()) Process(engine, item, scripts, timeout.Token);
-                if (File.Exists(file))
-                {
-                    using var db = new MemoryDb(file);
-                    if (db.Get(name) is { } value) return JsonValues.ParseObject(value);
-                }
+                if (db.Get(name) is { } value) return JsonValues.ParseObject(value);
                 await Task.Delay(8, timeout.Token);
             }
         }
@@ -297,14 +292,13 @@ public sealed class PluginStateAndScopeTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = Pack(root, "switchable", signer, """
+        var archive = PackService(root, "switchable", signer,
+            "ping(): Promise<string>", "ping", """
             {"id":"switchable","packageName":"test.switchable","name":"Switchable","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"ping":"ping"}},
              "settings":[{"key":"preview","type":"boolean","title":"Preview","default":true}],
              "assets":[{"id":"fixture","type":"file","path":"fixture.txt","mimeType":"text/plain"}],
-             "skills":[{"name":"check","description":"Check the test fixture.","agents":["chat"],"tools":[
-                 {"name":"ping","description":"Ping the fixture.","parameters":{"type":"object"},
-                  "handler":"minirp://actions/test.switchable/hooks/ping"}]}]}
+             "skills":[{"name":"check","description":"Check the test fixture.","access":{"agents":["chat"]}}]}
             """, "globalThis.handlers = { ping() { return 'ok'; } };",
             folder => File.WriteAllText(Path.Combine(folder, "fixture.txt"), "fixture"));
         var preset = WorkspaceIds.New();
@@ -319,7 +313,7 @@ public sealed class PluginStateAndScopeTests
             var installed = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
             Assert.IsTrue(runtime.Settings(preset).Any(item => item.GetString("plugin") == installed.Id));
             var turn = new AgentSkill.Turn(runtime.Skills("chat", environment), ["switchable-check"]);
-            Assert.IsTrue(turn.Offers("plugin_switchable_ping"));
+            Assert.IsTrue(turn.Offers("ping"));
             var handle = runtime.OpenHostAsset(url, environment, null).GetString("handle");
 
             runtime.SetEnabled(installed.Id, false, environment);
@@ -328,7 +322,7 @@ public sealed class PluginStateAndScopeTests
             Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "switchable-check"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.OpenHostAsset(url, environment, null));
             await Assert.ThrowsExactlyAsync<IOException>(() => runtime.PullHostAsset(handle, default));
-            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => turn.Invoke("plugin_switchable_ping", new(), default));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => turn.Invoke("ping", new(), default));
             Assert.ThrowsExactly<InvalidOperationException>(() => runtime.SetEnabled("base", false, environment));
         }
 

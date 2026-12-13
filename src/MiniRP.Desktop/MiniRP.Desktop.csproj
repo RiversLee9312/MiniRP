@@ -2,15 +2,32 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>minirp</AssemblyName>
-    <Version>1.4.2</Version>
+    <Version>1.5.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <NeutralLanguage>en</NeutralLanguage>
     <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">../../assets/branding/launcher.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
     <DefaultItemExcludes>$(DefaultItemExcludes);node_modules/**</DefaultItemExcludes>
   </PropertyGroup>
+  <!-- Keep third-party reflection and script bindings intact in the desktop packages. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SelfContained)' == 'true' And ('$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'linux-x64')">
+    <PublishTrimmed Condition="'$(PublishTrimmed)' == ''">true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <!-- ILLink can otherwise embed an absolute path to a dependency's PDB in a symbol-free package. -->
+    <TrimmerRemoveSymbols Condition="'$(DebugType)' == 'none'">true</TrimmerRemoveSymbols>
+  </PropertyGroup>
+  <!-- The WebUI uses minimal APIs. Allow ILLink to discard unused MVC and Blazor stacks. -->
+  <Target Name="TrimDesktopWebFramework" BeforeTargets="PrepareForILLink" Condition="'$(PublishTrimmed)' == 'true'">
+    <ItemGroup>
+      <ManagedAssemblyToLink Condition="$([System.String]::Copy('%(ManagedAssemblyToLink.Filename)').StartsWith('Microsoft.AspNetCore.')) Or '%(ManagedAssemblyToLink.Filename)' == 'Microsoft.JSInterop'">
+        <IsTrimmable>true</IsTrimmable>
+      </ManagedAssemblyToLink>
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="SharpZipLib" Version="1.4.2" />

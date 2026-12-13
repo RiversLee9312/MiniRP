@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Darbību žurnāls</string>
     <string name="ensemble_no_trace">Vēl nav darbību</string>
     <string name="ensemble_trace_load_failed">Neizdevās ielādēt darbības.</string>
+    <string name="embedding_model">Vektorizācijas modelis</string>
     <string name="image_description_model">Attēlu aprakstīšanas modelis</string>
     <string name="audio_description_model">Audio aprakstīšanas modelis</string>
     <string name="media_description_off">Izslēgts</string>
@@ -310,6 +311,7 @@
         <item quantity="one">%1$d modelis</item>
         <item quantity="other">%1$d modeļi</item>
     </plurals>
+    <string name="ffmpeg_source">FFmpeg un tā atkarību pirmkods vietnē GitHub Releases</string>
     <string name="open_source_licenses">Atvērtā pirmkoda licences</string>
     <string name="copilot_response">Copilot atbilde</string>
     <string name="copilot_status_update">Copilot statuss</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">Stāsts virzās uz priekšu</string>
     <string name="share_room">Kopīgot telpu</string>
     <string name="model_media_input">Multivides ievade</string>
+    <string name="plugin_credential_id">Akreditācijas datu ID</string>
+    <string name="plugin_oauth_client_id">Klienta ID</string>
+    <string name="plugin_oauth_scope">OAuth tvērums</string>
+    <string name="plugin_oauth_device_url">Ierīces autorizācijas URL</string>
+    <string name="plugin_oauth_token_url">Pilnvaras URL</string>
+    <string name="plugin_oauth_revoke_url">Piekļuves atsaukšanas URL</string>
+    <string name="permission_workspace_execute">Izpildīt komandas Linux darbvietā</string>
 </resources>

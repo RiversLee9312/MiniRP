@@ -1,8 +1,10 @@
 import groovy.json.JsonSlurper
 import javax.inject.Inject
-import java.io.DataInputStream
 import java.nio.file.Files
-import java.util.zip.GZIPInputStream
+import java.security.MessageDigest
+import java.security.DigestInputStream
+import java.io.OutputStream
+import java.util.HexFormat
 
 plugins {
     id("com.android.application")
@@ -61,60 +63,61 @@ val ffmpegRuntime = providers.gradleProperty("minirp.ffmpegRuntime").orNull?.let
 abstract class StageContainerImage : Sync() {
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInit: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestScript: RegularFileProperty
+    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestChecksum: RegularFileProperty
     @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInitrd: RegularFileProperty
+    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val ffmpegSource: RegularFileProperty
 
     init {
         into(outputDirectory)
         doFirst {
-            guestInitrd.asFile.orNull?.let { verifyGuestInit(it, guestInit.get().asFile.readBytes()) }
-        }
-    }
-
-    // The image checksum alone accepts a previously built initrd with outdated guest startup code.
-    private fun verifyGuestInit(initrd: File, expected: ByteArray) {
-        DataInputStream(GZIPInputStream(initrd.inputStream().buffered())).use { archive ->
-            val header = ByteArray(110)
-            while (true) {
-                archive.readFully(header)
-                check(header.decodeToString(0, 6) == "070701") { "Invalid container initrd archive." }
-                val size = header.decodeToString(54, 62).toLong(16)
-                val nameSize = header.decodeToString(94, 102).toInt(16)
-                check(nameSize in 1..4096) { "Invalid container initrd entry name." }
-                val name = ByteArray(nameSize).also(archive::readFully).decodeToString(0, nameSize - 1)
-                archive.skipNBytes(((4 - (110 + nameSize) % 4) % 4).toLong())
-                if (name == "TRAILER!!!") break
-                if (name.removePrefix("./") == "init") {
-                    check(size == expected.size.toLong() && archive.readNBytes(expected.size).contentEquals(expected)) {
-                        "The container initrd is outdated. Rebuild the image with eng/container/build-image.sh."
-                    }
-                    return
+            guestInitrd.asFile.orNull?.let { initrd ->
+                val inputs = listOf(guestInit.get().asFile, guestScript.get().asFile, initrd, initrd.resolveSibling("root.squashfs"))
+                val digest = MessageDigest.getInstance("SHA-256")
+                val hashes = inputs.map { file ->
+                    DigestInputStream(file.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+                    HexFormat.of().formatHex(digest.digest())
                 }
-                archive.skipNBytes((size + 3) / 4 * 4)
+                check(guestChecksum.asFile.orNull?.readLines() == hashes) {
+                    "Rebuild the Alpine image with the current guest scripts."
+                }
             }
         }
-        error("The container initrd is missing its guest startup script.")
+        doLast {
+            ffmpegSource.asFile.orNull?.let { source ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(source.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+                val hash = HexFormat.of().formatHex(digest.digest())
+                outputDirectory.file("licenses/ffmpeg-source.sha256").get().asFile
+                    .writeText("$hash  ffmpeg-source-android.tar.xz\n")
+            }
+        }
     }
 }
 
 val stageContainerImage by tasks.registering(StageContainerImage::class) {
     outputDirectory.set(layout.buildDirectory.dir("generated/container/assets"))
     guestInit.set(rootProject.layout.projectDirectory.file("../../eng/container/init"))
+    guestScript.set(rootProject.layout.projectDirectory.file("../../eng/container/guest.py"))
     if (containerImage != null) {
+        containerImage.resolve("guest.sha256").takeIf { it.isFile }?.let { guestChecksum.set(it) }
         check(containerImage.resolve("HOST_FFMPEG").isFile) { "Rebuild the Alpine image without FFmpeg." }
-        guestInitrd.set(containerImage.resolve("initrd.gz"))
+        guestInitrd.set(containerImage.resolve("initrd.img"))
         from(containerImage) {
             into("container-image")
-            include("kernel", "initrd.gz", "root.squashfs", "SHA256SUMS", "MICROVM", "ROOM_VM")
-            rename("initrd.gz", "initrd.img")
+            include("kernel", "initrd.img", "root.squashfs", "SHA256SUMS", "MICROVM", "ROOM_VM")
         }
     }
     if (curlRuntime != null) from(curlRuntime) {
         into("licenses")
         include("*-license.txt")
     }
-    if (ffmpegRuntime != null) from(ffmpegRuntime) {
-        into("licenses")
-        include("ffmpeg-license.txt", "ffmpeg-source.tar.xz")
+    if (ffmpegRuntime != null) {
+        ffmpegRuntime.resolve("ffmpeg-source.tar.xz").takeIf { it.isFile }?.let { ffmpegSource.set(it) }
+        from(ffmpegRuntime) {
+            into("licenses")
+            include("ffmpeg-license.txt")
+        }
     }
 }
 val npm = if (System.getProperty("os.name").startsWith("Windows"))
@@ -171,8 +174,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.4.2"
+        versionCode = 31
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")

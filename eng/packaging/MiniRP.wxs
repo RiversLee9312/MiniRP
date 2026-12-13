@@ -7,7 +7,7 @@
     <Property Id="MSIFASTINSTALL" Value="1" />
     <!-- Replace every app-local file as one payload when the old product is removed after costing. -->
     <Property Id="REINSTALLMODE" Value="amus" />
-    <MediaTemplate EmbedCab="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="MiniRPIcon" SourceFile="$(Payload)/minirp.exe" />
     <Property Id="ARPPRODUCTICON" Value="MiniRPIcon" />
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -38,6 +38,7 @@
         <Exclude Files="$(Payload)/minirp.exe" />
         <Exclude Files="$(Payload)/MiniRP.Web.exe" />
         <Exclude Files="$(Payload)/**/*.pdb" />
+        <Exclude Files="$(Payload)/ffmpeg/ffmpeg-source.tar.xz" />
         <Exclude Files="$(Payload)/node_modules/.bin/**/*" />
       </Files>
     </ComponentGroup>

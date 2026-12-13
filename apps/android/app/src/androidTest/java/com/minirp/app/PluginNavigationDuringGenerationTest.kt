@@ -61,6 +61,7 @@ class PluginNavigationDuringGenerationTest {
         val release = CountDownLatch(1)
         val message = "Wait for the navigation test"
         val firstQuestion = "What kind of world would you like to create?"
+        val interviewPrompt = java.util.concurrent.atomic.AtomicReference<String>()
         val setupChoice = "One character without delegated search."
         fun toolCall(index: Int, name: String, arguments: String = "{}") =
             CodeModeFixture.call("setup-$index", name, JSONObject(arguments)).put("index", index)
@@ -83,11 +84,14 @@ class PluginNavigationDuringGenerationTest {
                                 JSONObject().put(
                                     "tool_calls",
                                     JSONArray()
-                                        .put(toolCall(0, "configure_experience", """{"mode":"character","agentic_search":false}"""))
+                                        .put(toolCall(0, "exec", JSONObject().put("code", CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = false;")).toString()))
                                         .put(toolCall(1, "finish_preset_setup")),
                                 )
                             body.contains(setupChoice) -> JSONObject().put("content", "Preset ready.")
-                            body.contains("Start the preset setup interview now") -> JSONObject().put("content", firstQuestion)
+                            "finish_preset_setup" in CodeModeFixture.activeTools(JSONObject(body)) -> {
+                                interviewPrompt.set(messages.getJSONObject(messages.length() - 1).getString("content"))
+                                JSONObject().put("content", firstQuestion)
+                            }
                             else -> JSONObject().put("content", "[]")
                         }
                     val data =
@@ -173,7 +177,7 @@ class PluginNavigationDuringGenerationTest {
                     compose.onAllNodesWithText(firstQuestion).fetchSemanticsNodes().isNotEmpty()
             }
             compose
-                .onNodeWithText("Start the preset setup interview now", substring = true)
+                .onNodeWithText(checkNotNull(interviewPrompt.get()).take(64), substring = true)
                 .assertDoesNotExist()
             compose.runOnIdle {
                 model.viewModelScope.launch { model.send(setupChoice, emptyList(), AgentRole.Preset) }

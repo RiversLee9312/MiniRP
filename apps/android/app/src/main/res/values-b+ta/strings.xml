@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">செயல்பாட்டுப் பதிவு</string>
     <string name="ensemble_no_trace">இன்னும் செயல்பாடு இல்லை</string>
     <string name="ensemble_trace_load_failed">செயல்பாட்டை ஏற்ற முடியவில்லை.</string>
+    <string name="embedding_model">உட்பொதித்தல் மாதிரி</string>
     <string name="image_description_model">பட விளக்க மாதிரி</string>
     <string name="audio_description_model">ஒலி விளக்க மாதிரி</string>
     <string name="media_description_off">முடக்கு</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d மாதிரி</item>
         <item quantity="other">%1$d மாதிரிகள்</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases இல் FFmpeg மற்றும் அதன் சார்புகளின் மூலக் குறியீடு</string>
     <string name="open_source_licenses">திறந்த மூல உரிமங்கள்</string>
     <string name="copilot_response">Copilot பதில்</string>
     <string name="copilot_status_update">Copilot நிலை</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">கதை முன்னேறுகிறது</string>
     <string name="share_room">அறையைப் பகிர்</string>
     <string name="model_media_input">ஊடக உள்ளீடு</string>
+    <string name="plugin_credential_id">சான்று ஐடி</string>
+    <string name="plugin_oauth_client_id">கிளையன்ட் ஐடி</string>
+    <string name="plugin_oauth_scope">OAuth அனுமதி வரம்பு</string>
+    <string name="plugin_oauth_device_url">சாதனத்தை அங்கீகரிக்கும் URL</string>
+    <string name="plugin_oauth_token_url">டோக்கன் URL</string>
+    <string name="plugin_oauth_revoke_url">அனுமதியைத் திரும்பப்பெறும் URL</string>
+    <string name="permission_workspace_execute">Linux பணியிடத்தில் கட்டளைகளை இயக்குதல்</string>
 </resources>

@@ -19,7 +19,7 @@ public sealed class PluginPresentationFlowTests
     {
         var root = NewRoot();
         string preset;
-        var names = new[] { "configure_date", "set_value" };
+        var names = new[] { "db_write", "db_read" };
         var titles = new Dictionary<string, string>();
         await using (var engine = new Engine(root))
         using (var scripts = new PluginScripts())
@@ -29,13 +29,13 @@ public sealed class PluginPresentationFlowTests
             engine.Dispatch(new() { ["op"] = "plugin_locale", ["locale"] = "zh-Hans" });
             await Until(engine, "plugin_settings", scripts);
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["locale"] = "en-US",
-                ["preset"] = preset, ["text"] = "Set the calendar and preset name." });
+                ["preset"] = preset, ["text"] = "Record and recall the station name." });
             var first = await NextModel(engine, scripts);
             Assert.IsTrue(Offers(first, names[0]) && Offers(first, names[1]));
             var events = new List<JsonObject>();
-            ReplyTool(engine, first, names[0], new() { ["mode"] = "plugin", ["initial_date"] = "2042-07-03" });
+            ReplyTool(engine, first, names[0], new() { ["key"] = "station", ["content"] = "Station fixture", ["expected_revision"] = 0 });
             var second = await NextModel(engine, scripts, events.Add);
-            ReplyTool(engine, second, names[1], new() { ["path"] = "name", ["value"] = "Station fixture" });
+            ReplyTool(engine, second, names[1], new() { ["key"] = "station" });
             var third = await NextModel(engine, scripts, events.Add);
             foreach (var name in names)
             {
@@ -47,13 +47,6 @@ public sealed class PluginPresentationFlowTests
                 Assert.IsFalse(string.IsNullOrWhiteSpace(start.GetString("skill_title")));
                 Assert.IsFalse(string.IsNullOrWhiteSpace(start.GetObject("tool_arguments_ui").GetString("program")));
                 Assert.IsFalse(string.IsNullOrWhiteSpace(end.GetObject("tool_result_ui").GetString("program")));
-                if (name == "configure_date")
-                {
-                    var rows = start.GetObject("tool_arguments_ui").GetObject("state").GetArray("rows");
-                    Assert.IsTrue(rows.Any(row => row.GetString("value") == "由插件管理"));
-                    Assert.IsTrue(rows.Any(row => row.GetString("value") == "2042-07-03"));
-                    Assert.AreEqual("更改已暂存", end.GetObject("tool_result_ui").GetObject("state").GetString("status"));
-                }
                 Assert.IsFalse(start.ContainsKey(ToolTrace.Source));
                 Assert.IsFalse(end.ContainsKey(ToolTrace.ResultPlain));
                 titles.Add(start.GetString("block"), title);
@@ -61,7 +54,7 @@ public sealed class PluginPresentationFlowTests
             var model = JsonValues.ParseObject(third.GetString("body"));
             Assert.IsFalse(model.GetArray("tools").Any(item => item.GetObject("function").ContainsKey("title")));
             Assert.IsTrue(model.GetArray("messages").Any(item => item.GetString("role") == "tool" &&
-                JsonValues.ParseObject(item.GetString("content")).GetBoolean("staged")));
+                item.GetString("content").Contains("Station fixture", StringComparison.Ordinal)));
             Reply(engine, third, "Preset updated.");
             await Until(engine, "completed", scripts);
             engine.Dispatch(new() { ["op"] = "plugin_locale", ["locale"] = "en" });
@@ -109,15 +102,14 @@ public sealed class PluginPresentationFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = Pack(root, "trace-display", signer, """
+        var archive = PackService(root, "trace-display", signer,
+            "check(): Promise<boolean>", "check", """
             {"id":"trace-display","packageName":"test.trace_display","name":"Trace display","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"check":"check"}},"cards":[
                {"id":"display","title":"Review","labels":{"count":"Count"},"program":"root = Col([Text($labels.count), Text(\"contact@example.invalid\"), Text(@Format(@Count($data.items)))])\n$data = null"}],
-             "skills":[{"name":"fixture","title":"Fixture","description":"Check the data.","agents":["chat"],"tools":[
-               {"name":"check","title":"Check fixture","description":"Check a fixture.","handler":"minirp://actions/test.trace_display/hooks/check",
-                "parameters":{"type":"object"},"presentation":{"arguments":"display","result":"display"}}]}],
+             "skills":[{"name":"fixture","title":"Fixture","description":"Check the data.","access":{"agents":["chat"]},"display":{"check":{"presentation":{"arguments":"display","result":"display"},"title":"Check fixture"}}}],
              "i18n":{"locales":{"fr":{"/cards/0/title":"Vérification","/cards/0/labels/count":"Nombre",
-               "/skills/0/title":"Exemple","/skills/0/tools/0/title":"Vérifier l’exemple"}}}}
+               "/skills/0/title":"Exemple","/skills/0/display/check/title":"Vérifier l’exemple"}}}}
             """, "globalThis.handlers = { check() { return true; } };");
         await using var runtime = new PluginRuntime(root, new HostPort(_ => { }), _ => { },
             (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
@@ -125,11 +117,11 @@ public sealed class PluginPresentationFlowTests
         var preset = WorkspaceIds.New();
         var environment = new JsonObject { ["preset"] = preset, ["locale"] = "fr" };
         var package = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
-        const string tool = "plugin_trace-display_check";
+        const string tool = "check";
         var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "trace-display-fixture").ToArray();
         Assert.IsNull(new AgentSkill.Turn(skills).Presentation(tool, ToolPresentation.Arguments, "{}"));
         var turn = new AgentSkill.Turn(skills, ["trace-display-fixture"]);
-        var definition = turn.Definitions().Single().GetObject("function");
+        var definition = turn.Definitions().Select(entry => entry.GetObject("function")).Single(fn => fn.GetString("name") == tool);
         Assert.IsFalse(definition.ContainsKey("presentation"));
         Assert.IsFalse(definition.ContainsKey("title"));
         Assert.IsNull(new AgentSkill.Turn(skills).TraceSource(tool));
@@ -189,7 +181,7 @@ public sealed class PluginPresentationFlowTests
         if (stateBound) card["state"] = "saved";
         var tool = new JsonObject { ["presentation"] = new JsonObject { [phase] = id } };
         var manifest = new JsonObject { ["cards"] = new JsonArray(card),
-            ["skills"] = new JsonArray(new JsonObject { ["tools"] = new JsonArray(tool) }) };
+            ["skills"] = new JsonArray(new JsonObject { ["display"] = new JsonObject { ["run"] = tool } }) };
         Assert.ThrowsExactly<InvalidDataException>(() => PluginRuntime.ValidateToolPresentations(manifest, signed: true));
     }
 
@@ -198,18 +190,15 @@ public sealed class PluginPresentationFlowTests
     {
         var root = NewRoot();
         using var signer = Certificate();
-        var archive = Pack(root, "localized", signer, """
+        var archive = PackService(root, "localized", signer,
+            "run(args:{value:string}): Promise<boolean>", "run", """
             {"id":"localized","packageName":"test.localized","name":"Source package","description":"Source description",
-             "apiVersion":2,"entry":"index.js","permissions":["settings"],"actions":{"handlers":{"run":"run"}},
+             "apiVersion":2,"entry":"index.js","permissions":["picker"],"actions":{"handlers":{"run":"run"}},
              "attachments":[{"id":"sample","name":"Source attachment","description":"Attachment details",
                 "mimeTypes":["text/plain"],"handler":"minirp://actions/test.localized/hooks/run"}],
              "stateEntries":[{"key":"state","scope":"session","initial":{"title":"State value"},"description":"Source state"}],
              "cards":[{"id":"sample","title":"Source card","program":"root = Col([Text(\"Fixture\")])"}],
-             "skills":[{"name":"sample","title":"Source skill","description":"Source skill description","agents":["chat"],
-               "instructions":"Source instructions","stateEntries":["state"],"cards":["sample"],"tools":[
-               {"name":"run","description":"Source tool","handler":"minirp://actions/test.localized/hooks/run",
-                "parameters":{"type":"object","properties":{"key~/value":{"type":"string","description":"Source argument",
-                    "enum":["fixed"]}},"required":["key~/value"]}}]}],
+             "skills":[{"name":"sample","title":"Source skill","description":"Source skill description","stateEntries":["state"],"cards":["sample"],"access":{"agents":["chat"]}}],
              "settings":[{"key":"page","type":"page","title":"Source page","items":[
                {"key":"group","type":"group","title":"Source group","items":[
                  {"key":"choice","type":"choice","title":"Source choice","titles":{"zh-Hans":"Legacy choice"},"default":"safe",
@@ -218,9 +207,7 @@ public sealed class PluginPresentationFlowTests
              "i18n":{"defaultLocale":"en-GB","locales":{
                "en":{"/description":"Default description"},
                "zh-Hans":{"/name":"简体扩展","/attachments/0/name":"本地附件","/settings/0/title":"页面",
-                 "/skills/0/title":"工具技能","/skills/0/instructions":"本地说明","/skills/0/tools/0/description":"工具说明",
-                 "/skills/0/tools/0/parameters/properties/key~0~1value/description":"参数说明",
-                 "/stateEntries/0/description":"状态说明","/cards/0/title":"本地卡片",
+                 "/skills/0/title":"工具技能","/stateEntries/0/description":"状态说明","/cards/0/title":"本地卡片",
                  "/settings/0/items/0/items/0/title":"本地选项","/settings/0/items/0/items/0/options/0/title":"保留值",
                  "/settings/0/items/0/items/1/markdown":"本地内容"},
                "zh-Hans-CN":{"/name":"具体扩展","/skills/0/description":"具体技能"}}}}
@@ -234,7 +221,7 @@ public sealed class PluginPresentationFlowTests
         Assert.AreEqual("具体扩展", display.GetString("name"));
         Assert.AreEqual("Default description", display.GetString("description"));
         Assert.AreEqual("test.localized", display.GetString("packageName"));
-        Assert.AreEqual("settings", JsonValues.GetText(display.GetArray("permissions")[0]));
+        Assert.AreEqual("picker", JsonValues.GetText(display.GetArray("permissions")[0]));
         var attachment = display.GetArray("attachments")[0];
         Assert.AreEqual("本地附件", attachment.GetString("name"));
         Assert.AreEqual("Attachment details", attachment.GetString("description"));
@@ -255,13 +242,17 @@ public sealed class PluginPresentationFlowTests
         var agent = runtime.Skills("chat", new() { ["locale"] = locale }, showCard: value => card = value);
         var turn = new AgentSkill.Turn(agent, ["localized-sample"]);
         StringAssert.Contains(turn.Prompt, "具体技能");
-        StringAssert.Contains(turn.Prompt, "本地说明");
+        Assert.IsFalse(turn.Prompt.Contains("本地说明", StringComparison.Ordinal));
+        var info = turn.CodeSkills().GetObject("localized-sample");
+        var guide = await turn.Invoke("transaction", new()
+        {
+            ["url"] = info.GetString("documentation"), ["store"] = "documentation",
+            ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" })
+        }, default, "library");
+        StringAssert.Contains(guide.GetArray("results")[0].GetString("contract"), "run(args:");
         var tools = turn.Definitions().Select(item => item.GetObject("function")).ToArray();
-        var tool = tools.Single(item => item.GetString("name") == "plugin_localized_run");
-        Assert.AreEqual("工具说明", tool.GetString("description"));
-        var parameter = tool.GetObject("parameters").GetObject("properties").GetObject("key~/value");
-        Assert.AreEqual("参数说明", parameter.GetString("description"));
-        Assert.AreEqual("fixed", JsonValues.GetText(parameter.GetArray("enum")[0]));
+        var tool = tools.Single(item => item.GetString("name") == "run");
+        Assert.AreEqual("string", tool.GetObject("parameters").GetObject("properties").GetObject("value").GetString("type"));
         StringAssert.Contains(tools.Single(item => item.GetString("name") == "plugin_localized_sample-state").GetString("description"), "状态说明");
         await turn.Invoke("plugin_localized_sample-card", new() { ["id"] = "sample" }, default);
         Assert.IsNotNull(card);
@@ -281,8 +272,8 @@ public sealed class PluginPresentationFlowTests
     [DataRow("/settings/-/title")]
     [DataRow("/settings/0/title~2")]
     [DataRow("/skills/0/name")]
-    [DataRow("/skills/0/tools/0/parameters/enum/0/description")]
-    [DataRow("/skills/0/tools/0/parameters/properties/missing/description")]
+    [DataRow("/skills/0/access/agents/0")]
+    [DataRow("/skills/0/display/run/presentation/result")]
     [DataRow("/cards/0/program")]
     [DataRow("/stateEntries/0/initial/title")]
     [DataRow("/i18n/locales/en/~1name")]
@@ -290,9 +281,9 @@ public sealed class PluginPresentationFlowTests
     public void ManifestTranslationsRejectPointersOutsideDeclaredText(string pointer)
     {
         var manifest = JsonValues.ParseObject("""
-            {"id":"fixed","name":"Source","permissions":["settings"],"settings":[{"title":"Label","url":"fixed",
-                "options":[{"value":"fixed","title":"Option"}]}],"skills":[{"name":"fixed","tools":[{"parameters":
-                {"enum":[{"description":"Fixed enum payload"}]}}]}],
+            {"id":"fixed","name":"Source","permissions":["picker"],"settings":[{"title":"Label","url":"fixed",
+                "options":[{"value":"fixed","title":"Option"}]}],"skills":[{"name":"fixed","access":{"agents":["chat"]},
+                "display":{"run":{"title":"Label","presentation":{"result":"fixed"}}}}],
              "cards":[{"program":"fixed"}],"stateEntries":[{"initial":{"title":"fixed"}}]}
             """);
         manifest["i18n"] = new JsonObject { ["locales"] = new JsonObject { ["en"] = new JsonObject { [pointer] = "Change" } } };

@@ -81,7 +81,7 @@ dotnet tool install --global wix --version 6.0.2
 pwsh -File eng/package-windows.ps1
 ```
 
-Linux 在目标架构上用 `dpkg-deb` 或 `rpmbuild` 构建，RPM 应在目标发行版上构建。安装包默认输出到 `artifacts/installers`。
+Linux 在目标架构上用 `dpkg-deb` 或 `rpmbuild` 构建，RPM 应在目标发行版上构建。安装包默认输出到 `artifacts/installers`。Windows 和 Linux x64 的自包含 Release 构建会裁剪 .NET 宿主。构建 amd64 DEB 还需 GNU `ar` 和 `xz`，用于无损压缩 ClearScript V8 等原生代码。
 
 ```sh
 sh eng/package-linux.sh deb

@@ -63,17 +63,19 @@ export async function verifyPresetEditor(page, settings) {
   await message.fill("Confirm this fixture preset.");
   await message.press("Enter");
   await page.locator(".transcript").getByText("The fixture preset is ready.", { exact: true }).waitFor();
-  const calendarTrace = page.locator(".trace-step").filter({ has: page.getByText("Configure calendar", { exact: true }) });
-  const calendarGroup = page.locator(".trace-group").filter({ has: calendarTrace });
-  if (await calendarGroup.getAttribute("open") === null) await calendarGroup.locator(":scope > summary").click();
-  if (await calendarTrace.getAttribute("open") === null) await calendarTrace.locator(":scope > summary").click();
-  await calendarTrace.getByLabel("Arguments").scrollIntoViewIfNeeded();
-  await calendarTrace.getByLabel("Arguments").frameLocator('iframe[src="/openui/tool.html"]')
-    .getByText("Managed by a plugin", { exact: true }).waitFor();
-  await calendarTrace.getByLabel("Result").scrollIntoViewIfNeeded();
-  await calendarTrace.getByLabel("Result").frameLocator('iframe[src="/openui/tool.html"]')
-    .getByText("Changes staged", { exact: true }).waitFor();
-  await page.locator(".trace").getByText("Edit preset setting", { exact: true }).waitFor();
+  const transactions = page.locator(".trace-step").filter({ has: page.getByText("Library transaction", { exact: true }) });
+  assert.equal(await transactions.count(), 2);
+  const write = transactions.last();
+  const group = page.locator(".trace-group").filter({ has: write });
+  if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+  if (await write.getAttribute("open") === null) await write.locator(":scope > summary").click();
+  for (const [label, values] of [["Arguments", ["preset", "readwrite"]], ["Result", ["root"]]]) {
+    const panel = write.getByLabel(label);
+    await panel.scrollIntoViewIfNeeded();
+    const card = panel.frameLocator('iframe[src="/openui/tool.html"]');
+    for (const value of values) await card.getByText(value, { exact: true }).waitFor();
+  }
+  await page.locator(".trace").getByText("Finish preset setup", { exact: true }).waitFor();
   const composerModels = page.locator(".composer .composer-models");
   assert.equal(await composerModels.count(), 0);
   await page.locator(".toolbar-actions").getByRole("button", { name: "Settings", exact: true }).click();

@@ -32,16 +32,16 @@ EnvAgent 用 `create_ensemble_chat` 创建群聊，用 `set_chat_members` 调整
 
 群聊和角色调试入口默认显示在同一个列表，分别归入各自的群组。在「设置 → 外观与行为」开启专业模式后，可以用房间右下角的「调试角色」单独查看角色，也可以在输入区切换模型。角色调试输入以系统消息送达该角色。
 
-PresetAgent 通过 `configure_experience` 的 `ensemble.private_chat_group` 开启私聊，提供群组名称 `name`，并用 `prompt` 向角色说明如何使用该渠道及消息的可见范围。设为 `null` 可关闭。旧私聊保留原 ID 和历史并迁入该群组。群像预设通过 `ensemble.player` 定义玩家角色，手动操作和 Copilot 使用同一个 Agent ID。
+PresetAgent 通过 `preset.library` 的 `ensemble.private_chat_group` 开启私聊，提供群组名称 `name`，并用 `prompt` 向角色说明如何使用该渠道及消息的可见范围。设为 `null` 可关闭。旧私聊保留原 ID 和历史并迁入该群组。群像预设通过 `ensemble.player` 定义玩家角色，手动操作和 Copilot 使用同一个 Agent ID。
 
-PresetAgent 通过 `configure_experience` 的 `ensemble.loading_messages` 写入 3–6 句轮播文案。用用户正在使用的语言，从世界的地名、日常景物、声音或物件里取材，每句只写一个短画面。避开秘密、未发生的剧情以及虚构的加载进度。空间站的例子包括「观景窗外，一排航标灯正掠过。」「货舱门口，昨晚的值班表还夹在板上。」房间的实际准备进度由界面显示。
+PresetAgent 通过 `preset.library` 的 `ensemble.loading_messages` 写入 3–6 句轮播文案。用用户正在使用的语言，从世界的地名、日常景物、声音或物件里取材，每句只写一个短画面。避开秘密、未发生的剧情以及虚构的加载进度。空间站的例子包括「观景窗外，一排航标灯正掠过。」「货舱门口，昨晚的值班表还夹在板上。」房间的实际准备进度由界面显示。
 
 PresetAgent 设计群像时，应先列清每项状态的归属、修改者、可见者和同步方式。
 
 - **Room 状态**记录可共享的世界事实、任务阶段和公共事件。用预设插件的 `room` 状态作为权威记录，由被授权的角色通过插件业务工具确认并修改。为场景定义新 Room 的初值和推进条件。
 - **Chat 状态与消息**用于某个 Chat 内的约定、局部线索和成员之间的沟通。需要结构化读取的数据使用插件的 `chat` 状态。角色通过 `chat_send` 向已加入的 Chat 发送消息，EnvAgent 用 `chat_send` 定向发布。用稳定的 Chat ID 区分同名频道。
 
-在 PresetAgent 里可以设定 EnvAgent 的发言身份，例如「GM」「画外音」或「状态播报」。`configure_env_chat` 将名称保存到 `env_agent.chat_identity`。启用后，EnvAgent 用 `chat_send` 在普通 Chat 或公开群聊中以该名称发言。清空名称即可关闭，旧预设默认关闭。这个设置适合桌游主持、展示状态和推进剧情。可以在 EnvAgent 和 ChatAgent 各自的提示里约定谁主持、谁扮演角色。
+在 PresetAgent 里可以设定 EnvAgent 的发言身份，例如「GM」「画外音」或「状态播报」。`env_agent.chat_identity` 将名称保存到 `env_agent.chat_identity`。启用后，EnvAgent 用 `chat_send` 在普通 Chat 或公开群聊中以该名称发言。清空名称即可关闭，旧预设默认关闭。这个设置适合桌游主持、展示状态和推进剧情。可以在 EnvAgent 和 ChatAgent 各自的提示里约定谁主持、谁扮演角色。
 - **人物私有信息**放在人物会话、私信或明确限定角色的插件状态中。单条 Chat 的秘密留在该 Chat 的适用范围内。Preset scope 适合各 Room 共用的规则和起始模板。
 - **同步流程**先由插件校验并提交新修订，再向应知角色发布带来源的 Chat 消息。接收方可以通过插件 Skill 读取、订阅结构化状态，并在下一次行动前按当前修订核对关键事实。对会重试的事件定义稳定标识。用修订号检测并发修改，遇到冲突先重新读取再判断。
 
@@ -49,7 +49,7 @@ PresetAgent 设计群像时，应先列清每项状态的归属、修改者、�
 
 ## Copilot 自动推进
 
-在预设编辑器里让 PresetAgent 开启 Copilot。PresetAgent 用 `configure_copilot` 配置 `enabled` 和可选的 `player_prompt`，说明玩家角色、已知信息和开场目标。普通对话与群像都可以开启。
+在预设编辑器里让 PresetAgent 开启 Copilot。PresetAgent 用 `copilot` 配置 `enabled` 和可选的 `player_prompt`，说明玩家角色、已知信息和开场目标。普通对话与群像都可以开启。
 
 Copilot 在玩家给定的目标内行动。遇到会改变剧情方向的决定时，它会暂停，把选项放在输入框上方。可以点选，也可以输入自己的答案。平时可以直接向 Copilot 发送私下消息。Copilot 会简短回应你的消息或选择，并在查看线索、切换场景和剧情有进展时更新状态。短消息不会打断播放，长回复会留出阅读时间。历史记录会显示这些更新，并在向上滚动时自动加载更早的记录。
 

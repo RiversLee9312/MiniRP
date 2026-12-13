@@ -276,6 +276,7 @@
     <string name="ensemble_member_trace">سجل النشاط</string>
     <string name="ensemble_no_trace">لا يوجد نشاط بعد</string>
     <string name="ensemble_trace_load_failed">تعذر تحميل النشاط.</string>
+    <string name="embedding_model">نموذج التضمين</string>
     <string name="image_description_model">نموذج وصف الصور</string>
     <string name="audio_description_model">نموذج وصف الصوت</string>
     <string name="media_description_off">إيقاف</string>
@@ -316,6 +317,7 @@
     <string name="browser_runtime_verifying">جارٍ التحقق من التنزيل</string>
     <string name="browser_runtime_extracting">جارٍ تثبيت CEF</string>
     <string name="browser_runtime_checking">جارٍ التحقق من إمكانات المتصفح</string>
+    <string name="ffmpeg_source">شفرة FFmpeg وتبعياته على GitHub Releases</string>
     <string name="open_source_licenses">تراخيص البرمجيات مفتوحة المصدر</string>
     <string name="copilot_response">رد Copilot</string>
     <string name="copilot_status_update">حالة Copilot</string>
@@ -335,4 +337,11 @@
     <string name="room_story_advancing">القصة تتقدم</string>
     <string name="share_room">مشاركة الغرفة</string>
     <string name="model_media_input">إدخال الوسائط</string>
+    <string name="plugin_credential_id">معرّف بيانات الاعتماد</string>
+    <string name="plugin_oauth_client_id">معرّف العميل</string>
+    <string name="plugin_oauth_scope">نطاق OAuth</string>
+    <string name="plugin_oauth_device_url">عنوان URL لتفويض الجهاز</string>
+    <string name="plugin_oauth_token_url">عنوان URL للرمز المميّز</string>
+    <string name="plugin_oauth_revoke_url">عنوان URL للإلغاء</string>
+    <string name="permission_workspace_execute">تنفيذ أوامر في مساحة عمل Linux</string>
 </resources>

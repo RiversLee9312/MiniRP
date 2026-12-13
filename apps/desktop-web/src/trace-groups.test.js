@@ -5,7 +5,7 @@ import { groupTraceRows } from "./trace-groups.js";
 test("neighboring activity shares one group across loaded pages and role aliases", () => {
   const prior = [{ id: "think", reasoning: "Check the harbor", agent: "ChatAgent" }];
   const latest = [
-    { id: "lookup", tool: "search_library", agent: "chat" },
+    { id: "lookup", tool: "query", agent: "chat" },
     { id: "compact", compaction: true, agent: "chat" },
     { id: "answer", reasoning: "Confirmed against the manifest.", content: "The ship arrived.", agent: "ChatAgent" },
   ];

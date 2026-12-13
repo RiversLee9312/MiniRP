@@ -281,7 +281,8 @@ public sealed class RoomPreparationFlowTests
             var skill = catalog.Single(entry => ((JsonArray)entry.Value!).Any(tool => JsonValues.GetText(tool) == "room_progress")).Key;
             ReplyTool(engine, request, CodeMode.Name, new()
             {
-                ["code"] = $"return (await inspect_skill({JsonValues.Serialize(JsonValue.Create(skill))})).tools.find(tool => tool.name === 'room_progress').parameters.properties;"
+                ["code"] = $"const info = await inspect_skill({JsonValues.Serialize(JsonValue.Create(skill))}); " +
+                    "return (await skills.library.transaction({url:info.documentation,store:'methods',operations:[{op:'get',key:'room_progress'}]})).results[0].parameters.properties;"
             });
             var followUp = await NextModel(engine, scripts, Observe);
             var result = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages")

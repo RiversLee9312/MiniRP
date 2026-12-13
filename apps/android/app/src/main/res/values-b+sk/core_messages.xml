@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP túto akciu nedokázal dokončiť.</string>
     <string name="provider_authorization_failed">Poskytovateľ zamietol požiadavku. Skontrolujte kľúč API a prístup k modelu.</string>
     <string name="compaction_failed">Kompresia kontextu sa nedokončila. Pôvodná história sa zachovala.</string>
+    <string name="core_error_title_model">Nastavte model na vytvorenie názvu.</string>
+    <string name="core_error_world_title_model">Nastavte model sveta na vytvorenie názvu miestnosti.</string>
 </resources>

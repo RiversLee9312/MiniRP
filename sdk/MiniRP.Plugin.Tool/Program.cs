@@ -6,6 +6,19 @@ try
 {
     switch (args)
     {
+        case ["library", "import", var store, var source, var destination]:
+        {
+            var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(source))!.AsObject();
+            var bytes = LibraryDocument.Encode(store, document);
+            if (!System.Text.Json.Nodes.JsonNode.DeepEquals(document, LibraryDocument.Decode(store, bytes)))
+                throw new InvalidDataException("Library verification failed.");
+            using var output = File.Open(destination, FileMode.CreateNew);
+            output.Write(bytes);
+            break;
+        }
+        case ["library", "export", var store, var source]:
+            Console.WriteLine(LibraryDocument.Decode(store, File.ReadAllBytes(source)).ToJsonString());
+            break;
         case ["certificate", var path]:
         {
             var password = Password();
@@ -29,7 +42,7 @@ try
             PrintIdentity(path);
             break;
         default:
-            Console.Error.WriteLine("Usage: certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin>");
+            Console.Error.WriteLine("Usage: library import <store> <input.json> <output.library> | library export <store> <input.library> | certificate <output.pfx> | pack <source-dir> <certificate.pfx> <output.plugin> | verify <file.plugin>");
             return 2;
     }
     return 0;

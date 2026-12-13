@@ -10,18 +10,37 @@ public sealed partial class AgentSession
         bool Cards = false, bool InteractiveUi = false, bool Memory = true, bool FollowUp = true, bool BackgroundMessages = false,
         Func<string, string>? LanguageGuidance = null, bool InlineMedia = false, bool DeferCheckpoint = false);
 
+    // Host privileges are determined by the validated role. A template name
+    // or an instruction string can never grant additional permissions.
+    private static Profile RolePolicy(AgentTemplate template) => template.Role switch
+    {
+        "chat" => new Profile("ChatAgent", Cards: true, InteractiveUi: true),
+        "copilot" => new Profile("CopilotAgent", Cards: true, InteractiveUi: true, DeferCheckpoint: true),
+        "env" => new Profile("EnvAgent", Cards: true),
+        "preset" => new Profile("PresetAgent", Cards: true, BackgroundMessages: true, LanguageGuidance: PresetAgent.LanguageGuidance),
+        "search" => new Profile("SearchAgent"),
+        "fetch" => new Profile("BrowserAgent", FollowUp: false),
+        "plugin" => new Profile("PluginAgent", PluginAccess.BuiltIn, LanguageGuidance: PluginAgent.LanguageGuidance),
+        "temporary" => new Profile("TemporaryAgent"),
+        "model-help" => new Profile("TemporaryAgent", PluginAccess.None, Memory: false, FollowUp: false),
+        "title" => new Profile("TitleAgent", PluginAccess.None, Memory: false, FollowUp: false),
+        "media-description" => new Profile("MediaDescriptionAgent", PluginAccess.None, Memory: false, FollowUp: false, InlineMedia: true),
+        "plugin-generation" => new Profile("PluginGeneration", PluginAccess.None, Memory: false, FollowUp: false),
+        _ => throw new ArgumentException("Unknown agent role.", nameof(template))
+    };
+
     private sealed record Bindings(Func<Provider, Action<JsonObject>, string, MediaDescriptions?, AgentAssetWatches?, IEnumerable<AgentSkill>> Skills,
         Func<string, JsonObject?> State, AgentAssets? Assets, Func<string> OpenUi, Func<string> Locale,
         string? CheckpointRoot = null, Func<Provider, string, MediaDescriptions?>? DescribeMedia = null);
 
     private AgentSession OpenCheckpointBranch(string database, ModelClient model, JsonArray history, string guide,
         string locale, Action<string>? reasoning) =>
-        new AgentSession(profile with { FollowUp = false, BackgroundMessages = false, LanguageGuidance = null },
+        new AgentSession(Template,
             database, model, (item, _) =>
             {
                 if (item.GetString("kind") == "delta" && item.GetString("type") == "reasoning")
                     reasoning?.Invoke(item.GetString("text"));
-            }, null, _ => new((_, _, _, _, _) => [], _ => null, null, () => "", () => locale))
+            }, null, _ => new((_, _, _, _, _) => [], _ => null, null, () => "", () => locale), checkpoint: true)
         {
             history = history,
             ForegroundToken = ForegroundToken,
@@ -61,40 +80,25 @@ public sealed partial class AgentSession
             expired?.Dispose();
         }
 
-        public AgentSession Open(string role, string database, Func<Provider> provider, Func<JsonObject> context,
+        public AgentSession Open(AgentTemplate template, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
-            Workspace? conversationWorkspace = null) =>
-            Open(role, database, provider, context, (item, _) => emit(item), skills, canReadChat, inbox, presetWorkspace,
-                sharedAssets, delegatedLocale, conversationWorkspace);
+            Workspace? conversationWorkspace = null, bool followAssignment = true) =>
+            Open(template, database, provider, context, (item, _) => emit(item), skills, canReadChat, inbox, presetWorkspace,
+                sharedAssets, delegatedLocale, conversationWorkspace, followAssignment);
 
-        public AgentSession Open(string role, string database, Func<Provider> provider, Func<JsonObject> context,
+        public AgentSession Open(AgentTemplate template, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject, SessionModelInfo?> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
-            Workspace? conversationWorkspace = null)
+            Workspace? conversationWorkspace = null, bool followAssignment = true)
         {
-            var profile = role switch
-            {
-                "chat" => new Profile("ChatAgent", Cards: true, InteractiveUi: true),
-                "copilot" => new Profile("CopilotAgent", Cards: true, InteractiveUi: true, DeferCheckpoint: true),
-                "env" => new Profile("EnvAgent", Cards: true),
-                "preset" => new Profile("PresetAgent", Cards: true, BackgroundMessages: true, LanguageGuidance: PresetAgent.LanguageGuidance),
-                "search" => new Profile("SearchAgent"),
-                "fetch" => new Profile("BrowserAgent", FollowUp: false),
-                "plugin" => new Profile("PluginAgent", PluginAccess.BuiltIn, LanguageGuidance: PluginAgent.LanguageGuidance),
-                "temporary" => new Profile("TemporaryAgent"),
-                "model-help" => new Profile("TemporaryAgent", PluginAccess.None, Memory: false, FollowUp: false),
-                "title" => new Profile("TitleAgent", PluginAccess.None, Memory: false, FollowUp: false),
-                "media-description" => new Profile("MediaDescriptionAgent", PluginAccess.None, Memory: false, FollowUp: false, InlineMedia: true),
-                "plugin-generation" => new Profile("PluginGeneration", PluginAccess.None, Memory: false, FollowUp: false),
-                _ => throw new ArgumentException("Unknown agent role.", nameof(role))
-            };
+            var role = template.Role;
+            var policy = RolePolicy(template);
             var model = new ModelClient(port, provider, attachmentRoot);
-            var result = new AgentSession(profile, database, model, emit, inbox, session =>
+            var result = new AgentSession(template, database, model, emit, inbox, session =>
             {
                 if ((role is "chat" or "copilot" or "preset" or "plugin") && database != ":memory:") AgentContainer.RecoverJobs(session.Db);
-                var scoped = profile.Plugins == PluginAccess.Scoped;
-                var pluginRole = role == "copilot" ? "chat" : role;
+                var scoped = policy.Plugins == PluginAccess.Scoped;
                 var assetDb = sharedAssets ?? session.Db;
                 var presetResearch = presetWorkspace is null ? null : new PresetResearch(presetWorkspace, assetDb);
                 if (role == "preset" && presetWorkspace is not null)
@@ -105,17 +109,17 @@ public sealed partial class AgentSession
                         presetResearch, protectDraftAssets: role == "preset", role: role, templateWorkspace: presetWorkspace ?? conversationWorkspace) : null;
                 MediaDescriptions? DescribeMedia(Provider selected, string locale)
                 {
-                    if (assets is null || profile.Plugins == PluginAccess.None || descriptionModels is null) return null;
+                    if (assets is null || policy.Plugins == PluginAccess.None || descriptionModels is null) return null;
                     var (image, audio) = descriptionModels();
                     return image is null && audio is null ? null : new(port, attachmentRoot!, selected, image, audio, locale,
-                        model => Open("media-description", ":memory:", () => model, () => new(), _ => { }, delegatedLocale: locale));
+                        model => Open(AgentTemplate.BuiltIn("media-description"), ":memory:", () => model, () => new(), _ => { }, delegatedLocale: locale));
                 }
                 IEnumerable<AgentSkill> ResolveSkills(Provider selected, Action<JsonObject> attach, string locale,
                     MediaDescriptions? descriptions, AgentAssetWatches? watches)
                 {
                     AgentSkill? manual = null;
                     var persistent = database != ":memory:";
-                    if (assets is not null && profile.Plugins != PluginAccess.None)
+                    if (assets is not null && policy.Plugins != PluginAccess.None)
                     {
                         var commands = new AgentAssetCommand(port, assets, Path.GetDirectoryName(attachmentRoot!)!);
                         if (persistent && curlAvailable?.Invoke() == true) yield return commands.Curl();
@@ -125,18 +129,7 @@ public sealed partial class AgentSession
                             yield return commands.Media("ffprobe", persistent);
                         }
                     }
-                    if (plugins is not null && profile.Plugins != PluginAccess.None)
-                    {
-                        var environment = (JsonObject)context().DeepClone();
-                        environment["locale"] = locale;
-                        foreach (var skill in plugins.Skills(pluginRole, environment, builtInOnly: !scoped,
-                                     assets: assets, showCard: profile.Cards ? session.ShowCard : null, provider: selected, attach: attach,
-                                     sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions, watches: watches))
-                            if (skill.Name == "library") manual = skill;
-                            else yield return skill;
-                    }
-                    if (plugins is not null && assets is not null)
-                        yield return new AgentLibrary(plugins, assets, context, role).Skill(manual);
+                    AgentContainer? linuxWorkspace = null;
                     var container = role switch { "chat" or "copilot" => containers, "preset" or "plugin" => presetContainers, _ => null };
                     if (container is not null && assets is not null && database != ":memory:")
                     {
@@ -144,20 +137,32 @@ public sealed partial class AgentSession
                         var preset = owner.GetString("preset");
                         var room = role is "preset" or "plugin" ? preset : owner.GetString("room", owner.GetString("chat"));
                         if (!owner.GetBoolean("_private_ensemble_dm") && WorkspaceIds.IsValid(preset) && WorkspaceIds.IsValid(room))
-                            yield return new AgentContainer(container, assets, session.Db, preset, room,
-                                presetWorkspace is null ? null : assetDb.Path).Skill();
+                            linuxWorkspace = new AgentContainer(container, assets, session.Db, preset, room,
+                                presetWorkspace is null ? null : assetDb.Path);
                     }
+                    if (plugins is not null && policy.Plugins != PluginAccess.None)
+                    {
+                        var environment = (JsonObject)context().DeepClone();
+                        environment["locale"] = locale;
+                        foreach (var skill in plugins.Skills(role, environment, builtInOnly: !scoped,
+                                     assets: assets, showCard: policy.Cards ? session.ShowCard : null, provider: selected, attach: attach,
+                                     sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions, watches: watches, workspace: linuxWorkspace?.Workspace))
+                            if (skill.Name == "library") manual = skill;
+                            else yield return skill;
+                    }
+                    if (plugins is not null && assets is not null)
+                        yield return new AgentLibrary(plugins, assets, context, role).Skill(manual);
+                    if (linuxWorkspace is not null) yield return linuxWorkspace.Skill();
                     if (skills is not null)
                         foreach (var skill in skills()) yield return skill;
                 }
-                return new(ResolveSkills, key => scoped ? plugins?.ReadStateProjection(pluginRole, context(), key, canReadChat) : null,
-                    assets, () => profile.InteractiveUi ? openUi() : "",
+                return new(ResolveSkills, key => scoped ? plugins?.ReadStateProjection(role, context(), key, canReadChat) : null,
+                    assets, () => policy.InteractiveUi ? openUi() : "",
                     () => AgentLanguage.Normalize(delegatedLocale) ?? AgentLanguage.Normalize(requestedLocale?.Invoke()) ??
                         AgentLanguage.Normalize(session.Db.Get(LocaleKey)) ?? AgentLanguage.Normalize(context().GetString("locale")) ?? AgentLanguage.Default,
                     attachmentRoot is null ? null : Path.Combine(Path.GetDirectoryName(attachmentRoot)!, "checkpoint-runs"), DescribeMedia);
             });
-            result.Template = AgentTemplate.BuiltIn(role);
-            if ((presetWorkspace ?? conversationWorkspace) is { } templateOwner)
+            if (followAssignment && (presetWorkspace ?? conversationWorkspace) is { } templateOwner)
                 result.AssignedTemplate = token => AgentTemplate.Assigned(role, templateOwner, templateOwner.Config, plugins, token);
             if (database != ":memory:" && (presetWorkspace ?? conversationWorkspace ?? workspace?.Invoke()) is { } traceOwner)
             {
@@ -166,7 +171,7 @@ public sealed partial class AgentSession
                     result.traceDatabase = relative.Replace(Path.DirectorySeparatorChar, '/');
             }
             result.ForegroundToken = ForegroundToken;
-            if (profile.Plugins != PluginAccess.None)
+            if (policy.Plugins != PluginAccess.None)
             {
                 result.HookBus = plugins;
                 result.HookPreset = () => context().GetString("preset");

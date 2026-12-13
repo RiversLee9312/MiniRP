@@ -117,7 +117,7 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
         var role = RoleOf(id);
         if (role is not ("user" or "assistant" or "system") || id.Length > 128)
         {
-            throw new ArgumentException("Use an id returned by history_search in this session.");
+            throw new ArgumentException("Use an id returned by library.query with source=history in this session.");
         }
         var entry = db.Call("db_read", new()
         {

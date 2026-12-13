@@ -375,10 +375,7 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             source.Write(buffer, 0, count);
         }
         var bytes = source.GetBuffer().AsSpan(0, (int)source.Length);
-        var (encoding, bom) = bytes.StartsWith("\uFEFF"u8) ? (new UTF8Encoding(false, true), 3) :
-            bytes.StartsWith(new byte[] { 0xff, 0xfe }) ? ((Encoding)new UnicodeEncoding(false, false, true), 2) :
-            bytes.StartsWith(new byte[] { 0xfe, 0xff }) ? (new UnicodeEncoding(true, false, true), 2) :
-            (new UTF8Encoding(false, true), 0);
+        var (encoding, bom) = AssetText.Resolve(bytes, args);
         var text = encoding.GetString(bytes[bom..]);
         var changes = 0;
         for (var next = 0; ; changes++)

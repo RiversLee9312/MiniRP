@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">ಚಟುವಟಿಕೆ ದಾಖಲೆ</string>
     <string name="ensemble_no_trace">ಇನ್ನೂ ಯಾವುದೇ ಚಟುವಟಿಕೆ ಇಲ್ಲ</string>
     <string name="ensemble_trace_load_failed">ಚಟುವಟಿಕೆಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.</string>
+    <string name="embedding_model">ಎಂಬೆಡಿಂಗ್ ಮಾದರಿ</string>
     <string name="image_description_model">ಚಿತ್ರ ವಿವರಣೆಯ ಮಾದರಿ</string>
     <string name="audio_description_model">ಆಡಿಯೊ ವಿವರಣೆಯ ಮಾದರಿ</string>
     <string name="media_description_off">ಆಫ್</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d ಮಾದರಿ</item>
         <item quantity="other">%1$d ಮಾದರಿಗಳು</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases ನಲ್ಲಿ FFmpeg ಮತ್ತು ಅದರ ಅವಲಂಬನೆಗಳ ಮೂಲ ಕೋಡ್</string>
     <string name="open_source_licenses">ಮುಕ್ತ ಮೂಲದ ಪರವಾನಗಿಗಳು</string>
     <string name="copilot_response">Copilot‌ನ ಉತ್ತರ</string>
     <string name="copilot_status_update">Copilot‌ನ ಸ್ಥಿತಿ</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">ಕಥೆ ಮುಂದುವರಿಯುತ್ತಿದೆ</string>
     <string name="share_room">ಕೊಠಡಿಯನ್ನು ಹಂಚಿಕೊಳ್ಳಿ</string>
     <string name="model_media_input">ಮಾಧ್ಯಮ ಇನ್‌ಪುಟ್</string>
+    <string name="plugin_credential_id">ರುಜುವಾತಿನ ಐಡಿ</string>
+    <string name="plugin_oauth_client_id">ಕ್ಲೈಂಟ್ ಐಡಿ</string>
+    <string name="plugin_oauth_scope">OAuth ವ್ಯಾಪ್ತಿ</string>
+    <string name="plugin_oauth_device_url">ಸಾಧನಕ್ಕೆ ಅನುಮತಿ ನೀಡುವ URL</string>
+    <string name="plugin_oauth_token_url">ಟೋಕನ್ URL</string>
+    <string name="plugin_oauth_revoke_url">ಅನುಮತಿ ಹಿಂತೆಗೆದುಕೊಳ್ಳುವ URL</string>
+    <string name="permission_workspace_execute">Linux ಕಾರ್ಯಕ್ಷೇತ್ರದಲ್ಲಿ ಆಜ್ಞೆಗಳನ್ನು ಚಲಾಯಿಸುವುದು</string>
 </resources>

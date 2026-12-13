@@ -305,7 +305,7 @@ public sealed class CopilotConversationTests
     }
 
     [TestMethod]
-    public async Task CopilotCameraDoesNotMoveSpectatorsAndQuestionsSurviveReopening()
+    public async Task CopilotFollowsSceneChangesAcrossDebugChatsAndQuestionsSurviveReopening()
     {
         var root = NewRoot();
         var preset = WriteEnsemblePreset(root);
@@ -315,6 +315,7 @@ public sealed class CopilotConversationTests
         config["copilot"] = new JsonObject { ["enabled"] = true, ["player_prompt"] = "Find the lost key." };
         config["ensemble"] = JsonNode.Parse("""
             {"agents":[{"id":"ada","name":"Ada"},{"id":"bryn","name":"Bryn"}],"groups":[{"id":"places","name":"Places","singleThreaded":true}],
+             "private_chat_group":{"name":"Direct","prompt":"Keep messages private."},
              "player":{"id":"navigator","name":"Navigator","prompt":"Read the maps."},
              "chats":[{"name":"Bridge","group":"places","members":["ada"]},{"name":"Lab","group":"places","members":["ada"]}]}
             """);
@@ -411,7 +412,9 @@ public sealed class CopilotConversationTests
         var second = await Model();
         var focus = await Next("copilot_state", item => item.GetString("scene") == lab);
         Assert.AreEqual("Lab", focus.GetString("scene_name"));
-        Assert.IsFalse(events.Any(item => item.GetString("kind") == "ensemble_chat_loaded"));
+        var refocused = await Next("ensemble_chat_loaded", item => item.GetBoolean("copilot_refocus"));
+        Assert.IsTrue(refocused.GetBoolean("copilot_camera"));
+        Assert.AreEqual(lab, refocused.GetString("conversation"));
         var membership = await Next("ensemble_chats", item => item.GetArray("items").Any(
             chat => chat.GetString("id") == lab && chat.GetBoolean("player_joined")));
         Assert.IsFalse(membership.GetArray("items").Single(chat => chat.GetString("id") == bridge).GetBoolean("player_joined"));
@@ -420,10 +423,15 @@ public sealed class CopilotConversationTests
         var camera = await Selection("camera");
         Assert.IsTrue(camera.GetBoolean("copilot_camera"));
         Assert.AreEqual(lab, camera.GetString("conversation"));
+        engine.Dispatch(new() { ["op"] = "open_ensemble_dm", ["request"] = "debug", ["chat"] = room,
+            ["preset"] = preset, ["participant"] = "ada" });
+        Assert.AreEqual("ada", (await Selection("debug")).GetString("private_participant"));
         ReplyTool(engine, second, "chat_join", new() { ["chat"] = bridge });
         var third = await Model();
         var moved = await Next("ensemble_chat_loaded", item => item.GetBoolean("copilot_camera") && item.GetString("conversation") == bridge);
         Assert.AreEqual(room, moved.GetString("chat"));
+        Assert.IsTrue(moved.GetBoolean("copilot_refocus"));
+        Assert.IsFalse(moved.ContainsKey("private_participant"));
         ReplyTool(engine, third, "ask_question", new()
         {
             ["question"] = "How should we proceed?",

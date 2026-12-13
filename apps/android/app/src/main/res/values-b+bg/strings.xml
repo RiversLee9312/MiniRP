@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Дневник на дейността</string>
     <string name="ensemble_no_trace">Още няма дейност</string>
     <string name="ensemble_trace_load_failed">Неуспешно зареждане на дейността.</string>
+    <string name="embedding_model">Модел за векторизация</string>
     <string name="image_description_model">Модел за описание на изображения</string>
     <string name="audio_description_model">Модел за описание на аудио</string>
     <string name="media_description_off">Изключено</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d модел</item>
         <item quantity="other">%1$d модела</item>
     </plurals>
+    <string name="ffmpeg_source">Изходен код на FFmpeg и зависимостите в GitHub Releases</string>
     <string name="open_source_licenses">Лицензи за софтуер с отворен код</string>
     <string name="copilot_response">Отговор от Copilot</string>
     <string name="copilot_status_update">Състояние на Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Историята напредва</string>
     <string name="share_room">Споделяне на стаята</string>
     <string name="model_media_input">Мултимедиен вход</string>
+    <string name="plugin_credential_id">Идентификатор на удостоверението</string>
+    <string name="plugin_oauth_client_id">Идентификатор на клиента</string>
+    <string name="plugin_oauth_scope">Обхват на OAuth</string>
+    <string name="plugin_oauth_device_url">URL за упълномощаване на устройството</string>
+    <string name="plugin_oauth_token_url">URL за токен</string>
+    <string name="plugin_oauth_revoke_url">URL за отмяна</string>
+    <string name="permission_workspace_execute">Изпълнение на команди в работното пространство на Linux</string>
 </resources>

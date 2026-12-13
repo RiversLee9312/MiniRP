@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">سرگرمی کا ریکارڈ</string>
     <string name="ensemble_no_trace">ابھی کوئی سرگرمی نہیں</string>
     <string name="ensemble_trace_load_failed">سرگرمی لوڈ نہیں ہو سکی۔</string>
+    <string name="embedding_model">ایمبیڈنگ ماڈل</string>
     <string name="image_description_model">تصویر کی وضاحت کا ماڈل</string>
     <string name="audio_description_model">آڈیو کی وضاحت کا ماڈل</string>
     <string name="media_description_off">بند</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d ماڈل</item>
         <item quantity="other">%1$d ماڈلز</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases پر FFmpeg اور اس کے انحصارات کا سورس کوڈ</string>
     <string name="open_source_licenses">اوپن سورس لائسنس</string>
     <string name="copilot_response">Copilot کا جواب</string>
     <string name="copilot_status_update">Copilot کی حالت</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">کہانی آگے بڑھ رہی ہے</string>
     <string name="share_room">روم شیئر کریں</string>
     <string name="model_media_input">میڈیا ان پٹ</string>
+    <string name="plugin_credential_id">اسناد کی آئی ڈی</string>
+    <string name="plugin_oauth_client_id">کلائنٹ آئی ڈی</string>
+    <string name="plugin_oauth_scope">OAuth کا دائرۂ کار</string>
+    <string name="plugin_oauth_device_url">آلے کو اجازت دینے کا URL</string>
+    <string name="plugin_oauth_token_url">ٹوکن کا URL</string>
+    <string name="plugin_oauth_revoke_url">اجازت منسوخ کرنے کا URL</string>
+    <string name="permission_workspace_execute">Linux ورک اسپیس میں کمانڈز چلائیں</string>
 </resources>

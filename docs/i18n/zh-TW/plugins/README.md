@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · **繁體中文** · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
+從[外掛與 Skill](foundations.md)開始，宣告外掛服務、設定存取規則並探索 Skill。請參閱 [Library 與容器檔案](library.md)以瞭解儲存、授權、交易和索引。
+
+所有公開的 Action、Hook 和事件都必須由 Skill 匯出，即使使用者只有其他外掛。註冊的本機處理函式預設為私有。探索、呼叫或傳送事件時，宿主都會檢查 Skill 的存取權限。
+
 在預設對話裡，可以請 PresetAgent 委派外掛開發。PluginAgent 從[第一次接手草稿](getting-started.md#topic-2)開始，跟著一個值班狀態例子查文件、編輯檔案和測試 Action。在自己的編輯器中開發，請從[本地環境和範例](getting-started.md#topic-5)開始。
 
 涉及多個智能體、狀態和卡片時，參考[完整聯動範例](automation.md)。已有原始碼時，看[打包、安裝與除錯](packaging.md)。釋出後，從[真實入口驗證已部署的外掛](packaging.md#topic-6)。
+
+## 內建 Skill
+
+[內建 Skill 索引](host-skills.md)列出每項 API 的用途、權限和文件 Library。在應用程式中可以從 `read_manual` 的 `skills` 主題進入。
 
 <a id="topic-2"></a>
 

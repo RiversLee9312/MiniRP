@@ -40,20 +40,81 @@ internal static class ExtensionTestFixtures
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
     }
 
+    internal static void WriteManifest(string directory, string json) =>
+        File.WriteAllBytes(Path.Combine(directory, PluginPackage.ManifestFile),
+            LibraryDb.Document("manifest", JsonValues.ParseObject(json)));
+
+    internal static void ExportHook(string folder, string endpoint, string allowed = "same-signer")
+    {
+        var path = Path.Combine(folder, PluginPackage.ManifestFile);
+        var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(path));
+        var package = manifest.GetString("packageName");
+        if (manifest["assets"] is null) manifest["assets"] = new JsonArray();
+        if (manifest["skills"] is null) manifest["skills"] = new JsonArray();
+        manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "reference", ["type"] = "file",
+            ["accessibility"] = "public", ["mimeType"] = "application/vnd.sqlite3", ["path"] = "reference.library" });
+        manifest.GetArray("skills").AddNode(new JsonObject { ["name"] = "notices", ["description"] = "Fixture notifications.",
+            ["service"] = $"minirp://actions/{package}/notices",
+            ["access"] = new JsonObject { ["plugins"] = new JsonArray(allowed) },
+            ["documentation"] = $"minirp://assets/{package}/reference" });
+        var actions = manifest.GetObject("actions");
+        if (actions["services"] is null) actions["services"] = new JsonObject();
+        actions["services"]!["notices"] = new JsonObject { ["interface"] = "Notices", ["source"] = "notices.ts" };
+        File.WriteAllText(Path.Combine(folder, "notices.ts"),
+            "interface Notices { /** New notice. */ readonly " + endpoint +
+            ": AsyncIterable<{ assets?: { item?: string; secret?: string; shared?: string; generated?: string } }> }");
+        File.WriteAllBytes(Path.Combine(folder, "reference.library"),
+            LibraryDb.Document("documentation", new() { ["text"] = "Fixture notifications." }));
+        File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
+    }
+
+    // Minimal author-owned RPC fixture. Use a real TypeScript interface and a
+    // real guide so the tests exercise compilation, signing and verification.
+    internal static void WriteService(string folder, string contract, string handler)
+    {
+        var path = Path.Combine(folder, PluginPackage.ManifestFile);
+        var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(path));
+        var skill = manifest.GetArray("skills")[0]!.AsObject();
+        var package = manifest.GetString("packageName");
+        skill["service"] = $"minirp://actions/{package}/fixture";
+        skill["documentation"] = $"minirp://assets/{package}/guide";
+        manifest.GetObject("actions")["services"] = new JsonObject { ["fixture"] = new JsonObject
+            { ["interface"] = "Fixture", ["source"] = "contract.ts" } };
+        if (manifest["assets"] is null) manifest["assets"] = new JsonArray();
+        manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "guide", ["type"] = "file",
+            ["accessibility"] = "public", ["path"] = "guide.library", ["mimeType"] = "application/vnd.sqlite3" });
+        File.WriteAllBytes(Path.Combine(folder, "guide.library"), LibraryDb.Document("documentation",
+            new() { ["body"] = skill.GetString("description"), ["contract"] = contract }));
+        File.WriteAllText(Path.Combine(folder, "contract.ts"), "interface Fixture { " + contract + " }");
+        var method = contract.Split('(')[0];
+        File.AppendAllText(Path.Combine(folder, "index.js"), $$$"""
+
+            globalThis.services = {fixture: {
+                {{{method}}}: (input, api, caller) => globalThis.handlers.{{{handler}}}({name:"actions.call", ...caller, arguments:input}, api)
+            }};
+            """);
+        File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
+    }
+
+    internal static string PackService(string root, string name, X509Certificate2 certificate,
+        string contract, string handler, string manifest, string js, Action<string>? files = null) =>
+        Pack(root, name, certificate, manifest, js, folder =>
+        {
+            WriteService(folder, contract, handler);
+            files?.Invoke(folder);
+        });
+
     internal static string Pack(string root, string name, X509Certificate2 certificate, string manifest, string js, Action<string>? files = null)
     {
         var source = Path.Combine(root, name);
         Directory.CreateDirectory(source);
-        File.WriteAllText(Path.Combine(source, "manifest.json"), manifest);
+        ExtensionTestFixtures.WriteManifest(source, manifest);
         File.WriteAllText(Path.Combine(source, "index.js"), js);
         files?.Invoke(source);
         var package = Path.Combine(root, name + ".plugin");
         PluginArchive.Pack(source, package, certificate);
         return package;
     }
-
-    internal static string ChatDb(string root, string package, X509Certificate2 certificate, string id) =>
-        Path.Combine(root, "plugins", "data", package + "." + certificate.GetCertHashString(HashAlgorithmName.SHA256), "chat", id + ".sqlite");
 
     internal static void Configure(Engine engine) => engine.Dispatch(new() { ["op"] = "configure",
         ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });

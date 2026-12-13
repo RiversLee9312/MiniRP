@@ -77,7 +77,7 @@ export function PluginMarkdown({ item, preset, settings }) {
         if (action.type === "link" && /^https:\/\//i.test(action.url)) window.open(action.url, "_blank", "noopener,noreferrer");
       }}
       block={{ id, open_ui: text, open_ui_title: settingTitle(item, settings.locale, settings.t),
-        open_ui_state: { appPlatform: "WebUI", appVersion: __MINIRP_VERSION__ } }} />;
+        open_ui_state: { appPlatform: "WebUI", appVersion: __MINIRP_VERSION__, ffmpegSource: settings.t("ffmpeg_source") } }} />;
   }
   return text && <div className="markdown workspace-plugin-markdown">
     <Markdown skipHtml components={{
@@ -180,7 +180,7 @@ const globalScope = { mode: "global", presets: [] };
 const pluginListRoute = { id: "", pages: [], scope: false };
 const pluginStatus = (plugin) => plugin.builtIn ? "built_in" : plugin.enabled ? "plugin_enabled" : "plugin_disabled";
 const pluginTitle = (plugin) => plugin.builtIn && plugin.id === "base" ? "MiniRP" : plugin.name;
-const permissionIds = new Set(["db", "harness.read", "harness.write", "http", "model", "picker", "secrets", "settings"]);
+const permissionIds = new Set(["db", "harness.read", "harness.write", "http", "model", "picker", "secrets", "settings", "workspace.execute"]);
 const permissionLabel = (permission, t) => permissionIds.has(permission)
   ? t("permission_" + permission.replace(".", "_")) : permission;
 
@@ -224,6 +224,49 @@ function PluginIdentity({ plugin, t, disabled, work }) {
   </div>;
 }
 
+function PluginCredential({ plugin, settings: { t, disabled, work } }) {
+  const [oauth, setOAuth] = useState(false);
+  function save(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const { id, resource, method, ...fields } = Object.fromEntries(new FormData(form));
+    const config = { id, resource, method, ...(oauth ? { oauth: fields } : fields) };
+    work(async () => {
+      await send("plugin_secret_configure", {
+        plugin: plugin.id, packageName: plugin.packageName, signer: plugin.signer, config,
+      });
+      form.reset();
+      setOAuth(false);
+      form.closest("details").open = false;
+    });
+  }
+  return <details className="settings-disclosure">
+    <summary className="settings-row"><span>{t("api_key")} / OAuth</span><DisclosureChevron /></summary>
+    <form className="settings-form" onSubmit={save} autoComplete="off">
+      <fieldset className="settings-fields stack" disabled={disabled}>
+        <label>{t("plugin_credential_id")}<input required dir="ltr" name="id" pattern="[a-z0-9\-]{1,128}" /></label>
+        <label>{t("base_url")}<input required dir="ltr" name="resource" type="url" pattern="https://.+" /></label>
+        <label>HTTP<select name="method"><option>GET</option><option>POST</option></select></label>
+        <label><input type="checkbox" checked={oauth} onChange={event => setOAuth(event.target.checked)} /> OAuth 2.0</label>
+        {oauth ? [
+          ["clientId", "plugin_oauth_client_id", "text"],
+          ["scope", "plugin_oauth_scope", "text"],
+          ["device", "plugin_oauth_device_url", "url"],
+          ["token", "plugin_oauth_token_url", "url"],
+          ["revoke", "plugin_oauth_revoke_url", "url"],
+        ].map(([field, label, type]) => <label key={field}>{t(label)}
+          <input name={field} dir="ltr" required={field !== "scope"} type={type} />
+        </label>) : <>
+          <label>HTTP<select name="header"><option value="authorization">Authorization (Bearer)</option>
+            <option value="x-api-key">X-API-Key</option></select></label>
+          <label>{t("api_key")}<input required type="password" name="value" dir="ltr" autoComplete="new-password" /></label>
+        </>}
+        <button type="submit" className="tonal">{t("save")}</button>
+      </fieldset>
+    </form>
+  </details>;
+}
+
 function PluginDetail({ plugin, workspace, settings, openScope, onRemove }) {
   const { t, disabled, work } = settings;
   const scope = plugin.scope || globalScope;
@@ -243,6 +286,8 @@ function PluginDetail({ plugin, workspace, settings, openScope, onRemove }) {
           onClick={() => work(() => download({ type: "plugin", id: plugin.id, name: plugin.name }))} />
       </>}
     </div>}
+    {available && plugin.signer && plugin.permissions?.includes("secrets") && plugin.permissions.includes("http") &&
+      <PluginCredential key={plugin.generation} {...{ plugin, settings }} />}
     {available && children.length > 0 && <div className="setting-group">
       {children.map((item) => <PluginSetting key={item.key} item={item} settings={settings} />)}
     </div>}

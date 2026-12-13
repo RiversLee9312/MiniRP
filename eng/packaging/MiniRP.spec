@@ -9,6 +9,7 @@ AutoReqProv: no
 %global __os_install_post %{nil}
 %global _build_id_links none
 %global _buildhost minirp-build
+%global _binary_payload w9.xzdio
 
 %description
 MiniRP desktop app with a local WebUI.

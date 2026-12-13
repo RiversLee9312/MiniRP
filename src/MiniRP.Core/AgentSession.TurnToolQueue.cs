@@ -62,7 +62,7 @@ public sealed partial class AgentSession
                 var args = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"));
                 if (args["code"] is not JsonValue code || !code.TryGetValue<string>(out var source))
                     throw ToolArguments.Invalid("code", args.ContainsKey("code") ? "string" : null);
-                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token);
+                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token, enabled);
                 reply = await tools.FormatCodeResult(result, lifetime.Token);
             }
             catch (OperationCanceledException error)
@@ -107,7 +107,10 @@ public sealed partial class AgentSession
             }, cancellation);
             try
             {
-                if (name == AgentSkill.Turn.Activate || await WaitForToolOrSteer(tool.Work, AgentRun.ToolResponseWindow, token))
+                // A service Promise must resolve to its declared type, even when
+                // booting the workspace takes longer than the tool receipt window.
+                if (name == AgentSkill.Turn.Activate || enabled.IsRpcMethod(skill, name) ||
+                    await WaitForToolOrSteer(tool.Work, AgentRun.ToolResponseWindow, token))
                 {
                     var result = await tool.Work.WaitAsync(token);
                     await ReportTool(tool);

@@ -16,27 +16,20 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
     private static async Task<JsonObject> WithText(PluginRuntime.AssetContent asset, JsonObject args,
         Func<TextReader, JsonObject, CancellationToken, Task<JsonObject>> read, CancellationToken ct)
     {
-        if (asset.Text.Length > 0)
+        if (asset.Text.Length > 0 && !args.ContainsKey("encoding"))
         {
             using var text = new StringReader(asset.Text);
             return await read(text, args, ct);
         }
-        var parts = asset.MimeType.Split(';', StringSplitOptions.TrimEntries);
-        var mime = parts[0].ToLowerInvariant();
-        if (!(mime.StartsWith("text/", StringComparison.Ordinal) || mime is "application/json" or "application/xml" ||
-              mime.EndsWith("+json", StringComparison.Ordinal) || mime.EndsWith("+xml", StringComparison.Ordinal)))
-            throw new ArgumentException("The Asset does not contain text.");
-        var charset = parts.Skip(1).FirstOrDefault(part => part.StartsWith("charset=", StringComparison.OrdinalIgnoreCase));
-        var encoding = args.GetString("encoding", charset is null ? "utf-8" : charset[8..].Trim('"'));
         await using var stream = new AssetStream(asset, ct, limit: null);
-        using var reader = new StreamReader(stream, EncodingFor(encoding), detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        using var reader = await stream.OpenText(args, ct);
         return await read(reader, args, ct);
     }
 
     public static JsonArray EncodeText(JsonObject args)
     {
         var text = args.GetString("text");
-        var encoding = EncodingFor(args.GetString("encoding", "utf-8"));
+        var encoding = AssetText.Named(args.GetString("encoding", "utf-8"));
         if (encoding.GetByteCount(text) > HostPort.ChunkBytes) throw new ArgumentException("Text exceeds 64 KiB after encoding.");
         return new(encoding.GetBytes(text).Select(value => (JsonNode?)JsonValue.Create((int)value)).ToArray());
     }
@@ -47,16 +40,8 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
         if (bytes.Count > HostPort.ChunkBytes) throw new ArgumentException("Pass at most 64 KiB of bytes.");
         var input = bytes.Select(value => value is JsonValue scalar && scalar.TryGetValue<int>(out var number) && number is >= 0 and <= 255
             ? (byte)number : throw new ArgumentException("Text decoding requires bytes.")).ToArray();
-        return JsonValue.Create(EncodingFor(args.GetString("encoding", "utf-8")).GetString(input))!;
+        return JsonValue.Create(AssetText.Named(args.GetString("encoding", "utf-8")).GetString(input))!;
     }
-
-    private static Encoding EncodingFor(string encoding) => encoding.ToLowerInvariant() switch
-    {
-        "utf-8" => new UTF8Encoding(false, true),
-        "utf-16le" => new UnicodeEncoding(false, false, true),
-        "utf-16be" => new UnicodeEncoding(true, false, true),
-        _ => throw new ArgumentException("Choose utf-8, utf-16le, or utf-16be."),
-    };
 
     public async Task<(JsonObject Info, PluginRuntime.AssetContent? Result)> Media(
         string mode, PluginRuntime.AssetContent asset, JsonObject args, CancellationToken ct, int? imageMaxSide = null)

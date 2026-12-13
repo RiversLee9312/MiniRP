@@ -149,8 +149,10 @@ private fun SettingItem(
                 val pages = remember(state.preset, setting.plugin, asset) {
                     OpenUiPageCache(listOf("settings", state.preset, setting.plugin, asset))
                 }
-                val info = remember { org.json.JSONObject().put("appPlatform", "Android")
-                    .put("appVersion", com.minirp.app.BuildConfig.VERSION_NAME).toString() }
+                val sourceLabel = stringResource(R.string.ffmpeg_source)
+                val info = remember(sourceLabel) { org.json.JSONObject().put("appPlatform", "Android")
+                    .put("appVersion", com.minirp.app.BuildConfig.VERSION_NAME)
+                    .put("ffmpegSource", sourceLabel).toString() }
                 OpenUiReply(TraceBlock(setting.listKey, openUi = content, openUiTitle = title, openUiState = info),
                     interactions = null, pages = pages)
             } else if (content.isNotEmpty()) Row(

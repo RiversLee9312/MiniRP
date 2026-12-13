@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · [Français](../../fr/plugins/README.md) · **Deutsch**
 <!-- /doc-languages -->
 
+Beginne mit [Plugins und Skills](foundations.md), um Dienste zu deklarieren und zu finden sowie den Zugriff festzulegen. [Libraries und Containerdateien](library.md) erläutert Speicher, Rechte, Transaktionen und Indizes.
+
+Jede öffentliche Action, jeder Hook und jedes Ereignis wird über einen Skill exportiert, auch bei reiner Plugin-Kommunikation. Lokale Handler bleiben privat. Der Host prüft die Zugriffsrechte beim Auflisten, Aufrufen und Zustellen von Ereignissen.
+
 Bitte PresetAgent im Vorlagengespräch, die Plugin-Entwicklung zu delegieren. PluginAgent beginnt mit [Erstmals einen Entwurf bearbeiten](getting-started.md#topic-2) und schlägt anhand eines Schichtstatus-Beispiels Dokumentation nach, bearbeitet Dateien und testet eine Action. Für die Arbeit im eigenen Editor beginne mit [Lokale Umgebung und Beispiele](getting-started.md#topic-5).
 
 Für mehrere Agenten, Zustand und Karten siehe das [vollständige Integrationsbeispiel](automation.md). Liegt schon Quellcode vor, hilft [Paketierung, Installation und Debugging](packaging.md). Prüfe das Plugin nach dem Veröffentlichen [am tatsächlichen Einstieg](packaging.md#topic-6).
+
+## Integrierte Skills
+
+Das [Verzeichnis eingebauter Skills](host-skills.md) führt Zweck, Berechtigungen und Dokumentations-Library jeder API auf. In der App findest du es unter `skills` in `read_manual`.
 
 <a id="topic-2"></a>
 

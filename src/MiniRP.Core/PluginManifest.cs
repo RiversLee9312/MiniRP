@@ -10,7 +10,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     IReadOnlyDictionary<string, string>? Resources = null, IReadOnlyDictionary<string, string>? Modules = null)
 {
     public const int MaxPackageBytes = 128 * 1024 * 1024;
-    private const int MaxScriptBytes = 2 * 1024 * 1024;
+    internal const int MaxScriptBytes = 2 * 1024 * 1024;
     public static readonly string[] Agents = ["chat", "env", "preset", "search", "fetch", "temporary"];
     public string PackageName => Manifest.GetString("packageName", Id);
     public string PresetId => Manifest.GetString("presetId");
@@ -43,23 +43,57 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         return limits;
     }
 
+    internal const string ManifestFile = "manifest.library";
+    internal const int ManifestLimit = 2 * 1024 * 1024;
+
+    internal static JsonObject ReadManifest(Stream input, long length)
+    {
+        if (length is < 100 or > ManifestLimit) throw new InvalidDataException("Invalid manifest.library size.");
+        var bytes = new byte[length];
+        input.ReadExactly(bytes);
+        return LibraryDb.ReadDocument("manifest", bytes);
+    }
+
+    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer);
+
+    // An incompatible archive can reserve its installed identity without loading its code.
+    internal static ArchiveIdentity? ReadArchivedIdentity(Stream stream, Func<byte[], byte[], string>? platformVerifier)
+    {
+        using var archive = OpenArchive(stream);
+        if (archive.GetEntry(PluginSignature.EntryName) is null) return null;
+        var (signer, _) = PluginSignature.Verify(archive, platformVerifier);
+        var entry = archive.GetEntry(ManifestFile) ?? archive.GetEntry("manifest.json")
+            ?? throw new InvalidDataException("The signed plugin has no manifest.");
+        if (entry.Length is <= 0 or > ManifestLimit) throw new InvalidDataException("Invalid plugin manifest size.");
+        using var input = entry.Open();
+        var manifest = entry.FullName == ManifestFile ? ReadManifest(input, entry.Length) :
+            JsonNode.Parse(input) as JsonObject ?? throw new InvalidDataException("Expected a legacy plugin manifest.");
+        var id = Identifier(manifest.GetString("id"));
+        if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
+        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer);
+    }
+
     public static PluginPackage Read(Stream stream, string archivePath = "", bool allowLegacy = false,
         Func<byte[], byte[], string>? platformVerifier = null)
     {
         using var archive = OpenArchive(stream);
-        var manifest = JsonValues.ParseObject(ReadEntry(archive, "manifest.json", 64 * 1024));
+        if (archive.Entries.Any(e => e.FullName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) ||
+            archive.GetEntry(ManifestFile) is not { } entryFile)
+            throw new InvalidDataException("Legacy plugin disabled. Ask PresetAgent to migrate it to manifest.library.");
+        var (certificate, hashes) = PluginSignature.Verify(archive, platformVerifier);
+        JsonObject manifest;
+        using (var input = entryFile.Open()) manifest = ReadManifest(input, entryFile.Length);
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
         var name = manifest.GetString("name").Trim();
         var version = manifest.GetInt32("apiVersion");
-        if (name.Length is 0 or > 120 || version != 2 && !(allowLegacy && version == 1))
+        if (name.Length is 0 or > 120 || version != 2)
             throw new InvalidDataException("A plugin name and supported apiVersion are required.");
         var signed = version == 2;
         if (manifest.ContainsKey("tools"))
-            throw new InvalidDataException("Declare tools inside a skill.");
+            throw new InvalidDataException("Expose a TypeScript service through a documented Skill.");
         if (signed) PackageIdentifier(manifest.GetString("packageName"));
         if (manifest.ContainsKey("presetId")) WorkspaceIds.Require(manifest.GetString("presetId"));
-        var (certificate, hashes) = signed ? PluginSignature.Verify(archive, platformVerifier) : ("", null);
         var entry = manifest.GetString("entry");
         var isModule = signed && entry.EndsWith(".mjs", StringComparison.Ordinal);
         if (!SafePath(entry) || !isModule && !entry.EndsWith(".js", StringComparison.Ordinal))
@@ -67,12 +101,37 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         var assets = signed ? ReadAssets(manifest, hashes!.ContainsKey) : new(StringComparer.Ordinal);
         PluginRuntime.ValidateLibraries(manifest, signed, assets);
         AgentTemplate.ValidateDeclarations(manifest, signed, assets);
+        foreach (var node in manifest.GetArray("agentTemplates"))
+        {
+            var url = JsonValues.GetText(node);
+            var template = archive.GetEntry(assets[PluginUrls.Route(url, "assets").Split('/')[1]].Path)
+                ?? throw new InvalidDataException("Missing template Library.");
+            using var input = template.Open();
+            AgentTemplate.Read(url, input, template.Length);
+        }
         if (signed) PluginActions.Validate(manifest);
         PluginRuntime.ValidateStateDeclarations(manifest, signed);
         PluginRuntime.ValidateToolPresentations(manifest, signed);
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
-        ValidateSkills(manifest, id, signed);
+        ValidateSkills(manifest, id);
+        foreach (var (path, methods) in SkillDocumentation.References(manifest))
+        {
+            var entryFileDocs = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill documentation.");
+            using var input = entryFileDocs.Open();
+            var bytes = new byte[entryFileDocs.Length];
+            input.ReadExactly(bytes);
+            using var docs = LibraryDb.ReadImage(bytes);
+            docs.BeginSkillReference();
+            foreach (var method in methods)
+            {
+                var reference = docs.Get("methods", method.GetString("name")) as JsonObject;
+                if (!method.ContainsKey("description")) reference?.Remove("description");
+                if (!JsonNode.DeepEquals(method, reference))
+                    throw new InvalidDataException("The Skill documentation does not match its RPC contract.");
+            }
+            docs.Commit();
+        }
         ValidateAttachments(manifest, assets, signed);
         ValidateAccess(manifest);
         var pages = ReadSettings(archive, manifest, assets, signed);
@@ -107,7 +166,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         }
     }
 
-    private static void ValidateSkills(JsonObject manifest, string id, bool signed)
+    private static void ValidateSkills(JsonObject manifest, string id)
     {
         var skillIds = new HashSet<string>(StringComparer.Ordinal);
         var packageTools = new HashSet<string>(StringComparer.Ordinal);
@@ -124,28 +183,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
                 if (skill.GetArray(field).Count > 0 && (8 + id.Length + generated.Length > 64 || !packageTools.Add(generated)))
                     throw new InvalidDataException("Generated skill tool name is too long or already in use.");
             }
-            if (skill.GetString("description").Trim().Length is 0 or > 1024 ||
-                skill.GetArray("agents").Count == 0 || skill.GetArray("agents").Any(role => !Agents.Contains(JsonValues.GetText(role))))
-                throw new InvalidDataException("Skill needs a description and valid agents.");
-            ValidateHooks(manifest, skill.GetObject("hooks"), signed);
-            var toolIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var tool in skill.GetArray("tools"))
-            {
-                if (!toolIds.Add(Identifier(tool.GetString("name"))) || !packageTools.Add(tool.GetString("name")))
-                    throw new InvalidDataException("Duplicate tool.");
-                if (8 + id.Length + tool.GetString("name").Length > 64) throw new InvalidDataException("Plugin tool name is too long.");
-                if (tool is JsonObject declaration && declaration.TryGetPropertyValue("title", out var title) &&
-                    (title is not JsonValue value || !value.TryGetValue<string>(out var text) ||
-                     string.IsNullOrWhiteSpace(text) || text.Length > 120))
-                    throw new InvalidDataException("Tool titles must be nonblank text of up to 120 characters.");
-                if (signed) PluginActions.BindRequired(manifest, tool.GetString("handler"));
-                else Handler(tool.GetString("handler"));
-                if (tool.GetString("description").Trim().Length is 0 or > 1024 ||
-                    tool.GetObject("parameters").GetString("type") != "object")
-                    throw new InvalidDataException("Tool needs a description and object parameter schema.");
-                if (tool.GetString("returnType", "json") is not ("json" or "asset-url"))
-                    throw new InvalidDataException("Tool returnType must be json or asset-url.");
-            }
+            if (skill.GetString("description").Trim().Length is 0 or > 1024)
+                throw new InvalidDataException("Skill needs a description.");
         }
     }
 
@@ -173,7 +212,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     {
         foreach (var permission in manifest.GetArray("permissions").Select(item => JsonValues.GetText(item)))
         {
-            if (permission is not ("harness.read" or "harness.write" or "db" or "http" or "picker" or "settings" or "model" or "secrets"))
+            if (permission is not ("harness.read" or "harness.write" or "http" or "picker" or "model" or "secrets" or "workspace.execute"))
                 throw new InvalidDataException("Unknown plugin permission: " + permission);
         }
         foreach (var origin in manifest.GetArray("network").Select(item => JsonValues.GetText(item)))
@@ -348,7 +387,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     {
         foreach (var (name, handler) in hooks)
         {
-            if (!PluginEvents.Names.Contains(name) && !PluginEvents.Names.Any(eventName => PluginActions.SystemUrl(eventName) == name)) throw new InvalidDataException("Unknown plugin event: " + name);
+            if (!PluginRuntime.ExportsLifecycle(name)) throw new InvalidDataException("Unknown plugin event: " + name);
             if (urls) PluginActions.BindRequired(manifest, JsonValues.GetText(handler));
             else Handler(JsonValues.GetText(handler));
         }
@@ -397,16 +436,4 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         try { return new UTF8Encoding(false, true).GetString(buffer.GetBuffer(), 0, size).TrimStart('\uFEFF'); }
         catch (DecoderFallbackException error) { throw new InvalidDataException("Invalid UTF-8 in " + entry.FullName + ".", error); }
     }
-}
-
-internal static class PluginEvents
-{
-    public static readonly HashSet<string> Names =
-    [
-        "app.ready", "plugin.enabled", "plugin.command", "chat.loaded", "chat.changed", "chat.title", "room.loaded", "room.title",
-        "preset.created", "preset.changed", "library.changed", "message.user", "message.system", "message.completed",
-        "turn.started", "turn.delta", "turn.finished", "turn.cancelled", "tool.started", "tool.finished",
-        "context.compacted", "world.changed", "attachment.process", "attachment.thumbnail", "skill.activated", "settings.changed",
-        "home.requested" // Recognize the old declaration when loading signed packages.
-    ];
 }

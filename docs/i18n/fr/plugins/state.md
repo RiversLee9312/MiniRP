@@ -8,20 +8,23 @@
 
 <a id="topic-2"></a>
 
-## DB
+## Library
 
-La persistance repose sur SQLite. Une extension ne peut ouvrir que ses partitions `session`, `room`, `chat` ou `preset` ; `session` est la valeur par défaut. Toutes les méthodes requièrent `db`. Une clé est une chaîne de 1 à 500 caractères. Les écritures et remplacements sont limités à 256 Ki unités UTF-16. Utilisez `revision` pour éviter d’écraser les modifications validées par un autre appel.
+```ts
+const volume = await api.storage.plugin()
+const file = await api.containerFS.getFile(volume, "settings.library")
+const asset = await api.containerFS.open(file, ["read"])
+try {
+    const db = await api.library.open(asset)
+    try {
+        const flag = await db.transaction("settings", "readonly",
+            tx => tx.objectStore("settings").get("flag"))
+    } finally { await db.close() }
+} finally { await api.containerFS.close(asset) }
+```
 
-| API | Paramètres et résultat |
-| --- | --- |
-| `db.get` | `{scope?,key,start?,length?}` → `{missing:true}` si absent, sinon `{key,revision,content,total_chars,start,next_offset}`. `length` vaut 12 000 par défaut et 64 000 au maximum ; `next_offset:null` marque la fin. |
-| `db.put` | `{scope?,key,content,expected_revision?}` → `{key,revision,total_chars}`. Une clé existante exige la révision courante. À la création, vous pouvez passer `0`. |
-| `db.patch` | `{scope?,key,old_string,new_string,replace_all?,expected_revision?}` → `{key,revision,total_chars}`. Par défaut, `old_string` doit être unique ; rejet en cas d’absence ou de concurrence. |
-| `db.delete` | `{scope?,key,expected_revision}` → `{deleted:true,key}`。 |
-| `db.list` | `{scope?,prefix?,after?,limit?,notes_only?}` → `{entries,next_after}`. `entries` contient `key,revision,chars,snippet` ; passez le `next_after` de la page précédente comme `after` pour la suivante. |
-| `db.search` | `{scope?,query,match?,prefix?,offset?,limit?,newest_first?,notes_only?}` → `{matches,next_offset,algorithm}`. `match` accepte `all`, `keys` ou `content`, via SQLite FTS5 trigram ou une recherche littérale. |
+Après une mise à jour avec la même identité de paquet et le même certificat de signature, `storage.plugin(scope)` migre les données de l’ancienne API `db` au premier accès. Ouvrez `data.library` avec `containerFS`. Le magasin `entries` conserve les clés d’origine et chaque enregistrement contient `content`, `revision` et `updatedAt`. La bibliothèque reste modifiable. L’hôte vérifie la migration et conserve l’ancienne base pour un retour arrière.
 
-Pour `db.list` et `db.search`, `limit` vaut 30 par défaut, de 1 à 200. `notes_only` permet d’exclure les enregistrements commençant par un trait de soulignement.
 <a id="topic-3"></a>
 
 ## État structuré et cartes
@@ -30,13 +33,29 @@ Pour `db.list` et `db.search`, `limit` vaut 30 par défaut, de 1 à 200. `notes_
 
 | API | Paramètres et résultat |
 | --- | --- |
-| `state.get` | `{key}` → `{key,scope,value,revision}`. Lit uniquement les entrées déclarées par cette extension pour lesquelles le contexte courant existe. |
-| `state.set` | `{key,value,expected_revision}` → même résultat. La révision doit correspondre ; `value` est un objet JSON limité à 32 768 caractères. |
+| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
+| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Après enregistrement, envoie `{name:"state.changed",key,scope,value,previous,revision}` au Hook du paquet. Une valeur identique conserve la révision. |
 | `skills[].stateEntries` | Autorise les rôles indiqués à lire les entrées déclarées du paquet. L’outil de lecture généré renvoie `db_key` pour `db_read` et `db_watch`. Les outils métier de l’extension gèrent les modifications. |
 | `skills[].cards` | Autorise les rôles indiqués à référencer les cartes déclarées du paquet. L’état lié est lu dans la portée courante. |
 
-Une entrée déclarant `onChange` réserve une place pour la notification avant l’écriture SQLite. Si la file est pleine, `state.set` renvoie une erreur ; valeur et révision restent intactes. L’appelant peut réessayer plus tard avec la révision courante.
+Une entrée déclarant `onChange` réserve une place pour la notification avant l’écriture SQLite. Si la file est pleine, `db.transaction` renvoie une erreur ; valeur et révision restent intactes. L’appelant peut réessayer plus tard avec la révision courante.
+
+```js
+const container = await api.storage.plugin("room")
+const file = await api.containerFS.getFile(container, "state.library")
+const url = await api.containerFS.open(file, ["read", "write"])
+try {
+    const db = await api.library.open(url)
+    try {
+        await db.transaction("state", "readwrite", async tx => {
+            const store = tx.objectStore("state")
+            const {revision} = await store.get("station")
+            await store.put({revision, value: {line: "Ready"}}, "station")
+        })
+    } finally { await db.close() }
+} finally { await api.containerFS.close(url) }
+```
 
 Pour les champs, exemples de programmes, abonnements et déduplication d’événements, voir le [guide d’intégration des extensions](automation.md).
 

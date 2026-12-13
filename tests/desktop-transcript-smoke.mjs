@@ -11,12 +11,14 @@ const room = "ad2b4f9b-b70b-48ab-8fca-42c4d76a7db5";
 const shortRoom = "7376f472-16f4-4d16-9941-fbd75dbdf029";
 const fitRoom = "04cfb96d-2a24-431e-9faf-65810339fad2";
 const denseRoom = "b2424e8e-b93a-49bd-a95a-ca73ad1ad709";
+const boundaryRoom = "85422f42-8d0f-450b-b7bc-988fdfc716c1";
 const pageSize = 80;
 const newest = 960;
 const firstRecent = newest - pageSize + 1;
 const rooms = Array.from({ length: 70 }, (_, index) => ({ id: `fixture-${index}`, name: `Room ${index + 1}` }));
-rooms.splice(0, 4, { id: room, name: "Fixture room" }, { id: shortRoom, name: "Short room" },
-  { id: fitRoom, name: "Fitting room" }, { id: denseRoom, name: "Dense cards" });
+rooms.splice(0, 5, { id: room, name: "Fixture room" }, { id: shortRoom, name: "Short room" },
+  { id: fitRoom, name: "Fitting room" }, { id: denseRoom, name: "Dense cards" },
+  { id: boundaryRoom, name: "Paged trace" });
 const range = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => {
   const number = first + index;
   return {
@@ -44,6 +46,17 @@ const dense = Array.from({ length: 16 }, (_, index) => [
   { id: `dense-${index}`, open_ui: "fixture", open_ui_title: `Dense card ${index}` },
   { id: `dense-gap-${index}`, content: "A message between cards.\n\n".repeat(10) },
 ]).flat();
+const boundaryTime = Date.UTC(2025, 5, 12, 8);
+const boundaryTrace = (id, minutes) => ({ id, agent: "ChatAgent", tool: "fixture_tool", result: "{}", sent_at_ms: boundaryTime + minutes * 60_000 });
+const boundaryRecent = [
+  boundaryTrace("boundary-middle", 2),
+  boundaryTrace("boundary-last", 3),
+  { id: "boundary-reply", content: "The tools returned.", sent_at_ms: boundaryTime + 4 * 60_000 },
+];
+const boundaryOlder = [
+  { id: "boundary-user", kind: "user", content: "Check these tools.", sent_at_ms: boundaryTime },
+  boundaryTrace("boundary-first", 1),
+];
 const snapshot = (id, name, blocks, before = null) => ({ kind: "loaded", preset, config: { name: "Fixture preset" },
   chat: { id, name, blocks }, ensemble_chats: null, history: { chat: before, env: null, preset: null } });
 
@@ -80,6 +93,10 @@ const vite = await createServer({
         } else if (url.pathname === "/api/transcript") {
           const query = Object.fromEntries(url.searchParams);
           historyQueries.push(query);
+          if (query.room === boundaryRoom && query.before === "boundary-older") {
+            json(res, { blocks: boundaryOlder, before: null });
+            return;
+          }
           const number = Number(query.before?.match(/^older-(\d+)$/)?.[1]);
           if (number === 1) await firstPage.promise;
           const last = newest - pageSize * number;
@@ -92,10 +109,16 @@ const vite = await createServer({
           let body = "";
           for await (const part of req) body += part;
           const command = JSON.parse(body);
+          if (command.op === "search_chats") {
+            assert.equal(command.preset, preset);
+            json(res, { items: rooms.filter(item => item.name.includes(command.query)) });
+            return;
+          }
           if (command.op === "select_chat") {
             if (command.id === shortRoom) publish([snapshot(shortRoom, "Short room", short)]);
             if (command.id === fitRoom) publish([snapshot(fitRoom, "Fitting room", fitting)]);
             if (command.id === denseRoom) publish([snapshot(denseRoom, "Dense cards", dense)]);
+            if (command.id === boundaryRoom) publish([snapshot(boundaryRoom, "Paged trace", boundaryRecent, "boundary-older")]);
             if (command.id === room) publish([initial[1]]);
           }
           json(res, { ok: true });
@@ -136,7 +159,7 @@ try {
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await transcript.locator("[data-transcript-row]").count(), pageSize);
   const end = (element) => element.scrollHeight - element.clientHeight - element.scrollTop < 3;
-  assert.equal(await transcript.evaluate(end), true);
+  await page.waitForFunction(end, await transcript.elementHandle());
   assert.equal(await row(firstRecent).evaluate((element) => getComputedStyle(element.parentElement).contentVisibility), "auto");
   const ruler = page.getByRole("scrollbar", { name: "Scroll chat history" });
   await ruler.waitFor();
@@ -193,7 +216,7 @@ try {
   assert.equal(await quote.locator(".quote-preview").textContent(), "selected");
   assert.equal(await page.locator(".composer textarea").inputValue(), "");
 
-  const trace = row(firstRecent + 5);
+  const trace = transcript.locator('[data-trace-step="message-' + (firstRecent + 5) + '"]');
   await trace.locator("summary").click();
   await trace.evaluate((element) => {
     const scroller = element.closest(".transcript");
@@ -203,7 +226,7 @@ try {
     Math.abs(summary.getBoundingClientRect().top - summary.closest(".transcript").getBoundingClientRect().top) < 2), true);
   publish([{ kind: "delta", agent: "ChatAgent", block: "stream", text: "Live outside the reader's view." }]);
   await transcript.getByText("Live outside the reader's view.", { exact: true }).waitFor({ state: "attached" });
-  assert.equal(await trace.locator("details").evaluate((details) => details.open), true);
+  assert.equal(await trace.evaluate((details) => details.open), true);
   assert.equal(await transcript.evaluate(end), false);
   assert.equal(await page.getByRole("heading", { name: "Fixture room" }).evaluate((heading) => heading.getBoundingClientRect().top >= 0), true);
   await page.locator(".jump").click();
@@ -317,7 +340,8 @@ try {
   const library = page.locator(".sidebar .room-list[aria-label]");
   assert.equal(await library.locator(".room-row").count(), 40);
   await page.getByRole("searchbox", { name: "Search chats" }).fill("Room 64");
-  assert.equal(await library.getByRole("button", { name: "Room 64", exact: true }).count(), 1);
+  await library.getByRole("button", { name: "Room 64", exact: true }).waitFor();
+  assert.equal(await library.locator(".room-row").count(), 1);
   await page.getByRole("searchbox", { name: "Search chats" }).fill("");
   await page.locator(".sidebar").getByRole("button", { name: "Load more" }).click();
   assert.equal(await library.locator(".room-row").count(), 70);
@@ -469,6 +493,19 @@ try {
   await openRoom("Dense cards");
   await revealDense(0);
   assert.equal(await denseInput(0).inputValue(), "Keep this after eviction");
+  await openRoom("Paged trace");
+  const boundaryGroup = transcript.locator("details.trace-group");
+  await boundaryGroup.locator("summary").getByText("2 actions", { exact: true }).click();
+  const existingGroup = await boundaryGroup.elementHandle();
+  const timestamps = () => transcript.locator("time.transcript-time")
+    .evaluateAll(elements => elements.map(element => element.dateTime));
+  assert.deepEqual(await timestamps(), [new Date(boundaryTime + 2 * 60_000).toISOString()]);
+  await transcript.locator(".transcript-load-older").click();
+  await boundaryGroup.locator("summary").getByText("3 actions", { exact: true }).waitFor();
+  assert.equal(await existingGroup.evaluate(element => element.isConnected && element.open), true);
+  assert.deepEqual(await boundaryGroup.locator("[data-trace-step]").evaluateAll(steps => steps.map(step => step.dataset.traceStep)),
+    ["boundary-first", "boundary-middle", "boundary-last"]);
+  assert.deepEqual(await timestamps(), [new Date(boundaryTime).toISOString()]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Desktop transcript paging, selection, focus, RTL touch and a 16-card conversation with bounded offscreen frames and restored state passed.");

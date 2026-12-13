@@ -68,9 +68,10 @@ class NativeMediaToolsTest {
                         val last = (0 until messages.length()).map(messages::getJSONObject).last { it.optString("role") == "tool" }
                         return JSONObject(last.getString("content"))
                     }
-                    fun probe(url: String, grant: Boolean = true) = tool("ffprobe",
+                    fun probeArguments(url: String, grant: Boolean) =
                         JSONObject().put("args", JSONArray(listOf("-v", "error", "-show_entries", "stream=sample_rate", "-of", "json", url)))
-                            .put("read_assets", if (grant) JSONArray(listOf(url)) else JSONArray()))
+                            .put("read_assets", if (grant) JSONArray(listOf(url)) else JSONArray())
+                    fun probe(url: String) = tool("ffprobe", probeArguments(url, grant = true))
                     fun sampleRate(): String {
                         val reply = result()
                         assertEquals(reply.toString(), 0, reply.getInt("exit_code"))
@@ -106,10 +107,17 @@ class NativeMediaToolsTest {
                         }
                         7 -> {
                             assertEquals("8000", sampleRate())
-                            probe(file.absolutePath, grant = false)
+                            val arguments = probeArguments(file.absolutePath, grant = false)
+                            tool("exec", JSONObject().put("code", """
+                                try { return await skills.ffprobe.ffprobe($arguments); }
+                                catch (error) { return error.toolResult; }
+                            """.trimIndent()))
                         }
                         8 -> {
-                            assertTrue(result().getInt("exit_code") != 0)
+                            val diagnostic = result().getJSONObject("diagnostic")
+                            assertEquals("ffprobe", diagnostic.getString("tool"))
+                            assertEquals("command_failed", diagnostic.getString("code"))
+                            assertTrue(diagnostic.getJSONObject("details").getInt("exit_code") != 0)
                             tool("create_asset", JSONObject().put("name", "output.mp4").put("mime", "video/mp4"))
                         }
                         9 -> {
@@ -177,7 +185,7 @@ class NativeMediaToolsTest {
         val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
         val variant = "test.temporary_media"
         val files = mapOf(
-            "manifest.json" to """
+            "manifest.library" to fixtureManifest(directory, """
                 {
                   "id": "temporary-media-test", "packageName": "$variant", "name": "Temporary media fixture",
                   "apiVersion": 2, "entry": "index.js", "permissions": ["harness.write"],
@@ -185,7 +193,7 @@ class NativeMediaToolsTest {
                   "assets": [{ "id": "result", "type": "dynamic", "mimeType": "text/plain", "accessibility": "public",
                     "handler": "minirp://actions/$variant/hooks/verify" }]
                 }
-            """.trimIndent().toByteArray(),
+            """.trimIndent()),
             "index.js" to """
                 globalThis.handlers = {
                     async verify(_event, api) {

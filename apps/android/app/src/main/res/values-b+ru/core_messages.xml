@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP не удалось выполнить это действие.</string>
     <string name="provider_authorization_failed">Поставщик отклонил запрос. Проверьте ключ API и доступ к модели.</string>
     <string name="compaction_failed">Не удалось завершить сжатие контекста. Исходная история сохранена.</string>
+    <string name="core_error_title_model">Настройте модель для создания заголовка.</string>
+    <string name="core_error_world_title_model">Настройте модель мира для создания заголовка комнаты.</string>
 </resources>

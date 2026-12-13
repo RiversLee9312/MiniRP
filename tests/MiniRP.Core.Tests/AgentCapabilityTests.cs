@@ -70,16 +70,24 @@ public sealed class AgentCapabilityTests
                 assets: parent, manageAssets: true), ["assets"]);
             var created = await parentTools.Invoke("create_asset", new() { ["name"] = "fixture.txt", ["text"] = "original" }, default);
             var source = created.GetString("url");
-            var draft = worker.BindProject(Path.Combine(root, "draft"), WorkspaceIds.New(), preset, "Fixture");
+            var project = WorkspaceIds.New();
+            var path = Path.Combine(root, "draft");
+            using var draft = worker.BindProject(path, project, preset, "Fixture");
+            Assert.ThrowsExactly<IOException>(() => parent.BindProject(path, project, preset, "Fixture"));
             var watches = new AgentAssetWatches(connection, worker);
             var draftTools = new AgentSkill.Turn(runtime.Skills("plugin", new() { ["preset"] = preset },
                 assets: worker, manageAssets: true, watches: watches), ["plugin-dev", "assets"]);
-            Assert.IsNull(parentTools.OwnerOf("plugin_file_add"));
-            var added = await draftTools.Invoke("plugin_file_add", new() { ["path"] = "lib/fixture.txt", ["url"] = source }, default);
-            var first = added.GetString("url");
-            var other = (await draftTools.Invoke("plugin_file_open", new() { ["path"] = "lib/fixture.txt" }, default)).GetString("url");
-            var outside = (await draftTools.Invoke("plugin_file_add",
-                new() { ["path"] = "library/unchanged.txt", ["url"] = source }, default)).GetString("url");
+            Assert.IsNull(parentTools.OwnerOf("getContainer"));
+            Assert.IsNull(draftTools.OwnerOf("plugin_file_add"));
+            var container = (await draftTools.Invoke("getContainer", new(), default))!.GetValue<string>();
+            async Task<string> Copy(string path) => (await draftTools.Invoke("getFile",
+                new() { ["container"] = container, ["path"] = path, ["create"] = true, ["source"] = source }, default))!.GetValue<string>();
+            async Task<string> Open(string file) => (await draftTools.Invoke("open", new() { ["file"] = file }, default, "containerFS"))!.GetValue<string>();
+            var file = await Copy("lib/fixture.txt");
+            var first = await Open(file);
+            var other = await Open(file);
+            var outsideFile = await Copy("library/unchanged.txt");
+            var outside = await Open(outsideFile);
             Assert.AreNotEqual(source, first);
             Assert.AreNotEqual(first, other);
             Assert.IsTrue(worker.Open(first, new()).Writable);
@@ -103,20 +111,19 @@ public sealed class AgentCapabilityTests
             Assert.AreEqual(8L, parent.Open(source, new()).Length);
             Assert.IsTrue(parent.Open(source, new()).Writable);
 
-            await draftTools.Invoke("plugin_file_close", new() { ["url"] = first }, default);
+            await draftTools.Invoke("close", new() { ["container"] = container, ["url"] = first }, default);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(first, new()));
             Assert.IsTrue(worker.Open(other, new()).Writable);
-            var third = (await draftTools.Invoke("plugin_file_open", new() { ["path"] = "lib/fixture.txt" }, default)).GetString("url");
-            var closed = await draftTools.Invoke("plugin_file_close", new() { ["path"] = "lib/" }, default);
+            var third = await Open(file);
+            var closed = await draftTools.Invoke("close", new() { ["container"] = container, ["path"] = "lib/" }, default);
             Assert.HasCount(2, closed.GetArray("closed"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(other, new()));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(third, new()));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Watch(other));
             Assert.IsTrue(worker.Open(outside, new()).Writable);
 
-            var outsideAlias = (await draftTools.Invoke("plugin_file_open",
-                new() { ["path"] = "library/unchanged.txt" }, default)).GetString("url");
-            closed = await draftTools.Invoke("plugin_file_close", new() { ["path"] = "library/unchanged.txt" }, default);
+            var outsideAlias = await Open(outsideFile);
+            closed = await draftTools.Invoke("close", new() { ["container"] = container, ["path"] = "library/unchanged.txt" }, default);
             CollectionAssert.AreEquivalent(new[] { outside, outsideAlias },
                 closed.GetArray("closed").Select(item => item.GetString("url")).ToArray());
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(outsideAlias, new()));
@@ -128,9 +135,14 @@ public sealed class AgentCapabilityTests
             }, default);
             Assert.AreEqual("edited", await File.ReadAllTextAsync(Path.Combine(staged, "lib", "fixture.txt")));
             Assert.AreEqual("original", await File.ReadAllTextAsync(Path.Combine(staged, "library", "unchanged.txt")));
-            var invalid = await Assert.ThrowsExactlyAsync<ToolFailure>(() => draftTools.Invoke("plugin_file_add",
-                new() { ["path"] = "text.txt", ["text"] = "invalid" }, default));
-            Assert.AreEqual("url", invalid.Details.GetString("field"));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Open("minirp://files/other/fixture"));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => draftTools.Invoke("getFile",
+                new() { ["container"] = "minirp://containers/other", ["path"] = "manifest.library" }, default));
+            var abandoned = await Open(file);
+            draft.Dispose();
+            using var resumed = worker.BindProject(path, project, preset, "Fixture");
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(abandoned, new()));
+            await resumed.WithClosedFiles(() => Task.FromResult<JsonNode?>(null), default);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -159,11 +171,12 @@ public sealed class AgentCapabilityTests
                 var turn = Turn(true);
                 var result = (await turn.Invoke("activate_skill", new() { ["names"] = new JsonArray(legacy) }, default)).GetArray("skills")[0];
                 Assert.AreEqual("assets", result.GetString("name"));
-                Assert.HasCount(20, result.GetArray("tools"));
+                Assert.IsFalse(result!.AsObject().ContainsKey("methods"));
+                Assert.StartsWith("minirp://assets/", result.GetString("documentation"));
                 Assert.IsFalse(turn.Offers("grep"));
                 Assert.IsFalse(turn.Offers("watch_asset"));
                 var restored = Turn(true, legacy);
-                CollectionAssert.AreEquivalent(new[] { "assets", CodeMode.Skill }, restored.ActiveNames.ToArray());
+                CollectionAssert.AreEquivalent(new[] { "assets", "library", CodeMode.Skill }, restored.ActiveNames.ToArray());
                 Assert.IsTrue(restored.Offers("grep"));
                 Assert.IsTrue(restored.Offers("text_edit"));
                 Assert.IsTrue(restored.Offers("create_asset"));
@@ -271,7 +284,7 @@ public sealed class AgentCapabilityTests
             runtime.Load();
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "",
                 mediaAvailable: () => true);
-            using var session = factory.Open("temporary", ":memory:",
+            using var session = factory.Open(AgentTemplate.BuiltIn("temporary"), ":memory:",
                 () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture"),
                 () => new() { ["agent"] = "temporary" }, _ => { });
             var result = await session.Run("Use the media tools.", "Verify both media skills.", AgentSkill.SubagentTask, default);
@@ -323,7 +336,7 @@ public sealed class AgentCapabilityTests
     {
         const string Skill = "caps-display";
         const string CardTool = "plugin_caps_display-card";
-        const string AssetTool = "plugin_caps_provide";
+        const string AssetTool = "provide";
         var root = Directory.CreateTempSubdirectory("minirp-agent-capability-").FullName;
         try
         {
@@ -367,26 +380,20 @@ public sealed class AgentCapabilityTests
     private static string CreateArchive(string root)
     {
         var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
-        File.WriteAllText(Path.Combine(source, "manifest.json"), """
+        ExtensionTestFixtures.WriteManifest(source, """
             {
               "id": "caps", "packageName": "test.agentcaps", "name": "Agent capability test",
               "apiVersion": 2, "entry": "index.js",
               "actions": {"handlers": {"provide": "provide"}},
               "assets": [{"id": "file", "type": "file", "mimeType": "text/plain", "accessibility": "public", "path": "file.txt"}],
               "cards": [{"id": "summary", "title": "Session summary", "program": "root = Text(\"Summary\")"}],
-              "skills": [{
-                "name": "display", "description": "Display an available result.", "agents": ["chat", "search"],
-                "cards": ["summary"], "tools": [{
-                  "name": "provide", "description": "Provide the result as an asset.",
-                  "handler": "minirp://actions/test.agentcaps/hooks/provide",
-                  "parameters": {"type": "object"}, "returnType": "asset-url"
-                }]
-              }]
+              "skills": [{"name":"display","description":"Display an available result.","cards":["summary"],"access":{"agents":["chat","search"]},"assetResults":["provide"]}]
             }
             """);
         File.WriteAllText(Path.Combine(source, "file.txt"), "Fixture");
         File.WriteAllText(Path.Combine(source, "index.js"),
             "globalThis.handlers = { provide() { return 'minirp://assets/test.agentcaps/file'; } };");
+        ExtensionTestFixtures.WriteService(source, "provide(): Promise<string>", "provide");
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Agent capability fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));

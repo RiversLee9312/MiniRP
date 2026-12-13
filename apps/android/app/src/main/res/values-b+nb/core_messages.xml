@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP kunne ikke fullføre denne handlingen.</string>
     <string name="provider_authorization_failed">Leverandøren avviste forespørselen. Sjekk API-nøkkelen og tilgangen til modellen.</string>
     <string name="compaction_failed">Kontekstkomprimeringen ble ikke fullført. Den opprinnelige historikken er beholdt.</string>
+    <string name="core_error_title_model">Konfigurer en modell for å generere en tittel.</string>
+    <string name="core_error_world_title_model">Konfigurer verdensmodellen for å generere en romtittel.</string>
 </resources>

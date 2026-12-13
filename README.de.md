@@ -95,7 +95,7 @@ dotnet tool install --global wix --version 6.0.2
 pwsh -File eng/package-windows.ps1
 ```
 
-Baue Linux-Pakete mit `dpkg-deb` oder `rpmbuild` auf der Zielarchitektur. Erstelle RPMs auf der Zieldistribution. Installationspakete landen standardmäßig in `artifacts/installers`.
+Baue Linux-Pakete mit `dpkg-deb` oder `rpmbuild` auf der Zielarchitektur. Erstelle RPMs auf der Zieldistribution. Installationspakete landen standardmäßig in `artifacts/installers`. Eigenständige Release-Builds für Windows x64 und Linux x64 kürzen den .NET-Host per Trimming. Für amd64-DEBs werden außerdem GNU `ar` und `xz` benötigt, um nativen Code wie ClearScript V8 verlustfrei zu komprimieren.
 
 ```sh
 sh eng/package-linux.sh deb

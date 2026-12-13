@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Registre d’activitat</string>
     <string name="ensemble_no_trace">Encara no hi ha activitat</string>
     <string name="ensemble_trace_load_failed">No s’ha pogut carregar l’activitat.</string>
+    <string name="embedding_model">Model de vectorització</string>
     <string name="image_description_model">Model de descripció d’imatges</string>
     <string name="audio_description_model">Model de descripció d’àudio</string>
     <string name="media_description_off">Desactivat</string>
@@ -310,6 +311,7 @@
         <item quantity="many">%1$d models</item>
         <item quantity="other">%1$d models</item>
     </plurals>
+    <string name="ffmpeg_source">Codi font de l’FFmpeg i les dependències a GitHub Releases</string>
     <string name="open_source_licenses">Llicències de codi obert</string>
     <string name="copilot_response">Resposta de Copilot</string>
     <string name="copilot_status_update">Estat de Copilot</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">La història avança</string>
     <string name="share_room">Comparteix la sala</string>
     <string name="model_media_input">Entrada multimèdia</string>
+    <string name="plugin_credential_id">Identificador de la credencial</string>
+    <string name="plugin_oauth_client_id">Identificador del client</string>
+    <string name="plugin_oauth_scope">Àmbit d’OAuth</string>
+    <string name="plugin_oauth_device_url">URL d’autorització del dispositiu</string>
+    <string name="plugin_oauth_token_url">URL del testimoni</string>
+    <string name="plugin_oauth_revoke_url">URL de revocació</string>
+    <string name="permission_workspace_execute">Executar ordres a l’espai de treball de Linux</string>
 </resources>

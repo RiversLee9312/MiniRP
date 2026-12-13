@@ -26,19 +26,13 @@ public sealed partial class Engine
             var provider = Volatile.Read(ref routing).For("chat") with { MaxOutput = 384, Thinking = false, ReasoningEffort = "" };
             var instructions = args.GetString("system");
             if (instructions.Length > 8192) throw new ArgumentException("Instructions are too long.");
-            using var session = agentSessions.Open("plugin-generation", ":memory:", () => provider, () => context, _ => { });
+            using var session = agentSessions.Open(AgentTemplate.BuiltIn("plugin-generation"), ":memory:", () => provider, () => context, _ => { });
             var reply = await session.Run(instructions, RequireText(args), ct, privateInput: true);
             return new JsonObject { ["text"] = reply.GetString("content") };
         }
         if (op == "listPresets")
             return (await catalog).Page("",
                 Math.Max(0, args.GetInt32("offset")), Math.Clamp(args.GetInt32("limit", 30), 1, 100), plugins.Scope(package));
-        if (op == "getPreset")
-        {
-            var config = new Workspace(Workspace.Root, seedDefaultPreset: false);
-            config.UsePreset(PluginPreset(package, context, args));
-            return config.Config;
-        }
         if (op == "getWorldDate")
         {
             var preset = PluginPreset(package, context, args);
@@ -74,16 +68,16 @@ public sealed partial class Engine
         if (context.GetBoolean("_private_ensemble_dm"))
             throw new UnauthorizedAccessException("Room mutations are unavailable in the private chat.");
         var agent = op == "setWorldDate" ? "env" : args.GetString("agent", context.GetString("agent", "chat"));
-        if (agent is not ("chat" or "env" or "preset") && !(op == "setPrompt" && agent is "search" or "fetch" or "title"))
+        if (agent is not ("chat" or "env" or "preset"))
             throw new ArgumentException("Choose a conversation agent.");
         var targetPreset = op == "createPreset" ? "" : WorkspaceIds.Require(args.GetString("preset",
-            context.GetString("preset", op == "setPrompt" ? Workspace.PresetId : "")));
+            context.GetString("preset")));
         plugins.RequireScope(package, targetPreset);
         var activePreset = Workspace.PresetId == targetPreset;
         var grouped = targetPreset.Length > 0 && IsEnsemblePreset(targetPreset);
         var target = PluginRoom(args, context, targetPreset, grouped);
         if (target.Length > 0) WorkspaceIds.Require(target);
-        else if (op is not ("createChat" or "createRoom" or "createPreset" or "setPrompt"))
+        else if (op is not ("createChat" or "createRoom" or "createPreset"))
             throw new ArgumentException("This operation needs a room or a regular chat.");
         var conversation = grouped ? PluginChat(args, context, targetPreset, target) : "";
         if (grouped && op == "createChat")
@@ -123,7 +117,7 @@ public sealed partial class Engine
             plugins.WhileCurrent(package, targetPreset, () => InteractiveInbox(agent)?.TryPost(target, agent, new()
             { ["text"] = RequireText(args), ["role"] = "system" }) == true))
             return new JsonObject { ["accepted"] = true };
-        if (op is not ("createChat" or "createRoom" or "createPreset" or "send" or "insertSystemMessage" or "renameChat" or "renameRoom" or "generateTitle" or "setSearchMode" or "setWorldDate" or "setPrompt" or "branchChat"))
+        if (op is not ("createChat" or "createRoom" or "createPreset" or "send" or "insertSystemMessage" or "renameChat" or "renameRoom" or "generateTitle" or "setWorldDate" or "branchChat"))
             throw new ArgumentException("Unknown harness operation.");
         if (op == "setWorldDate")
         {
@@ -196,7 +190,7 @@ public sealed partial class Engine
             "send" => "message",
             "renameChat" when ensemble is not null => "rename_ensemble_chat",
             "renameChat" or "renameRoom" => "rename",
-            "generateTitle" => "generate_title", "setSearchMode" => "save_search_mode", "setWorldDate" => "set_world_date", "setPrompt" => "save_prompt",
+            "generateTitle" => "generate_title", "setWorldDate" => "set_world_date",
             "branchChat" => "branch", _ => throw new ArgumentException("Unknown workspace operation.")
         };
         Dispatch(request);

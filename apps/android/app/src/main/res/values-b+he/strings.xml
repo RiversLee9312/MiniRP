@@ -270,6 +270,7 @@
     <string name="ensemble_member_trace">יומן פעילות</string>
     <string name="ensemble_no_trace">אין עדיין פעילות</string>
     <string name="ensemble_trace_load_failed">לא ניתן לטעון את הפעילות.</string>
+    <string name="embedding_model">מודל הטמעה</string>
     <string name="image_description_model">מודל לתיאור תמונות</string>
     <string name="audio_description_model">מודל לתיאור שמע</string>
     <string name="media_description_off">כבוי</string>
@@ -310,6 +311,7 @@
     <string name="browser_runtime_verifying">ההורדה נבדקת</string>
     <string name="browser_runtime_extracting">CEF בהתקנה</string>
     <string name="browser_runtime_checking">יכולות הדפדפן נבדקות</string>
+    <string name="ffmpeg_source">קוד המקור של FFmpeg והתלויות שלו ב־GitHub Releases</string>
     <string name="open_source_licenses">רישיונות קוד פתוח</string>
     <string name="copilot_response">תשובת Copilot</string>
     <string name="copilot_status_update">מצב Copilot</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">הסיפור מתקדם</string>
     <string name="share_room">שיתוף החדר</string>
     <string name="model_media_input">קלט מדיה</string>
+    <string name="plugin_credential_id">מזהה פרטי גישה</string>
+    <string name="plugin_oauth_client_id">מזהה לקוח</string>
+    <string name="plugin_oauth_scope">היקף הרשאות OAuth</string>
+    <string name="plugin_oauth_device_url">כתובת URL לאישור המכשיר</string>
+    <string name="plugin_oauth_token_url">כתובת URL לאסימון</string>
+    <string name="plugin_oauth_revoke_url">כתובת URL לביטול הרשאה</string>
+    <string name="permission_workspace_execute">הרצת פקודות בסביבת העבודה של Linux</string>
 </resources>

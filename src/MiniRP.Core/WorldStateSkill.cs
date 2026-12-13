@@ -11,7 +11,7 @@ internal sealed class WorldStateSkill(Workspace world, JsonObject state, bool le
     private JsonArray Definitions()
     {
         var tools = new JsonArray(
-            Tools.Define("inspect_world", "Inspect the phase and room calendar. Look up established facts with search_library."),
+            Tools.Define("inspect_world", "Inspect the phase and room calendar. Look up established facts with library.query."),
             Tools.Define("set_phase", "Set current world state.", new()
             {
                 ["phase"] = Tools.String()

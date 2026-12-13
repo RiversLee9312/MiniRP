@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP haikuweza kukamilisha kitendo hiki.</string>
     <string name="provider_authorization_failed">Mtoa huduma alikataa ombi. Kagua ufunguo wa API na ruhusa ya kufikia modeli.</string>
     <string name="compaction_failed">Ufupishaji wa muktadha haukukamilika. Historia ya awali imehifadhiwa.</string>
+    <string name="core_error_title_model">Sanidi modeli ya kuunda kichwa.</string>
+    <string name="core_error_world_title_model">Sanidi modeli ya Ulimwengu ya kuunda kichwa cha chumba.</string>
 </resources>

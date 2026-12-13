@@ -18,7 +18,9 @@ ChatAgent와 EnvAgent는 `chat_history`로 Chat 기록을 읽고 문구를 검�
 
 ## 에이전트 런타임
 
-- Chat, Env, Preset, Search, Fetch, Plugin, Temporary 및 플러그인 단문 생성은 모두 `AgentSession.Factory`로 세션을 만듭니다. 역할은 식별 정보, 모델 라우팅, 저장 범위, 업무 Skill, 호스트 권한을 선언하며 군상극은 참여자 범위를 제공합니다. 단문 생성은 해당 턴의 메모리 세션과 빈 업무 도구 목록을 사용합니다. EnvAgent는 `world-state`의 `set_room_title`로 방 제목을 변경합니다. 플레이어가 제목을 다시 생성할 때도 같은 도구를 사용합니다.
+- Chat, Env, Preset, Search, Fetch, Plugin, Temporary 및 플러그인 단문 생성은 모두 `AgentSession.Factory`로 세션을 만듭니다. 역할은 식별 정보, 모델 라우팅, 저장 범위, 업무 Skill, 호스트 권한을 선언하며 군상극은 참여자 범위를 제공합니다. 단문 생성은 해당 턴의 메모리 세션과 빈 업무 도구 목록을 사용합니다.
+
+- 일반 채팅에서 사용자가 제목을 생성하면 TitleAgent는 ChatAgent 세션만 입력으로 사용합니다. 먼저 제목 모델을 사용하고, 없으면 채팅 모델과 월드 모델 순으로 선택합니다. 군상극에서는 사용자가 새 제목을 요청하거나 EnvAgent가 스스로 방 제목을 바꿀 때도 `world-state`의 `set_room_title`을 사용합니다.
 - Session은 대화 맥락과 받은 편지함을 영구 저장합니다. Session당 동시에 하나의 Run만 에이전트 서비스 스레드에서 실행됩니다. 호스트가 포그라운드 실행 권한을 철회하면 실행은 중지됩니다. 기록된 입력, 추적 정보, 도구 결과는 복구할 수 있습니다. 중단된 도구의 결과를 모르면 다시 호출하기 전에 실제로 어떤 변화가 있었는지 확인합니다.
 - 한 작업 묶음의 도구는 동시에 실행할 수 있습니다. 받은 편지함 알림으로 대기가 끊기거나 작업 묶음의 응답 대기 시간이 5초에 이르면 진행 중인 호출은 `status: pending`, 원래 호출 ID, Outbox ID, 완료 Hook URL을 반환합니다. 런타임은 이 Hook을 자동으로 구독하여 원래 호출 ID와 함께 결과를 같은 Session의 받은 편지함에 전달합니다. `communications`의 `watch`와 `unwatch`로 접근 가능한 Hook 구독을 관리하고, `inbox_status`로 알림과 구독을 확인합니다. `outbox_status`로 호출을 확인하고 `cancel_call`로 진행 중인 호출의 취소를 요청합니다.
 - `AgentSession`는 매 모델 요청 전에 Skill 목록을 새로 고치고 여전히 허가된 활성 스킬을 유지하며 `SessionInstructions`로 시스템 지침, 스킬, 도구 정의의 변경 프레임을 만듭니다. 실제 입력을 추정하고 압축 필요성을 판단해 적용한 뒤 같은 루프에서 스트리밍 응답, 도구 호출, 진행 중 추가 입력, 취소, 저장을 처리합니다. 이어 갈 수 있는 세션은 커밋 후 백그라운드 체크포인트를 미리 만들 수 있습니다. 단일 턴 작업도 요청 전 사용량과 압축 여부를 확인합니다.

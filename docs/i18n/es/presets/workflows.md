@@ -18,7 +18,7 @@ En Android, al configurar una apertura aparece «Nueva conversación» en el ini
 
 ## Elegir el origen de la fecha
 
-En la conversación del escenario, indique a PresetAgent cómo debe avanzar la fecha. Por ejemplo: «Sigue la fecha real» o «Empieza el 29 de febrero de 2032 y haz que el complemento avance un día al terminar cada escena». PresetAgent usa `configure_date` para guardar el origen de la fecha y la fecha inicial de los Room nuevos.
+En la conversación del escenario, indique a PresetAgent cómo debe avanzar la fecha. Por ejemplo: «Sigue la fecha real» o «Empieza el 29 de febrero de 2032 y haz que el complemento avance un día al terminar cada escena». PresetAgent usa `date_mode` para guardar el origen de la fecha y la fecha inicial de los Room nuevos.
 
 - **Fecha real.** Sigue el calendario local del dispositivo. Es la opción predeterminada para escenarios nuevos.
 - **Fecha gestionada por un complemento.** Cada Room conserva su propia fecha, que el complemento lee y escribe mediante Harness. Cerrar y reabrir el Room, crear ramas, exportar e importar de nuevo la partida conserva la cronología correspondiente. Los escenarios antiguos mantienen su fecha simulada.

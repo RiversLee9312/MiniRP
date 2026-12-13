@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP kunde inte slutföra åtgärden.</string>
     <string name="provider_authorization_failed">Leverantören avvisade begäran. Kontrollera API-nyckeln och åtkomsten till modellen.</string>
     <string name="compaction_failed">Kontextkomprimeringen kunde inte slutföras. Den ursprungliga historiken har behållits.</string>
+    <string name="core_error_title_model">Konfigurera en modell för att skapa en titel.</string>
+    <string name="core_error_world_title_model">Konfigurera världsmodellen för att skapa en rumstitel.</string>
 </resources>

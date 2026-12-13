@@ -270,6 +270,7 @@
     <string name="ensemble_member_trace">Jurnal de activitate</string>
     <string name="ensemble_no_trace">Nicio activitate deocamdată</string>
     <string name="ensemble_trace_load_failed">Activitatea nu a putut fi încărcată.</string>
+    <string name="embedding_model">Model de vectorizare</string>
     <string name="image_description_model">Model pentru descrierea imaginilor</string>
     <string name="audio_description_model">Model pentru descrierea audio</string>
     <string name="media_description_off">Dezactivat</string>
@@ -310,6 +311,7 @@
     <string name="browser_runtime_verifying">Se verifică descărcarea</string>
     <string name="browser_runtime_extracting">Se instalează CEF</string>
     <string name="browser_runtime_checking">Se verifică funcțiile browserului</string>
+    <string name="ffmpeg_source">Codul sursă al FFmpeg și al dependențelor pe GitHub Releases</string>
     <string name="open_source_licenses">Licențe cu sursă deschisă</string>
     <string name="copilot_response">Răspuns Copilot</string>
     <string name="copilot_status_update">Stare Copilot</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">Povestea avansează</string>
     <string name="share_room">Distribuie camera</string>
     <string name="model_media_input">Intrare multimedia</string>
+    <string name="plugin_credential_id">ID-ul datelor de acces</string>
+    <string name="plugin_oauth_client_id">ID-ul clientului</string>
+    <string name="plugin_oauth_scope">Domeniul de acces OAuth</string>
+    <string name="plugin_oauth_device_url">Adresa URL de autorizare a dispozitivului</string>
+    <string name="plugin_oauth_token_url">Adresa URL a tokenului</string>
+    <string name="plugin_oauth_revoke_url">Adresa URL de revocare</string>
+    <string name="permission_workspace_execute">Execută comenzi în spațiul de lucru Linux</string>
 </resources>

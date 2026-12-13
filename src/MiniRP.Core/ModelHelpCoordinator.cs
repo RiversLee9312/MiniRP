@@ -64,7 +64,7 @@ internal sealed class ModelHelpCoordinator(AgentSession.Factory agentSessions, F
                 ModelHelpSession? owner = null;
                 try
                 {
-                    var agent = agentSessions.Open("model-help", ":memory:", chatProvider,
+                    var agent = agentSessions.Open(AgentTemplate.BuiltIn("model-help"), ":memory:", chatProvider,
                         () => context, item =>
                         {
                             if (item.GetString("kind") == "delta" && item.GetString("type") == "content")

@@ -61,7 +61,7 @@ class PluginSecretDeviceTest {
         val directory = temporary.newFolder()
         val workspace = directory.resolve("workspace")
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        val files = listOf("manifest.json", "index.js").associateWith { name ->
+        val files = listOf("manifest.library", "index.js").associateWith { name ->
             assets.open("secret-storage/$name").use { it.readBytes() }
         }
         fun sign(signer: String) = writeSignedPlugin(workspace, signer,
@@ -77,6 +77,14 @@ class PluginSecretDeviceTest {
             val bytes = readAsset("minirp://assets/test.secret_probe/$id", 4096)
             assertEquals("secret-storage-ok", bytes.toString(Charsets.UTF_8))
         }
+        suspend fun CoreClient.configureProbe() {
+            val items = query(JSONObject().put("op", "plugins_list")).getJSONArray("items")
+            val item = (0 until items.length()).map { items.getJSONObject(it) }.single { it.getString("id") == "secret-probe" }
+            query(JSONObject().put("op", "plugin_secret_configure").put("plugin", "secret-probe")
+                .put("packageName", item.getString("packageName")).put("signer", item.getString("signer"))
+                .put("config", JSONObject().put("id", "test-token").put("resource", "https://api.example/reports")
+                    .put("value", "fixture-secret-storage-value")))
+        }
         suspend fun CoreClient.install(path: String) {
             val installed = query(JSONObject().put("op", "plugin_install").put("path", path))
             assertEquals("secret-probe", installed.getJSONObject("item").getString("id"))
@@ -84,6 +92,7 @@ class PluginSecretDeviceTest {
         try {
             CoreClient(context, scope, seedDefaultPreset = true, preferences = preferences).use { core ->
                 core.install(primary.path)
+                core.configureProbe()
                 core.probe("write")
                 core.probe("read")
             }
@@ -99,6 +108,7 @@ class PluginSecretDeviceTest {
                 core.probe("read")
                 core.probe("remove")
                 core.probe("missing")
+                core.configureProbe()
                 core.probe("write")
                 core.query(JSONObject().put("op", "plugin_uninstall").put("id", "secret-probe"))
                 core.install(differentSigner.path)

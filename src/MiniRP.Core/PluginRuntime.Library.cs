@@ -4,6 +4,11 @@ namespace MiniRP.Core;
 
 internal sealed partial class PluginRuntime
 {
+    internal Func<Provider?>? EmbeddingProvider { get; init; }
+
+    internal Task<JsonArray> Embed(string text, CancellationToken ct) =>
+        ModelClient.Embed(port, EmbeddingProvider?.Invoke(), text, ct);
+
     private static readonly string[] LibraryRoles = [.. PluginPackage.Agents, "copilot", "plugin", "model-help",
         "title", "media-description", "plugin-generation", "*"];
 

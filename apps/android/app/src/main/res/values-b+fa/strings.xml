@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">گزارش فعالیت</string>
     <string name="ensemble_no_trace">هنوز فعالیتی نیست</string>
     <string name="ensemble_trace_load_failed">بارگیری فعالیت ممکن نبود.</string>
+    <string name="embedding_model">مدل بردارسازی</string>
     <string name="image_description_model">مدل توصیف تصویر</string>
     <string name="audio_description_model">مدل توصیف صدا</string>
     <string name="media_description_off">خاموش</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">در حال بررسی فایل بارگیری‌شده</string>
     <string name="browser_runtime_extracting">در حال نصب CEF</string>
     <string name="browser_runtime_checking">در حال بررسی قابلیت‌های مرورگر</string>
+    <string name="ffmpeg_source">کد منبع FFmpeg و وابستگی‌های آن در GitHub Releases</string>
     <string name="open_source_licenses">مجوزهای متن‌باز</string>
     <string name="copilot_response">پاسخ Copilot</string>
     <string name="copilot_status_update">وضعیت Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">داستان در حال پیشروی است</string>
     <string name="share_room">اشتراک‌گذاری اتاق</string>
     <string name="model_media_input">ورودی رسانه</string>
+    <string name="plugin_credential_id">شناسهٔ اعتبارنامه</string>
+    <string name="plugin_oauth_client_id">شناسهٔ کارخواه</string>
+    <string name="plugin_oauth_scope">دامنهٔ OAuth</string>
+    <string name="plugin_oauth_device_url">نشانی مجوزدهی دستگاه</string>
+    <string name="plugin_oauth_token_url">نشانی توکن</string>
+    <string name="plugin_oauth_revoke_url">نشانی لغو مجوز</string>
+    <string name="permission_workspace_execute">اجرای فرمان در فضای کاری لینوکس</string>
 </resources>

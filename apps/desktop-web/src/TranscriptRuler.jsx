@@ -20,6 +20,12 @@ function rowOffset(element, row, top = element.getBoundingClientRect().top) {
   return row.getBoundingClientRect().top - top + element.scrollTop;
 }
 
+function atTarget(element, row, target) {
+  if (Math.abs(element.scrollTop - target.offset) < 3) return true;
+  const offset = rowOffset(element, row);
+  return offset !== null && Math.abs(offset - element.scrollTop - target.relative) < 3;
+}
+
 function turnBefore(element, turns, rowFor, top, edge) {
   let low = 0;
   let high = turns.length;
@@ -104,11 +110,13 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
       const range = scrollRange(element);
       const visible = currentTurns.length > 0 && (range > 2 || currentTurns.length > 1);
       const chosen = selected.current;
-      const chosenIndex = chosen && Math.abs(element.scrollTop - chosen.offset) < 3
+      const chosenIndex = chosen
         ? (currentTurns[chosen.index]?.id === chosen.id ? chosen.index : currentTurns.findIndex((turn) => turn.id === chosen.id)) : -1;
-      if (chosenIndex < 0) selected.current = null;
+      // Layout changes above the viewport can move scrollTop while scroll
+      // anchoring keeps the selected turn in the same place on screen.
+      if (chosenIndex < 0 || !atTarget(element, rowFor(currentTurns[chosenIndex]), chosen)) selected.current = null;
       const [first, last] = visible ? visibleTurns(element, currentTurns, rowFor) : [0, 0];
-      const current = chosenIndex >= 0 ? chosenIndex : range > 2 && range - element.scrollTop < 3 ? last : first;
+      const current = selected.current ? chosenIndex : range > 2 && range - element.scrollTop < 3 ? last : first;
       const height = rail.clientHeight;
       const railStart = rail.offsetTop;
       const railTop = rail.scrollTop;
@@ -169,16 +177,19 @@ export function TranscriptRuler({ scroller, controls, rowPrefix, turns, before, 
     }
     setSeek(null);
     cancelAnimationFrame(navigationFrame.current);
-    element.scrollTop = start ? 0 : rowOffset(element, row) - 14;
-    const target = { id: turn.id, index, offset: element.scrollTop };
+    const offset = rowOffset(element, row);
+    element.scrollTop = start ? 0 : offset - 14;
+    const target = { id: turn.id, index, offset: element.scrollTop, relative: offset - element.scrollTop };
     selected.current = target;
     requestMeasure.current?.();
     // Once the chosen chunk enters the viewport its reserved size is replaced
     // by actual row heights. Refine the landing if the reader hasn't moved.
     navigationFrame.current = requestAnimationFrame(() => {
-      if (Math.abs(element.scrollTop - target.offset) > 2 || selected.current !== target) return;
-      element.scrollTop = start ? 0 : rowOffset(element, row) - 14;
+      if (selected.current !== target || !atTarget(element, row, target)) return;
+      const offset = rowOffset(element, row);
+      element.scrollTop = start ? 0 : offset - 14;
       target.offset = element.scrollTop;
+      target.relative = offset - element.scrollTop;
       requestMeasure.current?.();
     });
   }

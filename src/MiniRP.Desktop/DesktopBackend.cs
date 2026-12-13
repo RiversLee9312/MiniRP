@@ -23,8 +23,6 @@ internal sealed class DesktopBackend : IAsyncDisposable
         core = new(root);
         platform = new(core.Send, core.TakeBinary, core.WriteBinary, browser, root, secrets, settings.ResearchDefault);
         Send(settings.Configure());
-        var image = Environment.GetEnvironmentVariable("MINIRP_CONTAINER_IMAGE") ?? Path.Combine(AppContext.BaseDirectory, "container-image");
-        if (File.Exists(Path.Combine(image, "ROOM_VM"))) Send(new() { ["op"] = "_container_available" });
         if (File.Exists(AssetCommandHost.Executable("curl"))) Send(new() { ["op"] = "_curl_available" });
         if (File.Exists(AssetCommandHost.Executable("ffmpeg")) && File.Exists(AssetCommandHost.Executable("ffprobe")))
             Send(new() { ["op"] = "_ffmpeg_available" });

@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP не можа да изпълни това действие.</string>
     <string name="provider_authorization_failed">Доставчикът отхвърли заявката. Проверете API ключа и достъпа до модела.</string>
     <string name="compaction_failed">Съкращаването на контекста не завърши. Оригиналната история е запазена.</string>
+    <string name="core_error_title_model">Настройте модел, за да създадете заглавие.</string>
+    <string name="core_error_world_title_model">Настройте модел за света, за да създадете заглавие на стаята.</string>
 </resources>

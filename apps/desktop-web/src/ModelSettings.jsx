@@ -11,12 +11,12 @@ const descriptionKinds = { image_description: "image", audio_description: "audio
 const agentRoles = { env: "world", preset: "preset", search: "search_subagent", fetch: "fetch_agent", plugin: "plugin_agent" };
 const tierRoles = { "tier:primary": "primary_agents", "tier:auxiliary": "auxiliary_agents", "tier:utility": "utility_agents",
   "tier:image_description": "image_description_model", "tier:audio_description": "audio_description_model" };
-const roleIcons = { default: "tune", chat: "chat_bubble", env: "language", preset: "auto_stories",
+const roleIcons = { embedding: "search", default: "tune", chat: "chat_bubble", env: "language", preset: "auto_stories",
   search: "search", fetch: "browse", plugin: "extension", image_description: "image", audio_description: "graphic_eq",
   "tier:primary": "groups", "tier:auxiliary": "smart_toy", "tier:utility": "tune" };
 const mediaKind = (role) => descriptionKinds[role?.replace(/^tier:/, "")];
 const choiceKey = (item) => item ? JSON.stringify([item.provider, item.model]) : "";
-const inheritedModel = (role) => mediaKind(role) ? "media_description_off" : role === "plugin" ? "use_preset_model"
+const inheritedModel = (role) => role === "embedding" || mediaKind(role) ? "media_description_off" : role === "plugin" ? "use_preset_model"
   : ["chat", "default", "tier:primary", "tier:utility"].includes(role) ? "system_default" : "use_chat_model";
 const providerName = (provider) => provider.name || provider.url;
 const modelLabel = (item, choices) => item?.source &&
@@ -24,12 +24,13 @@ const modelLabel = (item, choices) => item?.source &&
   ? item.name + " · " + item.source : item?.name;
 
 export function modelAssignmentKey(settings, role) {
-  if (settings.model_assignment_mode !== "tiers") return role;
+  if (role === "embedding" || settings.model_assignment_mode !== "tiers") return role;
   return ["chat", "env", "preset"].includes(role) ? "tier:primary" : "tier:auxiliary";
 }
 
 export function routedModel(settings, role) {
   const agents = settings.agents || empty;
+  if (role === "embedding") return agents.embedding;
   const primary = agents["tier:primary"] || agents.chat || agents.default;
   const key = modelAssignmentKey(settings, role);
   return settings.model_assignment_mode === "tiers" ? agents[key] || primary : agents[key] || agents.default;
@@ -329,7 +330,7 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
           id={valueId} title={value}>{value}</small></span>
         <span className="directional"><Icon name="chevron_right" /></span>
       </button>
-      {current && !mediaKind(id) && (current.options || current.provider === "environment") && <details className="settings-disclosure">
+      {current && id !== "embedding" && !mediaKind(id) && (current.options || current.provider === "environment") && <details className="settings-disclosure">
         <summary className="settings-row"><span>{t("model_settings")}</span><DisclosureChevron /></summary>
         <div className="settings-disclosure-content">
           <ModelOptionFields t={t} options={{ ...source, ...metadata, ...current.options }}
@@ -347,7 +348,8 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
   const storedOptions = provider?.model_options || empty;
   const editingOptions = editing && Object.hasOwn(storedOptions, editing.model) ? storedOptions[editing.model] || empty : empty;
   const kind = mediaKind(role);
-  const assignmentChoices = kind ? choices.filter(({ protocol, modalities }) =>
+  const assignmentChoices = role === "embedding" ? choices.filter(({ protocol }) => !protocol || protocol === "openai")
+    : kind ? choices.filter(({ protocol, modalities }) =>
     (kind !== "audio" || !protocol || ["openai", "gemini"].includes(protocol)) &&
     (!Array.isArray(modalities) || modalities.some((value) => typeof value === "string" &&
       (value.toLowerCase() === kind || value.toLowerCase().startsWith(kind + "/"))))) : choices;
@@ -369,6 +371,7 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
         <div className="settings-disclosure-content"><div className="setting-group">{Object.entries(agentRoles).map(modelRow)}</div></div>
       </details>
     </>}
+    <div className="setting-group">{modelRow(["embedding", "embedding_model"])}</div>
     <section className="stack model-catalog" ref={catalogSection} tabIndex={-1} aria-label={t("available_models")}>
       <h3>{t("available_models")}</h3>
       {provider ? <>
@@ -389,7 +392,7 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
     {!validAgentOptions && <p role="alert" className="setting-error">{t("compaction_invalid")}</p>}
     <SaveBar {...{ t, saving }} changed={changed && validAgentOptions} />
     {createPortal(<>
-      <Surface>{role && <ModelAssignment key={role} role={role} label={t(primaryRoles[role] || agentRoles[role] || tierRoles[role])} t={t}
+      <Surface>{role && <ModelAssignment key={role} role={role} label={t(role === "embedding" ? "embedding_model" : primaryRoles[role] || agentRoles[role] || tierRoles[role])} t={t}
         current={draft.agents[role]} choices={withCurrent(assignmentChoices, draft.agents[role], draft.providers)}
         close={closeAssignment} manage={() => {
           closeAssignment();

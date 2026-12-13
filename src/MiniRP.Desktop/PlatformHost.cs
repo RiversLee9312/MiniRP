@@ -235,6 +235,11 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
         foreach (var header in message.GetObject("headers"))
         {
             if (header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase)) continue;
+            if (header.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase) && request.Content is not null)
+            {
+                request.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(JsonValues.GetText(header.Value));
+                continue;
+            }
             if (!request.Headers.TryAddWithoutValidation(header.Key, JsonValues.GetText(header.Value)))
                 request.Content?.Headers.TryAddWithoutValidation(header.Key, JsonValues.GetText(header.Value));
         }

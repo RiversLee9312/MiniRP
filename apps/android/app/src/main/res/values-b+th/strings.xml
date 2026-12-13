@@ -266,6 +266,7 @@
     <string name="ensemble_member_trace">บันทึกกิจกรรม</string>
     <string name="ensemble_no_trace">ยังไม่มีกิจกรรม</string>
     <string name="ensemble_trace_load_failed">โหลดกิจกรรมไม่ได้</string>
+    <string name="embedding_model">โมเดลการฝัง</string>
     <string name="image_description_model">โมเดลบรรยายภาพ</string>
     <string name="audio_description_model">โมเดลบรรยายเสียง</string>
     <string name="media_description_off">ปิด</string>
@@ -306,6 +307,7 @@
     <string name="browser_runtime_verifying">กำลังตรวจสอบไฟล์ดาวน์โหลด</string>
     <string name="browser_runtime_extracting">กำลังติดตั้ง CEF</string>
     <string name="browser_runtime_checking">กำลังตรวจสอบความสามารถของเบราว์เซอร์</string>
+    <string name="ffmpeg_source">ซอร์สโค้ดของ FFmpeg และไลบรารีที่ใช้ใน GitHub Releases</string>
     <string name="open_source_licenses">สัญญาอนุญาตโอเพนซอร์ส</string>
     <string name="copilot_response">คำตอบจาก Copilot</string>
     <string name="copilot_status_update">สถานะ Copilot</string>
@@ -325,4 +327,11 @@
     <string name="room_story_advancing">เรื่องราวกำลังดำเนินไป</string>
     <string name="share_room">แชร์ห้อง</string>
     <string name="model_media_input">อินพุตสื่อ</string>
+    <string name="plugin_credential_id">รหัสข้อมูลรับรอง</string>
+    <string name="plugin_oauth_client_id">รหัสไคลเอนต์</string>
+    <string name="plugin_oauth_scope">ขอบเขต OAuth</string>
+    <string name="plugin_oauth_device_url">URL สำหรับอนุญาตอุปกรณ์</string>
+    <string name="plugin_oauth_token_url">URL ของโทเค็น</string>
+    <string name="plugin_oauth_revoke_url">URL สำหรับเพิกถอนสิทธิ์</string>
+    <string name="permission_workspace_execute">เรียกใช้คำสั่งในพื้นที่ทำงาน Linux</string>
 </resources>

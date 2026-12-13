@@ -8,15 +8,18 @@ public sealed class BasePluginPresentationTests
     [TestMethod]
     public async Task EveryBuiltInPluginToolProvidesLocalizedArgumentsAndResults()
     {
-        using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.json")!;
-        var manifest = (JsonObject)JsonNode.Parse(source)!;
+        using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
+        var manifest = PluginPackage.ReadManifest(source, source.Length);
         var skills = manifest.GetArray("skills").OfType<JsonObject>().ToArray();
         var cards = manifest.GetArray("cards").OfType<JsonObject>().ToArray();
         var locales = manifest.GetObject("i18n").GetObject("locales");
         var supported = Directory.GetDirectories(Path.Combine(TestWorkspace.Root, "apps", "android", "app", "src", "main", "res"), "values-b+*")
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-')).ToArray();
         Assert.AreEqual(5, skills.Length);
-        Assert.AreEqual(32, skills.Sum(skill => skill.GetArray("tools").Count));
+        PluginSkillExports.Validate(manifest);
+        Assert.IsTrue(skills.All(skill => !skill.ContainsKey("tools") && !skill.ContainsKey("agents") &&
+            !skill.ContainsKey("instructions") && skill.GetObject("access").GetArray("agents").Count > 0));
+        Assert.AreEqual(32, skills.Sum(skill => skill.GetObject("display").Count));
         CollectionAssert.AreEquivalent(supported, locales.Select(pair => pair.Key).ToArray());
 
         var root = Path.Combine(Path.GetTempPath(), "minirp-base-card-test-" + WorkspaceIds.New());
@@ -30,11 +33,9 @@ public sealed class BasePluginPresentationTests
             foreach (var (skill, skillIndex) in skills.Select((skill, index) => (skill, index)))
             {
                 var name = skill.GetString("name");
-                var agent = JsonValues.GetText(skill.GetArray("agents")[0]);
-                var tools = skill.GetArray("tools").OfType<JsonObject>();
-                foreach (var (tool, toolIndex) in tools.Select((tool, index) => (tool, index)))
+                var agent = JsonValues.GetText(skill.GetObject("access").GetArray("agents")[0]);
+                foreach (var (id, _) in skill.GetObject("display"))
                 {
-                    var id = tool.GetString("name");
                     var qualified = id;
                     var trace = runtime.LegacyBuiltInToolTrace(preset, qualified, agent, plain: false);
                     Assert.IsTrue(trace.HasValue, qualified);
@@ -74,7 +75,7 @@ public sealed class BasePluginPresentationTests
                         Assert.IsFalse(string.IsNullOrWhiteSpace(skillTitle), locale);
                         var resolved = runtime.ReadToolTraceLabels(origin, preset, qualified, agent, locale);
                         Assert.AreEqual(skillTitle, resolved?.SkillTitle, locale);
-                        var title = value.GetString($"/skills/{skillIndex}/tools/{toolIndex}/title");
+                        var title = value.GetString($"/skills/{skillIndex}/display/{id}/title");
                         Assert.IsFalse(string.IsNullOrWhiteSpace(title), qualified);
                         Assert.AreEqual(title, resolved?.Title, qualified);
                     }

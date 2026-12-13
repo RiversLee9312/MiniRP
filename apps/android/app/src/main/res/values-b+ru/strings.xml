@@ -272,6 +272,7 @@
     <string name="ensemble_member_trace">Журнал активности</string>
     <string name="ensemble_no_trace">Пока нет активности</string>
     <string name="ensemble_trace_load_failed">Не удалось загрузить активность.</string>
+    <string name="embedding_model">Модель эмбеддингов</string>
     <string name="image_description_model">Модель для описания изображений</string>
     <string name="audio_description_model">Модель для описания аудио</string>
     <string name="media_description_off">Выключено</string>
@@ -312,6 +313,7 @@
     <string name="browser_runtime_verifying">Проверка загруженного файла</string>
     <string name="browser_runtime_extracting">Установка CEF</string>
     <string name="browser_runtime_checking">Проверка возможностей браузера</string>
+    <string name="ffmpeg_source">Исходный код FFmpeg и зависимостей на GitHub Releases</string>
     <string name="open_source_licenses">Лицензии открытого ПО</string>
     <string name="copilot_response">Ответ Copilot</string>
     <string name="copilot_status_update">Статус Copilot</string>
@@ -331,4 +333,11 @@
     <string name="room_story_advancing">Сюжет развивается</string>
     <string name="share_room">Поделиться комнатой</string>
     <string name="model_media_input">Ввод медиа</string>
+    <string name="plugin_credential_id">Идентификатор учётных данных</string>
+    <string name="plugin_oauth_client_id">Идентификатор клиента</string>
+    <string name="plugin_oauth_scope">Область доступа OAuth</string>
+    <string name="plugin_oauth_device_url">URL авторизации устройства</string>
+    <string name="plugin_oauth_token_url">URL токена</string>
+    <string name="plugin_oauth_revoke_url">URL отзыва токена</string>
+    <string name="permission_workspace_execute">Выполнение команд в рабочей области Linux</string>
 </resources>

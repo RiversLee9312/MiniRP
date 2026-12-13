@@ -33,7 +33,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         var configured = new JsonArray();
         foreach (var service in ResearchKeys.Keys)
             if (!string.IsNullOrWhiteSpace(secrets.Get(PluginSecretNames.Base, service) ?? ResearchDefault(service)))
-                configured.Add(service);
+                configured.AddNode(service);
         var defaults = LegacyConfiguration();
         var environment = defaults.GetObject("provider");
         environment["available"] = environment.GetString("key").Length > 0 || this["DEEPSEEK_BASE_URL"].Length > 0;
@@ -205,6 +205,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             foreach (var role in new[] { "chat", "env", "preset" }) routing[role] = JsonValues.Clone(primary);
             foreach (var role in new[] { "search", "fetch", "plugin" })
                 routing[role] = JsonValues.Clone(selections["tier:auxiliary"] ?? primary);
+            if (selections["embedding"] is { } embedding) routing["embedding"] = embedding.DeepClone();
             if (selections["copilot"] is { } copilot) routing["copilot"] = copilot.DeepClone();
             foreach (var kind in new[] { "image", "audio" })
             {

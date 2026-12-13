@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifeste
 
-`manifest.json` se trouve à la racine du ZIP. Il est en UTF-8, en lecture seule et couvert par la signature du paquet. Voir l’[exemple complet](../../../../examples/stream-assets/plugin/manifest.json).
+`manifest.library` se trouve à la racine du ZIP. Il est en UTF-8, en lecture seule et couvert par la signature du paquet. Voir l’[exemple complet](../../../../examples/stream-assets/plugin/manifest.library).
 
 | Champ | Type et signification |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | Nom affiché à l’installation, de 1 à 120 caractères. |
 | `apiVersion` | Version du contrat hôte, actuellement `2`. |
 | `entry` | Chemin du point d’entrée UTF-8 dans le ZIP. `.js` est un script unique limité à 2 MiB. `.mjs` est une entrée de module ES ; ensemble, les fichiers `.js` et `.mjs` du paquet ne peuvent dépasser 2 MiB. |
-| `permissions` | Facultatif. Déclare `db`, `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets` et `settings`. |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Pour HTTP, énumérez les origines HTTP(S) exactes, par exemple `https://example.com`. Les chemins, jokers et redirections automatiques n’accordent pas de droits. |
-| `actions` | `handlers` associe les identifiants de Hook aux noms exportés JS ; `events` déclare les sources d’événements du paquet ; `subscriptions` associe les URL sources aux Hook URL du paquet. |
+| `actions` | `handlers` associe les identifiants de Hook aux noms exportés JS ; `events` déclare les sources d’événements du paquet ; `subscriptions` associe les URL sources aux Actions du paquet avec `{service, method}`. |
 | `hooks` | Association de noms d’événements hôte aux Hook URL du paquet. |
 | `roomLoading` | Facultatif. Déclare le maximum de progression de préparation des personnages d’une distribution. |
 | `assets` | Tableau de déclarations de ressources. Voir Assets. |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Tableau des nœuds de réglages. |
 | `i18n` | Facultatif. Remplace par langue les textes traduisibles déjà déclarés. |
 
-Un Hook est appelé sous la forme `handlers[导出名](event, api)` et peut renvoyer une Promise. Seul `actions.handlers` prend un nom exporté JS. Les rappels d’événements hôte, Hooks de Skill, outils, types de pièces jointes et Assets dynamiques utilisent les Hook URL du paquet.
+L’hôte appelle les gestionnaires locaux avec `handlers[exportName](event, api)`. Ils peuvent renvoyer une Promise. `actions.handlers` associe les identifiants de Hook du paquet à des exports JavaScript pour les callbacks locaux des événements hôte, des pièces jointes et des Assets dynamiques. Les abonnements statiques appellent une Action typée exportée par un Skill du paquet récepteur. Les Hooks publics d’un Skill sont des champs d’événement en lecture seule du service typé. Voir [Extensions et Skills](foundations.md).
 
 La clé de `actions.handlers` est l’identifiant de Hook dans l’URL, par exemple `show-count`. La valeur est le nom JS dans `globalThis.handlers`, par exemple `showCount`. Limitez ce nom à 64 caractères, parmi lettres ASCII, chiffres, `_` et `$`. Les gestionnaires utilisant les API hôte reçoivent `api` en deuxième argument et peuvent le transmettre aux modules auxiliaires.
 
@@ -70,7 +70,7 @@ Les modules sont chargés par chemin interne au paquet dans chaque isolate. Un f
 
 `api.environment` est un instantané en lecture seule au moment de l’appel. Il peut contenir `locale`, `session`, `room`, `chat`, `preset`, `agent` et le personnage `participant`. Sans contexte, les champs peuvent valoir `null` ou être absents : `app.ready` n’a pas de session, par exemple. Une conversation ordinaire utilise le même UUID pour Chat et Room. Dans une distribution, la session Env appartient au Room, tout comme les sessions Chat et Search de chaque personnage. Le `chat` de l’événement désigne le Chat où se produit l’interaction. La session Preset est partagée par scénario ; Fetch et les agents temporaires ont une session par tâche. Voir [base de données et état](state.md).
 
-En gestion des extensions, l’utilisateur peut régler la portée par scénario. Par défaut, les extensions tierces s’exécutent partout ; on peut inclure ou exclure les scénarios sélectionnés. En inclusion seule, les événements sans scénario sont ignorés ; en exclusion, ils sont encore reçus. Les extensions intégrées sont toujours globales. L’hôte garde la configuration ; le paquet signé et son `manifest.json` restent en lecture seule.
+En gestion des extensions, l’utilisateur peut régler la portée par scénario. Par défaut, les extensions tierces s’exécutent partout ; on peut inclure ou exclure les scénarios sélectionnés. En inclusion seule, les événements sans scénario sont ignorés ; en exclusion, ils sont encore reçus. Les extensions intégrées sont toujours globales. L’hôte garde la configuration ; le paquet signé et son `manifest.library` restent en lecture seule.
 
 La portée couvre événements, compétences, pièces jointes, réglages, Hooks et Assets appelés par URL. Si l’extension désigne un scénario par l’API Harness, l’hôte vérifie aussi la cible. `harness.listPresets()` pagine selon la portée. Supprimer un scénario n’élargit pas automatiquement la portée.
 
@@ -96,7 +96,7 @@ Même avec une déclaration valide, les personnages sans maximum déclaré confi
 
 ## Localisation
 
-Conservez les textes sources dans le manifeste et placez les traductions dans `i18n.locales`. Utilisez des JSON Pointer RFC 6901 sensibles à la casse, avec indices de tableau à partir de 0. Dans un segment du pointeur, `~1` représente la barre oblique et `~0` le tilde. Extrait de l’[exemple d’état de service en salle](../../../../examples/room-status/plugin/manifest.json).
+Conservez les textes sources dans le manifeste et placez les traductions dans `i18n.locales`. Utilisez des JSON Pointer RFC 6901 sensibles à la casse, avec indices de tableau à partir de 0. Dans un segment du pointeur, `~1` représente la barre oblique et `~0` le tilde. Extrait de l’[exemple d’état de service en salle](../../../../examples/room-status/plugin/manifest.library).
 
 ```json
 {
@@ -119,7 +119,7 @@ L’hôte accepte uniquement les pointeurs vers des champs texte existants. `i18
 - `name` et `description` au premier niveau.
 - `name` et `description` des types de pièces jointes ; `title` et les textes dans `labels` des cartes ; `description` des entrées d’état.
 - `title`, `description` et `markdown` en ligne de tout nœud de réglages, ainsi que `title` des options.
-- `title`, `description` et `instructions` des compétences ; `title` et `description` des outils ; `title`, `description` et `markdownDescription` des sous-schémas du JSON Schema des arguments, à tous les niveaux. Par exemple, `/skills/0/tools/0/title` traduit le nom affiché du premier outil.
+- `title`, `description` et `instructions` des compétences ; `title` et `description` des outils ; `title`, `description` et `markdownDescription` des sous-schémas du JSON Schema des arguments, à tous les niveaux. Par exemple, `/skills/0/display/report/title` traduit le nom affiché du premier outil.
 
 Les identifiants, permissions, URL, valeurs d’options, contraintes du schéma, programmes et contenus d’Assets séparés gardent leur valeur originale. Dans les [cartes OpenUI](state.md#topic-4), référencez `$title` et `$labels` ou ajoutez les traductions aux données de la carte à l’exécution.
 
@@ -163,7 +163,7 @@ Tous les événements hôte contiennent `name`. Les données détaillées des é
 | --- | --- |
 | `app.ready` | Extension chargée. Aucun contexte de chat. |
 | `plugin.enabled` | Installation ou mise à jour réussie d’un paquet activé, ou réactivation par l’utilisateur. |
-| `plugin.command` | L’utilisateur lance l’extension depuis sa page ou saisit `/plugin-run <id>`. |
+| `plugin.command` | L’utilisateur lance l’extension depuis ses détails sur Android ou dans la WebUI de bureau. |
 | `chat.loaded` | Ouverture d’un chat ordinaire ou d’un Chat dans un Room à plusieurs personnages. Pour une distribution : `room`, `chat` et `preset`. |
 | `room.loaded` | Room à plusieurs personnages prêt, scènes accessibles. Fournit `room`, `preset`, `chats` et `config`. |
 | `chat.changed` | Ouverture de l’accueil ou changement de scénario : `preset`, `config`. |

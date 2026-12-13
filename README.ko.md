@@ -95,7 +95,7 @@ dotnet tool install --global wix --version 6.0.2
 pwsh -File eng/package-windows.ps1
 ```
 
-Linux는 대상 아키텍처에서 `dpkg-deb` 또는 `rpmbuild`로 빌드합니다. RPM은 대상 배포판에서 빌드하세요. 기본 출력은 `artifacts/installers`입니다.
+Linux는 대상 아키텍처에서 `dpkg-deb` 또는 `rpmbuild`로 빌드합니다. RPM은 대상 배포판에서 빌드하세요. 기본 출력은 `artifacts/installers`입니다. Windows x64 및 Linux x64의 자체 포함 Release 빌드에서는 .NET 호스트를 트리밍합니다. amd64 DEB를 빌드할 때는 ClearScript V8 등 네이티브 코드를 무손실 압축하기 위해 GNU `ar`과 `xz`도 필요합니다.
 
 ```sh
 sh eng/package-linux.sh deb

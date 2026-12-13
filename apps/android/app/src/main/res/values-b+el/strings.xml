@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Αρχείο δραστηριότητας</string>
     <string name="ensemble_no_trace">Καμία δραστηριότητα ακόμη</string>
     <string name="ensemble_trace_load_failed">Δεν ήταν δυνατή η φόρτωση της δραστηριότητας.</string>
+    <string name="embedding_model">Μοντέλο ενσωμάτωσης</string>
     <string name="image_description_model">Μοντέλο περιγραφής εικόνων</string>
     <string name="audio_description_model">Μοντέλο περιγραφής ήχου</string>
     <string name="media_description_off">Ανενεργό</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Έλεγχος της λήψης</string>
     <string name="browser_runtime_extracting">Εγκατάσταση του CEF</string>
     <string name="browser_runtime_checking">Έλεγχος δυνατοτήτων του προγράμματος περιήγησης</string>
+    <string name="ffmpeg_source">Πηγαίος κώδικας του FFmpeg και των εξαρτήσεων στο GitHub Releases</string>
     <string name="open_source_licenses">Άδειες ανοιχτού κώδικα</string>
     <string name="copilot_response">Απάντηση του Copilot</string>
     <string name="copilot_status_update">Κατάσταση του Copilot</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Η ιστορία εξελίσσεται</string>
     <string name="share_room">Κοινοποίηση δωματίου</string>
     <string name="model_media_input">Είσοδος πολυμέσων</string>
+    <string name="plugin_credential_id">Αναγνωριστικό διαπιστευτηρίου</string>
+    <string name="plugin_oauth_client_id">Αναγνωριστικό πελάτη</string>
+    <string name="plugin_oauth_scope">Εύρος OAuth</string>
+    <string name="plugin_oauth_device_url">URL εξουσιοδότησης συσκευής</string>
+    <string name="plugin_oauth_token_url">URL διακριτικού</string>
+    <string name="plugin_oauth_revoke_url">URL ανάκλησης</string>
+    <string name="permission_workspace_execute">Εκτέλεση εντολών στον χώρο εργασίας Linux</string>
 </resources>

@@ -67,7 +67,7 @@ public sealed class CodeModeTests
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
         {
             ["code"] = """
-                const memory = skills["session-memory"];
+                const memory = skills["library"];
                 let invalid;
                 try { await memory.db_write({key: "fixture-note", value: "x".repeat(623)}); }
                 catch (error) { invalid = error.toolResult; }
@@ -101,8 +101,18 @@ public sealed class CodeModeTests
         port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
         var result = await CodeMode.Run(port, """return await inspect_skill("guide");""", turn.CodeSkills(),
             (_, _, _, _, _) => throw new AssertFailedException("Inspect is local to V8."), timeout.Token);
-        Assert.AreEqual("Read this guide before completing the fixture.", result.GetString("instructions"));
-        Assert.IsEmpty(result.GetArray("tools"));
+        Assert.IsFalse(result!.AsObject().ContainsKey("instructions"));
+        Assert.IsFalse(result.AsObject().ContainsKey("methods"));
+        Assert.IsFalse(turn.Prompt.Contains("Read this guide before completing the fixture.", StringComparison.Ordinal));
+        var query = new JsonObject
+        {
+            ["url"] = result.GetString("documentation"), ["store"] = "documentation",
+            ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" })
+        };
+        var guide = await turn.Invoke("transaction", query, timeout.Token, "library");
+        Assert.AreEqual("Read this guide before completing the fixture.", guide.GetArray("results")[0].GetString("instructions"));
+        query["mode"] = "readwrite";
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => turn.Invoke("transaction", query, timeout.Token, "library"));
     }
 
     [TestMethod]
@@ -119,7 +129,7 @@ public sealed class CodeModeTests
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
         {
             ["code"] = """
-                const found = await skills.library.search_library({
+                const found = await skills.library.query({
                   library: "minirp://assets/minirp.base/codemode-library", query: "execution"
                 });
                 const [entry] = found.items;
@@ -144,6 +154,45 @@ public sealed class CodeModeTests
     }
 
     [TestMethod]
+    public async Task PsychoScriptRetainsTheCorrectUncaughtDiagnosticAndHidesTheHost()
+    {
+        using var scripts = new PluginScripts();
+        HostPort? port = null;
+        port = new(item =>
+        {
+            if (item.GetString("action") == "load")
+            {
+                Assert.IsFalse(string.IsNullOrEmpty(item.GetString("web_crypto_provider")));
+                Assert.DoesNotContain("guestMarker", item.GetString("source"));
+                Assert.DoesNotContain("guestMarker", item.GetString("bootstrap"));
+            }
+            Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item));
+        });
+        var skills = JsonValues.ParseObject("""{"probe":{"methods":[{"name":"fail"}]}}""");
+        var result = await CodeMode.Run(port, """
+            const guestMarker: string = crypto.randomUUID();
+            if (guestMarker.length !== 36 || typeof __minirp !== "undefined") throw new Error("Invalid guest environment");
+            try { await skills.probe.fail({ step: 1 }); } catch (issue) {
+                if (issue.toolResult.diagnostic.step !== 1) throw issue;
+            }
+            return await skills.probe.fail({ step: 2 });
+            """, skills, (_, _, args, _, _) => Task.FromResult<JsonNode?>(new JsonObject
+            {
+                ["error"] = "Rejected by host", ["diagnostic"] = args.DeepClone()
+            }), CancellationToken.None);
+        Assert.AreEqual(2, result.GetObject("diagnostic").GetInt32("step"));
+
+        var command = await CodeMode.Run(port, "return await skills.probe.fail({});", skills,
+            (_, _, _, _, _) => Task.FromResult<JsonNode?>(new JsonObject
+            {
+                ["exit_code"] = 1,
+                ["diagnostic"] = new JsonObject { ["tool"] = "ffprobe", ["code"] = "command_failed" }
+            }), CancellationToken.None);
+        Assert.AreEqual(1, command.GetInt32("exit_code"));
+        Assert.AreEqual("command_failed", command.GetObject("diagnostic").GetString("code"));
+    }
+
+    [TestMethod]
     public async Task RunawayAndExpiredCodeIsolatesAreClosedAndTheNextProgramCanRun()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -162,7 +211,7 @@ public sealed class CodeModeTests
             throw new AssertFailedException("The program invoked an unexpected tool."), timeout.Token);
         var interrupted = await Assert.ThrowsExactlyAsync<HostPort.PlatformError>(() => Run("while (true) {}"));
         Assert.IsTrue(interrupted.TimedOut);
-        var next = await Run("return 42;");
+        var next = await Run("interface Item { value: number } const item: Item = { value: 42 }; return item.value;");
         Assert.IsNotNull(next);
         Assert.AreEqual(42, next.GetValue<int>());
         Assert.HasCount(2, opened.Distinct().ToArray());
@@ -246,9 +295,12 @@ public sealed class CodeModeTests
                 case 2:
                     var activated = JsonValues.ParseObject(last).GetArray("skills");
                     CollectionAssert.AreEqual(new[] { "alpha", "beta" }, activated.Select(skill => skill.GetString("name")).ToArray());
-                    Assert.AreEqual("Use the alpha fixture for its value.", activated[0].GetString("instructions"));
-                    Assert.AreEqual("Use the beta fixture for its value.", activated[1].GetString("instructions"));
-                    Assert.AreEqual("same", activated[0].GetArray("tools").Single().GetString("name"));
+                    foreach (var skill in activated.OfType<JsonObject>())
+                    {
+                        Assert.IsFalse(skill.ContainsKey("methods") || skill.ContainsKey("instructions") || skill.ContainsKey("tools"));
+                        Assert.StartsWith("minirp://assets/", skill.GetString("documentation"));
+                    }
+                    Assert.IsFalse(last.Contains("Return your qualified value.", StringComparison.Ordinal));
                     delta = Tool("same", new());
                     break;
                 case 3:
@@ -257,12 +309,15 @@ public sealed class CodeModeTests
                     delta = Tool("exec", new() { ["code"] = """
                         const info = await inspect_skill("alpha");
                         const guide = await inspect_skill("codemode");
+                        const ref = await skills.library.transaction({url:info.documentation,store:"methods",operations:[{op:"get",key:"same"}]});
+                        const method = ref.results[0];
                         const a = skills.alpha.same({input: "a"});
                         const b = skills.beta.same({input: "b"});
                         const values = await Promise.all([a, b]);
                         return { values, guide: guide.tools[0].name, promises: a instanceof Promise && b instanceof Promise,
-                          typed: info.tools[0].signature.includes("Promise<") && info.tools[0].parameters.required[0] === "input",
-                          ambient: [typeof process, typeof require, typeof fetch, typeof activate_skill, typeof skills.codemode] };
+                          typed: !info.methods && method.signature.includes("Promise<") && method.parameters.required[0] === "input" && method.description === "Return your qualified value.",
+                          ambient: [typeof process, typeof require, typeof fetch, typeof activate_skill, typeof skills.codemode,
+                                    typeof globalThis, typeof Proxy, typeof __minirp, typeof __minirpRuntime] };
                         """ });
                     break;
                 default:

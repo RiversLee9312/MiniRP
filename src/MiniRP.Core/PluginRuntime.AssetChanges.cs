@@ -57,22 +57,16 @@ internal sealed partial class PluginRuntime
         {
             Fault(owner.Id, "The Asset changed, but its notification for Agent sessions could not be saved.");
         }
-        agentHooks.Publish(owner, address, preset, new() { ["name"] = "asset.changed", ["url"] = url,
-            ["source"] = address.Url, ["reason"] = reason, ["size"] = size });
-        var count = 0;
-        foreach (var (target, source, handler) in ActionSubscriptions(address))
+        var payload = new JsonObject
         {
-            if (!PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
-            var payload = new JsonObject
-            {
-                ["name"] = "asset.changed", ["url"] = url, ["source"] = source, ["sender"] = owner.PackageName,
-                ["reason"] = reason, ["assets"] = new JsonObject { ["asset"] = url }
-            };
-            if (size is { } length) payload["size"] = length;
-            var context = new JsonObject { ["preset"] = preset, ["locale"] = environment.GetString("locale"),
-                ["_asset_watch_depth"] = environment.GetInt32("_asset_watch_depth") + 1 };
-            if (EnqueueRoute(target, handler, payload, context, assetOwner: owner)) count++;
-        }
+            ["name"] = "asset.changed", ["url"] = url, ["source"] = address.Url, ["sender"] = owner.PackageName,
+            ["reason"] = reason, ["assets"] = new JsonObject { ["asset"] = url }
+        };
+        if (size is { } length) payload["size"] = length;
+        var context = new JsonObject { ["preset"] = preset, ["locale"] = environment.GetString("locale"),
+            ["_asset_watch_depth"] = environment.GetInt32("_asset_watch_depth") + 1,
+            ["_hook_depth"] = environment.GetInt32("_hook_depth") };
+        var count = PublishHook(owner, address, context, payload, asset);
         return count;
     }
 }

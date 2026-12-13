@@ -1,17 +1,18 @@
 # 插件开发
 
-在预设对话里，可以请 PresetAgent 委派插件开发。PluginAgent 从[第一次接手草稿](getting-started.md#pluginagent-第一次接手草稿)开始，跟着一个值班状态例子查文档、编辑文件和测试 Action。在自己的编辑器中开发，请从[本地环境和示例](getting-started.md#在本地开发插件)开始。
+从[插件与 Skill](foundations.md)开始，了解如何导出只面向插件的能力、配置调用权限和发现服务。可直接打包[最小 TypeScript 示例](../../examples/typed-actions/plugin/)。
 
-涉及多个智能体、状态和卡片时，参考[完整联动示例](automation.md)。已有源码时，看[打包、安装与调试](packaging.md)。发布后，从[真实入口验证已部署的插件](packaging.md#验证已部署的插件)。
+## 基础知识
 
-## API 参考
+- [开始开发插件](getting-started.md)从草稿编写服务、声明权限并验证已安装的插件。
+- [运行环境与生命周期](runtime.md)介绍插件执行、清单与本地化。
+- [容器、文件与 Library](library.md)介绍文件句柄、资源授权、事务和索引。
+- [状态与卡片](state.md)介绍作用域、修订和变更通知。
+- [打包、安装和验证](packaging.md)介绍签名包和实际入口的测试。
 
-- [运行时、清单与事件](runtime.md)介绍执行顺序、权限和宿主事件。
-- [本地化](runtime.md#本地化)涵盖清单翻译、调用语言和运行时文案。
-- [Actions、Assets 与平台 I/O](actions-assets.md)涵盖跨插件事件、分块资源、网络和文件选择。
-- [Harness API](harness.md)涵盖预设、聊天、房间、角色会话和模型请求。
-- [数据库与结构化状态](state.md)涵盖作用域、修订、只读投影和 OpenUI 卡片。
-- [技能与设置](skills-settings.md)涵盖智能体工具、Asset 返回值和设置声明。
+## 内置能力
+
+[内置 Skill 索引](host-skills.md)按用途列出全部内置插件 API、权限及文档 Library。应用内可以从 `read_manual` 的 `skills` 主题进入。查看单个方法时，按名称从对应文档的 `methods` 仓库读取。
 
 [SDK 类型](../../sdk/javascript/index.d.ts) · [清单 Schema](../../sdk/javascript/manifest.schema.json) · [预设设计](../presets/README.md)
 

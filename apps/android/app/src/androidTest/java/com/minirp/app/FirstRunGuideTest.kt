@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -178,20 +179,25 @@ class FirstRunGuideTest {
                 compose.onRoot().captureBottomBar("onboarding-provider-warning")
                 compose.onNodeWithContentDescription(label(R.string.model_help_title)).performClick()
                 text(R.string.setup_help_title).assertIsDisplayed()
+                compose.onNodeWithTag("setup-prompt-preview").assertTextEquals(label(R.string.setup_provider_detail))
                 compose.onNode(isDialog()).captureBottomBar("onboarding-provider-help")
                 text(R.string.setup_prompt_preview).performClick()
                 compose.onNodeWithTag("setup-prompt-preview")
-                    .assertTextContains(label(R.string.setup_help_research), substring = true)
+                    .assertTextContains(label(R.string.setup_provider_detail), substring = true)
+                    .assert(!hasText(label(R.string.setup_help_research), substring = true))
                 compose.onNode(isDialog()).captureBottomBar("onboarding-provider-help-expanded")
                 text(R.string.setup_copy_prompt).performClick()
                 text(R.string.copied).assertIsDisplayed()
                 compose.runOnIdle {
                     assertTrue(copied.contains("MiniRP") && copied.contains("Base URL"))
                     assertTrue(copied.contains(label(R.string.setup_help_no_per_request_rp)))
+                    assertTrue(copied.contains(label(R.string.setup_help_research)))
                     assertTrue(copied.contains("https://github.com/RiversLee9312/MiniRP/blob/main/README.md"))
                     assertSetupGuidance()
                 }
                 text(R.string.setup_help_web).performClick()
+                compose.onNodeWithTag("setup-prompt-preview")
+                    .assertTextContains(label(R.string.research_apis), substring = true)
                 compose.onNode(isDialog()).captureBottomBar("onboarding-web-help")
                 text(R.string.setup_copy_prompt).performClick()
                 text(R.string.copied).assertIsDisplayed()

@@ -5,15 +5,42 @@ namespace MiniRP.Core;
 internal sealed partial class PluginRuntime
 {
     private async Task<JsonNode?> Api(Invocation invocation, string method, JsonObject args, HashSet<string> grantedFiles,
-        AssetReaders readers, AssetCodecs codecs, CancellationToken ct)
+        AssetReaders readers, StorageSession session, AssetCodecs codecs, CancellationToken ct)
     {
         var package = invocation.Package;
         var ctx = invocation.Environment;
         RequireScope(package, ctx.GetString("preset"));
-        if (preview && !(method.StartsWith("db.", StringComparison.Ordinal) || method.StartsWith("state.", StringComparison.Ordinal) || method.StartsWith("assets.", StringComparison.Ordinal) ||
-            method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
-            method.StartsWith("codecs.", StringComparison.Ordinal) || method == "settings.get"))
+        if (method == "library.embed")
+        {
+            if (!package.Has("model")) throw new UnauthorizedAccessException("Embedding requires model access.");
+            return await Embed(args.GetString("text"), ct);
+        }
+        if (method == "skills.list") return DiscoverSkills(package, ctx);
+        if (method is "storage.plugin" or "assets.grant" or "assets.revoke" ||
+            method.StartsWith("containerFS.", StringComparison.Ordinal) || method.StartsWith("library.", StringComparison.Ordinal) ||
+            method.StartsWith("assets.write", StringComparison.Ordinal))
+        {
+            if (!package.Signed && !package.BuiltIn) throw new UnauthorizedAccessException("A signed plugin is required.");
+            if (method == "storage.plugin" && args.GetString("scope") is { Length: > 0 } scope)
+                return StateContainer(session, package, ctx, scope, ct);
+            if (method == "storage.plugin" && UserSettings(package).Any()) SettingLibrary(package);
+            if (method.StartsWith("library.", StringComparison.Ordinal) && !StorageSession.Owns(args.GetString("url")))
+                return await session.Snapshot(method[8..], args, url => ResolveAsset(url, new()), ct);
+            if (session.AccessLegacyData(method, args, ct, out var legacy)) return legacy;
+            return await session.Call(method, args, ct);
+        }
+        if (preview && !(method.StartsWith("assets.", StringComparison.Ordinal) ||
+            method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
+            method.StartsWith("codecs.", StringComparison.Ordinal) || method is "media.ffmpeg" or "media.ffprobe"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
+        if (method is "storage.workspace" or "workspace.shell")
+        {
+            Require(package, "workspace.execute");
+            if (!package.Signed || invocation.Workspace is not { } workspace)
+                throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
+            if (method == "storage.workspace") return session.AttachWorkspace(workspace);
+            return await workspace.Shell(args, ct);
+        }
         if (method == "manual.read" && invocation.SkillTool && package.BuiltIn && package.Id == "base" && ctx.GetString("agent") is ("preset" or "plugin"))
             return PluginDevelopmentDocs.Read(args, presetOnly: ctx.GetString("agent") == "preset");
         if (method == "subagents.run" && invocation.SkillTool && package.BuiltIn && package.Id == "base")
@@ -46,14 +73,16 @@ internal sealed partial class PluginRuntime
         if (method == "text.read") return await codecs.ReadText(ResolveAsset(args.GetString("url"), new()), args, ct);
         if (method.StartsWith("codecs.", StringComparison.Ordinal))
         {
+            if (!method.StartsWith("codecs.pdf_", StringComparison.Ordinal) && !(package.BuiltIn && package.Id == "base"))
+                throw new UnauthorizedAccessException("Use the Media API.");
             var (info, output) = await codecs.Media(method[7..], ResolveAsset(args.GetString("url"), new()), args, ct);
             if (output is null) return info;
             var opened = readers.Open(output);
             foreach (var (key, value) in info) opened[key] = JsonValues.Clone(value);
             return opened;
         }
-        if (method is "state.get" or "state.set") return State(package, ctx, args, method == "state.set");
         if (method == "url.open" && !package.UsesActions) return OpenUrl(args.GetString("url"), ctx, package.Id, package.BuiltIn);
+        if (method == "actions.call") return await PluginCall(invocation, args, ct);
         if (method == "actions.publishOutput")
         {
             if (invocation.Output is not { } output)
@@ -62,8 +91,8 @@ internal sealed partial class PluginRuntime
                 throw new ArgumentException("Supply the tool output as text.");
             return await output.Publish(text, args.GetString("name", "tool-output.txt"), args.GetString("mime", "text/plain"), ct);
         }
-        if (method.StartsWith("actions.", StringComparison.Ordinal))
-            return WhileCurrent(package, ctx.GetString("preset"), () => DispatchAction(package, method, args, ctx));
+        if (method == "hooks.source")
+            return WhileCurrent(package, ctx.GetString("preset"), () => DispatchAction(package, "actions.publish", args, ctx));
         if (method == "assets.open") return readers.Open(ResolveAsset(args.GetString("url"), args.GetObject("options")));
         if (method == "assets.describe") return Describe(args.GetString("url"), ResolveAsset(args.GetString("url"), new()));
         if (method == "assets.notifyChanged")
@@ -73,22 +102,20 @@ internal sealed partial class PluginRuntime
             await readers.Close(args.GetString("handle"));
             return null;
         }
-        if (method == "settings.get")
+        if (method.StartsWith("secrets.", StringComparison.Ordinal))
+            return await PluginSecrets.Access(port, package, method[8..], args, ct);
+        if (method is "media.ffmpeg" or "media.ffprobe" or "network.curl")
         {
-            Require(package, "settings");
-            return SettingValue(package, args.GetString("key"));
-        }
-        if (method.StartsWith("secretStorage.", StringComparison.Ordinal))
-            return await PluginSecrets.Access(port, package, method[14..], args, ct);
-        if (method.StartsWith("db.", StringComparison.Ordinal))
-        {
-            Require(package, "db");
-            return WhileCurrent(package, ctx.GetString("preset"), () => Database(package.StorageKey, ctx, method[3..], args));
-        }
-        if (method == "http.request")
-        {
-            Require(package, "http");
-            return await Http(package, args, ct);
+            if (!package.Signed && !package.BuiltIn) throw new UnauthorizedAccessException("A signed plugin is required.");
+            var tool = method[(method.IndexOf('.') + 1)..];
+            if (tool == "curl")
+            {
+                Require(package, "http");
+                args = PluginNetwork.Validate(package, args);
+            }
+            var commands = new AgentAssetCommand(port, Path.GetDirectoryName(mediaFiles)!,
+                url => ResolveAsset(url, new()), session.PrepareWrite, session.Capture);
+            return await commands.Run(tool, args, ct);
         }
         if (method is "picker.media" or "picker.file")
         {
@@ -111,7 +138,9 @@ internal sealed partial class PluginRuntime
             return await InvokeHarness(package, ctx, method[8..], args, grantedFiles, ct);
         throw new ArgumentException("Unknown plugin API method.");
 
-        AssetContent ResolveAsset(string url, JsonObject options) => invocation.OpenSuppliedAsset?.Invoke(url, options) ??
+        AssetContent ResolveAsset(string url, JsonObject options) =>
+            url.StartsWith(HostSkillAsset, StringComparison.Ordinal) ? HostSkillReference(package, url) : StorageSession.Owns(url)
+            ? session.Read(url) : invocation.OpenSuppliedAsset?.Invoke(url, options) ??
             (invocation.PresentAsset is not null
                 ? throw new UnauthorizedAccessException(
                     "Use an Asset URL supplied in this session. Copy the exact minirp://assets/ URL from an attachment or an authorised tool result.")
@@ -137,7 +166,7 @@ internal sealed partial class PluginRuntime
         HashSet<string> grantedFiles, CancellationToken ct)
     {
         Require(package, op == "generate" ? "model" :
-            op is "getSessionInfo" or "readSession" or "readChat" or "listRooms" or "readRoom" or "listChats" or "listPresets" or "getPreset" or "getWorldDate" ? "harness.read" : "harness.write");
+            op is "getSessionInfo" or "readSession" or "readChat" or "listRooms" or "readRoom" or "listChats" or "listPresets" or "getWorldDate" ? "harness.read" : "harness.write");
         if (op == "getSessionInfo")
         {
             if (args.Count != 0) throw new ArgumentException("This API reads only the current session.");
@@ -146,24 +175,6 @@ internal sealed partial class PluginRuntime
         if (op == "send" && args.GetArray("attachments").Any(item => !grantedFiles.Contains(item.GetString("id"))))
             throw new UnauthorizedAccessException("A sent attachment was not granted to this handler.");
         return await harness(package, ctx, op, args, ct);
-    }
-
-    private JsonObject Database(string plugin, JsonObject context, string operation, JsonObject args)
-    {
-        var scope = args.GetString("scope", "session");
-        using var db = new MemoryDb(ScopedDatabase("data", plugin, context, scope));
-        var method = operation switch
-        {
-            "get" => "db_read", "put" => "db_write", "patch" => "db_patch", "delete" => "db_delete",
-            "list" => "db_list", "search" => "db_search", _ => throw new ArgumentException("Unknown database operation.")
-        };
-        if (args.GetString("content").Length > 256 * 1024 || args.GetString("new_string").Length > 256 * 1024)
-            throw new ArgumentException("Plugin database entry is too large.");
-        if (operation == "get" && db.Get(args.GetString("key")) is null) return new() { ["missing"] = true };
-        if (operation != "search") return db.Call(method, args);
-        var query = (JsonObject)args.DeepClone();
-        query["scope"] = args.GetString("match", "all");
-        return db.Call(method, query);
     }
 
     private static readonly string[] DatabaseScopes = ["session", "chat", "room", "preset"];
@@ -191,20 +202,5 @@ internal sealed partial class PluginRuntime
         if (!grouped && scope == "room") scope = "chat";
         return Path.Combine(root, area, plugin, scope,
             (scope == "session" ? Workspace.Safe(id) : WorkspaceIds.Require(id)) + ".sqlite");
-    }
-
-    private async Task<JsonObject> Http(PluginPackage plugin, JsonObject args, CancellationToken ct)
-    {
-        if (!PluginPackage.TryHttp(args.GetString("url"), out var url) ||
-            !plugin.Manifest.GetArray("network").Any(origin => JsonValues.GetText(origin) == url.GetLeftPart(UriPartial.Authority)))
-            throw new UnauthorizedAccessException("This HTTP(S) origin is not declared in the plugin manifest.");
-        var method = args.GetString("method", "GET").ToUpperInvariant();
-        if (method is not ("GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE") || args.GetString("body").Length > 256 * 1024)
-            throw new ArgumentException("Unsupported HTTP request.");
-        var request = (JsonObject)args.DeepClone();
-        request["method"] = method;
-        request["url"] = url.AbsoluteUri;
-        request["timeout_ms"] = Math.Clamp(args.GetInt32("timeout_ms", 15000), 1000, 30000);
-        return await port.CallHost("plugin_http", request, ct);
     }
 }

@@ -102,6 +102,13 @@ class ModelNavigationTest : NavigationFixture() {
             choice(label(R.string.media_description_off)).performClick()
             assertEquals(null, model.state.value.assigned(AgentRole.ImageDescription))
             assertEquals("audio", model.state.value.assigned(AgentRole.AudioDescription)?.choice?.id)
+            assertEquals(null, model.state.value.assigned(AgentRole.Embedding))
+            select(AgentRole.Embedding)
+            choice("Text fixture").performClick()
+            assertEquals("text", model.state.value.assigned(AgentRole.Embedding)?.choice?.id)
+            select(AgentRole.Embedding)
+            choice(label(R.string.media_description_off)).performClick()
+            assertEquals(null, model.state.value.assigned(AgentRole.Embedding))
         }
     }
 
@@ -348,7 +355,7 @@ class ModelNavigationTest : NavigationFixture() {
             assertEquals(listOf("activate_skill", "exec"), second.getJSONArray("tools").objects().map {
                 it.getJSONObject("function").getString("name")
             })
-            assertTrue(CodeModeFixture.activeTools(second).isEmpty())
+            assertEquals(setOf("transaction"), CodeModeFixture.activeTools(second))
             assertEquals(stateBefore.chatId, model.state.value.chatId)
             assertEquals(stateBefore.blocks, model.state.value.blocks)
 

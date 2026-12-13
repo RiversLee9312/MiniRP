@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP couldn\'t complete this action.</string>
     <string name="provider_authorization_failed">The provider rejected the request. Check the API key and model access.</string>
     <string name="compaction_failed">Compaction couldn’t finish. The original history was kept.</string>
+    <string name="core_error_title_model">Configure a model to generate a title.</string>
+    <string name="core_error_world_title_model">Configure the World model to generate a room title.</string>
 </resources>

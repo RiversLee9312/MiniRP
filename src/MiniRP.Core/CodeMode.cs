@@ -9,20 +9,24 @@ internal static class CodeMode
     internal const string CatalogLabel = "\nActive functions by skill: ";
     internal const string GuideUrl = "minirp://assets/minirp.base/codemode-guide";
     internal const string LibraryUrl = "minirp://assets/minirp.base/codemode-library";
-    private const string Guidance = "Run an async JavaScript function body. Await tool calls and return a concise JSON value.";
-    internal const string PromptMarker = "Code Mode is active by default.";
+    private static readonly Lazy<string> Interpreter = new(() => PluginCompiler.ReadBundle("MiniRP.PsychoScript.br"));
+    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.CodeModeBootstrap.js"));
+    private const string Guidance = "Run a PsychoScript program with top-level await and return. JavaScript and erasable TypeScript are supported.";
+    internal const string PromptMarker = "Code Mode is active by default. Skill API references are in documentation Libraries.";
     internal const string Instructions = PromptMarker + "\n" + """
         Call activate_skill directly with {names: ["skill-id"]} to load instructions and enable additional Skills. Pass exact IDs and batch related Skills. Their functions are available in exec on the next model request.
         Pass an async JavaScript function body as exec's code. Use await skills["skill-id"].tool_name({...}). The exec description lists the currently active Skills and function names.
-        Use await inspect_skill("skill-id") inside exec to read its instructions, function signatures and argument schemas. Calling inspect_skill() lists active Skill IDs.
+        Use await inspect_skill() for active IDs. For an active Skill, const {documentation:url} = await inspect_skill("skill-id") gives its documentation Library.
+        Activate library first if it is inactive. Read a method with await skills.library.transaction({url,store:"methods",operations:[{op:"get",key:"methodName"}]}). The first result contains the signature, argument schema and description. Use {op:"scan"} to browse. For a native guide get key "root" in store "documentation".
+        For a service, const client = actions.stub((await inspect_skill("skill-id")).service) exposes Promise methods and read-only stream fields. await client.ready.current() peeks (undefined before first emission), await client.ready.next() waits for a new value. Iterate hooks.stateFlow(client.ready) for the latest state or hooks.sharedFlow(client.ready) for new events. Stop with break. Use hooks.watch and hooks.unwatch for cross-turn notifications.
         Tools return Promises. Use await for dependent calls and Promise.all for independent ones. Return only the results needed for your next decision.
         Handle a rejected tool with try/catch. error.toolResult contains its diagnostic when available. A pending result has a completion hook you can follow with the communications Skill.
-        Each exec uses a fresh V8 isolate. Only the final exec result is saved as a temporary Asset URL when it is too large for the model. Tools called inside exec return their values to the script so you can filter or combine them first.
+        Each exec uses a fresh PsychoScript VM. Type annotations and interfaces are allowed. There is no ambient IO, eval, Proxy or host global object. Filter large values before returning. Oversized final results can be saved as temporary Assets.
         """ + "\nRead the complete guide at " + GuideUrl +
         " or browse the built-in Code Mode library at " + LibraryUrl + ".";
 
     internal static AgentSkill CreateSkill() =>
-        new(Skill, "Execute JavaScript that calls activated Skill tools.", new(Definition()),
+        new(Skill, "Execute JavaScript or erasable TypeScript in PsychoScript.", new(Definition()),
             (_, _, _) => throw new InvalidOperationException("Use the session's exec dispatcher."),
             Required: true, Instructions: Instructions);
 
@@ -38,8 +42,8 @@ internal static class CodeMode
         {
             ["name"] = function.GetString("name"),
             ["description"] = function.GetString("description"),
-            ["signature"] = $"(args: {TypeOf(schema)}) => Promise<unknown>",
-            ["parameters"] = schema.DeepClone()
+            ["signature"] = function.GetString("signature", $"(args: {TypeOf(schema)}) => Promise<unknown>"),
+            ["parameters"] = schema.DeepClone(), ["returns"] = function["returns"]?.DeepClone()
         };
     }
 
@@ -72,13 +76,14 @@ internal static class CodeMode
     }
 
     internal static async Task<JsonNode?> Run(HostPort port, string code, JsonObject skills,
-        Func<string, string, JsonObject, bool, CancellationToken, Task<JsonNode?>> invoke, CancellationToken ct)
+        Func<string, string, JsonObject, bool, CancellationToken, Task<JsonNode?>> invoke, CancellationToken ct, AgentSkill.Turn? active = null)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Length > 32_768)
             throw new ArgumentException("Supply a JavaScript body of up to 32,768 characters.");
         var isolate = WorkspaceIds.New();
         var run = WorkspaceIds.New();
         var steps = 0;
+        using var flows = new FlowSession(url => active?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."));
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lifetime.CancelAfter(TimeSpan.FromMinutes(2));
         var token = lifetime.Token;
@@ -91,14 +96,12 @@ internal static class CodeMode
 
         try
         {
-            await Send(new()
-            {
-                ["action"] = "load",
-                ["bootstrap"] = PluginRuntime.Resource("MiniRP.CodeModeBootstrap.js"),
-                ["source"] = "Object.defineProperty(globalThis, '__minirp_program', { value: async function (skills, inspect_skill) {\n" +
-                    "'use strict';\n" + code + "\n} });"
-            });
-            var request = new JsonObject { ["action"] = "start", ["payload"] = JsonValues.Serialize(skills) };
+            var load = PluginIsolates.LoadRequest(isolate, Interpreter.Value);
+            load["source"] = Bootstrap.Value;
+            await Send(load);
+            // Model text is data for the interpreter. Only bundled code reaches the host V8 compiler.
+            var request = new JsonObject { ["action"] = "start", ["payload"] = JsonValues.Serialize(
+                new JsonObject { ["skills"] = skills.DeepClone(), ["code"] = code }) };
             while (true)
             {
                 var response = await Send(request);
@@ -114,12 +117,16 @@ internal static class CodeMode
                 }
 
                 var calls = response.GetArray("requests");
-                if (calls.Count == 0) throw new InvalidOperationException("The script is waiting without an outstanding tool call.");
-                if ((steps += calls.Count) > 64) throw new InvalidOperationException("A Code Mode call can use up to 64 tool calls.");
+                var reads = response.GetArray("flows");
+                if ((steps += calls.Count + reads.Count) > 64) throw new InvalidOperationException("A Code Mode call can use up to 64 tool calls.");
+                var batch = flows.Register(reads);
                 var replies = new Task<JsonNode?>[calls.Count];
                 for (var index = 0; index < calls.Count; index++)
                     replies[index] = Invoke(calls[index], index == calls.Count - 1);
-                request = new() { ["action"] = "resume", ["replies"] = new JsonArray(await Task.WhenAll(replies)) };
+                foreach (var reply in await Task.WhenAll(replies)) batch.Add(reply);
+                await flows.Drain(batch, token);
+                if (batch.Count == 0) throw new InvalidOperationException("The script is waiting without an outstanding tool call.");
+                request = new() { ["action"] = "resume", ["replies"] = batch };
 
                 async Task<JsonNode?> Invoke(JsonNode? call, bool last)
                 {

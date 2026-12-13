@@ -136,7 +136,7 @@ internal sealed class WebSession : IAsyncDisposable
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 stored.Add(path);
                 await section.Body.CopyToAsync(output, ct);
-                items.Add(new JsonObject { ["id"] = id, ["name"] = name, ["mime"] = mime, ["size"] = output.Length });
+                items.AddNode(new JsonObject { ["id"] = id, ["name"] = name, ["mime"] = mime, ["size"] = output.Length });
             }
             var result = new JsonObject { ["files"] = items };
             if (deliver?.Invoke(result) == false) throw new InvalidOperationException("This file request has expired.");
@@ -304,7 +304,8 @@ internal sealed class WebSession : IAsyncDisposable
             }
             else if (preset.Length > 0)
             {
-                if (!File.Exists(Path.Combine(Root, "presets", preset + ".json"))) preset = item.GetString("preset");
+                if (!File.Exists(Path.Combine(Root, "presets", preset + ".library")) &&
+                    !File.Exists(Path.Combine(Root, "presets", preset + ".json"))) preset = item.GetString("preset");
                 Send(new() { ["op"] = "home", ["preset"] = preset });
             }
         }

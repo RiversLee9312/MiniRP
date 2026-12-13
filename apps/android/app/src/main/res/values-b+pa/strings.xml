@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">ਸਰਗਰਮੀ ਦਾ ਰਿਕਾਰਡ</string>
     <string name="ensemble_no_trace">ਹਾਲੇ ਕੋਈ ਸਰਗਰਮੀ ਨਹੀਂ</string>
     <string name="ensemble_trace_load_failed">ਸਰਗਰਮੀ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ।</string>
+    <string name="embedding_model">ਐਮਬੈਡਿੰਗ ਮਾਡਲ</string>
     <string name="image_description_model">ਚਿੱਤਰ ਵਰਣਨ ਦਾ ਮਾਡਲ</string>
     <string name="audio_description_model">ਆਡੀਓ ਵਰਣਨ ਦਾ ਮਾਡਲ</string>
     <string name="media_description_off">ਬੰਦ</string>
@@ -308,6 +309,7 @@
         <item quantity="one">%1$d ਮਾਡਲ</item>
         <item quantity="other">%1$d ਮਾਡਲ</item>
     </plurals>
+    <string name="ffmpeg_source">GitHub Releases ’ਤੇ FFmpeg ਅਤੇ ਇਸ ਦੀਆਂ ਨਿਰਭਰਤਾਵਾਂ ਦਾ ਸਰੋਤ ਕੋਡ</string>
     <string name="open_source_licenses">ਓਪਨ ਸੋਰਸ ਲਾਇਸੰਸ</string>
     <string name="copilot_response">Copilot ਦਾ ਜਵਾਬ</string>
     <string name="copilot_status_update">Copilot ਦੀ ਸਥਿਤੀ</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">ਕਹਾਣੀ ਅੱਗੇ ਵਧ ਰਹੀ ਹੈ</string>
     <string name="share_room">ਰੂਮ ਸਾਂਝਾ ਕਰੋ</string>
     <string name="model_media_input">ਮੀਡੀਆ ਇਨਪੁੱਟ</string>
+    <string name="plugin_credential_id">ਪ੍ਰਮਾਣ-ਪੱਤਰ ਦੀ ਆਈਡੀ</string>
+    <string name="plugin_oauth_client_id">ਕਲਾਇੰਟ ਆਈਡੀ</string>
+    <string name="plugin_oauth_scope">OAuth ਦਾ ਦਾਇਰਾ</string>
+    <string name="plugin_oauth_device_url">ਡਿਵਾਈਸ ਨੂੰ ਮਨਜ਼ੂਰੀ ਦੇਣ ਦਾ URL</string>
+    <string name="plugin_oauth_token_url">ਟੋਕਨ ਦਾ URL</string>
+    <string name="plugin_oauth_revoke_url">ਮਨਜ਼ੂਰੀ ਵਾਪਸ ਲੈਣ ਦਾ URL</string>
+    <string name="permission_workspace_execute">Linux ਵਰਕਸਪੇਸ ਵਿੱਚ ਕਮਾਂਡਾਂ ਚਲਾਓ</string>
 </resources>

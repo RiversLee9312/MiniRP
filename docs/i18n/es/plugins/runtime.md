@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifiesto
 
-`manifest.json` está en la raíz del ZIP, codificado en UTF-8, es de solo lectura y está cubierto por la firma. Véase el [ejemplo completo](../../../../examples/stream-assets/plugin/manifest.json).
+`manifest.library` está en la raíz del ZIP, codificado en UTF-8, es de solo lectura y está cubierto por la firma. Véase el [ejemplo completo](../../../../examples/stream-assets/plugin/manifest.library).
 
 | Campo | Tipo y significado |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | Nombre mostrado al instalar, de 1 a 120 caracteres. |
 | `apiVersion` | Versión del contrato del anfitrión, actualmente `2`. |
 | `entry` | Ruta de entrada UTF-8 dentro del ZIP. `.js` es un script único de hasta 2 MiB. `.mjs` es una entrada de módulo ES; los archivos `.js` y `.mjs` del paquete no pueden superar conjuntamente 2 MiB. |
-| `permissions` | Opcional. Declara `db`, `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets` y `settings`. |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Para HTTP enumere los orígenes HTTP(S) exactos, por ejemplo `https://example.com`. Las rutas, comodines y redirecciones automáticas no conceden autorización. |
-| `actions` | `handlers` asocia identificadores de Hook con nombres exportados JS; `events` declara orígenes de eventos del paquete; `subscriptions` vincula URL de origen con Hook URL del paquete. |
+| `actions` | `handlers` asocia identificadores de Hook con nombres exportados JS; `events` declara orígenes de eventos del paquete; `subscriptions` vincula las URL de origen con una Action local mediante `{service, method}`. |
 | `hooks` | Asociación de nombres de eventos del anfitrión con Hook URL del paquete. |
 | `roomLoading` | Opcional. Declara el máximo de progreso de preparación de los personajes de un elenco. |
 | `assets` | Array de declaraciones de recursos. Véase Assets. |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Array de nodos de ajustes. |
 | `i18n` | Opcional. Sustituye por idioma los textos traducibles ya declarados. |
 
-Un Hook se invoca como `handlers[导出名](event, api)` y puede devolver una Promise. Solo `actions.handlers` admite un nombre exportado JS. Los callbacks de eventos del anfitrión, Hook de Skill, herramientas, tipos de adjuntos y Assets dinámicos usan Hook URL del paquete.
+El anfitrión invoca los manejadores locales con `handlers[exportName](event, api)`. Pueden devolver una Promise. `actions.handlers` asigna los identificadores Hook del paquete a exportaciones JS para callbacks locales de eventos del anfitrión, adjuntos y Assets dinámicos. Las suscripciones estáticas invocan una Action tipada que exporta un Skill del paquete receptor. Los Hooks públicos de Skill son campos de evento de solo lectura del servicio tipado. Consulta [Plugins y Skills](foundations.md).
 
 La clave de `actions.handlers` es el identificador del Hook en la URL, por ejemplo `show-count`. El valor es el nombre JS en `globalThis.handlers`, por ejemplo `showCount`. Limítelo a 64 caracteres entre letras ASCII, números, `_` y `$`. Los manejadores que necesitan las API del anfitrión reciben `api` como segundo argumento y pueden pasarlo a otros módulos.
 
@@ -70,7 +70,7 @@ Los módulos se cargan por ruta interna del paquete en cada isolate. Cada archiv
 
 `api.environment` es una instantánea de solo lectura tomada al llamar. Puede contener `locale`, `session`, `room`, `chat`, `preset`, `agent` y el personaje `participant`. Sin contexto, los campos pueden valer `null` o faltar; por ejemplo, `app.ready` no tiene sesión. Una conversación ordinaria comparte UUID entre Chat y Room. En un elenco, la sesión Env pertenece al Room, al igual que las sesiones Chat y Search de cada personaje. El `chat` del evento identifica el Chat de la interacción actual. La sesión Preset se comparte por escenario; Fetch y los agentes temporales tienen sesiones por tarea. Véase [base de datos y estado](state.md).
 
-En la gestión de complementos se puede definir el ámbito por escenario. Los de terceros se ejecutan por defecto en todos; se pueden incluir o excluir los elegidos. Al incluir únicamente los elegidos, se omiten los eventos sin escenario; al excluirlos, esos eventos siguen llegando. Los integrados son siempre globales. El anfitrión guarda la configuración; el paquete firmado y su `manifest.json` siguen siendo de solo lectura.
+En la gestión de complementos se puede definir el ámbito por escenario. Los de terceros se ejecutan por defecto en todos; se pueden incluir o excluir los elegidos. Al incluir únicamente los elegidos, se omiten los eventos sin escenario; al excluirlos, esos eventos siguen llegando. Los integrados son siempre globales. El anfitrión guarda la configuración; el paquete firmado y su `manifest.library` siguen siendo de solo lectura.
 
 El ámbito se aplica a eventos, habilidades, adjuntos, ajustes y Hook y Asset invocados por URL. Si el complemento indica un escenario mediante la API Harness, el anfitrión también comprueba el destino. `harness.listPresets()` pagina según el ámbito. Eliminar un escenario no amplía automáticamente el ámbito.
 
@@ -96,7 +96,7 @@ Aunque haya declaraciones válidas, los personajes sin máximo declarado siguen 
 
 ## Localización
 
-Conserve los textos de origen en el manifiesto y coloque las traducciones en `i18n.locales`. Use JSON Pointer RFC 6901 sensibles a mayúsculas, con índices de array desde 0. En un segmento del puntero, `~1` representa la barra y `~0` la virgulilla. Fragmento del [ejemplo de estado de guardia de sala](../../../../examples/room-status/plugin/manifest.json).
+Conserve los textos de origen en el manifiesto y coloque las traducciones en `i18n.locales`. Use JSON Pointer RFC 6901 sensibles a mayúsculas, con índices de array desde 0. En un segmento del puntero, `~1` representa la barra y `~0` la virgulilla. Fragmento del [ejemplo de estado de guardia de sala](../../../../examples/room-status/plugin/manifest.library).
 
 ```json
 {
@@ -119,7 +119,7 @@ El anfitrión solo admite punteros a campos de cadena existentes. `i18n.locales`
 - `name` y `description` de nivel superior.
 - `name` y `description` de tipos de adjuntos; `title` y los textos de `labels` de las tarjetas; `description` de entradas de estado.
 - `title`, `description` y `markdown` en línea de nodos de ajustes a cualquier nivel, así como `title` de las opciones.
-- `title`, `description` y `instructions` de habilidades; `title` y `description` de herramientas; `title`, `description` y `markdownDescription` de todos los subesquemas del JSON Schema de parámetros, a cualquier profundidad. Por ejemplo, `/skills/0/tools/0/title` traduce el nombre visible de la primera herramienta.
+- `title`, `description` y `instructions` de habilidades; `title` y `description` de herramientas; `title`, `description` y `markdownDescription` de todos los subesquemas del JSON Schema de parámetros, a cualquier profundidad. Por ejemplo, `/skills/0/display/report/title` traduce el nombre visible de la primera herramienta.
 
 Identificadores, permisos, URL, valores de opciones, restricciones de esquema, programas y contenido de Assets independientes mantienen los valores originales. En las [tarjetas OpenUI](state.md#topic-4), referencie `$title` y `$labels` o añada traducciones a los datos de tarjeta en ejecución.
 
@@ -163,7 +163,7 @@ Todos los eventos del anfitrión contienen `name`. La carga detallada de eventos
 | --- | --- |
 | `app.ready` | Complemento cargado. Sin contexto de chat. |
 | `plugin.enabled` | Instalación o actualización correcta de un paquete activo, o reactivación por el usuario. |
-| `plugin.command` | El usuario ejecuta el complemento desde su página o introduce `/plugin-run <id>`. |
+| `plugin.command` | El usuario selecciona Ejecutar en los detalles del complemento, en Android o en la WebUI de escritorio. |
 | `chat.loaded` | Se abre un chat ordinario o un Chat de un Room de elenco. Para un elenco incluye `room`, `chat` y `preset`. |
 | `room.loaded` | Room de elenco listo y escenas accesibles. Incluye `room`, `preset`, `chats` y `config`. |
 | `chat.changed` | Apertura del inicio o cambio de escenario: `preset`, `config`. |

@@ -8,20 +8,23 @@
 
 <a id="topic-2"></a>
 
-## DB
+## Library
 
-SQLite übernimmt die Persistenz. Ein Plugin kann nur seine eigenen Partitionen `session`, `room`, `chat` oder `preset` öffnen. Standard ist `session`. Alle Methoden benötigen die Berechtigung `db`. Schlüssel sind Zeichenfolgen mit 1–500 Zeichen. Für Schreib- und Ersetzungstext gilt ein Limit von 256 Ki UTF-16-Codeeinheiten. `revision` verhindert das Überschreiben bereits gespeicherter Änderungen anderer Aufrufe.
+```ts
+const volume = await api.storage.plugin()
+const file = await api.containerFS.getFile(volume, "settings.library")
+const asset = await api.containerFS.open(file, ["read"])
+try {
+    const db = await api.library.open(asset)
+    try {
+        const flag = await db.transaction("settings", "readonly",
+            tx => tx.objectStore("settings").get("flag"))
+    } finally { await db.close() }
+} finally { await api.containerFS.close(asset) }
+```
 
-| API | Argumente und Ergebnis |
-| --- | --- |
-| `db.get` | `{scope?,key,start?,length?}` → bei fehlendem Eintrag `{missing:true}`, sonst `{key,revision,content,total_chars,start,next_offset}`. `length` ist standardmäßig 12000, höchstens 64000. `next_offset:null` kennzeichnet das Ende. |
-| `db.put` | `{scope?,key,content,expected_revision?}` → `{key,revision,total_chars}`. Bestehende Schlüssel erfordern die aktuelle Revision. Bei Neuanlage ist `0` möglich. |
-| `db.patch` | `{scope?,key,old_string,new_string,replace_all?,expected_revision?}` → `{key,revision,total_chars}`. Standardmäßig muss `old_string` eindeutig sein. Kein Treffer oder eine konkurrierende Änderung führt zur Ablehnung. |
-| `db.delete` | `{scope?,key,expected_revision}` → `{deleted:true,key}`。 |
-| `db.list` | `{scope?,prefix?,after?,limit?,notes_only?}` → `{entries,next_after}`. `entries` enthält `key,revision,chars,snippet`. Übergib `next_after` der vorherigen Seite als `after` für die nächste Seite. |
-| `db.search` | `{scope?,query,match?,prefix?,offset?,limit?,newest_first?,notes_only?}` → `{matches,next_offset,algorithm}`. Setze `match` auf `all`, `keys` oder `content` für die SQLite-FTS5-Trigrammsuche oder die wörtliche Suche. |
+Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert `storage.plugin(scope)` die Daten der alten `db`-API beim ersten Zugriff. Öffne `data.library` über `containerFS`. Der Store `entries` behält die ursprünglichen Schlüssel und speichert je Datensatz `content`, `revision` und `updatedAt`. Die Bibliothek ist beschreibbar. Der Host prüft die Migration und behält die alte Datenbank als Sicherung.
 
-Bei `db.list` und `db.search` beträgt der Standardwert von `limit` 30, zulässig sind 1–200. Mit `notes_only` lassen sich Einträge ausblenden, deren Schlüssel mit einem Unterstrich beginnen.
 <a id="topic-3"></a>
 
 ## Strukturierter Zustand und Karten
@@ -30,13 +33,29 @@ Bei `db.list` und `db.search` beträgt der Standardwert von `limit` 30, zulässi
 
 | API | Argumente und Ergebnis |
 | --- | --- |
-| `state.get` | `{key}` → `{key,scope,value,revision}`. Liest nur Einträge, die das eigene Plugin deklariert hat und für die der aktuelle Kontext vorhanden ist. |
-| `state.set` | `{key,value,expected_revision}` → wie oben. Die Revision muss übereinstimmen. `value` ist ein JSON-Objekt mit höchstens 32.768 Zeichen. |
+| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
+| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Sendet nach dem Speichern eines neuen Werts `{name:"state.changed",key,scope,value,previous,revision}` an einen Hook dieses Pakets. Ein unveränderter Wert behält die Revision. |
 | `skills[].stateEntries` | Erlaubt ausgewählten Rollen, deklarierte Einträge des Plugins zu lesen. Das erzeugte Lesewerkzeug liefert `db_key` für `db_read` und `db_watch`. Änderungen nehmen die Fachwerkzeuge des Plugins vor. |
 | `skills[].cards` | Erlaubt ausgewählten Rollen, deklarierte Karten dieses Plugins zu referenzieren. Der gebundene Zustand wird aus dem aktuellen Scope gelesen. |
 
-Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `state.set` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
+Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `db.transaction` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
+
+```js
+const container = await api.storage.plugin("room")
+const file = await api.containerFS.getFile(container, "state.library")
+const url = await api.containerFS.open(file, ["read", "write"])
+try {
+    const db = await api.library.open(url)
+    try {
+        await db.transaction("state", "readwrite", async tx => {
+            const store = tx.objectStore("state")
+            const {revision} = await store.get("station")
+            await store.put({revision, value: {line: "Ready"}}, "station")
+        })
+    } finally { await db.close() }
+} finally { await api.containerFS.close(url) }
+```
 
 Alle Felder, Beispielprogramme, das Verhalten von Abonnements und die Erkennung doppelter Ereignisse beschreibt der [Leitfaden zur Plugin-Integration](automation.md).
 

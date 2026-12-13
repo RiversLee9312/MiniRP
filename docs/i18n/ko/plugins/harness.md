@@ -18,7 +18,6 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → 일반 프리셋의 채팅 목록 또는 군상극 Room 안의 `[{id,name,members}]`. `members`는 인물 ID입니다. |
-| `harness.getPreset` | `harness.read` | `{preset?}` → 프리셋 설정 JSON. |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`. 군상극 메시지에는 `participant` 및 `speaker`가 포함될 수 있습니다. |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → 프리셋의 Room 목록 `[{id,name}]`. 일반 프리셋은 Room과 Chat의 ID가 같습니다. |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`. `chats`는 해당 Room의 Chat 목록입니다. |
@@ -34,9 +33,7 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 일반 에이전트가 생성 중일 때 시스템 메시지를 삽입하고 `{accepted:true}`를 반환합니다. 유휴 상태에서는 큐에 넣어 기록에 씁니다. 군상극에서 `chat`에 메시지를 보낼 때는 `participant`로 한 인물을 선택하거나 `room`로 방에 알립니다. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 일반 Chat 또는 군상극 Room에서 지정한 Chat의 제목을 직접 갱신합니다. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → Room 제목을 직접 갱신합니다. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → EnvAgent에 `world-state`의 `set_room_title` 도구를 사용해 현재 방의 제목을 바꾸도록 요청합니다. |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 현재 프리셋의 에이전트 검색 활성화 여부를 갱신합니다. |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → 해당 에이전트의 시스템 프롬프트를 최대 16000자로 저장합니다. `search`, `fetch`, `title`도 지원합니다. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → 현재 대화의 제목 생성을 요청합니다. 일반 채팅에서는 TitleAgent가 ChatAgent 세션만 읽고 제목 모델, 채팅 모델, 월드 모델 순으로 사용 가능한 첫 모델을 사용합니다. 군상극은 EnvAgent가 `world-state`의 `set_room_title`로 Room 제목을 갱신합니다. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → 체크포인트가 있는 사용자 메시지 ID에서 분기하고 해당 메시지를 다시 실행합니다. |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`. 현재 Chat 모델로 메모리 세션을 생성합니다. 세션 목록에는 나타나지 않으며 호스트 전체 한도는 16개입니다. |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. 플러그인 자신의 임시 세션에서 실행하며 같은 임시 세션의 이전 대화를 유지합니다. |

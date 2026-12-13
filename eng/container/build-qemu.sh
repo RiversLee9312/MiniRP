@@ -33,3 +33,18 @@ cd "$build"
     --extra-cflags="${CFLAGS:-} -Os $size_cflags" \
     --extra-ldflags="${LDFLAGS:-} -Wl,--gc-sections"
 ninja -j "${JOBS:-8}" "$executable"
+
+if [ "$platform" = windows ]; then
+    # Match prepare-windows.ps1's distribution layout without copying a full MinGW prefix.
+    stage="$build/windows"
+    mkdir -p "$stage/share"
+    strip="${CROSS_PREFIX:-x86_64-w64-mingw32-}strip"
+    "$strip" -o "$stage/$executable" "$executable"
+    if [ -f subprojects/slirp/libslirp-0.dll ]; then
+        "$strip" -o "$stage/libslirp-0.dll" subprojects/slirp/libslirp-0.dll
+    fi
+    cp "$source/COPYING" "$source/COPYING.LIB" "$stage/"
+    for rom in bios-256k.bin linuxboot_dma.bin kvmvapic.bin; do
+        cp "$source/pc-bios/$rom" "$stage/share/"
+    done
+fi

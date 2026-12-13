@@ -28,7 +28,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 清单
 
-`manifest.json` 位于 ZIP 根目录，UTF-8 编码，只读，由包签名覆盖。完整示例见 [示例清单](../../examples/stream-assets/plugin/manifest.json)。
+`manifest.library` 位于 ZIP 根目录，UTF-8 编码，只读，由包签名覆盖。完整示例见 [示例清单](../../examples/stream-assets/plugin/manifest.library)。
 
 | 字段 | 类型和含义 |
 | --- | --- |
@@ -37,9 +37,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | 安装界面显示的名称，1–120 字符。 |
 | `apiVersion` | 宿主契约版本，当前为 `2`。 |
 | `entry` | ZIP 内的 UTF-8 入口路径。`.js` 是单脚本，最大 2 MiB。`.mjs` 是 ES 模块入口，包内 `.js` 和 `.mjs` 文件合计至多 2 MiB。 |
-| `permissions` | 可选。声明 `db`、`harness.read`、`harness.write`、`http`、`model`、`picker`、`secrets`、`settings`。 |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | 使用 HTTP 时列出精确 HTTP(S) origin，例如 `https://example.com`。路径、通配符和自动重定向不参与授权。 |
-| `actions` | `handlers` 把 Hook ID 映射到 JS 导出名，`events` 声明本包的事件源 ID，`subscriptions` 将事件源 URL 映射到本包的 Hook URL。 |
+| `actions` | `handlers` 把 Hook ID 映射到 JS 导出名，`events` 声明本包的事件源 ID，`subscriptions` 将事件源 URL 映射到本包 Action 的 `{service, method}` 对象。 |
 | `hooks` | 宿主事件名到本包 Hook URL 的映射。 |
 | `roomLoading` | 可选。声明群像角色的准备进度上限。 |
 | `assets` | 资源声明数组，详见 Assets。 |
@@ -50,7 +50,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 设置节点数组。 |
 | `i18n` | 可选。按语言覆盖清单中已声明的可翻译文本。 |
 
-Hook 的实现以 `handlers[导出名](event, api)` 被调用，可返回 Promise。清单中只有 `actions.handlers` 填写 JS 导出名。宿主事件、技能 Hook、技能工具、附件类型和动态 Asset 里的回调均使用本包的 Hook URL。
+宿主的本地回调以 `handlers[导出名](event, api)` 被调用，可返回 Promise。`actions.handlers` 记录本包的 JS 导出名，用于兼容宿主事件和注册附件、动态 Asset 等本地处理器。静态订阅调用本包在 Skill 中声明的 Action。
 
 `actions.handlers` 的键是 URL 里的 Hook ID，例如 `show-count`。值是 `globalThis.handlers` 里的 JS 名，例如 `showCount`。JS 名最多 64 字符，可用 ASCII 字母、数字、`_` 和 `$`。需要宿主 API 的处理器在第二个参数接收 `api`，再按需传给其他模块。
 
@@ -58,7 +58,7 @@ Hook 的实现以 `handlers[导出名](event, api)` 被调用，可返回 Promis
 
 `api.environment` 是调用时的只读快照，可能含有 `locale`、`session`、`room`、`chat`、`preset`、`agent` 和群像角色 `participant`。无上下文的字段可能为 `null` 或缺失，例如 `app.ready` 没有会话。普通会话的 Chat 和 Room 使用同一个 UUID。群像的 Env 会话属于 Room，每个角色的 Chat 和 Search 会话也保存在 Room 内，事件的 `chat` 则指当前发生交互的那条 Chat。Preset 会话按预设共享，Fetch 和临时智能体按任务建立会话。作用域详见 [数据库与状态](state.md)。
 
-用户可在插件管理中设置预设作用域。第三方插件默认在所有预设中运行，可仅启用所选预设，也可排除所选预设。仅启用所选预设时，插件也会跳过无预设上下文的事件。排除模式仍接收无预设上下文的事件。内置插件固定为全局。宿主保存此配置，签名包及其 `manifest.json` 保持只读。
+用户可在插件管理中设置预设作用域。第三方插件默认在所有预设中运行，可仅启用所选预设，也可排除所选预设。仅启用所选预设时，插件也会跳过无预设上下文的事件。排除模式仍接收无预设上下文的事件。内置插件固定为全局。宿主保存此配置，签名包及其 `manifest.library` 保持只读。
 
 作用域适用于事件、技能、附件、设置和通过 URL 调用的 Hook 与 Asset。插件使用 Harness API 显式指定预设时，宿主也检查目标预设。`harness.listPresets()` 按作用域分页。预设删除后，插件的作用域不会自动扩大。
 
@@ -80,7 +80,7 @@ Hook 的实现以 `handlers[导出名](event, api)` 被调用，可返回 Promis
 
 ## 本地化
 
-在清单中保留源文案，将翻译放在 `i18n.locales` 里。每项使用区分大小写的 RFC 6901 JSON Pointer，数组下标从 0 开始。指针的路径片段用 `~1` 表示斜杠，用 `~0` 表示波浪号。以下片段来自 [房间值班状态示例](../../examples/room-status/plugin/manifest.json)。
+在清单中保留源文案，将翻译放在 `i18n.locales` 里。每项使用区分大小写的 RFC 6901 JSON Pointer，数组下标从 0 开始。指针的路径片段用 `~1` 表示斜杠，用 `~0` 表示波浪号。以下片段来自 [房间值班状态示例](../../examples/room-status/plugin/manifest.library)。
 
 ```json
 {
@@ -103,7 +103,7 @@ Hook 的实现以 `handlers[导出名](event, api)` 被调用，可返回 Promis
 - 顶层 `name` 和 `description`。
 - 附件类型的 `name` 和 `description`，卡片的 `title` 与 `labels` 中的各项文案，状态条目的 `description`。
 - 任意层级设置节点的 `title`、`description`、内联 `markdown`，以及选项的 `title`。
-- 技能的 `title`、`description`、`instructions`，工具的 `title`、`description`，以及工具参数 JSON Schema 各级子 schema 的 `title`、`description`、`markdownDescription`。例如 `/skills/0/tools/0/title` 翻译第一个工具的显示名称。
+- Skill 的 `title`、`description`、`important`，以及 `display` 中的方法标题。例如 `/skills/0/display/report/title` 翻译 report 的显示名称。详细说明放在文档 Library。
 
 标识符、权限、URL、选项值、模式约束、程序和独立 Asset 内容沿用清单原值。在 [OpenUI 卡片](state.md#卡片本地化)中引用 `$title` 和 `$labels`，或将运行时翻译写入卡片数据。
 
@@ -143,7 +143,7 @@ globalThis.handlers = {
 | --- | --- |
 | `app.ready` | 插件加载完成。无聊天上下文。 |
 | `plugin.enabled` | 启用的包成功安装、更新，或用户重新启用本包。 |
-| `plugin.command` | 用户在插件页点运行或输入 `/plugin-run <id>`。 |
+| `plugin.command` | 用户在 Android 或桌面 WebUI 的插件详情中点按「运行」。 |
 | `chat.loaded` | 打开普通聊天或群像 Room 中的一条 Chat。群像提供 `room`、`chat` 和 `preset`。 |
 | `room.loaded` | 群像 Room 已准备完成并可进入各场景。提供 `room`、`preset`、`chats` 和 `config`。 |
 | `chat.changed` | 打开首页或切换预设，`preset`、`config`。 |

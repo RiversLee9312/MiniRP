@@ -48,7 +48,7 @@ internal sealed partial class PluginRuntime
             {
                 using var stream = File.OpenRead(draft);
                 return catalog.ReadPackage(stream, ct: ct).Signer;
-            }, ct);
+            }, ct, port);
 
     internal Task<JsonObject> OpenUiCatalog(JsonObject args, CancellationToken ct) =>
         port.CallHost("open_ui_catalog", new()

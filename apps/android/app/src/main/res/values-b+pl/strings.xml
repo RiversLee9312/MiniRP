@@ -272,6 +272,7 @@
     <string name="ensemble_member_trace">Dziennik aktywności</string>
     <string name="ensemble_no_trace">Brak aktywności</string>
     <string name="ensemble_trace_load_failed">Nie udało się wczytać aktywności.</string>
+    <string name="embedding_model">Model osadzania</string>
     <string name="image_description_model">Model do opisu obrazów</string>
     <string name="audio_description_model">Model do opisu dźwięku</string>
     <string name="media_description_off">Wyłączone</string>
@@ -312,6 +313,7 @@
     <string name="browser_runtime_verifying">Sprawdzanie pobranego pliku</string>
     <string name="browser_runtime_extracting">Instalowanie CEF</string>
     <string name="browser_runtime_checking">Sprawdzanie możliwości przeglądarki</string>
+    <string name="ffmpeg_source">Kod źródłowy FFmpeg i zależności w GitHub Releases</string>
     <string name="open_source_licenses">Licencje open source</string>
     <string name="copilot_response">Odpowiedź Copilota</string>
     <string name="copilot_status_update">Status Copilota</string>
@@ -331,4 +333,11 @@
     <string name="room_story_advancing">Historia się rozwija</string>
     <string name="share_room">Udostępnij pokój</string>
     <string name="model_media_input">Dane multimedialne</string>
+    <string name="plugin_credential_id">Identyfikator danych logowania</string>
+    <string name="plugin_oauth_client_id">Identyfikator klienta</string>
+    <string name="plugin_oauth_scope">Zakres uprawnień OAuth</string>
+    <string name="plugin_oauth_device_url">Adres URL autoryzacji urządzenia</string>
+    <string name="plugin_oauth_token_url">Adres URL tokenu</string>
+    <string name="plugin_oauth_revoke_url">Adres URL cofnięcia dostępu</string>
+    <string name="permission_workspace_execute">Uruchamianie poleceń w obszarze roboczym Linux</string>
 </resources>

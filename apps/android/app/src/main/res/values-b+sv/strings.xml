@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Aktivitetslogg</string>
     <string name="ensemble_no_trace">Ingen aktivitet än</string>
     <string name="ensemble_trace_load_failed">Aktiviteten kunde inte läsas in.</string>
+    <string name="embedding_model">Inbäddningsmodell</string>
     <string name="image_description_model">Modell för bildbeskrivningar</string>
     <string name="audio_description_model">Modell för ljudbeskrivningar</string>
     <string name="media_description_off">Av</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Kontrollerar hämtningen</string>
     <string name="browser_runtime_extracting">Installerar CEF</string>
     <string name="browser_runtime_checking">Kontrollerar webbläsarfunktioner</string>
+    <string name="ffmpeg_source">Källkod för FFmpeg och beroenden på GitHub Releases</string>
     <string name="open_source_licenses">Licenser för öppen källkod</string>
     <string name="copilot_response">Svar från Copilot</string>
     <string name="copilot_status_update">Copilots status</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Berättelsen går vidare</string>
     <string name="share_room">Dela rummet</string>
     <string name="model_media_input">Medieinmatning</string>
+    <string name="plugin_credential_id">ID för åtkomstuppgiften</string>
+    <string name="plugin_oauth_client_id">Klient-ID</string>
+    <string name="plugin_oauth_scope">OAuth-omfattning</string>
+    <string name="plugin_oauth_device_url">URL för enhetsauktorisering</string>
+    <string name="plugin_oauth_token_url">Token-URL</string>
+    <string name="plugin_oauth_revoke_url">URL för återkallelse</string>
+    <string name="permission_workspace_execute">Kör kommandon i Linux-arbetsytan</string>
 </resources>

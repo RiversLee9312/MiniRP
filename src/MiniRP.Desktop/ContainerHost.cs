@@ -43,7 +43,7 @@ internal sealed class ContainerHost(string workspace)
             foreach (var value in request.GetArray("arguments"))
             {
                 var argument = JsonValues.GetText(value).Replace("{kernel}", Path.Combine(runtime.Image, "kernel"), StringComparison.Ordinal)
-                    .Replace("{initrd}", Path.Combine(runtime.Image, "initrd.gz"), StringComparison.Ordinal)
+                    .Replace("{initrd}", Path.Combine(runtime.Image, "initrd.img"), StringComparison.Ordinal)
                     .Replace("{rootfs}", Path.Combine(runtime.Image, "root.squashfs").Replace(",", ",,"), StringComparison.Ordinal);
                 info.ArgumentList.Add(argument);
             }
@@ -86,7 +86,7 @@ internal sealed class ContainerHost(string workspace)
             throw new IOException("Install the MiniRP x86-64 container image and QEMU to use the container skill.");
         var sums = await File.ReadAllBytesAsync(Path.Combine(image, "SHA256SUMS"), ct);
         var expected = System.Text.Encoding.ASCII.GetString(sums).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var files = new[] { "kernel", "initrd.gz", "root.squashfs" };
+        var files = new[] { "kernel", "initrd.img", "root.squashfs" };
         if (expected.Length != files.Length) throw new IOException("Invalid container image manifest.");
         for (var index = 0; index < files.Length; index++)
         {

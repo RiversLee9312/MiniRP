@@ -1,17 +1,13 @@
 ---
-description: 约束 MiniRP 的 Agent Skill 和 Tool 归属及注册。
+description: 统一 MiniRP 的 Skill、Action RPC、Hook 与模型工具边界。
 alwaysApply: true
 ---
 
 # Skill 与 Tool 的归属
 
-- 一个 Skill 可以只提供指令，也可以声明一个或多个工具。每个工具必须归属于一个明确的 Skill。
-- 插件工具写在清单所属 Skill 的 `tools` 中。内建工具通过 `AgentSkill` 声明，沿用共享的 Skill 激活和调用路径。
-- 工具可用性继承所属 Skill 的角色、作用域与激活状态。新增工具时同时核对模型能看到的声明与执行时的授权。
-- 使用同一份模型请求快照声明和执行工具。`codemode` Skill 默认启用。模型通过 `activate_skill` 直接读取多个 Skill 的说明，从下一次请求起用 `exec` 调用相应工具。压缩检查点只通过 `exec` 调用只读记忆工具。
-- 插件对外调用使用 Action URL，资源使用 Asset URL。插件技能工具引用其清单声明的 Action URL，同一 Action 也可独立用于插件互操作。
-- 按入口授权调用。只有共享的 Agent 执行路径能创建 `skill.tool`、授予会话资源访问权并发出工具生命周期事件。普通 Action 使用其自己的事件和权限。宿主需要同一业务操作时复用业务函数。
-- PluginAgent 用 `plugin-dev` 的 `plugin_debug` 在隔离草稿中直接测试已声明的 Action URL。
-- `tool.started` 和 `tool.finished` 只描述注册过的工具调用。运行时维护操作使用各自的事件。
-
-例如，预设外观配置工具属于 `preset-editing`，资源查看工具属于 base 插件的 `view_asset`。
+- 只有 `skill-management` 和 `codemode` 可以声明模型工具。模型用 `activate_skill` 激活技能，从下次请求开始用 `exec` 访问。保留请求快照和运行时授权双重校验。
+- 普通 Skill 由 TypeScript 服务接口、说明和文档 Library 引用组成。声明、激活结果和系统提示仅展示基本说明、重要提示及文档 Library 引用。方法用途、签名、参数、返回值、示例和详细操作步骤全部写入文档 Library，按需经 library 技能读取。插件与 Agent 使用相同的 Action RPC Stub。发布时从可静态解析的 TypeScript 接口生成并校验契约，SDK 另做完整类型检查。
+- 所有面向外部的 Action 服务、Hook 和事件源必须由一个有文档的 Skill 唯一导出。仅供插件调用的能力和内置插件 API 也遵守该规则。访问权限只在 Skill 声明，未导出的处理器只供内部绑定使用。每个导出 Skill 必须显式声明允许的 Agent 角色、插件身份、同签名插件或所有插件。缺失声明拒绝发布，未匹配默认拒绝。运行时检查作用域、签名和调用身份，Agent 还须满足 Skill 激活与角色约束。
+- 同一个 TypeScript 服务 Stub 使用 Promise 方法提供 Action，推荐 async/await。Hook 是只读 AsyncIterable<T> 字段，只提供 current() 查看和 next() 等待。生产端 StateSource<T> 只能 emit。消费端按需使用 StateFlow 或 SharedFlow 进行标准异步迭代。状态仅在内存中保留，持久化由插件通过 Library 完成。静态订阅在 actions.subscriptions 中绑定本包 Action。宿主隔离队列、超时和异常。禁止插件冒充 Agent、伪造会话授权或增加反向 RPC。
+- 会话记忆、历史、知识和网页缓存只经 library 技能访问。上下文压缩只提供只读能力。互联网搜索、网页抓取和 Linux Shell 继续作为独立业务能力。
+- 插件或预设编辑先通过对应存储入口获取 ContainerURL，再经 ContainerFS 打开文件，通过 Library 或 Assets 读写，完成后关闭。插件调试、发布等状态变化单独授权。

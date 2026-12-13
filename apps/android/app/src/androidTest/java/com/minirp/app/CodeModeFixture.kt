@@ -20,6 +20,21 @@ internal object CodeModeFixture {
         }.toSet()
     }
 
+    fun editPreset(change: String, template: Boolean = false): String = """
+        const fs = skills.containerFS;
+        const container = await skills["preset-editing"].getContainer({});
+        const store = "${if (template) "template" else "preset"}";
+        const path = store === "template" ? "templates/chat.library" : "preset.library";
+        const file = await fs.getFile({container,path});
+        const url = await fs.open({file});
+        try {
+            const doc = (await skills.library.transaction({url,store,operations:[{op:"get",key:"root"}]})).results[0];
+            $change
+            await skills.library.transaction({url,store,mode:"readwrite",operations:[{op:"put",key:"root",value:doc}]});
+            return {staged:true};
+        } finally { await fs.close({url}); }
+    """.trimIndent()
+
     fun function(name: String, args: JSONObject): JSONObject {
         if (name == "exec") return JSONObject().put("name", name).put("arguments", args.toString())
         if (name == "activate_skill") {
@@ -28,7 +43,7 @@ internal object CodeModeFixture {
                 .put("arguments", JSONObject().put("names", names).toString())
         }
         val tool = JSONObject.quote(name)
-        val body = "const owner = Object.keys(skills).find(id => Object.hasOwn(skills[id], $tool)); " +
+        val body = "const owner: string | undefined = Object.keys(skills).find(id => Object.hasOwn(skills[id], $tool)); " +
             "return await skills[owner][$tool]($args);"
         return JSONObject().put("name", "exec")
             .put("arguments", JSONObject().put("code", body).toString())

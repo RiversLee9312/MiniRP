@@ -260,6 +260,7 @@
     <string name="ensemble_member_trace">Запис активности</string>
     <string name="ensemble_no_trace">Још нема активности</string>
     <string name="ensemble_trace_load_failed">Учитавање активности није успело.</string>
+    <string name="embedding_model">Модел за векторизацију</string>
     <string name="image_description_model">Модел за опис слика</string>
     <string name="audio_description_model">Модел за опис звука</string>
     <string name="media_description_off">Искључено</string>
@@ -310,6 +311,7 @@
         <item quantity="few">%1$d модела</item>
         <item quantity="other">%1$d модела</item>
     </plurals>
+    <string name="ffmpeg_source">Изворни код FFmpeg-а и зависности на GitHub Releases</string>
     <string name="open_source_licenses">Лиценце отвореног кода</string>
     <string name="copilot_response">Одговор Copilot-а</string>
     <string name="copilot_status_update">Статус Copilot-а</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">Priča napreduje</string>
     <string name="share_room">Подели собу</string>
     <string name="model_media_input">Медијски унос</string>
+    <string name="plugin_credential_id">ИД акредитива</string>
+    <string name="plugin_oauth_client_id">ИД клијента</string>
+    <string name="plugin_oauth_scope">Опсег OAuth приступа</string>
+    <string name="plugin_oauth_device_url">URL за овлашћивање уређаја</string>
+    <string name="plugin_oauth_token_url">URL токена</string>
+    <string name="plugin_oauth_revoke_url">URL за опозив</string>
+    <string name="permission_workspace_execute">Извршавање команди у Linux радном простору</string>
 </resources>

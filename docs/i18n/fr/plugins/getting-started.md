@@ -10,150 +10,107 @@
 
 ## Premier brouillon confié à PluginAgent
 
-Pour un mandat tel que « permettre aux personnages de signaler l’état du service », choisissez d’abord un résultat observable : saisir « relève effectuée » doit afficher ce texte sur la carte. Consultez la documentation, modifiez les sources et testez cette opération précise. En cas de doute sur un champ ou un comportement, lisez le passage d’origine et essayez une entrée.
+Supposons que PresetAgent vous demande de faire annoncer son statut de garde à un personnage. Commencez par vérifier qu’un appel avec « Relève terminée » entouré d’espaces renvoie « Relève terminée » sans espaces. Consultez le contrat, modifiez la source et testez cet appel.
 
-1. **Consulter le contrat.** Activez `library`. À la requête suivante, utilisez `exec` pour appeler `skills.library.read_manual`. Cherchez par exemple les champs du manifeste avec `{"topic":"schema","query":"stateEntries","length":1000}` et les mises à jour d’état avec `{"topic":"state","query":"state.set","length":1000}`. Le `next_offset` renvoyé sert de `offset` à la lecture suivante. Conservez `topic` et omettez `query` pour poursuivre. `found:false` signale que le texte est introuvable ; changez de nom de champ ou de rubrique.
-2. **Ouvrez les sources affectées.** Activez `plugin-dev` et `assets` ensemble avec `activate_skill` et `names`. `plugin_file_list` affiche les chemins, dont `manifest.json` et `index.js`. `plugin_file_open({path})` renvoie une URL d’Asset pour lire, modifier ou surveiller le fichier. Lisez avec `grep` et modifiez avec `text_edit`. Conservez `id`, `packageName` et `presetId`. Fermez toutes les URL ouvertes avant de déboguer, de prévisualiser, de vérifier ou de publier.
-3. **Essayer une Action.** C’est un gestionnaire identifié par une URL. Intégrez les deux champs de manifeste ci-dessous dans le `manifest.json` du brouillon, en conservant les champs d’identité et d’entrée. Remplacez `<packageName>` par le nom de votre paquet. `agents` autorise ChatAgent à activer la compétence ; `parameters` décrit les arguments de l’outil.
+1. **Consulter le contrat.** Activez `library`. À la requête suivante, utilisez `exec` pour appeler `skills.library.read_manual`. Cherchez par exemple les champs du manifeste avec `{"topic":"schema","query":"stateEntries","length":1000}` et les mises à jour d’état avec `{"topic":"state","query":"state.library","length":1000}`. Le `next_offset` renvoyé sert de `offset` à la lecture suivante. Conservez `topic` et omettez `query` pour poursuivre. `found:false` signale que le texte est introuvable ; changez de nom de champ ou de rubrique.
+2. **Ouvrez les sources affectées.** `plugin-dev` + `assets` + `library`
+
+   ```js
+   const container = await skills["plugin-dev"].getContainer({})
+   const fs = skills.containerFS
+   const { files } = await fs.entries({container})
+   const file = await fs.getFile({container, path:"manifest.library"})
+   const url = await fs.open({file})
+   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
+   await fs.close({url})
+   return {files,manifest}
+   ```
+
+3. **Écrire le service.** Déclarez l’interface dans `index.ts`, documentez chaque méthode avec JSDoc, puis enregistrez l’implémentation.
+
+   ```ts
+   interface Reports {
+       /** Supprimer les espaces en bordure et rejeter un rapport vide. */
+       report(input: {line: string}): Promise<{line: string}>
+   }
+   const reports: Reports = {
+       async report({line}) {
+           line = line.trim()
+           if (!line) throw new Error("Saisissez le statut de garde.")
+           return {line}
+       }
+   }
+   globalThis.services = {reports}
+   ```
+
+4. **Écrire le guide.** Créez le fichier avec `containerFS.getFile({container,path:"guide.library",create:true})`, ouvrez-le et passez son AssetURL à la transaction ci-dessous. Créez le magasin uniquement pour un nouveau fichier. Modifiez un guide existant avec `readwrite` et `put`. Fermez ensuite le descripteur.
+
+   ```js
+   await skills.library.transaction({
+       url, store:"documentation", mode:"versionchange", version:1,
+       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
+           body:"Utiliser report pour transmettre un statut. Par exemple, {line:' Relève terminée '} renvoie {line:'Relève terminée'}."
+       }}]
+   })
+   ```
+
+5. **Déclarer l’export et les accès.** Ajoutez ces champs à `manifest/root` sans modifier l’identité ni le point d’entrée. Remplacez `example.duty` par le `packageName` du brouillon. L’exemple autorise les extensions signées avec le même certificat. Pour autoriser ChatAgent, ajoutez `"agents":["chat"]` à `access`.
 
    ```json
    {
-     "actions": { "handlers": { "report": "report" } },
+     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
+     "assets": [{"id":"guide","type":"file","path":"guide.library",
+                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name": "duty",
-       "description": "报告值班状态",
-       "agents": ["chat"],
-       "tools": [{
-         "name": "report",
-         "description": "提交一条值班状态",
-         "parameters": {
-           "type": "object",
-           "properties": { "line": { "type": "string" } },
-           "required": ["line"]
-         },
-         "handler": "minirp://hooks/<packageName>/report"
-       }]
+       "name":"duty", "description":"Transmettre le statut de garde.",
+       "service":"minirp://actions/example.duty/reports",
+       "documentation":"minirp://assets/example.duty/guide",
+       "access":{"plugins":["same-signer"]}
      }]
    }
    ```
 
-   Dans le `index.js` du nouveau brouillon, ajoutez le gestionnaire après le `globalThis.handlers = {};` existant.
-
-   ```js
-   globalThis.handlers.report = function (event) {
-       const line = String(event.arguments?.line ?? "").trim();
-       if (!line) throw new Error("请填写值班状态");
-       return { line };
-   };
-   ```
-
-   Activez `plugin-dev` et appelez `plugin_debug`. Dans l’URL suivante, remplacez `<packageName>` par le nom du paquet lu ; `report` correspond à la clé du manifeste.
-
-   ```json
-   {
-     "handler": "minirp://hooks/<packageName>/report",
-     "event": { "arguments": { "line": " 已交班 " } }
-   }
-   ```
-
-   Le résultat attendu est `{"ok":true,"result":{"line":"已交班"}}`. Remplacez l’entrée par une espace : vous devriez obtenir « 请填写值班状态 » (saisissez l’état du service). Corrigez selon le résultat ou l’erreur et réessayez la même entrée. Avec `{}` seul, l’outil se contente de charger le script. Pour le contrat d’appel en chat réel, consultez `topic:"api", query:"skill.tool"`.
-4. **Relier la fonctionnalité.** L’exemple doit maintenant conserver l’état et afficher une carte. Consultez `topic:"automation", query:"声明状态和卡片"` pour les déclarations et le rendu. Trouvez les composants avec `plugin_card_catalog`, puis passez à `plugin_card_preview` sur Android le `id` de la carte, le `handler` et l’`event` de test. Vérifiez que le texte rendu contient la valeur enregistrée. Pour un contrôle interactif, rejouez une étape avec le nom renvoyé et vérifiez les paramètres et le résultat. Voir [déboguer des cartes dans le brouillon](automation.md#topic-4).
-5. **Retester après déploiement.** Si le mandat prévoit un déploiement, passez à `plugin_publish` les `handler` et `event` testés, ainsi que `expected_result_json: "{\"line\":\"已交班\"}"`. L’hôte vérifie avec la même entrée le brouillon signé et la version installée. Contrôlez le `verification` renvoyé, l’activation et la portée, puis testez le point d’entrée réel. Indiquez à PresetAgent le personnage ou l’écran, l’entrée et le résultat attendu. Voir [vérifier l’extension déployée](packaging.md#topic-6).
+6. **Vérifier l’extension installée.** Fermez les descripteurs avec `skills.containerFS.close({container,path:"."})`. `plugin_debug({})` vérifie la compilation, le manifeste, la documentation et le chargement du point d’entrée. Après publication, appelez `api.skills.open<Reports>("minirp://skills/example.duty/duty")` depuis une extension autorisée. Appelez `report` sur le Stub avec un texte valide puis des espaces. Vérifiez qu’une extension signée avec un autre certificat ne peut ni découvrir ni appeler ce Skill. Voir [empaquetage et déploiement](packaging.md).
 
 <a id="topic-3"></a>
 
-### Consulter la documentation intégrée par tâche
+## Consulter le manuel intégré
 
-- `development` contient ce guide ainsi que l’empaquetage, l’installation et le débogage. Dans `api`, cherchez par nom de méthode ou d’événement les permissions, paramètres et retours. `schema` contient le JSON Schema du manifeste livré avec l’hôte.
-- Dans `assets`, recherchez `query:"## Assets"` pour accéder aux déclarations de ressources, permissions et méthodes de lecture.
-- `state` décrit les portées, révisions et cartes. `automation` relie plusieurs agents par des compétences, événements, états et cartes, et explique l’aperçu des cartes sur Android.
-- Pour des arguments ou résultats structurés adaptés à une présentation visuelle, consultez `topic:"api", query:"工具轨迹展示"` pour déclarer des cartes en lecture seule et tester le repli sur les données brutes.
-- `preset` décrit les rôles, la recherche et les workflows du scénario. Pour les seules salles à plusieurs personnages ou la recherche déléguée, consultez respectivement `rooms` ou `search`.
-
-<a id="topic-4"></a>
-
-## JavaScript en plusieurs fichiers
-
-Dans `manifest.json`, définissez `"entry": "index.mjs"` puis importez les fichiers du paquet par chemin relatif. L’exemple déclare dans `actions.handlers` l’association `"report": "report"` ; l’entrée enregistre la fonction du même nom dans `globalThis.handlers`.
-
-`index.mjs`
-
-```javascript
-import { formatStatus } from "./lib/status.js";
-
-globalThis.handlers = {
-    report(event) {
-        return formatStatus(event.arguments?.line);
-    },
-};
-```
-
-`lib/status.js`
-
-```javascript
-export function formatStatus(line) {
-    return { line: String(line ?? "").trim() };
-}
-```
-
-PluginAgent crée ces deux fichiers avec `create_asset`, choisit `text/javascript` et utilise `plugin_file_add` pour les associer respectivement à `index.mjs` et `lib/status.js`. Après modification de l’entrée du manifeste, appelez `plugin_debug` avec `handler: "minirp://hooks/<packageName>/report"` et `event: {"arguments":{"line":" 已交班 "}}` et vérifiez que le champ `line` renvoyé vaut `已交班`. Pour migrer un ancien brouillon, ne dissociez son ancienne entrée qu’après avoir validé la nouvelle. Après publication, vérifiez `verification` avec la même entrée.
-
-Les chemins sont relatifs au fichier contenant `import`. Utilisez `./` ou `../`, respectez la casse et précisez l’extension `.js` ou `.mjs`. Incluez tous les modules dans le même paquet signé. Pour les anciennes versions de MiniRP, continuez de publier un seul point d’entrée `.js`.
+Le sujet `skills` de `read_manual` présente les [exports et accès](foundations.md) et le [répertoire des Skills intégrés](host-skills.md). `schema` fournit le schéma du manifeste, `sdk-types` les déclarations TypeScript et `sdk` les utilitaires inclus. Les signatures et types figurent dans la Library de chaque Skill.
 
 <a id="topic-5"></a>
 
-## Développer une extension en local
+## Développer et publier en TypeScript
 
-La signature et l’empaquetage nécessitent le [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0), à la version indiquée dans [global.json](../../../../global.json). Pour JavaScript seul, un éditeur et ce SDK suffisent. Pour TypeScript ou des modules tiers, installez aussi [Node.js LTS](https://nodejs.org/) et le bundler de votre choix. Sur Android, les extensions nécessitent Android 10 ou ultérieur. L’édition de bureau interactive respecte le même contrat d’API V8.
+Les nouveaux brouillons utilisent `index.ts` par défaut. Les scripts utilisent `.ts` et les modules `.mts`. Le débogage et la publication compilent en `.js` ou `.mjs` et ne réécrivent que le manifeste empaqueté. Utilisez l’extension finale dans les imports relatifs et `import type` pour les types. Le JavaScript d’une extension s’exécute dans son propre isolate V8. Le `exec` d’un agent utilise PsychoScript. Depuis la racine du dépôt, installez les dépendances du SDK et lancez séparément la vérification des types.
 
-Activez la vérification des types JavaScript dans l’éditeur ou ajoutez le [SDK JavaScript](../../../../sdk/javascript/) aux dépendances de l’espace de travail. Il fournit les déclarations TypeScript, des utilitaires URL, des [utilitaires de localisation à l’exécution](runtime.md#topic-7) et le schéma du manifeste. Distribuez le manifeste, le point d’entrée, les modules internes et les ressources déclarées. Gardez TypeScript, la configuration npm et les répertoires de dépendances hors du paquet.
+    npm ci --prefix sdk/javascript --ignore-scripts
+    npm run check --prefix sdk/javascript
 
 <a id="topic-6"></a>
 
-## Partir d’un exemple
+### Partir d’un exemple
 
-L’[exemple Stream assets](../../../../examples/stream-assets/plugin/) contient un point d’entrée prêt à empaqueter, une ressource dynamique, des sources d’événements, un abonné et une page de réglages pilotée par une ressource. L’entrée enregistre les fonctions sur l’objet global. L’hôte résout la déclaration via l’Actions URL et appelle la fonction sous le nom exporté associé.
+L’[exemple minimal TypeScript](../../../../examples/typed-actions/plugin/) comprend un service typé, un Hook et une Library de documentation. L’[exemple de flux](../../../../examples/stream-assets/plugin/) illustre une ressource dynamique et un abonnement statique.
 
-    globalThis.handlers = {
-        async run(event, api) {
-            const resource = await api.assets.open(api.assets.url("sample"));
-            let size = 0;
-            for await (const chunk of resource.body) size += chunk.byteLength;
-            return { size };
-        }
-    };
+<a id="topic-4"></a>
 
-Pour vérifier statiquement les types avec le SDK, placez le JSDoc suivant en tête du fichier. Adaptez le chemin relatif à l’emplacement du SDK utilisé par votre projet.
+## JavaScript réparti sur plusieurs fichiers
 
-    /** @typedef {import("../../../sdk/javascript/index.js").MiniRPApi} MiniRPApi */
-    /** @type {import("../../../sdk/javascript/index.js").Handler} */
-    async function run(event, api) {
-        return { chat: api.environment.chat ?? null };
-    }
-    globalThis.handlers = { run };
-
-Pour empaqueter TypeScript ou des dépendances npm, ciblez ECMAScript 2022 au format IIFE et affectez l’entrée à `globalThis.handlers`. Par exemple, exécutez la commande suivante dans le répertoire de l’extension après avoir installé esbuild.
-
-    npx esbuild src/index.ts --bundle --format=iife --target=es2022 --outfile=plugin/index.js
-
-L’hôte charge uniquement l’entrée JavaScript du manifeste. Pour les modèles, le réseau, les fichiers ou la persistance de l’hôte, utilisez les points d’entrée correspondants de l’[API des extensions](README.md).
+Dans `index.mts`, importez `format.ts` avec `import {format} from "./format.js"`. Le paquet signé contient `index.mjs` et le module compilé. La casse compte. Enregistrez les services dans `globalThis.services` et les gestionnaires Hook privés dans `globalThis.handlers`. Pour exporter un Hook, déclarez un champ d’événement en lecture seule dans l’interface et configurez `access` dans le Skill. Voir [Extensions et Skills](foundations.md).
 
 <a id="topic-7"></a>
 
-## Déléguer le développement dans un scénario
+## Déléguer le développement dans un préréglage
 
-PresetAgent crée un agent avec `subagent_spawn` dans `subagents`. Le paramètre obligatoire `template` est l’URL d’un Asset JSON. Les extensions déclarent leurs Assets JSON publics dans `agentTemplates`. Chaque modèle contient `role`, `name` et `instructions`. Le modèle de développement est `minirp://assets/minirp.base/agent-plugin`.
+PresetAgent utilise `subagent_spawn` dans `subagents`. Le paramètre `template` est l’Asset URL d’un modèle SQLite Library. Les agents intégrés utilisent les mêmes enregistrements. Le rôle détermine les permissions et le nom ou les instructions ne les élargissent pas. Copilot a le rôle `copilot`. Déclarez dans `agentTemplates` les Assets publics `application/vnd.sqlite3` du paquet. Chaque modèle expose `role`, `name` et `instructions` dans `template/root`. Le modèle de développement intégré est `minirp://assets/minirp.base/agent-plugin`.
 
-La compétence `agents` permet de consulter, modifier et affecter les modèles. Modifier un modèle d’extension crée une copie dans le préréglage. Les deux agents utilisent `read_manual` dans `library` pour lire le même manuel. Le rapport final arrive dans la boîte de réception du parent.
+PresetAgent utilise `skills["preset-editing"].getContainer({})` pour accéder au conteneur. Lisez `catalog/root` dans `catalog.library` et stockez l’URL choisie dans `agentTemplates[role]` de l’enregistrement `preset/root` de `preset.library`. En modifiant `template/root` dans `templates/<role>.library`, l’hôte enregistre une copie dans le préréglage courant. Les deux agents lisent `read_manual` dans `library`. Le rapport final arrive dans la boîte de réception de l’agent parent.
 
-Envoyez les instructions avec `send_message` en indiquant l’identifiant dans `to`. Publiez dans la conversation avec `chat_send`. Ces deux outils acceptent dans `attachments` une liste d’URL d’Assets autorisés et accordent un accès en lecture.
+Envoyez des instructions complémentaires avec `send_message`, en passant l’ID du sous-agent dans `to`. Publiez un message avec `chat_send`. `attachments` accepte les Asset URLs autorisés et accorde la lecture aux destinataires.
 
-Au besoin, créez un Asset source avec `create_asset`, puis appelez `plugin_file_add({path, url})`. Le contenu est copié dans le brouillon et le fichier est ouvert. `plugin_file_close` ferme une URL avec `url` ou toutes les URL d’un fichier ou répertoire avec `path`. `path: "."` ferme tout le projet. Supprimez un fichier du brouillon avec `plugin_file_remove({path})`. L’Asset source est conservé. Le diagnostic indique les chemins et les URL des fichiers encore ouverts.
+Pour ajouter un fichier, utilisez `create_asset` puis `skills.containerFS.getFile({container,path,create:true,source})` pour obtenir un FileURL. `open({file})` renvoie l’AssetURL. Après utilisation, appelez `close({url})`. `remove({file})` supprime le fichier du brouillon et préserve l’Asset source.
 
-PresetAgent et PluginAgent d’un même scénario peuvent échanger des Asset URL et partagent le `/workspace` du conteneur. PresetAgent peut consulter en lecture seule un Asset de brouillon reçu et proposer des corrections d’après son utilisation réelle. Le PluginAgent d’origine modifie alors les fichiers associés et reteste. Avec la compétence `curl` de l’hôte, PluginAgent peut enregistrer un téléchargement comme Asset ; avec `search` il peut appeler `search` et `open_url` pour utiliser les services de recherche et de récupération configurés et le repli sur le navigateur local.
+PresetAgent et PluginAgent partagent des Asset URLs et `/workspace` dans le même préréglage. PresetAgent peut lire les Assets reçus et proposer des changements. Le PluginAgent d’origine modifie et reteste son projet. `curl` peut enregistrer des téléchargements. `search` et `open_url` du Skill `search` utilisent les services configurés et le navigateur local en secours.
 
-Le premier déploiement limite la portée au scénario courant. Les mises à jour gardent la portée configurée. Si le mandat demande une désinstallation, `plugin_uninstall` retire l’extension installée ; le brouillon du projet reste modifiable.
-
-## Développer avec le SDK intégré
-
-Dans l’application, `plugin-dev` permet de modifier, déboguer et publier un plugin JavaScript. La rubrique `sdk` de `read_manual` fournit les types, les fonctions auxiliaires et le schéma du manifeste. Associez `minirp://assets/minirp.library/sdk-runtime` à `lib/minirp-sdk.mjs` avec `plugin_file_add`, puis importez-le depuis le point d’entrée `.mjs`. Pour vérifier les types dans le conteneur, copiez le SDK dans le dossier de développement avec `export_asset`.
+La première installation se limite au préréglage courant. Les mises à jour conservent le périmètre configuré. `plugin_uninstall` retire le paquet installé et laisse le brouillon modifiable.

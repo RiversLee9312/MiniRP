@@ -24,19 +24,20 @@ public sealed class PluginUrlCompatibilityTests
                  "actions":{"handlers":{"send":"send"},"events":["ready"]},
                  "assets":[{"id":"item","mimeType":"text/plain","type":"file","path":"item.txt","accessibility":"public"}]}
                 """, """
-                globalThis.handlers = { send: (_, api) => api.actions.publish({
-                    url: 'minirp://actions/test.rename.publisher/events/ready',
+                globalThis.handlers = { send: (_, api) => api.hooks.source("minirp://actions/test.rename.publisher/notices").ready.emit({
                     assets: {item: 'minichat://assets/test.rename.publisher/item'}
                 }) };
                 """);
-            var listener = Pack(root, signer, "listener", """
+            var listener = ExtensionTestFixtures.PackService(root, "listener", signer,
+                "receive(input: {assets: {item: string}}): Promise<void>", "receive", """
                 {"id":"listener","name":"Listener","apiVersion":2,"packageName":"test.rename.listener","entry":"index.js",
-                 "permissions":["db"],"actions":{"handlers":{"receive":"receive"},"subscriptions":{
-                 "minichat://actions/test.rename.publisher/events/ready":"minichat://actions/test.rename.listener/hooks/receive"}}}
-                """, """
+                 "actions":{"subscriptions":{"minichat://actions/test.rename.publisher/events/ready":{
+                 "service":"minirp://actions/test.rename.listener/fixture","method":"receive"}}},
+                 "skills":[{"name":"receiver","description":"Consume asset updates.","access":{"plugins":["same-signer"]}}]}
+                """, PluginLibraryProbe.Source + """
                 globalThis.handlers = { async receive(event, api) {
-                    const { bytes } = await api.assets.read(event.assets.item);
-                    await api.db.put({ scope: 'preset', key: 'received', content: event.url + ' ' + bytes[0] });
+                    const { bytes } = await api.assets.read(event.arguments.assets.item);
+                    await fixtureRecord(api, { scope: 'preset', key: 'received', content: event.sender + ' ' + bytes[0] });
                 } };
                 """);
             using var scripts = new PluginScripts();
@@ -54,10 +55,8 @@ public sealed class PluginUrlCompatibilityTests
             await Until(engine, scripts, item => item.GetString("kind") == "plugin_script" &&
                 item.GetString("action") == "finish" && item.GetString("run") == start.GetString("run"), timeout.Token);
 
-            var file = Path.Combine(engine.Workspace.Root, "plugins", "data", "test.rename.listener." + signer.GetCertHashString(HashAlgorithmName.SHA256),
-                "preset", engine.Workspace.PresetId + ".sqlite");
-            using var db = new MemoryDb(file);
-            Assert.AreEqual("minichat://actions/test.rename.publisher/events/ready 65", db.Get("received"));
+            var db = new PluginLibraryProbe(engine.Workspace.Root, "test.rename.listener", signer, engine.Workspace.PresetId);
+            Assert.AreEqual("test.rename.publisher 65", db.Get("received"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -116,7 +115,8 @@ public sealed class PluginUrlCompatibilityTests
                 finally { await runtime.CloseHostAsset(handle); }
             }
 
-            StringAssert.Contains(await ReadLicense(about.GetArray("items")[0].GetString("assetUrl")), "$appVersion");
+            var info = await ReadLicense(about.GetArray("items")[0].GetString("assetUrl"));
+            StringAssert.Contains(info, "Link($ffmpegSource, \"https://github.com/RiversLee9312/MiniRP/releases/tag/v\" + $appVersion)");
             var fullText = string.Concat(runtime.Page("base", "license-telephoto", "").GetArray("items")
                 .Select(row => row.GetString("markdown")));
             StringAssert.Contains(fullText, "END OF TERMS AND CONDITIONS");
@@ -134,8 +134,9 @@ public sealed class PluginUrlCompatibilityTests
     {
         var directory = Path.Combine(root, id);
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "manifest.json"), manifest);
+        ExtensionTestFixtures.WriteManifest(directory, manifest);
         File.WriteAllText(Path.Combine(directory, "index.js"), source);
+        if (id == "publisher") ExtensionTestFixtures.ExportHook(directory, "ready");
         if (id == "publisher") File.WriteAllText(Path.Combine(directory, "item.txt"), "A");
         var archive = directory + ".plugin";
         PluginArchive.Pack(directory, archive, signer);

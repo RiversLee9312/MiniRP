@@ -1,3 +1,4 @@
+import { catalog, codeCall } from "./code-mode-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -16,6 +17,7 @@ const workspace = join(fixture, "workspace");
 const preset = "4f6145d1-dcad-4477-8c43-7bf8f632cc5b";
 const revealed = "Full fixture article revealed.";
 const failures = [];
+let pollId = 0;
 let modelRound, scenario, article, failure, submittedPage;
 const server = createServer(async (request, response) => {
   if (request.url === "/favicon.ico") {
@@ -40,13 +42,27 @@ const server = createServer(async (request, response) => {
       response.end(JSON.stringify({ choices: [{ message: { content: "Fixture chat" } }] }));
       return;
     }
-    const tools = (model.tools || []).map((tool) => tool.function.name);
-    const message = model.messages.at(-1);
+    const active = catalog(model);
+    const tools = Object.values(active).flat();
+    const message = model.messages.findLast(item => item.role === "tool");
+    let result = message?.content;
+    while (typeof result === "string" && result.startsWith("{")) {
+      const value = JSON.parse(result);
+      if (["pending", "running"].includes(value.status) && value.id) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const delta = codeCall(active, "outbox_status", { id: value.id }, "poll_" + ++pollId);
+        response.setHeader("Content-Type", "text/event-stream");
+        response.end("data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\ndata: [DONE]\n\n");
+        return;
+      }
+      if (value.status !== "completed" || typeof value.result !== "string") break;
+      result = value.result;
+    }
+    if (message) message.content = result;
     const round = ++modelRound;
     const call = (name, args = {}) => {
       assert.ok(tools.includes(name), `Round ${round} must offer ${name}.`);
-      return { tool_calls: [{ index: 0, id: "fixture_" + round, type: "function",
-        function: { name, arguments: JSON.stringify(args) } }] };
+      return codeCall(active, name, args, "fixture_" + round);
     };
     const delta = (() => {
       if (round === 1) return call("open_url", { url: article });
@@ -61,9 +77,10 @@ const server = createServer(async (request, response) => {
         return { content: "Fixture download stopped." };
       }
       if (round === 4) {
-        const { snapshot, error } = JSON.parse(message.content);
+        const reply = JSON.parse(message.content);
+        const { snapshot, error } = reply;
         assert.equal(typeof snapshot, "string", "browser_navigate must return a snapshot. " +
-          (typeof error === "string" ? error.replaceAll(fixture, "<fixture>") : ""));
+          (typeof error === "string" ? error.replaceAll(fixture, "<fixture>") : Object.keys(reply).join(",")));
         const target = snapshot.match(/button "Reveal article" \[ref=([\w]+)\]/)?.[1];
         assert.ok(target, "The native browser must return an accessibility ref.");
         return call("browser_click", { ref: target });
@@ -80,7 +97,7 @@ const server = createServer(async (request, response) => {
       }
       const openedPage = model.messages.find((item) => item.role === "tool" && item.tool_call_id === "fixture_1");
       if (openedPage) {
-        const result = JSON.parse(openedPage.content);
+        const result = JSON.parse(message.content);
         assert.equal(result.url, article);
         assert.ok(result.content?.includes(revealed) || result.asset_url?.startsWith("minirp://assets/"),
           "The chat agent must receive the captured page or its asset URL.");

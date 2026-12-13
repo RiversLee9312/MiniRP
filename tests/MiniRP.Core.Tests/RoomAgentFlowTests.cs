@@ -225,9 +225,10 @@ public sealed class RoomAgentFlowTests
         await Until(engine, "preset_opened", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Set the narrator's label." });
         var editing = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(editing, "configure_env_chat"));
+        Assert.IsTrue(Offers(editing, "getContainer") && !Offers(editing, "configure_env_chat"));
         const string identity = "The Narrator";
-        ReplyTool(engine, editing, "configure_env_chat", new() { ["identity"] = "  " + identity + "  " });
+        ReplyTool(engine, editing, "exec", PresetScript.Edit("doc.env_agent = {chat_identity:input.identity};",
+            new() { ["identity"] = "  " + identity + "  " }));
         Reply(engine, await NextModel(engine, scripts), "Saved the narrator.");
         await Until(engine, "completed", scripts);
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });

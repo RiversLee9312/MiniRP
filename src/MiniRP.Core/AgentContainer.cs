@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Org.BouncyCastle.Crypto.Digests;
@@ -13,14 +14,65 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     internal const string Storage = "containers";
     internal const string JobPrefix = "_context/shell-job/";
     private const int HeaderSize = 64 * 1024;
-    private const int Chunk = 4 * 1024 * 1024;
-    private const int DiskSize = 512 * 1024 * 1024;
+    private const int LegacyChunk = 4 * 1024 * 1024;
+    internal const int Chunk = 256 * 1024;
+    private const long LegacyCapacity = 512L * 1024 * 1024;
     private const int MaxSynchronousOutput = 1024 * 1024;
     private static readonly ConcurrentDictionary<(string Database, string Key), byte> Jobs = new();
     private static readonly ConcurrentDictionary<string, byte> ActiveRuns = new();
     internal static bool ActiveRun(string directory) => ActiveRuns.ContainsKey(directory);
 
-    public AgentSkill Skill() => new("container", "Run commands in a portable x86-64 Alpine Linux workspace.",
+    private static readonly Lock BlobLock = new();
+
+    // A checkpoint or import may reuse old content while maintenance scans the sessions.
+    internal static bool ReuseBlob(string path)
+    {
+        lock (BlobLock)
+        {
+            if (!File.Exists(path)) return false;
+            if (File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-1))
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+            return true;
+        }
+    }
+
+    internal static void PruneBlob(string path, DateTime old)
+    {
+        lock (BlobLock)
+        {
+            if (File.GetLastWriteTimeUtc(path) < old) File.Delete(path);
+        }
+    }
+
+    internal AgentWorkspace Workspace => new((args, ct) => Execute("shell", args, ct), WorkspaceFile,
+        presetDatabase ?? preset + "/" + room);
+
+    private Task<JsonObject> WorkspaceFile(JsonObject request, string? staging, CancellationToken ct) =>
+        rooms.Use(preset, room, presetDatabase, async vm =>
+        {
+            if (!vm.SupportsFileSystem) throw new IOException("This workspace image does not support ContainerFS.");
+            var method = request.GetString("method");
+            PluginRuntime.AssetContent? upload = null;
+            if (method == "write")
+            {
+                var length = new FileInfo(staging!).Length;
+                if (length > MessageAttachments.MaxAssetBytes) throw new IOException("File exceeds the mailbox transfer limit.");
+                upload = new("application/octet-stream", length, token => PluginAssetStore.ReadFile(staging!, token));
+            }
+            var response = await vm.Command(request, upload, ct);
+            if (response.GetString("error") is { Length: > 0 } error) throw new IOException(error);
+            if (method == "read")
+            {
+                var size = response.GetInt32("size", -1);
+                if (size < 0 || size > MessageAttachments.MaxAssetBytes) throw new IOException("Invalid workspace transfer size.");
+                await using var source = vm.ReadOutput();
+                await using var target = new FileStream(staging!, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+                await CopyExactly(source, target, size, ct);
+            }
+            return response;
+        }, ct);
+
+    public AgentSkill Skill() => new("container", "Run commands in a portable x86-64 Alpine Linux workspace. The ffmpeg and curl skills run directly on the host without a Linux workspace. Prefer them for media and network tasks: they can run faster and use host hardware acceleration where available.",
         new JsonArray(
             Tools.Define("shell", "Run a Bash command and return up to 1 MiB of text output. Set async to get an output Asset URL and a watchable DB key immediately.", new()
             {
@@ -29,7 +81,9 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             }, "command"),
             Tools.Define("export_asset", "Copy a session Asset URL to a guest file.", AssetArguments(), "url", "path"),
             Tools.Define("import_asset", "Copy a guest file into an existing writable session Asset.", AssetArguments(), "url", "path")),
-        Execute, Instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
+        Execute, Important: "Prefer the ffmpeg skill for media processing and the curl skill for network transfers when available. " +
+        "Neither requires a Linux workspace. Running them directly can often be faster and give FFmpeg better access to hardware acceleration.",
+        Instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
         "Background processes keep running while this workspace is open. Redirect background output to a /workspace file to read it later. " +
         "The image includes apk, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, rg, sqlite3, pdftotext, unzip, zstd and GNU diff. " +
         "Use db_watch and db_read with an async shell's db_key to track running, failed or success. Read output Assets with the assets skill. " +
@@ -192,7 +246,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             "-append", boot,
             "-drive", "file={rootfs},if=none,id=minirp-root,format=raw,readonly=on",
             "-device", Block("root", 5),
-            "-drive", "file=workspace.raw,if=none,id=minirp-workspace,format=raw",
+            "-drive", "file=workspace.raw,if=none,id=minirp-workspace,format=raw,discard=unmap,detect-zeroes=unmap",
             "-device", Block("workspace", 6),
             "-drive", "file=mailbox.raw,if=none,id=minirp-mailbox,format=raw",
             "-device", Block("mailbox", 7),
@@ -200,79 +254,117 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             microVm ? "virtio-net-device,netdev=outbound" : "virtio-net-pci,netdev=outbound,addr=0x8,romfile=");
     }
 
-    private static async Task Restore(string root, string preset, string path, JsonObject? previous, CancellationToken ct)
+    internal static async Task Restore(string root, string preset, string path, JsonObject? previous, CancellationToken ct)
     {
-        await using var disk = File.Create(path, 65536, FileOptions.Asynchronous);
-        disk.SetLength(DiskSize);
-        if (previous is null) return;
-        var index = 0;
-        var bytes = new byte[Chunk];
-        foreach (var hash in References(previous))
+        var (size, block, chunks) = previous is null ? (LegacyCapacity, Chunk, new Dictionary<long, string>()) : Layout(previous);
+        await using var disk = File.Create(path);
+        SparseDisk.Initialize(disk, size, Chunk);
+        var bytes = new byte[block];
+        foreach (var (index, hash) in chunks)
         {
-            if (hash.Length > 0)
-            {
-                await ReadChunk(Blob(root, preset, hash), hash, bytes, ct);
-                disk.Position = (long)index * Chunk;
-                await disk.WriteAsync(bytes, ct);
-            }
-            index++;
+            await ReadChunk(Blob(root, preset, hash), hash, bytes, ct);
+            await SparseDisk.RestorePages(disk, index * block, bytes, ct);
         }
     }
 
-    private static async Task<JsonArray> Checkpoint(string root, string preset, string path, JsonObject? previous, CancellationToken ct)
+    internal static async Task<JsonObject> Checkpoint(string root, string preset, string path, string image, CancellationToken ct)
     {
-        var previousChunks = previous is null ? null : References(previous);
-        var result = new JsonArray();
+        var chunks = new JsonObject();
         var bytes = new byte[Chunk];
-        await using var disk = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536, useAsync: true);
-        if (disk.Length != DiskSize) throw new IOException("The workspace disk size changed.");
-        for (var index = 0; index < DiskSize / Chunk; index++)
+        await using var disk = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (disk.Length < LegacyCapacity || disk.Length % Chunk != 0) throw new IOException("Invalid workspace disk size.");
+        foreach (var index in SparseDisk.Blocks(disk, Chunk, ct))
         {
-            await disk.ReadExactlyAsync(bytes, ct);
-            var hash = bytes.AsSpan().ContainsAnyExcept((byte)0) ? Hash(bytes) : "";
-            result.AddNode(JsonValue.Create(hash));
-            if (hash.Length == 0 || previousChunks?[index] == hash) continue;
+            var read = 0;
+            while (read < bytes.Length)
+            {
+                var count = await RandomAccess.ReadAsync(disk.SafeFileHandle, bytes.AsMemory(read), index * Chunk + read, ct);
+                if (count == 0) throw new EndOfStreamException();
+                read += count;
+            }
+            if (!bytes.AsSpan().ContainsAnyExcept((byte)0)) continue;
+            var hash = Hash(bytes);
+            chunks[index.ToString(CultureInfo.InvariantCulture)] = hash;
             var target = Blob(root, preset, hash);
-            if (File.Exists(target)) continue;
+            if (ReuseBlob(target)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             var temporary = target + "." + JsonValues.NewId() + ".tmp";
             try
             {
                 await using (var file = File.Create(temporary, 65536, FileOptions.Asynchronous))
-                await using (var encoded = new GZipStream(file, CompressionLevel.Fastest))
+                {
+                    file.WriteByte(3);
+                    await using var encoded = new BrotliStream(file, CompressionLevel.Fastest);
                     await encoded.WriteAsync(bytes, ct);
+                }
                 File.Move(temporary, target, overwrite: true);
             }
             finally { File.Delete(temporary); }
         }
-        return result;
+        return new() { ["version"] = 3, ["image"] = image, ["bytes"] = disk.Length, ["chunks"] = chunks };
     }
 
-    internal static string[] References(JsonObject state)
+    internal static IEnumerable<string> References(JsonObject state) => Layout(state).Chunks.Values;
+
+    internal static int BlockSize(JsonObject state) => state.GetInt32("version", 1) == 3 ? Chunk : LegacyChunk;
+
+    private static (long Size, int Block, Dictionary<long, string> Chunks) Layout(JsonObject state)
     {
-        var chunks = state.GetArray("chunks").Select(value => value is JsonValue scalar &&
-            scalar.TryGetValue<string>(out var hash) && (hash.Length == 0 || IsHash(hash))
-            ? hash : throw new InvalidDataException("Invalid container disk extent.")).ToArray();
-        if (state.GetInt32("version", 1) != 1 || !IsHash(state.GetString("image")) || chunks.Length != DiskSize / Chunk)
+        if (!IsHash(state.GetString("image"))) throw new InvalidDataException("Invalid container image.");
+        var chunks = new Dictionary<long, string>();
+        if (state.GetInt32("version", 1) == 1 && state["chunks"] is JsonArray legacy && legacy.Count == LegacyCapacity / LegacyChunk)
+        {
+            for (var i = 0; i < legacy.Count; i++)
+            {
+                if (legacy[i] is not JsonValue item || !item.TryGetValue<string>(out var hash) || hash.Length > 0 && !IsHash(hash))
+                    throw new InvalidDataException("Invalid container disk extent.");
+                if (hash.Length > 0) chunks[i] = hash;
+            }
+            return (LegacyCapacity, LegacyChunk, chunks);
+        }
+        var block = BlockSize(state);
+        if (state.GetInt32("version") is not (2 or 3) || state["chunks"] is not JsonObject extents ||
+            state["bytes"] is not JsonValue value || !value.TryGetValue<long>(out var size) ||
+            size < LegacyCapacity || size % block != 0)
             throw new InvalidDataException("Invalid container checkpoint.");
-        return chunks;
+        foreach (var (key, node) in extents)
+        {
+            if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
+                index >= size / block || key != index.ToString(CultureInfo.InvariantCulture) ||
+                node is not JsonValue item || !item.TryGetValue<string>(out var hash) || !IsHash(hash))
+                throw new InvalidDataException("Invalid container disk extent.");
+            chunks.Add(index, hash);
+        }
+        return (size, block, chunks);
     }
 
     internal static string Blob(string root, string preset, string hash) => Path.Combine(root, Storage, WorkspaceIds.Require(preset), hash);
     internal static bool IsHash(string hash) => hash.Length == 64 && hash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-    internal const int MaxChunkFileBytes = Chunk + 65536;
-    internal static Task ValidateChunk(string path, string hash, CancellationToken ct) => ReadChunk(path, hash, new byte[Chunk], ct);
+    internal const int MaxChunkFileBytes = LegacyChunk + 65536;
+    internal static async Task ValidateChunk(string path, string hash, CancellationToken ct, int expected = 0)
+    {
+        if (expected == 0)
+        {
+            using var file = File.OpenRead(path);
+            expected = file.ReadByte() == 3 ? Chunk : LegacyChunk;
+        }
+        await ReadChunk(path, hash, new byte[expected], ct);
+    }
 
     private static async Task ReadChunk(string path, string hash, byte[] bytes, CancellationToken ct)
     {
         await using var file = File.OpenRead(path);
         if (file.Length > MaxChunkFileBytes) throw new InvalidDataException("A container checkpoint is too large.");
-        using var decoded = new GZipStream(file, CompressionMode.Decompress);
+        if (bytes.Length == Chunk && file.ReadByte() != 3)
+            throw new InvalidDataException("Invalid workspace chunk header.");
+        using Stream decoded = bytes.Length == Chunk
+            ? new BrotliStream(file, CompressionMode.Decompress)
+            : new GZipStream(file, CompressionMode.Decompress);
         await decoded.ReadExactlyAsync(bytes, ct);
         if (decoded.ReadByte() != -1 || Hash(bytes) != hash)
             throw new InvalidDataException("A container checkpoint failed verification.");
     }
-    private static string Hash(byte[] bytes)
+    internal static string Hash(byte[] bytes)
     {
         var digest = new Sha256Digest();
         digest.BlockUpdate(bytes, 0, bytes.Length);

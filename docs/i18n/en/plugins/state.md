@@ -8,35 +8,54 @@
 
 <a id="topic-2"></a>
 
-## DB
+## Library
 
-SQLite provides persistence. A plugin can open only its own `session`, `room`, `chat` or `preset` partitions. The default is `session`. Every method requires `db` permission. Keys are strings of 1–500 characters. Writes and replacements accept up to 256 Ki UTF-16 code units of text. Use `revision` to avoid overwriting changes already committed by another call.
+```ts
+const volume = await api.storage.plugin()
+const file = await api.containerFS.getFile(volume, "settings.library")
+const asset = await api.containerFS.open(file, ["read"])
+try {
+    const db = await api.library.open(asset)
+    try {
+        const flag = await db.transaction("settings", "readonly",
+            tx => tx.objectStore("settings").get("flag"))
+    } finally { await db.close() }
+} finally { await api.containerFS.close(asset) }
+```
 
-| API | Arguments and result |
-| --- | --- |
-| `db.get` | `{scope?,key,start?,length?}` → `{missing:true}` if not found, otherwise `{key,revision,content,total_chars,start,next_offset}`. `length` defaults to 12000, maximum 64000. `next_offset:null` indicates the end. |
-| `db.put` | `{scope?,key,content,expected_revision?}` → `{key,revision,total_chars}`. Existing keys require the current revision. Pass `0` on creation. |
-| `db.patch` | `{scope?,key,old_string,new_string,replace_all?,expected_revision?}` → `{key,revision,total_chars}`. By default `old_string` must be unique. Rejects on no match or conflict. |
-| `db.delete` | `{scope?,key,expected_revision}` → `{deleted:true,key}`。 |
-| `db.list` | `{scope?,prefix?,after?,limit?,notes_only?}` → `{entries,next_after}`. `entries` includes `key,revision,chars,snippet`. Use the preceding page’s `next_after` as the next page’s `after`. |
-| `db.search` | `{scope?,query,match?,prefix?,offset?,limit?,newest_first?,notes_only?}` → `{matches,next_offset,algorithm}`. Set `match` to `all`, `keys` or `content` for SQLite FTS5 trigram or literal search. |
+After an update using the same package identity and signing certificate, `storage.plugin(scope)` migrates data from the old `db` API on first access. Open `data.library` through `containerFS`. The `entries` store keeps the original keys and each record has `content`, `revision` and `updatedAt`. You can edit the new Library. The host verifies the migration and keeps the old database for rollback.
 
-For `db.list` and `db.search`, `limit` defaults to 30 and accepts 1–200. `notes_only` can exclude records whose keys start with an underscore.
 <a id="topic-3"></a>
 
 ## Structured state and cards
 
-`api.environment` can supply `session`, `chat`, `room`, `preset`, `agent` and, in ensembles, `participant`. Fields can be absent or `null` when their object is unavailable for the event. Both the DB API and structured state support `session`, `room`, `chat` and `preset`. In ordinary conversations `room` and `chat` refer to the same storage scope. An ensemble Room scope covers all its Chats. The host isolates Chat scopes by Room and Chat.
+`api.environment` can supply `session`, `chat`, `room`, `preset`, `agent` and, in ensembles, `participant`. Fields can be absent or `null` when their object is unavailable for the event. Structured state supports `session`, `room`, `chat` and `preset`. In ordinary conversations `room` and `chat` refer to the same storage scope. An ensemble Room scope covers all its Chats. The host isolates Chat scopes by Room and Chat.
 
 | API | Arguments and result |
 | --- | --- |
-| `state.get` | `{key}` → `{key,scope,value,revision}`. Read only entries declared by this plugin for which the current context exists. |
-| `state.set` | `{key,value,expected_revision}` → same result as above. The revision must match. `value` is a JSON object of at most 32,768 characters. |
+| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
+| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | After saving a new value, send `{name:"state.changed",key,scope,value,previous,revision}` to a Hook in this package. Writing the same value retains the revision. |
 | `skills[].stateEntries` | Allow specified roles to read entries declared by this plugin. The generated read tool returns `db_key` for `db_read` and `db_watch`. The plugin’s domain tools handle changes. |
 | `skills[].cards` | Allow specified roles to reference cards declared by this plugin. The state bound to a card is read from the current scope. |
 
-For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `state.set` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
+For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `db.transaction` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
+
+```js
+const container = await api.storage.plugin("room")
+const file = await api.containerFS.getFile(container, "state.library")
+const url = await api.containerFS.open(file, ["read", "write"])
+try {
+    const db = await api.library.open(url)
+    try {
+        await db.transaction("state", "readwrite", async tx => {
+            const store = tx.objectStore("state")
+            const {revision} = await store.get("station")
+            await store.put({revision, value: {line: "Ready"}}, "station")
+        })
+    } finally { await db.close() }
+} finally { await api.containerFS.close(url) }
+```
 
 See the [plugin integration guide](automation.md) for all fields, example programs, subscription behavior and event deduplication.
 

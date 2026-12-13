@@ -270,6 +270,7 @@
     <string name="ensemble_member_trace">Journal d’activité</string>
     <string name="ensemble_no_trace">Aucune activité pour le moment</string>
     <string name="ensemble_trace_load_failed">Impossible de charger l’activité.</string>
+    <string name="embedding_model">Modèle de vectorisation</string>
     <string name="image_description_model">Modèle de description d’images</string>
     <string name="audio_description_model">Modèle de description audio</string>
     <string name="media_description_off">Désactivé</string>
@@ -310,6 +311,7 @@
     <string name="browser_runtime_verifying">Vérification du téléchargement</string>
     <string name="browser_runtime_extracting">Installation de CEF</string>
     <string name="browser_runtime_checking">Vérification des fonctions du navigateur</string>
+    <string name="ffmpeg_source">Code source de FFmpeg et de ses dépendances sur GitHub Releases</string>
     <string name="open_source_licenses">Licences des logiciels libres</string>
     <string name="copilot_response">Réponse de Copilot</string>
     <string name="copilot_status_update">État de Copilot</string>
@@ -329,4 +331,11 @@
     <string name="room_story_advancing">Histoire en cours</string>
     <string name="share_room">Partager la salle</string>
     <string name="model_media_input">Entrée multimédia</string>
+    <string name="plugin_credential_id">Identifiant des informations d’accès</string>
+    <string name="plugin_oauth_client_id">Identifiant du client</string>
+    <string name="plugin_oauth_scope">Portée OAuth</string>
+    <string name="plugin_oauth_device_url">URL d’autorisation de l’appareil</string>
+    <string name="plugin_oauth_token_url">URL du jeton</string>
+    <string name="plugin_oauth_revoke_url">URL de révocation</string>
+    <string name="permission_workspace_execute">Exécuter des commandes dans l’espace de travail Linux</string>
 </resources>

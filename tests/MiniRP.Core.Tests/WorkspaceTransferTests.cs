@@ -11,6 +11,50 @@ public sealed class WorkspaceTransferTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public async Task RoomArchiveRestoresOnlyReferencedWorkspaceDeltas()
+    {
+        var ct = TestContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("minirp-room-transfer-");
+        try
+        {
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            source.Select(source.InitialPreset().Id, null);
+            var preset = source.PresetId;
+            var disk = Path.Combine(root.FullName, "workspace.raw");
+            var image = new string('b', 64);
+            await AgentContainer.Restore(source.Root, preset, disk, null, ct);
+            using (var file = File.OpenWrite(disk)) file.WriteByte(71);
+            await AgentContainer.Checkpoint(source.Root, preset, disk, image, ct);
+            using (var file = File.OpenWrite(disk)) file.WriteByte(87);
+            var snapshot = await AgentContainer.Checkpoint(source.Root, preset, disk, image, ct);
+            using (var db = new MemoryDb(SessionFiles.Conversation(source.ChatRoot, "chat")))
+                db.Write(AgentContainer.StateKey, JsonValues.Serialize(snapshot), internalWrite: true);
+            source.Save();
+            await using var runtime = Runtime(source);
+            var archive = Path.Combine(root.FullName, "single.minirp-room");
+            await new WorkspaceTransfer(source, runtime).Export("room", preset, source.ChatId, "", archive, ct);
+            using (var zip = ZipFile.OpenRead(archive))
+            {
+                var entry = zip.Entries.Single(e => e.FullName.StartsWith(AgentContainer.Storage + "/"));
+                Assert.AreEqual(AgentContainer.References(snapshot).Single(), entry.Name);
+                Assert.IsFalse(zip.Entries.Any(e => e.Name.EndsWith(".raw") || e.Name.EndsWith(".squashfs")));
+                Assert.IsLessThan(1024L * 1024, new FileInfo(archive).Length);
+            }
+
+            var target = new Workspace(Path.Combine(root.FullName, "target"), seedDefaultPreset: false);
+            await using var plugins = Runtime(target);
+            await new WorkspaceTransfer(target, plugins).Import("room", archive, ct);
+            target.Select(preset, source.ChatId);
+            using var restored = MemoryDb.ReadOnly(SessionFiles.Conversation(target.ChatRoot, "chat"));
+            var state = JsonValues.ParseObject(restored.Get(AgentContainer.StateKey)!);
+            await AgentContainer.Restore(target.Root, preset, disk, state, ct);
+            using var recovered = File.OpenRead(disk);
+            Assert.AreEqual(87, recovered.ReadByte());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task SaveRestoresBothRevisionsOfMigratedResearchAssets()
     {
         var ct = TestContext.CancellationToken;
@@ -35,13 +79,20 @@ public sealed class WorkspaceTransferTests
             source.Chat.GetArray("blocks").AddNode(new JsonObject { ["kind"] = "reply_end", ["id"] = "checkpoint", ["version"] = version });
             await assets.Edit("binPatch", page, new() { ["offset"] = 0, ["old_hex"] = "49", ["new_hex"] = "46" }, ct);
             source.Save();
+            var currentHash = source.State.GetObject(ResearchAssets.Index)[page].GetString("hash");
+            Assert.IsTrue(File.Exists(ResearchLibrary.Location(source.Root, source.PresetId)));
+            Assert.IsFalse(File.Exists(ResearchAssets.PathFor(source.Root, source.PresetId, currentHash)));
 
             await using var sourcePlugins = Runtime(source);
             var archive = Path.Combine(root.FullName, "portable.zip");
             await new WorkspaceTransfer(source, sourcePlugins).Export("save", source.PresetId, "", "", archive, ct);
+            using (var zip = ZipFile.OpenRead(archive))
+                Assert.IsNotNull(zip.GetEntry($"{ResearchAssets.Area}/{source.PresetId}/{currentHash}"));
             var target = new Workspace(Path.Combine(root.FullName, "target"), seedDefaultPreset: false);
             await using var targetPlugins = Runtime(target);
             await new WorkspaceTransfer(target, targetPlugins).Import("save", archive, ct);
+            Assert.IsTrue(File.Exists(ResearchLibrary.Location(target.Root, source.PresetId)));
+            Assert.IsFalse(File.Exists(ResearchAssets.PathFor(target.Root, source.PresetId, currentHash)));
             target.Select(source.PresetId, source.ChatId);
             var current = new ResearchAssets(target, target.State);
             Assert.AreEqual("Fnitial body", current.DocumentAt(page).GetString("content"));
@@ -99,6 +150,46 @@ public sealed class WorkspaceTransferTests
             Assert.AreEqual("updated", memory.Get("memory"));
         }
         finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task ImportsMergeIntoLiveKnowledgeAndConflictsRollBackTheWholeArchive()
+    {
+        var ct = TestContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var source = new Workspace(Path.Combine(root.FullName, "source"), seedDefaultPreset: false);
+            var target = new Workspace(Path.Combine(root.FullName, "target"), seedDefaultPreset: false);
+            await using var sourcePlugins = Runtime(source);
+            await using var targetPlugins = Runtime(target);
+            var export = new WorkspaceTransfer(source, sourcePlugins);
+            var import = new WorkspaceTransfer(target, targetPlugins);
+            var preset = WorkspaceIds.New();
+            var room = WorkspaceIds.New();
+            var config = new JsonObject { ["id"] = preset, ["name"] = "Fixture" };
+            foreach (var workspace in new[] { source, target }) PresetLibrary.Write(workspace.Root, preset, config);
+            var remote = new PresetKnowledge(source.Root, preset);
+            var local = new PresetKnowledge(target.Root, preset);
+            var item = new JsonObject { ["title"] = "Signal", ["category"] = "Rules", ["body"] = "Blue" };
+            local.Delete(local.Write(item).GetString("asset_url"));
+            var entry = remote.Write(item);
+            var path = Path.Combine(root.FullName, "fixture.minirp-preset");
+            await export.Export("preset", preset, "", "", path, ct);
+            Assert.IsTrue((await import.ImportWithResult("preset", path, ct)).Changed);
+            Assert.IsFalse((await import.ImportWithResult("preset", path, ct)).Changed);
+            Assert.AreEqual("Blue", local.Read(entry).GetString("text"));
+            local.Write(new() { ["asset_url"] = entry.GetString("asset_url"), ["body"] = "Red" });
+            remote.Write(item);
+            var relative = $"conversations/{preset}/{room}.json";
+            Write(source, relative, new JsonObject { ["id"] = room, ["name"] = "Test" }.ToJsonString());
+            var save = Path.Combine(root.FullName, "fixture.minirp-save");
+            await export.Export("save", preset, "", "", save, ct);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => import.Import("save", save, ct));
+            Assert.IsFalse(File.Exists(Path.Combine(target.Root, relative)));
+            Assert.AreEqual("Red", local.Entries(ct).Single().Body);
+        }
+        finally { root.Delete(true); }
     }
 
     [TestMethod]
@@ -222,7 +313,7 @@ public sealed class WorkspaceTransferTests
             Assert.IsFalse(Directory.Exists(Path.Combine(target.Root, "preset_sessions", preset, "plugin_agents")));
             Assert.IsFalse(File.Exists(Path.Combine(target.Root, "provider.json")));
 
-            Write(target, config, new JsonObject { ["id"] = preset, ["name"] = "Local edit" }.ToJsonString());
+            PresetLibrary.Write(target.Root, preset, new() { ["id"] = preset, ["name"] = "Local edit" });
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restore.Import("save", saveArchive, ct));
             target.UsePreset(preset);
             Assert.AreEqual("Local edit", target.Config.GetString("name"));
@@ -281,7 +372,7 @@ public sealed class WorkspaceTransferTests
         using var signer = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         var directory = Path.Combine(root, "draft");
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "manifest.json"), new JsonObject
+        ExtensionTestFixtures.WriteManifest(directory, new JsonObject
         {
             ["id"] = "owned", ["packageName"] = "test.transfer.owned", ["name"] = "Owned",
             ["apiVersion"] = 2, ["entry"] = "index.js", ["presetId"] = preset

@@ -1,3 +1,4 @@
+import { catalog, codeCall } from "../code-mode-fixture.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
@@ -82,10 +83,7 @@ function assertSessionControls(request) {
   assert.deepEqual(catalog(request).communications.sort(), ["cancel_call", "inbox_status", "outbox_status", "unwatch", "watch"]);
 }
 
-export function catalog(request) {
-  const description = request.tools?.find(tool => tool.function.name === "exec")?.function.description ?? "";
-  return JSON.parse(description.split("\nActive functions by skill: ")[1] ?? "{}");
-}
+export { catalog };
 
 function businessTool(call) {
   if (call?.function.name !== "exec") return call?.function.name;
@@ -134,15 +132,24 @@ const service = createServer(async (request, response) => {
   const active = catalog(completion);
   const tools = Object.values(active).flat();
   const call = (name, args) => {
-    const owner = Object.keys(active).find(id => active[id].includes(name));
-    const activate = name === "activate_skill";
-    if (!activate) assert.ok(owner, `${name} is unavailable in the Code Mode catalog.`);
-    const command = activate ? { name, arguments: JSON.stringify({ names: [args.name] }) } :
-      { name: "exec", arguments: JSON.stringify({ code: `return await skills[${JSON.stringify(owner)}][${JSON.stringify(name)}](${JSON.stringify(args)});` }) };
-    chunk({ tool_calls: [{ index: 0, id: `fixture_${name}_${completion.messages.length}`, type: "function",
-      function: command }] }, "tool_calls");
+    const id = `fixture_${name}_${completion.messages.length}`;
+    const delta = name === "activate_skill"
+      ? { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify({ names: [args.name] }) } }] }
+      : codeCall(active, name, args, id);
+    chunk(delta, "tool_calls");
     response.end("data: [DONE]\n\n");
   };
+  if (nextTitle !== null && prompts.includes("Write only a short title")) {
+    const title = nextTitle;
+    nextTitle = null;
+    if (title === generatedTitle || title === regeneratedTitle) {
+      assert.match(prompts, /Hello from the desktop test\./);
+      titleRequests.push(completion);
+    }
+    chunk({ content: title }, "stop");
+    response.end("data: [DONE]\n\n");
+    return;
+  }
   if (tools.includes("set_room_title") && prompts.includes("The user chose Generate title.")) {
     if (nextTitle !== null) {
       const title = nextTitle;
@@ -167,7 +174,27 @@ const service = createServer(async (request, response) => {
       chunk({ content: "Choose the experience for this preset." }, "stop");
     } else {
       const used = (name) => completion.messages.some((message) => message.tool_calls?.some((tool) => businessTool(tool) === name));
-      if (!used("configure_experience")) return call("configure_experience", { mode: "character", agentic_search: true });
+      if (!completion.messages.some(message => message.tool_call_id?.startsWith("fixture_preset_"))) {
+        const code = `
+          const fs = skills.containerFS;
+          const container = await skills["preset-editing"].getContainer({});
+          const file = await fs.getFile({container, path:"preset.library"});
+          const url = await fs.open({file});
+          const store = "preset";
+          const doc = (await skills.library.transaction({url,store,operations:[{op:"get",key:"root"}]})).results[0];
+          doc.chat_mode = "character";
+          doc.agentic_search = true;
+          doc.date_mode = "plugin";
+          doc.sim_date = "2025-09-01";
+          doc.name = "Fixture preset";
+          await skills.library.transaction({url,store,mode:"readwrite",operations:[{op:"put",key:"root",value:doc}]});
+          return await fs.close({url});
+        `;
+        chunk({ tool_calls: [{ index: 0, id: "fixture_preset_update", type: "function",
+          function: {name:"exec", arguments:JSON.stringify({code})} }] }, "tool_calls");
+        response.end("data: [DONE]\n\n");
+        return;
+      }
       if (!tools.includes("write_library_entry")) return call("activate_skill", { name: "library" });
       const harborMarker = "The fixture bell rings at low tide.";
       if (!used("write_library_entry")) return call("write_library_entry", { category: "Locations", title: "Harbor handbook",
@@ -182,8 +209,6 @@ const service = createServer(async (request, response) => {
       if (!tools.includes("grep")) return call("activate_skill", { name: "assets" });
       if (!used("grep")) return call("grep", { url: entry, pattern: harborMarker, literal: true });
       assert.ok(completion.messages.some(message => message.role === "tool" && message.tool_call_id?.startsWith("fixture_grep_") && message.content.includes(harborMarker)));
-      if (!used("configure_date")) return call("configure_date", { mode: "plugin", initial_date: "2025-09-01" });
-      if (!used("set_value")) return call("set_value", { path: "name", value: "Fixture preset" });
       if (!used("finish_preset_setup")) return call("finish_preset_setup", {});
       chunk({ content: "The fixture preset is ready." }, "stop");
     }

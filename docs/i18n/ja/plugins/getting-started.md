@@ -10,150 +10,107 @@
 
 ## PluginAgent が初めて草稿を引き継ぐとき
 
-「人物が当番の状態を報告できるように」という依頼を考えます。「引き継ぎ完了」と入力したらカードにもそう表示される、という目に見える結果を一つ決めます。その操作を軸に仕様を調べ、ソースを編集し、テストします。フィールドや動作が曖昧なら原文の該当箇所を読み、一つの入力で確かめます。
+「キャラクターが当番の状況を報告できるようにする」という依頼を例にします。まず「 引き継ぎ完了 」を渡して「引き継ぎ完了」が返ることを確認します。その呼び出しを軸に契約の確認、編集、テストを進めます。不明点は該当箇所を読んで、入力を一つ試します。
 
-1. **契約を確認する。** `library` を有効にし、次のリクエストで `exec` から `skills.library.read_manual` を呼び出します。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.set","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
-2. **割り当てられたソースを開く。** `activate_skill` の `names` で `plugin-dev` と `assets` をまとめて有効にします。`plugin_file_list` で `manifest.json` や `index.js` などのパスを確認します。`plugin_file_open({path})` は読み取り、編集、監視ができる Asset URL を返します。`grep` で読み取り、`text_edit` で編集し、`id`、`packageName`、`presetId` を保持してください。デバッグ、プレビュー、検証、公開の前に、開いた URL をすべて閉じます。
-3. **Action を一つ実行する。** Action は URL で識別するプラグインのハンドラーです。以下は当番の例のマニフェストフィールドです。草稿の `manifest.json` に統合し、既存の識別情報と入口を残します。例の `<packageName>` は自身のパッケージ名に置き換えます。`agents` は ChatAgent がこのスキルを有効にできることを示し、`parameters` はツールに渡せる引数を定義します。
+1. **契約を確認する。** `library` を有効にし、次のリクエストで `exec` から `skills.library.read_manual` を呼び出します。たとえば `{"topic":"schema","query":"stateEntries","length":1000}` でマニフェストフィールド、`{"topic":"state","query":"state.library","length":1000}` で状態更新を調べます。結果の `next_offset` を次の `offset` に渡せます。続きは `topic` を残し `query` を省略して読みます。`found:false` は文字列が見つからなかったことを示すので、フィールド名やトピックを変えてください。
+2. **割り当てられたソースを開く。** `plugin-dev` + `assets` + `library`
+
+   ```js
+   const container = await skills["plugin-dev"].getContainer({})
+   const fs = skills.containerFS
+   const { files } = await fs.entries({container})
+   const file = await fs.getFile({container, path:"manifest.library"})
+   const url = await fs.open({file})
+   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
+   await fs.close({url})
+   return {files,manifest}
+   ```
+
+3. **サービスを書く。** `index.ts` にインターフェースを宣言し、各メソッドに JSDoc を記述して実装を登録します。
+
+   ```ts
+   interface Reports {
+       /** 前後の空白を除き、空白だけの報告は拒否します。 */
+       report(input: {line: string}): Promise<{line: string}>
+   }
+   const reports: Reports = {
+       async report({line}) {
+           line = line.trim()
+           if (!line) throw new Error("当番の状況を入力してください。")
+           return {line}
+       }
+   }
+   globalThis.services = {reports}
+   ```
+
+4. **ドキュメントを書く。** `containerFS.getFile({container,path:"guide.library",create:true})` でファイルを作ります。ファイルを開いて AssetURL を次のトランザクションに渡します。ストアを作るのは初回だけです。既存の文書には `readwrite` と `put` を使い、完了後にハンドルを閉じます。
+
+   ```js
+   await skills.library.transaction({
+       url, store:"documentation", mode:"versionchange", version:1,
+       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
+           body:"当番の状況を report に渡します。例えば {line:' 引き継ぎ完了 '} に対して {line:'引き継ぎ完了'} が返ります。"
+       }}]
+   })
+   ```
+
+5. **エクスポートと権限を宣言する。** 身元情報とエントリーポイントを維持したまま `manifest/root` に次のフィールドを追加します。`example.duty` を草稿の `packageName` に置き換えます。例では同じ証明書で署名したプラグインだけに許可します。ChatAgent にも許可するには `access` に `"agents":["chat"]` を加えます。
 
    ```json
    {
-     "actions": { "handlers": { "report": "report" } },
+     "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
+     "assets": [{"id":"guide","type":"file","path":"guide.library",
+                 "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name": "duty",
-       "description": "报告值班状态",
-       "agents": ["chat"],
-       "tools": [{
-         "name": "report",
-         "description": "提交一条值班状态",
-         "parameters": {
-           "type": "object",
-           "properties": { "line": { "type": "string" } },
-           "required": ["line"]
-         },
-         "handler": "minirp://hooks/<packageName>/report"
-       }]
+       "name":"duty", "description":"当番の状況を報告します。",
+       "service":"minirp://actions/example.duty/reports",
+       "documentation":"minirp://assets/example.duty/guide",
+       "access":{"plugins":["same-signer"]}
      }]
    }
    ```
 
-   新規草稿の `index.js` にある `globalThis.handlers = {};` の後にハンドラーを追加します。
-
-   ```js
-   globalThis.handlers.report = function (event) {
-       const line = String(event.arguments?.line ?? "").trim();
-       if (!line) throw new Error("请填写值班状态");
-       return { line };
-   };
-   ```
-
-   `plugin-dev` を有効にして `plugin_debug` を呼びます。以下の URL の `<packageName>` は先ほど読み取ったパッケージ名に置き換えます。`report` はマニフェストのマッピングキーです。
-
-   ```json
-   {
-     "handler": "minirp://hooks/<packageName>/report",
-     "event": { "arguments": { "line": " 已交班 " } }
-   }
-   ```
-
-   期待値は `{"ok":true,"result":{"line":"已交班"}}` です。空白一文字にすると「请填写值班状态」（当番の状態を入力してください）が表示されるはずです。実際の結果やエラーに従って修正し、同じ入力で再実行します。`{}` だけを渡すとスクリプトを読み込むだけです。実際の会話でのツール呼び出し契約は `topic:"api", query:"skill.tool"` で調べます。
-4. **本来の機能をつなぐ。** 次に状態を保存しカードに表示します。`topic:"automation", query:"声明状态和卡片"` で宣言と描画例を調べます。カードが必要なら `plugin_card_catalog` でコンポーネントを調べ、Android の `plugin_card_preview` にカードの `id`、テスト用の `handler` と `event` を渡します。書き込んだ値が表示されるか確認します。操作可能な場合は返されたコントロール名で一ステップを再現し、引数と結果を照合します。詳細は[草稿でカードをデバッグする](automation.md#topic-4)を参照してください。
-5. **デプロイ後に再検証する。** デプロイが必要なら `plugin_publish` に成功した `handler`、`event`、`expected_result_json: "{\"line\":\"已交班\"}"` を渡します。ホストが同じ入力で署名済み草稿とインストール版を検証します。返された `verification`、有効状態、スコープを確認し、実際の入口で検証します。PresetAgent には対象の役割や画面、入力、期待値を伝えます。[デプロイ済みプラグインを検証する](packaging.md#topic-6)を参照してください。
+6. **インストール済みの動作を検証する。** `skills.containerFS.close({container,path:"."})` でプロジェクトのハンドルを閉じます。`plugin_debug({})` でコンパイル、マニフェスト、文書、エントリーポイントの読み込みを検査します。公開後、認可されたプラグインから `api.skills.open<Reports>("minirp://skills/example.duty/duty")` を開き、返った Stub の `report` を有効な入力と空白で試します。別の証明書で署名したプラグインから参照、呼び出しができないことも確かめます。[パッケージ化と配備](packaging.md)を参照してください。
 
 <a id="topic-3"></a>
 
-### 作業に応じて組み込み文書を読む
+## 内蔵マニュアルから目的の情報を探す
 
-- `development` には本ガイドとパッケージ化、インストール、デバッグの手順があります。`api` はメソッド名やイベント名で権限、引数、戻り値を調べられます。`schema` はホスト同梱のマニフェスト JSON Schema です。
-- `assets` は `query:"## Assets"` でリソースの宣言、権限、読み取り方を直接調べられます。
-- `state` は状態のスコープ、リビジョン、カードを扱います。`automation` はスキル、イベント、状態、カードによる複数のエージェント連携と Android のプレビュー手順を説明します。
-- ツールの構造化された引数や結果を視覚化する場合は、`topic:"api", query:"工具轨迹展示"` で読み取り専用カードの宣言と生データへのフォールバックの検証方法を調べます。
-- `preset` はプリセット内の役割分担、検索、進行を説明します。群像劇のルームだけなら `rooms`、エージェントによる検索なら `search` を参照してください。
+`read_manual` の `skills` トピックには[エクスポートと認可](foundations.md)と[組み込み Skill 一覧](host-skills.md)があります。`schema` はマニフェストのスキーマ、`sdk-types` は TypeScript 宣言、`sdk` は同梱ヘルパーを提供します。メソッドのシグネチャと型は各 Skill のドキュメント Library に記載されています。
+
+<a id="topic-5"></a>
+
+## TypeScript で開発して公開する
+
+新規草稿の既定は `index.ts` です。スクリプトは `.ts`、モジュールは `.mts` を使います。デバッグと公開で `.js` または `.mjs` にコンパイルし、パッケージ内のマニフェストだけを更新します。相対インポートはコンパイル後の拡張子を使い、型専用の参照には `import type` を使います。プラグインの JavaScript は専用の V8 isolate、Agent の `exec` は PsychoScript で動作します。リポジトリのルートで SDK の依存関係をインストールし、別途型チェックを実行します。
+
+    npm ci --prefix sdk/javascript --ignore-scripts
+    npm run check --prefix sdk/javascript
+
+<a id="topic-6"></a>
+
+### サンプルから始める
+
+[最小 TypeScript サンプル](../../../../examples/typed-actions/plugin/)には型付きサービス、Hook、ドキュメント Library があります。[ストリームのサンプル](../../../../examples/stream-assets/plugin/)は動的リソースと静的購読を使います。
 
 <a id="topic-4"></a>
 
 ## 複数ファイルの JavaScript
 
-`manifest.json` に `"entry": "index.mjs"` を設定し、相対パスでパッケージ内のファイルをインポートします。次の例では `actions.handlers` に `"report": "report"` を宣言し、入口から同名関数を `globalThis.handlers` に登録します。
-
-`index.mjs`
-
-```javascript
-import { formatStatus } from "./lib/status.js";
-
-globalThis.handlers = {
-    report(event) {
-        return formatStatus(event.arguments?.line);
-    },
-};
-```
-
-`lib/status.js`
-
-```javascript
-export function formatStatus(line) {
-    return { line: String(line ?? "").trim() };
-}
-```
-
-PluginAgent は `create_asset` で二つのソースを作り、`text/javascript` を選び、`plugin_file_add` で `index.mjs` と `lib/status.js` にそれぞれ関連付けます。マニフェストの入口変更後、`plugin_debug` に `handler: "minirp://hooks/<packageName>/report"` と `event: {"arguments":{"line":" 已交班 "}}` を渡し、`line` が `已交班` であることを確認します。旧草稿の移行時は新しい入口の動作を確認してから古い関連付けを解除してください。公開後は同じ入力で `verification` をチェックします。
-
-インポートパスは `import` を記述したファイルを基準にします。`./` または `../`、正確な大文字・小文字、`.js` または `.mjs` 拡張子を使います。全モジュールを同じ署名パッケージに含めてください。旧版の MiniRP 向けには `.js` 単一ファイル入口を使います。
-
-<a id="topic-5"></a>
-
-## ローカルでプラグインを開発する
-
-署名とパッケージ化には [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0) が必要です。バージョンはリポジトリの [global.json](../../../../global.json) にあります。JavaScript のみならエディターと SDK で十分です。TypeScript や外部モジュールを使う場合は [Node.js LTS](https://nodejs.org/) と任意のバンドラーもインストールします。Android は 10 以降が必要で、デスクトップ対話版も同じ V8 API 契約で動作します。
-
-エディターの JavaScript 型検査を有効にするか [JavaScript SDK](../../../../sdk/javascript/) をワークスペースの依存関係に追加します。SDK は TypeScript 定義、URL ヘルパー、[実行時ローカライズヘルパー](runtime.md#topic-7)、マニフェスト Schema を提供します。配布するのはマニフェスト、入口、パッケージ内モジュールと宣言したリソースです。TypeScript、npm 設定、依存ディレクトリはパッケージの外に置きます。
-
-<a id="topic-6"></a>
-
-## サンプルから始める
-
-[Stream assets サンプル](../../../../examples/stream-assets/plugin/)には、そのままパッケージ化できる入口、動的リソース、イベントソース、購読者、リソースを使う設定画面があります。入口がグローバルオブジェクトに関数を登録し、ホストが Actions URL で宣言を特定してバインドしたエクスポート名を呼びます。
-
-    globalThis.handlers = {
-        async run(event, api) {
-            const resource = await api.assets.open(api.assets.url("sample"));
-            let size = 0;
-            for await (const chunk of resource.body) size += chunk.byteLength;
-            return { size };
-        }
-    };
-
-SDK で静的型検査をする場合は、ソースの先頭に次の JSDoc を置けます。相対パスはプロジェクトが実際に参照する SDK のパスに変更してください。
-
-    /** @typedef {import("../../../sdk/javascript/index.js").MiniRPApi} MiniRPApi */
-    /** @type {import("../../../sdk/javascript/index.js").Handler} */
-    async function run(event, api) {
-        return { chat: api.environment.chat ?? null };
-    }
-    globalThis.handlers = { run };
-
-TypeScript や npm の依存をまとめるには ECMAScript 2022、IIFE 出力を選び、入口を `globalThis.handlers` に割り当てます。esbuild を導入したプラグインの作業ディレクトリでは次のコマンドを実行できます。
-
-    npx esbuild src/index.ts --bundle --format=iife --target=es2022 --outfile=plugin/index.js
-
-ホストはマニフェストに指定した JavaScript 入口のみ読み込みます。ホストのモデル、ネットワーク、ファイル、永続化には[プラグイン API](README.md)の該当する入口を使ってください。
+モジュールエントリーの `index.mts` では `import {format} from "./format.js"` で `format.ts` を読み込みます。署名済みパッケージには `index.mjs` とコンパイル済みモジュールが入ります。パスは大文字小文字を区別します。サービスを `globalThis.services`、パッケージ内の Hook ハンドラーを `globalThis.handlers` に登録します。公開する Hook は読み取り専用のイベントフィールドとして宣言し、Skill の `access` を設定します。[プラグインと Skill](foundations.md)を参照してください。
 
 <a id="topic-7"></a>
 
-## プリセットからプラグイン開発を委任する
+## プリセット内で開発を委任する
 
-PresetAgent は `subagents` の `subagent_spawn` で子エージェントを作成します。必須の `template` に JSON テンプレートの Asset URL を指定します。プラグインは公開 JSON Asset を `agentTemplates` に宣言します。各テンプレートに `role`、`name`、`instructions` を指定します。プラグイン開発用は `minirp://assets/minirp.base/agent-plugin` です。
+PresetAgent は `subagents` の `subagent_spawn` で子 Agent を作成します。`template` には SQLite Library テンプレートの Asset URL が必要です。組み込み Agent も同じテンプレート形式を使います。権限はロールで決まり、名前や指示では拡大できません。Copilot のロールは `copilot` です。プラグインパッケージが公開する `application/vnd.sqlite3` の Asset を `agentTemplates` に宣言し、`template/root` に `role`、`name`、`instructions` を置きます。開発用の組み込みテンプレートは `minirp://assets/minirp.base/agent-plugin` です。
 
-プリセットの `agents` スキルでテンプレートを一覧表示、閲覧、編集、割り当てできます。プラグインのテンプレートを編集するとプリセット内にコピーが保存されます。両エージェントは `library` の `read_manual` で同じマニュアルを読みます。完了報告は親の Inbox に届きます。
+PresetAgent は `skills["preset-editing"].getContainer({})` でプリセットコンテナーを開きます。`catalog.library` の `catalog/root` で候補を確認し、選んだ URL を `preset.library` の `preset/root` にある `agentTemplates[role]` に書き込みます。`templates/<role>.library` の `template/root` を編集すると、ホストは現在のプリセットにコピーを保存します。両 Agent は `library` の `read_manual` を利用します。完了報告は親 Agent の Inbox に届きます。
 
-追加の指示は `send_message` の `to` に子の ID を指定して送ります。チャットへの投稿には `chat_send` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。
+後続の指示は `send_message` の `to` に子 Agent ID を指定して送り、チャットには `chat_send` を使います。どちらも `attachments` で認可済みの Asset URL を受け取り、受信者に読み取り権限を付与します。
 
-必要に応じて `create_asset` で元の Asset を作成し、`plugin_file_add({path, url})` で内容を草稿へコピーして開きます。`plugin_file_close` に `url` を渡すとその URL が閉じ、`path` を渡すとファイルやディレクトリのすべての URL が閉じます。`path: "."` でプロジェクト全体を閉じます。`plugin_file_remove({path})` は草稿のファイルを削除し、元の Asset は保持されます。開いたままのファイルは診断にパスと URL が表示されます。
+ファイルを追加するには `create_asset` で元の Asset を作り、`skills.containerFS.getFile({container,path,create:true,source})` で FileURL を取得します。`open({file})` で AssetURL を開き、使用後に `close({url})` で閉じます。`remove({file})` は草稿のファイルを外し、元の Asset を残します。
 
-同じプリセットの PresetAgent と PluginAgent は Asset URL を渡し合い、コンテナの `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、実際の結果に基づいて修正を依頼します。元の PluginAgent が関連ソースを更新して再検証します。PluginAgent はホストの `curl` スキルでダウンロードを Asset に保存できます。`search` スキルの `search` と `open_url` で、アプリ設定の検索・取得サービスとローカルブラウザーへのフォールバックも利用できます。
+同じプリセットの PresetAgent と PluginAgent は Asset URL を渡して `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、修正と再テストは元の PluginAgent が担当します。PluginAgent は `curl` でダウンロードを保存し、`search` Skill の `search` と `open_url` で設定済みの検索、取得サービスやローカルブラウザーのフォールバックを使えます。
 
-初回デプロイのスコープは現在のプリセットだけで、更新時は設定済みのスコープを維持します。アンインストールを委任された場合、`plugin_uninstall` がインストール済みのプラグインを削除します。草稿は引き続き編集できます。
-
-## 同梱 SDK で開発する
-
-アプリ内では `plugin-dev` で JavaScript プラグインを編集、デバッグ、公開できます。`read_manual` の `sdk` では型定義、JavaScript ヘルパー、マニフェストのスキーマを取得できます。`plugin_file_add` で `minirp://assets/minirp.library/sdk-runtime` を `lib/minirp-sdk.mjs` に登録し、`.mjs` のエントリからインポートします。コンテナで型を確認する時は `export_asset` で SDK を開発用ディレクトリへコピーできます。
+初回のインストール対象は現在のプリセットです。更新後も設定済みのスコープを維持します。`plugin_uninstall` はインストール済みのコピーを削除し、草稿を編集できる状態で残します。

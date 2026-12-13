@@ -24,7 +24,7 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
         {
             var key = JsonValues.NewId();
             var temporaryContext = new JsonObject { ["session"] = key, ["agent"] = "temporary", ["preset"] = JsonValues.Clone(context["preset"]) };
-            var session = agentSessions.Open("temporary", ":memory:", chatProvider,
+            var session = agentSessions.Open(AgentTemplate.BuiltIn("temporary"), ":memory:", chatProvider,
                 () => temporaryContext, _ => { });
             temporary[key] = new(package.StorageKey, context.GetString("preset"), session, new(1));
             return new JsonObject { ["id"] = key };

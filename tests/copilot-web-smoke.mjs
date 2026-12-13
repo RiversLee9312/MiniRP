@@ -1,3 +1,4 @@
+import { catalog, codeCall } from "./code-mode-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -65,9 +66,8 @@ const endpoint = createServer(async (request, response) => {
     const body = JSON.parse(Buffer.concat(chunks));
     const definitions = (body.tools ?? []).map(item => item.function);
     assert.ok(definitions.every(({ name }) => ["activate_skill", "exec"].includes(name)));
-    const description = definitions.find(({ name }) => name === "exec")?.description ?? "";
-    const catalog = JSON.parse(description.split("\nActive functions by skill: ")[1] ?? "{}");
-    const tools = Object.values(catalog).flat();
+    const active = catalog(body);
+    const tools = Object.values(active).flat();
     const text = JSON.stringify(body.messages);
     if (text.includes("character-diagnostic.txt")) {
       assert.match(text, /Your character is Ada\./);
@@ -155,11 +155,7 @@ const endpoint = createServer(async (request, response) => {
     let delta = { content: "" };
     if (call) {
       const [name, args] = call;
-      const skill = Object.keys(catalog).find(key => catalog[key].includes(name));
-      assert.ok(skill, `Fixture tool ${name} must be active`);
-      const code = `return await skills[${JSON.stringify(skill)}][${JSON.stringify(name)}](${JSON.stringify(args)});`;
-      delta = { tool_calls: [{ index: 0, id: "fixture_" + ++callId, type: "function",
-        function: { name: "exec", arguments: JSON.stringify({ code }) } }] };
+      delta = codeCall(active, name, args, "fixture_" + ++callId);
     }
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: call ? "tool_calls" : "stop" }] })}
@@ -387,6 +383,17 @@ try {
     const style = document.querySelector(".copilot-full-reply")?.parentElement.style;
     return parseFloat(style?.getPropertyValue("--fade-start")) > 0 && parseFloat(style?.getPropertyValue("--fade-end")) > 0;
   });
+  await page.waitForFunction(() => {
+    const body = document.querySelector(".chat-body").getBoundingClientRect();
+    const composer = document.querySelector('.composer[data-copilot="true"]');
+    return [composer, composer.querySelector("textarea"), composer.querySelector(".send-action")]
+      .every(element => {
+        const box = element.getBoundingClientRect();
+        return box.height > 0 && box.top >= body.top - 1 && box.bottom <= Math.min(body.bottom, innerHeight) + 1
+          && box.left >= 0 && box.right <= innerWidth;
+      });
+  });
+  await page.locator(".composer .send-action").click({ trial: true });
   await capture("web-copilot-full-reply-overflow");
   await page.getByRole("button", { name: "Collapse", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".copilot-question-reveal").getBoundingClientRect().height < 1);

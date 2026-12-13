@@ -88,22 +88,28 @@ public sealed class PluginAssetLibraryTests
              "actions":{"events":["changed"]},
              "assets":[{"id":"notes","type":"file","path":"notes.txt","mimeType":"text/plain","accessibility":"protected",
                         "writable":true,"listenable":true,"changeEvent":"minirp://actions/test.watch_owner/events/changed"}]}
-            """, "globalThis.handlers = {};", directory => File.WriteAllText(Path.Combine(directory, "notes.txt"), "before"));
+            """, "globalThis.handlers = {};", directory =>
+            {
+                ExportHook(directory, "changed");
+                File.WriteAllText(Path.Combine(directory, "notes.txt"), "before");
+            });
         var installed = runtime.Install(owner, inspect: false);
         var preset = WorkspaceIds.New();
         var excluded = WorkspaceIds.New();
         foreach (var (id, certificate, scope) in new[]
                  { ("peer", signer, PluginScope.Include(preset)), ("excluded", signer, PluginScope.Include(excluded)), ("stranger", stranger, PluginScope.Global) })
         {
-            var listener = Pack(root, id, certificate, $$$$"""
+            var listener = PackService(root, id, certificate,
+                "update(input: {name: string; url: string; source: string; sender: string; reason: string; assets: {asset: string}; size?: number}): Promise<void>",
+                "update", $$$$"""
                 {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","apiVersion":2,"entry":"index.js","permissions":["model"],
-                 "actions":{"handlers":{"update":"update"},
-                   "subscriptions":{"minirp://actions/test.watch_owner/events/changed":"minirp://actions/test.{{{{id}}}}/hooks/update"}}}
+                 "actions":{"subscriptions":{"minirp://actions/test.watch_owner/events/changed":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"update"}}},
+                 "skills":[{"name":"receiver","description":"Read asset change updates.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
                   async update(event, api) {
-                    const {text} = await api.text.read(event.assets.asset);
-                    await api.harness.generate({text: JSON.stringify({...event, text})});
+                    const {text} = await api.text.read(event.arguments.assets.asset);
+                    await api.harness.generate({text: JSON.stringify({...event.arguments, text})});
                   }
                 };
                 """);
@@ -162,7 +168,7 @@ public sealed class PluginAssetLibraryTests
         const string url = "minirp://assets/test.world_library/field-guide";
         runtime.SetScope(installed.Id, PluginScope.Include(scope.GetString("preset")));
         var library = new AgentSkill.Turn([new AgentLibrary(runtime, from, () => scope, "chat").Skill()], ["library"]);
-        var found = await library.Invoke("search_library", new() { ["library"] = url, ["query"] = "observatory" }, default);
+        var found = await library.Invoke("query", new() { ["library"] = url, ["query"] = "observatory" }, default);
         Assert.AreEqual(url, found.GetArray("items").Single().GetString("asset_url"));
         var editor = new AgentSkill.Turn([new AgentLibrary(runtime, from, () => scope, "preset").Skill()], ["library"]);
         var reader = new AgentSkill.Turn([new AgentLibrary(runtime, to, () => scope, "chat").Skill()], ["library"]);
@@ -177,7 +183,7 @@ public sealed class PluginAssetLibraryTests
         {
             ["asset_url"] = entry, ["category"] = "Rules", ["title"] = "Tide calendar", ["body"] = "Unauthorized update."
         }, default));
-        var match = await reader.Invoke("search_library", new() { ["query"] = "estuary floods", ["category"] = "rules" }, default);
+        var match = await reader.Invoke("query", new() { ["query"] = "estuary floods", ["category"] = "rules" }, default);
         Assert.AreEqual(entry, match.GetArray("items").Single().GetString("asset_url"));
         Assert.AreEqual("Rules", match.GetArray("items").Single().GetString("category"));
         var changed = await editor.Invoke("write_library_entry", new()
@@ -201,7 +207,7 @@ public sealed class PluginAssetLibraryTests
             StringAssert.EndsWith(await contents.ReadToEndAsync(), marker);
         Assert.AreEqual("text/markdown", to.Open(entry, new()).MimeType);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => unrelated.Open(entry, new()));
-        var unrelatedResults = await outsider.Invoke("search_library", new() { ["query"] = marker, ["category"] = "History" }, default);
+        var unrelatedResults = await outsider.Invoke("query", new() { ["query"] = marker, ["category"] = "History" }, default);
         Assert.IsEmpty(unrelatedResults.GetArray("items"));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(url, new()));
         var created = await from.Manage("create_asset", new() { ["name"] = "hint.txt", ["text"] = "Take a compass." }, default);
@@ -232,7 +238,7 @@ public sealed class PluginAssetLibraryTests
             "compass");
         runtime.SetEnabled(installed.Id, false, scope);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(url, new()));
-        var removed = await library.Invoke("search_library", new() { ["library"] = url }, default);
+        var removed = await library.Invoke("query", new() { ["library"] = url }, default);
         Assert.AreEqual(0, removed.GetArray("items").Count);
     }
 
@@ -262,9 +268,9 @@ public sealed class PluginAssetLibraryTests
         var search = new AgentSkill.Turn([new AgentLibrary(runtime, searchAssets, () => scope, "search").Skill()], ["library"]);
         const string url = "minirp://assets/test.restricted_library/handbook";
         var browse = new JsonObject { ["library"] = url };
-        Assert.IsTrue((await env.Invoke("search_library", browse, default)).GetArray("items").Single().GetBoolean("writable"));
-        Assert.IsFalse((await chat.Invoke("search_library", browse, default)).GetArray("items").Single().GetBoolean("writable"));
-        Assert.IsEmpty((await search.Invoke("search_library", browse, default)).GetArray("items"));
+        Assert.IsTrue((await env.Invoke("query", browse, default)).GetArray("items").Single().GetBoolean("writable"));
+        Assert.IsFalse((await chat.Invoke("query", browse, default)).GetArray("items").Single().GetBoolean("writable"));
+        Assert.IsEmpty((await search.Invoke("query", browse, default)).GetArray("items"));
         Assert.IsTrue(search.Offers("write_library_entry"));
         var read = new JsonObject { ["asset_url"] = url };
         var update = new JsonObject { ["asset_url"] = url, ["body"] = "Revised rules" };

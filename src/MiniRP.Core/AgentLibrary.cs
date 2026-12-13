@@ -10,8 +10,12 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
     internal AgentSkill Skill(AgentSkill? manual = null)
     {
         var tools = new JsonArray(
-            Tools.Define("search_library", "Search the libraries you may read. Use a library Asset URL to browse it or search its text. Filter by category and use next_offset for more results.",
+            Tools.Define("query", "Search the libraries you may read. Use a library Asset URL to browse it or search its text. Filter by category and use next_offset for more results.",
                 new() { ["query"] = Tools.String(), ["library"] = Tools.String(), ["category"] = Tools.String(), ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }),
+            Tools.Define("transaction", "Run an atomic batch on a Library Asset. Provide url, store, mode (readonly, readwrite or versionchange), and operations. Each operation has op (get, put, add, delete, scan, count, clear, nearest, createStore, createIndex), optional key, value, index, vector and options. Version changes require version. Returns results in order. Use store manifest, key root for manifest.library.",
+                new() { ["url"] = Tools.String(), ["store"] = Tools.String(), ["mode"] = Tools.String(), ["version"] = Tools.Integer(),
+                    ["operations"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } } },
+                "url", "store", "operations"),
             Tools.Define("read_library_entry", "Read a Library Asset. For long entries, use grep from the assets skill with the returned Asset URL.",
                 new() { ["asset_url"] = Tools.String() }, "asset_url"),
             Tools.Define("write_library_entry", "Create an entry using its writable library URL, category, title and body. Omit library for preset knowledge. To update an entry, pass asset_url and its complete replacement body. Cached search results use JSON and keep their source URL. Plugin entries must be declared writable.",
@@ -20,6 +24,9 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
                 new() { ["asset_url"] = Tools.String() }, "asset_url"),
             Tools.Define("cache_library_research", "Save fetched page or search result refs from the current turn in the research library. Pass page=true and ref for one page, or pass query and refs for search results.",
                 new() { ["page"] = Tools.Boolean(), ["ref"] = Tools.String(), ["query"] = Tools.String(), ["refs"] = Tools.StringArray() }));
+        if (runtime.EmbeddingProvider?.Invoke() is { Protocol: "openai" })
+            tools.AddNode(Tools.Define("embed", "Send only the specified text to the configured embedding provider. Use the returned numeric vector for an opt-in index or nearest query. Keep the same model and dimensions for an index.",
+                new() { ["text"] = Tools.String() }, "text"));
         if (role == "env" && Allows(RoomFacts.Key, write: true))
             foreach (var tool in RoomFacts.CompatibilityTools()) tools.AddNode(tool);
         if (role is "preset" or "plugin")
@@ -32,7 +39,9 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
                 ct.ThrowIfCancellationRequested();
                 return name switch
                 {
-                    "search_library" => await Task.Run(() => Search(args, ct), ct),
+                    "query" when args.GetString("source", "knowledge") == "knowledge" => await Task.Run(() => Search(args, ct), ct),
+                    "embed" => await runtime.Embed(args.GetString("text"), ct),
+                    "transaction" => await Transaction(args, ct),
                     "read_library_entry" => await Task.Run(() => Read(args, ct), ct),
                     "write_library_entry" => await Task.Run(() => Write(args, ct), ct),
                     "delete_library_entry" => await Task.Run(() => Delete(args.GetString("asset_url")), ct),
@@ -41,8 +50,18 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
                     "read_manual" => PluginDevelopmentDocs.Read(args, presetOnly: role == "preset"),
                     _ => throw new UnauthorizedAccessException("That library tool is unavailable to this Agent.")
                 };
-            }, Required: role == "env") { PresentTool = manual?.PresentTool,
+            }, Required: role == "env") { IsKnowledgeLibrary = true, PresentTool = manual?.PresentTool,
                 PluginToolSource = tool => tool == "read_manual" ? manual?.PluginToolSource?.Invoke(tool) : null };
+    }
+
+    private async Task<JsonObject> Transaction(JsonObject args, CancellationToken ct)
+    {
+        var url = args.GetString("url");
+        if (PluginProjectAssets.IsHandle(url) && assets.Project is { } draft)
+            return await draft.Transaction(url, args, ct);
+        var readOnly = args.GetString("mode", "readonly") == "readonly";
+        var asset = assets.Open(url, new());
+        return await LibraryDb.Batch(asset, args, readOnly ? null : assets.PrepareWrite(url), ct);
     }
 
     private bool Allows(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, role, write);
@@ -172,7 +191,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
         var offset = Math.Max(0, args.GetInt32("offset"));
         var entries = new JsonArray();
         var matches = 0;
-        foreach (var entry in Enumerate(library, token))
+        foreach (var entry in Enumerate(library, token, query))
         {
             token.ThrowIfCancellationRequested();
             if (category.Length > 0 && !string.Equals(entry.Category, category, StringComparison.OrdinalIgnoreCase)) continue;
@@ -221,7 +240,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
     private static bool IsText(PluginRuntime.AssetContent asset) => asset.MimeType.Split(';', 2)[0] is var mime &&
         (mime.StartsWith("text/", StringComparison.OrdinalIgnoreCase) || mime is "application/json" or "application/xml");
 
-    private IEnumerable<Entry> Enumerate(string library, CancellationToken token)
+    private IEnumerable<Entry> Enumerate(string library, CancellationToken token, string query)
     {
         if (Allows("preset") && assets.Knowledge is { } knowledge)
         {
@@ -229,7 +248,7 @@ internal sealed class AgentLibrary(PluginRuntime runtime, AgentAssets assets, Fu
             if (library.Length == 0)
                 yield return new("Preset knowledge", "World, characters, and rules for this preset", knowledge.Library, knowledge.Library, Writable: edit);
             if (library.Length == 0 || library == knowledge.Library)
-                foreach (var entry in knowledge.Entries(token))
+                foreach (var entry in knowledge.Entries(token, query))
                     yield return new(entry.Title, "", entry.Url, knowledge.Library, Text: entry.Body, Category: entry.Category, Writable: edit);
         }
         if ((library.Length == 0 || library == RoomFacts.Library) && Allows(RoomFacts.Key) && assets.Facts is { } facts)

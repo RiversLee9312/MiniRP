@@ -6,9 +6,17 @@
 [简体中文](../../../plugins/README.md) · [繁體中文](../../zh-TW/plugins/README.md) · [English](../../en/plugins/README.md) · [日本語](../../ja/plugins/README.md) · [한국어](../../ko/plugins/README.md) · [Español](../../es/plugins/README.md) · **Français** · [Deutsch](../../de/plugins/README.md)
 <!-- /doc-languages -->
 
+[Extensions et Skills](foundations.md) explique comment déclarer et trouver un service et en définir les accès. Consultez les [Libraries et fichiers des conteneurs](library.md) pour le stockage, les droits, les transactions et les index.
+
+Chaque Action, Hook ou événement public passe par un Skill, même entre plugins. Les gestionnaires locaux restent privés. L’hôte vérifie les droits du Skill à la découverte, à l’appel et à la livraison des événements.
+
 Dans la conversation du scénario, demandez à PresetAgent de déléguer la création d’une extension. Au [premier brouillon](getting-started.md#topic-2), PluginAgent suit un exemple d’état de service pour consulter la documentation, éditer les fichiers et tester une Action. Dans votre propre éditeur, commencez par [l’environnement local et les exemples](getting-started.md#topic-5).
 
 Pour relier agents, états et cartes, consultez l’[exemple d’intégration complet](automation.md). Si vous avez déjà le code, consultez [empaquetage, installation et débogage](packaging.md). Après publication, [vérifiez l’extension depuis un point d’entrée réel](packaging.md#topic-6).
+
+## Skills intégrés
+
+Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, les permissions et la Library de chaque API. Dans l’application, ouvrez le sujet `skills` de `read_manual`.
 
 <a id="topic-2"></a>
 

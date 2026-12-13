@@ -112,7 +112,9 @@ public sealed partial class MemoryDb : IDisposable
                     var row = new Dictionary<string, string>(StringComparer.Ordinal);
                     for (var i = 0; i < ColumnCount(statement); i++)
                     {
-                        row[Marshal.PtrToStringUTF8(ColumnName(statement, i))!] = Marshal.PtrToStringUTF8(ColumnText(statement, i), ColumnBytes(statement, i)) ?? "";
+                        var text = ColumnText(statement, i);
+                        row[Marshal.PtrToStringUTF8(ColumnName(statement, i))!] =
+                            text == 0 ? "" : Marshal.PtrToStringUTF8(text, ColumnBytes(statement, i));
                     }
 
                     result.Add(row);
@@ -292,6 +294,7 @@ public sealed partial class MemoryDb : IDisposable
             {
                 Check(args[i] switch
                 {
+                    float[] data => BindVector(statement, i + 1, data),
                     int value => BindInt64(statement, i + 1, value),
                     long value => BindInt64(statement, i + 1, value),
                     null => BindNull(statement, i + 1),

@@ -152,7 +152,7 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
             var template = await AgentTemplate.Resolve(templateUrl, workspace, workspace.Config, runtime, worker.Cancellation.Token);
             var context = new JsonObject { ["agent"] = template.Role, ["preset"] = preset, ["session"] = id, ["locale"] = locale };
             using var sharedAssets = template.Role == "plugin" ? MemoryDb.OpenScratch(PresetDatabase(preset)) : null;
-            using var session = sessions.Open(template.Role, Path.Combine(WorkerPath(preset, id), "session.sqlite"),
+            using var session = sessions.Open(template, Path.Combine(WorkerPath(preset, id), "session.sqlite"),
                 () => provider(template.Role), () => context, trace, () => [AgentSkill.ParentCommunication(id, "PresetAgent", (_, delivery, input) =>
                 {
                     using var db = new MemoryDb(PresetDatabase(preset));
@@ -160,9 +160,7 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
                     notificationQueued(preset);
                     return true;
                 })], inbox: worker.Inbox, presetWorkspace: workspace, sharedAssets: sharedAssets,
-                delegatedLocale: locale);
-            session.AssignedTemplate = null;
-            session.Template = template;
+                delegatedLocale: locale, followAssignment: false);
             session.RequestedRunId = run;
             try
             {

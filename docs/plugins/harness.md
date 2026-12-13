@@ -10,7 +10,6 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → 普通预设的聊天列表，或群像 Room 内的 `[{id,name,members}]`。 `members` 为角色 ID。 |
-| `harness.getPreset` | `harness.read` | `{preset?}` → 预设配置 JSON。 |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`。群像消息可含 `participant` 与 `speaker`。 |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → 预设下的 Room 列表 `[{id,name}]`。普通预设的 Room 与 Chat 使用同一个 ID。 |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`，其中 `chats` 是该 Room 的 Chat 列表。 |
@@ -26,9 +25,7 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能体生成时可插入系统消息，返回 `{accepted:true}`。空闲时入队写入历史。群像模式给 `chat` 发消息时用 `participant` 选择单个角色，或用 `room` 通知房间。 |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → 手动更新普通 Chat 或群像 Room 中指定 Chat 的标题。 |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → 手动更新 Room 的标题。 |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → 请 EnvAgent 通过 `world-state` 的 `set_room_title` 工具重新命名当前房间。 |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → 更新当前预设的智能体搜索开关。 |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → 保存该智能体的系统提示，最多 16000 字符。另支持 `search`、`fetch`、`title`。 |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → 为当前对话生成标题。普通对话由 TitleAgent 只使用 ChatAgent 的会话生成标题，模型按标题、聊天、世界设置依次回退。群像仍由 EnvAgent 用 `world-state` 的 `set_room_title` 更新 Room 标题。 |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → 从带检查点的用户消息 ID 分支，并重新执行该条消息。 |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`。使用当前 Chat 模型创建内存会话，不进入会话列表。宿主总数上限 16。 |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。在插件自己的临时会话中运行，保留同一临时会话的前文。 |

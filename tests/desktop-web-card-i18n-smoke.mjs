@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -5,8 +6,13 @@ import { extname, join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const assets = resolve(process.argv[2] ?? "apps/desktop-web/dist");
-const manifest = JSON.parse(await readFile(new URL("../src/MiniRP.Core/BasePlugin/manifest.json", import.meta.url)));
-const example = JSON.parse(await readFile(new URL("../examples/room-status/plugin/manifest.json", import.meta.url)));
+function readManifest(path) {
+  const db = new DatabaseSync(new URL(path, import.meta.url), { readOnly: true });
+  try { return JSON.parse(db.prepare("SELECT value FROM records WHERE store='manifest'").get().value); }
+  finally { db.close(); }
+}
+const manifest = readManifest("../src/MiniRP.Core/BasePlugin/manifest.library");
+const example = readManifest("../examples/room-status/plugin/manifest.library");
 const asset = "minirp://assets/minirp.attachments/fixture";
 const fixtures = {
   "trace-search-query": [{ query: "lunar soil", limit: 3 }, "lunar soil"],

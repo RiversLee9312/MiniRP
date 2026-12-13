@@ -31,9 +31,9 @@ internal static class BuiltInSkillIds
             "plugin_base_project_card_catalog" => "plugin_card_catalog",
             "plugin_base_project_card_preview" => "plugin_card_preview",
             "plugin_base_project_remove" => "plugin_uninstall",
-            "project_asset_list" => "plugin_file_list",
-            "project_asset_add" => "plugin_file_add",
-            "project_asset_remove" => "plugin_file_remove",
+            "project_asset_list" => "entries",
+            "project_asset_add" => "getFile",
+            "project_asset_remove" => "remove",
             _ => id.StartsWith(prefix, StringComparison.Ordinal) ? id[prefix.Length..] : id
         };
     }

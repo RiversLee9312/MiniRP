@@ -32,7 +32,7 @@ internal sealed class AgentHookJournal(Func<PluginPackage[]> packages, Func<Plug
     }
 
     private static bool IsHostSource(PluginActions.Address source) => source.Package == "minirp.app" &&
-        PluginEvents.Names.Any(name => PluginActions.SystemUrl(name) == source.Url);
+        PluginRuntime.ExportsLifecycle(source.Url);
 
     private static void EnsureHookJournal(MemoryDb log)
     {
@@ -54,6 +54,14 @@ internal sealed class AgentHookJournal(Func<PluginPackage[]> packages, Func<Plug
         }
     }
 
+    private static bool CanSubscribe(AgentSession session, PluginPackage owner, PluginActions.Address address)
+    {
+        var skill = PluginSkillExports.Hook(owner, address);
+        if (skill is null || !PluginRpc.AllowsAgent(skill.GetObject("access"), session.Template.Role)) return false;
+        var id = owner.Id + "-" + skill.GetString("name");
+        return session.HasHookSkill(id);
+    }
+
     internal JsonObject SubscribeAgent(AgentSession session, string preset, string source, bool watch)
     {
         var address = PluginActions.Parse(source);
@@ -62,7 +70,8 @@ internal sealed class AgentHookJournal(Func<PluginPackage[]> packages, Func<Plug
             .FirstOrDefault(candidate => PluginActions.DeclaresEvent(candidate.Manifest, address));
         if (watch)
         {
-            if (owner is null) throw new UnauthorizedAccessException("Choose a declared Hook source.");
+            if (owner is null || !IsHostSource(address) && !CanSubscribe(session, owner, address))
+                throw new UnauthorizedAccessException("Choose an authorized event from an active Skill.");
             requireScope(owner, preset);
             var assets = ChangeAssets(owner, address.Url);
             if (assets.Length > 0 && !assets.Any(asset => CanWatch(session, owner, asset)))
@@ -136,7 +145,7 @@ internal sealed class AgentHookJournal(Func<PluginPackage[]> packages, Func<Plug
             if (owner is null || !available(owner, preset)) continue;
             var source = PluginActions.Parse(url);
             var hostSource = IsHostSource(source);
-            if (!hostSource && !PluginActions.DeclaresEvent(owner.Manifest, source)) continue;
+            if (!hostSource && (!PluginActions.DeclaresEvent(owner.Manifest, source) || !CanSubscribe(session, owner, source))) continue;
             using var log = new MemoryDb(settingsPath(owner));
             EnsureHookJournal(log);
             foreach (var entry in log.Query("SELECT seq,payload,COALESCE(delivery,'') AS delivery FROM hook_events WHERE preset=? AND url=? AND seq>? ORDER BY seq LIMIT 64",

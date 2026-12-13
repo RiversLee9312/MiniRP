@@ -8,20 +8,23 @@
 
 <a id="topic-2"></a>
 
-## DB
+## Library
 
-資料使用 SQLite 保存。外掛只能開啟自己的 `session`、`room`、`chat` 或 `preset` 分割槽，預設 `session`。所有方法需 `db` 權限。鍵是 1–500 字元的字串。寫入和替換文字上限 256 Ki UTF-16 字元。透過 `revision` 防止覆蓋其他呼叫已經提交的修改。
+```ts
+const volume = await api.storage.plugin()
+const file = await api.containerFS.getFile(volume, "settings.library")
+const asset = await api.containerFS.open(file, ["read"])
+try {
+    const db = await api.library.open(asset)
+    try {
+        const flag = await db.transaction("settings", "readonly",
+            tx => tx.objectStore("settings").get("flag"))
+    } finally { await db.close() }
+} finally { await api.containerFS.close(asset) }
+```
 
-| API | 參數與結果 |
-| --- | --- |
-| `db.get` | `{scope?,key,start?,length?}` → 未找到時為 `{missing:true}`，否則為 `{key,revision,content,total_chars,start,next_offset}`。`length` 預設 12000，最大 64000；`next_offset:null` 表示讀完。 |
-| `db.put` | `{scope?,key,content,expected_revision?}` → `{key,revision,total_chars}`。已有鍵需要匹配目前修訂編號。建立時可傳 `0`。 |
-| `db.patch` | `{scope?,key,old_string,new_string,replace_all?,expected_revision?}` → `{key,revision,total_chars}`。預設要求 `old_string` 唯一，找不到或競爭時拒絕。 |
-| `db.delete` | `{scope?,key,expected_revision}` → `{deleted:true,key}`。 |
-| `db.list` | `{scope?,prefix?,after?,limit?,notes_only?}` → `{entries,next_after}`。`entries` 包含 `key,revision,chars,snippet`；將上一頁 `next_after` 作為下一頁 `after`。 |
-| `db.search` | `{scope?,query,match?,prefix?,offset?,limit?,newest_first?,notes_only?}` → `{matches,next_offset,algorithm}`。`match` 選 `all`、`keys` 或 `content`，採用 SQLite FTS5 trigram 或字面搜尋。 |
+以相同的套件身分及簽署憑證更新後，首次呼叫 `storage.plugin(scope)` 時會遷移舊 `db` API 的資料。透過 `containerFS` 開啟 `data.library`。`entries` 儲存區保留原有的鍵，每筆資料含有 `content`、`revision` 和 `updatedAt`。新 Library 可編輯。宿主會驗證遷移結果，並保留舊資料庫以供還原。
 
-`db.list`、`db.search` 的 `limit` 預設 30，範圍 1–200。`notes_only` 可排除以下劃線開頭的記錄。
 <a id="topic-3"></a>
 
 ## 結構化狀態與卡片
@@ -30,13 +33,29 @@
 
 | API | 參數與結果 |
 | --- | --- |
-| `state.get` | `{key}` → `{key,scope,value,revision}`。只能讀本外掛宣告且目前有對應上下文的條目。 |
-| `state.set` | `{key,value,expected_revision}` → 同上。修訂需匹配，`value` 是最多 32,768 字元的 JSON 物件。 |
+| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
+| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 儲存新值後，向本包 Hook 傳送 `{name:"state.changed",key,scope,value,previous,revision}`。寫入相同值沿用原修訂。 |
 | `skills[].stateEntries` | 允許指定角色讀取本外掛的宣告條目。生成的讀取工具返回 `db_key` 供 `db_read`、`db_watch` 使用。由外掛業務工具處理修改。 |
 | `skills[].cards` | 允許指定角色引用本外掛宣告的卡片。卡片繫結的狀態透過目前作用域讀取。 |
 
-宣告瞭 `onChange` 的條目會在寫入 SQLite 前為通知預留佇列位置。佇列滿時，`state.set` 回傳錯誤，值和修訂編號保留。呼叫方可稍後用目前修訂編號重試。
+宣告瞭 `onChange` 的條目會在寫入 SQLite 前為通知預留佇列位置。佇列滿時，`db.transaction` 回傳錯誤，值和修訂編號保留。呼叫方可稍後用目前修訂編號重試。
+
+```js
+const container = await api.storage.plugin("room")
+const file = await api.containerFS.getFile(container, "state.library")
+const url = await api.containerFS.open(file, ["read", "write"])
+try {
+    const db = await api.library.open(url)
+    try {
+        await db.transaction("state", "readwrite", async tx => {
+            const store = tx.objectStore("state")
+            const {revision} = await store.get("station")
+            await store.put({revision, value: {line: "Ready"}}, "station")
+        })
+    } finally { await db.close() }
+} finally { await api.containerFS.close(url) }
+```
 
 完整欄位、範例程式、訂閱行為及事件防重見 [外掛聯動指南](automation.md)。
 

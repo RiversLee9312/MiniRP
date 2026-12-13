@@ -6,28 +6,29 @@
 [简体中文](../../../plugins/actions-assets.md) · [繁體中文](../../zh-TW/plugins/actions-assets.md) · [English](../../en/plugins/actions-assets.md) · [日本語](../../ja/plugins/actions-assets.md) · [한국어](../../ko/plugins/actions-assets.md) · **Español** · [Français](../../fr/plugins/actions-assets.md) · [Deutsch](../../de/plugins/actions-assets.md)
 <!-- /doc-languages -->
 
-Un complemento expone puntos de llamada mediante Action URL y recursos mediante Asset URL. Las herramientas que una Skill ofrece al modelo pueden referenciar una Action URL declarada. Cuando el complemento invoca la URL directamente, se aplica la autorización normal de Actions.
-
 <a id="topic-2"></a>
 
-## Actions
+## Actions & Hooks
 
-- URL de un Hook: `minirp://hooks/<packageName>/<id>`.
-- URL de un origen de eventos: `minirp://hooks/<packageName>/<id>`. Solo puede publicar el paquete que lo declara.
+Un Skill documentado expone un servicio TypeScript, incluso si solo lo usan otros plugins. El Stub contiene métodos que devuelven una Promise y Hooks de solo lectura que emiten eventos. Los manejadores locales son privados. El anfitrión comprueba los permisos en cada llamada y entrega.
 
-MiniRP genera URL `minirp://`. Las direcciones `minichat://` de paquetes firmados antiguos siguen siendo válidas; Actions reconoce el mismo origen con ambas formas. La identidad de un paquete de terceros sigue siendo su `packageName` y su certificado.
-- El suscriptor y el destinatario usan sus propios permisos. El anfitrión rellena `event.sender` con el nombre del paquete que inicia la llamada. `event.url` es la URL del Hook o del origen invocado y `event.name` vale `actions.invoke` o `actions.publish`, respectivamente.
-- Los recursos binarios se transmiten como referencias URL con nombre en `event.assets`. Al abrir la URL se verifican los permisos del receptor. Los argumentos JSON normales de los Hook usan la estructura de eventos del anfitrión correspondiente.
+Solo el propietario publica eventos. Los suscriptores asignan la URL a un manejador propio en `actions.subscriptions`. Una notificación admite hasta 16 URL de Assets con nombre. La Promise del método comunica los resultados y los errores.
 
-| API | Parámetros y resultado |
-| --- | --- |
-| `actions.invoke({url, assets?})` | Activa un Hook declarado por este u otro complemento. Devuelve `{accepted:true}` al entrar en la cola. Se rechaza si el destino no está disponible, la URL es inválida, faltan permisos sobre recursos o la cola está llena. |
-| `actions.publish({url, assets?})` | Publica un evento declarado por el propio paquete. Devuelve `{accepted:true, subscribers}` con el número de suscriptores que entraron en la cola. |
-| `actions.publishOutput({text, name?, mime?})` | Publica un resultado de texto en la Action de una herramienta de Skill. Hasta 8192 puntos de código Unicode devuelve `{output}`; para resultados mayores, `{asset_url, size, instruction}`. El nombre de archivo predeterminado es `tool-output.txt` y el tipo es `text/plain`. |
-| Parámetro `assets` | Tiene la forma `{report:"minirp://assets/com.example.notes/report"}` y admite hasta 16 URL con nombre por llamada. |
-| Action de plataforma | Los ajustes integrados pueden abrir `minirp://hooks/minirp.app/language`, `providers`, `models` y `plugins`; el cliente gestiona las rutas. |
+```ts
+import type { AsyncIterable } from "@minirp/plugin-sdk"
 
-Las Actions se entregan de forma asíncrona. Si hace falta respuesta, acuerde en el protocolo un segundo Hook u origen de eventos. Publique primero el Asset de datos y pase su URL al receptor. El reenvío anidado admite hasta 8 niveles.
+interface Reports {
+    refresh(): Promise<void>
+    readonly ready: AsyncIterable<number>
+}
+const reports = api.actions.stub<Reports>("minirp://actions/example.reports/reports")
+await reports.refresh()
+const latest = await reports.ready.current()
+const state = api.hooks.stateFlow(reports.ready)
+const events = api.hooks.sharedFlow(reports.ready)
+```
+
+[Skills](skills-settings.md) · [API](README.md) · [SDK](../../../../sdk/javascript/index.d.ts)
 
 <a id="topic-3"></a>
 
@@ -58,15 +59,18 @@ La Asset URL tiene la forma `minirp://assets/<packageName>/<id>`. Cada entrada d
 
 ### Observar cambios de un Asset
 
-En la declaración del Asset, establezca `listenable: true` y haga que `changeEvent` apunte a una Event URL declarada en `actions.events` del mismo paquete. Cada Asset tiene su propio origen de cambios. El suscriptor vincula la Event URL a su propia Hook URL en `actions.subscriptions`. El propietario puede suscribirse del mismo modo.
+En la declaración del Asset, establezca `listenable: true` y haga que `changeEvent` apunte a una Event URL declarada en `actions.events` del mismo paquete. Cada Asset tiene su propio origen de cambios. El suscriptor vincula esa URL en `actions.subscriptions` a una Action tipada de su propio Skill. El propietario puede suscribirse del mismo modo.
 
 ```json
 {
   "actions": {
     "events": ["notes-changed"],
-    "handlers": { "refresh": "refresh" },
+    "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
     "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": "minirp://hooks/com.example.notes/refresh"
+      "minirp://hooks/com.example.notes/notes-changed": {
+        "service": "minirp://actions/com.example.notes/notes",
+        "method": "refresh"
+      }
     }
   },
   "assets": [{
@@ -79,7 +83,7 @@ En la declaración del Asset, establezca `listenable: true` y haga que `changeEv
 
 El anfitrión entrega `asset.changed` tras confirmar una versión nueva de un Asset escribible. El propietario de un Asset dinámico puede llamar a `await api.assets.notifyChanged(api.assets.url("summary"))` después de actualizar los datos. Solo los Assets dinámicos declarados admiten avisos manuales. El anfitrión genera los eventos de este origen.
 
-El Hook recibe `url`, `source`, `sender`, `assets.asset` y `reason`. Una escritura tiene por motivo `write` e incluye el `size` del contenido nuevo. Una notificación dinámica tiene por motivo `invalidate`. El evento incluye la URL; al leerla se obtiene el contenido actual del escenario correspondiente. El anfitrión usa el escenario y el idioma vigentes en el momento del cambio. Solo reciben el evento los suscriptores autorizados a leer el Asset en ese escenario. La cola es limitada: se omite al suscriptor si su cola está llena. `notifyChanged` devuelve el número de suscriptores encolados.
+La Action recibe `url`, `source`, `sender`, `assets.asset` y `reason`. Una escritura tiene por motivo `write` e incluye el `size` del contenido nuevo. Una notificación dinámica tiene por motivo `invalidate`. El evento incluye la URL; al leerla se obtiene el contenido actual del escenario correspondiente. El anfitrión usa el escenario y el idioma vigentes en el momento del cambio. Solo reciben el evento los suscriptores autorizados a leer el Asset en ese escenario. La cola es limitada: se omite al suscriptor si su cola está llena. `notifyChanged` devuelve el número de suscriptores encolados.
 
 <a id="topic-6"></a>
 
@@ -119,11 +123,11 @@ El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el di
 
 ## Fondo de chat del escenario
 
-Declare una imagen, GIF o vídeo corto como Asset en el complemento firmado del escenario. El `presetId` del manifiesto debe coincidir con el UUID del escenario y su ámbito debe cubrirlo. El agente del escenario usa `preset-editing` y su `list_chat_backgrounds` para buscar el recurso y después `configure_chat_appearance` para configurar el fondo. Son habituales PNG, JPEG, WebP, GIF, MP4 y WebM. Los vídeos se reproducen en bucle sin sonido.
+Declare una imagen, GIF o vídeo corto como Asset en el complemento firmado del escenario. El `presetId` del manifiesto debe coincidir con el UUID del escenario y su ámbito debe cubrirlo. El agente del escenario usa `preset-editing` y su `catalog.library` para buscar el recurso y después `appearance.background_url` para configurar el fondo. Son habituales PNG, JPEG, WebP, GIF, MP4 y WebM. Los vídeos se reproducen en bucle sin sonido.
 
 El escenario almacena los ajustes en `appearance`. `background_url` es la Asset URL declarada y `background_blur` se activa por defecto. `theme_color` acepta `#RRGGBB` para sustituir el color del tema extraído del fondo. En imágenes animadas y vídeos se usa un fotograma de vista previa para mantener estable el color durante la reproducción. Una cadena vacía en `background_url` o `theme_color` borra el ajuste correspondiente. El desenfoque requiere Android 12 o posterior. El chat también ajusta el brillo al modo claro u oscuro. El recurso se exporta con su complemento.
 
-Añada `backgroundVariants` al Asset principal y use `square`, `landscape` y `portrait` para apuntar a identificadores de Asset del mismo complemento. Cada uno de los tres formatos es opcional. La aplicación elige según el área disponible y prefiere el cuadrado si las dimensiones son similares. Si falta la variante adecuada, usa el Asset principal. `list_chat_backgrounds` enumera las URL de las variantes en el campo `variants` del Asset principal. `background_url` siempre conserva la URL principal y las variantes referenciadas se empaquetan con el complemento.
+Añada `backgroundVariants` al Asset principal y use `square`, `landscape` y `portrait` para apuntar a identificadores de Asset del mismo complemento. Cada uno de los tres formatos es opcional. La aplicación elige según el área disponible y prefiere el cuadrado si las dimensiones son similares. Si falta la variante adecuada, usa el Asset principal. `catalog.library` enumera las URL de las variantes en el campo `variants` del Asset principal. `background_url` siempre conserva la URL principal y las variantes referenciadas se empaquetan con el complemento.
 
 ```json
 {
@@ -151,13 +155,9 @@ Añada `backgroundVariants` al Asset principal y use `square`, `landscape` y `po
 
 - `api.assets.describe(url)` devuelve el tipo MIME, el origen, el nombre y el tamaño conocido de un recurso autorizado.
 - `await api.text.encode(text, {encoding?})` devuelve `Uint8Array` y `await api.text.decode(bytes, {encoding?})` devuelve una cadena. Espere a que se resuelva la Promise antes de usar métodos de cadena como `.trim()`. Se admiten UTF-8, UTF-16LE y UTF-16BE; hasta 64 KiB por lectura y error ante secuencias inválidas. `await api.text.read(url, {encoding?, offset?, length?})` lee el texto por páginas y prioriza el extraído por el manejador del adjunto. Para archivos puede elegir la codificación según la marca de orden de bytes.
-- `api.image.metadata(url)` consulta las dimensiones y la información de formato disponible. `api.image.decode(url)` devuelve `AssetBody` e incluye `width`, `height` y `pixel_format:"rgba8"`. El flujo contiene bytes RGBA por filas. `api.image.encode(url, {format?, quality?})` codifica la imagen como PNG, JPEG o WebP. La decodificación y recodificación limitan el lado mayor a 2048 píxeles.
-- `api.media.videoMetadata(url)` consulta propiedades de vídeo. `api.media.decodeFrame(url, {start_ms?})` produce PNG. `api.media.decodeAudio(url, {start_ms?, duration_ms?})` extrae un segmento en PCM WAV de una pista de audio o vídeo. `api.media.encodeAudio` también permite exportar el mismo segmento como PCM WAV. `api.media.encodeVideo` produce MP4 H.264/AAC con los mismos parámetros temporales. Cada segmento dura 10 segundos por defecto, hasta un máximo de 30.
+- `api.media.ffmpeg(command)` · `api.media.ffprobe(command)` · `api.network.curl(command)` — Ejecuta FFmpeg y ffprobe en el host sin un espacio de trabajo Linux. Usa las URL de Assets autorizadas en los argumentos y declara las entradas y salidas.
+- `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}` → `{exit_code, stderr, asset_url, written_assets, bytes, output?}`
 - `api.pdf.metadata(url)` consulta los datos del documento, incluido el número de páginas. `api.pdf.renderPage(url, {page?})` renderiza una página como PNG; la numeración empieza en 1. `api.pdf.createPage(imageUrl)` genera un PDF de una página a partir de una imagen.
-
-La conversión devuelve un `AssetBody` que puede consumirse dentro de la llamada. Un manejador de Asset dinámico puede devolver `body` y la herramienta de Skill devolver la URL correspondiente mediante `returnType: "asset-url"`. Android usa las API del sistema para imágenes, audio y PDF y Media3 Transformer para MP4. El escritorio usa FFmpeg y Poppler en PATH y `img2pdf` para crear PDF. Se mantienen los límites de acceso a Asset, tamaño, duración y llamadas del complemento.
-
-`image.preview`, `media.decodeFrame` y `pdf.renderPage` aceptan `viewport` opcional y devuelven las dimensiones originales y las de salida real. Android decodifica por regiones y renderiza partes del PDF. En escritorio, FFmpeg recorta y Poppler renderiza. [Decodificación por regiones en Android](https://developer.android.com/reference/android/graphics/BitmapRegionDecoder) · [Renderizado parcial de PDF en Android](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page) · [Filtro crop de FFmpeg](https://ffmpeg.org/ffmpeg-filters.html#crop)
 
 El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre lenguajes y respeta el rango de la vista TypedArray. La generación dinámica admite hasta 128 MiB; `options` serializado, 8 KiB; cada llamada, 16 flujos abiertos; y los Asset, 8 niveles de anidación. Los identificadores abiertos caducan a los 5 minutos y liberan su plaza, incluso si no se han leído. Al actualizar o desinstalar el complemento propietario, el anfitrión revoca los identificadores antiguos abiertos por la aplicación.
 <a id="topic-9"></a>
@@ -166,7 +166,7 @@ El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre leng
 
 | API | Permiso | Parámetros y resultado |
 | --- | --- | --- |
-| `http.request` | `http` | `{url,method?,headers?,body?,timeout_ms?}` → `{status,headers,body}`. Admite GET, HEAD, POST, PUT, PATCH y DELETE; GET por defecto. El cuerpo de la solicitud admite 256 Ki caracteres y la respuesta UTF-8, 1 MiB. Tiempo de espera de 1 a 30 segundos, 15 por defecto. Las respuestas 3xx se devuelven normalmente. |
+| `network.curl` | `http` | Un origen HTTP(S) declarado por solicitud. Sin redirecciones automáticas, proxies ni rutas locales. Usa Secrets para las credenciales. |
 | `picker.media` | `picker` | `{type?}`, de tipo `image`, `video` o `both`. Android usa el selector de fotos del sistema. |
 | `picker.file` | `picker` | `{mimeTypes?}`, con tipo MIME concreto o comodín. Android usa el selector de documentos del sistema y el escritorio interactivo, el selector de archivos. |
 | `attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `assets.open`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
@@ -177,6 +177,6 @@ El tipo de adjunto declara `{id,name,mimeTypes,handler,thumbnail?}`. El manejado
 
 ## Bibliotecas de conocimiento
 
-Los plugins firmados declaran sus bibliotecas en `libraries`. `asset` y `entries` apuntan a Assets públicos. Indica los roles de Agent en `access.read` y `access.write`. `"*"` incluye todos los roles y una lista vacía no concede acceso. Si no se declara lectura, todos pueden leer. Si no se declara escritura, la biblioteca es de solo lectura. Para editar hacen falta permiso de lectura, un plugin habilitado en el ámbito y `"writable": true`. `search_library` indica qué se puede editar. Lee con `read_library_entry` y modifica con `write_library_entry`. Para textos largos, usa `grep` en `assets`. `cache_library_research` guarda páginas y resultados en su ámbito actual. Los hechos del mundo pertenecen a su Room o rama. EnvAgent puede modificarlos y editar el conocimiento del preset.
+Los plugins firmados declaran sus bibliotecas en `libraries`. `asset` y `entries` apuntan a Assets públicos. Indica los roles de Agent en `access.read` y `access.write`. `"*"` incluye todos los roles y una lista vacía no concede acceso. Si no se declara lectura, todos pueden leer. Si no se declara escritura, la biblioteca es de solo lectura. Para editar hacen falta permiso de lectura, un plugin habilitado en el ámbito y `"writable": true`. `query` indica qué se puede editar. Lee con `read_library_entry` y modifica con `write_library_entry`. Para textos largos, usa `grep` en `assets`. `cache_library_research` guarda páginas y resultados en su ámbito actual. Los hechos del mundo pertenecen a su Room o rama. EnvAgent puede modificarlos y editar el conocimiento del preset.
 
 Use `send_message` con el ID del agente en `to` para enviar instrucciones y `chat_send` para publicar en el chat. Ambas herramientas aceptan una lista de URL de Assets autorizados en `attachments` y conceden acceso de lectura.

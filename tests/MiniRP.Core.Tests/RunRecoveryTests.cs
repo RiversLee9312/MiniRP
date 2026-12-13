@@ -83,7 +83,7 @@ public sealed class RunRecoveryTests
                 before.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = input });
                 using var scripts = new MiniRP.Desktop.PluginScripts();
                 var request = await ExtensionTestFixtures.NextModel(before, scripts);
-                var call = ExtensionTestFixtures.CodeCall("set_value", new() { ["path"] = "subtitle", ["value"] = subtitle },
+                var call = ExtensionTestFixtures.CodeCall("exec", PresetScript.Edit("doc.subtitle = input.text;", new() { ["text"] = subtitle }),
                     JsonValues.ParseObject(request.GetString("body")), "staged-edit");
                 Reply(before, request, new() { ["tool_calls"] = new JsonArray(call) }, done: true);
                 request = await ExtensionTestFixtures.NextModel(before, scripts);

@@ -3,7 +3,7 @@
   "title": "MiniRP plugin manifest v2",
   "type": "object",
   "required": ["id", "packageName", "name", "apiVersion", "entry"],
-  "not": { "required": ["tools"] },
+  "not": { "anyOf": [{ "required": ["tools"] }, { "required": ["exports"] }, { "required": ["access"] }] },
   "properties": {
     "agentTemplates": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" } },
     "$schema": { "type": "string" },
@@ -14,15 +14,29 @@
     "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
     "i18n": { "$ref": "#/$defs/i18n" },
     "apiVersion": { "const": 2 },
-    "entry": { "type": "string", "pattern": "\\.m?js$", "description": "Package-relative entry. Use .js for a classic script or .mjs for an ES module with package-relative imports." },
+    "entry": { "type": "string", "pattern": "\\.m?[jt]s$", "description": "A draft .ts script or .mts module compiles to .js or .mjs during packaging. Signed archives only accept JavaScript entries." },
     "permissions": {
       "type": "array", "uniqueItems": true,
-      "items": { "enum": ["db", "harness.read", "harness.write", "http", "model", "picker", "secrets", "settings"] }
+      "items": { "enum": ["harness.read", "harness.write", "http", "model", "picker", "secrets", "workspace.execute"] }
     },
     "network": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
     "actions": {
       "type": "object",
       "properties": {
+        "services": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": {
+            "type": "object", "required": ["interface", "source"],
+            "properties": {
+              "source": { "type": "string", "pattern": "\\.m?ts$" },
+              "interface": { "type": "string", "pattern": "^[a-zA-Z_$][a-zA-Z0-9_$]*$" },
+              "hooks": { "type": "object", "readOnly": true, "description": "Compiler-generated stream field contracts in signed archives." },
+              "methods": { "type": "object", "readOnly": true, "description": "Compiler-generated method contracts in signed archives." }
+            },
+            "additionalProperties": false
+          }
+        },
         "handlers": {
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/id" },
@@ -32,7 +46,13 @@
         "subscriptions": {
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/event" },
-          "additionalProperties": { "$ref": "#/$defs/hook" }
+          "additionalProperties": {
+            "type": "object", "required": ["service", "method"], "additionalProperties": false,
+            "properties": {
+              "service": { "type": "string", "pattern": "^minirp://actions/[^/]+/[^/]+$" },
+              "method": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,63}$" }
+            }
+          }
         }
       },
       "additionalProperties": false
@@ -88,29 +108,28 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "description", "agents"],
+        "additionalProperties": false,
+        "required": ["name", "description", "access", "documentation", "service"],
         "properties": {
           "name": { "$ref": "#/$defs/id" },
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
           "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
-          "instructions": { "type": "string" },
-          "agents": { "type": "array", "minItems": 1, "items": { "enum": ["chat", "env", "preset", "search", "fetch", "temporary"] } },
-          "hooks": { "$ref": "#/$defs/hooks" },
-          "stateEntries": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
-          "cards": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["name", "description", "parameters", "handler"],
+          "important": { "type": "string", "maxLength": 512 },
+          "service": { "type": "string", "pattern": "^minirp://actions/[^/]+/[^/]+$" },
+          "documentation": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" },
+          "access": { "$ref": "#/$defs/skillAccess" },
+          "stateEntries": { "$ref": "#/$defs/skillReferences" },
+          "cards": { "$ref": "#/$defs/skillReferences" },
+          "assetResults": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "type": "string" } },
+          "display": {
+            "type": "object", "additionalProperties": {
+              "type": "object", "additionalProperties": false,
               "properties": {
-                "name": { "$ref": "#/$defs/id" },
-                "title": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
-                "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
-                "parameters": { "type": "object", "required": ["type"], "properties": { "type": { "const": "object" } } },
-                "presentation": { "$ref": "#/$defs/toolPresentation" },
-                "returnType": { "enum": ["json", "asset-url"], "default": "json" },
-                "handler": { "$ref": "#/$defs/hook" }
+                "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                "presentation": {
+                  "type": "object", "minProperties": 1, "additionalProperties": false,
+                  "properties": { "arguments": { "$ref": "#/$defs/id" }, "result": { "$ref": "#/$defs/id" } }
+                }
               }
             }
           }
@@ -134,6 +153,21 @@
     }
   },
   "$defs": {
+    "skillReferences": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+    "skillAccess": {
+                "type": "object", "additionalProperties": false, "minProperties": 1,
+                "properties": {
+                  "agents": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["chat", "env", "preset", "search", "fetch", "copilot", "plugin", "temporary", "title", "model-help", "media-description", "plugin-generation"] } },
+                  "plugins": {
+                    "type": "array", "minItems": 1, "uniqueItems": true,
+                    "items": { "oneOf": [
+                      { "enum": ["*", "same-signer"] },
+                      { "type": "object", "required": ["packageName", "signer"], "additionalProperties": false,
+                        "properties": { "packageName": { "type": "string" }, "signer": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } } }
+                    ] }
+                  }
+                }
+              },
     "libraryRoles": {
       "type": "array", "uniqueItems": true,
       "items": { "enum": ["*", "chat", "copilot", "env", "preset", "search", "fetch", "temporary", "plugin", "model-help", "title", "media-description", "plugin-generation"] }

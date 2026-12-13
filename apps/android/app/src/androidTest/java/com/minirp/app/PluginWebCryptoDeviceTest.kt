@@ -23,7 +23,7 @@ class PluginWebCryptoDeviceTest {
     fun anInstalledPluginUsesTheAndroidWebCryptoProvider() = runBlocking {
         val directory = temporary.newFolder()
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        val files = listOf("manifest.json", "index.js").associateWith { name ->
+        val files = listOf("manifest.library", "index.js").associateWith { name ->
             assets.open("web-crypto/$name").use { it.readBytes() }
         }
         val archive = writeSignedPlugin(directory.resolve("workspace"), UUID.randomUUID().toString(),

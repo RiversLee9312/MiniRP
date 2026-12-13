@@ -1,0 +1,290 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
+using AssetContent = MiniRP.Core.PluginRuntime.AssetContent;
+
+namespace MiniRP.Core;
+
+// Handles are local to one invocation. Only a grant records a persistent, recipient-bound URL.
+internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<string, string> recipient,
+    ContainerFS.GrantContext? grantContext = null) : IDisposable
+{
+    private const string Local = "minirp://assets/minirp.storage/open-";
+    private readonly Dictionary<string, LibraryDb> snapshots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenFile> handles = new(StringComparer.Ordinal);
+
+    private sealed class OpenFile(ContainerFS.Handle file, Mount? mount = null, WorkspaceFile? remote = null) : IDisposable
+    {
+        internal readonly Mount? Managed = mount;
+        internal readonly WorkspaceFile? Remote = remote;
+        internal readonly ContainerFS.Handle File = file;
+        internal readonly FileLease Lease = new(remote?.LockPath ?? file.Path, file.Access.HasFlag(ResourceAccess.Write));
+        internal LibraryDb? Database;
+        internal FileStream? Upload;
+        internal int Readers;
+        internal bool Closed;
+
+        internal void Discard()
+        {
+            if (Upload is not { } upload) return;
+            Upload = null;
+            upload.Dispose();
+            System.IO.File.Delete(upload.Name);
+        }
+
+        public void Dispose()
+        {
+            Closed = true;
+            try { Database?.Dispose(); }
+            finally
+            {
+                try { Discard(); }
+                finally
+                {
+                    Lease.Dispose();
+                    if (Remote is not null) System.IO.File.Delete(File.Path);
+                }
+            }
+        }
+    }
+
+    internal static bool Owns(string url) => url.StartsWith("minirp://assets/minirp.storage/", StringComparison.Ordinal);
+    private static ResourceAccess Rights(JsonObject args)
+    {
+        if (!args.ContainsKey("access")) return ResourceAccess.Read;
+        var result = ResourceAccess.None;
+        foreach (var item in args.GetArray("access"))
+            result |= JsonValues.GetText(item) switch
+            {
+                "read" => ResourceAccess.Read, "write" => ResourceAccess.Write, "ownership" => ResourceAccess.Ownership,
+                _ => throw new ArgumentException("Unknown resource right.")
+            };
+        return result != 0 ? result : throw new ArgumentException("Choose at least one access right.");
+    }
+
+    private OpenFile Open(string url, ContainerFS.Handle handle)
+    {
+        var opened = fs.Use(owner, handle, ResourceAccess.None, () => new OpenFile(handle));
+        handles.Add(url, opened);
+        return opened;
+    }
+
+    private OpenFile Resolve(string url, ResourceAccess access)
+    {
+        if (!handles.TryGetValue(url, out var file)) file = Open(url, fs.Resolve(owner, url, grantContext));
+        return Check(file, access);
+    }
+
+    private OpenFile Check(OpenFile opened, ResourceAccess access)
+    {
+        ObjectDisposedException.ThrowIf(opened.Closed, opened);
+        if (opened.Managed is not null || opened.Remote is not null)
+        {
+            if (!opened.File.Access.HasFlag(access)) throw new UnauthorizedAccessException("Missing file access.");
+            return opened;
+        }
+        return fs.Use(owner, opened.File, access, () => opened);
+    }
+
+    internal AssetContent Read(string url)
+    {
+        if (outputs.TryGetValue(url, out var output))
+            return new(output.Mime, new FileInfo(output.Path).Length, token => PluginAssetStore.ReadFile(output.Path, token));
+        var opened = Resolve(url, ResourceAccess.Read);
+        if (opened.Database != null || opened.Upload != null) throw new IOException("File in use.");
+        return new("application/octet-stream", new FileInfo(opened.File.Path).Length, ct => ReadChunks(opened, ct));
+    }
+
+    private async IAsyncEnumerable<byte[]> ReadChunks(OpenFile opened, [EnumeratorCancellation] CancellationToken ct)
+    {
+        Check(opened, ResourceAccess.Read);
+        if (opened.Database != null || opened.Upload != null) throw new IOException("File in use.");
+        Interlocked.Increment(ref opened.Readers);
+        try
+        {
+            await foreach (var chunk in PluginAssetStore.ReadFile(opened.File.Path, ct))
+            {
+                Check(opened, ResourceAccess.Read);
+                yield return chunk;
+            }
+        }
+        finally { Interlocked.Decrement(ref opened.Readers); }
+    }
+
+    internal async Task<JsonNode?> Call(string method, JsonObject args, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var url = args.GetString("url");
+        var path = args.GetString("path");
+        if (workspace is { } guest && method.StartsWith("containerFS.", StringComparison.Ordinal) &&
+            (url == guest.Url || workspaceFiles.ContainsKey(url)))
+            return await WorkspaceAccess(guest, method, args, ct);
+        if (method.StartsWith("containerFS.", StringComparison.Ordinal) &&
+            (volumes.TryGetValue(url, out var mount) || mountedFiles.TryGetValue(url, out mount)))
+            return AccessMount(mount, method, args);
+        switch (method)
+        {
+            case "storage.plugin": return fs.Container(owner);
+            case "containerFS.file":
+            case "containerFS.directory":
+                return fs.Get(owner, url, path, method == "containerFS.directory", args.GetBoolean("create"));
+            case "containerFS.list": return fs.List(owner, url, path);
+            case "containerFS.stat": return fs.Stat(owner, url);
+            case "containerFS.remove": fs.Change(owner, url, null); return null;
+            case "containerFS.move": fs.Change(owner, url, path); return null;
+            case "containerFS.open":
+                var local = Local + WorkspaceIds.New();
+                Open(local, fs.Open(owner, url, Rights(args)));
+                return local;
+            case "containerFS.close":
+                if (handles.Remove(url, out var closing)) closing.Dispose();
+                if (outputs.Remove(url, out var output)) File.Delete(output.Path);
+                return null;
+            case "assets.grant":
+                return fs.Grant(owner, Resolve(url, ResourceAccess.Ownership).File,
+                    recipient(args.GetString("recipient")), Rights(args), grantContext);
+            case "assets.revoke":
+                fs.Revoke(owner, Resolve(url, ResourceAccess.Ownership).File, args.GetString("grant"));
+                return null;
+        }
+        if (method.StartsWith("library.", StringComparison.Ordinal))
+        {
+            var file = Resolve(url, ResourceAccess.Read);
+            var flush = method == "library.commit" && file.Database?.IsWriting == true;
+            var result = Library(method[8..], file, args, ct);
+            if (flush && file.Remote is { } remote)
+            {
+                try
+                {
+                    // Close SQLite before streaming the committed file. This also
+                    // checkpoints any WAL and releases its write handle on Windows.
+                    file.Database!.Dispose();
+                    file.Database = null;
+                    await remote.Save(file.File.Path, ct);
+                    file.Database = new LibraryDb(file.File.Path, writable: true);
+                }
+                catch
+                {
+                    // Never expose an uncommitted local snapshot after a guest conflict.
+                    handles.Remove(url);
+                    file.Dispose();
+                    throw;
+                }
+            }
+            return result;
+        }
+        var opened = Resolve(url, ResourceAccess.Write);
+        if (opened.Managed is not null) throw new UnauthorizedAccessException("Use a Library transaction.");
+        if (opened.Database != null || opened.Readers != 0) throw new IOException("File in use.");
+        switch (method)
+        {
+            case "assets.writeStart":
+                if (opened.Upload != null) throw new IOException("A write is already in progress.");
+                opened.Upload = new FileStream(opened.File.Path + "." + WorkspaceIds.New() + ".tmp",
+                    FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+                break;
+            case "assets.writeChunk":
+                var chunk = args.GetArray("bytes");
+                if (chunk.Count > 65536 || opened.Upload is null) throw new IOException("Invalid Asset write.");
+                var data = new byte[chunk.Count];
+                for (var i = 0; i < data.Length; ++i) data[i] = chunk[i]!.GetValue<byte>();
+                await opened.Upload.WriteAsync(data, ct);
+                break;
+            case "assets.writeCommit":
+                var upload = opened.Upload ?? throw new IOException("No Asset write.");
+                await upload.DisposeAsync();
+                opened.Upload = null;
+                try { await Replace(opened, upload.Name, ct); }
+                finally { File.Delete(upload.Name); }
+                break;
+            case "assets.writeAbort": opened.Discard(); break;
+            default: throw new ArgumentException("Unknown storage operation.");
+        }
+        return null;
+    }
+
+    private JsonNode? Library(string method, OpenFile opened, JsonObject args, CancellationToken ct)
+    {
+        if (opened.Readers != 0 || opened.Upload != null) throw new IOException("File in use.");
+        if (method == "open")
+        {
+            if (opened.Database != null) throw new InvalidOperationException("Library already open.");
+            opened.Database = new LibraryDb(opened.File.Path, opened.File.Access.HasFlag(ResourceAccess.Write));
+            return opened.Database.Schema();
+        }
+        if (method == "close")
+        {
+            opened.Database?.Dispose();
+            opened.Database = null;
+            return null;
+        }
+        var db = opened.Database ?? throw new InvalidOperationException("Open the library first.");
+        return Transaction(method, db, args, ct, opened);
+    }
+
+    internal async Task<JsonNode?> Snapshot(string method, JsonObject args, Func<string, AssetContent> resolve, CancellationToken ct)
+    {
+        var url = args.GetString("url");
+        if (method == "close")
+        {
+            if (snapshots.Remove(url, out var closing)) closing.Dispose();
+            return null;
+        }
+        if (method == "open")
+        {
+            if (snapshots.ContainsKey(url)) throw new InvalidOperationException("Library already open.");
+            var image = await LibraryDb.ReadBytes(resolve(url), MessageAttachments.MaxAssetBytes, ct);
+            var library = LibraryDb.ReadImage(image);
+            try
+            {
+                var schema = library.Schema();
+                snapshots.Add(url, library);
+                return schema;
+            }
+            catch { library.Dispose(); throw; }
+        }
+        if (!snapshots.TryGetValue(url, out var db)) throw new InvalidOperationException("Open the library first.");
+        return Transaction(method, db, args, ct, null);
+    }
+
+    private JsonNode? Transaction(string method, LibraryDb db, JsonObject args, CancellationToken ct, OpenFile? opened)
+    {
+        try
+        {
+            switch (method)
+            {
+                case "begin":
+                    if (opened?.Managed is not null && args.GetString("mode") == "versionchange")
+                        throw new UnauthorizedAccessException("The host manages this schema.");
+                    db.Begin(args.GetArray("stores").Select(s => JsonValues.GetText(s)), args.GetString("mode"), args.GetInt32("version"));
+                    break;
+                case "commit":
+                    ct.ThrowIfCancellationRequested();
+                    if (opened is null || opened.Managed is not null || opened.Remote is not null)
+                    {
+                        if (opened?.Managed is { } mount && db.IsWriting) mount.Commit(db);
+                        else db.Commit();
+                        return db.Schema();
+                    }
+                    return fs.Use(owner, opened.File, ResourceAccess.Read, () => { db.Commit(); return db.Schema(); });
+                case "abort": db.Abort(); break;
+                default:
+                    if (opened?.Managed is { } managed && method is not ("get" or "scan" or "count") &&
+                        !(method == "put" && managed.Keys.Contains(args.GetString("key"))))
+                        throw new UnauthorizedAccessException("Update a declared state key with put.");
+                    return LibraryDb.Operation(db, method, args, ct);
+            }
+            return null;
+        }
+        catch { db.Abort(); throw; }
+    }
+
+    public void Dispose()
+    {
+        foreach (var library in snapshots.Values) library.Dispose();
+        snapshots.Clear();
+        foreach (var file in handles.Values) file.Dispose();
+        handles.Clear();
+        foreach (var output in outputs.Values) File.Delete(output.Path);
+        outputs.Clear();
+    }
+}

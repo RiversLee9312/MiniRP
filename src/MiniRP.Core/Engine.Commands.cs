@@ -50,6 +50,7 @@ public sealed partial class Engine
                 break;
             case "rename":
                 RequireActiveChat(input);
+                roomAgentMail?.CancelTitle();
                 await UpdateRoomTitle(Workspace, input.GetString("name"), "manual", replaceManual: true, token);
                 break;
             case "save_prompt": UpdateAgentPrompt(input); break;
@@ -112,9 +113,6 @@ public sealed partial class Engine
     {
         switch (operation)
         {
-            case "_container_available":
-                containers.EnableWarmStart();
-                return true;
             case "_curl_available":
                 curlAvailable = true;
                 return true;

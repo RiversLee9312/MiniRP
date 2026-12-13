@@ -24,7 +24,7 @@ public sealed partial class Engine
                 tools.AddNode(EnsembleConversation.ParticipationTool());
                 tools.AddNode(EnsembleConversation.JoinTool());
                 tools.AddNode(EnsembleConversation.LeaveTool());
-                tools.AddNode(Tools.Define("show_chat", "Show the player a chat they are currently able to participate in.", new()
+                tools.AddNode(Tools.Define("show_chat", "Follow the current scene in a shared chat where the player is present. This changes the camera without changing membership.", new()
                     { ["chat"] = Tools.String() }, "chat"));
             }
             return new("ensemble-chats", "Play the player character in this room and ask for important decisions.", tools,
@@ -186,14 +186,15 @@ public sealed partial class Engine
             if (result.GetBoolean("changed"))
             {
                 responseState.MarkRoomEffect();
-                if (join) Show(chat);
-                else if (Scene == chat) Show("");
-                else
+                if (!join && Scene == chat) Show("");
+                else if (!join || Scene == chat)
                 {
                     history.RecordView(Scene, "copilot_location");
                     world.Save();
                 }
             }
+            // Joining an already occupied location can still move the camera.
+            if (join && CanRead(chat)) Show(chat);
             return result;
         }
 
@@ -210,14 +211,22 @@ public sealed partial class Engine
 
         private JsonObject Show(string chat)
         {
-            if (Scene != chat)
+            var changed = Scene != chat;
+            if (changed)
             {
                 state["scene"] = chat;
                 history.RecordView(chat, "copilot_scene");
                 world.Save();
-                if (following) engine.EmitEnsembleChat(ensemble!, chat, "", camera: true);
-                EmitState();
             }
+            // Rejoin the live camera from a manually selected conversation, including
+            // a debug chat. A minimized room overview stays on its overview.
+            var resume = !following && chat.Length > 0 && engine.activeEnsembleChat.Length > 0;
+            if (resume || changed && following)
+            {
+                following = true;
+                engine.EmitEnsembleChat(ensemble!, chat, "", camera: true, refocus: resume);
+            }
+            if (changed) EmitState();
             return new() { ["shown"] = true, ["chat"] = chat };
         }
 
@@ -241,8 +250,9 @@ public sealed partial class Engine
             }
             else
             {
-                if (!privateAudience && (Scene.Length == 0 || !CanRead(Scene))) Show(chat);
-                engine.PostEnsembleMessage(chat, ensemble.Post(chat, PlayerId, "user", text, copilot: true, privateAudience: privateAudience));
+                var message = ensemble.Post(chat, PlayerId, "user", text, copilot: true, privateAudience: privateAudience);
+                engine.PostEnsembleMessage(chat, message);
+                if (!privateAudience && chat != Scene) Show(chat);
             }
             ended = !responseState.IsActive;
             var result = new JsonObject { ["sent"] = true, ["chat"] = chat };

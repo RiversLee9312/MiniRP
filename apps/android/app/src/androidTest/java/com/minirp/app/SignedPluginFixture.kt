@@ -1,12 +1,32 @@
 package com.minirp.app
 
 import com.minirp.app.core.PluginSigner
+import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
+
+internal fun fixtureManifest(directory: File, json: String): ByteArray {
+    directory.mkdirs()
+    val file = File.createTempFile("fixture", ".library", directory)
+    try {
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("PRAGMA application_id = 0x4D52504C")
+            db.version = 1
+            db.execSQL("CREATE TABLE stores(name TEXT PRIMARY KEY, options TEXT, next_key INTEGER)")
+            db.execSQL("INSERT INTO stores VALUES('manifest','{}',1)")
+            db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY,store TEXT,key TEXT,original TEXT,value TEXT)")
+            db.execSQL("INSERT INTO records VALUES(1,'manifest','S0072006F006F0074',?,?)",
+                arrayOf(JSONObject.quote("root"), json))
+        }
+        return file.readBytes()
+    } finally {
+        SQLiteDatabase.deleteDatabase(file)
+    }
+}
 
 internal fun writeSignedPlugin(
     workspace: File,

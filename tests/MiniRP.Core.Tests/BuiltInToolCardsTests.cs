@@ -12,10 +12,12 @@ public sealed class BuiltInToolCardsTests
     {
         var source = Path.Combine(TestWorkspace.Root, "src", "MiniRP.Core");
         var tools = Directory.EnumerateFiles(source, "*.cs", SearchOption.TopDirectoryOnly)
-            .SelectMany(path => Regex.Matches(File.ReadAllText(path), "\\bDefine\\(\"([a-z_]+)\""))
+            .SelectMany(path => Regex.Matches(File.ReadAllText(path), "\\bDefine\\(\"([A-Za-z_]+)\""))
             .Select(match => match.Groups[1].Value)
             .Concat(["activate_skill", "plugin_state_read", "plugin_card_show"])
             .ToHashSet(StringComparer.Ordinal);
+        // These labels remain readable on previously recorded traces only.
+        tools.UnionWith(["append_item", "assign_agent_template", "configure_chat_appearance", "configure_copilot", "configure_date", "configure_env_chat", "configure_experience", "edit_agent_template", "inspect_preset", "list_agent_templates", "list_chat_backgrounds", "read_agent_template", "remove_item", "set_character_avatar", "set_value"]);
         var catalog = AgentLanguage.ReadLabels("AgentToolNames");
         CollectionAssert.AreEquivalent(tools.ToArray(), catalog.Select(tool => tool.Key).ToArray());
         foreach (var name in tools)

@@ -93,9 +93,12 @@ internal fun PluginsScreen(
             onDismissRequest = ::discard,
             title = { Text(plugin.name) },
             text = {
+                val permissions = plugin.permissions.map { permission ->
+                    if (permission == "workspace.execute") stringResource(R.string.permission_workspace_execute) else permission
+                }
                 Text(
                     (listOf(plugin.packageName, plugin.signer) +
-                            plugin.permissions +
+                            permissions +
                             plugin.network)
                         .filter(String::isNotBlank)
                         .joinToString("\n")
@@ -200,6 +203,14 @@ internal fun PluginDetailsScreen(
             }
         }
         if (!plugin.builtIn) {
+            if (plugin.availableIn(state.preset) && plugin.signer.isNotBlank() &&
+                "secrets" in plugin.permissions && "http" in plugin.permissions) {
+                item(key = "credentials") {
+                    PluginCredentialEditor(plugin.generation, enabled) { config, done ->
+                        update { model.plugins.configureCredential(plugin, config, done) }
+                    }
+                }
+            }
             declaredSettingsRows(
                 state.pluginSettings.filter { it.plugin == plugin.id },
                 state,

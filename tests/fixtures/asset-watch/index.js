@@ -1,3 +1,8 @@
+
+
+
+
+
 let value = "before";
 let received = null;
 
@@ -9,7 +14,7 @@ globalThis.handlers = {
         const url = api.assets.url("current");
         const metadata = await api.assets.describe(url);
         let reserved = false;
-        try { await api.actions.publish({ url: metadata.changeEvent }); }
+        try { await api.hooks.source("minirp://actions/test.asset_watch/updates")["current-changed"].emit({}); }
         catch { reserved = true; }
         value = value === "before" ? "after" : "before";
         const result = await api.assets.notifyChanged(url);
@@ -26,3 +31,9 @@ globalThis.handlers = {
         return api.text.encode(JSON.stringify({ received }));
     },
 };
+
+globalThis.services = {
+    updates: {
+        grant: (input, api) => globalThis.handlers.grant({arguments: input}, api),
+    },
+}

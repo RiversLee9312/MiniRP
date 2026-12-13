@@ -18,7 +18,7 @@ Ist ein Einstieg eingerichtet, erscheint auf der Android-Startseite „Neues Ges
 
 ## Datumsquelle wählen
 
-Teile PresetAgent mit, wie das Datum fortschreiten soll, etwa „Folge dem realen Datum“ oder „Beginne am 29. Februar 2032 und lass das Plugin am Ende jedes Akts einen Tag weiterschalten“. Mit `configure_date` speichert PresetAgent die Datumsquelle und das Startdatum für neue Rooms.
+Teile PresetAgent mit, wie das Datum fortschreiten soll, etwa „Folge dem realen Datum“ oder „Beginne am 29. Februar 2032 und lass das Plugin am Ende jedes Akts einen Tag weiterschalten“. Mit `date_mode` speichert PresetAgent die Datumsquelle und das Startdatum für neue Rooms.
 
 - **Reales Datum** folgt dem lokalen Kalender des Geräts. Das ist die Voreinstellung für neue Vorlagen.
 - **Vom Plugin gesteuertes Datum:** Jeder Room speichert ein eigenes Datum. Plugins lesen und schreiben es über Harness. Beim erneuten Öffnen, Verzweigen, Exportieren und Importieren bleibt die jeweilige Zeitlinie erhalten. Bestehende Vorlagen behalten ihre simulierten Daten.

@@ -22,7 +22,7 @@ if (fixture) {
   await mkdir(source);
   await copyFile(join(repo, "assets/branding/launcher.png"), join(source, "scene.png"));
   await writeFile(join(source, "index.js"), "");
-  await writeFile(join(source, "manifest.json"), JSON.stringify({
+  await writeFile(join(root, "source.json"), JSON.stringify({
     id: "background-fixture", name: "Wallpaper fixture", packageName: "test.appearance",
     apiVersion: 2, presetId: preset, entry: "index.js",
     assets: [{ id: "still", type: "file", path: "scene.png", mimeType: "image/png" }],
@@ -30,7 +30,7 @@ if (fixture) {
   const env = { ...process.env, MINIRP_SIGNING_PASSWORD: randomUUID() };
   const tool = join(repo, "sdk/MiniRP.Plugin.Tool");
   const cert = join(root, "fixture.pfx");
-  for (const args of [["certificate", cert], ["pack", source, cert, bundle]])
+  for (const args of [["library", "import", "manifest", join(root, "source.json"), join(source, "manifest.library")], ["certificate", cert], ["pack", source, cert, bundle]])
     execFileSync("dotnet", ["run", "--project", tool, "--", ...args], { env, stdio: "pipe" });
 }
 await writeFile(join(root, "presets", preset + ".json"), JSON.stringify({

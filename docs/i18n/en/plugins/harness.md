@@ -18,7 +18,6 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 | --- | --- | --- |
 | `harness.listPresets` | `harness.read` | `{offset?,limit?}` → `[{id,name}]`。 |
 | `harness.listChats` | `harness.read` | `{preset?,room?,offset?,limit?}` → chats in an ordinary preset, or `[{id,name,members}]` in an ensemble Room. `members` contains character IDs. |
-| `harness.getPreset` | `harness.read` | `{preset?}` → preset configuration JSON. |
 | `harness.readChat` | `harness.read` | `{preset?,room?,chat?,offset?,limit?}` → `{id,room,preset,name,messages}`. Ensemble messages can include `participant` and `speaker`. |
 | `harness.listRooms` | `harness.read` | `{preset?,offset?,limit?}` → Rooms in the preset, `[{id,name}]`. An ordinary preset’s Room and Chat share an ID. |
 | `harness.readRoom` | `harness.read` | `{preset?,room?,offset?,limit?}` → `{id,preset,name,chats}`, where `chats` lists the Chats in that Room. |
@@ -34,9 +33,7 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 | `harness.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → insert a system message while an ordinary agent is generating, returning `{accepted:true}`. When idle, queue it for the history. For `chat` in an ensemble, target one character with `participant` or notify the room with `room`. |
 | `harness.renameChat` | `harness.write` | `{room?,chat?,name}` → manually update the title of an ordinary Chat or a specified Chat in an ensemble Room. |
 | `harness.renameRoom` | `harness.write` | `{room?,name}` → manually update a Room title. |
-| `harness.generateTitle` | `harness.write` | `{chat?}` → ask EnvAgent to rename the current room with the `world-state` skill’s `set_room_title` tool. |
-| `harness.setSearchMode` | `harness.write` | `{chat?,enabled}` → update the current preset’s agent search toggle. |
-| `harness.setPrompt` | `harness.write` | `{chat?,agent?,text}` → save the agent’s system prompt, up to 16,000 characters. Also supports `search`, `fetch` and `title`. |
+| `harness.generateTitle` | `harness.write` | `{chat?}` → Request a title for the active conversation. For a regular chat, TitleAgent reads only the ChatAgent session and uses the first available model assigned to Title, Chat or World, in that order. For an ensemble, EnvAgent updates the Room title through `set_room_title` in `world-state`. |
 | `harness.branchChat` | `harness.write` | `{chat?,block}` → branch from the ID of a user message with a checkpoint and replay that message. |
 | `harness.createTemporarySession` | `harness.write` | `{}` → `{id}`. Create an in-memory session using the current Chat model. It does not appear in the session list. Host-wide limit: 16. |
 | `harness.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Run in the plugin’s own temporary session, retaining earlier context from that session. |

@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP ला ही कृती पूर्ण करता आली नाही.</string>
     <string name="provider_authorization_failed">सेवा पुरवठादाराने विनंती नाकारली. API की आणि मॉडेलचा अॅक्सेस तपासा.</string>
     <string name="compaction_failed">संदर्भ संक्षिप्त करण्याची प्रक्रिया पूर्ण झाली नाही. मूळ इतिहास जतन केला आहे.</string>
+    <string name="core_error_title_model">शीर्षक तयार करण्यासाठी मॉडेल कॉन्फिगर करा.</string>
+    <string name="core_error_world_title_model">खोलीचे शीर्षक तयार करण्यासाठी जगाचे मॉडेल कॉन्फिगर करा.</string>
 </resources>

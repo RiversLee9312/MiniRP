@@ -75,11 +75,18 @@ class NativeAssetWatchTest {
                         return CodeModeFixture.delta("watch-${round.get()}", name, args)
                     }
                     fun activate(name: String) = call("activate_skill", JSONObject().put("name", name))
-                    fun watching() = JSONObject(messages.last { it.optString("role") == "tool" }.getString("content"))
-                        .getBoolean("watching")
+                    fun watching(): Boolean {
+                        val results = messages.filter { it.optString("role") == "tool" }.map { it.getString("content") }
+                        val result = JSONObject(results.last())
+                        check(result.has("watching")) {
+                            results.mapNotNull { runCatching { JSONObject(it).optString("error") }.getOrNull() }
+                                .filter(String::isNotEmpty).joinToString(" / ").take(500)
+                        }
+                        return result.getBoolean("watching")
+                    }
                     val delta = if (names.isEmpty()) JSONObject().put("content", "Watch fixture") else when (round.getAndIncrement()) {
                         0 -> activate("asset-watch-probe-updates")
-                        1 -> call("plugin_asset-watch-probe_grant", JSONObject())
+                        1 -> call("grant", JSONObject())
                         2 -> activate("assets")
                         3 -> call("watch_asset", JSONObject().put("url", url))
                         4 -> {
@@ -135,7 +142,7 @@ class NativeAssetWatchTest {
     private suspend fun withWatchPlugin(run: suspend (CoreClient) -> Unit) {
         val directory = temporary.newFolder()
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        val files = listOf("manifest.json", "index.js").associateWith { name ->
+        val files = listOf("manifest.library", "index.js", "guide.library").associateWith { name ->
             assets.open("asset-watch/$name").use { it.readBytes() }
         }
         val archive = writeSignedPlugin(directory.resolve("workspace"), UUID.randomUUID().toString(),

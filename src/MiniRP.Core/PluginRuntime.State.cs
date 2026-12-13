@@ -52,52 +52,6 @@ internal sealed partial class PluginRuntime
             throw new InvalidDataException("A skill referenced an unknown or duplicate " + name + " ID.");
     }
 
-    private JsonObject State(PluginPackage package, JsonObject environment, JsonObject args, bool write)
-    {
-        lock (PackageGate) return StateInCurrentPackage(package, environment, args, write);
-    }
-
-    private JsonObject StateInCurrentPackage(PluginPackage package, JsonObject environment, JsonObject args, bool write)
-    {
-        RequireScope(package, environment.GetString("preset"));
-        var key = args.GetString("key");
-        var declaration = FindDeclaration(package, "stateEntries", "key", key);
-        var scope = declaration.GetString("scope");
-        using var db = new MemoryDb(ScopedDatabase("structured", package.StorageKey, environment, scope));
-        var row = db.Query("SELECT content,revision FROM entries WHERE key=?", key).FirstOrDefault();
-        var previous = row is null ? (JsonObject)declaration.GetObject("initial").DeepClone() : JsonValues.ParseObject(row["content"]);
-        var revision = row is null ? 0 : int.Parse(row["revision"], System.Globalization.CultureInfo.InvariantCulture);
-        var value = previous;
-        if (write)
-        {
-            if (args.GetInt32("expected_revision", -1) != revision)
-                throw new InvalidOperationException("State changed. Read the entry and use its current revision.");
-            if (args["value"] is not JsonObject next || JsonValues.Serialize(next).Length > 32768)
-                throw new ArgumentException("State value must be a JSON object up to 32,768 characters.");
-            if (!JsonNode.DeepEquals(previous, next))
-            {
-                value = (JsonObject)next.DeepClone();
-                var changed = new JsonObject { ["name"] = "state.changed", ["key"] = key,
-                    ["scope"] = scope, ["revision"] = checked(revision + 1), ["value"] = value.DeepClone(),
-                    ["previous"] = previous, ["package"] = package.PackageName, ["signer"] = package.Signer };
-                var nextEnvironment = (JsonObject)environment.DeepClone();
-                var handler = package.Bind(declaration.GetString("onChange"));
-                // Reserve a queue slot before committing so backpressure cannot lose a revision.
-                var committed = handler.Length == 0 ? null : new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                if (committed is not null && !EnqueueRoute(package, handler, changed, nextEnvironment, committed.Task))
-                    throw new InvalidOperationException("Plugin event queue is full. The state was not changed.");
-                try
-                {
-                    revision = db.Write(key, JsonValues.Serialize(value), revision).GetInt32("revision");
-                    committed?.SetResult(true);
-                }
-                finally { committed?.TrySetResult(false); }
-                stateChanged?.Invoke(changed);
-            }
-        }
-        return new() { ["key"] = key, ["value"] = value, ["revision"] = revision, ["scope"] = scope };
-    }
-
     private static JsonNode FindDeclaration(PluginPackage package, string kind, string key, string id) =>
         package.Manifest.GetArray(kind).FirstOrDefault(item => item.GetString(key) == id) ??
         throw new ArgumentException("The plugin does not declare this " + kind + " entry.");
@@ -116,7 +70,7 @@ internal sealed partial class PluginRuntime
         var package = catalog.Current.FirstOrDefault(item => item.Id == parts[0]);
         if (package is null || !Available(package, environment.GetString("preset")) ||
             !package.Manifest.GetArray("skills").Any(skill =>
-                skill.GetArray("agents").Any(role => JsonValues.GetText(role) == agent) &&
+                PluginRpc.AllowsAgent(skill.GetObject("access"), agent) &&
                 skill.GetArray("stateEntries").Any(item => JsonValues.GetText(item) == entry))) return null;
         var declaration = FindDeclaration(package, "stateEntries", "key", entry);
         var scope = declaration.GetString("scope");
@@ -129,13 +83,13 @@ internal sealed partial class PluginRuntime
         }
         else if (parts.Length != 2) return null;
         if (DatabaseScope(environment, scope).Length == 0) return null;
-        return State(package, environment, new() { ["key"] = entry }, false);
+        return State(package, environment, new() { ["key"] = entry });
     }
 
     private JsonObject Card(PluginPackage package, string id, JsonObject environment, string? locale = null)
     {
         var card = FindDeclaration(package, "cards", "id", id);
-        var state = card.GetString("state") is { Length: > 0 } key ? State(package, environment, new() { ["key"] = key }, false) : new JsonObject();
+        var state = card.GetString("state") is { Length: > 0 } key ? State(package, environment, new() { ["key"] = key }) : new JsonObject();
         locale ??= environment.GetString("locale");
         var title = package.Localization?.Text(card, "title", locale) ?? card.GetString("title");
         var data = JsonValues.Clone(state["value"]) as JsonObject;

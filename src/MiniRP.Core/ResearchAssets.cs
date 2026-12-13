@@ -11,10 +11,10 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     internal const string Index = "research_assets";
     internal const string Library = PresetKnowledge.Prefix + "research";
     private const string Prefix = "minirp://assets/minirp.base/research-";
-    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly UTF8Encoding Utf8 = ResearchLibrary.Utf8;
     private sealed record Document(bool Page, JsonObject Metadata, byte[] Bytes);
     private readonly Dictionary<string, Document> drafts = new(StringComparer.Ordinal);
-    private readonly string preset = WorkspaceIds.Require(workspace.PresetId);
+    private readonly ResearchLibrary content = new(workspace.Root, WorkspaceIds.Require(workspace.PresetId));
     public bool Changed { get; private set; }
     internal static bool NeedsMigration(JsonObject state) => state.GetObject("pages").Any(item => item.Value is JsonObject) ||
         state.GetObject("search_cache").Any(item => item.Value is JsonArray results && results.Any(result => result is JsonObject));
@@ -34,7 +34,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             JsonObject metadata;
             try
             {
-                metadata = record.GetObject("metadata");
+                metadata = content.Metadata(record, ct);
                 if (!page && !metadata.ContainsKey("title")) metadata = DocumentAt(entry.Key);
             }
             catch (IOException) { continue; }
@@ -93,7 +93,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     public static string PathFor(string root, string preset, string hash) =>
         Path.Combine(root, Area, WorkspaceIds.Require(preset), ValidHash(hash));
 
-    private static string ValidHash(string hash) =>
+    internal static string ValidHash(string hash) =>
         hash.Length == 64 && hash.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0
             ? hash : throw new InvalidDataException("Invalid research Asset hash.");
 
@@ -142,9 +142,9 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         if (item is not null)
             return new(Mime(item.Page), item.Bytes.Length, ct => PluginRuntime.ReadBytes(item.Bytes, ct),
                 Name: Name(item.Page, item.Metadata), Writable: true);
-        var (record, path) = Stored(url);
+        var record = Stored(url);
         var page = record.GetBoolean("page");
-        return PluginRuntime.OpenSample(path, Mime(page), Name(page, record.GetObject("metadata"))) with { Writable = true };
+        return content.Asset(record.GetString("hash"), Mime(page), Name(page, record.GetObject("metadata")), writable: true);
     }
 
     internal JsonObject? Published(string url) => IsUrl(url) ? Record(url)?.DeepClone().AsObject() : null;
@@ -153,7 +153,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     {
         var page = record.GetBoolean("page");
         var name = Name(page, record.GetObject("metadata"));
-        return PluginRuntime.OpenSample(PathFor(root, preset, record.GetString("hash")), Mime(page), page ? name + ".md" : name);
+        return new ResearchLibrary(root, preset).Asset(record.GetString("hash"), Mime(page), page ? name + ".md" : name, writable: false);
     }
 
     private static string Mime(bool page) => page ? "text/markdown" : "application/json";
@@ -163,9 +163,10 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     {
         var url = document.GetString("asset_url");
         if (!Contains(url)) url = Draft(document, page);
-        var item = Read(url);
-        if (item.Page != page) throw new ArgumentException("The research Asset has a different document type.");
-        if (drafts.ContainsKey(url)) Store(url, item);
+        var draft = GetDraft(url);
+        if ((draft?.Page ?? Stored(url).GetBoolean("page")) != page)
+            throw new ArgumentException("The research Asset has a different document type.");
+        if (draft is not null) Store(url, draft);
         return url;
     }
 
@@ -199,7 +200,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             item = item with { Metadata = SearchMetadata(record) };
         }
         ct.ThrowIfCancellationRequested();
-        Write(url, item with { Bytes = bytes });
+        Write(url, item with { Bytes = bytes }, ct);
         return new() { ["url"] = url, ["changes"] = changes, ["size"] = bytes.Length };
     }
 
@@ -218,8 +219,8 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     private Document Read(string url)
     {
         if (GetDraft(url) is { } draft) return draft;
-        var (item, path) = Stored(url);
-        return new(item.GetBoolean("page"), item.GetObject("metadata"), File.ReadAllBytes(path));
+        var item = Stored(url);
+        return new(item.GetBoolean("page"), content.Metadata(item, default), content.Read(item.GetString("hash")));
     }
 
     private Document? GetDraft(string url)
@@ -228,51 +229,26 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         return drafts.GetValueOrDefault(url);
     }
 
-    private (JsonObject Record, string Path) Stored(string url)
-    {
-        if (Record(url) is not { } item) throw new FileNotFoundException("This research Asset is unavailable.");
-        var path = PathFor(workspace.Root, preset, item.GetString("hash"));
-        var file = new FileInfo(path);
-        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new FileNotFoundException("This research Asset is unavailable.");
-        if (file.Length > MessageAttachments.MaxAssetBytes) throw new InvalidDataException("Research Asset is too large.");
-        return (item, path);
-    }
+    private JsonObject Stored(string url) => Record(url) ?? throw new FileNotFoundException("This research Asset is unavailable.");
 
-    private void Write(string url, Document document)
+    private void Write(string url, Document document, CancellationToken ct)
     {
         if (Record(url) is not null)
-            Store(url, document);
+            Store(url, document, ct);
         else
             drafts[url] = document;
     }
 
-    private void Store(string url, Document document)
+    private void Store(string url, Document document, CancellationToken ct = default)
     {
-        var digest = new Sha256Digest();
-        digest.BlockUpdate(document.Bytes, 0, document.Bytes.Length);
-        var hash = Finish(digest);
-        var file = PathFor(workspace.Root, preset, hash);
-        if (!File.Exists(file))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var staged = file + "." + JsonValues.NewId() + ".tmp";
-            try
-            {
-                File.WriteAllBytes(staged, document.Bytes);
-                try { File.Move(staged, file); }
-                catch (IOException) when (File.Exists(file))
-                {
-                    // Another search already published this immutable payload.
-                }
-            }
-            finally { File.Delete(staged); }
-        }
-        state[Index] ??= new JsonObject();
+        var hash = Hash(document.Bytes);
         var record = new JsonObject
         {
             ["hash"] = hash, ["page"] = document.Page, ["metadata"] = document.Metadata.DeepClone()
         };
+        content.Store(hash, document.Bytes, record, ct);
         shared?.Set(Index, url, record);
+        state[Index] ??= new JsonObject();
         state[Index]![url] = record;
         drafts.Remove(url);
         Changed = true;
@@ -285,7 +261,14 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         ["snippet"] = document.GetString("snippet")
     };
 
-    private static string Finish(Sha256Digest digest)
+    internal static string Hash(byte[] bytes)
+    {
+        var digest = new Sha256Digest();
+        digest.BlockUpdate(bytes, 0, bytes.Length);
+        return Finish(digest);
+    }
+
+    internal static string Finish(Sha256Digest digest)
     {
         var hash = new byte[digest.GetDigestSize()];
         digest.DoFinal(hash, 0);

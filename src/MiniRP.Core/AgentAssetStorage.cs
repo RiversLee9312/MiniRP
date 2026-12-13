@@ -72,8 +72,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
         "Use text_edit or bin_patch to change a writable file, or container.import_asset to fill an empty file.";
 
     internal static JsonArray Definitions() => new(
-        Tools.Define("create_asset", "Create a writable Asset from UTF-8 text, an existing Asset URL, or empty content.",
-            new() { ["name"] = Tools.String(), ["mime"] = Tools.String(), ["text"] = Tools.String(), ["source_url"] = Tools.String() }, "name"),
+        Tools.Define("create_asset", "Create a writable Asset from text (default UTF-8), an existing Asset URL, or empty content.",
+            new() { ["name"] = Tools.String(), ["mime"] = Tools.String(), ["text"] = Tools.String(), ["encoding"] = Tools.String(), ["source_url"] = Tools.String() }, "name"),
         Tools.Define("list_assets", "List files owned by this session.",
             new() { ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }),
         Tools.Define("rename_asset", "Change the download filename of an owned Asset.",
@@ -93,7 +93,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
                     if (args.ContainsKey("text")) throw new ArgumentException("Supply either text or a source Asset URL.");
                     return await Create(args, openSource(source, new()), ct);
                 }
-                var value = Encoding.UTF8.GetBytes(args.GetString("text"));
+                var value = AssetText.Named(args.GetString("encoding", "utf-8")).GetBytes(args.GetString("text"));
                 return await Create(args, new(args.ContainsKey("text") ? "text/plain" : "application/octet-stream",
                     value.Length, token => PluginRuntime.ReadBytes(value, token)), ct);
             case "list_assets":

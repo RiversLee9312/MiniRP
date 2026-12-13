@@ -39,10 +39,16 @@ internal sealed partial class WorkspaceTransfer
             ReadSessionReferences(snapshot, contents, ct);
         }
 
-        foreach (var hash in contents.ContainerChunks)
+        foreach (var hash in contents.ContainerChunks.Keys)
             CopyBlob(AgentContainer.Blob(workspace.Root, workspace.PresetId, hash), AgentContainer.Blob(workspace.Root, target, hash));
+        var research = new ResearchLibrary(workspace.Root, workspace.PresetId);
+        var targetResearch = new ResearchLibrary(workspace.Root, target);
         foreach (var hash in contents.ResearchBlobs)
-            CopyBlob(ResearchAssets.PathFor(workspace.Root, workspace.PresetId, hash), ResearchAssets.PathFor(workspace.Root, target, hash));
+        {
+            var snapshot = Path.Combine(stage.Path, "research-" + hash);
+            research.Copy(hash, snapshot, ct);
+            targetResearch.Import(hash, snapshot, ct);
+        }
 
         void CopyBlob(string source, string destination)
         {
@@ -62,8 +68,14 @@ internal sealed partial class WorkspaceTransfer
     private static void ReadContainerReferences(MemoryDb db, Contents contents)
     {
         if (db.Get(AgentContainer.StateKey) is not { } stored) return;
-        foreach (var hash in AgentContainer.References(JsonValues.ParseObject(stored)))
-            if (hash.Length > 0) contents.ContainerChunks.Add(hash);
+        var state = JsonValues.ParseObject(stored);
+        var size = AgentContainer.BlockSize(state);
+        foreach (var hash in AgentContainer.References(state))
+        {
+            if (contents.ContainerChunks.TryGetValue(hash, out var previous) && previous != size)
+                throw new InvalidDataException("Conflicting workspace block sizes.");
+            contents.ContainerChunks[hash] = size;
+        }
     }
 
     private static void ReadPresetResearchReferences(MemoryDb db, Contents contents)
@@ -79,7 +91,7 @@ internal sealed partial class WorkspaceTransfer
         public Dictionary<string, HashSet<string>> Children { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Versions { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Attachments { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> ContainerChunks { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, int> ContainerChunks { get; } = new(StringComparer.Ordinal);
         public HashSet<string> ResearchBlobs { get; } = new(StringComparer.Ordinal);
 
         public void Research(JsonNode? world) => ResearchBlobs.UnionWith(ResearchAssets.Hashes(world));
@@ -115,7 +127,7 @@ internal sealed partial class WorkspaceTransfer
             {
                 AddAttachment(reference.GetObject("attachment").GetString("id"));
                 if (ResearchAssets.IsUrl(url) && reference?["research"] is JsonObject research)
-                    ResearchBlobs.Add(research.GetString("hash"));
+                    ResearchBlobs.Add(ResearchAssets.ValidHash(research.GetString("hash")));
             }
             foreach (var (_, child) in record) Collect(child);
         }

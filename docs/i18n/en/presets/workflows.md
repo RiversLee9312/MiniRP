@@ -18,7 +18,7 @@ With an opening configured, the Android home screen shows “New conversation.�
 
 ## Choose where dates come from
 
-Tell PresetAgent how dates should advance. For example: “Follow the real date,” or “Start on February 29, 2032 and have the plugin advance one day at the end of each act.” PresetAgent saves the date source and initial date for new Rooms using `configure_date`.
+Tell PresetAgent how dates should advance. For example: “Follow the real date,” or “Start on February 29, 2032 and have the plugin advance one day at the end of each act.” PresetAgent saves the date source and initial date for new Rooms using `date_mode`.
 
 - **Real date** follows the device’s local calendar and is the default for new presets.
 - **Plugin-controlled dates:** each Room stores its own date. Plugins read and write it through Harness. Reopening a Room, branching, exporting a save and importing it again all preserve the corresponding timeline. Existing presets retain their simulated dates.

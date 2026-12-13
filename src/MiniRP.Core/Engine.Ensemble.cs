@@ -91,14 +91,14 @@ public sealed partial class Engine
         }
     }
 
-    private void EmitEnsembleChat(EnsembleConversation hub, string conversation, string request, bool camera = false)
+    private void EmitEnsembleChat(EnsembleConversation hub, string conversation, string request, bool camera = false, bool refocus = false)
     {
         activeEnsembleChat = conversation;
         Workspace.Pacing.Watch(conversation);
         var item = new JsonObject
         {
             ["kind"] = "ensemble_chat_loaded", ["request"] = request, ["preset"] = Workspace.PresetId,
-            ["chat"] = Workspace.ChatId, ["conversation"] = conversation, ["copilot_camera"] = camera,
+            ["chat"] = Workspace.ChatId, ["conversation"] = conversation, ["copilot_camera"] = camera, ["copilot_refocus"] = refocus,
             ["private_in_story"] = true,
             ["activity"] = Volatile.Read(ref roomActivity)?.Snapshot(conversation) ?? new JsonArray()
         };

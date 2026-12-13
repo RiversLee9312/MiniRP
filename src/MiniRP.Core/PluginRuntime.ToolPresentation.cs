@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 internal sealed partial class PluginRuntime
 {
     private static IEnumerable<JsonObject> ToolDeclarations(JsonObject manifest) => manifest.GetArray("skills")
-        .SelectMany(skill => skill.GetArray("tools").OfType<JsonObject>());
+        .SelectMany(skill => skill.GetObject("display").Select(item => item.Value).OfType<JsonObject>());
 
     internal static void ValidateToolPresentations(JsonObject manifest, bool signed)
     {
@@ -52,9 +52,9 @@ internal sealed partial class PluginRuntime
             foreach (var package in catalog.Current.Where(package => package.BuiltIn && Available(package, preset)))
             foreach (var skill in package.Manifest.GetArray("skills"))
             {
-                if (!skill.GetArray("agents").Any(role => JsonValues.GetText(role) == agent)) continue;
+                if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent)) continue;
                 var id = skill.GetString("name");
-                var toolDeclaration = skill.GetArray("tools").FirstOrDefault(item => item.GetString("name") == BuiltInSkillIds.Tool(tool));
+                var toolDeclaration = skill.GetObject("display")[BuiltInSkillIds.Tool(tool)];
                 if (toolDeclaration is null) continue;
                 var declaration = toolDeclaration.GetObject("presentation");
                 var origin = new JsonObject { ["package"] = package.PackageName, ["signer"] = package.Signer, ["skill"] = id };
@@ -79,9 +79,13 @@ internal sealed partial class PluginRuntime
             tool = BuiltInSkillIds.Tool(tool);
         }
         var skill = package.Manifest.GetArray("skills").OfType<JsonObject>().FirstOrDefault(item => item.GetString("name") == skillId);
-        if (skill is null || agent.Length > 0 && !skill.GetArray("agents").Any(role => JsonValues.GetText(role) == agent)) return null;
-        var declaration = skill.GetArray("tools").FirstOrDefault(item => QualifiedTool(package, item.GetString("name")) == tool);
-        if (declaration is not null) return (package, skill, declaration, package.BuiltIn ? tool : null);
+        if (skill is null || agent.Length > 0 && !PluginRpc.AllowsAgent(skill.GetObject("access"), agent)) return null;
+        if (skill.GetString("service") is { Length: > 0 } url)
+        {
+            var (_, service) = PluginRpc.Parse(url);
+            if (package.Manifest.GetObject("actions").GetObject("services").GetObject(service).GetObject("methods").ContainsKey(tool))
+                return (package, skill, skill.GetObject("display")[tool], package.BuiltIn ? tool : null);
+        }
         var prefix = QualifiedTool(package, skillId);
         if (tool == prefix + "-state" && skill.GetArray("stateEntries").Count > 0)
             return (package, skill, null, "plugin_state_read");

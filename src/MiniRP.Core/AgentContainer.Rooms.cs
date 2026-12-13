@@ -11,16 +11,9 @@ internal sealed partial class AgentContainer
         private readonly SemaphoreSlim gate = new(1);
         private Selection? selected;
         private RoomVm? current;
-        private bool warm;
         internal CancellationToken Lifetime => port.Lifetime;
 
         internal sealed record Selection(string Preset, string Room, string Database);
-
-        internal void EnableWarmStart()
-        {
-            warm = true;
-            QueueSelection(Volatile.Read(ref selected));
-        }
 
         internal void Select(Selection? selection)
         {
@@ -39,7 +32,6 @@ internal sealed partial class AgentContainer
                 {
                     if (selection != Volatile.Read(ref selected)) return;
                     if (current?.Target != selection) await StopCurrent();
-                    if (warm && selection is not null) await Open(selection, Lifetime);
                 }
                 finally { gate.Release(); }
             }
@@ -134,6 +126,7 @@ internal sealed partial class AgentContainer
         internal bool Retiring => Volatile.Read(ref retiring) != 0;
         internal void Interrupt() => Interlocked.Exchange(ref retiring, 1);
         private bool supportsUnlimitedShell;
+        internal bool SupportsFileSystem { get; private set; }
 
         internal async Task Start(CancellationToken ct)
         {
@@ -145,7 +138,11 @@ internal sealed partial class AgentContainer
             Directory.CreateDirectory(DirectoryPath);
             ActiveRuns.TryAdd(DirectoryPath, 0);
             await Restore(root, selection.Preset, Disk, checkpoint, ct);
-            using (var mailbox = File.Create(Mailbox)) mailbox.SetLength(HeaderSize + MessageAttachments.MaxAssetBytes + 4096);
+            using (var mailbox = File.Create(Mailbox))
+            {
+                SparseDisk.EnableHoles(mailbox);
+                mailbox.SetLength(HeaderSize + MessageAttachments.MaxAssetBytes + 4096);
+            }
             runner = port.CallHost("container_run", new() { ["run"] = id, ["image"] = image,
                 ["arguments"] = QemuArguments(runtime.GetString("machine") == "microvm", checkpoint is null) }, lifetime.Token);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
@@ -153,6 +150,7 @@ internal sealed partial class AgentContainer
             var ready = await WaitFor(reply => reply.ContainsKey("ready"), limit.Token);
             if (!ready.GetBoolean("ready")) throw new IOException(ready.GetString("error", "The container did not boot."));
             supportsUnlimitedShell = ready.GetBoolean("unlimited_shell");
+            SupportsFileSystem = ready.GetBoolean("workspace_fs");
         }
 
         internal FileStream ReadOutput()
@@ -211,9 +209,8 @@ internal sealed partial class AgentContainer
 
         private async Task SaveDisk(CancellationToken ct)
         {
-            var chunks = await Checkpoint(root, selection.Preset, Disk, checkpoint, ct);
-            if (checkpoint?["chunks"] is JsonArray previous && JsonNode.DeepEquals(previous, chunks)) return;
-            var next = new JsonObject { ["version"] = 1, ["image"] = image, ["chunks"] = chunks };
+            var next = await Checkpoint(root, selection.Preset, Disk, image, ct);
+            if (JsonNode.DeepEquals(checkpoint, next)) return;
             if (!File.Exists(selection.Database)) return;
             using var db = MemoryDb.OpenScratch(selection.Database);
             db.Write(StateKey, JsonValues.Serialize(next), internalWrite: true);

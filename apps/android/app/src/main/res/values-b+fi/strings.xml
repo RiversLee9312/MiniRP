@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Toimintaloki</string>
     <string name="ensemble_no_trace">Ei vielä toimintaa</string>
     <string name="ensemble_trace_load_failed">Toimintaa ei voitu ladata.</string>
+    <string name="embedding_model">Upotusmalli</string>
     <string name="image_description_model">Kuvailumalli kuville</string>
     <string name="audio_description_model">Kuvailumalli äänelle</string>
     <string name="media_description_off">Pois</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Tarkistetaan latausta</string>
     <string name="browser_runtime_extracting">Asennetaan CEF:ää</string>
     <string name="browser_runtime_checking">Tarkistetaan selaimen ominaisuuksia</string>
+    <string name="ffmpeg_source">FFmpegin ja riippuvuuksien lähdekoodi GitHub Releases -sivulla</string>
     <string name="open_source_licenses">Avoimen lähdekoodin lisenssit</string>
     <string name="copilot_response">Copilotin vastaus</string>
     <string name="copilot_status_update">Copilotin tila</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Tarina etenee</string>
     <string name="share_room">Jaa huone</string>
     <string name="model_media_input">Mediasyöte</string>
+    <string name="plugin_credential_id">Tunnistetiedon tunnus</string>
+    <string name="plugin_oauth_client_id">Asiakastunnus</string>
+    <string name="plugin_oauth_scope">OAuth-käyttöoikeusalue</string>
+    <string name="plugin_oauth_device_url">Laitteen valtuutuksen URL-osoite</string>
+    <string name="plugin_oauth_token_url">Tunnuksen URL-osoite</string>
+    <string name="plugin_oauth_revoke_url">Peruutuksen URL-osoite</string>
+    <string name="permission_workspace_execute">Suorita komentoja Linux-työtilassa</string>
 </resources>

@@ -13,8 +13,6 @@ internal class ContainerHost(private val context: Context, private val workspace
     private val images = ContainerImages(context)
     private val executable = File(context.applicationInfo.nativeLibraryDir, "libminirp_qemu.so")
     private var verified = false
-    fun available(): Boolean = executable.isFile && images.supportsRoomVm
-
     suspend fun handle(event: JSONObject): JSONObject {
         check(executable.isFile) { "Install the MiniRP build with the container runtime." }
         val id = images.id
@@ -76,7 +74,7 @@ internal class ContainerHost(private val context: Context, private val workspace
         repeat(requested.length()) { index ->
             when (val argument = requested.getString(index)) {
                 "{kernel}" -> args += images.bootFile("kernel").path
-                "{initrd}" -> args += images.bootFile("initrd.gz").path
+                "{initrd}" -> args += images.bootFile("initrd.img").path
                 "file={rootfs},if=none,id=minirp-root,format=raw,readonly=on" -> {
                     check(args.removeAt(args.lastIndex) == "-drive")
                     args += listOf("-blockdev", images.rootDevice())

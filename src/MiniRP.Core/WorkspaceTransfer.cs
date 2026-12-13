@@ -164,18 +164,18 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         foreach (var (path, file) in entries)
             if (path.EndsWith("/chat.sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
                 ReadContainerReferences(file, contents);
-        foreach (var hash in contents.ContainerChunks)
+        foreach (var (hash, block) in contents.ContainerChunks)
         {
             if (!entries.TryGetValue($"{AgentContainer.Storage}/{preset}/{hash}", out var chunk))
                 throw new InvalidDataException("The archive is missing a container checkpoint.");
-            await AgentContainer.ValidateChunk(chunk, hash, ct);
+            await AgentContainer.ValidateChunk(chunk, hash, ct, block);
         }
         foreach (var path in entries.Keys)
         {
             var parts = path.Split('/');
             if (parts[0] == "conversations" && parts.Length > 3 && !contents.Rooms.Contains(parts[2]) ||
                 parts[0] == "plugins" && parts.Length > 2 && !WritableAssetFile(parts, preset) && !ScopedFile(parts, contents, includePreset: true) ||
-                parts[0] == AgentContainer.Storage && !contents.ContainerChunks.Contains(parts[2]) ||
+                parts[0] == AgentContainer.Storage && !contents.ContainerChunks.ContainsKey(parts[2]) ||
                 parts[0] == ResearchAssets.Area && !contents.ResearchBlobs.Contains(parts[2]))
                 throw new InvalidDataException("The archive contains state for another conversation.");
         }
@@ -194,38 +194,59 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             if (contents.Rooms.Any(room => File.Exists(Path.Combine(directory, room + ".json"))))
                 throw new InvalidOperationException("A Room with this identifier belongs to another preset.");
         }
-        var installedPreset = At("presets", preset + ".json");
+        var legacyPreset = At("presets", preset + ".json");
+        var installedPreset = PresetLibrary.Location(workspace.Root, preset);
+        EnsureUnlinked(legacyPreset, workspace.Root);
         EnsureUnlinked(installedPreset, workspace.Root);
-        if (kind != "room" && File.Exists(installedPreset) && !JsonNode.DeepEquals(ReadObject(installedPreset), config))
+        var exists = File.Exists(installedPreset) || File.Exists(legacyPreset);
+        if (kind != "room" && exists && !JsonNode.DeepEquals(PresetLibrary.Read(workspace.Root, preset), config))
             throw new InvalidOperationException("A different preset with this identifier already exists.");
         var bundled = entries.Where(pair => pair.Key.StartsWith("plugins/", StringComparison.Ordinal) &&
                 pair.Key.EndsWith(".plugin", StringComparison.Ordinal)).Select(pair => pair.Value).ToArray();
         var changed = false;
         plugins.ImportPresetPlugins(preset, config, stagePath, bundled, pluginFiles =>
         {
+            var knowledge = entries.Where(pair => KnowledgeFile(pair.Key.Split('/'), preset))
+                .ToDictionary(pair => Path.GetFileNameWithoutExtension(pair.Key), pair => pair.Value, StringComparer.Ordinal);
             var files = entries.Where(pair => !pair.Key.EndsWith(".plugin", StringComparison.Ordinal) &&
-                !(pair.Key == presetPath && File.Exists(installedPreset)))
+                pair.Key != presetPath && !KnowledgeFile(pair.Key.Split('/'), preset) &&
+                !pair.Key.StartsWith(ResearchAssets.Area + "/", StringComparison.Ordinal))
                 .ToDictionary(pair => At(pair.Key.Split('/')), pair => pair.Value, StringComparer.Ordinal);
+            if (!exists)
+            {
+                var staged = Path.Combine(stagePath, WorkspaceIds.New() + ".library");
+                PresetLibrary.Create(staged, config);
+                files.Add(installedPreset, staged);
+            }
             foreach (var (target, file) in pluginFiles) files.Add(target, file);
-            changed = RestoreFiles(files, installedPreset, ct);
+            // These immutable records can be shared by different snapshots. Commit
+            // them before making any newly restored reference visible.
+            var research = new ResearchLibrary(workspace.Root, preset);
+            var importedResearch = false;
+            foreach (var hash in contents.ResearchBlobs)
+                importedResearch |= research.Import(hash, entries[$"{ResearchAssets.Area}/{preset}/{hash}"], ct);
+            changed = RestoreFiles(files, installedPreset, ct,
+                () => new PresetKnowledge(workspace.Root, preset).Import(knowledge, ct)) || importedResearch;
         }, ct);
         return changed;
     }
 
-    private bool RestoreFiles(Dictionary<string, string> files, string preset, CancellationToken ct)
+    private bool RestoreFiles(Dictionary<string, string> files, string preset, CancellationToken ct, Func<bool> commitKnowledge)
     {
         var plan = new List<KeyValuePair<string, string>>();
         foreach (var pair in files.OrderBy(item => item.Key == preset))
         {
             ct.ThrowIfCancellationRequested();
             EnsureUnlinked(pair.Key, workspace.Root);
+            if (Relative(pair.Key).StartsWith(AgentContainer.Storage + "/", StringComparison.Ordinal))
+            {
+                if (AgentContainer.ReuseBlob(pair.Key))
+                    AgentContainer.ValidateChunk(pair.Key, Path.GetFileName(pair.Key), ct).GetAwaiter().GetResult();
+                else plan.Add(pair);
+                continue;
+            }
             if (File.Exists(pair.Key))
             {
-                if (Relative(pair.Key).StartsWith(AgentContainer.Storage + "/", StringComparison.Ordinal))
-                {
-                    AgentContainer.ValidateChunk(pair.Key, Path.GetFileName(pair.Key), ct).GetAwaiter().GetResult();
-                    continue;
-                }
                 var wal = pair.Key + "-wal";
                 if ((pair.Key.EndsWith(".sqlite", StringComparison.Ordinal) &&
                     File.Exists(wal) && new FileInfo(wal).Length > 0) ||
@@ -244,13 +265,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 File.Move(source, target);
                 moved.Push(target);
             }
+            // Commit last, so a conflict rolls back both the SQLite batch and the file moves.
+            var imported = commitKnowledge();
+            return imported || plan.Count > 0;
         }
         catch
         {
             foreach (var file in moved) File.Delete(file);
             throw;
         }
-        return plan.Count > 0;
     }
 
     private static bool EntryAllowed(string[] parts, string preset, bool save)
@@ -356,7 +379,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         return true;
     }
 
-    private static void EnsureUnlinked(string path, string root)
+    internal static void EnsureUnlinked(string path, string root)
     {
         foreach (var part in Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
         {

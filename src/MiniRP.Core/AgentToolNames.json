@@ -637,7 +637,7 @@
     ]
   },
   "db_list": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "List memory entries",
       "ar": "عرض قائمة مدخلات الذاكرة",
@@ -697,7 +697,7 @@
     ]
   },
   "db_read": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Read memory entry",
       "ar": "قراءة مدخل من الذاكرة",
@@ -757,7 +757,7 @@
     ]
   },
   "db_write": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Save memory entry",
       "ar": "حفظ مدخل في الذاكرة",
@@ -817,7 +817,7 @@
     ]
   },
   "db_patch": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Update memory entry",
       "ar": "تحديث ذاكرة الدخول",
@@ -879,7 +879,7 @@
     ]
   },
   "db_delete": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Delete memory entry",
       "ar": "إزالة ذاكرة الدخول",
@@ -938,7 +938,7 @@
     ]
   },
   "db_watch": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Watch memory entry",
       "ar": "مشاهدة ذاكرة الدخول",
@@ -996,130 +996,8 @@
       "enabled"
     ]
   },
-  "db_search": {
-    "skill": "session-memory",
-    "names": {
-      "en": "Search memory",
-      "ar": "البحث في الذاكرة",
-      "bg": "Търсене в паметта",
-      "bn": "মেমরিতে খুঁজুন",
-      "ca": "Cerca a la memòria",
-      "cs": "Prohledat paměť",
-      "da": "Søg i hukommelsen",
-      "de": "Speicher durchsuchen",
-      "el": "Αναζήτηση στη μνήμη",
-      "es": "Buscar en la memoria",
-      "fa": "جست‌وجو در حافظه",
-      "fi": "Hae muistista",
-      "fil": "Maghanap sa memory",
-      "fr": "Rechercher en mémoire",
-      "gu": "મેમરીમાં શોધો",
-      "he": "חיפוש בזיכרון",
-      "hi": "मेमोरी में खोजें",
-      "hr": "Pretraživanje memorije",
-      "hu": "Keresés a memóriában",
-      "id": "Cari dalam memori",
-      "it": "Cerca nella memoria",
-      "ja": "記憶を検索",
-      "kn": "ಸ್ಮರಣೆಯಲ್ಲಿ ಹುಡುಕಿ",
-      "ko": "메모리 검색",
-      "lt": "Ieškoti atmintyje",
-      "lv": "Meklēt atmiņā",
-      "ml": "മെമ്മറിയിൽ തിരയുക",
-      "mr": "मेमरीमध्ये शोधा",
-      "ms": "Cari dalam memori",
-      "nb": "Søk i minnet",
-      "nl": "Geheugen doorzoeken",
-      "pa": "ਮੈਮੋਰੀ ਵਿੱਚ ਖੋਜੋ",
-      "pl": "Przeszukaj pamięć",
-      "pt-br": "Pesquisar na memória",
-      "ro": "Caută în memorie",
-      "ru": "Поиск в памяти",
-      "sk": "Vyhľadať v pamäti",
-      "sl": "Išči v pomnilniku",
-      "sr": "Претражи меморију",
-      "sv": "Sök i minnet",
-      "sw": "Tafuta kwenye kumbukumbu",
-      "ta": "நினைவகத்தில் தேடு",
-      "te": "మెమరీలో వెతుకు",
-      "th": "ค้นหาในหน่วยความจำ",
-      "tr": "Bellekte ara",
-      "uk": "Пошук у пам’яті",
-      "ur": "یادداشت میں تلاش کریں",
-      "vi": "Tìm trong bộ nhớ",
-      "zh-hans": "搜索记忆",
-      "zh-hant": "搜尋記憶"
-    },
-    "arguments": [
-      "query",
-      "prefix",
-      "scope",
-      "offset",
-      "limit"
-    ]
-  },
-  "history_search": {
-    "skill": "session-memory",
-    "names": {
-      "en": "Search conversation history",
-      "ar": "البحث في سجل المحادثة",
-      "bg": "Търсене в хронологията на разговора",
-      "bn": "কথোপকথনের ইতিহাসে খুঁজুন",
-      "ca": "Cerca a l’historial de la conversa",
-      "cs": "Prohledat historii konverzace",
-      "da": "Søg i samtalehistorikken",
-      "de": "Unterhaltungsverlauf durchsuchen",
-      "el": "Αναζήτηση στο ιστορικό συνομιλίας",
-      "es": "Buscar en el historial de la conversación",
-      "fa": "جست‌وجو در تاریخچهٔ گفت‌وگو",
-      "fi": "Hae keskusteluhistoriasta",
-      "fil": "Maghanap sa kasaysayan ng usapan",
-      "fr": "Rechercher dans l’historique de la discussion",
-      "gu": "વાતચીતના ઇતિહાસમાં શોધો",
-      "he": "חיפוש בהיסטוריית השיחה",
-      "hi": "बातचीत के इतिहास में खोजें",
-      "hr": "Pretraživanje povijesti razgovora",
-      "hu": "Keresés a beszélgetési előzményekben",
-      "id": "Cari dalam riwayat obrolan",
-      "it": "Cerca nella cronologia della conversazione",
-      "ja": "会話履歴を検索",
-      "kn": "ಸಂಭಾಷಣೆಯ ಇತಿಹಾಸದಲ್ಲಿ ಹುಡುಕಿ",
-      "ko": "대화 기록 검색",
-      "lt": "Ieškoti pokalbių istorijoje",
-      "lv": "Meklēt sarunas vēsturē",
-      "ml": "സംഭാഷണ ചരിത്രത്തിൽ തിരയുക",
-      "mr": "संभाषणाच्या इतिहासात शोधा",
-      "ms": "Cari dalam sejarah sembang",
-      "nb": "Søk i samtalehistorikken",
-      "nl": "Gespreksgeschiedenis doorzoeken",
-      "pa": "ਗੱਲਬਾਤ ਦੇ ਇਤਿਹਾਸ ਵਿੱਚ ਖੋਜੋ",
-      "pl": "Przeszukaj historię rozmowy",
-      "pt-br": "Pesquisar no histórico da conversa",
-      "ro": "Caută în istoricul conversației",
-      "ru": "Поиск в истории разговора",
-      "sk": "Vyhľadať v histórii konverzácie",
-      "sl": "Išči po zgodovini klepeta",
-      "sr": "Претражи историју разговора",
-      "sv": "Sök i samtalshistoriken",
-      "sw": "Tafuta katika historia ya mazungumzo",
-      "ta": "உரையாடல் வரலாற்றில் தேடு",
-      "te": "సంభాషణ చరిత్రలో వెతుకు",
-      "th": "ค้นหาในประวัติการสนทนา",
-      "tr": "Sohbet geçmişinde ara",
-      "uk": "Пошук в історії розмови",
-      "ur": "گفتگو کی سرگزشت میں تلاش کریں",
-      "vi": "Tìm trong lịch sử trò chuyện",
-      "zh-hans": "搜索对话历史",
-      "zh-hant": "搜尋對話記錄"
-    },
-    "arguments": [
-      "query",
-      "offset",
-      "limit"
-    ]
-  },
   "history_recall": {
-    "skill": "session-memory",
+    "skill": "library",
     "names": {
       "en": "Recall message",
       "ar": "استرجاع رسالة سابقة",
@@ -1760,7 +1638,65 @@
       "options"
     ]
   },
-  "search_library": {
+  "embed": {
+    "skill": "library",
+    "names": {
+      "en": "Generate a text embedding",
+      "ar": "إنشاء متجه للنص",
+      "bg": "Създаване на вектор за текст",
+      "bn": "পাঠ্যের ভেক্টর তৈরি করুন",
+      "ca": "Genera un vector de text",
+      "cs": "Vytvořit vektor textu",
+      "da": "Opret tekstvektor",
+      "de": "Textvektor erzeugen",
+      "el": "Δημιουργία διανύσματος κειμένου",
+      "es": "Generar vector de texto",
+      "fa": "ایجاد بردار متن",
+      "fi": "Luo tekstivektori",
+      "fil": "Gumawa ng vector ng teksto",
+      "fr": "Générer un vecteur de texte",
+      "gu": "ટેક્સ્ટ વેક્ટર બનાવો",
+      "he": "יצירת וקטור טקסט",
+      "hi": "टेक्स्ट वेक्टर बनाएँ",
+      "hr": "Izradi vektor teksta",
+      "hu": "Szövegvektor létrehozása",
+      "id": "Buat vektor teks",
+      "it": "Genera vettore di testo",
+      "ja": "テキストをベクトル化",
+      "kn": "ಪಠ್ಯ ವೆಕ್ಟರ್ ರಚಿಸಿ",
+      "ko": "텍스트 벡터 생성",
+      "lt": "Kurti teksto vektorių",
+      "lv": "Izveidot teksta vektoru",
+      "ml": "ടെക്സ്റ്റ് വെക്ടർ സൃഷ്ടിക്കുക",
+      "mr": "मजकूर व्हेक्टर तयार करा",
+      "ms": "Jana vektor teks",
+      "nb": "Opprett tekstvektor",
+      "nl": "Tekstvector maken",
+      "pa": "ਲਿਖਤ ਵੈਕਟਰ ਬਣਾਓ",
+      "pl": "Utwórz wektor tekstu",
+      "pt-br": "Gerar vetor de texto",
+      "ro": "Generează vectorul textului",
+      "ru": "Создать вектор текста",
+      "sk": "Vytvoriť vektor textu",
+      "sl": "Ustvari vektor besedila",
+      "sr": "Направи вектор текста",
+      "sv": "Skapa textvektor",
+      "sw": "Unda vekta ya maandishi",
+      "ta": "உரை வெக்டரை உருவாக்கு",
+      "te": "వచన వెక్టర్‌ను సృష్టించండి",
+      "th": "สร้างเวกเตอร์ข้อความ",
+      "tr": "Metin vektörü oluştur",
+      "uk": "Створити вектор тексту",
+      "ur": "متن کا ویکٹر بنائیں",
+      "vi": "Tạo vectơ văn bản",
+      "zh-hans": "生成文本向量",
+      "zh-hant": "產生文字向量"
+    },
+    "arguments": [
+      "text"
+    ]
+  },
+  "query": {
     "skill": "library",
     "names": {
       "en": "Search knowledge libraries",
@@ -5682,8 +5618,124 @@
       "seconds"
     ]
   },
-  "plugin_file_list": {
+  "transaction": {
+    "skill": "library",
+    "names": {
+      "en": "Library transaction",
+      "ar": "معاملة المكتبة",
+      "bg": "Транзакция в библиотеката",
+      "bn": "লাইব্রেরি লেনদেন",
+      "ca": "Transacció de biblioteca",
+      "cs": "Transakce knihovny",
+      "da": "Bibliotekstransaktion",
+      "de": "Bibliothekstransaktion",
+      "el": "Συναλλαγή βιβλιοθήκης",
+      "es": "Transacción de biblioteca",
+      "fa": "تراکنش کتابخانه",
+      "fi": "Kirjastotapahtuma",
+      "fil": "Transaksyon sa library",
+      "fr": "Transaction de bibliothèque",
+      "gu": "લાઇબ્રેરી વ્યવહાર",
+      "he": "עסקת ספרייה",
+      "hi": "लाइब्रेरी लेन-देन",
+      "hr": "Transakcija biblioteke",
+      "hu": "Könyvtári tranzakció",
+      "id": "Transaksi pustaka",
+      "it": "Transazione della libreria",
+      "ja": "ライブラリのトランザクション",
+      "kn": "ಲೈಬ್ರರಿ ವಹಿವಾಟು",
+      "ko": "라이브러리 트랜잭션",
+      "lt": "Bibliotekos operacija",
+      "lv": "Bibliotēkas transakcija",
+      "ml": "ലൈബ്രറി ഇടപാട്",
+      "mr": "लायब्ररी व्यवहार",
+      "ms": "Transaksi pustaka",
+      "nb": "Bibliotekstransaksjon",
+      "nl": "Bibliotheektransactie",
+      "pa": "ਲਾਇਬ੍ਰੇਰੀ ਲੈਣ-ਦੇਣ",
+      "pl": "Transakcja biblioteki",
+      "pt-br": "Transação da biblioteca",
+      "ro": "Tranzacție în bibliotecă",
+      "ru": "Транзакция библиотеки",
+      "sk": "Transakcia knižnice",
+      "sl": "Transakcija knjižnice",
+      "sr": "Трансакција библиотеке",
+      "sv": "Bibliotekstransaktion",
+      "sw": "Muamala wa maktaba",
+      "ta": "நூலகப் பரிவர்த்தனை",
+      "te": "లైబ్రరీ లావాదేవీ",
+      "th": "ธุรกรรมไลบรารี",
+      "tr": "Kitaplık işlemi",
+      "uk": "Транзакція бібліотеки",
+      "ur": "لائبریری کا لین دین",
+      "vi": "Giao dịch thư viện",
+      "zh-hans": "执行库事务",
+      "zh-hant": "執行程式庫交易"
+    },
+    "arguments": [
+      "url",
+      "store",
+      "mode"
+    ]
+  },
+  "getContainer": {
     "skill": "plugin-dev",
+    "names": {
+      "en": "Get draft container",
+      "ar": "الحصول على حاوية المسودة",
+      "bg": "Получаване на контейнера на черновата",
+      "bn": "খসড়ার কন্টেইনার পান",
+      "ca": "Obtén el contenidor de l’esborrany",
+      "cs": "Získat kontejner konceptu",
+      "da": "Hent kladdens container",
+      "de": "Entwurfscontainer abrufen",
+      "el": "Λήψη περιέκτη πρόχειρου",
+      "es": "Obtener contenedor del borrador",
+      "fa": "دریافت محفظه پیش‌نویس",
+      "fi": "Hae luonnoksen säilö",
+      "fil": "Kunin ang container ng draft",
+      "fr": "Obtenir le conteneur du brouillon",
+      "gu": "ડ્રાફ્ટ કન્ટેનર મેળવો",
+      "he": "קבלת מכל הטיוטה",
+      "hi": "ड्राफ़्ट कंटेनर पाएं",
+      "hr": "Dohvati spremnik skice",
+      "hu": "Piszkozat tárolójának lekérése",
+      "id": "Ambil kontainer draf",
+      "it": "Ottieni contenitore della bozza",
+      "ja": "下書きのコンテナを取得",
+      "kn": "ಕರಡು ಕಂಟೇನರ್ ಪಡೆಯಿರಿ",
+      "ko": "초안 컨테이너 가져오기",
+      "lt": "Gauti juodraščio konteinerį",
+      "lv": "Iegūt melnraksta konteineru",
+      "ml": "കരടിന്റെ കണ്ടെയ്‌നർ നേടുക",
+      "mr": "मसुद्याचा कंटेनर मिळवा",
+      "ms": "Dapatkan bekas draf",
+      "nb": "Hent utkastets beholder",
+      "nl": "Conceptcontainer ophalen",
+      "pa": "ਖਰੜੇ ਦਾ ਕੰਟੇਨਰ ਲਵੋ",
+      "pl": "Pobierz kontener szkicu",
+      "pt-br": "Obter contêiner do rascunho",
+      "ro": "Obține containerul schiței",
+      "ru": "Получить контейнер черновика",
+      "sk": "Získať kontajner konceptu",
+      "sl": "Pridobi vsebnik osnutka",
+      "sr": "Преузми контејнер нацрта",
+      "sv": "Hämta utkastets behållare",
+      "sw": "Pata kontena la rasimu",
+      "ta": "வரைவு கொள்கலனைப் பெறு",
+      "te": "చిత్తుప్రతి కంటైనర్ పొందండి",
+      "th": "รับคอนเทนเนอร์ฉบับร่าง",
+      "tr": "Taslak kapsayıcısını al",
+      "uk": "Отримати контейнер чернетки",
+      "ur": "مسودے کا کنٹینر حاصل کریں",
+      "vi": "Lấy vùng chứa bản nháp",
+      "zh-hans": "获取草稿容器",
+      "zh-hant": "取得草稿容器"
+    },
+    "arguments": []
+  },
+  "entries": {
+    "skill": "containerFS",
     "names": {
       "en": "List plugin draft files",
       "ar": "قائمة ملفات مشروع Plugin",
@@ -5741,10 +5793,10 @@
       "limit"
     ]
   },
-  "plugin_file_add": {
-    "skill": "plugin-dev",
+  "getFile": {
+    "skill": "containerFS",
     "names": {
-      "en": "Add plugin draft file",
+      "en": "Get draft file",
       "ar": "إضافة ملف مشروع Plugin",
       "bg": "Добавяне на Plugin проект файл",
       "bn": "Plugin ডিজাইন ফাইল যোগ করুন",
@@ -5792,16 +5844,16 @@
       "uk": "Додати плагіни проект файлу",
       "ur": "Plugin ڈیزائن فائل شامل کریں",
       "vi": "Thêm Plugin file",
-      "zh-hans": "添加插件草稿文件",
-      "zh-hant": "新增外掛草稿檔案"
+      "zh-hans": "获取草稿文件",
+      "zh-hant": "取得草稿檔案"
     },
     "arguments": [
       "path",
-      "url"
+      "source"
     ]
   },
-  "plugin_file_open": {
-    "skill": "plugin-dev",
+  "open": {
+    "skill": "containerFS",
     "names": {
       "en": "Open draft file",
       "ar": "فتح ملف المسودة",
@@ -5855,11 +5907,11 @@
       "zh-hant": "開啟草稿檔案"
     },
     "arguments": [
-      "path"
+      "file"
     ]
   },
-  "plugin_file_close": {
-    "skill": "plugin-dev",
+  "close": {
+    "skill": "containerFS",
     "names": {
       "en": "Close draft files",
       "ar": "إغلاق ملفات المسودة",
@@ -5917,8 +5969,8 @@
       "url"
     ]
   },
-  "plugin_file_remove": {
-    "skill": "plugin-dev",
+  "remove": {
+    "skill": "containerFS",
     "names": {
       "en": "Remove plugin draft file",
       "ar": "إزالة ملف مشروع Plugin",
@@ -5972,8 +6024,7 @@
       "zh-hant": "移除外掛草稿檔案"
     },
     "arguments": [
-      "path",
-      "url"
+      "file"
     ]
   },
   "plugin_state_read": {

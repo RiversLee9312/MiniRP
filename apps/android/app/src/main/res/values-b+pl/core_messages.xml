@@ -18,4 +18,6 @@
     <string name="core_error_operation">MiniRP nie mógł ukończyć tej czynności.</string>
     <string name="provider_authorization_failed">Dostawca odrzucił żądanie. Sprawdź klucz API i dostęp do modelu.</string>
     <string name="compaction_failed">Nie udało się zakończyć kompresji kontekstu. Oryginalna historia została zachowana.</string>
+    <string name="core_error_title_model">Skonfiguruj model, aby wygenerować tytuł.</string>
+    <string name="core_error_world_title_model">Skonfiguruj model świata, aby wygenerować tytuł pokoju.</string>
 </resources>

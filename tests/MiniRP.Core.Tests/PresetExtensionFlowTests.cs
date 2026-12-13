@@ -151,8 +151,8 @@ public sealed class PresetExtensionFlowTests
         Assert.AreEqual("", engine.Workspace.ChatId);
 
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Use a single character and delegated search." });
-        ReplyTool(engine, await NextModel(engine, scripts), "configure_experience",
-            new() { ["mode"] = "character", ["agentic_search"] = true });
+        ReplyTool(engine, await NextModel(engine, scripts), "exec",
+            PresetScript.Edit("doc.chat_mode = 'character'; doc.agentic_search = true;"));
         Reply(engine, await NextModel(engine, scripts), "The experience is ready to review.");
         await Until(engine, "completed", scripts);
         await AssertOpensDraft("home");
@@ -230,8 +230,8 @@ public sealed class PresetExtensionFlowTests
         var cached = await NextModel(engine, scripts);
         StringAssert.EndsWith(cached.GetString("url"), "/chat/completions");
         StringAssert.Contains(cached.GetString("body"), document.GetString("asset_url"));
-        ReplyTool(engine, cached, "set_value",
-            new() { ["path"] = "chat_agent.system_prompt", ["value"] = "You are Mira and carry a blue lantern." });
+        ReplyTool(engine, cached, "exec",
+            PresetScript.Edit("doc.instructions = 'You are Mira and carry a blue lantern.';", store: "template"));
         Reply(engine, await NextModel(engine, scripts), "I imported Mira.");
         await Until(engine, "completed", scripts);
 
@@ -262,7 +262,7 @@ public sealed class PresetExtensionFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["preset"] = preset, ["agent"] = "preset",
             ["text"] = "Create an undersea research station preset called Pelagic." });
         var first = await Until(engine, "http_request");
-        ReplyTool(engine, first, "set_value", new() { ["path"] = "name", ["value"] = "Pelagic" });
+        ReplyTool(engine, first, "exec", PresetScript.Edit("doc.name = 'Pelagic';"));
         var second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "staged");
         Reply(engine, second, "Pelagic is ready.");
@@ -361,19 +361,21 @@ public sealed class PresetExtensionFlowTests
             ReplyTool(engine, request, tool, args);
             return request = await NextModel(engine, scripts);
         }
-        var listed = Result(await Call("list_chat_backgrounds", new()));
+        Task<JsonObject> Appearance(JsonObject values) => Call("exec", PresetScript.Edit(
+            "doc.appearance = {...doc.appearance,...input};", values, result: "(await read()).appearance"));
+        var listed = Result(await Call("exec", PresetScript.Edit("", store: "catalog", result: "doc.backgrounds")));
         StringAssert.Contains(listed, background);
         Assert.IsFalse(listed.Contains("test.foreign", StringComparison.Ordinal));
         Assert.IsFalse(listed.Contains("/text", StringComparison.Ordinal));
         var choice = JsonNode.Parse(listed)!.AsArray().Single()!.AsObject();
         Assert.AreEqual("minirp://assets/test.owned/tall", choice.GetObject("variants").GetString("portrait"));
-        StringAssert.Contains(Result(await Call("configure_chat_appearance", new() { ["background_url"] = "minirp://assets/test.foreign/scene" })),
+        StringAssert.Contains(Result(await Appearance(new() { ["background_url"] = "minirp://assets/test.foreign/scene" })),
             "owned by this preset");
-        StringAssert.Contains(Result(await Call("configure_chat_appearance", new() { ["background_url"] = "minirp://assets/test.owned/text" })),
+        StringAssert.Contains(Result(await Appearance(new() { ["background_url"] = "minirp://assets/test.owned/text" })),
             "Choose a declared image");
-        var staged = JsonValues.ParseObject(Result(await Call("configure_chat_appearance", new() { ["background_url"] = background })));
+        var staged = JsonValues.ParseObject(Result(await Appearance(new() { ["background_url"] = background })));
         Assert.IsFalse(staged.ContainsKey("background_blur"));
-        var edited = JsonValues.ParseObject(Result(await Call("configure_chat_appearance", new() { ["background_blur"] = false, ["theme_color"] = "#2277bc" })));
+        var edited = JsonValues.ParseObject(Result(await Appearance(new() { ["background_blur"] = false, ["theme_color"] = "#2277bc" })));
         Assert.AreEqual(background, edited.GetString("background_url"));
         Assert.IsFalse(edited.GetBoolean("background_blur", true));
         Assert.AreEqual("#2277BC", edited.GetString("theme_color"));
@@ -470,16 +472,17 @@ public sealed class PresetExtensionFlowTests
         using var scripts = new PluginScripts();
         var path = Pack(root, "scoped", signer, """
             {"id":"scoped","packageName":"test.scoped","name":"Scoped","apiVersion":2,"entry":"index.js",
-             "permissions":["db","harness.read"], "actions":{"handlers":{"run":"run"}},
+             "permissions":["harness.read"], "actions":{"handlers":{"run":"run"}},
              "hooks":{"plugin.command":"minirp://actions/test.scoped/hooks/run"},
              "settings":[{"key":"preview","type":"boolean","title":"Preview","default":true}]}
-            """, """
+            """, PluginLibraryProbe.Source + """
             globalThis.handlers = { async run(event, api) {
               const presets = await api.harness.listPresets({limit: 10});
               let denied = false;
-              try { await api.harness.getPreset({preset: event.excludedPreset}); } catch { denied = true; }
+              if (api.harness.getPreset || api.harness.setPrompt || api.harness.setSearchMode)
+                throw new Error("Preset data must use an authorized Library.");
+              try { await api.harness.listRooms({preset: event.excludedPreset}); } catch { denied = true; }
               const badIds = [
-                ["getPreset", {preset: "default"}],
                 ["readRoom", {room: "old-room"}],
                 ["readChat", {chat: "bridge"}],
                 ["listRooms", {preset: "00000000-0000-0000-0000-000000000000"}]
@@ -495,7 +498,7 @@ public sealed class PresetExtensionFlowTests
               catch (error) { roomConflict = String(error.message).includes("same."); }
               try { await api.harness.readSession({room:event.room, participant:"ada"}); }
               catch (error) { participantDenied = String(error.message).includes("no character sessions"); }
-              await api.db.put({scope: "preset", key: "result", content: JSON.stringify({presets, denied, malformed, session, roomConflict, participantDenied})});
+              await fixtureRecord(api, {scope: "preset", key: "result", content: JSON.stringify({presets, denied, malformed, session, roomConflict, participantDenied})});
             } };
             """);
 
@@ -528,9 +531,7 @@ public sealed class PresetExtensionFlowTests
 
         reloaded.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "scoped",
             ["arguments"] = new JsonObject { ["excludedPreset"] = initialPreset, ["room"] = room, ["otherRoom"] = WorkspaceIds.New() } });
-        var database = Path.Combine(root, "plugins", "data", "test.scoped." + signer.GetCertHashString(HashAlgorithmName.SHA256),
-            "preset", outpost + ".sqlite");
-        using var db = new MemoryDb(database);
+        var db = new PluginLibraryProbe(root, "test.scoped", signer, outpost);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         string? text;
         while ((text = db.Get("result")) is null)
@@ -544,7 +545,7 @@ public sealed class PresetExtensionFlowTests
         Assert.IsTrue(result.GetBoolean("participantDenied"));
         Assert.AreEqual("Visible message", result.GetArray("session").Single().GetString("text"));
         Assert.AreEqual(outpost, result.GetArray("presets").Single().GetString("id"));
-        CollectionAssert.AreEquivalent(new[] { "getPreset", "readRoom", "readChat", "listRooms" },
+        CollectionAssert.AreEquivalent(new[] { "readRoom", "readChat", "listRooms" },
             result.GetArray("malformed").Select(item => JsonValues.GetText(item)).ToArray());
     }
 
@@ -559,20 +560,50 @@ public sealed class PresetExtensionFlowTests
         var archive = Pack(root, "templates", signer, """
             {"id":"templates","name":"Templates","apiVersion":2,"packageName":"test.templates","entry":"index.js",
              "agentTemplates":["minirp://assets/test.templates/editor"],
-             "assets":[{"id":"editor","type":"file","path":"editor.json","mimeType":"application/json","accessibility":"public"}]}
-            """, "globalThis.handlers = {};", dir => File.WriteAllText(Path.Combine(dir, "editor.json"),
-                """{"role":"temporary","name":"Editor","instructions":"Review the supplied draft."}"""));
+             "assets":[{"id":"editor","type":"file","path":"editor.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}]}
+            """, "globalThis.handlers = {};", dir => File.WriteAllBytes(Path.Combine(dir, "editor.library"),
+                LibraryDb.Document("template", new() { ["role"] = "temporary", ["name"] = "Editor", ["instructions"] = "Review the supplied draft." })));
         await using var runtime = new PluginRuntime(root, new HostPort(_ => { }), _ => { },
             (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
         runtime.Load();
         var installed = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(world.PresetId));
         var token = CancellationToken.None;
         var staged = (JsonObject)world.Config.DeepClone();
-        var tools = new AgentSkill.Turn([AgentTemplate.Editing(world, staged, runtime)]);
-        var choices = (JsonArray)(await tools.Invoke("list_agent_templates", new(), token))!;
-        Assert.IsTrue(choices.Any(item => JsonValues.GetText(item) == url));
-        var custom = await tools.Invoke("edit_agent_template", new() { ["url"] = url, ["instructions"] = "Check chronology." }, token);
-        var local = custom.GetString("url");
+        using var mount = new PresetContainer(world, null, runtime, staged);
+        var tools = new AgentSkill.Turn([mount.Editing(), mount.Files()]);
+        Assert.IsFalse(tools.Offers("edit_agent_template"));
+        Assert.IsFalse(tools.Offers("set_value"));
+        var container = await tools.Invoke("getContainer", new(), token);
+        async Task<string> Open(string path)
+        {
+            var file = await tools.Invoke("getFile", new() { ["container"] = container!.DeepClone(), ["path"] = path }, token);
+            return JsonValues.GetText(await tools.Invoke("open", new() { ["file"] = file }, token));
+        }
+        async Task<JsonObject> Read(string handle, string store)
+        {
+            var result = await tools.Invoke("transaction", new() { ["url"] = handle, ["store"] = store,
+                ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" }) }, token);
+            return result.GetArray("results")[0]!.AsObject();
+        }
+        async Task Write(string handle, string store, JsonObject value) =>
+            await tools.Invoke("transaction", new() { ["url"] = handle, ["store"] = store, ["mode"] = "readwrite",
+                ["operations"] = new JsonArray(new JsonObject { ["op"] = "put", ["key"] = "root", ["value"] = value.DeepClone() }) }, token);
+        var catalog = await Open("catalog.library");
+        Assert.IsTrue((await Read(catalog, "catalog")).GetArray("templates").Any(item => JsonValues.GetText(item) == url));
+        await tools.Invoke("close", new() { ["url"] = catalog }, token);
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Read(catalog, "catalog"));
+        var presetFile = await Open("preset.library");
+        await Assert.ThrowsExactlyAsync<IOException>(() => Open("preset.library"));
+        var document = await Read(presetFile, "preset");
+        document.GetObject("agentTemplates")["temporary"] = url;
+        await Write(presetFile, "preset", document);
+        await tools.Invoke("close", new() { ["url"] = presetFile }, token);
+        var handle = await Open("templates/temporary.library");
+        var copy = await Read(handle, "template");
+        copy["instructions"] = "Check chronology.";
+        await Write(handle, "template", copy);
+        var local = (await Read(handle, "template")).GetString("url");
+        await tools.Invoke("close", new() { ["url"] = handle }, token);
         Assert.AreEqual(local, staged.GetObject("agentTemplates").GetString("temporary"));
         Assert.AreNotEqual(local, world.Config.GetObject("agentTemplates").GetString("temporary"));
         world.CommitConfig(staged);
@@ -582,6 +613,10 @@ public sealed class PresetExtensionFlowTests
         {
             var source = await runtime.ReadAgentTemplate(AgentTemplate.BaseUrl(role), world.PresetId, token);
             Assert.AreEqual(AgentTemplate.BuiltIn(role), source);
+            var factory = new AgentSession.Factory(new HostPort(_ => { }), runtime, null, () => "");
+            using var session = factory.Open(source, ":memory:", () => throw new AssertFailedException(),
+                () => new JsonObject { ["agent"] = role }, _ => { });
+            Assert.AreSame(source, session.Template);
         }
         var other = world.CreatePreset("Other");
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.ReadAgentTemplate(url, other, token));

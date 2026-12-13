@@ -268,6 +268,7 @@
     <string name="ensemble_member_trace">Aktivitetslog</string>
     <string name="ensemble_no_trace">Ingen aktivitet endnu</string>
     <string name="ensemble_trace_load_failed">Aktiviteten kunne ikke indlæses.</string>
+    <string name="embedding_model">Indlejringsmodel</string>
     <string name="image_description_model">Model til billedbeskrivelser</string>
     <string name="audio_description_model">Model til lydbeskrivelser</string>
     <string name="media_description_off">Fra</string>
@@ -308,6 +309,7 @@
     <string name="browser_runtime_verifying">Kontrollerer download</string>
     <string name="browser_runtime_extracting">Installerer CEF</string>
     <string name="browser_runtime_checking">Kontrollerer browserfunktioner</string>
+    <string name="ffmpeg_source">Kildekode til FFmpeg og afhængigheder på GitHub Releases</string>
     <string name="open_source_licenses">Open source-licenser</string>
     <string name="copilot_response">Svar fra Copilot</string>
     <string name="copilot_status_update">Copilots status</string>
@@ -327,4 +329,11 @@
     <string name="room_story_advancing">Historien skrider frem</string>
     <string name="share_room">Del rummet</string>
     <string name="model_media_input">Medieinput</string>
+    <string name="plugin_credential_id">ID for legitimationsoplysninger</string>
+    <string name="plugin_oauth_client_id">Klient-id</string>
+    <string name="plugin_oauth_scope">OAuth-omfang</string>
+    <string name="plugin_oauth_device_url">URL til enhedsgodkendelse</string>
+    <string name="plugin_oauth_token_url">Token-URL</string>
+    <string name="plugin_oauth_revoke_url">URL til tilbagekaldelse</string>
+    <string name="permission_workspace_execute">Kør kommandoer i Linux-arbejdsområdet</string>
 </resources>

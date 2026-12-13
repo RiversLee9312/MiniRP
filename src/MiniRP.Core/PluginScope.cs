@@ -46,7 +46,11 @@ internal sealed partial class PluginRuntime
 
     public void SetScope(string id, PluginScope scope)
     {
-        lock (PackageGate) SaveScope(Installed(id), scope);
+        lock (PackageGate)
+        {
+            SaveScope(Installed(id), scope);
+            RetireTopics(catalog.Current);
+        }
     }
 
     public void SetEnabled(string id, bool enabled, JsonObject environment)

@@ -220,8 +220,8 @@ class PlatformToolFlowTest {
                     model.state.value.presetEditorOpen && !model.state.value.busy &&
                         model.state.value.blocks.any { it.content == Interview }
                 }
-                val savedPreset = directory.resolve("workspace/presets/${model.state.value.preset}.json")
-                assertEquals("real", JSONObject(savedPreset.readText()).getString("date_mode"))
+                val savedPreset = directory.resolve("workspace/presets/${model.state.value.preset}.library")
+                assertEquals("real", savedPreset.readPresetLibrary().getString("date_mode"))
                 fun pressedBack() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 val inAgentPage = hasAnyAncestor(hasTestTag("agent-page"))
                 fun pageIcon(id: Int) = compose.onNode(hasContentDescription(label(id)) and inAgentPage)
@@ -317,7 +317,7 @@ class PlatformToolFlowTest {
                         failure,
                     )
                 }
-                val calendar = JSONObject(savedPreset.readText())
+                val calendar = savedPreset.readPresetLibrary()
                 assertEquals("plugin", calendar.getString("date_mode"))
                 assertEquals("2032-02-29", calendar.getString("sim_date"))
                 val worker = model.state.value.blocks.single { it.pluginStatus == "finished" }
@@ -704,10 +704,13 @@ class PlatformToolFlowTest {
         }
 
         private fun presetReply(result: String, history: List<JSONObject>): JSONObject = when (presetRound.getAndIncrement()) {
-            0 -> tools(tool("configure_experience", "mode" to "tabletop", "agentic_search" to false))
-            1 -> tools(tool("configure_date", "mode" to "plugin", "initial_date" to "2032-02-29"))
+            0 -> tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.agentic_search = false;")))
+            1 -> {
+                assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("staged"))
+                tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.date_mode = 'plugin'; doc.sim_date = '2032-02-29';")))
+            }
             2 -> {
-                assertTrue(JSONObject(result).getBoolean("staged"))
+                assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("staged"))
                 tools(tool("activate_skill", "name" to "subagents"))
             }
             3 -> tools(tool("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
@@ -732,7 +735,7 @@ class PlatformToolFlowTest {
                 assertEquals("finished", child.getString("status"))
                 assertEquals("Plugin published.", child.getString("result"))
                 releaseParentAnswer.countDown()
-                tools(tool("set_value", "path" to "name", "value" to FinishedPresetName), tool("finish_preset_setup"))
+                tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.name = ${JSONObject.quote(FinishedPresetName)};")), tool("finish_preset_setup"))
             }
             7 -> {
                 assertTrue(JSONObject(result).getBoolean("completed"))
@@ -743,56 +746,46 @@ class PlatformToolFlowTest {
 
         private fun workerReply(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
             0 -> tools(tool("activate_skill", "names" to JSONArray(listOf("plugin-dev", "assets"))))
-            1 -> tools(tool("plugin_file_list"))
+            1 -> tools(tool("exec", "code" to "return await skills.containerFS.entries({container:await skills['plugin-dev'].getContainer({})});"))
             2 -> {
                 val listed = JSONObject(result).getJSONArray("files")
                 val files = (0 until listed.length()).map(listed::getJSONObject).associateBy { it.getString("path") }
-                for (path in listOf("manifest.json", "index.js")) {
+                for (path in listOf("manifest.library", "index.ts")) {
                     assertEquals(0, files.getValue(path).getJSONArray("open_urls").length())
                 }
                 tools(tool("exec", "code" to """
-                    const draft = skills["plugin-dev"];
-                    return await Promise.all([
-                        draft.plugin_file_open({path: "manifest.json"}),
-                        draft.plugin_file_open({path: "index.js"})
-                    ]);
+                    const container = await skills["plugin-dev"].getContainer({});
+                    const fs = skills.containerFS;
+                    const open = async path => fs.open({file:await fs.getFile({container,path})});
+                    return await Promise.all([open("manifest.library"), open("index.ts")]);
                 """.trimIndent()))
             }
             3 -> {
                 val opened = JSONArray(result)
-                manifestUrl = opened.getJSONObject(0).getString("url")
-                indexUrl = opened.getJSONObject(1).getString("url")
+                manifestUrl = opened.getString(0)
+                indexUrl = opened.getString(1)
                 assertTrue(manifestUrl.startsWith("minirp://assets/minirp.draft/file-"))
                 assertTrue(indexUrl.startsWith("minirp://assets/minirp.draft/file-") && indexUrl != manifestUrl)
-                tools(tool("grep", "url" to manifestUrl, "pattern" to "^", "limit" to 1))
+                tools(tool("transaction", "url" to manifestUrl, "store" to "manifest",
+                    "operations" to JSONArray().put(json("op" to "get", "key" to "root"))))
             }
             4 -> {
-                val original = JSONObject(result).getJSONArray("lines").getJSONObject(0).getString("text")
-                manifest = JSONObject(original)
+                manifest = JSONObject(result).getJSONArray("results").getJSONObject(0)
                 fixtureHandler = "minirp://hooks/${manifest.getString("packageName")}/probe"
-                manifest.put("actions", json("handlers" to json("probe" to "probe")))
-                    .put("entry", "index.mjs")
-                    .put("permissions", (manifest.optJSONArray("permissions") ?: JSONArray()).put("harness.read"))
+                val owner = manifest.getString("packageName")
+                manifest.put("actions", json("handlers" to json("probe" to "probe"),
+                    "services" to json("session" to json("source" to "index.mts", "interface" to "Session"))))
+                    .put("entry", "index.mts")
+                    .put("permissions", (manifest.optJSONArray("permissions") ?: JSONArray()).put("harness.read").put("workspace.execute"))
                     .put("assets", JSONArray().put(json(
-                        "id" to "notes", "type" to "file", "path" to "notes.txt", "mimeType" to "text/plain", "writable" to true,
-                    )))
+                        "id" to "notes", "type" to "file", "path" to "notes.txt", "mimeType" to "application/octet-stream", "writable" to true,
+                    )).put(json("id" to "guide", "type" to "file", "path" to "guide.library",
+                        "mimeType" to "application/vnd.sqlite3", "accessibility" to "public")))
                     .put("skills", JSONArray().put(json(
                         "name" to "session", "description" to "Read session information and use the fixture dice.",
-                        "agents" to JSONArray().put("chat"), "tools" to JSONArray().put(json(
-                            "name" to "session_info", "description" to "Read model and token usage.",
-                            "handler" to fixtureHandler, "parameters" to json("type" to "object"),
-                        )).put(json(
-                            "name" to "notes", "description" to "Return the text fixture.", "returnType" to "asset-url",
-                            "handler" to fixtureHandler, "parameters" to json("type" to "object"),
-                        )).put(json(
-                            "name" to "roll_dice", "description" to "Roll dice using the plugin's rules.",
-                            "handler" to fixtureHandler, "parameters" to json(
-                                "type" to "object",
-                                "properties" to json("count" to json("type" to "integer"),
-                                    "sides" to json("type" to "integer"), "modifier" to json("type" to "integer")),
-                                "required" to JSONArray().put("count").put("sides"),
-                            ),
-                        )),
+                        "access" to json("agents" to JSONArray().put("chat")),
+                        "documentation" to "minirp://assets/$owner/guide", "service" to "minirp://actions/$owner/session",
+                        "assetResults" to JSONArray().put("notes"),
                     )))
                     .put("stateEntries", JSONArray().put(json(
                         "key" to "gate", "scope" to "room", "description" to "Gate display",
@@ -810,14 +803,26 @@ class PlatformToolFlowTest {
                         "program" to CardProgram.replace("Title(", "WrongTitle("),
                     )))
                 tools(
-                    tool("text_edit", "url" to manifestUrl, "old_string" to original, "new_string" to manifest.toString()),
+                    tool("transaction", "url" to manifestUrl, "store" to "manifest", "mode" to "readwrite",
+                        "operations" to JSONArray().put(json("op" to "put", "key" to "root", "value" to manifest))),
                     tool("text_edit", "url" to indexUrl, "old_string" to "globalThis.handlers = {};",
                         "new_string" to """
                             import { defineHandlers } from "./lib/minirp-sdk.mjs";
-                            globalThis.handlers = defineHandlers({ probe: async (event, api) => {
-                                if (event.tool?.endsWith("_notes")) return api.assets.url("notes");
-                                if (event.tool?.endsWith("_roll_dice")) {
-                                    const { count, sides, modifier = 0 } = event.arguments;
+                            interface Session {
+                                /** Latest number of dice rolled. */
+                                readonly rollCount: AsyncIterable<number>
+                                /** Return session model and context usage. */
+                                sessionInfo(): Promise<{model:string,provider:string,contextWindow:number,usedTokens:number,remainingTokens:number}>
+                                /** Return the text fixture. */
+                                notes(): Promise<string>
+                                /** Roll bounded dice with an optional modifier. */
+                                rollDice(input: {count:number,sides:number,modifier?:number}): Promise<{rolls:number[],total:number}>
+                            }
+                            globalThis.services = {session: {
+                                sessionInfo: (_,api) => api.harness.getSessionInfo(),
+                                notes: (_,api) => api.assets.url("notes"),
+                                async rollDice(input, api) {
+                                    const { count, sides, modifier = 0 } = input;
                                     if (!Number.isInteger(count) || count < 1 || count > 30 ||
                                             !Number.isInteger(sides) || sides < 2 || sides > 1000) {
                                         throw new RangeError("Invalid dice limits.");
@@ -828,13 +833,48 @@ class PlatformToolFlowTest {
                                         do { crypto.getRandomValues(draw); } while (draw[0] >= limit);
                                         return draw[0] % sides + 1;
                                     });
+                                    const container = await api.storage.workspace();
+                                    const fs = api.containerFS;
+                                    const file = await fs.getFile(container, "dice.library", {create:true});
+                                    const url = await fs.open(file, ["read", "write"]);
+                                    const library = await api.library.open(url, {
+                                        version: 1, upgrade: tx => tx.createObjectStore("dice")
+                                    });
+                                    await library.transaction("dice", "readwrite", tx =>
+                                        tx.objectStore("dice").put(rolls.length, "count"));
+                                    await library.close();
+                                    await fs.close(url);
+                                    const check = await api.workspace.shell(container,
+                                        "sqlite3 dice.library 'SELECT value FROM records' && printf ready > status");
+                                    if (check.output.trim() !== "30") throw new Error("Workspace commit missing");
+                                    const entry = (await fs.entries(container)).find(item => item.name === "status");
+                                    const status = await fs.open(entry.url, ["read", "write"]);
+                                    if ((await api.text.read(status)).text !== "ready") throw new Error("Guest file not visible");
+                                    await api.assets.write(status, await api.text.encode("done"));
+                                    const result = await api.workspace.shell(container, "cat status; printf changed > status");
+                                    if (result.output !== "done") throw new Error("Workspace write missing");
+                                    let conflict = false;
+                                    try { await api.assets.write(status, await api.text.encode("stale")); } catch { conflict = true; }
+                                    await fs.close(status);
+                                    if (!conflict) throw new Error("Overwrote a newer shell edit");
+                                    const source = api.hooks.source("minirp://actions/$owner/session");
+                                    await source.rollCount.emit(rolls.length);
                                     return { rolls, total: rolls.reduce((sum, roll) => sum + roll, modifier) };
                                 }
-                                if (event.name === "skill.tool") return api.harness.getSessionInfo();
+                            }};
+                            globalThis.handlers = defineHandlers({ probe: async (event, api) => {
                                 if (event.line) {
-                                    const state = await api.state.get({ key: "gate" });
-                                    await api.state.set({ key: "gate", expected_revision: state.revision,
-                                        value: { line: event.line, steps: 1 } });
+                                    const container = await api.storage.plugin("room");
+                                    const file = await api.containerFS.getFile(container, "state.library");
+                                    const url = await api.containerFS.open(file, ["read", "write"]);
+                                    const db = await api.library.open(url);
+                                    await db.transaction("state", "readwrite", async tx => {
+                                        const store = tx.objectStore("state");
+                                        const current = await store.get("gate");
+                                        await store.put({revision:current.revision, value:{line:event.line,steps:1}}, "gate");
+                                    });
+                                    await db.close();
+                                    await api.containerFS.close(url);
                                 }
                                 return { echoed: event.message };
                             } });
@@ -844,14 +884,24 @@ class PlatformToolFlowTest {
             }
             5 -> {
                 val notes = JSONObject(result).getString("url")
-                tools(
-                    tool("plugin_file_add", "path" to "index.mjs", "url" to indexUrl),
-                    tool("plugin_file_add", "path" to "lib/minirp-sdk.mjs", "url" to "minirp://assets/minirp.library/sdk-runtime"),
-                    tool("plugin_file_add", "path" to "notes.txt", "url" to notes),
-                )
+                tools(tool("exec", "code" to """
+                    const container = await skills["plugin-dev"].getContainer({});
+                    const fs = skills.containerFS;
+                    const copy = async (path,source) => fs.getFile({container,path,create:true,source});
+                    const guide = await fs.getFile({container,path:"guide.library",create:true});
+                    const url = await fs.open({file:guide});
+                    await skills.library.transaction({url, store:"documentation", mode:"versionchange", version:1,
+                        operations:[{op:"createStore"}, {op:"put",key:"root",value:{body:"Roll dice and inspect the current session."}}]});
+                    await fs.close({url});
+                    await copy("index.mts", ${JSONObject.quote(indexUrl)});
+                    await copy("lib/minirp-sdk.mjs", "minirp://assets/minirp.library/sdk-runtime");
+                    await copy("notes.txt", ${JSONObject.quote(notes)});
+                    return await fs.entries({container});
+                """.trimIndent()))
             }
             6 -> {
-                assertEquals("notes.txt", JSONObject(result).getString("path"))
+                val entries = JSONObject(result).getJSONArray("files")
+                assertTrue((0 until entries.length()).any { entries.getJSONObject(it).getString("path") == "notes.txt" })
                 draft = workspace.resolve("preset_sessions").listFiles()!!.single()
                     .resolve("plugin_agents").listFiles()!!.single()
                 assertFalse(draft.resolve("signer.json").exists())
@@ -861,7 +911,7 @@ class PlatformToolFlowTest {
                     let blocked;
                     try { await draft.plugin_debug({handler: $handler, event: {message: "debug fixture"}}); }
                     catch (error) { blocked = error.toolResult; }
-                    const result = await draft.plugin_file_close({path: "."});
+                    const result = await skills.containerFS.close({container:await draft.getContainer({}),path:"."});
                     return {blocked, closed: result.closed};
                 """.trimIndent()))
             }
@@ -870,7 +920,7 @@ class PlatformToolFlowTest {
                 val diagnostic = closure.getJSONObject("blocked").getJSONObject("diagnostic")
                 assertEquals("draft_files_open", diagnostic.getString("code"))
                 val files = diagnostic.getJSONObject("details").getJSONArray("open_files")
-                assertEquals(5, files.length())
+                assertEquals(2, files.length())
                 val closed = closure.getJSONArray("closed")
                 val urls = (0 until closed.length()).map { closed.getJSONObject(it).getString("url") }.toSet()
                 assertEquals((0 until files.length()).map { files.getJSONObject(it).getString("url") }.toSet(), urls)
@@ -902,14 +952,20 @@ class PlatformToolFlowTest {
                 assertFalse(workspace.resolve("plugins/${manifest.getString("id")}.plugin").exists())
                 tools(tool("exec", "code" to """
                     const draft = skills["plugin-dev"];
-                    const file = await draft.plugin_file_open({path: "manifest.json"});
-                    const result = await skills.assets.text_edit({url: file.url, old_string: "WrongTitle(", new_string: "Title("});
-                    await draft.plugin_file_close({url: file.url});
-                    return result;
+                    const container = await draft.getContainer({});
+                    const file = await skills.containerFS.getFile({container,path:"manifest.library"});
+                    const url = await skills.containerFS.open({file});
+                    const store = "manifest";
+                    const result = await skills.library.transaction({url,store,operations:[{op:"get",key:"root"}]});
+                    const value = result.results[0];
+                    value.cards[0].program = value.cards[0].program.replace("WrongTitle(", "Title(");
+                    const saved = await skills.library.transaction({url,store,mode:"readwrite",operations:[{op:"put",key:"root",value}]});
+                    await skills.containerFS.close({url});
+                    return saved;
                 """.trimIndent()))
             }
             11 -> {
-                assertEquals(result, 1, JSONObject(result).getInt("changes"))
+                assertEquals(result, "root", JSONObject(result).getJSONArray("results").getString(0))
                 tools(tool("plugin_card_preview",
                     "id" to "gate", "handler" to fixtureHandler, "ensemble" to true, "screenshot" to true,
                     "event" to json("message" to "room fixture", "line" to "Gate closed."), "width" to 320,
@@ -992,17 +1048,30 @@ class PlatformToolFlowTest {
             return when (assetRound.getAndIncrement()) {
                 0 -> tools(tool("activate_skill", "name" to "assets"))
                 1 -> {
-                    val names = JSONObject(result).getJSONArray("skills").getJSONObject(0).getJSONArray("tools")
-                    val offered = (0 until names.length()).map { names.getJSONObject(it).getString("name") }.toSet()
-                    assertTrue(offered.containsAll(setOf("view_url_metadata", "view_pdf_metadata", "view_pdf_page",
-                        "view_image_metadata", "view_image", "raw_grep", "watch_asset", "unwatch_asset")))
+                    val info = JSONObject(result).getJSONArray("skills").getJSONObject(0)
+                    assertFalse(info.has("methods") || info.has("tools"))
+                    assertTrue(info.getString("documentation").startsWith("minirp://assets/"))
                     tools(tool("view_url_metadata", "url" to url))
                 }
                 2 -> {
                     val metadata = JSONObject(result)
                     assertEquals("application/pdf", metadata.getString("mime"))
                     assertEquals("asset-probe.pdf", metadata.getString("name"))
-                    tools(tool("view_pdf_metadata", "url" to url))
+                    tools(tool("exec", "code" to """
+                        const source = ${JSONObject.quote(url)};
+                        const copy = await skills.assets.create_asset({name:"copy.bin", source_url:source, mime:"application/octet-stream"});
+                        const pdf = await skills.assets.view_pdf_metadata({url:copy.url, mime:"application/pdf"});
+                        const original = await skills.assets.view_url_metadata({url:copy.url});
+                        if (original.mime !== "application/octet-stream") throw new Error("MIME override leaked");
+                        const text = "欢迎来到图书馆。这里有很多有趣的故事和小说，大家可以慢慢阅读。";
+                        const file = await skills.assets.create_asset({name:"legacy.bin", text, encoding:"gb18030", mime:"image/png"});
+                        const search = await skills.assets.grep({url:file.url, pattern:"图书馆"});
+                        if (search.lines[0].text !== text) throw new Error("Legacy encoding not detected");
+                        await skills.assets.text_edit({url:file.url, encoding:"gb18030", old_string:"图书馆", new_string:"书店"});
+                        const check = await skills.assets.grep({url:file.url, encoding:"gb18030", pattern:"书店"});
+                        if (check.lines[0].text !== text.replace("图书馆","书店")) throw new Error("Legacy encoding lost");
+                        return pdf;
+                    """.trimIndent()))
                 }
                 3 -> {
                     val metadata = JSONObject(result).getJSONObject("metadata")
@@ -1056,18 +1125,30 @@ class PlatformToolFlowTest {
                 val diagnostic = failure.getJSONObject("diagnostic")
                 assertEquals("exec", diagnostic.getString("tool"))
                 assertEquals("script_error", diagnostic.getString("code"))
-                val pluginTool = "plugin_${manifest.getString("id")}_roll_dice"
-                assertTrue("The plugin roll_dice was not offered", pluginTool in offered)
-                tools(tool(pluginTool, "count" to 30, "sides" to 1000, "modifier" to -7))
+                val pluginTool = "rollDice"
+                assertTrue("The plugin rollDice was not offered", pluginTool in offered)
+                tools(tool("exec", "code" to """
+                    const client = actions.stub((await inspect_skill("${manifest.getString("id")}-session")).service);
+                    if (await client.rollCount.current() !== undefined) throw new Error("Unexpected initial state");
+                    const count = client.rollCount.next();
+                    const result = await client.rollDice({count:30, sides:1000, modifier:-7});
+                    if ((await count) !== result.rolls.length) throw new Error("Missing emission");
+                    for await (const latest of hooks.stateFlow(client.rollCount)) {
+                        if (latest !== 30) throw new Error("Incorrect replay");
+                        break;
+                    }
+                    return result;
+                """.trimIndent()))
             }
             3 -> {
                 val outcome = JSONObject(result)
+                assertTrue("Workspace RPC returned " + outcome.optString("error").take(170), !outcome.has("error"))
                 val rolls = outcome.getJSONArray("rolls")
                 assertEquals(30, rolls.length())
                 val values = (0 until rolls.length()).map(rolls::getInt)
                 assertTrue(values.all { it in 1..1000 })
                 assertEquals(values.sum() - 7, outcome.getInt("total"))
-                tools(tool("plugin_${manifest.getString("id")}_session_info"))
+                tools(tool("sessionInfo"))
             }
             4 -> {
                 val info = JSONObject(result)
@@ -1075,7 +1156,7 @@ class PlatformToolFlowTest {
                 assertEquals("fixture", info.getString("provider"))
                 assertTrue(info.getInt("usedTokens") > 0)
                 assertEquals(info.getInt("contextWindow") - info.getInt("usedTokens"), info.getInt("remainingTokens"))
-                tools(tool("plugin_${manifest.getString("id")}_notes"))
+                tools(tool("notes"))
             }
             5 -> tools(tool("activate_skill", "name" to "assets"))
             6 -> {

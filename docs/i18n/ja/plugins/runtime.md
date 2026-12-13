@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## マニフェスト
 
-`manifest.json` は ZIP ルートの UTF-8、読み取り専用のファイルで、署名の対象です。[サンプルのマニフェスト](../../../../examples/stream-assets/plugin/manifest.json)に完全な例があります。
+`manifest.library` は ZIP ルートの UTF-8、読み取り専用のファイルで、署名の対象です。[サンプルのマニフェスト](../../../../examples/stream-assets/plugin/manifest.library)に完全な例があります。
 
 | フィールド | 型と意味 |
 | --- | --- |
@@ -49,9 +49,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `name` | インストール画面に表示する名前。1～120 文字。 |
 | `apiVersion` | ホスト契約のバージョン。現在は `2`。 |
 | `entry` | ZIP 内の UTF-8 入口パス。`.js` は最大 2 MiB の単一スクリプト。`.mjs` は ES モジュール入口で、パッケージ内の `.js` と `.mjs` の合計は最大 2 MiB。 |
-| `permissions` | 任意。`db`、`harness.read`、`harness.write`、`http`、`model`、`picker`、`secrets`、`settings` を宣言します。 |
+| `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP を使う場合は `https://example.com` など正確な HTTP(S) オリジンを列挙します。パス、ワイルドカード、自動リダイレクトは許可対象外です。 |
-| `actions` | `handlers` は Hook ID と JS のエクスポート名を対応させ、`events` はイベントソース ID を宣言し、`subscriptions` はイベントソース URL と自パッケージの Hook URL を対応させます。 |
+| `actions` | `handlers` は Hook ID と JS のエクスポート名を対応させ、`events` はイベントソース ID を宣言し、`subscriptions` はイベントソース URL を自パッケージの Action を示す `{service, method}` に対応させます。 |
 | `hooks` | ホストイベント名から自パッケージの Hook URL へのマッピング。 |
 | `roomLoading` | 任意。群像劇の各人物の準備進捗の上限。 |
 | `assets` | リソース宣言の配列。Assets を参照。 |
@@ -62,7 +62,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 設定ノードの配列。 |
 | `i18n` | 任意。宣言済みの翻訳可能なテキストを言語別に上書きします。 |
 
-Hook は `handlers[导出名](event, api)` の形で呼び出され、Promise を返せます。マニフェストで JS のエクスポート名を書くのは `actions.handlers` のみです。ホストイベント、スキル Hook、ツール、添付形式、動的 Asset のコールバックはすべて自パッケージの Hook URL を使います。
+ホストはローカルハンドラーを `handlers[exportName](event, api)` として呼び出します。ハンドラーは Promise を返せます。`actions.handlers` はパッケージ内の Hook ID を JS エクスポートに対応付けます。これはホストイベントのローカルコールバック、添付ファイルや動的 Asset のローカル処理に使います。静的な購読は受信パッケージの Skill が公開する型付き Action を呼び出します。公開 Skill Hook は型付きサービスの読み取り専用イベントフィールドです。[プラグインと Skill](foundations.md)を参照してください。
 
 `actions.handlers` のキーは URL 内の Hook ID（例：`show-count`）、値は `globalThis.handlers` の JS 名（例：`showCount`）です。JS 名には ASCII 英数字、`_`、`$` が使え、64 文字までです。ホスト API が必要なハンドラーは第 2 引数で `api` を受け取り、必要に応じて他のモジュールに渡します。
 
@@ -70,7 +70,7 @@ Hook は `handlers[导出名](event, api)` の形で呼び出され、Promise �
 
 `api.environment` は呼び出し時の読み取り専用スナップショットで、`locale`、`session`、`room`、`chat`、`preset`、`agent`、群像劇の人物 `participant` を含むことがあります。コンテキストがなければフィールドは `null` または省略されます（例：`app.ready` にはセッションがありません）。通常の会話では Chat と Room の UUID は同じです。群像劇では Env と人物別の Chat/Search は Room に属し、イベントの `chat` は操作中の Chat を指します。Preset はプリセットで共有し、Fetch と一時エージェントはタスクごとにセッションを作ります。[データベースと状態](state.md)を参照してください。
 
-プラグイン管理でプリセットのスコープを設定できます。サードパーティ製は既定で全プリセットに有効で、選択したものだけに限定するか、選択したものを除外できます。限定時はプリセットのないイベントも除外し、除外モードではコンテキストのないイベントも受け取ります。組み込みは常にグローバルです。設定はホストが保持し、署名パッケージとその `manifest.json` は読み取り専用です。
+プラグイン管理でプリセットのスコープを設定できます。サードパーティ製は既定で全プリセットに有効で、選択したものだけに限定するか、選択したものを除外できます。限定時はプリセットのないイベントも除外し、除外モードではコンテキストのないイベントも受け取ります。組み込みは常にグローバルです。設定はホストが保持し、署名パッケージとその `manifest.library` は読み取り専用です。
 
 スコープはイベント、スキル、添付、設定、URL 経由の Hook、Asset に適用します。Harness API でプリセットを明示すると対象も検証します。`harness.listPresets()` はスコープに従ってページ分けされます。プリセットが削除されてもスコープは自動拡張しません。
 
@@ -96,7 +96,7 @@ Hook は `handlers[导出名](event, api)` の形で呼び出され、Promise �
 
 ## ローカライズ
 
-マニフェストに元の文言を残し、翻訳を `i18n.locales` に置きます。各項目は大文字小文字を区別する RFC 6901 JSON Pointer で、配列は 0 起点です。パス要素内のスラッシュには `~1`、チルダには `~0` を使います。以下は[ルームの当番状態サンプル](../../../../examples/room-status/plugin/manifest.json)の抜粋です。
+マニフェストに元の文言を残し、翻訳を `i18n.locales` に置きます。各項目は大文字小文字を区別する RFC 6901 JSON Pointer で、配列は 0 起点です。パス要素内のスラッシュには `~1`、チルダには `~0` を使います。以下は[ルームの当番状態サンプル](../../../../examples/room-status/plugin/manifest.library)の抜粋です。
 
 ```json
 {
@@ -119,7 +119,7 @@ Hook は `handlers[导出名](event, api)` の形で呼び出され、Promise �
 - 最上位の `name` と `description`。
 - 添付形式の `name` と `description`、カードの `title` と `labels` の各文言、状態項目の `description`。
 - 任意の階層の設定ノードの `title`、`description`、インラインの `markdown`、および選択肢の `title`。
-- スキルの `title`、`description`、`instructions`、ツールの `title`、`description`、ツール引数 JSON Schema の各サブスキーマの `title`、`description`、`markdownDescription`。例：`/skills/0/tools/0/title` は最初のツールの表示名を翻訳します。
+- スキルの `title`、`description`、`instructions`、ツールの `title`、`description`、ツール引数 JSON Schema の各サブスキーマの `title`、`description`、`markdownDescription`。例：`/skills/0/display/report/title` は最初のツールの表示名を翻訳します。
 
 識別子、権限、URL、選択値、スキーマ制約、プログラム、独立 Asset の内容は原文の値を使います。[OpenUI カード](state.md#topic-4)で `$title` と `$labels` を参照するか、カードデータに実行時の翻訳を書き込みます。
 
@@ -163,7 +163,7 @@ globalThis.handlers = {
 | --- | --- |
 | `app.ready` | プラグインの読み込み完了。チャットのコンテキストなし。 |
 | `plugin.enabled` | 有効なパッケージのインストール・更新成功、またはユーザーによる再有効化。 |
-| `plugin.command` | プラグイン画面の実行を選択、または `/plugin-run <id>` を入力。 |
+| `plugin.command` | Android またはデスクトップ WebUI のプラグイン詳細で「実行」を選択。 |
 | `chat.loaded` | 通常のチャットまたは群像劇 Room の Chat を開いたとき。群像劇では `room`、`chat`、`preset`。 |
 | `room.loaded` | 群像劇 Room の準備が完了して各場面に入れるとき。`room`、`preset`、`chats`、`config`。 |
 | `chat.changed` | ホームを開くかプリセットを切り替えたとき。`preset`、`config`。 |
