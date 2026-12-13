@@ -97,6 +97,91 @@ class CopilotWindowFlowTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun singleChatFollowsRepeatedCopilotPostsAndChatAgentReplies() {
+        val app = compose.activity.application
+        val directory = temporary.newFolder()
+        val workspace = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val preset = UUID.randomUUID().toString()
+        directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText(
+            """{"name":"Coastal walk","agentic_search":false,"copilot":{"enabled":true}}"""
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val failure = AtomicReference<Throwable>()
+        val posts = AtomicInteger()
+        val replies = AtomicInteger()
+        val calls = AtomicInteger()
+        val rounds = 18
+        fun turn(index: Int) = "Route marker [$index]"
+        fun reply(index: Int) = "Confirmed waypoint [$index]. The path follows the coast past the old lighthouse."
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = try {
+                    val body = JSONObject(checkNotNull(request.body).utf8())
+                    val tools = CodeModeFixture.activeTools(body)
+                    val messages = body.getJSONArray("messages").toString()
+                    fun post(text: String) = CodeModeFixture.delta("post-${calls.incrementAndGet()}", "exec",
+                        JSONObject().put("code", """
+                            const id = (await skills["ensemble-chats"].my_chats({}))[0].id;
+                            return await skills.communications.chat_send({chat:id, text:${JSONObject.quote(text)}});
+                        """.trimIndent()))
+                    val delta = when {
+                        "update_copilot_status" in tools && posts.get() < rounds &&
+                            (posts.get() == 0 || reply(posts.get()) in messages) -> post(turn(posts.incrementAndGet()))
+                        "chat_send" in tools && "update_copilot_status" !in tools && "inspect_world" !in tools &&
+                            replies.get() < posts.get() && turn(posts.get()) in messages -> {
+                            val index = replies.incrementAndGet()
+                            if (index % 2 == 0) post(reply(index)) else JSONObject().put("content", reply(index))
+                        }
+                        else -> JSONObject().put("content", "")
+                    }
+                    val event = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
+                    MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                        .body("data: $event\n\ndata: [DONE]\n\n").build()
+                } catch (error: Throwable) {
+                    failure.compareAndSet(null, error)
+                    MockResponse.Builder().code(500).build()
+                }
+            }
+            server.start()
+            try {
+                val preferences = Preferences(PreferenceDataStoreFactory.create(scope = scope) {
+                    directory.resolve("copilot.preferences_pb")
+                })
+                runBlocking {
+                    preferences.save(JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
+                        .put("protocol", "openai").put("url", server.url("/v1").toString())),
+                        JSONObject().put("preset", preset).put("preset_home_hint_seen", true)
+                            .put("preset_chat_hint_seen", true).put("reading_speed", 80))
+                }
+                val model = compose.runOnIdle {
+                    ViewModelProvider.create(compose.activity, viewModelFactory {
+                        initializer { ChatViewModel(app, workspace, preferences) }
+                    })[ChatViewModel::class.java]
+                }
+                compose.setContent { MiniRP(model) }
+                compose.waitUntil(20_000) { model.state.value.ready }
+                compose.runOnIdle { model.createChat(preset) }
+                try {
+                    compose.waitUntil(90_000) {
+                        failure.get()?.let { throw AssertionError("Copilot fixture failed", it) }
+                        model.state.value.blocks.any { it.content == reply(rounds) && !it.streaming }
+                    }
+                    val visible = model.state.value.blocks.filter { it.role == AgentRole.Chat && it.content.isNotEmpty() }
+                    assertEquals((1..rounds).flatMap { listOf(turn(it), reply(it)) }, visible.map { it.content })
+                    compose.waitUntil(10_000) { compose.onNodeWithText(reply(rounds), substring = true).isDisplayed() }
+                    compose.onRoot().captureBottomBar("single-copilot-latest")
+                } catch (error: Throwable) {
+                    val state = model.state.value
+                    compose.onRoot().captureBottomBar("single-copilot-failure")
+                    throw AssertionError("posts=$posts replies=$replies blocks=${state.blocks.size} " +
+                        "chat=${state.blocks.count { it.role == AgentRole.Chat && !it.user && it.content.isNotBlank() }} " +
+                        "streaming=${state.blocks.count { it.streaming }} error=${state.error?.take(70)}", error)
+                }
+            } finally { scope.cancel() }
+        }
+    }
+
+    @Test
     fun compactUpdatesReplaceProgressAndRemainVisibleAfterResume() {
         val info = mutableStateOf(CopilotState(enabled = true, working = true, awaitingStatus = true))
         compose.setContent { MiniRPTheme { CopilotChoices(info.value, answer = { _, _ -> false }) } }

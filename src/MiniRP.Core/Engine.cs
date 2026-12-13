@@ -111,7 +111,7 @@ public sealed partial class Engine : IAsyncDisposable
         turnRouting = routing;
         containers = new(Port, Workspace.Root);
         presetContainers = new(Port, Workspace.Root);
-        agentSessions = new(Port, plugins, attachmentRoot, () => (roomMailRouting.Value ?? turnRouting).Settings.GetString("android_open_ui"), () => Workspace, containers,
+        agentSessions = new(Port, plugins, attachmentRoot, () => (roomMailTurn.Value?.Routing ?? turnRouting).Settings.GetString("android_open_ui"), () => Workspace, containers,
             () => curlAvailable, presetContainers, () => operationLocale.Value, () => mediaAvailable,
             () => Volatile.Read(ref routing).DescriptionModels);
         temporarySessions = new(plugins, agentSessions, () => Volatile.Read(ref routing).For("chat"), RequireText, PageMessages);

@@ -260,7 +260,10 @@ class FirstRunGuideTest {
                 val modelIdDialog = compose.onNode(isDialog())
                 waitForWindow(modelIdDialog)
                 modelIdDialog.captureBottomBar("onboarding-add-model-by-id")
-                systemBack()
+                // Back may dismiss only the IME while the dialog still owns focus.
+                text(R.string.cancel).performClick()
+                compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+                waitForWindow(choice)
                 captureModelSelection("onboarding-model-no-selection")
                 choice.performClick()
                 captureModelSelection("onboarding-model-selected")

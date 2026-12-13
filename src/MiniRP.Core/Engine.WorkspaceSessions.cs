@@ -27,6 +27,7 @@ public sealed partial class Engine
                         item["agent"] = owner;
                         item["speaker"] = "BrowserAgent";
                     }
+                    if (roomMailTurn.Value?.HasPrivateMail == true && !FinishesVisibleTool(item)) return;
                     if (workerTrace is null) Record(item, sessionInfo: info);
                     else workerTrace(item);
                 }, canReadChat: canReadChat, presetWorkspace: presetTask ? workspace : null, conversationWorkspace: presetTask ? null : workspace);
@@ -46,10 +47,16 @@ public sealed partial class Engine
 
     private AgentSession CreateWorkspaceSession(string role, string database, JsonObject? previous, Workspace workspace)
     {
-        var session = agentSessions.Open(AgentTemplate.BuiltIn(role), database, () => (roomMailRouting.Value ?? turnRouting).For(role), () => PluginEnvironment(role),
+        var session = agentSessions.Open(AgentTemplate.BuiltIn(role), database, () => (roomMailTurn.Value?.Routing ?? turnRouting).For(role), () => PluginEnvironment(role),
             (item, info) =>
             {
-                if (roomMailRouting.Value is not null && item.GetString("kind") == "delta" && item.GetString("type") == "content") return;
+                if (roomMailTurn.Value is { } mail)
+                {
+                    if (mail.HasPrivateMail && !FinishesVisibleTool(item)) return;
+                    var visible = mail.PublicChatReply && role == "chat" && item.GetString("agent") == "ChatAgent";
+                    if (!visible && (item.GetString("kind") is "open_ui_delta" or "open_ui_end" or "open_ui_card" ||
+                        item.GetString("kind") == "delta" && item.GetString("type") == "content")) return;
+                }
                 Record(item, sessionInfo: info);
             },
             () => RoomSkills(role),
@@ -58,6 +65,13 @@ public sealed partial class Engine
             conversationWorkspace: role == "preset" ? null : workspace);
         try
         {
+            if (role == "chat")
+                session.ModelRequestStarting = inputs =>
+                {
+                    if (roomMailTurn.Value is not { } mail || !workspace.CopilotEnabled || workspace.Mode == "ensemble") return;
+                    mail.ObserveChatInputs(inputs);
+                    if (session.Inbox is { } inbox) inbox.HideReplies = mail.HasPrivateMail;
+                };
             if (!session.HasHistory && previous?["history"] is JsonArray legacy)
                 session.Restore(legacy, previous.GetString("summary"));
             session.ConfigureWorldMode(role == "chat" ? workspace.AgenticSearch : null);
@@ -68,6 +82,14 @@ public sealed partial class Engine
             session.Dispose();
             throw;
         }
+    }
+
+    // A public tool can still be running when a private message arrives.
+    private bool FinishesVisibleTool(JsonObject item)
+    {
+        if (item.GetString("kind") != "tool_end") return false;
+        lock (Workspace.RoomGate)
+            return trace.TryGetValue(item.GetString("block"), out var block) && block.GetBoolean("running");
     }
 
     private void EnsurePresetSession()

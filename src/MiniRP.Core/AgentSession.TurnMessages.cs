@@ -61,9 +61,11 @@ public sealed partial class AgentSession
         }
         public void RememberReply(string text)
         {
-            if (!string.IsNullOrWhiteSpace(text))
-                Accepted.Add(new() { ["role"] = "assistant", ["content"] = text,
-                    [InteractiveRun.MessageKey] = interaction?.Id });
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var reply = new JsonObject { ["role"] = "assistant", ["content"] = text,
+                [InteractiveRun.MessageKey] = interaction?.Id };
+            if (session.Inbox?.HideReplies == true) reply["_harness_hidden"] = true;
+            Accepted.Add(reply);
         }
     }
 

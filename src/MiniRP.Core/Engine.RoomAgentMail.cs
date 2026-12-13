@@ -6,7 +6,34 @@ namespace MiniRP.Core;
 public sealed partial class Engine
 {
     private RoomAgentMail? roomAgentMail;
-    private readonly AsyncLocal<Routing?> roomMailRouting = new();
+    private readonly AsyncLocal<RoomMailTurn?> roomMailTurn = new();
+
+    private sealed class RoomMailTurn(Routing routing)
+    {
+        public Routing Routing { get; } = routing;
+        public bool PublicChatReply { get; private set; }
+        public bool HasPrivateMail { get; private set; }
+
+        // Copilot posts share the inbox with private mail and readiness notices.
+        // Check the inputs actually delivered to this request, including mid-turn arrivals.
+        public void ObserveChatInputs(IEnumerable<JsonObject> inputs)
+        {
+            // Inputs accumulate across tool calls. Once a direct message is present,
+            // only an explicit chat_send may publish to the shared conversation.
+            foreach (var input in inputs)
+            {
+                if (input.ContainsKey("_agent_message") || input.GetBoolean("_harness_hidden"))
+                {
+                    HasPrivateMail = true;
+                    PublicChatReply = false;
+                    return;
+                }
+                if (!HasPrivateMail && input.GetString("role") == "user" &&
+                    input.GetString("_inbox_id").StartsWith("room-", StringComparison.Ordinal))
+                    PublicChatReply = true;
+            }
+        }
+    }
 
     private void ReadRoomHooks(AgentSession session, string role)
     {
@@ -127,7 +154,7 @@ public sealed partial class Engine
                     lock (workspace.RoomGate) receiver.Active = turn;
                     try
                     {
-                        engine.roomMailRouting.Value = selected;
+                        engine.roomMailTurn.Value = new(selected);
                         await engine.RunMessage(role,
                             "Process your inbox. Choose whether to respond. Use send_message for private agent replies and chat_send for visible chat messages when it is available.",
                             false, new(), turn.Token, inputRole: "system", hiddenInput: true,
@@ -143,7 +170,7 @@ public sealed partial class Engine
                     }
                     finally
                     {
-                        engine.roomMailRouting.Value = null;
+                        engine.roomMailTurn.Value = null;
                         lock (workspace.RoomGate) receiver.Active = null;
                         if (!turn.IsCancellationRequested) Volatile.Read(ref engine.roomActivity)?.CheckIdle();
                     }

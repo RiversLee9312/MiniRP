@@ -78,7 +78,7 @@ public sealed partial class Engine
             var answer = await (interaction is null ? ExecuteAgent() : interaction.Execute(ExecuteAgent));
             if (role == "preset" && !allowSilence && string.IsNullOrWhiteSpace(answer))
                 throw new IOException("The model finished without a visible reply.");
-            if (backgroundMail is not null && (role != "chat" || !Workspace.CopilotEnabled)) answer = "";
+            if (backgroundMail is not null && roomMailTurn.Value?.PublicChatReply != true) answer = "";
             if (!ReferenceEquals(worldBefore, Workspace.State))
                 EmitWorldChanged(request, role);
             RecordAssistantMessage(role, answer, interaction);

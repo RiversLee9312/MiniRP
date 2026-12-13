@@ -9,6 +9,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
 {
     internal const string QueuedBlockId = "_steer_block";
     public string Agent => session;
+    internal bool HideReplies { get; set; }
     internal bool ReadsSteers => readsSteers?.Invoke() ?? true;
     internal bool AcceptsSteer(JsonObject message) => acceptsSteer?.Invoke(message) ?? true;
     private readonly object gate = new();

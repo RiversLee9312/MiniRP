@@ -157,6 +157,10 @@ internal fun AgentConversation(
                         Modifier.fillMaxSize(),
                         onBranch = onBranch.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
                         onBranchReply = onBranchReply.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
+                        // A new Copilot chat opens before its first post. Keep the same
+                        // scroll state when the empty transcript gains its first row.
+                        historyKey = if (agent == AgentRole.Chat && state.ensembleChats == null)
+                            state.chatId else sceneBlocks.firstOrNull()?.id,
                         status = transcriptStatus,
                         replyError = state.replyError?.takeIf { it.agent == agent }?.message,
                         replyErrorDetails = state.replyError?.takeIf { it.agent == agent }?.details,

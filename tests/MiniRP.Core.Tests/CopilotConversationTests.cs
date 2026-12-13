@@ -728,6 +728,82 @@ public sealed class CopilotConversationTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task PrivateMailToChatAgentKeepsTextCardsAndToolsOutOfCopilotChat(bool afterPublicPost, bool search)
+    {
+        var root = NewRoot();
+        var preset = WorkspaceIds.New();
+        AtomicFile.Write(Path.Combine(root, "presets", preset + ".json"),
+            JsonValues.Serialize(new JsonObject { ["name"] = "Private mail", ["agentic_search"] = search,
+                ["copilot"] = new JsonObject { ["enabled"] = true } }));
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        using var scripts = new PluginScripts();
+        engine.Dispatch(new() { ["op"] = "configure",
+            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["settings"] = new JsonObject { ["android_open_ui"] = "Use the test catalog." } });
+        engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = preset });
+        var copilot = await NextModel(engine, scripts);
+        JsonObject chat;
+        if (afterPublicPost)
+        {
+            ReplyTool(engine, copilot, "chat_send", new() { ["chat"] = engine.Workspace.ChatId, ["text"] = "Public post." });
+            chat = await NextModel(engine, scripts);
+            StringAssert.Contains(chat.GetString("body"), "Public post.");
+            // Deliver during the tool round-trip, before the next model request reads the inbox.
+            using (var db = new MemoryDb(SessionFiles.Conversation(engine.Workspace.ChatRoot, "chat")))
+                Engine.DeliverAgentMessage("CopilotAgent", "ChatAgent", "Private note.", (_, id, message) =>
+                {
+                    AgentSession.StoreSteer(db, id, message);
+                    return true;
+                });
+            ReplyTool(engine, chat, "exec", new() { ["code"] = "return 1;" });
+            chat = await NextModel(engine, scripts);
+        }
+        else
+        {
+            ReplyTool(engine, copilot, "send_message", new() { ["to"] = "ChatAgent", ["text"] = "Private note." });
+            var requests = await NextModels(engine, scripts, 2);
+            chat = requests.Single(request => !Offers(request, "update_copilot_status"));
+            Reply(engine, requests.Single(request => request != chat), "");
+        }
+        StringAssert.Contains(chat.GetString("body"), "Private note.");
+        var events = new List<JsonObject>();
+        if (search)
+        {
+            ReplyTool(engine, chat, "search", new() { ["query"] = "Private research" });
+            var research = await NextModel(engine, scripts, events.Add);
+            Assert.IsTrue(Offers(research, "submit_search_results"));
+            ReplyTool(engine, research, "submit_search_results", new() { ["refs"] = new JsonArray() });
+            chat = await NextModel(engine, scripts, events.Add);
+            using var delegated = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "search"));
+            var query = AgentSession.ReadHistory(delegated).Single(item => item.GetString("role") == "user" &&
+                item.GetString("content").Contains("Private research", StringComparison.Ordinal));
+            Assert.IsFalse(SessionHistory.IsVisible(query));
+            Assert.IsFalse(delegated.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*'").Any());
+        }
+        ReplyTool(engine, chat, "activate_skill", new() { ["names"] = new JsonArray("interactive-ui") });
+        chat = await NextModel(engine, scripts, events.Add);
+        Reply(engine, chat, "Private acknowledgement.\n```openui-lang\nroot = Title(\"Private card\")\n```");
+        await Until(engine, "completed", scripts, events.Add, item => item.GetString("agent") == "chat");
+        Assert.IsFalse(events.Any(item => item.GetString("agent") == "ChatAgent" &&
+            item.GetString("kind") is "delta" or "open_ui_delta" or "open_ui_end" or "tool_start" or "tool_end"));
+        foreach (var key in new[] { "blocks", "messages" })
+        {
+            var saved = engine.Workspace.Chat.GetArray(key).ToJsonString();
+            Assert.IsFalse(saved.Contains("Private acknowledgement", StringComparison.Ordinal));
+            Assert.IsFalse(saved.Contains("Private card", StringComparison.Ordinal));
+        }
+        using var history = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "chat"));
+        var reply = AgentSession.ReadHistory(history).Single(item =>
+            item.GetString("content").Contains("Private acknowledgement", StringComparison.Ordinal));
+        Assert.IsFalse(SessionHistory.IsVisible(reply));
+        Assert.IsFalse(history.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*' AND content LIKE ?",
+            "%Private acknowledgement%").Any());
+    }
+
+    [TestMethod]
     public async Task SingleChatCopilotPostsThroughTheRoomInboxAndReceivesTheReply()
     {
         var root = NewRoot();
@@ -755,9 +831,16 @@ public sealed class CopilotConversationTests
         StringAssert.Contains(ca.GetString("body"), "Can I see the map?");
         Assert.IsFalse(ca.GetString("body").Contains(status, StringComparison.Ordinal));
         Assert.AreEqual(1, events.Count(item => item.GetString("kind") == "user" && item.GetString("text") == "Can I see the map?"));
+        ReplyTool(engine, ca, "exec", new() { ["code"] = "return 1;" });
+        ca = await NextModel(engine, scripts, events.Add);
         Reply(engine, ca, "Here is the map.");
-        copilot = await NextModel(engine, scripts);
+        copilot = await NextModel(engine, scripts, events.Add);
         StringAssert.Contains(copilot.GetString("body"), "Here is the map.");
+        Assert.AreEqual("Here is the map.", string.Concat(events.Where(item =>
+            item.GetString("kind") == "delta" && item.GetString("type") == "content" &&
+            item.GetString("agent") == "ChatAgent").Select(item => item.GetString("text"))));
+        Assert.AreEqual(1, engine.Workspace.Chat.GetArray("blocks").Count(block =>
+            block.GetString("content") == "Here is the map."));
         ReplyTool(engine, copilot, "ask_question", new()
         {
             ["question"] = "How should we proceed?",

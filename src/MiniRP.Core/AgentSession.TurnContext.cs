@@ -120,6 +120,7 @@ public sealed partial class AgentSession
         public void AcceptReply(JsonObject message)
         {
             if (interaction is not null) message[InteractiveRun.MessageKey] = interaction.Id;
+            if (session.Inbox?.HideReplies == true) message["_harness_hidden"] = true;
             Working.AddNode(message);
             messagesInTurn.RememberReply(message.GetString("content"));
         }
@@ -198,11 +199,9 @@ public sealed partial class AgentSession
             JsonArray definitions, int estimatedInput, bool recovering) =>
             session.ReceiveModelReply(Model, messages, enabled, checkpointBranch,
                 recovering, messagesInTurn.Interruptions.Select(interruption => interruption.Original),
-                messagesInTurn.MarkInterruptionsProcessed, text =>
-                {
-                    Working.AddNode(new JsonObject { ["role"] = "assistant", ["content"] = text });
-                    messagesInTurn.RememberReply(text);
-                }, messagesInTurn.RememberReply, estimatedInput, session.sessionInfo?.UsedTokens ?? estimatedInput, tokens =>
+                messagesInTurn.MarkInterruptionsProcessed,
+                text => AcceptReply(new() { ["role"] = "assistant", ["content"] = text }),
+                messagesInTurn.RememberReply, estimatedInput, session.sessionInfo?.UsedTokens ?? estimatedInput, tokens =>
                 {
                     session.usage.Observe(Model, messages, definitions, estimatedInput, tokens);
                     UpdateSessionInfo(tokens);
@@ -278,7 +277,7 @@ public sealed partial class AgentSession
             session.instructionState = instructions.State;
             watches.Save();
             RecordAccepted();
-            if (response is not null && historySubmission?.Invoke() is { } submission)
+            if (response is not null && session.Inbox?.HideReplies != true && historySubmission?.Invoke() is { } submission)
             {
                 session.transcript.Record("assistant", submission);
             }

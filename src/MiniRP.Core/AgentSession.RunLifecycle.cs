@@ -6,6 +6,7 @@ namespace MiniRP.Core;
 public sealed partial class AgentSession
 {
     private static readonly AsyncLocal<(Func<CancellationToken> Source, CancellationToken Token)?> RunForeground = new();
+    private static readonly AsyncLocal<TurnInbox?> CallingInbox = new();
     private static readonly ConcurrentDictionary<string, AgentSession> RunningSessions = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly SemaphoreSlim turns = new(1, 1);
@@ -43,8 +44,12 @@ public sealed partial class AgentSession
                 AgentMessageAttachments.Current.Value = null;
                 var ownsInbox = Inbox is null;
                 if (ownsInbox) Inbox = new TurnInbox("", "", _ => null);
+                // Nested search and browser sessions inherit private mail visibility.
+                // Keep their working context, but omit both sides from public history.
+                if (CallingInbox.Value?.HideReplies == true) Inbox!.HideReplies = true;
+                CallingInbox.Value = Inbox;
                 var message = new JsonObject { ["role"] = inputRole, ["content"] = input };
-                if (privateInput) message["_harness_hidden"] = true;
+                if (privateInput || Inbox!.HideReplies) message["_harness_hidden"] = true;
                 if (attachments is { Count: > 0 })
                 {
                     message["attachments"] = attachments.DeepClone();

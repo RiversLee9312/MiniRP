@@ -9,7 +9,7 @@ public sealed partial class Engine
     {
         var workspace = Workspace;
         var container = workspace.ChatId;
-        var ensembleChat = roomMailRouting.Value is not null ? "" :
+        var ensembleChat = roomMailTurn.Value is not null ? "" :
             operationEnsembleChat.Length > 0 ? operationEnsembleChat : activeEnsembleChat;
         var chat = ensemble is null ? container : ensembleChat;
         return new()
