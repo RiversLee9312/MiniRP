@@ -82,11 +82,13 @@ ChatAgent、PresetAgent 和 PluginAgent 可啟用 `container` 技能執行 x86-6
 
 在 Windows 和 Linux 上，直接執行 `minirp` 會開啟獨立的 WebUI 視窗。`minirp --web` 使用系統預設瀏覽器。加上 `--no-open` 只啟動本機服務並顯示連線網址，適用於沒有桌面環境或透過 WSL 存取。每次啟動會分配本機回送連接埠，同一工作區同時只能由一個桌面後端開啟。用 `Ctrl+C` 停止從命令列啟動的服務。
 
-建置需要 .NET SDK 10.0.400、Node.js 24、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 開發包和標準 C/C++ 連結工具。建置指令碼使用固定版本的 CEF SDK 編譯輕量宿主程式，安裝包包含宿主程式。透過 API 或快取取得內容時，不必啟動用來擷取網頁的瀏覽器。
+建置需要 .NET SDK 10.0.405、Node.js 26 LTS、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 開發包和標準 C/C++ 連結工具。建置指令碼使用固定版本的 CEF SDK 編譯輕量宿主程式，安裝包包含宿主程式。透過 API 或快取取得內容時，不必啟動用來擷取網頁的瀏覽器。
 
 <a id="topic-7"></a>
 
 ### 建置桌面安裝包
+
+封裝 MSI、DEB、RPM 或正式 APK 前，請依照[容器與媒體建置說明](docs/i18n/zh-TW/project/agent-container.md)準備各平台的執行環境，並將同一份 `ffmpeg-source.zip` 放入各平台的 FFmpeg 目錄。
 
 Windows 用 WiX Toolset 6 建置 MSI。指令碼從目前 Node.js x64 發行包複製執行環境和授權條款，可用 `-NodeRuntime` 指定發行包目錄。
 
@@ -140,7 +142,7 @@ WebUI 視窗與 BrowserAgent 共用經過驗證的瀏覽器二進位檔，每個
 
 ## Android
 
-目前提供 Android ARM64 建置。需要 Android Studio 或 JDK 21、SDK 37、NDK 28.2.13676358 和 Node.js 24。透過 `JAVA_HOME` 或 PATH 選擇 JDK，透過 `ANDROID_HOME` 指定 Android SDK。Gradle 根據鎖檔案建置隨 APK 分發的 OpenUI 資源。
+目前提供 Android ARM64 建置。需要 Android Studio 或 JDK 25、SDK 37、NDK 30.0.16248370 和 Node.js 26 LTS。透過 `JAVA_HOME` 或 PATH 選擇 JDK，透過 `ANDROID_HOME` 指定 Android SDK。Gradle 根據鎖檔案建置隨 APK 分發的 OpenUI 資源。
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

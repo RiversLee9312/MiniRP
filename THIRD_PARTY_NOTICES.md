@@ -46,7 +46,7 @@ Javet: [Apache-2.0](https://github.com/caoccao/Javet/blob/main/LICENSE).
 
 ## Node.js
 
-Node.js: [MIT and bundled dependency notices](https://github.com/nodejs/node/blob/main/LICENSE). The desktop distribution bundles Node.js and its license.
+Node.js 26 LTS: [MIT and bundled dependency notices](https://github.com/nodejs/node/blob/v26.15.0/LICENSE). The desktop distribution bundles Node.js and its license.
 
 ## V8
 
@@ -128,19 +128,19 @@ Scout.Text.Regex 0.8.0: [MIT](https://github.com/willibrandon/scout/blob/main/LI
 
 ## ReverseMarkdown · AngleSharp
 
-ReverseMarkdown 6.3.0 and AngleSharp 1.5.2: [ReverseMarkdown license](https://github.com/mysticmind/reversemarkdown-net/blob/6.3.0/LICENSE), [AngleSharp license](https://github.com/AngleSharp/AngleSharp/blob/devel/LICENSE).
+ReverseMarkdown 6.3.1 and AngleSharp 1.5.2: [ReverseMarkdown license](https://github.com/mysticmind/reversemarkdown-net/blob/e55a603c6d93dd3eb2bb4824a08a3b5313d1652a/LICENSE), [AngleSharp license](https://github.com/AngleSharp/AngleSharp/blob/devel/LICENSE).
 
 ## QEMU · Alpine Linux
 
-QEMU: [GPL terms](https://www.qemu.org/docs/master/about/license.html). Android uses [QEMU 11.1.3 source](https://download.qemu.org/qemu-11.1.3.tar.xz), [Termux's Android patches](https://github.com/termux/termux-packages/tree/a477f5ef93d52a6e2f6665aaedfdb16c66251c56/packages/qemu-system-x86-64-headless), and the Bionic patch and device configuration under `eng/container`. Headless Windows builds use the same QEMU 11.1.3 upstream release, the device configuration under `eng/container`, WHPX, TCG and libslirp. The alternative prebuilt runtime uses the [August 26, 2025 Windows distribution](https://qemu.weilnetz.de/w64/2025/) based on [QEMU revision 5fa1466eb8](https://gitlab.com/qemu-project/qemu/-/tree/5fa1466eb8). The guest uses [Alpine Linux packages](https://pkgs.alpinelinux.org/packages?branch=v3.24&arch=x86_64) and their respective licenses.
+QEMU: [GPL terms](https://www.qemu.org/docs/master/about/license.html). Android uses [QEMU 11.1.4 source](https://download.qemu.org/qemu-11.1.4.tar.xz), [Termux's Android patches](https://github.com/termux/termux-packages/tree/a477f5ef93d52a6e2f6665aaedfdb16c66251c56/packages/qemu-system-x86-64-headless), and the Bionic patch and device configuration under `eng/container`. Headless Windows builds use the same QEMU 11.1.4 upstream release, the device configuration under `eng/container`, WHPX, TCG and libslirp. The alternative prebuilt runtime uses the [August 26, 2025 Windows distribution](https://qemu.weilnetz.de/w64/2025/) based on [QEMU revision 5fa1466eb8](https://gitlab.com/qemu-project/qemu/-/tree/5fa1466eb8). The guest uses [Alpine Linux packages](https://pkgs.alpinelinux.org/packages?branch=v3.24&arch=x86_64) and their respective licenses. Node.js 26 LTS and its required ABI dependencies come from the tagged [Alpine 3.25 repository](https://pkgs.alpinelinux.org/packages?branch=v3.25&arch=x86_64).
 
-Android and Windows share the QEMU 11.1.3 upstream sources and SeaBIOS firmware. The `qemu-source-android-windows.tar` release attachment includes the device configurations, Android patches, library sources and packaging scripts. The runtime uses GLib, PCRE2, libiconv, zlib and libslirp. Windows also uses gettext and winpthreads. Android uses libfdt, libandroid-support and libandroid-shmem. See the QEMU entries in the in-app license catalog for the full texts.
+Android and Windows share the QEMU 11.1.4 upstream sources and SeaBIOS firmware. The `qemu-source-android-windows.zip` release attachment includes the device configurations, Android patches, library sources and packaging scripts. The runtime uses GLib, PCRE2, libiconv, zlib and libslirp. Windows also uses gettext and winpthreads. Android uses libfdt, libandroid-support and libandroid-shmem. See the QEMU entries in the in-app license catalog for the full texts.
 
-The `container-source-all.tar` attachment covers the shared Alpine guest on Android, Windows and Linux, including the kernel, BusyBox, the musl rebuild and the Alpine packaging recipes. The Linux desktop uses the system installation of QEMU. The application license catalog lists the versions in the bundled guest.
+The `container-source-all.zip` attachment covers the shared Alpine guest on Android, Windows and Linux, including the kernel, BusyBox, the musl rebuild and the Alpine packaging recipes. The Linux desktop uses the system installation of QEMU. The application license catalog lists the versions in the bundled guest.
 
 ## curl · Mbed TLS · libssh2 · nghttp2 · zlib · OpenLDAP
 
-The native curl runtime bundles [curl](https://curl.se/docs/copyright.html), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls/blob/v3.6.7/LICENSE), [libssh2](https://libssh2.org/license.html), [nghttp2](https://github.com/nghttp2/nghttp2/blob/v1.71.0/COPYING), and [zlib](https://zlib.net/zlib_license.html). The Android build also uses [OpenLDAP](https://www.openldap.org/software/release/license.html). The build scripts and file-access adaptations are in `eng/curl`.
+The native curl runtime bundles [curl](https://curl.se/docs/copyright.html), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls/blob/v3.6.8/LICENSE), [libssh2](https://libssh2.org/license.html), [nghttp2](https://github.com/nghttp2/nghttp2/blob/v1.71.0/COPYING), and [zlib](https://zlib.net/zlib_license.html). The Android build also uses [OpenLDAP](https://www.openldap.org/software/release/license.html). The build scripts and file-access adaptations are in `eng/curl`.
 
 ## Code Mode
 
@@ -152,9 +152,9 @@ Plugin builds use Sucrase 3.35.1, acorn and @babel/parser under MIT. The compile
 
 ## FFmpeg · x264
 
-The separate `ffmpeg` and `ffprobe` executables use [FFmpeg 8.1.3](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) with [x264](https://www.videolan.org/developers/x264.html) (revision `31e19f92f00c7003fa115047ce50978bc98c3a0d`). The combined FFmpeg runtime is built with GPL version 3 support and distributed under the [GPL version 3 or later](https://ffmpeg.org/legal.html). The runtime license file `ffmpeg-license.txt` includes the dependency notices for FreeType, HarfBuzz, FriBidi, libass, quirc, libqrencode, Rubber Band, whisper.cpp, ggml, Tesseract, Leptonica and their linked dependencies. FFmpeg contains work by the Independent JPEG Group.
+The separate `ffmpeg` and `ffprobe` executables use [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) with [x264](https://www.videolan.org/developers/x264.html) (revision `31e19f92f00c7003fa115047ce50978bc98c3a0d`). The combined FFmpeg runtime is built with GPL version 3 support and distributed under the [GPL version 3 or later](https://ffmpeg.org/legal.html). The runtime license file `ffmpeg-license.txt` includes the dependency notices for FreeType, HarfBuzz, FriBidi, libass, quirc, libqrencode, Rubber Band, whisper.cpp, ggml, Tesseract, Leptonica and their linked dependencies. FFmpeg contains work by the Independent JPEG Group.
 
-Open **About** or select the matching version on [GitHub Releases](https://github.com/RiversLee9312/MiniRP/releases) to download the corresponding source free of charge. The `ffmpeg-source-<platform>.tar.xz` attachment contains upstream sources, Asset I/O adaptations, filter dependency sources and build recipes. See `ffmpeg-source.sha256` next to the runtime license for the exact filename and SHA-256 digest. Earlier packages carry `ffmpeg-source.tar.xz` alongside the license.
+Open **About** or select the matching version on [GitHub Releases](https://github.com/RiversLee9312/MiniRP/releases) to download the corresponding source free of charge. The `ffmpeg-source.zip` attachment shared by all three platforms contains upstream sources, Asset I/O adaptations, filter dependency sources and build recipes. See `ffmpeg-source.sha256` next to the runtime license for the exact filename and SHA-256 digest. Earlier packages carry `ffmpeg-source.tar.xz` alongside the license.
 
 ## musl
 

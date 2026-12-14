@@ -25,10 +25,15 @@ mkdir root initrd
 tar -xzf "$archive" -C root
 cp -L /etc/resolv.conf root/etc/resolv.conf
 printf '%s\n' "$base/$series/main" "$base/$series/community" >root/etc/apk/repositories
+# Alpine 3.24 ships Node 24. Only opt the LTS runtime and its required ABI
+# dependencies into the tagged repository. Keep the base and kernel on 3.24.
+printf '@node %s\n' "$base/v3.25/main" >>root/etc/apk/repositories
 chroot root /sbin/apk add --no-cache \
-    apk-tools linux-virt busybox-static bash curl nodejs python3 e2fsprogs e2fsprogs-extra \
+    apk-tools linux-virt busybox-static bash curl 'nodejs@node~26' python3 e2fsprogs e2fsprogs-extra \
     jq ripgrep sqlite py3-pip npm git poppler-utils unzip zstd diffutils
 chroot root /sbin/apk --version
+chroot root /usr/bin/node -e 'if (!process.release.lts || process.versions.node.split(".")[0] !== "26") process.exit(1)'
+chroot root /usr/bin/npm --version
 test -x root/usr/sbin/resize2fs
 test ! -e root/usr/bin/ffmpeg && test ! -e root/usr/bin/ffprobe
 sh "$scripts/build-musl.sh" "$temporary/root"

@@ -60,13 +60,17 @@ val curlRuntime = providers.gradleProperty("minirp.curlRuntime").orNull?.let(::f
     ?: file("../../../artifacts/curl-runtime/android").takeIf { it.isDirectory }
 val ffmpegRuntime = providers.gradleProperty("minirp.ffmpegRuntime").orNull?.let(::file)
     ?: file("../../../artifacts/ffmpeg-complete-runtime/android").takeIf { it.isDirectory }
+val ffmpegSourceArchive = ffmpegRuntime?.let { runtime ->
+    listOf("ffmpeg-source.zip", "ffmpeg-source.tar.xz").map { runtime.resolve(it) }.firstOrNull { it.isFile }
+}
+
 abstract class StageContainerImage : Sync() {
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInit: RegularFileProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestScript: RegularFileProperty
     @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestChecksum: RegularFileProperty
     @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val guestInitrd: RegularFileProperty
-    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val ffmpegSource: RegularFileProperty
+    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val ffmpegSource: RegularFileProperty
 
     init {
         into(outputDirectory)
@@ -88,8 +92,9 @@ abstract class StageContainerImage : Sync() {
                 val digest = MessageDigest.getInstance("SHA-256")
                 DigestInputStream(source.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
                 val hash = HexFormat.of().formatHex(digest.digest())
+                val attachment = if (source.extension == "zip") source.name else "ffmpeg-source-android.tar.xz"
                 outputDirectory.file("licenses/ffmpeg-source.sha256").get().asFile
-                    .writeText("$hash  ffmpeg-source-android.tar.xz\n")
+                    .writeText("$hash  $attachment\n")
             }
         }
     }
@@ -113,7 +118,7 @@ val stageContainerImage by tasks.registering(StageContainerImage::class) {
         include("*-license.txt")
     }
     if (ffmpegRuntime != null) {
-        ffmpegRuntime.resolve("ffmpeg-source.tar.xz").takeIf { it.isFile }?.let { ffmpegSource.set(it) }
+        ffmpegSourceArchive?.let { ffmpegSource.set(it) }
         from(ffmpegRuntime) {
             into("licenses")
             include("ffmpeg-license.txt")
@@ -167,7 +172,8 @@ androidComponents.onVariants { variant ->
 android {
     namespace = "com.minirp.app"
     compileSdk = 37
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
+    providers.environmentVariable("ANDROID_NDK_ROOT").orNull?.let { ndkPath = it }
     defaultConfig {
         // Android uses the application ID and signing key to preserve installed data on upgrade.
         applicationId = "com.minichat.app"
@@ -253,9 +259,10 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
         }
         check(ffmpegRuntime != null && listOf("ffmpeg", "ffprobe").all {
             ffmpegRuntime.resolve("jniLibs/arm64-v8a/libminirp_$it.so").isFile
-        } && ffmpegRuntime.resolve("ffmpeg-source.tar.xz").isFile && ffmpegRuntime.resolve("ffmpeg-license.txt").isFile &&
+        } && ffmpegRuntime.resolve("ffmpeg-source.zip").let { it.isFile && it.length() > 0 } &&
+            ffmpegRuntime.resolve("ffmpeg-license.txt").isFile &&
             ffmpegRuntime.resolve("LIBX264").isFile) {
-            "Release builds require the shared FFmpeg runtime with libx264 and corresponding source."
+            "Release builds require the shared FFmpeg runtime with libx264 and ffmpeg-source.zip."
         }
     }
 }
@@ -267,7 +274,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3:1.5.0-rc01")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
@@ -283,9 +290,9 @@ dependencies {
     implementation("androidx.media3:media3-ui-compose:1.11.1")
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
     implementation("com.materialkolor:material-kolor:5.0.1")
-    implementation("androidx.navigation:navigation-compose:2.10.1")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.concurrent:concurrent-futures:1.2.0")
-    implementation("com.caoccao.javet:javet-v8-android:6.0.3")
+    implementation("com.caoccao.javet:javet-v8-android:6.0.5")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

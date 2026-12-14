@@ -72,7 +72,10 @@ if ($Runtime -eq 'win-x64') {
     New-Item -ItemType Directory -Force $curlOutput | Out-Null
     Get-ChildItem -LiteralPath $CurlRuntime | Copy-Item -Destination $curlOutput -Force
     if (!$FfmpegRuntime) { $FfmpegRuntime = Join-Path $workspace 'artifacts/ffmpeg-complete-runtime/windows' }
-    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe', 'ffmpeg-source.tar.xz', 'ffmpeg-license.txt', 'mingw-runtime-license.txt', 'LIBX264')) {
+    $archive = if (Test-Path -LiteralPath (Join-Path $FfmpegRuntime 'ffmpeg-source.zip') -PathType Leaf) {
+        'ffmpeg-source.zip'
+    } else { 'ffmpeg-source.tar.xz' }
+    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe', $archive, 'ffmpeg-license.txt', 'mingw-runtime-license.txt', 'LIBX264')) {
         if (!(Test-Path -LiteralPath (Join-Path $FfmpegRuntime $name) -PathType Leaf)) {
             throw 'Build the shared FFmpeg runtime first. See docs/project/agent-container.md.'
         }
@@ -82,13 +85,15 @@ if ($Runtime -eq 'win-x64') {
     if ((Resolve-Path -LiteralPath $FfmpegRuntime).Path -eq (Resolve-Path -LiteralPath $ffmpegOutput).Path) {
         throw 'Use a separate FFmpeg runtime directory.'
     }
-    $archive = 'ffmpeg-source.tar.xz'
+    $attachment = if ($archive -eq 'ffmpeg-source.zip') { $archive } else { 'ffmpeg-source-windows.tar.xz' }
     $hash = (Get-FileHash -LiteralPath (Join-Path $FfmpegRuntime $archive) -Algorithm SHA256).Hash.ToLowerInvariant()
-    Get-ChildItem -LiteralPath $FfmpegRuntime -File | Where-Object Name -ne $archive | Copy-Item -Destination $ffmpegOutput -Force
-    # Incremental builds may still have the old embedded archive.
-    $oldArchive = Join-Path $ffmpegOutput $archive
-    if (Test-Path -LiteralPath $oldArchive -PathType Leaf) { Remove-Item -LiteralPath $oldArchive }
-    [IO.File]::WriteAllText((Join-Path $ffmpegOutput 'ffmpeg-source.sha256'), "$hash  ffmpeg-source-windows.tar.xz`n")
+    $archives = @('ffmpeg-source.zip', 'ffmpeg-source.tar.xz')
+    Get-ChildItem -LiteralPath $FfmpegRuntime -File | Where-Object { $_.Name -notin $archives } | Copy-Item -Destination $ffmpegOutput -Force
+    foreach ($name in $archives) {
+        $oldArchive = Join-Path $ffmpegOutput $name
+        if (Test-Path -LiteralPath $oldArchive -PathType Leaf) { Remove-Item -LiteralPath $oldArchive }
+    }
+    [IO.File]::WriteAllText((Join-Path $ffmpegOutput 'ffmpeg-source.sha256'), "$hash  $attachment`n")
     if (!$ContainerImage) { $ContainerImage = Join-Path $workspace 'artifacts/container-image' }
     if (!$QemuRuntime) { $QemuRuntime = Join-Path $workspace 'artifacts/container-runtime/windows' }
     if (!(Test-Path -LiteralPath (Join-Path $ContainerImage 'SHA256SUMS')) -or

@@ -210,18 +210,18 @@
       },
       "ModelContextProtocol": {
         "type": "Transitive",
-        "resolved": "2.4.0",
-        "contentHash": "3oMhK5W0G3H8+1SbMosV7meE6sKQfmzLKSNtjQ3dGZ+IJU5RomKTs/bKWHFyOJQNMWk//+iClQJfcMpHnwCFsg==",
+        "resolved": "2.4.1",
+        "contentHash": "12asNu6jYqePI7hYq6JaH4NkUhaX4PCYRPEzCTI7wb70NR85wTSlsVqyJVZ1meXgRyrliricRro9p4+QN9srMQ==",
         "dependencies": {
           "Microsoft.Extensions.Caching.Abstractions": "10.0.14",
           "Microsoft.Extensions.Hosting.Abstractions": "10.0.14",
-          "ModelContextProtocol.Core": "[2.4.0]"
+          "ModelContextProtocol.Core": "[2.4.1]"
         }
       },
       "ModelContextProtocol.Core": {
         "type": "Transitive",
-        "resolved": "2.4.0",
-        "contentHash": "q98pZMlcxhsh0LpGXcT2ow7sGNveCPhDlJT3zJ7Cz5nNyPmPkm8P57dUIUpzv1w6qWbdSZcR/Z+RbZtNYjEmXQ==",
+        "resolved": "2.4.1",
+        "contentHash": "wo7SzY5Ro6+YEPFpONnODZVz5rQQ/mKw0NziJr0iM6fvMpmbUAvlVBdK8DlXDeQS93YS3EmYCt4UueCxPSYzBg==",
         "dependencies": {
           "Microsoft.Extensions.AI.Abstractions": "10.11.0",
           "Microsoft.Extensions.Logging.Abstractions": "10.0.14"
@@ -244,8 +244,8 @@
       },
       "ReverseMarkdown": {
         "type": "Transitive",
-        "resolved": "6.3.0",
-        "contentHash": "h2GwfOpLAkONJa3ARH4VnhrJro7XcqTmI1z0d6LzXVto8Qm/8cmUO3cBm7nkN48rQfSPi2NpEPBKuPzSZr1LMg==",
+        "resolved": "6.3.1",
+        "contentHash": "aJsUf35UDzzjMUG92WBsMskkx9GQL34TVg1UifBeqKT77hi1H+O05XiSOs13ZIpPlgdQASmWFDCP8nqohSw8PA==",
         "dependencies": {
           "AngleSharp": "1.5.2"
         }
@@ -267,8 +267,8 @@
       },
       "System.IO.Hashing": {
         "type": "Transitive",
-        "resolved": "10.0.11",
-        "contentHash": "OzKDcIRkeNJeC8qAsbn8yJXnfTLP1dtkWILe+T56Gf/z+IkAASi7sMqLqJQat08j5z/mRN5xVtoAwbkMNMoBUQ=="
+        "resolved": "10.0.16",
+        "contentHash": "bu1jJucgnXHL1SYdQhNoIc996eWpeq8VibqDpXvd2k31/jpSpBCJHk+ABh78tI0OuUcPtMv0ZX9apZS0h70P8w=="
       },
       "UTF.Unknown": {
         "type": "Transitive",
@@ -280,10 +280,10 @@
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "MiniRP.Protocol": "[1.0.0, )",
-          "ReverseMarkdown": "[6.3.0, )",
+          "ReverseMarkdown": "[6.3.1, )",
           "SQLitePCLRaw.lib.e_sqlite3": "[3.53.3, )",
           "Scout.Text.Regex": "[0.8.0, )",
-          "System.IO.Hashing": "[10.0.11, )",
+          "System.IO.Hashing": "[10.0.16, )",
           "UTF.Unknown": "[2.8.0, )"
         }
       },
@@ -293,7 +293,7 @@
           "Microsoft.ClearScript.V8": "[7.5.1.1, )",
           "Microsoft.ClearScript.V8.Native.win-x64": "[7.5.1.1, )",
           "MiniRP.Protocol": "[1.0.0, )",
-          "ModelContextProtocol": "[2.4.0, )",
+          "ModelContextProtocol": "[2.4.1, )",
           "SharpZipLib": "[1.4.2, )"
         }
       },

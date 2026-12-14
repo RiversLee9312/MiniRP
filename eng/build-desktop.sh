@@ -57,15 +57,21 @@ ffmpeg_runtime=${MINIRP_FFMPEG_RUNTIME:-"$workspace/artifacts/ffmpeg-complete-ru
 if [ -d "$ffmpeg_runtime" ]; then
     test -x "$ffmpeg_runtime/ffmpeg"
     test -x "$ffmpeg_runtime/ffprobe"
-    test -f "$ffmpeg_runtime/ffmpeg-source.tar.xz"
+    archive=ffmpeg-source.tar.xz
+    attachment=ffmpeg-source-linux.tar.xz
+    if test -f "$ffmpeg_runtime/ffmpeg-source.zip"; then
+        archive=ffmpeg-source.zip
+        attachment=$archive
+    fi
+    test -f "$ffmpeg_runtime/$archive"
     test -f "$ffmpeg_runtime/ffmpeg-license.txt"
     test -f "$ffmpeg_runtime/LIBX264"
     mkdir -p "$output/ffmpeg"
     if [ "$ffmpeg_runtime" -ef "$output/ffmpeg" ]; then echo "Use a separate FFmpeg runtime directory." >&2; exit 1; fi
-    rm -f "$output/ffmpeg/ffmpeg-source.tar.xz"
-    find "$ffmpeg_runtime/." -mindepth 1 -maxdepth 1 ! -name ffmpeg-source.tar.xz -exec cp -Rt "$output/ffmpeg/" {} +
-    digest=$(sha256sum < "$ffmpeg_runtime/ffmpeg-source.tar.xz")
-    printf '%s  ffmpeg-source-linux.tar.xz\n' "${digest%% *}" > "$output/ffmpeg/ffmpeg-source.sha256"
+    rm -f "$output/ffmpeg/ffmpeg-source.tar.xz" "$output/ffmpeg/ffmpeg-source.zip"
+    find "$ffmpeg_runtime/." -mindepth 1 -maxdepth 1 ! -name ffmpeg-source.tar.xz ! -name ffmpeg-source.zip -exec cp -Rt "$output/ffmpeg/" {} +
+    digest=$(sha256sum < "$ffmpeg_runtime/$archive")
+    printf '%s  %s\n' "${digest%% *}" "$attachment" > "$output/ffmpeg/ffmpeg-source.sha256"
 fi
 container_image=${MINIRP_CONTAINER_IMAGE:-"$workspace/artifacts/container-image"}
 if [ -f "$container_image/ROOM_VM" ]; then

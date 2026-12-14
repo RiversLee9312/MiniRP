@@ -82,11 +82,13 @@ ChatAgent, PresetAgent, PluginAgent는 `container` 스킬로 x86-64 Alpine 명�
 
 Windows와 Linux에서 minirp를 실행하면 독립된 WebUI 창이 열립니다. `minirp --web`은 기본 브라우저를 사용합니다. `--no-open`을 추가하면 로컬 서비스만 실행하고 접속 링크를 출력하므로 데스크톱 환경이 없거나 WSL에서 사용할 수 있습니다. 실행할 때마다 루프백 포트를 사용하며 각 작업공간은 하나의 데스크톱 백엔드에서 열 수 있습니다. 셸에서 시작한 서비스는 `Ctrl+C`로 종료합니다.
 
-빌드에는 .NET SDK 10.0.400, Node.js 24, Python 3, CMake가 필요합니다. Windows는 Visual Studio C++ 데스크톱 빌드 도구, Linux/WSL은 clang, zlib 개발 패키지와 표준 C/C++ 링커 도구가 필요합니다. 빌드 스크립트가 고정 버전 CEF SDK로 경량 호스트를 빌드해 설치 패키지에 포함합니다. API나 캐시 사용 시 수집 브라우저는 시작하지 않아도 됩니다.
+빌드에는 .NET SDK 10.0.405, Node.js 26 LTS, Python 3, CMake가 필요합니다. Windows는 Visual Studio C++ 데스크톱 빌드 도구, Linux/WSL은 clang, zlib 개발 패키지와 표준 C/C++ 링커 도구가 필요합니다. 빌드 스크립트가 고정 버전 CEF SDK로 경량 호스트를 빌드해 설치 패키지에 포함합니다. API나 캐시 사용 시 수집 브라우저는 시작하지 않아도 됩니다.
 
 <a id="topic-7"></a>
 
 ### 데스크톱 설치 패키지 빌드
+
+MSI, DEB, RPM 또는 출시용 APK를 만들기 전에 [컨테이너 및 미디어 빌드 안내](docs/i18n/ko/project/agent-container.md)에 따라 실행 환경을 준비하세요. 각 플랫폼의 FFmpeg 런타임 디렉터리에 동일한 `ffmpeg-source.zip` 파일을 넣으세요.
 
 Windows는 WiX Toolset 6으로 MSI를 만듭니다. 스크립트가 현재 Node.js x64 배포본에서 런타임과 라이선스를 복사하며 `-NodeRuntime`로 해당 디렉터리를 지정할 수 있습니다.
 
@@ -140,7 +142,7 @@ WebUI 창과 BrowserAgent는 검증된 브라우저 바이너리를 공유하며
 
 ## Android
 
-현재 Android ARM64 빌드를 제공합니다. Android Studio 또는 JDK 21, SDK 37, NDK 28.2.13676358, Node.js 24가 필요합니다. `JAVA_HOME` 또는 PATH로 JDK를 선택하고 `ANDROID_HOME`로 Android SDK를 지정합니다. Gradle은 잠금 파일에 따라 APK에 포함될 OpenUI 리소스를 빌드합니다.
+현재 Android ARM64 빌드를 제공합니다. Android Studio 또는 JDK 25, SDK 37, NDK 30.0.16248370, Node.js 26 LTS가 필요합니다. `JAVA_HOME` 또는 PATH로 JDK를 선택하고 `ANDROID_HOME`로 Android SDK를 지정합니다. Gradle은 잠금 파일에 따라 APK에 포함될 OpenUI 리소스를 빌드합니다.
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

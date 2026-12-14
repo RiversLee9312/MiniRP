@@ -1,13 +1,19 @@
 #!/bin/sh
 set -eu
 platform=${1:?android, linux or windows}
-source=$(realpath "${2:?verified upstream FFmpeg 8.1.3 source directory}")
+source=$(realpath "${2:?verified upstream FFmpeg 8.1.4 source directory}")
 work=$(realpath -m "${3:?build directory}")
 out=$(realpath -m "${4:?runtime output directory}")
 x264=$(realpath "${5:?x264 source directory}")
 scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 jobs=${MINIRP_BUILD_JOBS:-8}
-test "$(cat "$source/RELEASE")" = 8.1.3 || { echo "Use FFmpeg 8.1.3 source." >&2; exit 2; }
+test "$(cat "$source/RELEASE")" = 8.1.4 || { echo "Use FFmpeg 8.1.4 source." >&2; exit 2; }
+# Incremental builds refresh patched files only. Never mix an older work
+# tree with the release used to generate the corresponding source archive.
+if [ -d "$work/source" ] && ! cmp -s "$source/RELEASE" "$work/source/RELEASE"; then
+    echo "Use a fresh FFmpeg build directory when changing releases." >&2
+    exit 2
+fi
 storage_script="$scripts/../build-storage.py"
 if [ ! -f "$storage_script" ]; then storage_script="$scripts/build-storage.py"; fi
 python3 "$storage_script" check --space 'FFmpeg build directory' "$work" 4096 \
@@ -29,7 +35,7 @@ case "$platform" in
         cp "$tools/../sysroot/usr/lib/aarch64-linux-android/26/libc++.a" "$work/cxx-runtime/"
         ln -sf "$("$cc" -print-file-name=libomp.a)" "$work/cxx-runtime/libomp.a"
         set -- --enable-cross-compile --arch=aarch64 --target-os=android \
-            --cc="$cc" --ld=aarch64-linux-android26-clang++ --extra-ldflags="-L$work/cxx-runtime -static-libstdc++" --ar="$ar" --nm=llvm-nm --ranlib="$ranlib" --strip="$strip" \
+            --cc="$cc" --ld=aarch64-linux-android26-clang++ --extra-ldflags="-L../cxx-runtime -static-libstdc++" --ar="$ar" --nm=llvm-nm --ranlib="$ranlib" --strip="$strip" \
             --extra-ldflags=-Wl,-z,max-page-size=16384 --enable-zlib --enable-jni --enable-mediacodec
         ;;
     windows)
@@ -87,12 +93,15 @@ required_filters=loudnorm,paletteuse,drawtext,subtitles,ass,quirc,qrencode,qrenc
 deps=${MINIRP_FFMPEG_DEPS:?set to the target prefix containing filter dependencies}
 pkgdirs="$work/x264/lib/pkgconfig:$deps/lib/pkgconfig:$deps/share/pkgconfig"
 if [ "$platform" = linux ]; then pkgdirs="$pkgdirs:$(pkg-config --variable pc_path pkg-config)"; fi
+# FFmpeg publishes its configure arguments at runtime. Keep build paths out
+# of those arguments and map __FILE__ in diagnostics to relative paths.
+CFLAGS="${CFLAGS:-} -ffile-prefix-map=$work/source/= -I$deps/include" \
+LDFLAGS="${LDFLAGS:-} -L$deps/lib" \
 PKG_CONFIG_LIBDIR="$pkgdirs" PKG_CONFIG_PATH="" "$work/source/configure" "$@" \
     --pkg-config=pkg-config --pkg-config-flags=--static --enable-version3 --enable-gpl --enable-libx264 --enable-shared --disable-static --enable-pic \
     --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-network \
     --enable-libass --enable-libfribidi --enable-libfreetype --enable-libharfbuzz --enable-libquirc --enable-libqrencode \
     --enable-librubberband --enable-whisper --enable-libtesseract --enable-filter="$required_filters" \
-    --extra-cflags="-I$deps/include" --extra-ldflags="-L$deps/lib" \
     --enable-demuxer=image2 --enable-muxer=image2 --disable-devices --enable-indev=lavfi --disable-protocols --enable-protocol=pipe \
     --disable-muxer=hds,hls,smoothstreaming \
     --disable-decoder=dvdsub --disable-filter="$filters"
@@ -104,6 +113,9 @@ done
 for symbol in IMAGE2_DEMUXER IMAGE2_MUXER LAVFI_INDEV; do
     grep -qx "CONFIG_$symbol=yes" ffbuild/config.mak || { echo "Missing component: $symbol" >&2; exit 1; }
 done
+# Invalidate the previous release before replacing any runtime files. If
+# installation or source collection fails, packaging must reject this tree.
+rm -f "$out/ffmpeg-source.zip" "$out/LIBX264"
 if [ "$platform" = android ]; then
     make -j "$jobs" SLIBNAME_WITH_MAJOR='$(SLIBNAME)' SLIB_INSTALL_NAME='$(SLIBNAME)' SLIB_INSTALL_LINKS= all
     destination="$out/jniLibs/arm64-v8a"

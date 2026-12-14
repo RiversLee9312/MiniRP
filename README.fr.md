@@ -82,11 +82,13 @@ Les agents peuvent activer séparément `ffprobe` et `ffmpeg` pour lire les mét
 
 Sous Windows et Linux, `minirp` ouvre la WebUI dans une fenêtre indépendante. `minirp --web` utilise le navigateur par défaut. Ajoutez `--no-open` pour démarrer uniquement le service local et afficher le lien d’accès, y compris sans bureau ou depuis WSL. Chaque lancement utilise un port de bouclage local. Un seul processus de bureau peut ouvrir un espace de travail à la fois. `Ctrl+C` arrête un service lancé depuis la ligne de commande.
 
-La compilation exige .NET SDK 10.0.400, Node.js 24, Python 3 et CMake. Sur Windows, ajoutez les outils de compilation C++ pour bureau de Visual Studio. Linux ou WSL nécessitent clang, les en-têtes de développement zlib et les outils d’édition de liens C/C++ standard. Les scripts compilent un hôte léger avec une version fixe du SDK CEF ; il est inclus dans le paquet. Les accès via API ou cache ne démarrent pas le navigateur de récupération.
+La compilation exige .NET SDK 10.0.405, Node.js 26 LTS, Python 3 et CMake. Sur Windows, ajoutez les outils de compilation C++ pour bureau de Visual Studio. Linux ou WSL nécessitent clang, les en-têtes de développement zlib et les outils d’édition de liens C/C++ standard. Les scripts compilent un hôte léger avec une version fixe du SDK CEF ; il est inclus dans le paquet. Les accès via API ou cache ne démarrent pas le navigateur de récupération.
 
 <a id="topic-7"></a>
 
 ### Construire les paquets de bureau
+
+Avant de créer un MSI, un DEB, un RPM ou un APK de distribution, suivez les [instructions de compilation du conteneur et des outils multimédias](docs/i18n/fr/project/agent-container.md). Placez le même fichier `ffmpeg-source.zip` dans le répertoire FFmpeg de chaque plateforme.
 
 Sur Windows, WiX Toolset 6 construit le MSI. Le script copie le moteur et les licences depuis la distribution Node.js x64 courante ; indiquez son répertoire avec `-NodeRuntime`.
 
@@ -140,7 +142,7 @@ Installez les dépendances Playwright du dépôt avec `npm ci` puis exécutez `n
 
 ## Android
 
-Une compilation Android ARM64 est disponible. Prévoyez Android Studio ou le JDK 21, SDK 37, NDK 28.2.13676358 et Node.js 24. Sélectionnez le JDK via `JAVA_HOME` ou le PATH et le SDK Android via `ANDROID_HOME`. Gradle utilise le fichier de verrouillage pour construire les ressources OpenUI distribuées dans l’APK.
+Une compilation Android ARM64 est disponible. Prévoyez Android Studio ou le JDK 25, SDK 37, NDK 30.0.16248370 et Node.js 26 LTS. Sélectionnez le JDK via `JAVA_HOME` ou le PATH et le SDK Android via `ANDROID_HOME`. Gradle utilise le fichier de verrouillage pour construire les ressources OpenUI distribuées dans l’APK.
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

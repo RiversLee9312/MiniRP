@@ -4,6 +4,6 @@
   "version": "1.4.2",
   "description": "Playwright MCP browser tools for the local FetchAgent",
   "dependencies": {
-    "@playwright/mcp": "0.0.85"
+    "@playwright/mcp": "0.0.87"
   }
 }

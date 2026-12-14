@@ -39,6 +39,7 @@
         <Exclude Files="$(Payload)/MiniRP.Web.exe" />
         <Exclude Files="$(Payload)/**/*.pdb" />
         <Exclude Files="$(Payload)/ffmpeg/ffmpeg-source.tar.xz" />
+        <Exclude Files="$(Payload)/ffmpeg/ffmpeg-source.zip" />
         <Exclude Files="$(Payload)/node_modules/.bin/**/*" />
       </Files>
     </ComponentGroup>

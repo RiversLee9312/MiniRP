@@ -82,11 +82,13 @@ ChatAgent、PresetAgent、PluginAgent は `container` スキルで x86-64 Alpine
 
 Windows と Linux では、`minirp` を起動すると WebUI が独立したウィンドウで開きます。`minirp --web` では既定のブラウザーを使います。`--no-open` を付けるとローカルサービスだけを起動し、アクセス用のリンクを表示します。デスクトップ環境のない環境や WSL でも使えます。起動ごとにローカルのループバックポートを使い、同じワークスペースを同時に開けるデスクトップのバックエンドは一つです。シェルから起動したサービスは `Ctrl+C` で停止できます。
 
-ビルドには .NET SDK 10.0.400、Node.js 24、Python 3、CMake が必要です。Windows は Visual Studio の C++ デスクトップビルドツール、Linux/WSL は clang、zlib 開発パッケージ、標準 C/C++ リンクツールも必要です。ビルドスクリプトは固定版 CEF SDK で薄いホストをコンパイルし、インストーラーに同梱します。API やキャッシュの利用に取得用ブラウザーの起動は不要です。
+ビルドには .NET SDK 10.0.405、Node.js 26 LTS、Python 3、CMake が必要です。Windows は Visual Studio の C++ デスクトップビルドツール、Linux/WSL は clang、zlib 開発パッケージ、標準 C/C++ リンクツールも必要です。ビルドスクリプトは固定版 CEF SDK で薄いホストをコンパイルし、インストーラーに同梱します。API やキャッシュの利用に取得用ブラウザーの起動は不要です。
 
 <a id="topic-7"></a>
 
 ### デスクトップのインストールパッケージをビルドする
+
+MSI、DEB、RPM、リリース用 APK を作成する前に、[コンテナとメディアのビルド手順](docs/i18n/ja/project/agent-container.md)に従って各環境を準備し、各プラットフォームの FFmpeg 実行ディレクトリに同じ `ffmpeg-source.zip` を配置してください。
 
 Windows は WiX Toolset 6 で MSI を作成します。現在の Node.js x64 配布物からランタイムとライセンスをコピーします。配布ディレクトリは `-NodeRuntime` で指定できます。
 
@@ -140,7 +142,7 @@ WebUI ウィンドウと BrowserAgent は検証済みのブラウザーバイナ
 
 ## Android
 
-Android ビルドは現在 ARM64 向けです。Android Studio または JDK 21、SDK 37、NDK 28.2.13676358、Node.js 24 が必要です。`JAVA_HOME` または PATH で JDK、`ANDROID_HOME` で Android SDK を選びます。Gradle がロックファイルに従って同梱の OpenUI リソースをビルドします。
+Android ビルドは現在 ARM64 向けです。Android Studio または JDK 25、SDK 37、NDK 30.0.16248370、Node.js 26 LTS が必要です。`JAVA_HOME` または PATH で JDK、`ANDROID_HOME` で Android SDK を選びます。Gradle がロックファイルに従って同梱の OpenUI リソースをビルドします。
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

@@ -82,11 +82,13 @@ Agenten können `ffprobe` und `ffmpeg` getrennt aktivieren, um Medienmetadaten z
 
 Unter Windows und Linux öffnet `minirp` die WebUI in einem eigenen Fenster. `minirp --web` verwendet den Standardbrowser. Mit `--no-open` startet nur der lokale Dienst und zeigt den Zugriffslink an, auch ohne Desktop oder unter WSL. Jeder Start verwendet einen lokalen Loopback-Port. Pro Arbeitsbereich läuft ein Desktop-Backend. `Strg+C` beendet einen aus der Shell gestarteten Dienst.
 
-Zum Bauen brauchst du .NET SDK 10.0.400, Node.js 24, Python 3 und CMake. Unter Windows kommen die Visual-Studio-Buildtools für Desktop-C++ hinzu. Linux und WSL benötigen clang, zlib-Entwicklungspakete und die üblichen C/C++-Linkerwerkzeuge. Die Buildskripte kompilieren einen schlanken Host mit einer festgelegten CEF-SDK-Version. Installationspakete enthalten das Hostprogramm. Bei API- oder Cache-Zugriffen startet der Abrufbrowser nicht.
+Zum Bauen brauchst du .NET SDK 10.0.405, Node.js 26 LTS, Python 3 und CMake. Unter Windows kommen die Visual-Studio-Buildtools für Desktop-C++ hinzu. Linux und WSL benötigen clang, zlib-Entwicklungspakete und die üblichen C/C++-Linkerwerkzeuge. Die Buildskripte kompilieren einen schlanken Host mit einer festgelegten CEF-SDK-Version. Installationspakete enthalten das Hostprogramm. Bei API- oder Cache-Zugriffen startet der Abrufbrowser nicht.
 
 <a id="topic-7"></a>
 
 ### Desktop-Installationspakete bauen
+
+Vor dem Erstellen eines MSI-, DEB-, RPM- oder Release-APK-Pakets die [Bauanleitung für Container und Medien](docs/i18n/de/project/agent-container.md) befolgen. Dieselbe Datei `ffmpeg-source.zip` in das FFmpeg-Laufzeitverzeichnis jeder Plattform legen.
 
 Unter Windows erstellt WiX Toolset 6 das MSI. Das Skript kopiert Laufzeit und Lizenz aus der aktuellen Node.js-x64-Distribution. Mit `-NodeRuntime` kannst du deren Verzeichnis angeben.
 
@@ -140,7 +142,7 @@ Installiere mit `npm ci` die Playwright-Abhängigkeiten des Repositorys und prü
 
 ## Android
 
-Es gibt Builds für Android ARM64. Benötigt werden Android Studio oder JDK 21, SDK 37, NDK 28.2.13676358 und Node.js 24. Wähle das JDK über `JAVA_HOME` oder PATH, das Android SDK über `ANDROID_HOME`. Gradle baut die mitgelieferten OpenUI-Ressourcen anhand der Sperrdatei.
+Es gibt Builds für Android ARM64. Benötigt werden Android Studio oder JDK 25, SDK 37, NDK 30.0.16248370 und Node.js 26 LTS. Wähle das JDK über `JAVA_HOME` oder PATH, das Android SDK über `ANDROID_HOME`. Gradle baut die mitgelieferten OpenUI-Ressourcen anhand der Sperrdatei.
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

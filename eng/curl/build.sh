@@ -3,7 +3,7 @@
 set -eu
 platform=${1:?android, linux or windows}
 source=$(realpath "${2:?curl 8.23.0 source directory}")
-tls=$(realpath "${3:?Mbed TLS 3.6.7 source directory}")
+tls=$(realpath "${3:?Mbed TLS 3.6.8 source directory}")
 ca=$(realpath "${4:?Mozilla CA bundle from curl.se}")
 work=$(realpath -m "${5:?build directory}")
 out=$(realpath -m "${6:?output directory}")
@@ -36,6 +36,10 @@ case "$platform" in
 esac
 mkdir -p "$work" "$out/$(dirname "$binary")"
 python3 "$scripts/prepare.py" "$source"
+# The NDK toolchain can discard CFLAGS from the environment. Pass the
+# diagnostic path mappings directly to CMake for all static libraries.
+flags="${CFLAGS:-} -ffile-prefix-map=\"$tls/=\" -ffile-prefix-map=\"$http2/=\""
+set -- "$@" "-DCMAKE_C_FLAGS=$flags"
 cmake -S "$tls" -B "$work/tls" -G Ninja "$@" -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX="$work/prefix" \
     -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF
 cmake --build "$work/tls" --parallel 8
@@ -55,20 +59,21 @@ cmake --build "$work/zlib" --parallel 8
 cmake --install "$work/zlib"
 if [ "$platform" = android ]; then
     cc="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+    ldap_stage="$work/ldap-stage"
     mkdir -p "$work/ldap"
-    if [ ! -f "$work/prefix/lib/libldap.a" ] || [ ! -f "$work/prefix/include/ldap.h" ]; then (
+    if [ ! -f "$ldap_stage/usr/lib/libldap.a" ] || [ ! -f "$ldap_stage/usr/include/ldap.h" ]; then (
         cd "$work/ldap"
-        CC="$cc/aarch64-linux-android26-clang" AR="$cc/llvm-ar" RANLIB="$cc/llvm-ranlib" \
-            "$ldap/configure" --host=aarch64-linux-android --prefix="$work/prefix" --disable-shared --enable-static \
+        CFLAGS="${CFLAGS:-} -ffile-prefix-map=$ldap/=" CC="$cc/aarch64-linux-android26-clang" AR="$cc/llvm-ar" RANLIB="$cc/llvm-ranlib" \
+            "$ldap/configure" --host=aarch64-linux-android --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-shared --enable-static \
             --disable-slapd --without-tls --without-cyrus-sasl --without-systemd --without-threads
         make depend -j 8
         make -j 8 -C libraries
-        make -C libraries install
-        make -C include install
+        make -C libraries DESTDIR="$ldap_stage" install
+        make -C include DESTDIR="$ldap_stage" install
     ); fi
     cp "$ldap/LICENSE" "$out/openldap-license.txt"
-    set -- "$@" "-DLDAP_INCLUDE_DIR=$work/prefix/include" "-DLDAP_LIBRARY=$work/prefix/lib/libldap.a" \
-        "-DLDAP_LBER_LIBRARY=$work/prefix/lib/liblber.a;$work/ldap/libraries/liblutil/liblutil.a"
+    set -- "$@" "-DLDAP_INCLUDE_DIR=$ldap_stage/usr/include" "-DLDAP_LIBRARY=$ldap_stage/usr/lib/libldap.a" \
+        "-DLDAP_LBER_LIBRARY=$ldap_stage/usr/lib/liblber.a;$work/ldap/libraries/liblutil/liblutil.a"
     zlib_archive=libz.a
 elif [ "$platform" = windows ]; then
     zlib_archive=libzs.a

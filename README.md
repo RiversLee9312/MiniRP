@@ -70,9 +70,11 @@ ChatAgent、PresetAgent 和 PluginAgent 可激活 `container` 技能运行 x86-6
 
 在 Windows 和 Linux 上，直接运行 `minirp` 会打开独立的 WebUI 窗口。`minirp --web` 使用系统默认浏览器。加 `--no-open` 可只启动本机服务并显示访问链接，适用于无桌面环境或通过 WSL 访问。每次启动会分配本机回环端口，同一工作区同时只能由一个桌面后端打开。用 `Ctrl+C` 停止从命令行启动的服务。
 
-构建需要 .NET SDK 10.0.400、Node.js 24、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 开发包和标准 C/C++ 链接工具。构建脚本使用固定版本的 CEF SDK 编译薄宿主，安装包包含宿主程序。使用 API 或缓存时无须启动抓取浏览器。
+构建需要 .NET SDK 10.0.405、Node.js 26 LTS、Python 3 和 CMake。Windows 另需 Visual Studio 的 C++ 桌面生成工具。Linux 或 WSL 需要 clang、zlib 开发包和标准 C/C++ 链接工具。构建脚本使用固定版本的 CEF SDK 编译薄宿主，安装包包含宿主程序。使用 API 或缓存时无须启动抓取浏览器。
 
 ### 构建桌面安装包
+
+打包 MSI、DEB、RPM 或正式 APK 前，请按[容器与媒体构建说明](docs/project/agent-container.md)准备各平台运行时，在每个平台的 FFmpeg 目录放入同一份 `ffmpeg-source.zip`。
 
 Windows 用 WiX Toolset 6 构建 MSI。脚本从当前 Node.js x64 发行包复制运行时和许可证，可用 `-NodeRuntime` 指定发行包目录。
 
@@ -122,7 +124,7 @@ WebUI 窗口与 BrowserAgent 共用经过验证的浏览器二进制，每个窗
 
 ## Android
 
-当前提供 Android ARM64 构建。需要 Android Studio 或 JDK 21、SDK 37、NDK 28.2.13676358 和 Node.js 24。通过 `JAVA_HOME` 或 PATH 选择 JDK，通过 `ANDROID_HOME` 指定 Android SDK。Gradle 根据锁文件构建随 APK 分发的 OpenUI 资源。
+当前提供 Android ARM64 构建。需要 Android Studio 或 JDK 25、SDK 37、NDK 30.0.16248370 和 Node.js 26 LTS。通过 `JAVA_HOME` 或 PATH 选择 JDK，通过 `ANDROID_HOME` 指定 Android SDK。Gradle 根据锁文件构建随 APK 分发的 OpenUI 资源。
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

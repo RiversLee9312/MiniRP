@@ -82,11 +82,13 @@ Agents can separately activate `ffprobe` and `ffmpeg` to read media metadata or 
 
 On Windows and Linux, running `minirp` opens the WebUI in a standalone window. `minirp --web` uses the default browser. Add `--no-open` to start the local service and print its access link, including on headless systems and WSL. Each launch uses a loopback port, and each workspace allows one desktop backend at a time. Press `Ctrl+C` to stop a service launched from a shell.
 
-Builds require .NET SDK 10.0.400, Node.js 24, Python 3 and CMake. Windows also requires Visual Studio desktop C++ build tools. Linux and WSL need clang, zlib development headers and standard C/C++ linker tools. Build scripts compile a thin host with a pinned CEF SDK. Installers include the host program. Fetching through an API or cache does not launch the retrieval browser.
+Builds require .NET SDK 10.0.405, Node.js 26 LTS, Python 3 and CMake. Windows also requires Visual Studio desktop C++ build tools. Linux and WSL need clang, zlib development headers and standard C/C++ linker tools. Build scripts compile a thin host with a pinned CEF SDK. Installers include the host program. Fetching through an API or cache does not launch the retrieval browser.
 
 <a id="topic-7"></a>
 
 ### Build desktop installers
+
+Before packaging an MSI, DEB, RPM or release APK, follow the [container and media build instructions](docs/i18n/en/project/agent-container.md). Place the same `ffmpeg-source.zip` in each platform’s FFmpeg runtime directory.
 
 On Windows use WiX Toolset 6 to build an MSI. The script copies the runtime and license from the current Node.js x64 distribution. Use `-NodeRuntime` to specify its directory.
 
@@ -140,7 +142,7 @@ After installing the repository’s Playwright dependencies with `npm ci`, run `
 
 ## Android
 
-Android ARM64 builds are available. They require Android Studio or JDK 21, SDK 37, NDK 28.2.13676358 and Node.js 24. Select the JDK through `JAVA_HOME` or PATH and the Android SDK through `ANDROID_HOME`. Gradle builds the APK’s OpenUI assets from the lockfile.
+Android ARM64 builds are available. They require Android Studio or JDK 25, SDK 37, NDK 30.0.16248370 and Node.js 26 LTS. Select the JDK through `JAVA_HOME` or PATH and the Android SDK through `ANDROID_HOME`. Gradle builds the APK’s OpenUI assets from the lockfile.
 
 ```powershell
 pwsh -File eng/build-android.ps1 -Install

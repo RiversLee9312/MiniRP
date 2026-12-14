@@ -8,6 +8,11 @@ case "$format" in
     deb|rpm) ;;
     *) echo "Usage: sh eng/package-linux.sh [deb|rpm] [output directory]" >&2; exit 2 ;;
 esac
+ffmpeg_runtime=${MINIRP_FFMPEG_RUNTIME:-"$workspace/artifacts/ffmpeg-complete-runtime/linux"}
+if ! test -f "$ffmpeg_runtime/ffmpeg-source.zip" || ! test -s "$ffmpeg_runtime/ffmpeg-source.zip"; then
+    echo "Packaging requires ffmpeg-source.zip. Run eng/ffmpeg/package-source.py after building all three runtimes." >&2
+    exit 2
+fi
 if [ -z "${MINIRP_MANAGED_BUILD_STAGE:-}" ]; then
     case "$format" in deb) scratch_mib=6144 ;; rpm) scratch_mib=8192 ;; esac
     exec python3 "$workspace/eng/build-storage.py" run \
@@ -41,8 +46,8 @@ node_binary="$MINIRP_NODE_RUNTIME/bin/node"
 node_license="$MINIRP_NODE_RUNTIME/LICENSE"
 if ! test -x "$node_binary" || ! test -f "$node_license" ||
     ! "$node_binary" -e 'if (process.platform !== "linux" || process.arch !== process.argv[1] ||
-        Number(process.versions.node.split(".")[0]) < 24) process.exit(1)' "$node_arch"; then
-    echo "Set MINIRP_NODE_RUNTIME to an official Linux Node.js 24+ distribution for this architecture with bin/node and LICENSE." >&2
+        !process.release.lts || Number(process.versions.node.split(".")[0]) !== 26) process.exit(1)' "$node_arch"; then
+    echo "Set MINIRP_NODE_RUNTIME to an official Linux Node.js 26 LTS distribution for this architecture with bin/node and LICENSE." >&2
     exit 2
 fi
 version=$(dotnet msbuild src/MiniRP.Desktop/MiniRP.Desktop.csproj -getProperty:Version)

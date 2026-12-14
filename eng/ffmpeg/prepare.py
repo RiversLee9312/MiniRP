@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Wire Asset I/O into the FFmpeg 8.1.3 CLI and x264."""
+"""Wire Asset I/O into the FFmpeg 8.1.4 CLI and x264."""
 import re
 import shutil
 import sys
