@@ -57,7 +57,7 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 - **자료 조사.** 대화 속 인물은 검색 에이전트에게 출처 조사를 맡길 수 있습니다. 도구 추적을 펼치면 검색하거나 읽은 페이지를 확인할 수 있습니다.
 - **세계 바꾸기.** 세계 패널에서 “항구가 정전됐어. 다음 교대까지 진행해”라고 하면 프리셋 규칙에 따라 사실과 이야기 진행도를 갱신합니다.
 - **화면 조작.** Android와 데스크톱 WebUI에서는 답변 안에 OpenUI 컴포넌트를 표시해 상태를 확인하거나 폼을 채우거나 수치를 조정할 수 있습니다.
-- **다른 전개 시도.** 스냅샷이 있는 메시지에서 분기해 당시 세계와 에이전트 상태로 플레이를 이어 갈 수 있습니다. 생성 중인 답변은 언제든 멈출 수 있습니다.
+- **다른 전개 시도.** 스냅샷이 있는 메시지에서 분기해 당시 세계와 에이전트 상태로 플레이를 이어 갈 수 있습니다. 생성 중인 답변은 언제든 멈출 수 있습니다. Android와 데스크톱 WebUI에서 다시 시도하면 메시지를 보내기 직전 상태에서 새 답변을 생성합니다. 번호 양쪽의 화살표로 모델을 다시 호출하지 않고 이 기기에 저장된 재시도 결과를 전환할 수 있습니다.
 
 <a id="topic-5"></a>
 
@@ -186,15 +186,15 @@ Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모�
 
 데스크톱 WebUI의 검색 설정에서 서비스와 키를 지정하거나 `MINIRP_SEARCH_PROVIDER` 및 `MINIRP_FETCH_PROVIDER`로 서비스를 선택합니다. 키는 각각 `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` 또는 `MINIRP_BRAVE_SEARCH_API_KEY`를 사용합니다.
 
-검색 및 수집 키는 선택 사항입니다. `real_search`는 선택한 서비스가 미설정이거나 실패하거나 결과가 없으면 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 그래도 결과가 없으면 BrowserAgent가 로컬 브라우저에서 중국 본토는 바이두와 Bing, 다른 지역은 Google, DuckDuckGo, Bing을 순서대로 시도합니다. 모든 출처의 결과 형식은 같습니다. 기본 페이지 수집 정책은 API를 사용할 수 없을 때 로컬 브라우저 Fetch를 사용합니다.
+검색 및 수집 키는 선택 사항입니다. `realSearch`는 선택한 서비스가 미설정이거나 실패하거나 결과가 없으면 [Mwmbl의 키 없는 검색 API](https://developer.mwmbl.org/)를 시도합니다. 그래도 결과가 없으면 BrowserAgent가 로컬 브라우저에서 중국 본토는 바이두와 Bing, 다른 지역은 Google, DuckDuckGo, Bing을 순서대로 시도합니다. 모든 출처의 결과 형식은 같습니다. 기본 페이지 수집 정책은 API를 사용할 수 없을 때 로컬 브라우저 Fetch를 사용합니다.
 
 <a id="topic-11"></a>
 
 ## 웹 작업 흐름
 
-프리셋의 `agentic_search`는 기본적으로 켜져 있습니다. 켜면 ChatAgent의 `search` 스킬이 `search` 및 `open_url`로 SearchAgent에 위임합니다. EnvAgent, PresetAgent, PluginAgent도 이 두 도구만 받아 각 범위의 검색·수집 캐시를 직접 사용합니다. 끄면 ChatAgent가 `search-full`로 직접 조사하고 EnvAgent가 현재 세계에 대한 검색 지침을 보충할 수 있습니다.
+프리셋의 `agentic_search`는 기본적으로 켜져 있습니다. 켜면 ChatAgent의 `Search` 스킬이 `search` 및 `openUrl`로 SearchAgent에 위임합니다. EnvAgent, PresetAgent, PluginAgent도 이 두 도구만 받아 각 범위의 검색·수집 캐시를 직접 사용합니다. 끄면 ChatAgent가 `search-full`로 직접 조사하고 EnvAgent가 현재 세계에 대한 검색 지침을 보충할 수 있습니다.
 
-`real_fetch(url, backend)`는 동일한 도구 인터페이스를 유지합니다.
+`realFetch({ url, backend })`는 동일한 도구 인터페이스를 유지합니다.
 
 - `api`는 선택한 페이지 수집 API만 호출합니다.
 - `local`는 임시 BrowserAgent를 명시적으로 사용합니다. 일부가 잘렸다고 의심되는 페이지를 다시 가져올 때도 쓸 수 있습니다.
@@ -203,13 +203,13 @@ Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모�
 
 API에 신뢰할 만한 완전성 필드가 없으면 `unknown`로 기록합니다. 로컬 수집은 본문 문자 수 제한 없이 원문을 보관하고 편집본을 `page/markdown`에 저장합니다. 긴 내용은 DB에서 나누어 읽습니다. 요약은 별도 필드에 저장합니다. 접근 불가 임베디드 프레임을 표시해 전체를 수집했다는 오해를 방지합니다.
 
-`search-full`는 `search` 및 `open_url` 외에 `real_search`, `real_fetch`, `virtual_search`, `cache_search_results`, `cache_page`를 제공합니다. 후보에는 현재 턴의 `ref`와 `asset_url`가 포함됩니다. `assets`로 전체 Markdown 또는 검색 항목 JSON을 읽고 쓰기 가능한 리소스를 편집합니다. 캐시는 대화 분기와 저장 파일에서 복원됩니다. SearchAgent는 `search-workflow`로 결과를 편집, 선택, 제출합니다.
+`api.Library.openDB(await api.Storage.getLibrary("research"))`로 현재 세션의 조사 캐시를 찾고 결과를 읽거나 허용된 항목을 편집합니다. SearchAgent는 `SearchWorkflow`로 선택한 결과를 제출합니다. 분기와 저장 파일에는 캐시 버전이 유지됩니다.
 
-BrowserAgent는 `browser`로 현재 페이지를 조작·수집하고 수집 작업은 `browser-fetch-workflow`로 본문을, 결과 페이지 작업은 `browser-search-workflow`로 결과를 제출합니다. `search-full`로 설정된 API를 호출하거나 캐시를 조회할 수 있으며 로컬 페이지 조작은 현재 브라우저 작업이 수행합니다.
+BrowserAgent는 `Browser`로 현재 페이지를 조작·수집하고 수집 작업은 `BrowserFetchWorkflow`로 본문을, 결과 페이지 작업은 `BrowserSearchWorkflow`로 결과를 제출합니다. `search-full`로 설정된 API를 호출하거나 캐시를 조회할 수 있으며 로컬 페이지 조작은 현재 브라우저 작업이 수행합니다.
 
-에이전트는 `assets`로 세션 파일을 만들고 관리하며 Markdown 답변에 다운로드 링크를 넣을 수 있습니다. Android OpenUI 카드도 Asset 이미지와 다운로드 링크를 지원합니다.
+에이전트는 `api.ContainerFS` / `api.Assets`로 세션 파일을 만들고 관리하며 Markdown 답변에 다운로드 링크를 넣을 수 있습니다. Android OpenUI 카드도 Asset 이미지와 다운로드 링크를 지원합니다.
 
-브라우저 도구는 스냅샷의 요소 참조로 페이지 내용을 찾습니다. `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press_key`, `browser_scroll`, `browser_wait`를 사용하고 `capture_page` / `finish_fetch`로 제출합니다. 데스크톱은 공식 Playwright MCP와 C# MCP SDK를, Android는 WebView로 같은 플랫폼 인터페이스를 구현합니다. 페이지 JavaScript는 고정 수집 코드만 실행하며 모델에 호스트 코드 실행 도구는 제공하지 않습니다.
+브라우저 도구는 스냅샷의 요소 참조로 페이지 내용을 찾습니다. `browserNavigate`, `browserSnapshot`, `browserClick`, `browserType`, `browserPressKey`, `browserScroll`, `browserWait`를 사용하고 `capturePage` / `finishFetch`로 제출합니다. 데스크톱은 공식 Playwright MCP와 C# MCP SDK를, Android는 WebView로 같은 플랫폼 인터페이스를 구현합니다. 페이지 JavaScript는 고정 수집 코드만 실행하며 모델에 호스트 코드 실행 도구는 제공하지 않습니다.
 
 설계 참고 자료: [Playwright MCP](https://playwright.dev/mcp/introduction), [스냅샷과 참조](https://playwright.dev/mcp/snapshots), [agent-browser](https://github.com/vercel-labs/agent-browser), [browser-use](https://docs.browser-use.com/open-source/tools), [Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/), [OpenAI computer-use 드라이버](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers).
 
@@ -219,11 +219,11 @@ BrowserAgent는 `browser`로 현재 페이지를 조작·수집하고 수집 작
 
 ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다. 임시 BrowserAgent의 DB는 해당 대화의 `fetch` 디렉터리에 둡니다.
 
-도구는 `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete`, `db_search`입니다. 색인은 문자열이고 쓰기와 삭제는 revision을 확인하며 수정은 정확한 텍스트 치환으로 수행합니다. 검색은 FTS5 trigram, 짧은 질의는 텍스트 스캔을 쓰며 벡터나 RAG는 사용하지 않습니다. 페이지 위치는 UTF-16 오프셋으로 계산하고 유니코드 문자를 온전히 유지합니다.
+`api.Storage.getLibrary("memory")`로 현재 에이전트의 메모리 URL을 얻은 후 `api.Library.openDB(url)`로 열어 `notes`에 접근합니다. `history`의 `messages`는 읽기 전용입니다. `api.Ripgrep.search`로 레코드를 찾고 `api.Ripgrep.replace`로 쓰기 가능한 필드를 부분 수정합니다. 커밋한 변경 사항은 생성을 중지하거나 Code Mode를 초기화해도 유지됩니다.
 
-모든 에이전트는 보존할 만한 정보를 스스로 기록하고 오래된 메모를 갱신하도록 안내받습니다. `history_search` 및 `history_recall`로 모델 컨텍스트에 의존하지 않고 자신의 원본 메시지를 검색하고 나누어 읽습니다. 압축은 작업, 사실, 참조, DB 키의 요약을 갱신합니다. 백그라운드에서 만든 체크포인트를 적용하면 해당 체크포인트에 포함된 기록 전체를 요약으로 대체하고 이후에 추가된 메시지는 남깁니다. 포그라운드 압축에서는 아직 처리하지 않은 입력을 보존합니다. 요약을 적용할 때 대체된 기록과 이전 체크포인트를 보관합니다. 세계 진행도와 검색 캐시는 채팅별로 격리되며 분기 시 해당 버전을 복원합니다.
+모든 에이전트는 보존할 만한 정보를 스스로 기록하고 오래된 메모를 갱신하도록 안내받습니다. `api.Library.openDB(await api.Storage.getLibrary("history"))`로 모델 컨텍스트에 의존하지 않고 자신의 원본 메시지를 검색하고 나누어 읽습니다. 압축은 작업, 사실, 참조, DB 키의 요약을 갱신합니다. 백그라운드에서 만든 체크포인트를 적용하면 해당 체크포인트에 포함된 기록 전체를 요약으로 대체하고 이후에 추가된 메시지는 남깁니다. 포그라운드 압축에서는 아직 처리하지 않은 입력을 보존합니다. 요약을 적용할 때 대체된 기록과 이전 체크포인트를 보관합니다. 세계 진행도와 검색 캐시는 채팅별로 격리되며 분기 시 해당 버전을 복원합니다.
 
-모든 에이전트는 같은 세션 경로로 요청 구성, 입력 추정, 압축 적용을 수행합니다. 입력 추정에는 실제 프로토콜이 보낼 지침, 메시지, 첨부, 도구 정의를 포함합니다. 제공자가 입력 토큰 수를 반환하면 후속 요청에서 여전히 일치하는 기준을 재사용해 추가분만 추정합니다. 압축, 기록 재작성, 모델 변경 시 이전 기준은 무효화됩니다. PresetAgent는 `inspect_preset`로 현재 설정을 읽고 스냅샷은 프리셋 저장소에 유지합니다.
+모든 에이전트는 같은 세션 경로로 요청 구성, 입력 추정, 압축 적용을 수행합니다. 입력 추정에는 실제 프로토콜이 보낼 지침, 메시지, 첨부, 도구 정의를 포함합니다. 제공자가 입력 토큰 수를 반환하면 후속 요청에서 여전히 일치하는 기준을 재사용해 추가분만 추정합니다. 압축, 기록 재작성, 모델 변경 시 이전 기준은 무효화됩니다. PresetAgent는 `api.Storage.getContainer("preset")` → `preset.library`로 현재 설정을 읽고 스냅샷은 프리셋 저장소에 유지합니다.
 
 비동기 압축은 기본적으로 켜져 있습니다. 사용량이 컨텍스트 창의 70%에 도달하면 백그라운드에서 체크포인트를 만들기 시작합니다. 80%부터 완료된 체크포인트를 적용하고 그동안 추가된 메시지를 다시 잇습니다. 체크포인트를 만드는 동안에는 기본적으로 사용량이 95%에 도달할 때까지 응답을 계속합니다. 동기·비동기 압축 모두 현재 세션에서 분기해 선택된 모델을 이어 쓰고 끝에 체크포인트 생성을 요청하는 시스템 메시지를 추가합니다. 모델 창에 들어가는 원본 메시지 접두부를 유지하고 세션 메모와 보관 기록을 읽기 전용으로 검색합니다. 생성한 체크포인트는 후속 에이전트에 관련 사실과 정확한 DB 키를 알려 줍니다. 접두부 캐시 적중 여부는 제공자에 달려 있습니다.
 
@@ -235,6 +235,9 @@ ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<prese
 
 ### 내보내기 및 가져오기
 
+- 채팅 제목 옆의 사진을 눌러 이미지를 선택하거나 기본 사진으로 되돌릴 수 있습니다. 일반 채팅과 군상극 방 안의 각 그룹 채팅에 사진을 따로 설정할 수 있습니다. 기본 사진에는 캐릭터와 마찬가지로 이름의 첫 글자가 표시됩니다.
+- Android와 데스크톱 WebUI의 군상극 방에서는 버블로 현재 참여 중인 다른 그룹 채팅을 확인할 수 있습니다. Copilot을 끄면 바로 답장할 수 있습니다. Android에서 플로팅 창을 켜고 MiniRP가 다른 앱 위에 표시되도록 허용하면 백그라운드에서도 같은 플로팅 메뉴를 사용할 수 있습니다. 참여 중인 모든 그룹 채팅이 표시되며 Copilot을 켜면 Copilot만 표시됩니다. 새 메시지 알림은 별도로 켤 수 있으며 알림 권한이 필요합니다.
+- 전문가 모드에서 분기 버튼 옆의 ⓘ를 누르면 답변 세부 정보를, 오른쪽 위에서는 대화 세부 정보를 볼 수 있습니다. 토큰 사용량은 모델 요청별 사용량을 합산합니다. 캐시 적중분은 입력에, 추론 토큰은 출력에 포함됩니다. 컨텍스트 창에는 최근 요청의 입력 사용량이 표시되며 추정치에는 별도 표시가 붙습니다.
 - Android는 일반 및 군상극 채팅의 ‘더보기’에서 JSONL 대화 기록을 내보냅니다. 세계, 프리셋, 플러그인 하위 에이전트 기록 화면의 다운로드 버튼도 사용할 수 있습니다. 플러그인 하위 에이전트는 현재 선택한 실행을 내보냅니다. 답변이나 도구가 생성 중이면 완료 또는 중지 후 내보내세요. 데스크톱은 현재 대화나 패널 입력란에서 `/export-transcript 文件名.jsonl`를 실행합니다.
 - JSONL은 UTF-8입니다. 첫 줄에는 기록 유형과 출처, 이후 각 줄에는 메시지, 사고 과정, 도구 호출 및 응답, 카드 또는 하위 에이전트 상태를 기록합니다. 첨부는 파일명과 미디어 타입만 포함합니다. 사적인 대화가 들어갈 수 있으니 공유 전 확인하세요.
 - Android 채팅 목록에서 Room을 길게 눌러 해당 Room을 내보냅니다. 군상극 Room에는 그 안의 모든 채팅이 포함됩니다.

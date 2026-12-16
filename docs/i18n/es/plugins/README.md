@@ -16,7 +16,7 @@ Para conectar agentes, estados y tarjetas, consulte el [ejemplo completo de inte
 
 ## Skills integrados
 
-El [índice de Skills integrados](host-skills.md) enumera la finalidad, los permisos y la Library de cada API. En la aplicación, abre el tema `skills` de `read_manual`.
+El [índice de Skills integrados](host-skills.md) enumera la finalidad, los permisos y la Library de cada API. En la aplicación, abre el tema `skills` de `api.Storage.getLibrary("manual")`.
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@ El [índice de Skills integrados](host-skills.md) enumera la finalidad, los perm
 - [Habilidades y ajustes](skills-settings.md) cubre las herramientas de agentes, resultados Asset y declaraciones de ajustes.
 
 [Tipos del SDK](../../../../sdk/javascript/index.d.ts) · [Esquema del manifiesto](../../../../sdk/javascript/manifest.schema.json) · [Diseño de escenarios](../presets/README.md)
+
+- [Guía de ejecución de Code Mode](codemode.md)
+
+- [SDK de plugins incluido en MiniRP](sdk.md)

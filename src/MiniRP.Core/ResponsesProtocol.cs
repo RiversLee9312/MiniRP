@@ -9,6 +9,7 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
     private readonly SortedDictionary<int, JsonObject> calls = new();
     private readonly Dictionary<int, JsonObject> pendingCalls = new();
     private readonly SortedDictionary<int, JsonObject> output = new();
+    public string? FinishReason { get; private set; }
     public ModelUsage Usage { get; private set; }
     private bool awaitingCompletion;
 
@@ -24,6 +25,7 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
             case "error":
                 throw new IOException(item.GetString("message", item.GetObject("error").GetString("message", "The model response failed.")));
             case "response.failed":
+                FinishReason = "failed";
                 throw new IOException(item.GetObject("response").GetObject("error").GetString("message", "The model response failed."));
             case "response.created":
             case "response.in_progress":
@@ -70,6 +72,7 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
     private void CompleteResponse(JsonObject response)
     {
         var status = response.GetString("status");
+        FinishReason = response["error"] is not null ? "failed" : status;
         if (response["error"] is not null || status == "failed")
             throw new IOException(response.GetObject("error").GetString("message", "The model response failed."));
         if (status == "incomplete") throw IncompleteResponse(response);
@@ -81,8 +84,11 @@ internal sealed class ResponsesProtocol(Action<string, string> delta, Func<IOExc
             CompleteItem(completed, position++);
     }
 
-    private IOException IncompleteResponse(JsonObject response) => incompleteCheckpoint?.Invoke() ??
-        new IOException("The model response was incomplete: " + response.GetObject("incomplete_details").GetString("reason", "unknown"));
+    private IOException IncompleteResponse(JsonObject response)
+    {
+        FinishReason = response.GetObject("incomplete_details").GetString("reason", "incomplete");
+        return incompleteCheckpoint?.Invoke() ?? new IOException("The model response was incomplete: " + FinishReason);
+    }
 
     public JsonObject Finish()
     {

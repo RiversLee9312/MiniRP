@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Alegeți un agent compatibil și introduceți cel mult 16.000 de caractere.</string>
     <string name="core_error_empty_message">Introduceți text sau adăugați atașamente compatibile.</string>
     <string name="core_error_copilot_unavailable">Copilot nu este disponibil.</string>
+    <string name="core_error_room_paused">Reia activitatea în cameră înainte de a trimite alt mesaj.</string>
     <string name="core_error_interaction_unavailable">Răspunsul interactiv nu mai este disponibil.</string>
     <string name="core_error_interaction_size">Datele răspunsului interactiv sunt prea mari.</string>
     <string name="core_error_preset_setup">Înainte de a începe o conversație, termină configurarea presetării cu PresetAgent.</string>

@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Vyberte podporovaného agenta a zadajte najviac 16 000 znakov.</string>
     <string name="core_error_empty_message">Zadajte text alebo pridajte podporované prílohy.</string>
     <string name="core_error_copilot_unavailable">Copilot nie je dostupný.</string>
+    <string name="core_error_room_paused">Pred odoslaním ďalšej správy obnovte miestnosť.</string>
     <string name="core_error_interaction_unavailable">Interaktívna odpoveď už nie je dostupná.</string>
     <string name="core_error_interaction_size">Údaje interaktívnej odpovede sú príliš veľké.</string>
     <string name="core_error_preset_setup">Pred začatím četu dokončite nastavenie predvoľby pomocou PresetAgent.</string>

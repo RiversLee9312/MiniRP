@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.minirp.app.R
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 internal data class ArchivedHistoryPage(val blocks: List<TraceBlock>, val before: String?)
 
@@ -61,6 +60,7 @@ internal fun ArchivedChatHistory(
     load: suspend (String?) -> ArchivedHistoryPage,
     loadThumbnail: suspend (AttachmentThumbnail) -> ByteArray,
     displayAssets: DisplayAssets,
+    onReplyDetails: ((TraceBlock) -> Unit)?,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     val latestLoad by rememberUpdatedState(load)
@@ -74,33 +74,15 @@ internal fun ArchivedChatHistory(
         return
     }
     var page by remember(initial) { mutableStateOf(initial) }
-    var pending by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        page.before?.let { before ->
-            TextButton(
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                enabled = !pending,
-                onClick = {
-                    pending = true
-                    scope.launch {
-                        try {
-                            loadArchive { latestLoad(before) }.onSuccess { earlier ->
-                                page = earlier.copy(blocks = earlier.blocks + page.blocks)
-                                failed = false
-                            }.onFailure { failed = true }
-                        } finally { pending = false }
-                    }
-                },
-            ) {
-                Text(stringResource(if (failed) R.string.retry else R.string.load_more))
-            }
-        }
-        TraceLog(remember(page.blocks) { page.blocks.filter { it.subagentRole == null } },
-            expandThoughts = false, modifier = Modifier.weight(1f).fillMaxWidth(),
-            loadThumbnail = loadThumbnail, displayAssets = displayAssets)
-    }
+    TraceLog(remember(page.blocks) { page.blocks.filter { it.subagentRole == null } },
+        expandThoughts = false, modifier = Modifier.fillMaxSize(),
+        historyKey = initial.blocks.first().id, olderCursor = page.before,
+        loadOlder = { before ->
+            val earlier = latestLoad(before)
+            check(earlier.before != before)
+            if (page.before == before) page = earlier.copy(blocks = earlier.blocks + page.blocks)
+        },
+        loadThumbnail = loadThumbnail, displayAssets = displayAssets, onReplyDetails = onReplyDetails)
 }
 
 private suspend fun <T> loadArchive(load: suspend () -> T): Result<T> =

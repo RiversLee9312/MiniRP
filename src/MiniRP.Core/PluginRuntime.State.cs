@@ -70,7 +70,7 @@ internal sealed partial class PluginRuntime
         var package = catalog.Current.FirstOrDefault(item => item.Id == parts[0]);
         if (package is null || !Available(package, environment.GetString("preset")) ||
             !package.Manifest.GetArray("skills").Any(skill =>
-                PluginRpc.AllowsAgent(skill.GetObject("access"), agent) &&
+                PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup) &&
                 skill.GetArray("stateEntries").Any(item => JsonValues.GetText(item) == entry))) return null;
         var declaration = FindDeclaration(package, "stateEntries", "key", entry);
         var scope = declaration.GetString("scope");
@@ -127,20 +127,27 @@ internal sealed partial class PluginRuntime
         return Card(package, reference.GetString("id"), context, locale ?? context.GetString("locale"));
     }
 
-    private void AddStateTools(PluginPackage package, JsonNode? declaration, JsonArray tools, string stateTool, string? cardTool, string? locale)
-    {
-        if (declaration.GetArray("stateEntries") is { Count: > 0 } entries)
+    // A Skill can expose a subset of a package's state, across multiple scopes.
+    // Never grant access to the backing stores or to unrelated records.
+    private AgentSkill.StateView StateReference(PluginPackage package, JsonObject environment, JsonArray entries,
+        string? locale, Action requireAccess) =>
+        new(requireAccess, token => WhileCurrent(package, environment.GetString("preset"), () =>
         {
-            var instructions = entries.Select(key => FindDeclaration(package, "stateEntries", "key", JsonValues.GetText(key)))
-                .Select(entry => entry.GetString("key") + " (" + entry.GetString("scope") + "): " +
-                    (package.Localization?.Text(entry, "description", locale) ?? entry.GetString("description")));
-            tools.AddNode(Tools.Define(stateTool, "Read read-only state and its session DB key. Use db_watch with the returned DB key for updates. Change state through the plugin's own tools. " + string.Join(" ", instructions), new()
+            token.ThrowIfCancellationRequested();
+            requireAccess();
+            return LibraryDb.Projection(StateStore, writable: false, db =>
             {
-                ["key"] = new JsonObject { ["type"] = "string", ["enum"] = entries.DeepClone() },
-            }, "key"));
-        }
-        if (cardTool is not null && declaration.GetArray("cards") is { Count: > 0 } cards)
-            tools.AddNode(Tools.Define(cardTool, "Show a reusable OpenUI card from this plugin in your reply. The card uses the current stored state.",
-                new() { ["id"] = new JsonObject { ["type"] = "string", ["enum"] = cards.DeepClone() } }, "id"));
-    }
+                foreach (var item in entries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var key = JsonValues.GetText(item);
+                    var entry = FindDeclaration(package, "stateEntries", "key", key);
+                    if (DatabaseScope(environment, entry.GetString("scope")).Length == 0) continue;
+                    var state = State(package, environment, new() { ["key"] = key });
+                    state["db_key"] = ProjectionKey(package, state, environment);
+                    state["description"] = package.Localization?.Text(entry, "description", locale) ?? entry.GetString("description");
+                    db.Put(StateStore, key, state);
+                }
+            });
+        }));
 }

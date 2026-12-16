@@ -16,9 +16,11 @@ internal sealed record AgentMessageAttachments(JsonArray Urls, JsonObject Grants
         return new(urls, grants, sender.Published(string.Join('\n', urls.Select(item => JsonValues.GetText(item)))));
     }
 
-    internal static string PublicText(JsonObject args)
+    internal static string PublicText(JsonObject args) => PublicText(args.GetString("text"));
+
+    internal static string PublicText(string text)
     {
-        var content = args.GetString("text").Trim();
+        var content = text.Trim();
         if (Current.Value is not { } files) return EnsembleConversation.RequireText(content);
         if (content.Length > 0) content = EnsembleConversation.RequireText(content) + "\n\n";
         return content + string.Join("\n", files.Urls.Select(item => $"<{JsonValues.GetText(item)}>"));

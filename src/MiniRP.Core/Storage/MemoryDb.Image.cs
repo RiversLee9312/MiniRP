@@ -22,10 +22,15 @@ public sealed partial class MemoryDb
         }
     }
 
+    internal static void RequireHeader(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 100 || !bytes.StartsWith("SQLite format 3\0"u8))
+            throw new InvalidDataException("Expected a SQLite library.");
+    }
+
     internal static MemoryDb FromImage(byte[] bytes, bool writable = false)
     {
-        if (bytes.Length < 100 || !bytes.AsSpan(0, 16).SequenceEqual("SQLite format 3\0"u8))
-            throw new InvalidDataException("Expected a SQLite library.");
+        RequireHeader(bytes);
         var db = OpenScratch(":memory:");
         try
         {

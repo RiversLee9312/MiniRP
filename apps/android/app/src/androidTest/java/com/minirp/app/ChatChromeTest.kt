@@ -86,7 +86,7 @@ class ChatChromeTest {
         val state = mutableStateOf(ChatState(preset = "fixture", presetName = preset))
         compose.setContent {
             MaterialExpressiveTheme {
-                Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}, {}) }) { padding ->
+                Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}) }) { padding ->
                     AgentConversation(
                         state.value,
                         AgentRole.Chat,

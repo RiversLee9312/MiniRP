@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 初回は実機で独立したテスト版に通知の許可を与えます。テストはローカルのモデル応答で、ホームに戻った後の返信完了と通知の取り下げを確認します。システムの許可、要求の有効性、通知の昇格結果も出力します。通知を許可したテスト版で繰り返し実行すれば、同じ手順でシステム設定を比較できます。
 
 検証した ColorOS 17 では、MiniRP の「設定 → バックグラウンド返信 → ライブ更新」からアプリの通知設定を開けます。「流体クラウドでライブアクティビティを表示」を有効にすると、返信の生成中にホーム画面に流体クラウドが表示されます。検証端末では初期状態でオフでした。オフでもバックグラウンド返信は完了します。
+
+## 長い会話のページ分割
+
+端末の所有者アカウントで `TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader` を実行します。先頭まで素早く 2 回スクロールし、毎回該当する前のページだけを要求すること、追加後も最初に見えるメッセージのキーが変わらないことを確認します。`TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` では長いローカル履歴を最新メッセージから開けることを確認します。
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+`apps/android` で最適化したアプリとテスト用 APK を同時にビルドします。計測用ビルドに限り、テストが呼び出すインターフェースを保持します。`adb install -r --user 0` でアプリ、テスト用 APK の順に上書きインストールします。Android 12 以降では、テスト用メッセージ 3,000 件を使って移行後のコールド起動を測定します。最初のページの到着、最後のメッセージを含むフレームの送信（`contentFrameMs`）、アクセシビリティツリーへの反映（`reachedMs`）を個別に比較してください。
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

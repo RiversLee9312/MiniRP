@@ -26,10 +26,12 @@ internal static class BuiltInToolCards
         ("initialized", "_ready"), ("resumed", "_resumed")
     ];
 
-    internal static string? Title(string tool, string? locale) => Tools.Value[tool] is JsonObject entry
+    private static string HistoricalName(string tool) => tool == "activate_skill" ? "activateSkill" : BuiltInSkillIds.Tool(tool);
+
+    internal static string? Title(string tool, string? locale) => Tools.Value[HistoricalName(tool)] is JsonObject entry
         ? AgentLanguage.Localized(entry.GetObject("names"), locale) : null;
 
-    internal static string? Skill(string tool) => Tools.Value[tool]?.GetString("skill") is { Length: > 0 } id ? id : null;
+    internal static string? Skill(string tool) => Tools.Value[HistoricalName(tool)]?.GetString("skill") is { Length: > 0 } id ? id : null;
 
     internal static JsonObject? Present(string tool, string phase, string text, bool plain, string? locale)
     {
@@ -37,7 +39,7 @@ internal static class BuiltInToolCards
             Tools.Value[tool] is not JsonObject entry || text.Length > 128 * 1024) return null;
 
         JsonNode? data;
-        try { data = plain ? JsonValue.Create(text) : ToolDiagnostics.ParsePayload(text); }
+        try { data = plain ? JsonValue.Create(text) : StrictJson.Parse(text); }
         catch (JsonException) { return null; }
         catch (ArgumentException) { return null; }
         if (phase == ToolPresentation.Arguments && data is not JsonObject) return null;
@@ -70,7 +72,7 @@ internal static class BuiltInToolCards
                         .Select(item => Label(item.Label, locale)).FirstOrDefault() ?? "";
                     foreach (var (key, value) in fields)
                         if (rows.Count < 16 && Labels.Value.ContainsKey(key)) AddField(rows, tool, locale, key, value);
-                    if (tool == "activate_skill" && fields["skills"] is JsonArray skills)
+                    if (tool == "activateSkill" && fields["skills"] is JsonArray skills)
                         AddField(rows, tool, locale, "items", new JsonArray(skills.OfType<JsonObject>().Select(skill =>
                             (JsonNode?)JsonValue.Create(skill.GetString("display_name", skill.GetString("name")))).ToArray()));
                     if (tool is "plugin_file_close" or "close" && fields["closed"] is JsonArray files)
@@ -116,7 +118,7 @@ internal static class BuiltInToolCards
             {
                 ("configure_date", "mode") => "date_mode",
                 ("configure_experience", "mode") => "chat_mode",
-                ("activate_skill", "names") => "items",
+                ("activateSkill", "names") => "items",
                 _ => key
             }, locale),
             ["value"] = Limit(rendered, 6000),
@@ -128,7 +130,7 @@ internal static class BuiltInToolCards
     {
         if (value is JsonArray list)
         {
-            if (tool == "activate_skill" && key == "names")
+            if (tool == "activateSkill" && key == "names")
                 return WithOverflow(list.Take(16).Select(item => AgentLanguage.SkillName(JsonValues.GetText(item),
                     locale ?? AgentLanguage.Default)), list.Count - 16, locale);
             var names = list.Take(16).Where(item => item is not null).Select(item => Item(item!, locale))
@@ -148,7 +150,7 @@ internal static class BuiltInToolCards
         var scalar = JsonValues.GetText(value);
         if (value is JsonValue primitive && primitive.TryGetValue<bool>(out var flag))
             return Label(flag ? "_true" : "_false", locale);
-        if (key == "name" && tool == "activate_skill") return AgentLanguage.SkillName(scalar, locale ?? AgentLanguage.Default);
+        if (key == "name" && tool == "activateSkill") return AgentLanguage.SkillName(scalar, locale ?? AgentLanguage.Default);
         if (key == "percent" && scalar.Length > 0) return scalar + "%";
         return key switch
         {

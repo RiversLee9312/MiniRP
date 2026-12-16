@@ -87,7 +87,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -121,13 +120,15 @@ class CopilotWindowFlowTest {
                     val messages = body.getJSONArray("messages").toString()
                     fun post(text: String) = CodeModeFixture.delta("post-${calls.incrementAndGet()}", "exec",
                         JSONObject().put("code", """
-                            const id = (await skills["ensemble-chats"].my_chats({}))[0].id;
-                            return await skills.communications.chat_send({chat:id, text:${JSONObject.quote(text)}});
+                            const db = await api.Library.openDB(await api.Storage.getLibrary("chats"));
+                            const tx = db.transaction("chats"); const chats = await tx.store.get("root");
+                            await tx.done; await db.close(); const id = chats.chats[0].id;
+                            return await api.Communications.chatSend({chat:id, text:${JSONObject.quote(text)}});
                         """.trimIndent()))
                     val delta = when {
-                        "update_copilot_status" in tools && posts.get() < rounds &&
+                        "updateCopilotStatus" in tools && posts.get() < rounds &&
                             (posts.get() == 0 || reply(posts.get()) in messages) -> post(turn(posts.incrementAndGet()))
-                        "chat_send" in tools && "update_copilot_status" !in tools && "inspect_world" !in tools &&
+                        "chatSend" in tools && "updateCopilotStatus" !in tools && "world-state" !in CodeModeFixture.activeSkills(body) &&
                             replies.get() < posts.get() && turn(posts.get()) in messages -> {
                             val index = replies.incrementAndGet()
                             if (index % 2 == 0) post(reply(index)) else JSONObject().put("content", reply(index))
@@ -182,14 +183,14 @@ class CopilotWindowFlowTest {
     }
 
     @Test
-    fun compactUpdatesReplaceProgressAndRemainVisibleAfterResume() {
+    fun updatesUseOnePanelAndRemainVisibleAfterResume() {
         val info = mutableStateOf(CopilotState(enabled = true, working = true, awaitingStatus = true))
         compose.setContent { MiniRPTheme { CopilotChoices(info.value, answer = { _, _ -> false }) } }
         compose.onNodeWithTag("copilot-response-placeholder").assertExists()
-        fun update(id: String, text: String, full: Boolean = false) {
+        fun update(id: String, text: String) {
             compose.runOnIdle {
                 info.value = info.value.copy(status = text, responseAcknowledged = true,
-                    update = CopilotUpdate(id, text, full))
+                    update = CopilotUpdate(id, text))
             }
             compose.waitUntil(5_000) { compose.onNodeWithText(text).isDisplayed() }
             compose.onNodeWithTag("copilot-response-placeholder").assertDoesNotExist()
@@ -200,9 +201,9 @@ class CopilotWindowFlowTest {
             info.value = info.value.copy(awaitingStatus = false, responseAcknowledged = false, working = false)
         }
         compose.onNodeWithText("The exit is west.").assertExists()
-        update("c", "Here is the route.", full = true)
+        update("c", "Here is the route.")
         compose.runOnIdle { info.value = info.value.copy(awaitingStatus = true, responseAcknowledged = false) }
-        compose.onNodeWithTag("copilot-status-full").assertExists()
+        compose.onNodeWithTag("copilot-response-placeholder").assertExists()
         update("d", "I’ll check the bridge.")
     }
 
@@ -265,7 +266,7 @@ class CopilotWindowFlowTest {
             MiniRPTheme {
                 Box(Modifier.fillMaxSize()) {
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp)) {
-                        CopilotChoices(CopilotState(update = CopilotUpdate("full-test", reply, full = true)),
+                        CopilotChoices(CopilotState(update = CopilotUpdate("full-test", reply)),
                             answer = { _, _ -> false }, modifier = Modifier.weight(1f, fill = false))
                         Text("Composer remains accessible")
                     }
@@ -323,7 +324,6 @@ class CopilotWindowFlowTest {
     @Test
     fun previewFollowsCopilotWhileSpectatingAndBackRestoresTheScene() {
         val application = compose.activity.application
-        assumeTrue(application.packageName.endsWith(".qa"))
         val frameSpeed = InstrumentationRegistry.getArguments().getString("copilotFrameSpeed")?.toInt()
         require(frameSpeed == null || frameSpeed in setOf(16, 80))
         fun framePhase(name: String, action: () -> Unit) {
@@ -333,6 +333,7 @@ class CopilotWindowFlowTest {
         compose.activityRule.scenario.onActivity { it.configureMiniRPWindow() }
         val directory = temporary.newFolder()
         val workspace = object : ContextWrapper(application) { override fun getFilesDir() = directory }
+        check(workspace.filesDir.canonicalFile != application.filesDir.canonicalFile)
         val preset = UUID.randomUUID().toString()
         val room = UUID.randomUUID().toString()
         val bridge = UUID.randomUUID().toString()
@@ -407,14 +408,14 @@ class CopilotWindowFlowTest {
                         check("Your character is Ada" in text && "out_of_character" in text)
                         diagnosticDelivered.countDown()
                     }
-                    fun responseId() = Regex("Current response_id: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
+                    fun responseId() = Regex("Current responseId: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
                     fun call(name: String, args: String) =
                         responsesFixture("copilot_${step.get()}", "fixture",
                             listOf(CodeModeFixture.responseCall("call_${step.get()}", name, JSONObject(args))))
                     when {
-                        "room_progress" in names -> call("room_progress", """{"percent":100}""")
-                        "ready_for_copilot" in names -> {
-                            val barrier = checkNotNull(Regex("barrier_id ([0-9a-f-]{36})").find(text)).groupValues[1]
+                        "roomProgress" in names -> call("roomProgress", """{"percent":100}""")
+                        "readyForCopilot" in names -> {
+                            val barrier = checkNotNull(Regex("barrierId ([0-9a-f-]{36})").find(text)).groupValues[1]
                             val actor = when {
                                 "Your character is Ada." in text -> "ada"
                                 "Your character is Bryn." in text -> "bryn"
@@ -422,7 +423,7 @@ class CopilotWindowFlowTest {
                             }
                             if (barrier == firstBarrier.get() && actor == "ada" && adaReply !in text) {
                                 check("I check under the bench." in text)
-                                responsesFixture("ada-reply", "fixture", listOf(CodeModeFixture.responseCall("ada-post", "chat_send",
+                                responsesFixture("ada-reply", "fixture", listOf(CodeModeFixture.responseCall("ada-post", "chatSend",
                                     JSONObject().put("chat", lab).put("text", adaReply))))
                             } else {
                                 if (barrier == firstBarrier.get() && actor == "bryn") {
@@ -430,11 +431,11 @@ class CopilotWindowFlowTest {
                                     check(releaseBryn.await(45, TimeUnit.SECONDS))
                                 }
                                 responsesFixture("ready-$barrier-$actor", "fixture",
-                                    listOf(CodeModeFixture.responseCall("ready-$barrier-$actor", "ready_for_copilot",
-                                        JSONObject().put("barrier_id", barrier))))
+                                    listOf(CodeModeFixture.responseCall("ready-$barrier-$actor", "readyForCopilot",
+                                        JSONObject().put("barrierId", barrier))))
                             }
                         }
-                        "inspect_world" in names && "ask_question" in names -> when {
+                        "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) && "askQuestion" in names -> when {
                             "The player answered your story question." in text -> {
                                 check(gmOption in text && "route-notes.txt" in text)
                                 gmAnswered.countDown()
@@ -446,53 +447,53 @@ class CopilotWindowFlowTest {
                                     JSONArray().put(JSONObject().put("label", gmOption))
                                         .put(JSONObject().put("label", "Stay silent")))
                                 responsesFixture("gm_question", "fixture",
-                                    listOf(CodeModeFixture.responseCall("call_gm_question", "ask_question", args)))
+                                    listOf(CodeModeFixture.responseCall("call_gm_question", "askQuestion", args)))
                             }
                             else -> responsesFixture("gm_quiet", "fixture")
                         }
-                        "ask_question" !in names -> responsesFixture("quiet", "fixture")
+                        "askQuestion" !in names -> responsesFixture("quiet", "fixture")
                         else -> when (step.getAndIncrement()) {
-                            0 -> call("chat_join", """{"chat":"$lab"}""")
-                            1 -> call("update_copilot_status", JSONObject().put("text", status).toString())
-                            2 -> call("ask_question", JSONObject().put("question", storyQuestion).put(
+                            0 -> call("chatJoin", """{"chat":"$lab"}""")
+                            1 -> call("updateCopilotStatus", JSONObject().put("text", status).toString())
+                            2 -> call("askQuestion", JSONObject().put("question", storyQuestion).put(
                                 "options", JSONArray(routes.map { (title, description) ->
                                     JSONObject().put("label", title).put("description", description)
                                 }),
                             ).toString())
                             3 -> {
                                 check("Look under the bench" in text)
-                                check("update_copilot_status" in text)
+                                check("updateCopilotStatus" in text)
                                 check(acknowledge.await(12, TimeUnit.SECONDS))
-                                call("update_copilot_status", JSONObject().put("text", progressText).put("style", "compact")
-                                    .put("response_id", responseId()).toString())
+                                call("updateCopilotStatus", JSONObject().put("text", progressText).put("style", "temporary")
+                                    .put("responseId", responseId()).toString())
                             }
                             4 -> {
                                 check(finishReply.await(12, TimeUnit.SECONDS))
-                                call("update_copilot_status", JSONObject().put("text", answerStatus).put("style", "full")
-                                    .put("response_id", responseId()).toString())
+                                call("updateCopilotStatus", JSONObject().put("text", answerStatus).put("style", "detailed")
+                                    .put("responseId", responseId()).toString())
                             }
                             5 -> {
-                                call("chat_send", """{"chat":"$lab","text":"I check under the bench.","audience":"scene"}""")
+                                call("chatSend", """{"chat":"$lab","text":"I check under the bench.","audience":"scene"}""")
                             }
                             6 -> {
                                 val id = responseId()
                                 firstBarrier.set(id)
                                 check(allowResume.await(if (frameSpeed == null) 35 else 90, TimeUnit.SECONDS))
-                                call("resume_room", JSONObject().put("response_id", id).toString())
+                                call("resumeRoom", JSONObject().put("responseId", id).toString())
                             }
                             7 -> {
                                 copilotReceivedSteer.countDown()
                                 check("Try the bridge" in text && "route-notes.txt" in text && adaReply in text)
                                 check(releaseBryn.count == 0L)
                                 check(acknowledgeSteer.await(12, TimeUnit.SECONDS))
-                                call("update_copilot_status", JSONObject().put("text", "I’ll head to the bridge.").put("style", "full")
-                                    .put("response_id", responseId()).toString())
+                                call("updateCopilotStatus", JSONObject().put("text", "I’ll head to the bridge.")
+                                    .put("responseId", responseId()).toString())
                             }
                             8 -> {
-                                call("chat_join", """{"chat":"$bridge"}""")
+                                call("chatJoin", """{"chat":"$bridge"}""")
                             }
-                            9 -> call("chat_send", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""")
-                            10 -> call("resume_room", JSONObject().put("response_id", responseId()).toString())
+                            9 -> call("chatSend", """{"chat":"$bridge","text":"I reach the bridge.","audience":"scene"}""")
+                            10 -> call("resumeRoom", JSONObject().put("responseId", responseId()).toString())
                             else -> responsesFixture("copilot_quiet", "fixture")
                         }
                     }
@@ -550,7 +551,8 @@ class CopilotWindowFlowTest {
                     compose.onNode(isDialog()).captureBottomBar(screenshot)
                     compose.onNode(hasText(label(option)) and hasAnyAncestor(isDialog())).performClick()
                 }
-                fun copilotRecord() = JSONObject(roomFile.readText()).optJSONObject("_copilot") ?: JSONObject()
+                val roomLibrary = roomFile.resolveSibling("$room.library")
+                fun copilotRecord() = roomLibrary.readRoomHead().getJSONObject("room").optJSONObject("_copilot") ?: JSONObject()
                 fun waitingForBryn(record: JSONObject): Boolean {
                     val handoff = record.optJSONObject("readiness") ?: return false
                     val pending = handoff.optJSONArray("pending") ?: return false
@@ -581,7 +583,7 @@ class CopilotWindowFlowTest {
                 waitFor { popup.fetchSemanticsNode().boundsInRoot.bottom <= snackbar.fetchSemanticsNode().boundsInRoot.top }
                 compose.onRoot().captureBottomBar("copilot-first-minimize")
                 waitFor { !minimizeHint.isDisplayed() }
-                shareRoom(R.string.export_chat, "room-share-transcript")
+                shareRoom(R.string.export_transcript, "room-share-transcript")
                 waitFor { transcriptFile.length() > 0 && !model.state.value.archiveBusy }
                 assertEquals("room", JSONObject(transcriptFile.readLines().first()).getString("scope"))
                 val left = popup.fetchSemanticsNode().boundsInRoot.left
@@ -655,7 +657,7 @@ class CopilotWindowFlowTest {
                 acknowledge.countDown()
                 waitFor { compose.onNodeWithText(progressText).isDisplayed() }
                 compose.onNodeWithTag("copilot-response-placeholder").assertDoesNotExist()
-                compose.onNodeWithTag("copilot-status-full").assertDoesNotExist()
+                compose.onNodeWithTag("copilot-status-full").assertExists()
                 assertTrue(model.state.value.copilot.awaitingStatus)
                 finishReply.countDown()
                 try {

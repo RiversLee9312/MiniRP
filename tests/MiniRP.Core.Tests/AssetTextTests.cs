@@ -22,10 +22,9 @@ public sealed class AssetTextTests
         var bytes = encoding.GetBytes(line + " old");
         var result = await codecs.ReadText(Source(bytes), new(), default);
         Assert.AreEqual(line + " old", result.GetString("text"));
-        using var output = new MemoryStream();
-        await PluginRuntime.ApplyAssetEdit("textEdit", new MemoryStream(bytes), output,
-            new() { ["old_string"] = "old", ["new_string"] = "new" }, default);
-        CollectionAssert.AreEqual(encoding.GetBytes(line + " new"), output.ToArray());
+        var (_, output) = StorageSession.RipgrepImage(bytes, new() { ["edits"] = new JsonArray(
+            new JsonObject { ["find"] = "old", ["replace"] = "new" }) }, true, default);
+        CollectionAssert.AreEqual(encoding.GetBytes(line + " new"), output);
     }
 
     [TestMethod]
@@ -36,10 +35,9 @@ public sealed class AssetTextTests
         var result = await codecs.ReadText(Source(bytes, "cached"), new() { ["encoding"] = "windows-1252" }, default);
         Assert.AreEqual("ï»¿A", result.GetString("text"));
         Assert.AreEqual("A", (await codecs.ReadText(Source(bytes), new(), default)).GetString("text"));
-        using var output = new MemoryStream();
-        await Assert.ThrowsExactlyAsync<EncoderFallbackException>(() => PluginRuntime.ApplyAssetEdit("textEdit",
-            new MemoryStream(bytes), output, new() { ["encoding"] = "windows-1252", ["old_string"] = "A", ["new_string"] = "文字" }, default));
-        Assert.AreEqual(0L, output.Length);
+        Assert.ThrowsExactly<EncoderFallbackException>(() => StorageSession.RipgrepImage(bytes,
+            new() { ["encoding"] = "windows-1252", ["edits"] = new JsonArray(
+                new JsonObject { ["find"] = "A", ["replace"] = "文字" }) }, true, default));
     }
 
     [TestMethod]

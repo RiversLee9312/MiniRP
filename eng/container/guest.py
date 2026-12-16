@@ -8,7 +8,6 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -201,29 +200,9 @@ def workspace_fs(mailbox, direct, request):
 def transfer(mailbox, direct, request):
     # Open the mailbox as PID 1, but access guest paths with the same permissions as shell.
     as_agent()
-    if request["op"] == "filesystem":
-        return workspace_fs(mailbox, direct, request)
-    path = request["path"]
-    if request["op"] == "export_asset":
-        length = request["size"]
-        if not 0 <= length <= MAX_ASSET:
-            raise ValueError("Invalid Asset size.")
-        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path) or ".", delete=False) as out:
-            temporary = out.name
-            try:
-                read_host_asset(direct, out, length)
-                out.close()
-                os.replace(temporary, path)
-            finally:
-                if os.path.lexists(temporary):
-                    os.unlink(temporary)
-        return {"size": length}
-    with io.FileIO(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "r") as source:
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_ASSET:
-            raise ValueError("Use a regular guest file no larger than 128 MiB.")
-        copy(source, mailbox, info.st_size)
-        return {"size": info.st_size}
+    if request["op"] != "filesystem":
+        raise ValueError("Unknown workspace operation.")
+    return workspace_fs(mailbox, direct, request)
 
 
 def discard_output(stream):
@@ -404,7 +383,7 @@ def serve(mailbox):
                     if op not in ("resume", "checkpoint"):
                         mailbox.seek(HEADER)
                         response = shell(request, mailbox, cancelled) if op == "shell" else operate(mailbox, direct, request)
-                    if op in ("checkpoint", "shell", "export_asset") or response.get("changed"):
+                    if op in ("checkpoint", "shell") or response.get("changed"):
                         fcntl.ioctl(workspace, FREEZE, 0)
                         frozen = True
                 except Exception as error:

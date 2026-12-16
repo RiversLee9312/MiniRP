@@ -126,6 +126,7 @@ internal fun FirstRunGuide(state: ChatState, model: ChatViewModel, authorizeBack
             SetupStep.Preferences -> R.string.settings
         }
         Scaffold(
+            contentWindowInsets = appSafeInsets,
             topBar = {
                 TopAppBar(
                     title = {
@@ -303,7 +304,7 @@ private fun SetupFooter(step: SetupStep, enabled: Boolean, advance: () -> Unit) 
     Surface(tonalElevation = 2.dp) {
         Box(
             Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(16.dp)
                 .testTag("setup-footer"),
         ) {

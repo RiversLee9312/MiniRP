@@ -23,7 +23,17 @@ public static class AtomicFile
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temporary = path + ".tmp";
-            File.WriteAllText(temporary, content, Encoding.UTF8);
+            if (OperatingSystem.IsWindows()) File.WriteAllText(temporary, content, Encoding.UTF8);
+            else
+            {
+                temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                using var writer = new StreamWriter(temporary, Encoding.UTF8, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew, Access = FileAccess.Write,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                });
+                writer.Write(content);
+            }
             File.Move(temporary, path, overwrite: true);
         }
     }

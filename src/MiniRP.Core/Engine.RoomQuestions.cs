@@ -25,25 +25,28 @@ public sealed partial class Engine
             throw new InvalidOperationException("Answer the room question before taking another action.");
     }
 
-    private AgentSkill EnvironmentQuestionSkill() => new("room-decisions", "Ask the player to decide before the story continues.",
-        new JsonArray(RoomPacing.Tool("At a consequential story decision, ask the player a question with two to five options. The room pauses until the player chooses or enters an answer.")),
-        (tool, args, token) =>
+    private AgentSkill EnvironmentQuestionSkill() => RoomDecisionsSkill.Bind(new EnvironmentDecisions(this), "env", required: true);
+
+    private sealed class EnvironmentDecisions(Engine engine) : IRoomDecisions
+    {
+        public Task<DecisionReceipt> AskQuestion(RoomDecision input, CancellationToken token)
         {
-            var world = Workspace;
+            var world = engine.Workspace;
             lock (world.RoomGate)
             {
                 token.ThrowIfCancellationRequested();
                 _ = world.RequireEnvironmentChatIdentity();
                 if (world.Pacing.Question is not null)
                     throw new InvalidOperationException("There is already a question waiting for the player.");
-                var question = world.Pacing.CreateQuestion(args, activeEnsembleChat);
+                var question = world.Pacing.CreateQuestion(input, engine.activeEnsembleChat);
                 world.Chat["_room_question"] = question;
                 world.Save();
                 world.Pacing.Changed();
-                EmitEnvironmentQuestion();
-                return Task.FromResult<JsonNode?>(new JsonObject { ["waiting"] = true, ["id"] = question.GetString("id") });
+                engine.EmitEnvironmentQuestion();
+                return Task.FromResult(new DecisionReceipt(true, question.GetString("id")));
             }
-        }, Required: true);
+        }
+    }
 
     private void EmitEnvironmentQuestion()
     {

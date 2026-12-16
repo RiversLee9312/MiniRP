@@ -17,6 +17,6 @@ public sealed partial class Engine
 
         public void CharacterAvailabilityChanged(Workspace owner) => readiness.CharacterAvailabilityChanged(owner);
 
-        private bool PromoteQueuedResponse() => responseState.Promote(world.Chat.GetBoolean(GreetingPending));
+        private bool PromoteQueuedResponse() => responseState.Promote(world.RoomInfo.GetBoolean(GreetingPending));
     }
 }

@@ -33,17 +33,33 @@ internal class CharacterAvatars(
     private val preset: String,
     private val load: suspend (String, String, String) -> ByteArray,
 ) {
-    private val images = LruCache<String, Bitmap>(32)
+    private val images = AvatarImages<Pair<String, String>>()
 
-    suspend fun bitmap(character: String, url: String): Bitmap? = withContext(Dispatchers.IO) {
-        images.get(url)?.let { return@withContext it }
-        val data = load(preset, character, url)
+    suspend fun bitmap(character: String, url: String): Bitmap? =
+        images.bitmap(character to url) { load(preset, character, url) }
+}
+
+internal class ChatAvatars(private val load: suspend (String, String, String, String) -> ByteArray) {
+    private val images = AvatarImages<Pair<BubbleTarget, String>>()
+
+    suspend fun bitmap(preset: String, room: String, scene: String, url: String): Bitmap? {
+        if (url.isBlank()) return null
+        return images.bitmap(BubbleTarget(preset, room, scene) to url) { load(preset, room, scene, url) }
+    }
+}
+
+private class AvatarImages<K : Any> {
+    private val images = LruCache<K, Bitmap>(32)
+
+    suspend fun bitmap(key: K, load: suspend () -> ByteArray): Bitmap? = withContext(Dispatchers.IO) {
+        images.get(key)?.let { return@withContext it }
+        val data = load()
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, options)
         if (options.outWidth !in 1..8192 || options.outHeight !in 1..8192) return@withContext null
         options.inJustDecodeBounds = false
         options.inSampleSize = Integer.highestOneBit((maxOf(options.outHeight, options.outWidth) / 96).coerceAtLeast(1))
-        BitmapFactory.decodeByteArray(data, 0, data.size, options)?.also { images.put(url, it) }
+        BitmapFactory.decodeByteArray(data, 0, data.size, options)?.also { images.put(key, it) }
     }
 }
 
@@ -51,24 +67,28 @@ internal class CharacterAvatars(
 internal fun ThinkingAvatar(member: EnsembleActivity, url: String?, images: CharacterAvatars?, ring: Color,
     size: androidx.compose.ui.unit.Dp = 22.dp) {
     val picture by keyAvatar(url.takeUnless { member.isEnvironment }, member.participant, images)
+    NameAvatar(member.speaker, picture, size, "character-avatar:${member.participant}", ring, member.isEnvironment)
+}
+
+internal fun avatarInitial(name: String): String =
+    name.trim().takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)) }.orEmpty()
+
+@Composable
+internal fun NameAvatar(name: String, bitmap: Bitmap?, size: androidx.compose.ui.unit.Dp, imageTag: String,
+    ring: Color? = null, environment: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.size(size).clip(CircleShape).background(colors.secondaryContainer)
-            .border(1.5.dp, ring, CircleShape),
+            .then(if (ring == null) Modifier else Modifier.border(1.5.dp, ring, CircleShape)),
         contentAlignment = Alignment.Center,
     ) {
-        val bitmap = picture
-        if (member.isEnvironment) {
-            Symbol("language", size = 15)
-        } else if (bitmap == null) {
-            val name = member.speaker.trim()
-            Text(name.takeIf { it.isNotEmpty() }?.let { it.substring(0, it.offsetByCodePoints(0, 1)) }.orEmpty(),
-                modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelSmall,
+        when {
+            environment -> Symbol("language", size = 15)
+            bitmap == null -> Text(avatarInitial(name), modifier = Modifier.clearAndSetSemantics {},
+                style = if (size >= 72.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.labelSmall,
                 color = colors.onSecondaryContainer, maxLines = 1)
-        } else {
-            val image = remember(bitmap) { bitmap.asImageBitmap() }
-            Image(image, null, Modifier.fillMaxSize().testTag("character-avatar:${member.participant}"),
-                contentScale = ContentScale.Crop)
+            else -> Image(remember(bitmap) { bitmap.asImageBitmap() }, null,
+                Modifier.fillMaxSize().testTag(imageTag), contentScale = ContentScale.Crop)
         }
     }
 }

@@ -79,6 +79,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         ObjectDisposedException.ThrowIf(opened.Closed, opened);
         if (opened.Managed is not null || opened.Remote is not null)
         {
+            opened.Managed?.Authorize();
             if (!opened.File.Access.HasFlag(access)) throw new UnauthorizedAccessException("Missing file access.");
             return opened;
         }
@@ -131,6 +132,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             case "containerFS.stat": return fs.Stat(owner, url);
             case "containerFS.remove": fs.Change(owner, url, null); return null;
             case "containerFS.move": fs.Change(owner, url, path); return null;
+            case "containerFS.rename": fs.Rename(owner, url, args.GetString("name")); return null;
             case "containerFS.open":
                 var local = Local + WorkspaceIds.New();
                 Open(local, fs.Open(owner, url, Rights(args)));
@@ -150,7 +152,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         {
             var file = Resolve(url, ResourceAccess.Read);
             var flush = method == "library.commit" && file.Database?.IsWriting == true;
-            var result = Library(method[8..], file, args, ct);
+            var result = await Library(method[8..], file, args, ct);
             if (flush && file.Remote is { } remote)
             {
                 try
@@ -183,10 +185,8 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
                 break;
             case "assets.writeChunk":
-                var chunk = args.GetArray("bytes");
-                if (chunk.Count > 65536 || opened.Upload is null) throw new IOException("Invalid Asset write.");
-                var data = new byte[chunk.Count];
-                for (var i = 0; i < data.Length; ++i) data[i] = chunk[i]!.GetValue<byte>();
+                if (opened.Upload is null) throw new IOException("Invalid Asset write.");
+                var data = WriteBytes(args);
                 await opened.Upload.WriteAsync(data, ct);
                 break;
             case "assets.writeCommit":
@@ -202,7 +202,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         return null;
     }
 
-    private JsonNode? Library(string method, OpenFile opened, JsonObject args, CancellationToken ct)
+    private async ValueTask<JsonNode?> Library(string method, OpenFile opened, JsonObject args, CancellationToken ct)
     {
         if (opened.Readers != 0 || opened.Upload != null) throw new IOException("File in use.");
         if (method == "open")
@@ -218,10 +218,21 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             return null;
         }
         var db = opened.Database ?? throw new InvalidOperationException("Open the library first.");
+        if (method == "commit" && opened.Managed is { } mount && db.IsWriting)
+        {
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                await mount.Commit(db, ct);
+                return db.Schema();
+            }
+            catch { db.Abort(); throw; }
+        }
         return Transaction(method, db, args, ct, opened);
     }
 
-    internal async Task<JsonNode?> Snapshot(string method, JsonObject args, Func<string, AssetContent> resolve, CancellationToken ct)
+    internal async Task<JsonNode?> Snapshot(string method, JsonObject args, Func<string, AssetContent> resolve,
+        CancellationToken ct, Action<string>? authorize = null)
     {
         var url = args.GetString("url");
         if (method == "close")
@@ -232,10 +243,11 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         if (method == "open")
         {
             if (snapshots.ContainsKey(url)) throw new InvalidOperationException("Library already open.");
-            var image = await LibraryDb.ReadBytes(resolve(url), MessageAttachments.MaxAssetBytes, ct);
-            var library = LibraryDb.ReadImage(image);
+            var library = await LibraryDb.ReadSnapshot(fs.TemporaryDirectory, resolve(url), ct);
             try
             {
+                ct.ThrowIfCancellationRequested();
+                Recheck();
                 var schema = library.Schema();
                 snapshots.Add(url, library);
                 return schema;
@@ -243,7 +255,24 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
             catch { library.Dispose(); throw; }
         }
         if (!snapshots.TryGetValue(url, out var db)) throw new InvalidOperationException("Open the library first.");
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            Recheck();
+        }
+        catch
+        {
+            snapshots.Remove(url);
+            db.Dispose();
+            throw;
+        }
         return Transaction(method, db, args, ct, null);
+
+        void Recheck()
+        {
+            if (authorize is null) _ = resolve(url);
+            else authorize(url);
+        }
     }
 
     private JsonNode? Transaction(string method, LibraryDb db, JsonObject args, CancellationToken ct, OpenFile? opened)
@@ -261,8 +290,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
                     ct.ThrowIfCancellationRequested();
                     if (opened is null || opened.Managed is not null || opened.Remote is not null)
                     {
-                        if (opened?.Managed is { } mount && db.IsWriting) mount.Commit(db);
-                        else db.Commit();
+                        db.Commit();
                         return db.Schema();
                     }
                     return fs.Use(owner, opened.File, ResourceAccess.Read, () => { db.Commit(); return db.Schema(); });
@@ -286,5 +314,7 @@ internal sealed partial class StorageSession(ContainerFS fs, string owner, Func<
         handles.Clear();
         foreach (var output in outputs.Values) File.Delete(output.Path);
         outputs.Clear();
+        foreach (var path in temporaryLibraries) File.Delete(path);
+        temporaryLibraries.Clear();
     }
 }

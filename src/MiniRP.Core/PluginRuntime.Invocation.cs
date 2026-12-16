@@ -15,6 +15,8 @@ internal sealed partial class PluginRuntime
         using var flows = new FlowSession(url => PluginFlow(invocation, url));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, loop.Token, isolate.Token);
         var token = cancellation.Token;
+        using var lease = TrackInvocation(invocation, cancellation);
+        using var scope = invocation.Execution.Enter(token);
         try { await isolate.Ready.WaitAsync(token); }
         catch
         {
@@ -87,13 +89,14 @@ internal sealed partial class PluginRuntime
         ["action"] = "start",
         ["payload"] = JsonValues.Serialize(new JsonObject
         {
-            ["hostSkills"] = HostSkillBindings(invocation.Package),
+            ["executionInfo"] = invocation.Execution.Describe(),
+            ["callerInfo"] = invocation.Caller.Describe(),
+            ["hostSkills"] = HostSkillBindings(invocation.Package, invocation.SkillSource),
             ["services"] = ServiceBindings(invocation.Package, invocation.Environment.GetString("preset")),
             ["service"] = invocation.RpcService, ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
             ["environment"] = new JsonObject(invocation.Environment.Where(pair => !pair.Key.StartsWith('_'))
                 .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, JsonValues.Clone(pair.Value)))),
-            ["packageName"] = invocation.Package.PackageName, ["legacy"] = !invocation.Package.UsesActions, ["viewer"] = invocation.Package.BuiltIn && invocation.Package.Id == "base", ["binary"] = binary,
-            ["development"] = invocation.Package.BuiltIn && invocation.Package.Id == "base"
+            ["packageName"] = invocation.Package.PackageName, ["legacy"] = !invocation.Package.UsesActions, ["binary"] = binary
         })
     };
 
@@ -123,7 +126,8 @@ internal sealed partial class PluginRuntime
             try
             {
                 var args = item.GetObject("args");
-                RequireHostSkill(invocation.Package, method);
+                RequireInvocation(invocation);
+                RequireHostSkill(invocation.Package, method, invocation.SkillSource);
                 if (method == "assets.pull")
                 {
                     if (await readers.Pull(args.GetString("handle"), token) is { } bytesRead)
@@ -134,6 +138,8 @@ internal sealed partial class PluginRuntime
                 }
                 else
                     reply["result"] = await Api(invocation, method, args, grantedFiles, readers, session, codecs, token);
+                token.ThrowIfCancellationRequested();
+                RequireInvocation(invocation);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {

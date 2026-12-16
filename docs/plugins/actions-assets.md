@@ -2,6 +2,10 @@
 
 ## Actions
 
+插件处理器使用本次调用传入的 `api`，并发调用之间不要共享可变的调用上下文。Agent 在 `exec` 内使用注入的 `api`。用 `await api.Skills.listActive()` 核对当前可调用的 Skill，用 `await api.Skills.list()` 查可用项。授权和激活范围随会话而变。
+
+公开结果字段使用 camelCase。用 `api.Text.read` 返回的 `nextOffset` 读取下一页，值为 `null` 时结束。`api.Pdf.renderPage` 用 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 返回长输出的 `assetUrl`。Code Mode 通过 `api.Skills.inspect` 返回 `displayName`。
+
 服务必须由有文档的 Skill 导出。请先阅读[声明、授权和调用示例](foundations.md)，再查阅[内置 Skill 索引](host-skills.md)。未导出的内部处理函数不会接受来自其他插件的调用。
 
 ## Hooks
@@ -10,19 +14,21 @@
 
 | API | 参数与结果 |
 | --- | --- |
-| `actions.stub(url)` | 获取服务的 Stub。方法返回 Promise，流字段支持 `current()` 查看和 `next()` 等待。 |
-| `hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
-| `hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
-| `hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
-| `actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{asset_url, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
+| `api.Actions.stub(url)` | 获取服务的 Stub。方法返回 Promise，流字段支持 `current()` 查看和 `next()` 等待。 |
+| `api.Hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
+| `api.Hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
+| `api.Hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
+| `api.Actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{assetUrl, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
 | `assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
 | 平台 Action | 内置设置可打开 `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins`，由客户端路由。 |
 
 发布通知的 Promise 只确认入队。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
 
+如果发布方或接收方失去预设访问权，宿主会取消该预设中尚未送达的排队事件。恢复权限不会补发旧事件。重新授权后，Agent 必须重新订阅受影响的插件 Hook。其他预设的订阅不受影响。
+
 ### 长工具输出
 
-可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`exec` 的最终结果超出模型预算时会返回预览。会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `assets` 查询的 URL。超过 8 MiB 的 JSON 结果需要先筛选。
+可以把正文或日志和标题、退出码、来源 URL 一起返回。Code Mode 脚本收到完整结果，可以先筛选或合并再返回。`exec` 的最终结果超出模型预算时会返回预览。会话具备 Asset 能力时，宿主也会保存完整结果并返回可用 `api.Ripgrep.search` 查询的 URL。超过 8 MiB 的 JSON 结果需要先筛选。
 
 ```js
 return {
@@ -31,15 +37,39 @@ return {
 };
 ```
 
-后台操作可以先返回已授权的输出 Asset URL 和一个 `db_key`。通过 `running`、`failed`、`success` 表达操作状态，完成写入输出后再更新状态。智能体可以用 `db_watch` 订阅该键，并用 `db_read` 读取当前状态。插件需要给智能体暴露自己的进度时，可在 Skill 的 `stateEntries` 声明进度项，使其获得可观察的会话 DB 投影。
+后台操作可以先返回已授权的输出 Asset URL 和一个 `db_key`。通过 `running`、`failed`、`success` 表达操作状态，完成写入输出后再更新状态。智能体可以用 `api.Hooks.watch({key})` 订阅该键，并用 `api.Library.openDB(info.stateLibrary)` 读取当前状态。插件需要给智能体暴露自己的进度时，可在 Skill 的 `stateEntries` 声明进度项，使其获得可观察的会话 DB 投影。
 
 ## Assets
+
+### 搜索和局部修改
+
+`before`、`after` 分别指定整段匹配前后的上下文行数。跨行匹配的最后一行仍属于匹配内容。目录搜索返回的 `path` 是 PathURL，可直接传给 `edits` 中对应的编辑项。
+
+先选择一个来源，`string` 传原文，`blob` 传 Blob、Uint8Array 或 ArrayBuffer，`asset` 传已授权的 AssetURL，`path` 传文件或目录的 PathURL。四者只能填一个。搜索使用 `pattern`，精确替换使用 `edits`。下例在 Code Mode 和插件中都适用。
+
+```js
+const source = { string: "车站将于八点开放" }
+const result = await api.Ripgrep.search({ ...source, pattern: "八点", limit: 2 })
+if (result.total !== 1) throw new Error("请确认需要修改的位置")
+const { start, end, match } = result.matches[0]
+const edit = { start, end, expect: match, replace: "九点" }
+return (await api.Ripgrep.replace({ ...source, edits: [edit] })).value
+```
+
+- 原文和二进制输入返回新值。文本范围按 UTF-16 代码单元计，二进制范围按字节计。范围左闭右开，同批编辑相对原始输入定位且不能重叠。按 `find` 替换时默认要求唯一匹配，确需全部替换才指定 `all:true`。
+- 对资源写入前核对权限，保留匹配位置和返回的 `version`，先传 `dryRun:true` 检查变更数。发生冲突后重新读取。目录搜索用 `include` 和 `exclude` 缩小范围，分页时把 `nextOffset` 用作下一次的 `offset`。跨文件写入按单文件提交。
+- 搜索 `.library` 时传 `stores` 和 `pointers` 限定可见字符串字段。替换时把匹配的 `store`、`key`、`pointer`、版本和范围带入编辑，目录结果还需对应的文件路径。对象增删、主键和索引操作使用 Library 事务。禁止直接替换 SQLite 文件字节。
+
+### 选择读取方式
+
+插件可用 `api.Text.read` 和 `api.Assets.read` 读取小文件。Agent 可用 Ripgrep 定位片段，复制文件用 `const input = await api.Assets.open(source)`，在 `try` 中执行 `await api.Assets.write(target, input.body)`，并在 `finally` 中执行 `await input.close()`。数据库记录使用 `api.Library.openDB`。
+
 
 Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`、`type`、`mimeType` 和可选的 `accessibility`。
 
 - `type: "file"` 填写 ZIP 内 `path`。宿主按已验签的条目读取，不将 URL 当成文件路径。路径只用 ASCII 字母、数字、点、连字符、下划线和目录分隔符 `/`，每一段均有内容。
 - `type: "dynamic"` 填写本包 Actions `handler` URL。处理器收到 `asset.requested`，字段为 `url`、`request`（读取参数）、`sender`（调用包名或宿主的 `null`），以及附件预览请求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相应 Promise。
-- `private` 为默认，仅资源所有者插件和宿主可访问。 `protected` 另允许使用同一 X.509 证书签名的包访问。 `public` 可被其他插件读取。相同包名、证书主题或相同公钥都不能代替同一证书指纹校验。
+- `private` 为默认，仅资源所有者插件和宿主可访问。 `protected` 允许同一可信组内的包访问。两个包的有效 groupId 和经过校验的 X.509 证书指纹都必须相同。 `public` 可被其他插件读取。相同包名、证书主题或相同公钥都不能代替同一证书指纹校验。
 
 ### 监听 Asset 变更
 
@@ -65,7 +95,7 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 }
 ```
 
-宿主在可写 Asset 的新版本提交成功后投递 `asset.changed`。动态 Asset 的所有者可以在更新数据后调用 `await api.assets.notifyChanged(api.assets.url("summary"))`。只有声明的动态 Asset 可手动通知。该事件源由宿主生成事件。
+宿主在可写 Asset 的新版本提交成功后投递 `asset.changed`。动态 Asset 的所有者可以在更新数据后调用 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有声明的动态 Asset 可手动通知。该事件源由宿主生成事件。
 
 监听 Action 的对象参数包含 `name`、`url`、`source`、`sender`、`assets.asset` 及 `reason`。写入的原因是 `write`，并带可选的 `size`。动态通知的原因是 `invalidate`。事件携带资源 URL，读取时会取得对应预设的当前内容。宿主使用变更发生时的预设和语言投递，只允许该预设中获准读取 Asset 的订阅方接收。通知使用有界事件队列，队列满时跳过该订阅方。`notifyChanged` 返回成功入队的订阅方数量。
 
@@ -82,20 +112,20 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 ```js
 globalThis.handlers = {
     summary(_event, api) {
-        return api.text.encode("Ready");
+        return api.Text.encode("Ready");
     },
 };
 ```
 
-发布后，负责该项目的 PluginAgent 激活 `assets`，用 `grep` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。项目自检入口只开放本项目已安装的公开资源。
+发布后，负责该项目的 PluginAgent 激活 `assets`，用 `api.Ripgrep.search` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。项目自检入口只开放本项目已安装的公开资源。
 
 | API | 参数与结果 |
 | --- | --- |
-| `assets.url(id)` | 同步生成本包资源的 URL。ID 语法无效时抛错。 |
-| `assets.open(url, options?)` | 返回 `{mimeType, length, body}`。长度未知为 `null`，`body` 为 WHATWG 可读字节流。支持默认 reader、BYOB reader、异步迭代和取消。调用方负责消费、释放或取消。 |
-| `assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。适合小资源，最多读 8 MiB。更大资源用 `open`。 |
+| `api.Assets.url(id)` | 同步生成本包资源的 URL。ID 语法无效时抛错。 |
+| `api.Assets.open(url, options?)` | 返回 `{mimeType, length, body}`。长度未知为 `null`，`body` 为 WHATWG 可读字节流。支持默认 reader、BYOB reader、异步迭代和取消。调用方负责消费、释放或取消。 |
+| `api.Assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。适合小资源，最多读 8 MiB。更大资源用 `open`。 |
 
-智能体可把已获授权的 Asset URL 传给技能工具。对于这种调用，`assets.open` 和 `assets.read` 可打开本次参数中传入的资源，包括工作区附件和来自其他工具的资源。宿主在打开时复查原始授权。智能体工具传递方式见 [技能文档](skills-settings.md)。
+智能体可把已获授权的 Asset URL 传给技能工具。对于这种调用，`api.Assets.open` 和 `api.Assets.read` 可打开本次参数中传入的资源，包括工作区附件和来自其他工具的资源。宿主在打开时复查原始授权。智能体工具传递方式见 [技能文档](skills-settings.md)。
 
 智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 和 `@OpenUrl` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
@@ -105,7 +135,7 @@ globalThis.handlers = {
 
 签名插件可以通过 `libraries` 声明知识库。每个库的 `asset` 是同一清单中已声明的公开索引 Asset ID。`title` 是库名称，`entries` 为每份资料填写公开的 `asset`、`title` 和可选的 `description`。索引和资料的 URL 都是普通的 Asset URL。
 
-所有 Agent 都可以使用 `library` Skill 的搜索、读取和编辑工具。每个库的 `access.read` 和 `access.write` 各自接受 Agent 角色列表。用 `"*"` 代表所有角色，空列表代表无权访问。省略 `read` 时允许所有角色读取，省略 `write` 时为只读。编辑需要同时具备读权限和写权限，目标 Asset 也要声明 `"writable": true`。插件启用状态和预设作用域约束查找、读取和编辑。
+每个库的 `access.read` 和 `access.write` 各自接受 Agent 角色列表。用 `"*"` 代表所有角色，空列表代表无权访问。省略 `read` 时允许所有角色读取，省略 `write` 时为只读。编辑需要同时具备读权限和写权限，目标 Asset 也要声明 `"writable": true`。插件启用状态和预设作用域约束查找、读取和编辑。
 
 ```json
 {
@@ -116,11 +146,11 @@ globalThis.handlers = {
 }
 ```
 
-`query` 返回可见资料及其 `writable` 状态。传入库的 Asset URL 可限定搜索范围。用 `read_library_entry` 阅读资料，用 `write_library_entry` 替换可写条目的正文。长文本可以把工具返回的 Asset URL 交给 `assets` 中的 `grep` 阅读。插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
+Agent 激活 `library` 后，用 `const db = await api.Library.openDB(await api.Storage.getLibrary("catalog"))` 打开目录。用 `await db.getAll("entries", undefined, 5)` 查看前五条记录的 `title`、`asset_url` 和 `writable`，在 `finally` 中关闭数据库，再通过条目的 Asset URL 读取或搜索正文。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
 
-内置的 World facts 随当前 Room 和分支独立保存，EnvAgent 可以编辑。长期设定保存在 Preset knowledge 中，可由预设 Agent 和 EnvAgent 更新。Research cache 沿用搜索会话原有的 Room 或预设范围，暂存的网页和搜索结果可通过 `cache_library_research` 收录。
+Research cache 沿用搜索会话原有的 Room 或预设范围。Agent 用 `await api.Library.openDB(await api.Storage.getLibrary("research"))` 打开缓存。`queries` 按搜索词存储结果，`pages` 按 URL 存储网页。
 
-使用 `send_message` 发送后续指令，`to` 填子代理 ID。用 `chat_send` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
+使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。群像中用已激活的 `api.EnsembleChats.chatSend` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
 
 ## 预设聊天背景
 
@@ -152,23 +182,23 @@ globalThis.handlers = {
 
 ## 查看和转换资源
 
-- `api.assets.describe(url)` 返回已授权资源的 MIME 类型、来源、名称和已知大小。
-- `await api.text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.text.decode(bytes, {encoding?})` 返回字符串。使用 `.trim()` 等字符串方法前先等待 Promise。支持 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字符序列会报错。`await api.text.read(url, {encoding?, offset?, length?})` 分页读取文本，优先使用附件处理器提取的文本，文件读取可按字节顺序标记选择编码。
-- Media API 的 `api.media.ffmpeg(command)` 用于转码、裁剪和合成，`api.media.ffprobe(command)` 用于读取媒体属性。两者与 Agent 共用宿主程序，不需要启动 Linux 工作区。输入和输出文件必须使用获授权的 AssetURL，输出格式用 `-f` 指定。
-- Network API 的 `api.network.curl(command)` 需要 `http` 权限，单次仅允许一个清单 `network` 已声明的 HTTP(S) 来源。不允许自动重定向、替换 Host、代理、任意本机路径或额外配置文件。凭据请求使用 Secrets API。
-- 两种 API 都接受 `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`asset_url` 指定标准输出的写入目标。返回值含 `exit_code`、`stderr`、`written_assets`、标准输出字节数 `bytes` 和可为空的 `asset_url`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。小于等于 12 KiB 的非空 ffprobe 输出同时放入 `output`。
-- 例如 `await api.media.ffprobe({args:["-v","error","-show_format","-of","json",url],read_assets:[url]})`，或 `await api.network.curl({args:["--fail","https://example.org/data"]})`。
-- `api.pdf.metadata(url)` 查询页数等文档信息。`api.pdf.renderPage(url, {page?})` 将单页渲染为 PNG，页号从 1 开始。`api.pdf.createPage(imageUrl)` 从一张图片生成单页 PDF。
+- `api.Assets.describe(url)` 返回已授权资源的 MIME 类型、来源、名称和已知大小。
+- `await api.Text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.Text.decode(bytes, {encoding?})` 返回字符串。使用 `.trim()` 等字符串方法前先等待 Promise。支持 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字符序列会报错。`await api.Text.read(url, {encoding?, offset?, length?})` 分页读取文本，优先使用附件处理器提取的文本，文件读取可按字节顺序标记选择编码。
+- `api.FFmpeg.run(command)` 用于转码、裁剪和合成，`api.FFprobe.run(command)` 用于读取媒体属性。两者与 Agent 共用宿主程序，不需要启动 Linux 工作区。输入和输出文件必须使用获授权的 AssetURL，输出格式用 `-f` 指定。
+- `api.Curl.run(command)` 需要 `http` 权限，单次仅允许一个清单 `network` 已声明的 HTTP(S) 来源。不允许自动重定向、替换 Host、代理、任意本机路径或额外配置文件。凭据请求使用 Secrets API。
+- 这三个方法都接受 `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`assetUrl` 指定标准输出的写入目标。返回值含 `exitCode`、`writtenAssets` 和标准输出字节数 `bytes`，也可能包含 `stderr`、`timedOut` 和 `assetUrl`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。小于等于 12 KiB 的非空 ffprobe 输出同时放入 `output`。
+- 例如 `await api.FFprobe.run({args:["-v","error","-show_format","-of","json",url],readAssets:[url]})`，或 `await api.Curl.run({args:["--fail","https://example.org/data"]})`。
+- `api.Pdf.metadata(url)` 查询页数等文档信息。`api.Pdf.renderPage(url, {page?})` 将单页渲染为 PNG，页号从 1 开始。`api.Pdf.createPage(imageUrl)` 从一张图片生成单页 PDF。
 
 宿主跨语言每次最多传 64 KiB 原始字节，保留 TypedArray 的视图范围。动态生成最多 128 MiB，`options` 序列化大小最多 8 KiB，每个调用最多打开 16 条流，Asset 嵌套最多 8 层。句柄打开 5 分钟后会自动关闭并释放名额，包括一直没有读取的句柄。资源所属插件更新或卸载时，宿主会撤销由应用打开的旧句柄。
 ## HTTP、Picker 和附件
 
 | API | 权限 | 参数与结果 |
 | --- | --- | --- |
-| `network.curl` | `http` | 每次请求仅限一个已声明的 HTTP(S) 来源。凭据请使用 Secrets API。 |
-| `picker.media` | `picker` | `{type?}`，类型 `image`、`video` 或 `both`。Android 使用系统 Photo Picker。 |
-| `picker.file` | `picker` | `{mimeTypes?}`，支持具体 MIME 或通配类型。Android 使用系统文档选择器，桌面交互模式使用文件选择器。 |
-| `attachments.open` | 当前调用的文件授权 | `{id}` → 和 `assets.open` 相同的流结构。用户选择或附件处理事件授权的文件才能打开。附件流的 MIME 元数据以 picker 或附件事件给出的类型为准。 |
+| `api.Curl.run` | `http` | 每次请求仅限一个已声明的 HTTP(S) 来源。凭据请使用 Secrets API。 |
+| `api.Picker.media` | `picker` | `{type?}`，类型 `image`、`video` 或 `both`。Android 使用系统 Photo Picker。 |
+| `api.Picker.file` | `picker` | `{mimeTypes?}`，支持具体 MIME 或通配类型。Android 使用系统文档选择器，桌面交互模式使用文件选择器。 |
+| `api.Attachments.open` | 当前调用的文件授权 | `{id}` → 和 `api.Assets.open` 相同的流结构。用户选择或附件处理事件授权的文件才能打开。附件流的 MIME 元数据以 picker 或附件事件给出的类型为准。 |
 
 Picker 返回 `{files:[{id,name,mime}]}`。用户取消时 `files` 为空。文件 ID 是宿主引用，只能在拿到相应授权的调用里打开。
 

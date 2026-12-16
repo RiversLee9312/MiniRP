@@ -78,9 +78,9 @@ public sealed class PluginAssetFlowTests
 
         var first = await NextStep();
         Assert.IsTrue(Offers(first, "search"));
-        Assert.IsFalse(Offers(first, "real_search"));
+        Assert.IsFalse(Offers(first, "realSearch"));
         ReplyTool(engine, first, "search", new() { ["query"] = "fixture terms" });
-        ReplyTool(engine, await NextStep(), "real_search", new() { ["query"] = "fixture terms", ["limit"] = 55, ["browser_fallback"] = browserFallback });
+        ReplyTool(engine, await NextStep(), "realSearch", new() { ["query"] = "fixture terms", ["limit"] = 55, ["browserFallback"] = browserFallback });
         var request = await NextStep();
         if (configuredSearch)
         {
@@ -106,7 +106,7 @@ public sealed class PluginAssetFlowTests
         if (source == "empty-api")
         {
             var refinement = await NextModel(engine, scripts, item => Assert.AreNotEqual("browser_request", item.GetString("kind")));
-            Assert.IsTrue(Offers(refinement, "submit_search_results"));
+            Assert.IsTrue(Offers(refinement, "submitSearchResults"));
             Assert.AreEqual(0, LastResult(refinement).GetArray("results").Count);
             return;
         }
@@ -128,14 +128,13 @@ public sealed class PluginAssetFlowTests
         {
             var fetch = await NextStep(ObserveBrowser);
             StringAssert.Contains(fetch.GetString("body"), engines[i] + "fixture%20terms");
-            foreach (var tool in new[] { "search", "open_url", "real_search", "real_fetch", "virtual_search",
-                "cache_search_results", "cache_page", "capture_page", "finish_search", "fail_request" })
+            foreach (var tool in new[] { "search", "openUrl", "realSearch", "realFetch", "capturePage", "finishSearch", "failRequest" })
                 Assert.IsTrue(Offers(fetch, tool), tool);
-            Assert.IsFalse(Offers(fetch, "finish_fetch"));
-            Assert.IsFalse(Offers(fetch, "submit_search_results"));
+            Assert.IsFalse(Offers(fetch, "finishFetch"));
+            Assert.IsFalse(Offers(fetch, "submitSearchResults"));
             if (i == 0)
             {
-                ReplyTool(engine, fetch, "real_search", new() { ["query"] = "nested search fixture" });
+                ReplyTool(engine, fetch, "realSearch", new() { ["query"] = "nested search fixture" });
                 var nested = await NextStep(ObserveBrowser);
                 if (configuredSearch)
                 {
@@ -149,9 +148,9 @@ public sealed class PluginAssetFlowTests
                 fetch = await NextStep(ObserveBrowser);
                 Assert.AreEqual(0, LastResult(fetch).GetArray("results").Count);
             }
-            ReplyTool(engine, fetch, "browser_navigate", new() { ["url"] = engines[i] + "fixture%20terms" });
+            ReplyTool(engine, fetch, "browserNavigate", new() { ["url"] = engines[i] + "fixture%20terms" });
             var snapshot = await NextStep(ObserveBrowser);
-            ReplyTool(engine, snapshot, i == engines.Length - 1 ? "finish_search" : "fail_request",
+            ReplyTool(engine, snapshot, i == engines.Length - 1 ? "finishSearch" : "failRequest",
                 i == engines.Length - 1 ? Result("snippet") : new() { ["message"] = "Search page unavailable." });
         }
         var search = await NextStep(ObserveBrowser);
@@ -161,21 +160,28 @@ public sealed class PluginAssetFlowTests
             Assert.AreEqual(engines.Length, closedJobs.Count);
         }
         var item = LastResult(search).GetArray("results").Single();
-        var asset = item.GetString("asset_url");
+        Assert.IsNotNull(item);
+        Assert.IsFalse(item.AsObject().ContainsKey("asset_url"));
+        var asset = item.GetString("assetUrl");
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
-        ReplyTool(engine, search, "activate_skill", new() { ["name"] = "edit_asset" });
-        ReplyTool(engine, await NextStep(), "text_edit", new()
-        {
-            ["url"] = asset, ["old_string"] = "Original snippet", ["new_string"] = "Edited snippet"
-        });
+        ReplyTool(engine, search, "activateSkill", new() { ["name"] = "assets" });
+        ReplyRipgrep(engine, await NextStep(), "replace", new() { ["asset"] = asset,
+            ["edits"] = new JsonArray(new JsonObject { ["find"] = "Original snippet", ["replace"] = "Edited snippet" }) });
         var cache = await NextStep();
         Assert.AreEqual(1, LastResult(cache).GetInt32("changes"), JsonValues.Serialize(LastResult(cache)));
-        ReplyTool(engine, cache, "cache_search_results", new() { ["refs"] = new JsonArray(item.GetString("ref")) });
-        ReplyTool(engine, await NextStep(), "virtual_search", new() { ["query"] = "Edited snippet" });
+        ReplyTool(engine, cache, "exec", new() { ["code"] = $$"""
+            const research = await api.Library.openDB(await api.Storage.getLibrary("research"));
+            await research.put("queries", [{ref: "{{item.GetString("ref")}}"}], "fixture terms");
+            await research.close();
+            """ });
+        ReplyTool(engine, await NextStep(), "exec", new() { ["code"] = """
+            const db = await api.Library.openDB(await api.Storage.getLibrary("research"));
+            return {results:(await db.get("queries", "fixture terms")).filter(r => r.snippet === "Edited snippet")};
+            """ });
         var submit = await NextStep();
         var recalled = LastResult(submit).GetArray("results").Single();
         Assert.AreEqual(asset, recalled.GetString("asset_url"));
-        ReplyTool(engine, submit, "submit_search_results", new() { ["refs"] = new JsonArray(recalled.GetString("ref")) });
+        ReplyTool(engine, submit, "submitSearchResults", new() { ["refs"] = new JsonArray(recalled.GetString("ref")) });
         var chat = await NextStep();
         var returned = LastResult(chat);
         Assert.HasCount(1, returned.GetArray("results"), JsonValues.Serialize(returned));
@@ -191,14 +197,14 @@ public sealed class PluginAssetFlowTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = PackService(root, "report", signer,
-            "notes_url(): Promise<string[]>", "open", """
+            "notesUrl(): Promise<string[]>", "open", """
             {"id":"report","packageName":"example.report","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"open":"open"}},
              "assets":[{"id":"notes","type":"file","path":"notes.txt","mimeType":"text/plain","accessibility":"private"}],
-             "skills":[{"name":"notes","description":"Read notes.","access":{"agents":["chat"]},"assetResults":["notes_url"]}]}
+             "skills":[{"name":"notes","description":"Read notes.","access":{"agents":["chat"]},"assetResults":["notesUrl"]}]}
             """, """
-            globalThis.handlers = { async open(_, {assets, storage, containerFS: fs}) {
-                const file = await fs.getFile(await storage.plugin(), "report", {create:true});
+            globalThis.handlers = { async open(_, {Assets: assets, Storage, ContainerFS: fs}) {
+                const file = await fs.getFile(await Storage.getContainer("plugin"), "report", {create:true});
                 const url = await fs.open(file, ["read", "write", "ownership"]);
                 await assets.write(url, new Uint8Array([111, 107]));
                 return [assets.url('notes'), url, url];
@@ -213,7 +219,7 @@ public sealed class PluginAssetFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Read notes." });
 
         const string url = "minirp://assets/example.report/notes";
-        var query = new JsonObject { ["url"] = url, ["pattern"] = "b[a-z]+" };
+        var query = new JsonObject { ["asset"] = url, ["pattern"] = "b[a-z]+", ["regex"] = true };
         var round = 0;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (true)
@@ -230,28 +236,28 @@ public sealed class PluginAssetFlowTests
                 var result = messages.LastOrDefault(message => message.GetString("role") == "tool").GetString("content");
                 switch (round++)
                 {
-                    case 0: ReplyTool(engine, item, "activate_skill", new() { ["name"] = "view_asset" }); break;
-                    case 1: ReplyTool(engine, item, "grep", query); break;
+                    case 0: ReplyTool(engine, item, "activateSkill", new() { ["name"] = "assets" }); break;
+                    case 1: ReplyRipgrep(engine, item, "search", query); break;
                     case 2:
                         StringAssert.Contains(result, "supplied in this session");
-                        ReplyTool(engine, item, "activate_skill", new() { ["name"] = "report-notes" });
+                        ReplyTool(engine, item, "activateSkill", new() { ["name"] = "minirp://skills/example.report/notes" });
                         break;
-                    case 3: ReplyTool(engine, item, "notes_url", new()); break;
+                    case 3: ReplyTool(engine, item, "notesUrl", new()); break;
                     case 4:
                         var urls = JsonNode.Parse(result)!.AsArray();
                         Assert.AreEqual(url, JsonValues.GetText(urls[0]));
                         var snapshot = JsonValues.GetText(urls[1]);
                         Assert.IsTrue(AgentAssetStorage.IsUrl(snapshot));
                         Assert.AreEqual(snapshot, JsonValues.GetText(urls[2]));
-                        ReplyTool(engine, item, "grep", new() { ["url"] = snapshot, ["pattern"] = "ok" });
+                        ReplyRipgrep(engine, item, "search", new() { ["asset"] = snapshot, ["pattern"] = "ok" });
                         break;
                     case 5:
-                        Assert.AreEqual("ok", JsonValues.ParseObject(result).GetArray("lines").Single().GetString("text"));
-                        ReplyTool(engine, item, "grep", query);
+                        Assert.AreEqual("ok", JsonValues.ParseObject(result).GetArray("matches").Single().GetString("match"));
+                        ReplyRipgrep(engine, item, "search", query);
                         break;
                     case 6:
-                        var row = JsonValues.ParseObject(result).GetArray("lines").Single();
-                        Assert.AreEqual("alpha beta", row.GetString("text"));
+                        var row = JsonValues.ParseObject(result).GetArray("matches").Single();
+                        Assert.AreEqual("beta", row.GetString("match"));
                         Assert.AreEqual(7, row.GetInt32("column"));
                         Reply(engine, item, "Notes read.");
                         break;
@@ -277,10 +283,10 @@ public sealed class PluginAssetFlowTests
             let previous;
             globalThis.handlers = { async echo(event, api) {
                 const url = event.arguments.input?.url ?? previous;
-                const asset = await api.assets.read(url);
-                const decoded = await api.text.decode(asset.bytes);
+                const asset = await api.Assets.read(url);
+                const decoded = await api.Text.decode(asset.bytes);
                 const encoding = { encoding: "utf-16le" };
-                const unicode = await api.text.decode(await api.text.encode(decoded + " 🟢", encoding), encoding);
+                const unicode = await api.Text.decode(await api.Text.encode(decoded + " 🟢", encoding), encoding);
                 if (asset.mimeType !== "text/plain" || unicode !== "fixture 🟢")
                     throw new Error("Incorrect supplied file");
                 previous = url;
@@ -303,7 +309,7 @@ public sealed class PluginAssetFlowTests
             .Last(message => message.GetString("role") == "tool").GetString("content");
         var request = await Next();
         StringAssert.Contains(request.GetString("body"), url);
-        ReplyTool(engine, request, "activate_skill", new() { ["name"] = "asset-probe-forward" });
+        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "minirp://skills/test.assetprobe/forward" });
         ReplyTool(engine, await Next(), "echo", new() { ["input"] = new JsonObject { ["url"] = url } });
         request = await Next();
         Assert.AreEqual(url, Result(request));
@@ -333,9 +339,9 @@ public sealed class PluginAssetFlowTests
             globalThis.handlers = {
                 async execute(event, api) {
                     if (event.name === "actions.call" && event.arguments?.message) {
-                        const data = await api.assets.read(event.arguments.message);
-                        const content = await api.text.decode(data.bytes);
-                        await fixtureRecord(api, {scope: "preset", key: "action-message", content: `${event.sender}/${content}`});
+                        const data = await api.Assets.read(event.arguments.message);
+                        const content = await api.Text.decode(data.bytes);
+                        await fixtureRecord(api, {scope: "preset", key: "action-message", content: `${(await api.Harness.getCaller()).name}/${content}`});
                     }
                     return event.name;
                 }
@@ -347,7 +353,7 @@ public sealed class PluginAssetFlowTests
              "assets":[{"id":"message","type":"file","path":"message.txt","mimeType":"text/plain","accessibility":"public"}]}
             """, """
             globalThis.handlers = { async send(_, api) {
-                return await api.actions.stub("minirp://actions/test.routecheck/fixture").execute({message: api.assets.url("message")});
+                return await api.Actions.stub("minirp://actions/test.routecheck/fixture").execute({message: api.Assets.url("message")});
             } };
             """, folder => File.WriteAllText(Path.Combine(folder, "message.txt"), "shared asset"));
         await using var engine = new Engine(root);
@@ -397,7 +403,7 @@ public sealed class PluginAssetFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Check the registered routes." });
         JsonNode? Result(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool");
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "route-check-routing" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.routecheck/routing" });
         ReplyTool(engine, await NextModel(engine, scripts), "execute", new());
         var allowed = await NextModel(engine, scripts);
         Assert.AreEqual("actions.call", Result(allowed).GetString("content"));
@@ -424,8 +430,8 @@ public sealed class PluginAssetFlowTests
             """, """
             globalThis.handlers = {
               async announce(_, api) {
-                await api.hooks.source("minirp://actions/test.publisher/notices").ready.emit({
-                  assets:{secret:api.assets.url("secret"),shared:api.assets.url("shared"),generated:api.assets.url("generated")}});
+                await api.Hooks.source("minirp://actions/test.publisher/notices").ready.emit({
+                  assets:{secret:api.Assets.url("secret"),shared:api.Assets.url("shared"),generated:api.Assets.url("generated")}});
               },
               generate() {
                 let count = 0;
@@ -447,7 +453,7 @@ public sealed class PluginAssetFlowTests
         {
             var receiver = PackService(root, id, certificate,
                 "consume(input: {assets: {secret: string; shared: string; generated: string}}): Promise<void>", "consume", $$$$"""
-                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Receiver","apiVersion":2,"entry":"index.js",
+                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Receiver","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.publisher")}}}}","apiVersion":2,"entry":"index.js",
                  "actions":{"subscriptions":{"minirp://actions/test.publisher/events/ready":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"consume"}}},
                  "skills":[{"name":"receiver","description":"Consume shared asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
@@ -456,7 +462,7 @@ public sealed class PluginAssetFlowTests
                     const results = [];
                     for (const url of Object.values(event.arguments.assets)) {
                       try {
-                        const source = await api.assets.open(url);
+                        const source = await api.Assets.open(url);
                         const reader = source.body.getReader({mode:"byob"});
                         let length = 0, sum = 0;
                         for (;;) {
@@ -467,7 +473,7 @@ public sealed class PluginAssetFlowTests
                         }
                         results.push(length + ":" + sum);
                       } catch (error) {
-                        results.push(error.message === "The asset is private to its package or signer."
+                        results.push(error.message === "This asset is restricted to its owner or trusted group."
                           ? "denied" : "error:" + error.message);
                       }
                     }

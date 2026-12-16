@@ -1,13 +1,10 @@
 package com.minirp.app.ui
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,25 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.minirp.app.R
 
 @Composable
 internal fun HelpIconButton(onClick: () -> Unit) {
-    val label = stringResource(R.string.model_help_title)
-    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
-        Box(
-            Modifier.size(20.dp).border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
-                .clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    IconButton(onClick = onClick) { Symbol("help", stringResource(R.string.model_help_title)) }
 }
 
 internal data class ModelHelpMessage(val id: String, val text: String, val fromUser: Boolean = false)
@@ -51,7 +36,7 @@ internal data class ModelHelpState(
 )
 
 @Composable
-internal fun ModelSettingsHelp(model: ChatViewModel, chatModel: SavedModel?) {
+internal fun ModelSettingsHelp(model: ChatViewModel, chatModel: SavedModel?, professionalMode: Boolean) {
     val state by model.modelHelp.collectAsStateWithLifecycle()
     val session = state ?: return
     DisposableEffect(model, session.id) {
@@ -59,7 +44,11 @@ internal fun ModelSettingsHelp(model: ChatViewModel, chatModel: SavedModel?) {
     }
     FullSheetFrame(onDismiss = { model.closeModelHelp(session.id) },
         heightLimit = if (chatModel == null) 220.dp else 600.dp) { close ->
-        SheetHeading(stringResource(R.string.model_help_title), onBack = null, actions = {}, close = close)
+        val details = rememberDetailsActions(professionalMode && chatModel != null, session.id) { _, _ ->
+            model.conversationDetails("model-help", run = session.id)
+        }
+        SheetHeading(stringResource(R.string.model_help_title), onBack = null,
+            actions = { if (details != null) ConversationInfoButton(details.conversation) }, close = close)
         Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth().weight(1f)) {
             if (chatModel == null) {
                 Box(Modifier.fillMaxWidth().weight(1f).padding(20.dp), contentAlignment = Alignment.Center) {

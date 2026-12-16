@@ -26,7 +26,7 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private static string QualifiedTool(PluginPackage package, string tool) =>
+    private static string LegacyToolPrefix(PluginPackage package, string tool) =>
         package.BuiltIn ? tool : "plugin_" + package.Id + "_" + tool;
 
     private static JsonObject ToolPresentationReference(PluginPackage package, string skill, string card, bool plain) =>
@@ -52,7 +52,7 @@ internal sealed partial class PluginRuntime
             foreach (var package in catalog.Current.Where(package => package.BuiltIn && Available(package, preset)))
             foreach (var skill in package.Manifest.GetArray("skills"))
             {
-                if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent)) continue;
+                if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup)) continue;
                 var id = skill.GetString("name");
                 var toolDeclaration = skill.GetObject("display")[BuiltInSkillIds.Tool(tool)];
                 if (toolDeclaration is null) continue;
@@ -73,20 +73,23 @@ internal sealed partial class PluginRuntime
             item.PackageName == PluginUrls.CanonicalPackage(reference.GetString("package")) && item.Signer == reference.GetString("signer"));
         if (package is null || !Available(package, preset) || agent == "plugin" && !package.BuiltIn) return null;
         var skillId = reference.GetString("skill");
-        if (package.BuiltIn && package.Id == "base")
+        if (package.BuiltIn)
         {
             skillId = skillId is "research" or "search" ? "search-full" : BuiltInSkillIds.Current(skillId);
             tool = BuiltInSkillIds.Tool(tool);
         }
         var skill = package.Manifest.GetArray("skills").OfType<JsonObject>().FirstOrDefault(item => item.GetString("name") == skillId);
-        if (skill is null || agent.Length > 0 && !PluginRpc.AllowsAgent(skill.GetObject("access"), agent)) return null;
+        if (skill is null || agent.Length > 0 && !PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup)) return null;
         if (skill.GetString("service") is { Length: > 0 } url)
         {
             var (_, service) = PluginRpc.Parse(url);
             if (package.Manifest.GetObject("actions").GetObject("services").GetObject(service).GetObject("methods").ContainsKey(tool))
                 return (package, skill, skill.GetObject("display")[tool], package.BuiltIn ? tool : null);
         }
-        var prefix = QualifiedTool(package, skillId);
+        // Legacy aliases are only for rendering saved traces. Never register them as Actions.
+        if (package.BuiltIn && skillId == BuiltInSkillIds.PluginDev && tool is "preview" or "catalog")
+            return (package, skill, null, tool);
+        var prefix = LegacyToolPrefix(package, skillId);
         if (tool == prefix + "-state" && skill.GetArray("stateEntries").Count > 0)
             return (package, skill, null, "plugin_state_read");
         if (tool == prefix + "-card" && skill.GetArray("cards").Count > 0 && agent is "chat" or "env" or "preset")
@@ -102,7 +105,7 @@ internal sealed partial class PluginRuntime
             if (ResolveToolTrace(origin, preset, tool, agent) is not { } resolved) return null;
             var (package, skill, declaration, nativeAlias) = resolved;
             var title = declaration is null ? "" : package.Localization?.Text(declaration, "title", locale) ?? declaration.GetString("title");
-            var skillTitle = package.BuiltIn && package.Id == "base" && skill.GetString("name") == "search-full"
+            var skillTitle = package.BuiltIn && skill.GetString("name") == "search-full"
                 ? AgentLanguage.SkillName(origin.GetString("skill"), locale ?? AgentLanguage.Default)
                 : package.Localization?.Text(skill, "title", locale) ?? skill.GetString("title");
             if (skillTitle.Length == 0 && package.BuiltIn)

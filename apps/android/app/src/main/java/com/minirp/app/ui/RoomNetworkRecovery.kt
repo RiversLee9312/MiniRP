@@ -41,8 +41,9 @@ internal fun RoomNetworkScreen(network: RoomNetwork, retry: () -> Unit, leave: (
         onDismissRequest = leave,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false),
     ) {
+        EdgeToEdgeDialogWindow()
         Surface(Modifier.fillMaxSize().testTag("room-network-screen")) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),
+            Box(Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets).padding(24.dp),
                 contentAlignment = Alignment.Center) {
                 AnimatedVisibility(
                     visible,
@@ -90,7 +91,7 @@ private fun NetworkRecoveryContent(
     ) {
         if (isRoom) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("language", size = 28) }
+                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("cloud", size = 28) }
             }
         }
         Text(stringResource(R.string.room_network_title), textAlign = TextAlign.Center,

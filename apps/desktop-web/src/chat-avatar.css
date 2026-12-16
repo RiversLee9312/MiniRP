@@ -1,0 +1,102 @@
+.chat-avatar {
+  --picture-size: 26px;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--picture-size);
+  block-size: var(--picture-size);
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: calc(var(--picture-size) * .5);
+  transition: background-color var(--effect), color var(--effect);
+}
+.chat-avatar, .room-thinking-avatar {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-weight: 600;
+  line-height: 1;
+}
+.chat-avatar img, .room-thinking-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.ensemble-contact .chat-avatar, .ensemble-scene .chat-avatar { --picture-size: 40px; }
+.chip .chat-avatar { --picture-size: 22px; }
+.chip[aria-pressed="true"] .chat-avatar, .room-row[data-current="true"] .chat-avatar {
+  outline: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.bubble-trigger .chat-avatar { --picture-size: 54px; border-radius: inherit; }
+.bubble-panel > header .chat-avatar { --picture-size: 28px; }
+.chat-settings-dialog { max-inline-size: calc(100vw - 24px); }
+.chat-settings-dialog .dialog-header h2 { min-inline-size: 0; hyphens: auto; }
+.chat-profile {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.chat-profile-picture, .chat-profile-name {
+  background: var(--surface-lowest);
+  padding: 16px;
+  border-radius: var(--radius-small);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.chat-profile-picture {
+  border-start-start-radius: var(--radius-large);
+  border-start-end-radius: var(--radius-large);
+  justify-items: center;
+  padding-block-start: 22px;
+  text-align: center;
+}
+.chat-profile-picture:not(:has(+ .chat-profile-name)), .chat-profile-name {
+  border-end-start-radius: var(--radius-large);
+  border-end-end-radius: var(--radius-large);
+}
+.chat-profile-picture .chat-avatar {
+  --picture-size: clamp(64px, min(32vw, 18dvh), 116px);
+  margin-block-end: 6px;
+  box-shadow: 0 0 0 3px var(--surface-lowest), 0 0 0 5px var(--primary-container);
+}
+.chat-avatar-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.chat-profile button { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; min-inline-size: 0; }
+.chat-profile button .symbol { flex: none; }
+.chat-profile .chat-profile-name input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  font-size: 1rem;
+  background: var(--surface-container);
+}
+.chat-profile-name:focus-within label { color: var(--primary); }
+.chat-profile-name input { color: var(--on-surface); }
+.chat-profile-name button { justify-self: start; }
+.chat-profile .actions { margin-block-start: 12px; }
+.chat-profile .destructive { padding: 10px; }
+@container (inline-size < 12rem) {
+  .chat-avatar-controls, .chat-profile-name button { inline-size: 100%; }
+  .chat-avatar-controls button, .chat-profile-name button {
+    flex-direction: column;
+    text-align: center;
+    padding-inline: 6px;
+    gap: 4px;
+    hyphens: auto;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-avatar img { animation: chat-picture-in var(--spring-fast); }
+  .chat-profile-picture .chat-avatar { animation: chat-picture-in var(--spring); }
+  .chat-profile-name { animation: panel-in var(--effect) 60ms both; }
+  .chat-avatar-controls > button { animation: panel-in var(--effect); }
+  @keyframes chat-picture-in { from { opacity: 0; transform: scale(.86); } }
+}
+@media (max-width: 380px) {
+  .bubble-panel > header { flex-wrap: wrap; justify-content: flex-end; }
+  .bubble-panel > header h2 { min-inline-size: calc(100% - 36px); }
+  .modal.chat-settings-dialog { --dialog-inset: 12px; }
+  .chat-settings-dialog .dialog-header { gap: 6px; }
+  .chat-settings-dialog .dialog-header h2 { font-size: clamp(20px, 7.5vw, 1.25rem); }
+  .chat-profile button { padding-inline: 12px; }
+  .chat-profile .actions button { flex: 1 1 auto; }
+  .chat-profile .chat-avatar-controls { gap: 2px; }
+}

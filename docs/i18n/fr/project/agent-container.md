@@ -6,25 +6,42 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · **Français** · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android, Windows et Linux partagent la même image Alpine x86-64 et utilisent une version de QEMU sans interface adaptée à chaque plateforme. ChatAgent, PresetAgent et PluginAgent peuvent activer `container`. PresetAgent et son PluginAgent partagent l’espace de travail du préréglage et les Assets autorisés. Avec `workspace.execute`, un plugin obtient la ContainerURL du conteneur Linux actuel via `storage.workspace()`. FFmpeg et cURL de l’hôte fonctionnent sans machine virtuelle et sont souvent plus rapides. FFmpeg peut aussi bénéficier de l’accélération matérielle.
+Android, Windows et Linux partagent la même image Alpine x86-64 et utilisent une version de QEMU sans interface adaptée à chaque plateforme. ChatAgent, PresetAgent et PluginAgent peuvent activer `container`. PresetAgent et son PluginAgent partagent l’espace de travail du préréglage et les Assets autorisés. Avec `workspace.execute`, un plugin obtient la ContainerURL du conteneur Linux actuel via `api.Storage.getContainer("workspace")`. FFmpeg et cURL de l’hôte fonctionnent sans machine virtuelle et sont souvent plus rapides. FFmpeg peut aussi bénéficier de l’accélération matérielle.
 
-- `shell(command, seconds?, memory_mib?, async?)` exécute Bash dans `/workspace` et renvoie le code de sortie et les sorties réunies. Un appel synchrone renvoie jusqu’à 1 Mio de texte UTF-8 à Code Mode. Si la sortie est tronquée, il renvoie `output_truncated` et `output_bytes`. Avec `async: true`, `asset_url` et `db_key` sont renvoyés immédiatement. La même URL donne le résultat final. Abonnez-vous avec `db_watch` aux mises à jour avant le prochain appel au modèle et lisez `running`, `failed` ou `success` avec `db_read`. Une sortie non nulle, un délai dépassé, le plafond de 128 Mio de sortie ou une interruption entraînent `failed`. La sortie déjà capturée reste accessible.
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` exécute Bash dans `/workspace` et renvoie le code de sortie et les sorties réunies. Un appel synchrone renvoie jusqu’à 1 Mio de texte UTF-8 à Code Mode. Si la sortie est tronquée, il renvoie `outputTruncated` et `outputBytes`. Avec `async: true`, `assetUrl` et `dbKey` sont renvoyés immédiatement. La même URL donne le résultat final. Abonnez-vous avec `api.Hooks.watch({key})` aux mises à jour avant le prochain appel au modèle et lisez `running`, `failed` ou `success` avec `api.Library.openDB(await api.Storage.getLibrary("memory"))`. Une sortie non nulle, un délai dépassé, le plafond de 128 Mio de sortie ou une interruption entraînent `failed`. La sortie déjà capturée reste accessible.
 
-Pour `shell`, `curl`, `ffmpeg` et `ffprobe`, `seconds` fixe un délai facultatif. Sans délai, l’exécution se poursuit jusqu’à la fin ou à l’annulation.
+Pour `shell`, `Curl`, `FFmpeg` et `FFprobe`, `seconds` fixe un délai facultatif. Sans délai, l’exécution se poursuit jusqu’à la fin ou à l’annulation.
 - L’image comprend `apk` d’Alpine, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` et GNU diffutils. Les trois plateformes offrent le même réseau en mode utilisateur et les mêmes paramètres.
-- `export_asset(url, path)` écrit dans un fichier invité un Asset autorisé pour la session ou son scénario.
-- `import_asset(url, path)` importe un fichier ordinaire de l’invité dans un Asset autorisé en écriture. La validation conserve la portée de l’Asset et utilise un remplacement atomique.
-- Activez `curl` séparément pour appeler `curl(args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?)`. Fournissez dans `args` les arguments natifs de curl sans le nom du programme. Utilisez des URL d’Asset pour les fichiers et déclarez-les dans `read_assets` ou `write_assets`. Les destinations explicites telles que `-o` ne sont validées qu’en cas de succès. `stdin_asset` fournit l’entrée standard. La sortie standard est enregistrée dans un Asset; `asset_url` peut désigner un fichier existant accessible en écriture. La limite est de 128 Mio par Asset. L’hôte embarque curl compilé séparément, utilisable sans attendre la VM du salon.
+- Copier entre les fichiers de session et l’espace de travail Linux (`assets`, `container`).
+
+```js
+const root = await api.Storage.getContainer("workspace");
+const file = await api.ContainerFS.getFile(root, path, {create:true});
+const output = await api.ContainerFS.open(file, ["write"]);
+try {
+    const input = await api.Assets.open(source);
+    try { await api.Assets.write(output, input.body); }
+    finally { await input.close(); }
+} finally { await api.ContainerFS.close(output); }
+```
+
+- `api.ContainerFS.open(file, ["read"])` → `api.Assets.open(url)` → `api.Assets.write(target, input.body)`.
+- Activez `Curl` séparément pour appeler `api.Curl.run({args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?})`. Fournissez dans `args` les arguments natifs de curl sans le nom du programme. Utilisez des URL d’Asset pour les fichiers et déclarez-les dans `readAssets` ou `writeAssets`. Les destinations explicites telles que `-o` ne sont validées qu’en cas de succès. `stdinAsset` fournit l’entrée standard. La sortie standard est enregistrée dans un Asset; `assetUrl` peut désigner un fichier existant accessible en écriture. La limite est de 128 Mio par Asset. L’hôte embarque curl compilé séparément, utilisable sans attendre la VM du salon.
 
 <a id="topic-2"></a>
 
 ## Compétences multimédias de l’hôte
 
-Activez `ffmpeg` et `ffprobe` séparément. Ils utilisent les mêmes autorisations d’Asset que `curl`. `args` reçoit les arguments natifs sans le nom du programme. Déclarez les entrées dans `read_assets` et les sorties accessibles en écriture dans `write_assets`. Fournissez stdin via `stdin_asset` et `pipe:0` et écrivez stdout dans `pipe:1` pour obtenir son `asset_url`. Les fichiers de sortie ne sont validés qu’après succès.
+Activez `FFmpeg` et `FFprobe` séparément. Ils utilisent les mêmes autorisations d’Asset que `Curl`. `args` reçoit les arguments natifs sans le nom du programme. Déclarez les entrées dans `readAssets` et les sorties accessibles en écriture dans `writeAssets`. Fournissez stdin via `stdinAsset` et `pipe:0` et écrivez stdout dans `pipe:1` pour obtenir son `assetUrl`. Les fichiers de sortie ne sont validés qu’après succès.
+
+```ts
+await api.FFmpeg.run({args, readAssets, writeAssets})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+```
 
 Si l’hôte fournit FFmpeg, ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent et les TemporaryAgent créés par les extensions peuvent activer ces deux compétences. TemporaryAgent peut produire un Asset temporaire dans sa session via stdout.
 
-L’entrée `image2` lit `minirp:frame-%d` à partir de zéro dans l’ordre indiqué par `read_assets`. Pour un seul JPEG, dirigez la sortie `image2` vers un Asset déclaré accessible en écriture. `lavfi` génère des images et sons de test.
+L’entrée `image2` lit `minirp:frame-%d` à partir de zéro dans l’ordre indiqué par `readAssets`. Pour un seul JPEG, dirigez la sortie `image2` vers un Asset déclaré accessible en écriture. `lavfi` génère des images et sons de test.
 
 Les ressources externes des filtres sont aussi des Assets. Le `model` de Whisper attend un modèle whisper.cpp, le `model` de `arnndn` un modèle de débruitage et le `datapath` de l’OCR un fichier traineddata correspondant à `language`. Le `fontfile` de `drawtext` et le `fontsdir` des filtres de sous-titres prennent des Assets de fichiers de polices.
 
@@ -36,7 +53,7 @@ L’hôte lance la CLI FFmpeg dans un processus distinct. Les rappels AVIO de la
 
 La machine démarre au premier accès à l’espace de travail. Ouvrir une Room ne crée aucun disque. Le système utilise SquashFS en lecture seule avec compression XZ. Le répertoire personnel `/workspace` réside sur un disque ext4 séparé à allocation dynamique. Les appels réutilisent le noyau, les processus et le répertoire temporaire. La sortie des tâches de fond peut être redirigée vers l’espace de travail. Un point de contrôle suspend brièvement les écritures ext4. Quitter la Room enregistre le disque et arrête la machine.
 
-Chaque Room dispose de 2 GiB de mémoire invitée au maximum, allouée à la demande par QEMU. Si le contrôleur mémoire cgroup v2 est disponible dans l’invité, `memory_mib` peut limiter davantage une commande et ses enfants. L’image recompile la version de musl d’Alpine avec une pile pthread de 8 MiB par défaut. Android ARM64 utilise microVM et TCG. Windows x64 privilégie WHPX si disponible et accepte TCG.
+Chaque Room dispose de 2 GiB de mémoire invitée au maximum, allouée à la demande par QEMU. Si le contrôleur mémoire cgroup v2 est disponible dans l’invité, `memoryMiB` peut limiter davantage une commande et ses enfants. L’image recompile la version de musl d’Alpine avec une pile pthread de 8 MiB par défaut. Android ARM64 utilise microVM et TCG. Windows x64 privilégie WHPX si disponible et accepte TCG.
 
 En mode utilisateur Linux, `-R` réserve des adresses virtuelles de l’invité. La page vsyscall haute de x86-64 se trouve hors de `-R 4G`, ce qui empêche le démarrage du prototype PRoot sur Android ARM64. [Options de QEMU](https://www.qemu.org/docs/master/user/main.html) · [Sources du chargeur x86-64](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.4/linux-user/x86_64/elfload.c)
 

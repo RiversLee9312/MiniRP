@@ -7,9 +7,8 @@ public sealed partial class Engine
 {
     private sealed partial class RoomCharacter
     {
-        private const string ConfirmStopped = "confirm_chat_agent_stopped";
-        private const string ConfirmEnabled = "confirm_chat_agent_enabled";
-        private static readonly HashSet<string> LifecycleTools = [ConfirmStopped, ConfirmEnabled];
+        private const string ConfirmStopped = "confirmChatAgentStopped";
+        private const string ConfirmEnabled = "confirmChatAgentEnabled";
         private readonly Channel<bool> wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
         {
             SingleReader = true,
@@ -95,21 +94,20 @@ public sealed partial class Engine
             if (!opening && Volatile.Read(ref engine.copilot)?.ReadinessSkill(workspace, Id) is { } readiness)
                 yield return readiness;
             if (state is not ("stopping" or "starting")) yield break;
-            yield return new("chat-agent-lifecycle", "Confirm the room's requested change to your availability.",
-                new JsonArray(state == "stopping"
-                    ? Tools.Define("confirm_chat_agent_stopped", "Confirm that you finished or set aside your work and can now stop.")
-                    : Tools.Define("confirm_chat_agent_enabled", "Confirm that you are ready to be enabled with an empty reply queue.")),
-                (_, _, token) =>
+            LifecycleReceipt Confirm(LifecycleConfirmation _, CancellationToken token)
+            {
+                lock (room.SyncRoot)
                 {
-                    lock (room.SyncRoot)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (room.CharacterState(Id) != state)
-                            throw new InvalidOperationException("The lifecycle request has changed.");
-                        confirmedLifecycle = state;
-                    }
-                    return Task.FromResult<JsonNode?>(new JsonObject { ["confirmed"] = true });
-                }, Required: true);
+                    token.ThrowIfCancellationRequested();
+                    if (room.CharacterState(Id) != state)
+                        throw new InvalidOperationException("The lifecycle request has changed.");
+                    confirmedLifecycle = state;
+                    return new(true);
+                }
+            }
+            var method = state == "stopping" ? ChatAgentLifecycleSkill.MethodConfirmChatAgentStopped
+                : ChatAgentLifecycleSkill.MethodConfirmChatAgentEnabled;
+            yield return ChatAgentLifecycleSkill.Contract.Bind("chat", true, [method.BindSync(Confirm)], new());
         }
 
         private void CompleteLifecycle()

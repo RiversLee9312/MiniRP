@@ -21,9 +21,9 @@ Sur Android, une ouverture configurée fait apparaître « Nouvelle conversation
 Dans la conversation du scénario, indiquez à PresetAgent comment la date doit évoluer, par exemple : « Suis la date réelle » ou « Commence le 29 février 2032 et laisse l’extension avancer d’un jour à la fin de chaque scène ». PresetAgent utilise `date_mode` pour enregistrer la source et la date initiale des nouveaux Room.
 
 - **Date réelle.** Suit le calendrier local de l’appareil. C’est le choix par défaut des nouveaux scénarios.
-- **Date gérée par une extension.** Chaque Room conserve sa propre date. L’extension la lit et la modifie via le Harness. La fermeture puis la réouverture du Room, les branches, l’exportation et la réimportation de la sauvegarde préservent la chronologie correspondante. Les anciens scénarios gardent leur date simulée.
+- **Date gérée par une extension.** Chaque Room conserve sa propre date. L’extension la lit et la modifie via la vue `worldDate` de la Library `sessions`. La fermeture puis la réouverture du Room, les branches, l’exportation et la réimportation de la sauvegarde préservent la chronologie correspondante. Les anciens scénarios gardent leur date simulée.
 
-Pour un changement manuel, donnez la date à EnvAgent. Il règle le Room actuel avec la Skill `world-state` et son outil `set_date`, au format `YYYY-MM-DD`. En mode date réelle, ce réglage s’applique jusqu’au prochain changement de date local. Quand la recherche est déléguée, EnvAgent et SearchAgent détiennent la date du monde ; le `{date}` de ChatAgent indique toujours la date réelle. Une Skill d’extension ou EnvAgent peut communiquer la date du monde au personnage si nécessaire.
+Pour un changement manuel, donnez la date à EnvAgent. Il règle le Room actuel avec le champ `sim_date` de la Library `world`, au format `YYYY-MM-DD`. En mode date réelle, ce réglage s’applique jusqu’au prochain changement de date local. Quand la recherche est déléguée, EnvAgent et SearchAgent détiennent la date du monde ; le `{date}` de ChatAgent indique toujours la date réelle. Une Skill d’extension ou EnvAgent peut communiquer la date du monde au personnage si nécessaire.
 
 <a id="topic-4"></a>
 

@@ -11,19 +11,20 @@
 ## Library
 
 ```ts
-const volume = await api.storage.plugin()
-const file = await api.containerFS.getFile(volume, "settings.library")
-const asset = await api.containerFS.open(file, ["read"])
+const volume = await api.Storage.getContainer("plugin")
+const file = await api.ContainerFS.getFile(volume, "settings.library")
+const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.library.open(asset)
+    const db = await api.Library.openDB(asset)
     try {
-        const flag = await db.transaction("settings", "readonly",
-            tx => tx.objectStore("settings").get("flag"))
+        const tx = db.transaction("settings", "readonly")
+        const flag = await tx.store.get("flag")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(asset) }
+} finally { await api.ContainerFS.close(asset) }
 ```
 
-동일한 패키지 ID와 서명 인증서로 업데이트하면 `storage.plugin(scope)`가 첫 접근 시 이전 `db` API 데이터를 마이그레이션합니다. `containerFS`로 `data.library`를 엽니다. `entries` 저장소는 원래 키를 유지하며 각 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 새 Library는 편집할 수 있습니다. 호스트는 마이그레이션 결과를 검증하고 복구용으로 이전 데이터베이스를 보관합니다.
+동일한 패키지 ID와 서명 인증서로 업데이트하면 `api.Storage.getContainer("plugin", scope)`가 첫 접근 시 이전 `db` API 데이터를 마이그레이션합니다. `api.ContainerFS`로 `data.library`를 엽니다. `entries` 저장소는 원래 키를 유지하며 각 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 새 Library는 편집할 수 있습니다. 호스트는 마이그레이션 결과를 검증하고 복구용으로 이전 데이터베이스를 보관합니다.
 
 <a id="topic-3"></a>
 
@@ -33,28 +34,27 @@ try {
 
 | API | 인수 및 결과 |
 | --- | --- |
-| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
-| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
+| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
+| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 새 값을 저장한 뒤 이 패키지의 Hook에 `{name:"state.changed",key,scope,value,previous,revision}`를 보냅니다. 같은 값을 쓰면 기존 리비전을 유지합니다. |
-| `skills[].stateEntries` | 지정한 역할에 이 플러그인이 선언한 항목의 읽기를 허용합니다. 생성된 읽기 도구가 반환하는 `db_key`는 `db_read` 및 `db_watch`에서 사용합니다. 수정은 플러그인의 업무 도구가 처리합니다. |
+| `skills[].stateEntries` | 허용된 Skill의 읽기 전용 Library에서 상태를 읽습니다. 변경은 플러그인 작업으로 처리합니다. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
 | `skills[].cards` | 지정한 역할에 이 플러그인이 선언한 카드의 참조를 허용합니다. 카드에 바인딩된 상태는 현재 범위에서 읽습니다. |
 
-`onChange`를 선언한 항목은 SQLite에 쓰기 전에 알림을 보낼 큐 공간을 확보합니다. 큐가 가득 차면 `db.transaction`는 오류를 반환하고 값과 리비전 번호를 그대로 유지합니다. 호출자는 나중에 현재 리비전 번호로 재시도할 수 있습니다.
+`onChange`를 선언한 항목은 SQLite에 쓰기 전에 알림을 보낼 큐 공간을 확보합니다. 큐가 가득 차면 `tx.done`는 오류를 반환하고 값과 리비전 번호를 그대로 유지합니다. 호출자는 나중에 현재 리비전 번호로 재시도할 수 있습니다.
 
 ```js
-const container = await api.storage.plugin("room")
-const file = await api.containerFS.getFile(container, "state.library")
-const url = await api.containerFS.open(file, ["read", "write"])
+const container = await api.Storage.getContainer("plugin", "room")
+const file = await api.ContainerFS.getFile(container, "state.library")
+const url = await api.ContainerFS.open(file, ["read", "write"])
 try {
-    const db = await api.library.open(url)
+    const db = await api.Library.openDB(url)
     try {
-        await db.transaction("state", "readwrite", async tx => {
-            const store = tx.objectStore("state")
-            const {revision} = await store.get("station")
-            await store.put({revision, value: {line: "Ready"}}, "station")
-        })
+        const tx = db.transaction("state", "readwrite")
+        const {revision} = await tx.store.get("station")
+        await tx.store.put({revision, value: {line: "Ready"}}, "station")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(url) }
+} finally { await api.ContainerFS.close(url) }
 ```
 
 전체 필드, 예제 프로그램, 구독 동작, 이벤트 중복 방지는 [플러그인 연동 가이드](automation.md)를 참고하세요.

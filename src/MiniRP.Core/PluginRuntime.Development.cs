@@ -6,16 +6,15 @@ internal sealed partial class PluginRuntime
 {
     internal const string CardPreviewOutput = "_card_preview_output";
 
-    private async Task<JsonNode?> InvokeSkillTool(Invocation invocation, Provider? provider, Action<JsonObject>? attach, AgentAssets? assets, CancellationToken ct)
+    private async Task<JsonNode?> PreviewDraft(PluginPackage package, JsonObject context, JsonObject arguments,
+        Provider? provider, Action<JsonObject>? attach, AgentAssets? assets, CancellationToken ct)
     {
-        var arguments = invocation.Event.GetObject("arguments");
-        if (!invocation.Package.BuiltIn || invocation.Package.Id != "base" ||
-            invocation.Event.GetString("tool") != "plugin_card_preview" ||
-            !arguments.GetBoolean("screenshot") && arguments["viewport"] is null)
-            return await Invoke(invocation, ct);
+        Task<JsonNode?> Render(JsonObject environment) => InvokeHarnessAction(package, BuiltInSkillIds.PluginDev,
+            HostRoute.DevelopmentOpenUiPreview, environment, arguments, ct);
+        if (!arguments.GetBoolean("screenshot") && arguments["viewport"] is null) return await Render(context);
         if (provider is null || attach is null || !MessageAttachments.Supports(provider, "image/png"))
         {
-            var result = await Invoke(invocation, ct);
+            var result = await Render(context);
             if (result is JsonObject preview)
                 preview["screenshot"] = new JsonObject { ["captured"] = false, ["reason"] = "Image input is unavailable for this model protocol." };
             return result;
@@ -23,17 +22,17 @@ internal sealed partial class PluginRuntime
 
         var id = "openui-preview-" + JsonValues.NewId();
         var path = Path.Combine(files, id);
-        var environment = (JsonObject)invocation.Environment.DeepClone();
+        var environment = (JsonObject)context.DeepClone();
         environment[CardPreviewOutput] = id;
         var retained = false;
         try
         {
-            var result = await Invoke(invocation with { Environment = environment }, ct);
+            var result = await Render(environment);
             if (result.GetObject("screenshot").GetBoolean("captured"))
             {
                 var attachment = new JsonObject { ["id"] = id, ["mime"] = "image/png", ["name"] = arguments.GetString("id") + ".png" };
                 new MessageAttachments(files).Validate(new JsonArray(attachment.DeepClone()), provider);
-                if (assets is not null) result!.AsObject()["asset_url"] = assets.StoreFile(attachment);
+                if (assets is not null) result!.AsObject()["assetUrl"] = assets.StoreFile(attachment);
                 attach(attachment);
                 retained = true;
             }
@@ -50,12 +49,34 @@ internal sealed partial class PluginRuntime
                 return catalog.ReadPackage(stream, ct: ct).Signer;
             }, ct, port);
 
-    internal Task<JsonObject> OpenUiCatalog(JsonObject args, CancellationToken ct) =>
-        port.CallHost("open_ui_catalog", new()
+    private AssetContent CatalogReference(PluginPackage package, JsonObject environment)
+    {
+        var preset = environment.GetString("preset");
+        RequireScope(package, preset);
+        return new("application/vnd.sqlite3", null, Read);
+
+        async IAsyncEnumerable<byte[]> Read([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
-            ["offset"] = args.GetInt32("offset"), ["length"] = args.GetInt32("length", 4000),
-            ["query"] = args.GetString("query"),
-        }, ct, TimeSpan.FromSeconds(20));
+            var text = new System.Text.StringBuilder();
+            var cursor = 0;
+            JsonObject page;
+            do
+            {
+                RequireScope(package, preset);
+                page = await port.CallHost("open_ui_catalog", new() { ["offset"] = cursor, ["length"] = 8000 }, ct, TimeSpan.FromSeconds(20));
+                if (!page.GetBoolean("available")) break;
+                text.Append(page.GetString("text"));
+                if (text.Length > 1_048_576) throw new InvalidDataException("The OpenUI catalog is too large.");
+                if (page["next_offset"] is null) break;
+                var next = page.GetInt32("next_offset");
+                if (next <= cursor || next > text.Length) throw new InvalidDataException("Invalid OpenUI catalog cursor.");
+                cursor = next;
+            } while (true);
+            RequireScope(package, preset);
+            var document = page.GetBoolean("available") ? new JsonObject { ["available"] = true, ["text"] = text.ToString() } : page;
+            yield return LibraryDb.Document("catalog", document);
+        }
+    }
 
     public async Task<JsonNode?> Debug(string path, string workspace, string preset, string url, JsonObject input,
         CancellationToken ct, string? card = null, JsonObject? options = null, string imageOutput = "")

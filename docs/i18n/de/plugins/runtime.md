@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifest
 
-`manifest.library` liegt schreibgeschützt und UTF-8-codiert im ZIP-Stamm und ist durch die Paketsignatur abgedeckt. Siehe [Beispielmanifest](../../../../examples/stream-assets/plugin/manifest.library).
+`manifest.library` liegt schreibgeschützt und UTF-8-codiert im ZIP-Stamm und ist durch die Paketsignatur abgedeckt. Siehe [Beispielmanifest](../../../../examples/stream-assets/plugin/manifest.jsonl).
 
 | Feld | Typ und Bedeutung |
 | --- | --- |
@@ -72,7 +72,7 @@ Module werden im jeweiligen Isolate nach Paketpfad geladen. Jede Datei wird je I
 
 Nutzer konfigurieren den Vorlagenbereich in der Plugin-Verwaltung. Drittanbieter-Plugins gelten standardmäßig für alle Vorlagen. Man kann sie auf ausgewählte Vorlagen beschränken oder ausgewählte Vorlagen ausschließen. Im Einschlussmodus entfallen Ereignisse ohne Vorlagenkontext. Der Ausschlussmodus empfängt diese weiterhin. Integrierte Plugins gelten stets global. Der Host speichert die Konfiguration. Signierte Pakete und ihr `manifest.library` bleiben schreibgeschützt.
 
-Der Scope gilt für Ereignisse, Skills, Anhänge, Einstellungen sowie über URLs aufgerufene Hooks und Assets. Explizite Zielvorlagen in Harness-Aufrufen werden ebenfalls geprüft. `harness.listPresets()` liefert Seiten innerhalb des Scopes. Beim Löschen einer Vorlage erweitert sich der Plugin-Scope nicht automatisch.
+Der Scope gilt für Ereignisse, Skills, Anhänge, Einstellungen sowie über URLs aufgerufene Hooks und Assets. Explizite Zielvorlagen in Harness-Aufrufen werden ebenfalls geprüft. `api.Storage.getLibrary("sessions", {view: "presets"})` liefert Seiten innerhalb des Scopes. Beim Löschen einer Vorlage erweitert sich der Plugin-Scope nicht automatisch.
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ Trage die folgende Konfiguration ins signierte Manifest ein. Schlüssel sind Fig
 }
 ```
 
-Beim Öffnen eines Ensemble-Raums liest der Host die Manifeste aktivierter Plugins für diese Vorlage. Berücksichtigt werden nur vorhandene Figuren. Höchstwerte mehrerer Plugins für dieselbe Figur werden addiert. Jede Figur meldet mit `room_progress({progress})` ausschließlich ihren eigenen Rundenfortschritt. Werte dürfen gleich bleiben oder steigen. Das Melden des Höchstwerts schließt die Vorbereitung ab. Figuren ohne angegebenen Höchstwert melden mit `room_progress({percent})` bis zu 100. Die Figuren entscheiden selbst, wann sie ihren Fortschritt melden. Gibt die Vorlage eine Eröffnung vor, schließen sie diese vor der Meldung des Höchstwerts ab. Der Room-Fortschritt ist die Summe der gemeldeten Werte geteilt durch die Summe der Höchstwerte. Melden Ada 3 und Bryn 5, ergibt sich im Beispiel der Raumfortschritt `(3 + 5) / 17`.
+Beim Öffnen eines Ensemble-Raums liest der Host die Manifeste aktivierter Plugins für diese Vorlage. Berücksichtigt werden nur vorhandene Figuren. Höchstwerte mehrerer Plugins für dieselbe Figur werden addiert. Jede Figur meldet mit `api.RoomLoading.roomProgress({progress})` ausschließlich ihren eigenen Rundenfortschritt. Werte dürfen gleich bleiben oder steigen. Das Melden des Höchstwerts schließt die Vorbereitung ab. Figuren ohne angegebenen Höchstwert melden mit `api.RoomLoading.roomProgress({percent})` bis zu 100. Die Figuren entscheiden selbst, wann sie ihren Fortschritt melden. Gibt die Vorlage eine Eröffnung vor, schließen sie diese vor der Meldung des Höchstwerts ab. Der Room-Fortschritt ist die Summe der gemeldeten Werte geteilt durch die Summe der Höchstwerte. Melden Ada 3 und Bryn 5, ergibt sich im Beispiel der Raumfortschritt `(3 + 5) / 17`.
 
 Bei gültigen Deklarationen bestätigen auch nicht deklarierte Figuren ihre Bereitschaft. Der Raum öffnet, wenn alle bereit und die Einstiege abgeschlossen sind. Ohne passende Deklaration werden Figuren und Einstiege weiterhin gleich gewichtet.
 
@@ -96,7 +96,7 @@ Bei gültigen Deklarationen bestätigen auch nicht deklarierte Figuren ihre Bere
 
 ## Lokalisierung
 
-Belasse Ausgangstexte im Manifest und speichere Übersetzungen in `i18n.locales`. Jeder Eintrag verwendet einen groß-/kleinschreibungssensitiven RFC-6901-JSON-Pointer mit Array-Indizes ab null. In Pfadsegmenten steht `~1` für einen Schrägstrich und `~0` für eine Tilde. Der folgende Ausschnitt stammt aus dem [Beispiel zum Raumdienststatus](../../../../examples/room-status/plugin/manifest.library).
+Belasse Ausgangstexte im Manifest und speichere Übersetzungen in `i18n.locales`. Jeder Eintrag verwendet einen groß-/kleinschreibungssensitiven RFC-6901-JSON-Pointer mit Array-Indizes ab null. In Pfadsegmenten steht `~1` für einen Schrägstrich und `~0` für eine Tilde. Der folgende Ausschnitt stammt aus dem [Beispiel zum Raumdienststatus](../../../../examples/room-status/plugin/manifest.jsonl).
 
 ```json
 {

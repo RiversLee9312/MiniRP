@@ -51,7 +51,21 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto var(--transcript-estimate);
 }
-.transcript-load-older { align-self: center; overflow-anchor: none; }
+.transcript-page-status {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: fit-content;
+  max-inline-size: 85%;
+  border-radius: var(--radius-full);
+  color: var(--variant);
+  background: var(--surface-high);
+  font-size: var(--label);
+  pointer-events: none;
+}
+.transcript-page-status:not(:has(button)) { padding: 6px 14px; animation: panel-in 130ms 150ms both; }
+.transcript-page-status button { pointer-events: auto; }
 .message { display: grid; min-inline-size: 0; gap: 9px; overflow-wrap: anywhere; padding-block: 5px; }
 .user-message {
   align-self: end;
@@ -69,6 +83,43 @@
 .message-actions { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 3px; }
 .message-actions .icon-button { inline-size: 40px; block-size: 40px; min-block-size: 40px; }
 .message + .message-actions { margin-block-start: -8px; }
+.input-branch-actions:empty { display: none; }
+.retry-branches {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  max-inline-size: 100%;
+  border-radius: 100px;
+  color: var(--variant);
+  background: var(--surface-high);
+  font-size: var(--label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.retry-branches bdi { padding-inline: 3px; overflow-wrap: anywhere; }
+.retry-branches .icon-button { color: var(--primary); }
+.retry-branches .icon-button:first-child { border-start-end-radius: 6px; border-end-end-radius: 6px; }
+.retry-branches .icon-button:last-child { border-start-start-radius: 6px; border-end-start-radius: 6px; }
+.retry-branches .icon-button:enabled:is(:focus-visible, :active) {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  border-radius: 14px;
+}
+.retry-branches[aria-busy="true"] { color: var(--primary); background: var(--surface-highest); }
+@media (pointer: coarse) {
+  .retry-branches .icon-button { inline-size: 48px; block-size: 48px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .retry-branches { transition: background-color var(--effect-fast), color var(--effect-fast); }
+  .retry-branches .icon-button {
+    transition: border-radius var(--spring-fast), scale var(--spring-fast), opacity var(--effect-fast),
+      box-shadow var(--effect-fast), color var(--effect-fast), background-color var(--effect-fast);
+  }
+  .retry-branches .icon-button:active:enabled { scale: .92; }
+  .retry-branches bdi { animation: retry-count-in var(--spring-fast); }
+}
+@keyframes retry-count-in { from { opacity: 0; transform: translateY(4px) scale(.91); } }
 .plain { white-space: pre-wrap; line-height: 1.65; }
 .trace {
   --trace-radius: var(--radius-large);

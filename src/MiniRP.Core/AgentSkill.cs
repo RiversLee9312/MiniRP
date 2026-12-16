@@ -16,77 +16,41 @@ public sealed partial class AgentSkill(
     string Important = "")
 {
     internal static AgentSkill ParentCommunication(string sender, string initiator, Func<string, string, JsonObject, bool> deliver) =>
-        new("communications", "Send messages to your delegating agent.", new(EnsembleConversation.SendMessageTool()),
-            (_, args, token) =>
+        MailSkill("Send messages to your delegating agent.", $"Your delegating agent's address is {initiator}.",
+            (mail, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                if (args.GetString("to") != initiator) throw new UnauthorizedAccessException("Choose your delegating agent.");
-                return Task.FromResult<JsonNode?>(Engine.DeliverAgentMessage(sender, initiator, EnsembleConversation.Text(args), deliver));
-            }, Required: true, Instructions: $"Your delegating agent's address is {initiator}.");
+                if (mail.To != initiator) throw new UnauthorizedAccessException("Choose your delegating agent.");
+                return MailReceipt.From(Engine.DeliverAgentMessage(sender, initiator, EnsembleConversation.RequireText(mail.Text), deliver));
+            });
 
-    // Room adapters retain the identity, membership and pacing checks for their endpoints.
-    // The model sees one required communications skill, including its session-local controls.
-    private static IEnumerable<AgentSkill> BindCommunications(IEnumerable<AgentSkill> skills)
+    internal static AgentSkill MailSkill(string description, string instructions, Func<AgentMail, CancellationToken, MailReceipt> send)
     {
-        var routes = new Dictionary<string, AgentSkill>(StringComparer.Ordinal);
-        var definitions = new JsonArray();
-        var guidance = new List<string>();
-        foreach (var skill in skills)
-        {
-            if (skill.Name is not ("communications" or "ensemble-chats") || skill.PluginToolSource is not null)
-            {
-                yield return skill;
-                continue;
-            }
-            var remaining = new JsonArray();
-            foreach (var definition in skill.tools)
-            {
-                var name = definition.GetObject("function").GetString("name");
-                if (skill.Name == "communications" || name is "send_message" or "chat_send")
-                {
-                    routes.Add(name, skill);
-                    definitions.AddNode(definition!.DeepClone());
-                }
-                else remaining.AddNode(definition!.DeepClone());
-            }
-            if (skill.Name == "communications") guidance.Add(skill.instructions);
-            else yield return new(skill.Name, skill.description, remaining, skill.execute, skill.required, skill.instructions);
-        }
-        if (routes.Count > 0)
-            yield return new("communications", "Send messages and manage notifications and ongoing tool calls.", definitions,
-                (name, args, token) => routes[name].execute(name, args, token), Required: true,
-                Instructions: string.Join("\n", guidance.Where(value => value.Length > 0)))
-            {
-                ObserveArguments = (name, args) => routes[name].ObserveArguments?.Invoke(name, args)
-            };
+        var action = EnsembleChatsSkill.MethodSendMessage.BindSync(send);
+        return new("Communications", description, new(action.Definition), (_, args, token) => action.Execute(args, token),
+            Required: true, Instructions: instructions) { Behavior = _ => action.Behavior };
     }
+
     public string Name { get; } = Name;
     internal static readonly AgentSkill SubagentTask = new("subagent-task", "Complete the delegated task.", new(),
         (_, _, _) => throw new InvalidOperationException(), Required: true);
+    internal string? Symbol { get; init; }
+    internal Func<bool>? Visible { get; init; }
     internal string? ActionUrl { get; init; }
-    internal IReadOnlySet<string>? RpcMethods { get; init; }
     internal Func<string, FlowSession.Binding>? Flow { get; init; }
     internal JsonObject? HookUrls { get; init; }
     internal string? Documentation { get; init; }
-    internal bool UsesSessionState { get; init; }
-    internal Func<JsonObject, CancellationToken, Task<JsonObject?>>? FileLibrary { get; init; }
+    internal Func<string, SkillBehavior> Behavior { get; init; } = static _ => default;
+    internal Func<string, CancellationToken, Task<AgentLibraryBridge.Resource?>>? FileLibraryResource { get; init; }
+    internal Func<string, CancellationToken, Task<JsonArray>>? Embed { get; init; }
+    internal Func<JsonObject, bool, CancellationToken, Task<JsonObject?>>? FileRipgrep { get; init; }
     internal Action<string, JsonObject>? ObserveArguments { get; init; }
     internal Func<string, string, string, bool, ToolPresentation?>? PresentTool { get; init; }
     internal Func<string, JsonObject?>? PluginToolSource { get; init; }
     private readonly string displayName = DisplayName;
     private readonly string description = Description;
     private readonly string instructions = Instructions;
-    private readonly bool referenceOnly = Name == "library" &&
-        !Tools.Any(method => method.GetObject("function").GetString("name") == "transaction");
-    private readonly JsonArray tools = Methods(Name, Tools);
-
-    private static JsonArray Methods(string name, JsonArray methods)
-    {
-        var copy = (JsonArray)methods.DeepClone();
-        if (name == "library" && !copy.Any(method => method.GetObject("function").GetString("name") == "transaction"))
-            copy.AddNode(ReferenceTransaction());
-        return copy;
-    }
+    private readonly JsonArray tools = (JsonArray)Tools.DeepClone();
     private readonly bool required = Required;
     private readonly Func<string, JsonObject, CancellationToken, Task<JsonNode?>> execute = Execute;
     private readonly Action? onActivate = OnActivate;
@@ -95,12 +59,15 @@ public sealed partial class AgentSkill(
     public string GetDisplayName(string locale) => string.IsNullOrWhiteSpace(displayName)
         ? AgentLanguage.SkillName(Name, locale) : displayName;
 
-    internal sealed class Turn
+    internal static string Binding(string name, string owner) => name + "#" + ReferenceId(owner);
+    internal string BindingId => ResourceOwner is null ? Name : Binding(Name, ResourceOwner);
+
+    internal sealed partial class Turn
     {
-        internal const string Activate = "activate_skill";
+        internal const string Activate = "activateSkill";
         private const string Management = "skill-management";
         private readonly Dictionary<string, AgentSkill> catalog;
-        private readonly Dictionary<(string Skill, string Name), (AgentSkill Owner, JsonObject Definition)> toolsBySkill = new();
+        private readonly Dictionary<(string Skill, string Name), (AgentSkill Owner, JsonObject Definition, SkillBehavior Policy)> toolsBySkill = new();
         private readonly ConcurrentDictionary<string, byte> active = new(StringComparer.Ordinal);
         private readonly HashSet<string> offeredSkills;
         private readonly string locale;
@@ -109,7 +76,7 @@ public sealed partial class AgentSkill(
             string locale = AgentLanguage.Default, bool allowActivation = true)
         {
             this.locale = locale;
-            catalog = BindCommunications(BindLibrary(skills)).ToDictionary(skill => skill.Name, StringComparer.Ordinal);
+            catalog = BuildCatalog(skills);
             if (catalog.ContainsKey(Management) || catalog.ContainsKey(CodeMode.Skill) || catalog.Keys.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("Skills must have a name distinct from the runtime management skill.");
             if (!catalog.ContainsKey("library")) catalog.Add("library", DocumentationOnly());
@@ -118,15 +85,19 @@ public sealed partial class AgentSkill(
             var retained = previouslyActive?.Select(AvailableSkillId).ToHashSet(StringComparer.Ordinal);
             foreach (var skill in catalog.Values)
                 if (skill.required || retained?.Contains(skill.Name) == true) active.TryAdd(skill.Name, 0);
+            BindOpenUI();
             offeredSkills = ActiveNames.ToHashSet(StringComparer.Ordinal);
             CanActivateSkills = allowActivation;
             IEnumerable<AgentSkill> all = catalog.Values;
             if (CanActivateSkills)
             {
-                all = all.Prepend(new AgentSkill(Management, "Load a session skill.", new JsonArray(
-                    MiniRP.Core.Tools.Define(Activate, "Load one or more Skills and read their instructions. Pass the exact IDs from the system prompt. Use their functions in exec on the next request.",
-                        new() { ["names"] = MiniRP.Core.Tools.StringArray() }, "names")), ActivateSkill, Required: true)
-                    { UsesSessionState = true });
+                all = all.Prepend(new AgentSkill(Management,
+                    "Discover authorized Skills with await api.Skills.list() or listActive() in exec. " +
+                    "Call activateSkill separately with exact names. Use newly activated Skills on the next request.", new JsonArray(
+                    MiniRP.Core.Tools.Define(Activate, "Enable Skills by exact name from api.Skills.list(). Returns summaries and documentation URLs. Use in exec on the next request.",
+                        new() { ["names"] = MiniRP.Core.Tools.StringArray() }, "names")), ActivateSkill, Required: true,
+                    Instructions: "Use the name from list(). Activation returns description and documentation. Open the documentation AssetURL with await api.Library.openDB(url), read documentation/root or methods by name, and close in finally.")
+                    { Behavior = static _ => new(SessionState: true, SkipPacing: true) });
             }
             foreach (var skill in all)
             {
@@ -135,12 +106,13 @@ public sealed partial class AgentSkill(
                     var name = ToolName(definition);
                     if (definition is not JsonObject function || function.GetString("type") != "function" ||
                         string.IsNullOrWhiteSpace(name) || name == Activate && skill.Name != Management ||
-                        !toolsBySkill.TryAdd((skill.Name, name), (skill, function)))
+                        !toolsBySkill.TryAdd((skill.Name, name), (skill, function, skill.Behavior(name))))
                         throw new ArgumentException("Invalid, duplicate or reserved tool in skill: " + skill.Name);
                 }
             }
         }
 
+        internal IEnumerable<string> SavedActivations => ActiveNames.Select(id => catalog[id].BindingId);
         public IEnumerable<string> ActiveNames => catalog.Keys.Where(active.ContainsKey);
         public bool IsActive(string skill) => active.ContainsKey(skill);
         private (string Skill, string Name) Key(string name, string? skill)
@@ -151,7 +123,8 @@ public sealed partial class AgentSkill(
         }
 
         private bool CanUse(string skill) => skill == Management ? CanActivateSkills : offeredSkills.Contains(skill);
-        public bool UsesSessionState(string tool, string? skill = null) => toolsBySkill.GetValueOrDefault(Key(tool, skill)).Owner?.UsesSessionState == true;
+        internal SkillBehavior Behavior(string tool, string? skill = null) =>
+            toolsBySkill.GetValueOrDefault(Key(tool, skill)).Policy;
         public bool Offers(string tool, string? skill = null)
         {
             var key = Key(tool, skill);
@@ -159,33 +132,66 @@ public sealed partial class AgentSkill(
         }
         public string? OwnerOf(string tool, string? skill = null) => toolsBySkill.GetValueOrDefault(Key(tool, skill)).Owner?.Name;
 
-        public JsonObject InstructionSections() => new(catalog.Values.Select(skill =>
-            new KeyValuePair<string, JsonNode?>(skill.Name, JsonValue.Create(SkillDescription(skill) +
-                (active.ContainsKey(skill.Name) ? " [active]" : " [available]")))));
+        // The management tool belongs to this request, never to saved business activations.
+        private IEnumerable<AgentSkill> PromptSkills => CanActivateSkills
+            ? VisibleSkills.Prepend(toolsBySkill[(Management, Activate)].Owner)
+            : VisibleSkills.Where(skill => CanUse(skill.Name));
 
-        public string Prompt => "\n" + CodeMode.Instructions + "\nAvailable skills (use activate_skill with exact IDs in names):\n" +
-            string.Join("\n", catalog.Values.Select(skill => $"- {skill.Name}: {SkillDescription(skill)}"));
+        public JsonObject InstructionSections() => new(PromptSkills.Select(skill =>
+            new KeyValuePair<string, JsonNode?>(skill.Name, JsonValue.Create(SkillDescription(skill) +
+                (CanUse(skill.Name) ? " [active]" : " [available]")))));
+
+        public string Prompt => "\n" + CodeMode.PromptMarker + "\n" +
+            string.Join("\n", InstructionSections().Select(pair => $"- {pair.Key}: {JsonValues.GetText(pair.Value)}"));
 
         private string SkillDescription(AgentSkill skill)
         {
             var title = skill.GetDisplayName(locale);
             var summary = title == skill.Name ? skill.description : title + " — " + skill.description;
-            if (skill.Name == CodeMode.Skill) return summary;
+            if (!CanUse(skill.Name)) return summary;
             return summary + " Docs " + skill.ReferenceUrl +
                 (skill.important.Length == 0 ? "" : "\n" + skill.important);
         }
 
-        private IEnumerable<string> CodeSkillIds => catalog.Keys.Where(id => id != CodeMode.Skill && offeredSkills.Contains(id));
+        private IEnumerable<AgentSkill> VisibleSkills => catalog.Values.Where(skill => skill.Visible?.Invoke() != false);
+        private IEnumerable<string> CodeSkillIds => VisibleSkills.Where(skill => skill.Name != CodeMode.Skill && offeredSkills.Contains(skill.Name))
+            .Select(skill => skill.Name);
+
+        internal JsonArray InactiveSkills() => !CanActivateSkills ? [] :
+            new(VisibleSkills.Where(skill => !offeredSkills.Contains(skill.Name)).Select(Summary).ToArray());
 
         public JsonArray Definitions() => new(toolsBySkill.Values.Where(tool => tool.Owner.Name != CodeMode.Skill && offeredSkills.Contains(tool.Owner.Name))
             .Select(tool => tool.Definition.DeepClone()).ToArray());
 
         internal bool CanActivateSkills { get; }
-        internal bool IsRpcMethod(string? skill, string method) =>
-            skill is not null && catalog.TryGetValue(skill, out var owner) && owner.RpcMethods?.Contains(method) == true;
-
         internal bool OffersCodeTool(string name, string skill) =>
             skill is not (Management or CodeMode.Skill) && Offers(name, skill);
+
+        internal bool AllowsLibrary => catalog.TryGetValue("library", out var skill) && CanUse(skill.Name);
+
+        internal Task<JsonArray> EmbedText(string text, CancellationToken ct) =>
+            catalog.TryGetValue("library", out var skill) && CanUse(skill.Name) && skill.Embed is { } embed
+                ? embed(text, ct) : throw new UnauthorizedAccessException("Embedding is unavailable.");
+
+        internal PluginRuntime.AssetContent? LibraryReference(string url)
+        {
+            var skill = PromptSkills.FirstOrDefault(candidate =>
+                CanUse(candidate.Name) && candidate.ReferenceUrl == url);
+            if (skill is not null) return skill.Reference();
+            foreach (var id in CodeSkillIds)
+            {
+                var owner = catalog[id];
+                if (owner.OpenStateLibrary is { } state && url == owner.ResourceUrl("state")) return state();
+                if (owner.OpenCatalog is { } open && url == owner.ResourceUrl("catalog")) return open();
+            }
+            if (url.StartsWith(ReferencePrefix, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Activate this Skill before reading its documentation.");
+            return null;
+        }
+
+        internal Task<AgentLibraryBridge.Resource?> LibraryFile(string url, CancellationToken ct) =>
+            Mount is { } files && files.FileLibraryResource is { } open
+                ? open(url, ct) : Task.FromResult<AgentLibraryBridge.Resource?>(null);
 
         internal JsonArray ModelDefinitions()
         {
@@ -195,6 +201,7 @@ public sealed partial class AgentSkill(
             var definitions = new JsonArray();
             if (CanActivateSkills) definitions.AddNode(toolsBySkill[(Management, Activate)].Definition.DeepClone());
             definitions.AddNode(CodeMode.Definition(codeTools, CanActivateSkills));
+            definitions.AddNode(CodeMode.ResetDefinition());
             return definitions;
         }
 
@@ -212,10 +219,12 @@ public sealed partial class AgentSkill(
         internal JsonObject CodeSkills()
         {
             var result = new JsonObject { [CodeMode.Skill] = DescribeSkill(catalog[CodeMode.Skill]) };
+            if (CanActivateSkills) result[Management] = SkillReference(toolsBySkill[(Management, Activate)].Owner);
             foreach (var id in CodeSkillIds)
             {
                 var skill = catalog[id];
                 var stub = DescribeSkill(skill);
+                if (skill.ResourceOwner is not null) stub["binding"] = skill.BindingId;
                 stub["methods"] = new JsonArray(skill.tools.Select(tool => (JsonNode)new JsonObject { ["name"] = ToolName(tool) }).ToArray());
                 if (skill.HookUrls is { Count: > 0 }) stub["hooks"] = skill.HookUrls.DeepClone();
                 result[id] = stub;
@@ -223,20 +232,35 @@ public sealed partial class AgentSkill(
             return result;
         }
 
+        private JsonObject Summary(AgentSkill skill) => new()
+        {
+            ["name"] = skill.Name, ["displayName"] = skill.GetDisplayName(locale), ["description"] = skill.description
+        };
+
+        private JsonObject SkillReference(AgentSkill skill)
+        {
+            var info = Summary(skill);
+            info["documentation"] = skill.ReferenceUrl;
+            if (skill.important.Length > 0) info["important"] = skill.important;
+            return info;
+        }
+
         private JsonObject DescribeSkill(AgentSkill skill)
         {
-            var info = new JsonObject
-            {
-                ["name"] = skill.Name, ["display_name"] = skill.GetDisplayName(locale), ["description"] = skill.description
-            };
+            var info = SkillReference(skill);
             if (skill.Name is Management or CodeMode.Skill)
             {
-                info["instructions"] = skill.instructions;
                 info["tools"] = new JsonArray(skill.tools.Select(CodeMode.DescribeTool).ToArray());
                 return info;
             }
-            info["documentation"] = skill.ReferenceUrl;
-            if (skill.important.Length > 0) info["important"] = skill.important;
+            if (skill.Symbol is not null)
+            {
+                info["url"] = skill.Name;
+                info["symbol"] = skill.Symbol;
+            }
+            if (skill.OpenStateLibrary is not null) info["stateLibrary"] = skill.ResourceUrl("state");
+            if (skill.OpenCatalog is not null) info["catalog"] = skill.ResourceUrl("catalog");
+            if (skill.CardIds is not null) info["cards"] = skill.CardIds.DeepClone();
             if (skill.ActionUrl is not null) info["service"] = skill.ActionUrl;
             return info;
         }
@@ -255,34 +279,22 @@ public sealed partial class AgentSkill(
         internal void ObserveCodeArguments(string name, string skill, JsonObject args) =>
             toolsBySkill[Key(name, skill)].Owner.ObserveArguments?.Invoke(name, args);
 
+        internal Task<JsonObject?> RipgrepFile(JsonObject args, bool replace, CancellationToken ct) =>
+            Mount is { } files && files.FileRipgrep is { } operation
+                ? operation(args, replace, ct) : Task.FromResult<JsonObject?>(null);
+
         public async Task<JsonNode?> Invoke(string name, JsonObject args, CancellationToken ct, string? skill = null)
         {
             ct.ThrowIfCancellationRequested();
             var key = Key(name, skill);
             if (!toolsBySkill.TryGetValue(key, out var tool))
                 throw new ToolFailure("This tool is unavailable for the requested skill.", "tool_unavailable", "availability",
-                    "Use inspect_skill to verify the active skill and tool name.");
+                    "Return await api.Skills.listActive() in exec. Check the exact Skill name and its documentation.");
             if (!CanUse(key.Skill))
                 throw new ToolFailure("This skill is inactive.", "skill_inactive", "availability",
-                    $"Call activate_skill with '{key.Skill}' before using its tools in a new exec call.");
+                    $"Call activateSkill with '{key.Skill}' before using its tools in a new exec call.");
             ToolArguments.Validate(args, tool.Definition.GetObject("function").GetObject("parameters"));
             var owner = tool.Owner;
-            if (owner.Name == "library" && name == "transaction")
-            {
-                var url = args.GetString("url");
-                var documented = catalog.Values.FirstOrDefault(candidate =>
-                    candidate.Name != CodeMode.Skill && CanUse(candidate.Name) && candidate.ReferenceUrl == url);
-                if (documented is not null)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    return await LibraryDb.Batch(documented.Reference(), args, null, ct);
-                }
-                if (catalog.TryGetValue("containerFS", out var files) && CanUse(files.Name) &&
-                    files.FileLibrary is { } transaction && await transaction(args, ct) is { } resultFromFile)
-                    return resultFromFile;
-                if (owner.referenceOnly || url.StartsWith(ReferencePrefix, StringComparison.Ordinal))
-                    throw new UnauthorizedAccessException("Activate this Skill before reading its documentation.");
-            }
             owner.onEvent?.Invoke("tool.started", new() { ["name"] = "tool.started", ["tool"] = name, ["arguments"] = args.DeepClone() });
             var result = await owner.execute(name, args, ct);
             owner.onEvent?.Invoke("tool.finished", new() { ["name"] = "tool.finished", ["tool"] = name, ["result"] = JsonValues.Clone(result) });
@@ -291,10 +303,14 @@ public sealed partial class AgentSkill(
 
         private string AvailableSkillId(string id)
         {
-            if (catalog.ContainsKey(id)) return id;
+            // Neither a URL nor a legacy slug proves which signer owned a plugin Skill.
+            // Restore only exact bindings. The aliases below migrate host-owned Skills.
+            if (catalog.TryGetValue(id, out var direct)) return direct.BindingId == id ? id : "";
+            if (id.Contains('#')) return catalog.Values.FirstOrDefault(skill => skill.BindingId == id)?.Name ?? "";
             return id switch
             {
-                "web-research" or "research" or "direct-research" => catalog.ContainsKey("search-full") ? "search-full" : "search",
+                "web-research" or "research" or "direct-research" => catalog.ContainsKey("search-full") ? "search-full" : catalog.ContainsKey("Search") ? "Search" : "search",
+                "search" when catalog.ContainsKey("Search") => "Search",
                 "plugin-docs" or "preset-docs" or "base-plugin-docs" or "base-preset-docs" when catalog.ContainsKey("library") => "library",
                 _ => BuiltInSkillIds.Current(id)
             };
@@ -309,17 +325,17 @@ public sealed partial class AgentSkill(
             foreach (var name in names)
             {
                 var id = JsonValues.GetText(name);
-                if (!catalog.TryGetValue(AvailableSkillId(id), out var skill))
+                if (!catalog.TryGetValue(id, out var skill) || skill.Visible?.Invoke() == false)
                     throw new ToolFailure($"Skill '{id}' is unavailable in this session.", "skill_unavailable", "availability",
                         "Use the exact IDs from the available skills.", new() { ["available_skills"] =
-                            new JsonArray(catalog.Keys.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()) });
+                            new JsonArray(VisibleSkills.Select(item => (JsonNode?)JsonValue.Create(item.Name)).ToArray()) });
                 if (!selected.Contains(skill)) selected.Add(skill);
             }
             var activated = new JsonArray();
             foreach (var skill in selected)
             {
                 if (active.TryAdd(skill.Name, 0)) skill.onActivate?.Invoke();
-                activated.AddNode(DescribeSkill(skill));
+                activated.AddNode(SkillReference(skill));
             }
             return Task.FromResult<JsonNode?>(new JsonObject { ["skills"] = activated });
         }

@@ -26,3 +26,5 @@ Los agentes comparten el motor de sesiones y herramientas de HarnessCore. La UI 
 En Android, ViewModel conserva el estado y Compose lo observa según el ciclo de vida. Claves estables de mensajes y bloques Markdown sitúan la lista. Paging 3 carga el panel por lotes desde SQLite. Navigation Compose usa rutas tipadas. AndroidX y Material 3 gestionan los gestos de retroceso.
 
 [.gitignore](../../../../.gitignore) excluye datos locales, adjuntos, paquetes de complementos, certificados y compilaciones. Se versionan el SDK y ejemplos, los bloqueos de dependencias y la configuración de compilación.
+
+Consulta la [migración del espacio de trabajo](workspace-identifiers.md) para conocer los archivos de sala, la conversión de JSON antiguo y las copias de seguridad. Las [rutas de ejecución](runtime.md) explican cómo Android y WebUI cargan automáticamente los mensajes anteriores.

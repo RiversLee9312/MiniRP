@@ -16,7 +16,7 @@
 
 ## 내장 Skill
 
-[기본 제공 Skill 목록](host-skills.md)에는 API별 용도, 권한과 문서 Library가 있습니다. 앱에서는 `read_manual`의 `skills` 주제로 확인할 수 있습니다.
+[기본 제공 Skill 목록](host-skills.md)에는 API별 용도, 권한과 문서 Library가 있습니다. 앱에서는 `api.Storage.getLibrary("manual")`의 `skills` 주제로 확인할 수 있습니다.
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@
 - [스킬과 설정](skills-settings.md)에서는 에이전트 도구, Asset 반환값, 설정 선언을 다룹니다.
 
 [SDK 타입](../../../../sdk/javascript/index.d.ts) · [매니페스트 스키마](../../../../sdk/javascript/manifest.schema.json) · [프리셋 설계](../presets/README.md)
+
+- [Code Mode 실행 가이드](codemode.md)
+
+- [기본 제공 MiniRP 플러그인 SDK](sdk.md)

@@ -1,0 +1,39 @@
+{"format":"minirp.library/1","version":1}
+{"store":"manifest","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["id"],"value":"asset-watch-probe"}
+{"path":["packageName"],"value":"test.asset_watch"}
+{"path":["name"],"value":"Asset watch fixture"}
+{"path":["apiVersion"],"value":2}
+{"path":["entry"],"value":"index.js"}
+{"path":["actions"],"value":{}}
+{"path":["actions","handlers"],"value":{"update":"update","current":"current","receipt":"receipt","listen":"listen"}}
+{"path":["actions","events"],"value":["current-changed"]}
+{"path":["actions","subscriptions"],"value":{"minirp://actions/test.asset_watch/events/current-changed":{"service":"minirp://actions/test.asset_watch/updates","method":"listen"}}}
+{"path":["actions","services"],"value":{}}
+{"path":["actions","services","updates"],"value":{}}
+{"path":["actions","services","updates","source"],"value":"contract.ts"}
+{"path":["actions","services","updates","interface"],"value":"Updates"}
+{"path":["actions","services","updates","methods"],"value":{}}
+{"path":["actions","services","updates","methods","grant"],"value":{"parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"returns":{"type":"string"},"signature":"grant(): Promise<string>;"}}
+{"path":["actions","services","updates","methods","listen"],"value":{}}
+{"path":["actions","services","updates","methods","listen","parameters"],"value":{}}
+{"path":["actions","services","updates","methods","listen","parameters","type"],"value":"object"}
+{"path":["actions","services","updates","methods","listen","parameters","properties"],"value":{}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","name"],"value":{"type":"string"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","url"],"value":{"type":"string"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","source"],"value":{"type":"string"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","reason"],"value":{"type":"string"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","sender"],"value":{"type":"string"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","size"],"value":{"type":"number"}}
+{"path":["actions","services","updates","methods","listen","parameters","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"string"}},"required":["asset"],"additionalProperties":false}}
+{"path":["actions","services","updates","methods","listen","parameters","required"],"value":["name","url","source","reason","sender","assets"]}
+{"path":["actions","services","updates","methods","listen","parameters","additionalProperties"],"value":false}
+{"path":["actions","services","updates","methods","listen","returns"],"value":{"type":"null"}}
+{"path":["actions","services","updates","methods","listen","signature"],"value":"listen(event: {name: string; url: string; source: string; reason: string; sender: string; size?: number; assets: {asset: string}}): Promise<void>;"}
+{"path":["skills"],"value":[{"name":"updates","description":"Return the Asset to watch.","documentation":"minirp://assets/test.asset_watch/guide","access":{"agents":["chat"]},"service":"minirp://actions/test.asset_watch/updates","assetResults":["grant"]}]}
+{"path":["assets"],"value":[]}
+{"path":["assets",0],"value":{"id":"update","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/update","mimeType":"application/json"}}
+{"path":["assets",1],"value":{"id":"receipt","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/receipt","mimeType":"application/json"}}
+{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/current","mimeType":"text/plain","listenable":true,"changeEvent":"minirp://actions/test.asset_watch/events/current-changed"}}
+{"path":["assets",3],"value":{"id":"guide","type":"file","path":"guide.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}

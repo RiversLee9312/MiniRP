@@ -20,14 +20,19 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     private readonly AgentHookJournal agentHooks;
     private readonly PluginIsolates isolates;
     internal sealed record Invocation(PluginPackage Package, string Handler, JsonObject Event, JsonObject Environment,
-        bool Installation = false, Task<bool>? Committed = null, bool SkillTool = false,
+        bool Installation = false, Task<bool>? Committed = null, string? SkillSource = null,
         Func<string, JsonObject, AssetContent?>? OpenSuppliedAsset = null,
         Func<AssetContent, string, CancellationToken, Task<JsonObject>>? PresentAsset = null,
-        Func<string, string, JsonObject, CancellationToken, Task<JsonObject>>? EditSuppliedAsset = null,
         AgentAssets.ResearchScope? Research = null, AgentToolOutput? Output = null, PluginPackage? AssetOwner = null,
         string? RpcService = null, string[]? RpcChain = null, AgentWorkspace? Workspace = null,
         bool HookDelivery = false,
-        Func<StorageSession, JsonNode?, CancellationToken, Task<JsonNode?>>? ReceiveAssets = null);
+        Func<StorageSession, JsonNode?, CancellationToken, Task<JsonNode?>>? ReceiveAssets = null, HarnessExecution? Upstream = null)
+    {
+        internal CancellationToken Admission { get; init; }
+        internal bool SkillTool => SkillSource is not null;
+        internal HarnessExecution Execution { get; } = HarnessExecution.Plugin(Package);
+        internal HarnessExecution Caller { get; } = Upstream ?? HarnessExecution.Host();
+    }
 
     public PluginRuntime(string workspace, HostPort port, Action<JsonObject> emit,
         Func<PluginPackage, JsonObject, string, JsonObject, CancellationToken, Task<JsonNode?>> harness, bool preview = false,
@@ -49,6 +54,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         isolates = new(PackageGate, stop.Token, port, emit, IsCurrent, CanDispatchQueuedEvent, Invoke, Fault);
     }
 
+    internal bool HasLegacyPlugins => catalog.LegacyPackages.Length > 0;
     public void Load() => catalog.Load();
 
     public PluginPackage Install(string source, bool inspect, PluginScope? initialScope = null, JsonObject? environment = null) =>
@@ -60,6 +66,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     private void RetirePackages(PluginPackage[] former, PluginPackage[] installed)
     {
+        foreach (var lease in activeInvocations) lease.RevokeRetired();
         RetireTopics(installed);
         isolates.Retire(former, installed, assets.Revoke);
     }
@@ -83,7 +90,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         ["id"] = package.Id, ["name"] = package.LocalizedName(locale),
         ["description"] = package.Localization?.Text(package.Manifest, "description", locale) ?? package.Manifest.GetString("description"),
-        ["packageName"] = package.PackageName, ["signer"] = package.Signer, ["presetId"] = package.PresetId,
+        ["packageName"] = package.PackageName, ["signer"] = package.Signer, ["groupId"] = package.GroupId, ["presetId"] = package.PresetId,
         ["version"] = package.Manifest.GetString("version"),
         ["builtIn"] = package.BuiltIn, ["enabled"] = package.Enabled, ["generation"] = package.Generation,
         ["scope"] = Scope(package).Describe(),
@@ -118,7 +125,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
             var payload = package.Has("harness.read") || name is "plugin.command" or "settings.changed" ? (JsonObject)@event.DeepClone() : new JsonObject();
             payload["name"] = name;
             if (listener is not null)
-                QueueListener(package, listener, payload, environment, AppActions);
+                QueueListener(package, listener, payload, environment);
             else
                 Enqueue(package, handler, payload, environment);
         }
@@ -128,7 +135,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         var listener = Subscription(package, PluginActions.SystemUrl("plugin.enabled"));
         var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.enabled"));
-        if ((listener is null && handler.Length == 0) || isolates.For(package) is not { } loop) return;
+        if (listener is null && handler.Length == 0) return;
         var scope = Scope(package);
         var preset = environment.GetString("preset");
         var selected = scope.Allows(preset) ? preset : scope.Presets.Order(StringComparer.Ordinal).FirstOrDefault(scope.Allows) ?? "";
@@ -136,8 +143,8 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
             ? (JsonObject)environment.DeepClone()
             : new JsonObject { ["preset"] = selected.Length == 0 ? null : JsonValue.Create(selected) };
         var payload = new JsonObject { ["name"] = "plugin.enabled" };
-        var queued = listener is not null ? QueueListener(package, listener, payload, context, AppActions, installation: true) :
-            loop.Queue.Writer.TryWrite(new(package, handler, payload, context, Installation: true));
+        var queued = listener is not null ? QueueListener(package, listener, payload, context, installation: true) :
+            QueueEvent(new(package, handler, payload, context, Installation: true));
         if (!queued)
             Fault(package.Id, "The plugin was installed but its event queue could not accept plugin.enabled.");
     }
@@ -184,8 +191,24 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     private bool EnqueueRoute(PluginPackage package, string handler, JsonObject @event, JsonObject environment,
         Task<bool>? committed = null, PluginPackage? assetOwner = null) =>
-        Available(package, environment.GetString("preset")) &&
-        isolates.For(package)?.Queue.Writer.TryWrite(new(package, handler, @event, environment, Committed: committed, AssetOwner: assetOwner)) == true;
+        QueueEvent(new(package, handler, @event, environment, Committed: committed, AssetOwner: assetOwner));
+
+    // Admission and lease registration share the same lock as scope and package changes.
+    // Keep the lease through commit, queue wait and dispatch so reauthorization cannot
+    // resurrect data accepted under a revoked grant.
+    private bool QueueEvent(Invocation invocation)
+    {
+        lock (PackageGate)
+        {
+            if (!CanDispatchQueuedEvent(invocation) || isolates.For(invocation.Package) is not { } loop) return false;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(loop.Token);
+            var pending = new PluginIsolates.PendingEvent(invocation with { Admission = cancellation.Token },
+                cancellation, RegisterInvocation(invocation, cancellation));
+            if (loop.Queue.Writer.TryWrite(pending)) return true;
+            pending.Dispose();
+            return false;
+        }
+    }
 
     private bool CanDispatchQueuedEvent(Invocation invocation)
     {
@@ -202,17 +225,21 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
 
     public Task<JsonNode?> InvokeBaseHook(string hook, JsonObject payload, JsonObject environment, CancellationToken ct)
     {
-        var package = catalog.Current.Single(plugin => plugin.BuiltIn && plugin.Id == "base");
+        var package = Base.Value;
         payload["name"] = hook;
         return Invoke(new(package, package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), hook)), payload, environment), ct);
     }
 
     private void RequireInvocation(Invocation invocation)
     {
+        // CancelAsync marks the original token immediately, before linked callbacks run.
+        invocation.Admission.ThrowIfCancellationRequested();
         if (invocation.Event.GetString("name") == "skill.tool" && !invocation.SkillTool)
             throw new UnauthorizedAccessException("Only the agent runtime can issue a skill.tool event.");
+        var preset = invocation.Environment.GetString("preset");
         if (invocation.Installation) RequireCurrent(invocation.Package);
-        else RequireScope(invocation.Package, invocation.Environment.GetString("preset"));
+        else RequireScope(invocation.Package, preset);
+        if (invocation.AssetOwner is { } source) RequireScope(source, preset);
     }
 
     public JsonObject OpenUrl(string value, JsonObject environment, string sender = "", bool platform = false)
@@ -244,7 +271,12 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         if (!package.Has(permission)) throw new UnauthorizedAccessException("Plugin permission is required: " + permission);
     }
 
-    private void Fault(string id, string message) => emit(new() { ["kind"] = "plugin_error", ["plugin"] = id, ["message"] = message });
+    private void Fault(string id, string message) => Fault(id, message, upgrade: false);
+
+    private void Fault(string id, string message, bool upgrade) => emit(new()
+    {
+        ["kind"] = "plugin_error", ["plugin"] = id, ["message"] = message, ["upgrade_required"] = upgrade
+    });
 
     public async ValueTask DisposeAsync()
     {

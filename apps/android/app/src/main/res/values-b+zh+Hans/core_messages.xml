@@ -9,6 +9,7 @@
     <string name="core_error_prompt">请选择受支持的智能体，并输入不超过 16,000 个字符。</string>
     <string name="core_error_empty_message">请输入文字或添加支持的附件。</string>
     <string name="core_error_copilot_unavailable">Copilot 暂不可用。</string>
+    <string name="core_error_room_paused">继续房间后才能发送新消息。</string>
     <string name="core_error_interaction_unavailable">这条互动回复已不可用。</string>
     <string name="core_error_interaction_size">互动回复的数据过大。</string>
     <string name="core_error_preset_setup">请先用 PresetAgent 完成预设设置，再开始对话。</string>

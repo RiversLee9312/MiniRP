@@ -6,6 +6,11 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../eng/LibrarySources/LibrarySource.cs" Link="LibrarySource.cs" />
+    <ProjectReference Include="../../src/MiniRP.SkillGenerator/MiniRP.SkillGenerator.csproj" OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishAot;NativeLib" />
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
     <ProjectReference Include="../../src/MiniRP.Core/MiniRP.Core.csproj" />
     <ProjectReference Include="../../src/MiniRP.Desktop/MiniRP.Desktop.csproj" />
   </ItemGroup>

@@ -14,11 +14,11 @@
 
 可以從 [航站狀態範例](../../../../examples/room-status/plugin/) 開始。它在房間內維護一條值班狀態，並演示如下流程。
 
-1. ChatAgent 或 EnvAgent 啟用 `room-status-status` 技能。技能給智能體提供讀狀態、顯示卡片和報告變化三個工具。
+1. ChatAgent 或 EnvAgent 啟用 `minirp://skills/example.minichat.roomstatus/status` 後，可讀取授權狀態、顯示卡片，並用 `report` 回報變化。
 2. 智能體呼叫 `report`，傳入一段簡短的新狀態。JavaScript 處理器讀取目前修訂，驗證輸入，再呼叫 `db.transaction`。
-3. 儲存成功後，宿主安排 `state.changed`。處理器用事件裡的上一版和目前值判斷變化，透過 `harness.send` 請 EnvAgent 檢查是否要推進世界。這個 API 返回排隊回傳結果。
-4. EnvAgent 按世界規則決定實際更新。在普通對話中啟用範例外掛的 `room-status-notifications`，呼叫 `notify_status`，由外掛透過 `harness.insertSystemMessage` 給 ChatAgent 送達系統訊息。群像中可用 `ensemble-chats` 的 `chat_send` 通知群聊，或用 `ensemble-chats` 的 `send_message` 傳訊息給同一 Room 裡的 Agent。範例採用 Room scope，同一 Room 的多條 Chat 可以讀到同一份航站狀態。
-5. 智能體呼叫 `plugin_room-status_status-card`，Android 顯示一張 OpenUI 卡。以後底層狀態改動，開啟的卡片會更新。重新開啟舊聊天時，卡片也會從外掛讀取目前狀態。
+3. 儲存成功後，宿主安排 `state.changed`。處理器用事件裡的上一版和目前值判斷變化，透過 `api.Sessions.send` 請 EnvAgent 檢查是否要推進世界。這個 API 返回排隊回傳結果。
+4. EnvAgent 按世界規則決定實際更新。在普通對話中啟用範例外掛的 `minirp://skills/example.minichat.roomstatus/notifications`，呼叫 `notifyStatus`，由外掛透過 `api.Sessions.insertSystemMessage` 給 ChatAgent 送達系統訊息。群像中可用 `Communications` 的 `api.Communications.chatSend` 通知群聊，或用 `Communications` 的 `api.Communications.sendMessage` 傳訊息給同一 Room 裡的 Agent。範例採用 Room scope，同一 Room 的多條 Chat 可以讀到同一份航站狀態。
+5. 智能體呼叫 `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})`，Android 顯示一張 OpenUI 卡。以後底層狀態改動，開啟的卡片會更新。重新開啟舊聊天時，卡片也會從外掛讀取目前狀態。
 
 展開 `report` 的工具軌跡可以看見本次上報內容和實際儲存值。它們由兩個只讀卡片顯示，原始參數和結果仍可複製。卡片接收該次工具呼叫的資料，見[工具軌跡展示](skills-settings.md#topic-3)。
 
@@ -47,7 +47,21 @@
 
 使用 renderer 已支援的元件。表單和按鈕可用 OpenUI 的繼續對話操作把使用者選擇交回智能體，智能體再呼叫外掛業務工具。表單的臨時狀態由 renderer 管理，長期狀態由外掛確認和持久化。
 
-在 `skills[].stateEntries` 與 `skills[].cards` 裡列出該技能可以觸達的宣告。宿主分別生成 `plugin_<id>_<skill>-state({key})` 和 `plugin_<id>_<skill>-card({id})`。讀狀態工具還會返回 `db_key`。將業務操作單獨宣告在 `skills[].service` 並繫結自己的 Actions URL。
+`skills[].stateEntries` 與 `skills[].cards` 限定可用的狀態和卡片。啟用後，在 Code Mode 用 `api.Skills.inspect` 取得唯讀的 `stateLibrary` 與 `cards`。每筆 `state` 記錄包含 `value`、`revision`、`scope`、`description` 及通知用的 `db_key`。透過 `skills[].service` 匯出的業務方法修改狀態。
+
+```ts
+const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
+const db = await api.Library.openDB(info.stateLibrary)
+try {
+  const tx = db.transaction("state")
+  const station = await tx.objectStore("state").get("station")
+  await tx.done
+  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
+  return station.value
+} finally {
+  await db.close()
+}
+```
 
 <a id="topic-4"></a>
 
@@ -55,12 +69,12 @@
 
 PluginAgent 啟用 `plugin-dev` 後，可以在 Android 上獨立完成下列迴圈。
 
-1. 用 `plugin_card_catalog` 查詢元件簽名。目錄由 Android 渲染器所用的元件庫生成，支援按 `next_offset` 翻頁。
-2. 把卡片寫進草稿的 `manifest.library`，再用 `plugin_card_preview({id})` 預覽宣告的卡片。預覽會簽名並載入草稿，返回 OpenUI 診斷、渲染文字、尺寸、橫向溢位和控制項列表。可以指定 `width` 和 `dark` 檢查不同佈局和深淺色。
+1. 從 `(await api.Skills.inspect("OpenUI")).catalog` 開啟唯讀 Library。`catalog` 儲存區的 `root` 記錄在 `text` 中提供 Android 算繪器的元件簽章。請先檢查 `available`。
+2. 把卡片寫進草稿的 `manifest.library`，再用 `api.OpenUI.preview({id})` 預覽宣告的卡片。預覽會簽名並載入草稿，返回 OpenUI 診斷、渲染文字、尺寸、橫向溢位和控制項列表。可以指定 `width` 和 `dark` 檢查不同佈局和深淺色。
 3. 新增 `handler` 和 `event`，可以先執行草稿自己的 Action 並用測試資料填充繫結狀態。普通會話使用相同的虛擬 Chat 和 Room ID，`ensemble: true` 使用不同的 ID。每次預覽從獨立的臨時儲存開始。
 4. 從預覽結果取控制項標籤，用 `steps` 重放最多六個步驟。省略 `value` 時點選控制項，支援直接指定值的原生輸入也可傳入 `value`。逐項核對互動結果、渲染內容和狀態。提交表單或開啟連結時，預覽記錄操作和參數，以便檢查實際載荷。
 5. 支援影像輸入的模型可以傳 `screenshot: true`。宿主擷取互動結束後的卡片，把 PNG 作為下一次模型請求的圖片附件。長卡片擷取第一個畫面，結果包含 `cropped`。
-6. 用 `plugin-dev` 取得原始碼的 Asset URL，透過 `assets` 修正原始碼並重跑同一組預覽。委派要求部署時，把能獨立執行的 Action 測試隨 `plugin_publish` 一起提交。在目標預設的聊天中用對應 Skill 顯示卡片，再觀察一次真實互動。測試角色和入口見[驗證已部署的外掛](packaging.md#topic-6)。
+6. 用 `plugin-dev` 取得原始碼的 Asset URL，透過 `assets` 修正原始碼並重跑同一組預覽。委派要求部署時，把能獨立執行的 Action 測試隨 `pluginPublish` 一起提交。在目標預設的聊天中用對應 Skill 顯示卡片，再觀察一次真實互動。測試角色和入口見[驗證已部署的外掛](packaging.md#topic-6)。
 
 預覽複用聊天中的 Android WebView 和 OpenUI 元件。它在離線環境中返回結構化結果，遠端圖片和地圖底圖依賴正式使用時的網路載入。桌面 WebUI 在瀏覽器中開啟互動預覽。
 
@@ -68,10 +82,10 @@ PluginAgent 啟用 `plugin-dev` 後，可以在 Android 上獨立完成下列迴
 
 ## 讀取、更新、訂閱
 
-- `await api.storage.plugin(scope)` → `state.library` → `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` → `{key,value,revision}`
-- [`db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))`](state.md)
+- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
+- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
 - 可選的 `onChange` 使用本包 Hook URL。事件含 `name:"state.changed"`、`key`、`scope`、`revision`、`value` 和 `previous`。事件發生在持久化成功後。對相同動作保持冪等；外部副作用用處理過的修訂或業務 ID 排除重複項目。
-- 智能體使用 `db_read` 讀取 `db_key` 對應的只讀投影。 `db_watch({key,enabled:true})` 訂閱，`enabled:false` 取消。變更在智能體下一次請求模型前以系統訊息提示，可再讀最新值。連續變化可合併為最新修訂。還可以監視自己建立的普通 DB 條目。
+- 透過授權 Skill 的唯讀 Library 讀取狀態，以外掛業務操作修改。 訂閱狀態修訂。變更會在下次模型請求前送達，可能合併為最新修訂。 `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
 - 智能體用外掛業務工具提交寫入請求。外掛驗證條件後透過自己的儲存儲存。會話 DB 投影參與讀取和訂閱，外掛狀態是權威資料。
 
 <a id="topic-6"></a>
@@ -85,15 +99,15 @@ PluginAgent 啟用 `plugin-dev` 後，可以在 Android 上獨立完成下列迴
 | `chat` | 一條聊天獨享的資料。 | 只屬於駕駛臺 Chat 的調查記錄。 |
 | `preset` | 同一預設下共享的配置或資料。 | 可選地圖清單。 |
 
-群像中的 `api.environment.room` 是外層 Room 的 ID，`chat` 是其內目前 Chat 的 ID，`participant` 是目前角色。開啟房間列表時可以有 `room` 而沒有 `chat`。角色透過 `chat_send` 向自己加入的 Chat 發言；EnvAgent 透過 `set_chat_members` 管理成員。
+群像中的 `api.environment.room` 是外層 Room 的 ID，`chat` 是其內目前 Chat 的 ID，`participant` 是目前角色。開啟房間列表時可以有 `room` 而沒有 `chat`。角色透過 `api.Communications.chatSend` 向自己加入的 Chat 發言；EnvAgent 透過 `chats` Library 管理成員。
 
-同一個人物在 Room 中使用同一人物會話，目前 Chat 隨互動變化。用 Room、Chat 和人物的 ID 識別事件和作用域。共享的結構化事實由外掛按修訂寫入；向角色同步事實時，先完成狀態寫入，再向有權獲知的 Chat 發出訊息。Chat 內區域性資料放在 Chat scope。允許角色讀取的欄位透過所屬 Skill 投影，可用 `db_watch` 在下一次模型請求送出前收到修訂變更。預設設計流程見[群像預設的角色與狀態設計](../presets/modes.md#topic-3)。
+同一個人物在 Room 中使用同一人物會話，目前 Chat 隨互動變化。用 Room、Chat 和人物的 ID 識別事件和作用域。共享的結構化事實由外掛按修訂寫入；向角色同步事實時，先完成狀態寫入，再向有權獲知的 Chat 發出訊息。Chat 內區域性資料放在 Chat scope。允許角色讀取的欄位透過所屬 Skill 投影，可用 `api.Hooks.watch({key})` 在下一次模型請求送出前收到修訂變更。預設設計流程見[群像預設的角色與狀態設計](../presets/modes.md#topic-3)。
 
 <a id="topic-7"></a>
 
 ## 做成可維護的聯動
 
-給事件取業務含義明確的名字，例如「交接已確認」「嫌疑線索已核實」。讓觸發它的工具驗證輸入和權限。把只有 EnvAgent 知道的規則放在環境層。通知角色時寫它需要知道的後果和來源。使用 `api.hooks.source<T>(service).ready.emit(value)` 和簽名 Asset 交換跨外掛事件及內容。將 UI 按鈕對映到已有的業務操作，讓選擇、展示和智能體呼叫複使用同一份規則。
+給事件取業務含義明確的名字，例如「交接已確認」「嫌疑線索已核實」。讓觸發它的工具驗證輸入和權限。把只有 EnvAgent 知道的規則放在環境層。通知角色時寫它需要知道的後果和來源。使用 `api.Hooks.source<T>(service).ready.emit(value)` 和簽名 Asset 交換跨外掛事件及內容。將 UI 按鈕對映到已有的業務操作，讓選擇、展示和智能體呼叫複使用同一份規則。
 
 測試至少覆蓋一次正常更新、重複輸入、併發寫入、無房間上下文、同一 Room 的兩條 Chat 同名狀態鍵、撤銷外掛作用域，以及已有聊天重新開啟。驗證實際狀態和可見結果，避免把「已排隊」當成「已執行」。涉及群像時，用同一 Room 下的兩條 Chat 和至少一個只加入其中一條的角色檢驗邊界。
 

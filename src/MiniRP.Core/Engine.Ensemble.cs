@@ -97,6 +97,7 @@ public sealed partial class Engine
         Workspace.Pacing.Watch(conversation);
         var item = new JsonObject
         {
+            ["avatar"] = hub.PlayerAvatar(conversation),
             ["kind"] = "ensemble_chat_loaded", ["request"] = request, ["preset"] = Workspace.PresetId,
             ["chat"] = Workspace.ChatId, ["conversation"] = conversation, ["copilot_camera"] = camera, ["copilot_refocus"] = refocus,
             ["private_in_story"] = true,
@@ -104,6 +105,10 @@ public sealed partial class Engine
         };
         if (conversation.Length > 0 && hub.PrivateParticipant(conversation) is { Length: > 0 } participant)
             item["private_participant"] = participant;
+        // Web replay drops per-chat events when replacing the open transcript.
+        // Refresh the public catalog first so another tab or a reconnect can
+        // still reconstruct the other chats without replaying their messages.
+        if (WebHistory) EnsembleChatsChanged();
         Emit(ProjectEnsembleTranscript(item, hub, conversation));
     }
 
@@ -139,6 +144,7 @@ public sealed partial class Engine
         displayAssets.Index(Workspace, message, message.GetString("id"), conversation);
         var visible = (JsonObject)message.DeepClone();
         RemoveDeliveryMetadata(visible);
+        ProjectRetries(Workspace, visible, conversation);
         var narrator = message.GetString("role") == "system" && message.GetString("speaker").Length > 0;
         if (ensemble is { } room && !room.IsPrivateChat(conversation) && !narrator &&
             message.GetString("participant").Length > 0) activity?.MarkSceneProgress();
@@ -176,7 +182,7 @@ public sealed partial class Engine
         var hub = ensemble;
         if (hub is null) return;
         Emit(new() { ["kind"] = "ensemble_chats", ["preset"] = Workspace.PresetId, ["chat"] = Workspace.ChatId,
-            ["items"] = hub.List(), ["groups"] = hub.Groups.DeepClone(), ["removed"] = removed });
+            ["items"] = hub.PlayerOverview(), ["groups"] = hub.Groups.DeepClone(), ["removed"] = removed });
         if (removed is null) return;
         if (Volatile.Read(ref copilot)?.SceneRemoved(removed) != true && removed == activeEnsembleChat)
             EmitEnsembleChat(hub, "", "");
@@ -206,24 +212,30 @@ public sealed partial class Engine
             var room = workspace.ChatId;
             if (role == "chat" && Volatile.Read(ref copilot)?.ReadinessSkill(workspace, role) is { } readiness)
                 yield return readiness;
-            yield return new AgentSkill("ensemble-chats", "Read your room's chat or send messages to it and the other room agent.",
-                new JsonArray([EnsembleConversation.ListChatsTool(), ChatHistory.Tool(), EnsembleConversation.SendMessageTool(),
-                    ..(role == "chat" || workspace.EnvironmentChatIdentity.Length > 0 ? [EnsembleConversation.ChatSendTool()] : Array.Empty<JsonNode>())]),
-                (tool, args, token) =>
+            JsonNode? Read(ChatProjection operation, JsonObject args, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (operation == ChatProjection.History) return ReadSingleChatHistory(workspace, room, args, token);
+                if (operation is not (ChatProjection.Chats or ChatProjection.Participation)) throw new ArgumentException("Unknown chat projection.");
+                return new JsonArray(new JsonObject { ["id"] = room,
+                    ["name"] = workspace.RoomInfo.GetString("name"), ["current"] = true });
+            }
+            var actions = new List<SkillAction>
+            {
+                EnsembleChatsSkill.MethodSendMessage.BindSync((input, token) =>
                 {
                     token.ThrowIfCancellationRequested();
-                    var id = Workspace.ChatId;
-                    JsonNode result = tool switch
-                    {
-                        "my_chats" => new JsonArray(new JsonObject { ["id"] = id,
-                            ["name"] = Workspace.Chat.GetString("name"), ["current"] = true }),
-                        "chat_history" => ReadSingleChatHistory(workspace, room, args, token),
-                        "chat_send" => SendSingleChatMessage(role, args.GetString("chat"), AgentMessageAttachments.PublicText(args)),
-                        "send_message" => SendRoomAgentMessage(sender, args.GetString("to"), EnsembleConversation.Text(args)),
-                        _ => throw new ArgumentException("Unknown room tool.")
-                    };
-                    return Task.FromResult<JsonNode?>(result);
-                }, Required: true);
+                    return MailReceipt.From(SendRoomAgentMessage(sender, input.To, EnsembleConversation.RequireText(input.Text)));
+                })
+            };
+            if (role == "chat" || workspace.EnvironmentChatIdentity.Length > 0)
+                actions.Add(EnsembleChatsSkill.MethodChatSend.BindSync((input, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return PostReceipt.From(SendSingleChatMessage(role, input.Chat, AgentMessageAttachments.PublicText(input.Text)));
+                }));
+            yield return EnsembleChatsSkill.Contract.Bind(role, true, [..actions], new(),
+                (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token));
         }
     }
 
@@ -341,7 +353,7 @@ public sealed partial class Engine
         }
     }
 
-    private async Task SubmitEnsembleMessage(JsonObject command, CancellationToken token)
+    private async Task SubmitEnsembleMessage(JsonObject command, CancellationToken token, Action<string>? onReplayInput = null)
     {
         RequireActiveChat(command);
         var hub = ensemble ?? throw new InvalidOperationException("This room has no chats.");
@@ -354,11 +366,22 @@ public sealed partial class Engine
             throw new ArgumentException("A message must contain text or supported attachments.");
         var interaction = "";
         var debug = false;
+        var quickReply = command.GetBoolean("quick_reply");
+        void CheckParticipation()
+        {
+            Workspace.Pacing.RequirePlayerInput();
+            RequireNoPendingRoomQuestion();
+            hub.RequirePlayerParticipation(conversation);
+            if (quickReply && (Workspace.CopilotEnabled || !hub.PlayerCanRead(conversation) ||
+                command.GetString("preset") != Workspace.PresetId || command.GetString("chat") != Workspace.ChatId ||
+                command.GetString("conversation") != conversation || requestedRole != "user" ||
+                attachments.Count != 0 || command["open_ui_action"] is not null))
+                throw new InvalidOperationException("Quick reply is unavailable in this chat.");
+        }
         lock (hub.SyncRoot)
         {
-            RequireNoPendingRoomQuestion();
+            CheckParticipation();
             debug = hub.PrivateParticipant(conversation).Length > 0;
-            hub.RequirePlayerParticipation(conversation);
             if (command["open_ui_action"] is JsonObject action)
             {
                 if (debug || requestedRole != "user" || !hub.Blocks(conversation).Any(block => block.GetString("id") == action.GetString("block") &&
@@ -373,13 +396,15 @@ public sealed partial class Engine
         token.ThrowIfCancellationRequested();
         lock (hub.SyncRoot)
         {
-            RequireNoPendingRoomQuestion();
-            hub.RequirePlayerParticipation(conversation);
+            CheckParticipation();
             var role = debug ? "system" : requestedRole;
             var message = hub.Post(conversation, role == "system" ? "" : hub.PlayerId, role, input, attachments,
+                publish: command["open_ui_action"] is JsonObject action
+                    ? (item, _) => item["open_ui_action"] = action.DeepClone() : null,
                 interaction: interaction, locale: operationLocale.Value);
-            var draft = Workspace.Chat["draft"];
-            var consumedDraft = draft.GetString("agent", "chat") == "chat" && draft.GetString("conversation") == conversation;
+            onReplayInput?.Invoke(message.GetString("id"));
+            var draft = Workspace.RoomInfo["draft"];
+            var consumedDraft = !quickReply && draft.GetString("agent", "chat") == "chat" && draft.GetString("conversation") == conversation;
             if (consumedDraft) Workspace.Chat.Remove("draft");
             PostEnsembleMessage(conversation, message, notifyCharacters: false);
             var request = command.GetString("request");
@@ -431,7 +456,11 @@ public sealed partial class Engine
         if (conversation.Length == 0) throw new ArgumentException("Choose a chat or a character for this notification.");
         lock (hub.SyncRoot)
         {
-            if (command.GetString("_plugin").Length == 0) hub.RequirePlayerParticipation(conversation);
+            if (command.GetString("_plugin").Length == 0)
+            {
+                if (!command.GetBoolean("_hidden_notice")) Workspace.Pacing.RequirePlayerInput();
+                hub.RequirePlayerParticipation(conversation);
+            }
             if (hub.PrivateParticipant(conversation).Length > 0) RequireNoPendingRoomQuestion();
             PostEnsembleMessage(conversation, hub.Post(conversation, "", "system", text));
         }

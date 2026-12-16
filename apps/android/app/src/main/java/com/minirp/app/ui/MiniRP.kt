@@ -15,6 +15,13 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
     val protection = model.turnProtection?.state?.collectAsStateWithLifecycle()?.value
     val (requestingNotifications, authorizeBackgroundTurns) = rememberBackgroundTurnsAuthorization(model)
     BindWorkspacePreviewWindow(model)
+    // Keep launch bindings alive, but never restore navigation or dispatch screen requests before ready.
+    if (!state.ready) {
+        MiniRPTheme(darkTheme) {
+            StorageMigrationScreen(state.storageMigration, state.error, model::retryStorageMigration)
+        }
+        return
+    }
     val background = rememberPresetBackground(model, state)
     WorkspaceEntry(
         showOnboarding = state.showOnboarding,
@@ -25,6 +32,8 @@ fun MiniRP(model: ChatViewModel, darkTheme: Boolean = isSystemInDarkTheme()) {
             FirstRunGuide(state, model, authorizeBackgroundTurns.takeIf { protection != null })
             return@WorkspaceEntry
         }
-        WorkspaceScreen(state, model, appLocale, background, protection, requestingNotifications, authorizeBackgroundTurns)
+        BranchMotionHost(loading = state.busy || state.preparing) {
+            WorkspaceScreen(state, model, appLocale, background, protection, requestingNotifications, authorizeBackgroundTurns)
+        }
     }
 }

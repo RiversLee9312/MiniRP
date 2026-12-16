@@ -8,6 +8,7 @@ public sealed partial class Engine
     {
         if (!ToolTrace.IsEvent(item)) return item;
         var visible = (JsonObject)item.DeepClone();
+        visible.Remove("_measurement");
         visible.Remove(RunTraceJournal.Database);
         visible.Remove(RunTraceJournal.Call);
         ProjectToolTrace(item, visible, preset, null);
@@ -57,6 +58,7 @@ public sealed partial class Engine
         {
             native = BuiltInSkillIds.Tool(tool);
             var skill = legacy ? BuiltInToolCards.Skill(native) : origin!.GetString("skill");
+            if (native == "run") native = skill switch { "Curl" => "curl", "FFmpeg" => "ffmpeg", "FFprobe" => "ffprobe", _ => native };
             if (!string.IsNullOrEmpty(skill) && AgentLanguage.SkillName(skill, locale) is { } label && label != skill)
                 skillTitle = label;
         }
@@ -86,18 +88,18 @@ public sealed partial class Engine
 
     private void RefreshToolTraces(Workspace workspace, string? locale, string? client)
     {
-        if (WebHistory)
+        if (WebHistory || AndroidHistory)
         {
             foreach (var trace in transcriptProjection.ToolTraces(workspace))
                 EmitToolTraceUpdate(trace.Block, trace.Id, trace.Conversation, workspace, locale, client);
             return;
         }
-        void Update(JsonArray blocks, string conversation = "")
+        void Update(IList<JsonNode?> blocks, string conversation = "")
         {
             foreach (var block in blocks.OfType<JsonObject>().Where(item => item.GetString("tool").Length > 0))
                 EmitToolTraceUpdate(block, block.GetString("id"), conversation, workspace, locale, client);
         }
-        Update(workspace.Chat.GetArray("blocks"));
+        Update(workspace.StoredBlocks);
         if (presetConversation is { } preset) Update(preset.Blocks);
         if (activeEnsembleChat.Length > 0 && ensemble is { } room) Update(room.Blocks(activeEnsembleChat), activeEnsembleChat);
     }

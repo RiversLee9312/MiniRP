@@ -9,6 +9,7 @@
     <string name="core_error_prompt">対応するエージェントを選び、16,000文字以内で入力してください。</string>
     <string name="core_error_empty_message">テキストを入力するか、対応する添付ファイルを追加してください。</string>
     <string name="core_error_copilot_unavailable">Copilotを利用できません。</string>
+    <string name="core_error_room_paused">別のメッセージを送信する前に、ルームを再開してください。</string>
     <string name="core_error_interaction_unavailable">このインタラクティブな返信は利用できなくなりました。</string>
     <string name="core_error_interaction_size">インタラクティブな返信のデータが大きすぎます。</string>
     <string name="core_error_preset_setup">チャットを開始する前に、PresetAgentでプリセットの設定を完了してください。</string>

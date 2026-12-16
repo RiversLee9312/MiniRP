@@ -113,6 +113,8 @@ public sealed partial class Engine
             1 => prose[0],
             _ => string.Join("\n\n", prose.Select(content => content.Trim('\r', '\n')))
         };
+        var retry = blocks.Skip(turnStart).LastOrDefault(block => block.GetString("kind") == "user" &&
+            block.GetString("agent") == role && block.GetString("version").Length > 0);
         var end = new JsonObject
         {
             ["id"] = reply ?? JsonValues.NewId(),
@@ -120,13 +122,16 @@ public sealed partial class Engine
             ["agent"] = role,
             ["reply"] = visible,
             ["first_block"] = blocks[turnStart].GetString("id"),
+            ["retry_block"] = retry.GetString("id"),
             ["message_index"] = Workspace.Chat.GetArray("messages").Count,
             ["version"] = role == "preset" ? PresetConversation.Capture(Workspace, sessions[role]) :
                 ConversationVersions.Capture(Workspace, sessions)
         };
         Workspace.StampMessage(end);
         blocks.AddNode(end);
-        Emit((JsonObject)end.DeepClone());
+        var visibleEnd = (JsonObject)end.DeepClone();
+        ProjectRetries(Workspace, visibleEnd, "");
+        Emit(visibleEnd);
     }
 
     private void PreviewSteer(string agent, JsonObject message, string conversation = "") => events.Enqueue(new()
@@ -143,7 +148,8 @@ public sealed partial class Engine
     });
 
     private void RecordInput(string agent, string input, string role, JsonArray attachments, bool checkpoint,
-        JsonObject? openUiAction = null, bool consumeDraft = false, string? blockId = null, bool interjection = false, string? speaker = null)
+        JsonObject? openUiAction = null, bool consumeDraft = false, string? blockId = null, bool interjection = false, string? speaker = null, bool paused = false,
+        Action<JsonObject, JsonObject>? beforePublish = null, Action<string>? onReplayInput = null)
     {
         lock (Workspace.RoomGate)
         {
@@ -153,8 +159,8 @@ public sealed partial class Engine
             var block = new JsonObject { ["id"] = blockId ?? JsonValues.NewId(), ["kind"] = role, ["agent"] = agent, ["content"] = input };
             if (checkpoint)
             {
-                block["version"] = agent == "preset" ? PresetConversation.Capture(Workspace, sessions[agent]) :
-                    ConversationVersions.Capture(Workspace, sessions);
+                block["version"] = agent == "preset" ? PresetConversation.Capture(Workspace, sessions[agent], paused) :
+                    ConversationVersions.Capture(Workspace, sessions, paused: paused);
                 block["message_index"] = messages.Count;
             }
             Workspace.StampMessage(block);
@@ -180,6 +186,7 @@ public sealed partial class Engine
                 block["attachments"] = attachments.DeepClone();
                 message["attachments"] = attachments.DeepClone();
             }
+            beforePublish?.Invoke(block, message);
             if (agent == "preset")
             {
                 lock (presetTraceGate)
@@ -196,6 +203,7 @@ public sealed partial class Engine
                 Workspace.Chat.GetArray("blocks").AddNode(block);
                 Workspace.Save();
             }
+            if (checkpoint) onReplayInput?.Invoke(block.GetString("id"));
             var item = new JsonObject { ["kind"] = role, ["agent"] = agent, ["text"] = input, ["block"] = block.GetString("id"),
                 ["version"] = block.GetString("version"), ["attachments"] = attachments.DeepClone() };
             AgentMessageAttachments.Attach(item);
@@ -203,6 +211,7 @@ public sealed partial class Engine
             item["sent_at_ms"] = block["sent_at_ms"]!.DeepClone();
             if (speaker is not null) item["speaker"] = speaker;
             if (interjection) item["interjection"] = true;
+            ProjectRetries(Workspace, item, "");
             Emit(item);
         }
     }

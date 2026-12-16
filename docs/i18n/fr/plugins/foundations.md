@@ -1,5 +1,17 @@
 # Extensions et Skills
 
+## Ripgrep : recherche et modification
+
+Le motif de recherche et `find` contiennent de 1 à 1 048 576 unités : unités UTF-16 pour le texte, octets pour les données binaires.
+
+Utilisez `await api.Ripgrep.search(options)` et `await api.Ripgrep.replace(options)` avec exactement une source parmi `string`, `blob`, `asset` et `path`. Les positions de texte comptent les unités UTF-16 et les positions binaires les octets. Le MIME du Blob est conservé ; l’hôte vérifie les droits sur les Asset et PathURL.
+
+Pour les fichiers volumineux, cherchez un littéral et transmettez `start`, `end` et `version` au remplacement. ContainerFS traite en flux les modifications par plage et vérifie la version avant publication. Les recherches par expression régulière et les remplacements avec `find` chargent en mémoire les fichiers ordinaires de 128 Mio maximum. Pour les fichiers `.library`, utilisez les clés et JSON Pointer. Une bibliothèque endommagée ne peut pas être modifiée comme texte.
+
+La recherche accepte `pattern`, `regex`, `caseSensitive`, `before`, `after`, `limit`, `offset` et `mode`. Les résultats comprennent `start`, `end` et les captures ; `mode: "files"` renvoie une liste `files` paginée et `fileCount`.
+
+Chaque modification vise l’entrée d’origine : `{start,end,replace?,expect?}` remplace un intervalle semi-ouvert ; des positions égales insèrent et l’absence de remplacement supprime. `{find,replace?,all?}` exige par défaut une correspondance unique. Les expressions régulières utilisent `{find,regex:true,replace,all?}` et acceptent `$1`, `$<name>`, `$&` et `$$`. Les modifications invalides ou conflictuelles échouent au contrôle préalable ; `dryRun` ne publie rien. Un répertoire est entièrement vérifié avant validation atomique fichier par fichier. Une modification concurrente ou une interruption peut laisser les fichiers précédents validés ; l’erreur indique le PathURL en échec.
+
 ## Commencer par un appel
 
 Les extensions se développent en TypeScript et sont compilées en JavaScript à la publication. En Code Mode, les agents utilisent PsychoScript pour appeler les Skills qu’ils ont activés. Les deux types de clients utilisent le même contrat de service.
@@ -24,7 +36,7 @@ Modifiez l’enregistrement `root` du magasin `manifest` dans `manifest.library`
     "description": "Enregistrer et actualiser les rapports.",
     "important": "Ne placez pas d’identifiants dans les rapports.",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@ Chaque service public appartient à un seul Skill. Un service qui fournit unique
 
 ## Migrer depuis une ancienne version
 
-Les anciens champs `skills[].exports`, `skills[].tools`, `agents` et `instructions` empêchent la publication. Convertissez les opérations métier en méthodes de service TypeScript, placez les rôles dans `access.agents` et décrivez les procédures et les paramètres dans la Library de documentation. Appelez chaque méthode directement par son nom, comme `skills["room-status-status"].report({line:"Relève terminée"})`. Le nom est résolu dans le Skill courant.
+Les anciens champs `skills[].exports`, `skills[].tools`, `agents` et `instructions` empêchent la publication. Convertissez les opérations métier en méthodes de service TypeScript, placez les rôles dans `access.agents` et décrivez les procédures et les paramètres dans la Library de documentation. Appelez chaque méthode directement par son nom, comme `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Relève terminée"})`. Le nom est résolu dans le Skill courant.
 
-Lors de la mise à jour d’un paquet signé installé, conservez son identifiant court, son nom de paquet et son certificat de signature. Les anciens paquets restent désactivés jusqu’à leur mise à jour. Après celle-ci, le premier accès via `storage.plugin(scope)` à un périmètre qui utilisait l’ancienne API `db` migre les données de ce périmètre. Ouvrez `data.library` via `containerFS`, puis lisez ou mettez à jour le magasin `entries` via `library` avec les clés d’origine. Les enregistrements migrés contiennent `content`, `revision` et `updatedAt`. L’hôte vérifie la migration avant de basculer et conserve l’ancienne base pour permettre un retour arrière. Le contexte de l’appel détermine `session`, `chat`, `room` et `preset`. Vous pouvez toujours ouvrir séparément la `state.library` existante.
+Lors de la mise à jour d’un paquet signé installé, conservez son identifiant court, son nom de paquet et son certificat de signature. Les anciens paquets restent désactivés jusqu’à leur mise à jour. Après celle-ci, le premier accès via `api.Storage.getContainer("plugin", scope)` à un périmètre qui utilisait l’ancienne API `db` migre les données de ce périmètre. Ouvrez `data.library` via `api.ContainerFS`, puis lisez ou mettez à jour le magasin `entries` via `api.Library` avec les clés d’origine. Les enregistrements migrés contiennent `content`, `revision` et `updatedAt`. L’hôte vérifie la migration avant de basculer et conserve l’ancienne base pour permettre un retour arrière. Le contexte de l’appel détermine `session`, `chat`, `room` et `preset`. Vous pouvez toujours ouvrir séparément la `state.library` existante.
 
 Pour renvoyer des ressources autorisées, listez dans `assetResults` les méthodes qui renvoient un AssetURL ou un tableau d’AssetURL. L’hôte vérifie les ressources renvoyées et rend les ressources d’entrée accessibles seulement pendant l’appel courant. Pour renvoyer un fichier de stockage d’extension encore ouvert, son descripteur doit disposer de `read` et de `ownership`. Avant la fin de l’appel, l’hôte copie le contenu dans un instantané en lecture seule. L’agent courant peut le lire pendant sept jours. Les sorties temporaires produites par Media ou Network peuvent être renvoyées de la même manière. Les fichiers du conteneur de travail et les fichiers gérés par l’hôte ne peuvent pas être délégués ainsi.
 
@@ -44,13 +56,18 @@ Pour afficher des cartes, utilisez des noms de méthodes comme clés de `display
 
 ## Définir les accès
 
-- `access.plugins` accepte `"same-signer"`, une paire `{packageName, signer}` précise et la valeur explicite `"*"`. L’empreinte de signature est une valeur SHA-256 de 64 chiffres hexadécimaux.
+- `access.plugins` accepte `private`, `protected`, `public` et un `{packageName, signer}` précis. signer est l’empreinte SHA-256 hexadécimale à 64 chiffres du certificat. L’ancien `*` signifie public. `same-signer` applique l’ancienne comparaison seulement si aucune partie ne précise de groupe ; sinon, le groupe doit aussi correspondre.
+- `access.visibility` ajoute une restriction : `private` limite au propriétaire, `protected` exige le même groupe de confiance et `public` exige toujours l’autorisation du rôle ou plugin, la portée du preset et les droits sur la ressource.
+- Le `groupId` du plugin utilise un domaine inversé et vaut par défaut le nom du paquet. L’hôte vérifie les empreintes et refuse un même groupe signé par un autre certificat. Un preset peut déclarer un groupe de même format, fiable uniquement dans ce preset ; par défaut son UUID l’isole. Copier un preset ou reprendre un nom ne donne pas les droits du groupe. `base` est réservé.
+- Les méthodes reçoivent `(input, api)`. `api.Harness.selfUUID` et `callerUUID` identifient le sujet courant et l’appelant direct ; `execution` et `callerExecution` identifient leurs exécutions. Utilisez `await api.Harness.getCaller()` ou `await api.Harness.getExecution(id)` pour consulter l’exécution actuelle ou directement en amont. Les appels imbriqués n’héritent pas des droits plus en amont. Un UUID n’est pas un justificatif.
 - `access.agents` énumère les rôles d’agent. En l’absence du champ, les agents ne voient pas le Skill. Un agent doit avoir un rôle de la liste et activer le Skill pour l’utiliser.
 - Les deux groupes peuvent être combinés. L’environnement d’exécution vérifie aussi la signature, l’état d’installation et le périmètre du préréglage. Le passage d’un AssetURL reste soumis aux règles d’accès de l’Asset.
 
 ## Trouver et utiliser un Skill depuis une extension
 
 Le service déclare ses Actions comme des méthodes qui renvoient des Promises et ses flux comme des champs en lecture seule. Importez explicitement `AsyncIterable` depuis le SDK. Ses seules méthodes sont `current()` et `next()`. Les adaptateurs Flow du SDK implémentent le protocole standard d’itération asynchrone.
+
+L’hôte recherche les littéraux texte en flux avec options de casse, de contexte et de pagination ; les lignes de contexte très longues restent en mémoire. Les recherches par expression régulière et les remplacements restent soumis à la limite par ressource. La syntaxe est de type JavaScript, avec de possibles différences dans certains cas limites entre l’hôte et l’exécution locale.
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ L’extension émettrice implémente `report` dans `globalThis.services.reports`
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Relève terminée" })
 ```
 
-L’extension consommatrice obtient le même Stub via `api.actions.stub<Reports>(service)` ou `await api.skills.open<Reports>(skill.url)`. Utilisez `async` et `await` pour traiter les résultats et les erreurs des Actions.
+L’extension consommatrice obtient le même Stub via `api.Actions.stub<Reports>(service)` ou `await api.Skills.open<Reports>(skill.url)`. Utilisez `async` et `await` pour traiter les résultats et les erreurs des Actions.
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "Relève terminée" })
@@ -86,7 +103,7 @@ const after = await update
 ## Choisir le type de consommation
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "Relève terminée") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` reçoit les nouvelles valeurs à partir de la première demande de l’élément suivant. Il conserve les doublons et ne rejoue pas l’état courant. Chaque itérateur dispose d’un tampon de 64 valeurs et abandonne la plus ancienne lorsqu’il est plein.
 - Quittez la lecture avec `break` ou avec `return()` sur l’itérateur. L’hôte libère les lecteurs restants à la fin d’un appel d’extension ou d’une exécution d’`exec`. Un flux à chaud ne se termine pas seul.
 
-Après l’activation du Skill, les agents utilisent les mêmes champs et le même Stub. Dans Code Mode, utilisez `hooks.stateFlow` et `hooks.sharedFlow`. Pour recevoir des notifications entre les tours, abonnez-vous ou désabonnez-vous explicitement via le Skill communications. Les notifications et l’état courant sont gérés séparément.
+Après l’activation du Skill, les agents utilisent les mêmes champs et le même Stub. Dans Code Mode, utilisez `api.Hooks.stateFlow` et `api.Hooks.sharedFlow`. Pour recevoir des notifications entre les tours, abonnez-vous ou désabonnez-vous explicitement via le Skill `api.Hooks`. Les notifications et l’état courant sont gérés séparément.
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// Pour se désabonner, appeler await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// Pour se désabonner, appeler await api.Hooks.unwatch(reports.ready)
 ```
+
+## Distinguer les variantes des paramètres et des résultats
+
+Déclarez de 2 à 32 variantes d’objet dans une seule signature de méthode. Donnez à chaque variante un champ obligatoire exclusif ou utilisez un champ obligatoire commun avec une valeur littérale distincte par variante.
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+Les plugins et Code Mode utilisent le même contrat. Les champs obligatoires manquants, les mélanges de variantes et les champs supplémentaires sont refusés. Les URL indiquent le type de ressource sans accorder de droits. Transmettez les données binaires directement sous forme de Blob, Uint8Array ou ArrayBuffer.
 
 ## Abonnements statiques
 
@@ -126,15 +157,18 @@ Vous pouvez aussi associer les événements du cycle de vie de l’hôte, via `a
 La Library de documentation doit contenir une description non vide dans l’enregistrement `root` du magasin `documentation`, par exemple `{"body":"L’événement ready avertit les abonnés après une actualisation."}`. Placez-y les instructions d’usage, les contraintes et les exemples. À la publication, l’hôte écrit l’interface TypeScript, JSDoc et les références aux Hooks dans `methods` de la copie signée et conserve les autres magasins de l’auteur. Réservez `methods` au compilateur. Recherchez les entrées RPC par le nom de la méthode et les Hooks par des clés telles que `event:ready`.
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-L’agent appelle d’abord `activate_skill`, puis utilise `await inspect_skill(id)` dans son prochain `exec` pour obtenir l’URL de la documentation. `skills.library.transaction` permet de lire les enregistrements nécessaires. Seuls les méta-Skills skill-management et codemode fournissent des outils au modèle.
+L’agent appelle d’abord `activateSkill`, puis utilise `await api.Skills.inspect(id)` dans son prochain `exec` pour obtenir l’URL de la documentation. `api.Library.openDB` permet de lire les enregistrements nécessaires. Seuls les méta-Skills skill-management et codemode fournissent des outils au modèle.
 
 Consultez aussi le [répertoire des Skills intégrés](host-skills.md), les [fichiers et Libraries](library.md) et les [instructions d’empaquetage et de vérification](packaging.md).
 

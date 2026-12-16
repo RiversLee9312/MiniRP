@@ -54,7 +54,74 @@ internal sealed partial class EnsembleConversation
         lock (SyncRoot) return ListChats(ActiveChats);
     }
 
+    // Only the player-facing catalog carries previews. Keep plugin and agent
+    // directory queries free of message contents and private debugging traffic.
+    internal JsonArray PlayerOverview()
+    {
+        lock (SyncRoot)
+        {
+            var chats = ActiveChats.OfType<JsonObject>().ToArray();
+            var result = ListChats(chats);
+            for (var i = 0; i < chats.Length; i++)
+            {
+                var chat = chats[i];
+                if (!chat.GetObject("members").ContainsKey(PlayerId)) continue;
+                var item = result[i]!.AsObject();
+                item["avatar"] = ChatAvatars.Entry(chat);
+                if (chat.GetString("group") == PrivateGroup || !IsPresent(chat, PlayerId)) continue;
+                item["bubble_eligible"] = true;
+                var recent = new JsonArray();
+                var messages = chat.GetArray("messages");
+                for (var j = messages.Count - 1; j >= 0 && recent.Count < 5; j--)
+                    if (messages[j] is JsonObject message && !message.GetBoolean("_harness_hidden") &&
+                        message.GetString("id").Length > 0)
+                        recent.Insert(0, Preview(message));
+                item["recent_messages"] = recent;
+            }
+            return result;
+        }
+
+        static JsonNode Preview(JsonObject message)
+        {
+            var text = message.GetString("content");
+            if (text.Length > 360) text = text[..(char.IsHighSurrogate(text[358]) ? 358 : 359)] + "…";
+            return new JsonObject
+            {
+                ["id"] = message.GetString("id"), ["role"] = message.GetString("role"),
+                ["participant"] = message.GetString("participant"), ["speaker"] = message.GetString("speaker"),
+                ["content"] = text
+            };
+        }
+    }
+
+    internal JsonObject? PlayerAvatar(string id)
+    {
+        lock (SyncRoot) return IsMember(id, PlayerId) ? ChatAvatars.Entry(Chat(id)) : null;
+    }
+
     public JsonArray ListArchived() => ListChats(ArchivedChats.Reverse());
+
+    internal JsonArray PlayerArchive()
+    {
+        lock (SyncRoot)
+        {
+            var chats = ArchivedChats.OfType<JsonObject>().Reverse().ToArray();
+            var result = ListChats(chats);
+            for (var i = 0; i < chats.Length; i++)
+                if (chats[i].GetObject("members").ContainsKey(PlayerId))
+                    result[i]!["avatar"] = ChatAvatars.Entry(chats[i]);
+            return result;
+        }
+    }
+
+    internal JsonObject? ArchivedAvatar(string scene)
+    {
+        lock (SyncRoot)
+        {
+            var chat = ArchivedChats.OfType<JsonObject>().FirstOrDefault(item => item.GetString("id") == scene);
+            return chat is not null && chat.GetObject("members").ContainsKey(PlayerId) ? ChatAvatars.Entry(chat) : null;
+        }
+    }
 
     public JsonArray ArchivedBlocks(string id) => Find(ArchivedChats, id, "archived chat").GetArray("blocks");
 
@@ -155,14 +222,21 @@ internal sealed partial class EnsembleConversation
     }
 
     public IEnumerable<(string Chat, JsonObject Block)> CharacterTrace(string participant) =>
+        MemberHistory(participant).TakeLast(120);
+
+    internal IEnumerable<JsonObject> RoomHistory() => ActiveChats.Concat(ArchivedChats)
+        .SelectMany(chat => chat.GetArray("blocks").OfType<JsonObject>())
+        .Concat(data.GetObject("opening_traces").SelectMany(pair => (pair.Value as JsonArray ?? []).OfType<JsonObject>()))
+        .Concat(Agents.SelectMany(member => RoomTraceBlocks(member.GetString("id"), create: false).OfType<JsonObject>()));
+
+    internal IEnumerable<(string Chat, JsonObject Block)> MemberHistory(string participant) =>
         data.GetObject("opening_traces").GetArray(participant).Concat(RoomTraceBlocks(participant, create: false))
         .OfType<JsonObject>().Select(block => (Chat: "", Block: block))
         .Concat(Chats.Concat(ArchivedChats).OfType<JsonObject>()
             .SelectMany(chat => chat.GetArray("blocks").OfType<JsonObject>()
                 .Where(block => block.GetString("participant") == participant && !IsMessage(block))
                 .Select(block => (Chat: chat.GetString("id"), Block: block))))
-        .OrderBy(item => item.Block.GetInt32("_trace_order"))
-        .TakeLast(120);
+        .OrderBy(item => item.Block.GetInt32("_trace_order"));
 
     public void OrderTrace(JsonObject block)
     {
@@ -276,6 +350,8 @@ internal sealed partial class EnsembleConversation
         if (chat.GetString("group") != PrivateGroup)
             world.Chat.GetArray("messages").AddNode(new JsonObject { ["role"] = role, ["agent"] = "chat", ["content"] = text });
         var stored = (JsonObject)item.DeepClone();
+        if (role == "assistant" && AgentSession.RoomMeasurement is { } request)
+            stored["_measurement"] = request.DeepClone();
         chat.GetArray("blocks").AddNode(stored);
         var version = before ?? (role == "assistant" ? captureVersion?.Invoke(AgentSession.CheckpointAfterRoomPost(chatId, item.GetString("id"))) : null);
         if (version != null) {

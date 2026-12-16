@@ -271,6 +271,41 @@ class TraceInteractionTest {
     }
 
     @Test
+    fun remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader() {
+        fun page(start: Int) = List(80) { TraceBlock("row-${start + it}", user = true, content = "Row ${start + it}") }
+        lateinit var list: LazyListState
+        val requested = mutableListOf<String>()
+        compose.setContent {
+            list = rememberLazyListState(initialFirstVisibleItemIndex = Int.MAX_VALUE)
+            var blocks by remember { mutableStateOf(page(160)) }
+            var cursor by remember { mutableStateOf<String?>("80") }
+            MaterialExpressiveTheme {
+                TraceLog(blocks, expandThoughts = false, list = list, historyKey = "room",
+                    olderCursor = cursor, loadOlder = { before ->
+                        requested.add(before)
+                        kotlinx.coroutines.yield()
+                        blocks = page(before.toInt()) + blocks
+                        cursor = if (before == "80") "0" else null
+                    })
+            }
+        }
+        compose.onNodeWithText("Row 239").assertIsDisplayed()
+        compose.waitUntil(5000) { list.layoutInfo.totalItemsCount == 81 }
+        for (start in listOf(160, 80)) {
+            compose.runOnIdle { list.requestScrollToItem(0) }
+            compose.waitUntil(5000) { list.layoutInfo.totalItemsCount == 321 - start }
+            compose.runOnIdle {
+                // Content padding may also expose the preceding row above the scroll anchor.
+                assertEquals("message:row-$start", list.layoutInfo.visibleItemsInfo.first { it.index == list.firstVisibleItemIndex }.key)
+                assertEquals(0, list.firstVisibleItemScrollOffset)
+            }
+        }
+        compose.runOnIdle { list.requestScrollToItem(0) }
+        compose.onNodeWithText("Row 0").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf("80", "0"), requested) }
+    }
+
+    @Test
     fun longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader() {
         val blocks = List(240) {
             if (it == 0) TraceBlock("turn-0", content = "**History turn 0**", deferredMarkdown = true)
@@ -1116,7 +1151,7 @@ class TraceInteractionTest {
         }
         compose.onAllNodesWithText(running).assertCountEquals(1)
         val search = TraceBlock("search", tool = "search", running = true)
-        val done = TraceBlock("fetch", "SearchAgent", tool = "real_fetch", result = "Done")
+        val done = TraceBlock("fetch", "SearchAgent", tool = "realFetch", result = "Done")
         compose.runOnIdle { state.value = state.value.copy(blocks = listOf(user, search, done)) }
         compose.onAllNodesWithText(running).assertCountEquals(1)
         compose.runOnIdle {

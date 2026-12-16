@@ -33,7 +33,6 @@ public sealed class ConversationFlowTests
         const string partial = "The scene starts from an empty station.";
         await using var engine = new Engine(NewRoot());
         Configure(engine);
-        var savedSubtitle = engine.Workspace.Config.GetString("subtitle");
         using var scripts = new MiniRP.Desktop.PluginScripts();
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = input, ["editor_turn"] = true });
         void Reply(JsonObject request, JsonObject delta, bool done)
@@ -50,7 +49,7 @@ public sealed class ConversationFlowTests
             {
                 ["id"] = "draft-change", ["index"] = 0, ["type"] = "function",
                 ["function"] = new JsonObject { ["name"] = "exec",
-                    ["arguments"] = PresetScript.Edit("doc.subtitle = 'A staged subtitle';").ToJsonString() }
+                    ["arguments"] = PresetScript.Edit("doc.subtitle = 'A committed subtitle';").ToJsonString() }
             })
         }, done: true);
         Reply(await Wait(engine, "http_request", scripts), new() { ["content"] = partial }, done: false);
@@ -59,7 +58,7 @@ public sealed class ConversationFlowTests
         await Wait(engine, "cancelled");
         engine.Dispatch(new() { ["op"] = "open_preset" });
         var reopened = await Wait(engine, "preset_opened");
-        Assert.AreEqual(savedSubtitle, reopened.GetObject("config").GetString("subtitle"));
+        Assert.AreEqual("A committed subtitle", reopened.GetObject("config").GetString("subtitle"));
         CollectionAssert.AreEqual(new[] { input, firstReply, partial }, reopened.GetArray("blocks")
             .Select(item => item.GetString("content")).Where(text => text.Length > 0).ToArray());
 
@@ -69,8 +68,8 @@ public sealed class ConversationFlowTests
         }, "The station light came on.");
         var prompt = JsonValues.ParseObject(events.Single(item => item.GetString("kind") == "http_request")
             .GetString("body")).GetArray("messages");
-        Assert.IsFalse(prompt.Any(item => item.GetString("tool_call_id") == "draft-change" ||
-            item.GetArray("tool_calls").Any(call => call.GetString("id") == "draft-change")));
+        Assert.HasCount(1, prompt.Where(item => item.GetString("tool_call_id") == "draft-change").ToArray());
+        Assert.AreEqual("A committed subtitle", engine.Workspace.Config.GetString("subtitle"));
         CollectionAssert.AreEqual(new[] { input, firstReply, partial, "Continue the scene." }, prompt
             .Where(item => item.GetString("role") is "user" or "assistant")
             .Select(item => item.GetString("content")).Where(text => text.Length > 0).ToArray());
@@ -86,7 +85,7 @@ public sealed class ConversationFlowTests
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Original" });
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Before world turn" }, "Before world reply.");
         await Run(engine, scripts, new() { ["op"] = "message", ["text"] = "Before chat turn" },
-            "activate_search", "search_before", "submit_search_results", "Before chat reply.");
+            "activate_search", "search_before", "submitSearchResults", "Before chat reply.");
         await Write(engine, "env", "fact", "before");
         await Write(engine, "search", "query", "before");
         var turn = await Run(engine, new() { ["op"] = "message", ["text"] = "Continue the story" }, "Reply");
@@ -95,7 +94,7 @@ public sealed class ConversationFlowTests
 
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Update the world" }, "add_fact", "Added.");
         await Run(engine, scripts, new() { ["op"] = "message", ["text"] = "After chat turn" },
-            "activate_search", "search_after", "submit_search_results", "After chat reply.");
+            "activate_search", "search_after", "submitSearchResults", "After chat reply.");
         await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Shared preset edit" }, "Preset updated.");
         await Write(engine, "env", "fact", "after", 1);
         await Write(engine, "search", "query", "after", 1);
@@ -115,14 +114,14 @@ public sealed class ConversationFlowTests
         Assert.AreEqual("before", await Read(engine, "env", "fact"));
         Assert.AreEqual("before", await Read(engine, "search", "query"));
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
-        var branchChat = await Read(engine, "chat", "_context/history");
+        var branchChat = ReadHistory(engine, "chat");
         StringAssert.Contains(branchChat, "Before chat reply.");
         Assert.IsFalse(branchChat.Contains("After chat turn", StringComparison.Ordinal));
         Assert.IsFalse(branchChat.Contains("Continue the story", StringComparison.Ordinal));
-        var branchEnv = await Read(engine, "env", "_context/history");
+        var branchEnv = ReadHistory(engine, "env");
         StringAssert.Contains(branchEnv, "Before world turn");
         Assert.IsFalse(branchEnv.Contains("Update the world", StringComparison.Ordinal));
-        var branchSearch = await Read(engine, "search", "_context/history");
+        var branchSearch = ReadHistory(engine, "search");
         StringAssert.Contains(branchSearch, "before checkpoint");
         Assert.IsFalse(branchSearch.Contains("after checkpoint", StringComparison.Ordinal));
         await Write(engine, "env", "fact", "branch only", 1);
@@ -134,8 +133,8 @@ public sealed class ConversationFlowTests
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId, ["id"] = original });
         Assert.AreEqual("after", await Read(engine, "env", "fact"));
         Assert.AreEqual("after", await Read(engine, "search", "query"));
-        StringAssert.Contains(await Read(engine, "search", "_context/history"), "after checkpoint");
-        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single()!.ToString());
+        StringAssert.Contains(ReadHistory(engine, "search"), "after checkpoint");
+        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single().GetString("body"));
         Assert.AreEqual("same preset", await Read(engine, "preset", "shared"));
     }
 
@@ -166,7 +165,7 @@ public sealed class ConversationFlowTests
         Assert.AreNotEqual(original, engine.Workspace.ChatId);
         Assert.AreEqual(0, engine.Workspace.State.GetArray("canon").Count);
         Assert.AreEqual("first", await Read(engine, "chat", "result"));
-        var history = await Read(engine, "chat", "_context/history");
+        var history = ReadHistory(engine, "chat");
         StringAssert.Contains(history, "**First result**");
         Assert.IsFalse(history.Contains("Later input", StringComparison.Ordinal));
         var blocks = loaded.GetObject("chat").GetArray("blocks");
@@ -198,8 +197,8 @@ public sealed class ConversationFlowTests
         var after = (await Run(engine, new() { ["op"] = "branch", ["chat"] = original, ["agent"] = "env",
             ["block"] = reply, ["mode"] = "reply" })).Single(IsLoaded);
         Assert.IsNull(after["draft"]);
-        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single()!.ToString());
-        StringAssert.Contains(await Read(engine, "env", "_context/history"), "Fact added.");
+        Assert.AreEqual("new fact", engine.Workspace.State.GetArray("canon").Single().GetString("body"));
+        StringAssert.Contains(ReadHistory(engine, "env"), "Fact added.");
     }
 
     [TestMethod]
@@ -255,7 +254,7 @@ public sealed class ConversationFlowTests
             .Select(item => JsonValues.ParseObject(item.GetString("body"))).First(body => body.GetString("model") == "env-fixture");
         StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat subject");
         StringAssert.Contains(JsonValues.Serialize(titleRequest.GetArray("messages")), "Chat answer");
-        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(titleRequest, "set_room_title"));
+        Assert.IsTrue(ExtensionTestFixtures.HasSkillInBody(titleRequest, "world-state"));
         Assert.AreEqual("A good title", engine.Workspace.Chat.GetString("name"));
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Manual title" });
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Follow-up" }, "env_title", "Preserved the title.");
@@ -329,19 +328,21 @@ public sealed class ConversationFlowTests
         Configure(engine);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
         await Run(engine, new() { ["op"] = "save_search_mode", ["enabled"] = false });
-        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "virtual_search", "I checked the cache.");
+        var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "read_cache", "I checked the cache.");
         var requests = events.Where(item => item.GetString("kind") == "http_request").Select(item => JsonValues.ParseObject(item.GetString("body"))).ToArray();
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" },
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" },
             requests[0].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
-        foreach (var tool in new[] { "search", "open_url", "real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page" })
+        foreach (var tool in new[] { "search", "openUrl", "realSearch", "realFetch" })
             Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
-        foreach (var tool in new[] { "submit_search_results", "submit_page", "fail_request", "finish_search", "finish_fetch" })
+        foreach (var tool in new[] { "virtual_search", "cache_search_results", "cache_page", "submitSearchResults", "submitPage", "failRequest", "finishSearch", "finishFetch" })
             Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[0], tool), tool);
         var prompt = requests[0].GetArray("messages")[0].GetString("content");
         StringAssert.Contains(prompt, "search-full");
         Assert.IsFalse(prompt.Contains("direct-research", StringComparison.Ordinal));
         Assert.IsTrue(requests.All(request => request.GetString("model") != "search-fixture"));
-        Assert.IsTrue(events.Any(item => item.GetString("agent") == "ChatAgent" && item.GetString("name") == "virtual_search"));
+        Assert.IsTrue(requests.Length >= 2);
+        var cacheRead = requests[1].GetArray("messages").Last(item => item.GetString("role") == "tool");
+        Assert.AreEqual("0", cacheRead.GetString("content"));
     }
 
     [TestMethod]
@@ -376,7 +377,7 @@ public sealed class ConversationFlowTests
         var chat = engine.Workspace.ChatId;
         await Run(engine, new() { ["op"] = "rename", ["name"] = "Transcript fixture" });
         await Run(engine, new() { ["op"] = "message", ["text"] = "第一行\nSecond line" },
-            "checkpoint_note", "Chat answer");
+            "checkpoint_note", "activate_assets", "fixture_asset", "Chat answer");
         await Run(engine, new() { ["op"] = "message", ["agent"] = "env", ["text"] = "World question" }, "World answer");
         await Run(engine, new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Preset question" }, "Preset answer");
 
@@ -385,7 +386,7 @@ public sealed class ConversationFlowTests
         Assert.AreEqual(chat, normal[0].GetString("chat"));
         Assert.AreEqual("第一行\nSecond line", normal[1].GetString("content"));
         Assert.AreEqual("user", normal[1].GetString("role"));
-        Assert.IsTrue(normal.Any(row => row.GetString("tool") == "db_write" && row.GetString("type") == "tool"));
+        Assert.IsTrue(normal.Any(row => row.GetString("type") == "tool"));
         Assert.IsFalse(normal.Any(row => row.GetString("content") is "World answer" or "Preset answer"));
         Assert.AreEqual("World answer", (await Export("env")).Last().GetString("content"));
         Assert.AreEqual("Preset answer", (await Export("preset")).Last().GetString("content"));
@@ -511,6 +512,153 @@ public sealed class ConversationFlowTests
     }
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "minirp-flow-" + Guid.NewGuid().ToString("N"));
+    [TestMethod]
+    [DataRow("chat")]
+    [DataRow("env")]
+    [DataRow("preset")]
+    public async Task RetryBranchesBeforeTheUserMessageAndReplaysItExactlyOnce(string role)
+    {
+        await using var engine = new Engine(NewRoot());
+        Configure(engine);
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        var parent = engine.Workspace.ChatId;
+        var original = engine.Workspace.PresetId;
+        var events = await Run(engine, new() { ["op"] = "message", ["agent"] = role, ["text"] = "Unique initial request" }, "Parent answer");
+        var first = events.Single(item => item.GetString("kind") == "user").GetString("block");
+        var owners = new List<string> { role == "preset" ? original : parent };
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var input = events.Single(item => item.GetString("kind") == "user").GetString("block");
+            events = await Run(engine, new() { ["op"] = "branch", ["preset"] = engine.Workspace.PresetId,
+                ["agent"] = role, ["mode"] = "replay", ["chat"] = engine.Workspace.ChatId, ["block"] = input }, "Child answer");
+            var request = events.Single(item => item.GetString("kind") == "http_request");
+            var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+            Assert.AreEqual(1, messages.Count(message => message.GetString("content") == "Unique initial request"));
+            Assert.IsFalse(messages.Any(message => message.GetString("content") is "Parent answer" or "Child answer"));
+            if (role == "preset") Assert.AreNotEqual(original, engine.Workspace.PresetId);
+            else Assert.AreNotEqual(parent, engine.Workspace.ChatId);
+            owners.Add(role == "preset" ? engine.Workspace.PresetId : engine.Workspace.ChatId);
+            foreach (var kind in new[] { "user", "reply_end" })
+            {
+                var row = events.Single(e => e.GetString("kind") == kind);
+                Assert.AreEqual(attempt + 1, row.GetInt32("retry_index"));
+                CollectionAssert.AreEqual(owners, row.GetArray("retry_branches").Select(id => id!.ToString()).ToList());
+            }
+        }
+        async Task Switch(string block, int position)
+        {
+            var result = await Run(engine, new() { ["op"] = "branch", ["preset"] = engine.Workspace.PresetId,
+                ["agent"] = role, ["mode"] = "switch", ["chat"] = engine.Workspace.ChatId, ["block"] = block, ["target"] = owners[position] });
+            Assert.IsFalse(result.Any(e => e.GetString("kind") is "user" or "http_request" or "reply_end"));
+            Assert.AreEqual(owners[position], role == "preset" ? engine.Workspace.PresetId : engine.Workspace.ChatId);
+            var restored = result.SelectMany(e => (role == "preset" ? e : e.GetObject("chat")).GetArray("blocks")).First(e => e.GetString("kind") == "user");
+            Assert.AreEqual(position, restored.GetInt32("retry_index"));
+            Assert.AreEqual(3, restored.GetArray("retry_branches").Count);
+        }
+        await Switch(events.Single(e => e.GetString("kind") == "reply_end").GetString("id"), 0);
+        await Switch(first, 2);
+        var current = engine.Workspace.ChatId;
+        var preset = engine.Workspace.PresetId;
+        var last = events.Single(e => e.GetString("kind") == "user").GetString("block");
+        foreach (var (id, target) in new[] { (last, WorkspaceIds.New()), (first, owners[0]), (last, owners[2]) })
+        {
+            engine.Dispatch(new() { ["op"] = "branch", ["preset"] = preset, ["chat"] = current, ["agent"] = role,
+                ["mode"] = "switch", ["block"] = id, ["target"] = target });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!engine.Poll().Any(e => e.GetString("kind") == "error")) await Task.Delay(10, timeout.Token);
+            Assert.AreEqual(current, engine.Workspace.ChatId);
+            Assert.AreEqual(preset, engine.Workspace.PresetId);
+        }
+    }
+
+    [TestMethod]
+    public void RetryBranchesAreLocalOrderedAndIsolatedAfterRestartAndDeletion()
+    {
+        var workspace = new Workspace(NewRoot());
+        var preset = workspace.InitialPreset().Id;
+        var a = new WorkspaceCatalog.RetryPoint(preset, WorkspaceIds.New(), "chat", WorkspaceIds.New(), "source");
+        var b = a with { Owner = WorkspaceIds.New(), Block = "second" };
+        var c = a with { Owner = WorkspaceIds.New(), Block = "third" };
+        using (var index = new WorkspaceCatalog(workspace))
+        {
+            index.LinkRetry(a, b.Owner, b.Block);
+            index.LinkRetry(b, c.Owner, c.Block);
+            index.LinkRetry(a, b.Owner, b.Block);
+        }
+        using var reopened = new WorkspaceCatalog(workspace);
+        CollectionAssert.AreEqual(new[] { a.Owner, b.Owner, c.Owner }, reopened.Variants(b));
+        foreach (var invalid in new[] { a with { Scope = WorkspaceIds.New() }, a with { Agent = "env" },
+            a with { Scene = "" }, a with { Block = b.Block }, a with { Owner = b.Owner } })
+            Assert.AreEqual(0, reopened.Variants(invalid).Length);
+        reopened.RemoveChat(preset, a.Owner);
+        CollectionAssert.AreEqual(new[] { b.Owner, c.Owner }, reopened.Variants(c));
+        reopened.RemovePreset(preset);
+        Assert.AreEqual(0, reopened.Variants(c).Length);
+    }
+
+    [TestMethod]
+    public async Task RetryBranchSwitchRestoresOnlyTheEnsembleSceneAndNeverReposts()
+    {
+        var root = NewRoot();
+        var preset = ExtensionTestFixtures.WriteEnsemblePreset(root);
+        var fixture = new Workspace(root, seedDefaultPreset: false);
+        fixture.Select(preset, null);
+        var hub = new EnsembleConversation(fixture);
+        var scene = hub.List().First(chat => chat.GetString("name") == "Bridge").GetString("id");
+        fixture.Chat.GetObject("ensemble")["disabled_characters"] = new JsonObject { ["ada"] = true, ["bryn"] = true };
+        if (!hub.PlayerCanRead(scene)) hub.ChangePresence(hub.PlayerId, scene, true, "", _ => { });
+        fixture.Save();
+        await using var engine = new Engine(root, seedDefaultPreset: false);
+        await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = fixture.ChatId });
+        engine.Dispatch(new() { ["op"] = "message", ["chat"] = fixture.ChatId, ["preset"] = preset,
+            ["agent"] = "chat", ["conversation"] = scene, ["text"] = "Open the hatch." });
+        var input = (await Wait(engine, "ensemble_message")).GetObject("item");
+        var replayed = await Run(engine, new() { ["op"] = "branch", ["chat"] = fixture.ChatId, ["preset"] = preset,
+            ["agent"] = "chat", ["conversation"] = scene, ["mode"] = "replay", ["block"] = input.GetString("id") });
+        var child = replayed.Single(row => row.GetString("kind") == "ensemble_message").GetObject("item");
+        Assert.AreEqual(1, child.GetInt32("retry_index"));
+        var restored = await Run(engine, new() { ["op"] = "branch", ["chat"] = engine.Workspace.ChatId, ["preset"] = preset,
+            ["agent"] = "chat", ["conversation"] = scene, ["mode"] = "switch", ["target"] = fixture.ChatId, ["block"] = child.GetString("id") });
+        Assert.AreEqual(fixture.ChatId, engine.Workspace.ChatId);
+        Assert.IsFalse(restored.Any(row => row.GetString("kind") == "ensemble_message"));
+        var loaded = restored.Single(row => row.GetString("kind") == "ensemble_chat_loaded" && row.GetString("conversation") == scene);
+        var original = loaded.GetArray("blocks").Single(block => block.GetString("content") == "Open the hatch.");
+        Assert.AreEqual(input.GetString("id"), original.GetString("id"));
+        Assert.AreEqual(2, original.GetArray("retry_branches").Count);
+    }
+
+    [TestMethod]
+    public async Task RetryBranchNavigationCannotBeInjectedByImportedTranscriptFields()
+    {
+        var root = NewRoot();
+        var workspace = new Workspace(root);
+        var preset = workspace.InitialPreset().Id;
+        workspace.Select(preset, null);
+        var other = workspace.ChatId;
+        workspace.Save();
+        workspace.Select(preset, null);
+        var owner = workspace.ChatId;
+        Assert.AreNotEqual(other, owner);
+        var block = JsonValues.NewId();
+        workspace.Chat["blocks"] = new JsonArray(new JsonObject
+        {
+            ["kind"] = "user", ["id"] = block, ["agent"] = "chat", ["content"] = "Synthetic input",
+            ["version"] = JsonValues.NewId(), ["retry_index"] = 0,
+            ["retry_branches"] = new JsonArray(JsonValue.Create(owner), JsonValue.Create(other))
+        });
+        workspace.Save();
+        await using var engine = new Engine(root);
+        var loaded = await Run(engine, new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = owner });
+        var input = loaded.Single(IsLoaded).GetObject("chat").GetArray("blocks").OfType<JsonObject>()
+            .Single(row => row.GetString("id") == block);
+        Assert.IsFalse(input.ContainsKey("retry_branches") || input.ContainsKey("retry_index"));
+        engine.Dispatch(new() { ["op"] = "branch", ["mode"] = "switch", ["preset"] = preset, ["chat"] = owner,
+            ["agent"] = "chat", ["block"] = block, ["target"] = other });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!engine.Poll().Any(e => e.GetString("kind") == "error")) await Task.Delay(10, timeout.Token);
+        Assert.AreEqual(owner, engine.Workspace.ChatId);
+    }
+
     private static bool IsLoaded(JsonNode? item) => item.GetString("kind") == "loaded";
     private static void Configure(Engine engine, string protocol = "openai")
     {
@@ -519,6 +667,13 @@ public sealed class ConversationFlowTests
         {
             ["env"] = Model("env-fixture", "openai"), ["search"] = Model("search-fixture", "openai")
         } });
+    }
+
+    // Verify the exact branch image without exposing internal records via the host inspector.
+    private static string ReadHistory(Engine engine, string role)
+    {
+        using var snapshot = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, role));
+        return snapshot.Get("_context/history") ?? throw new AssertFailedException("Missing conversation history.");
     }
 
     private static async Task Write(Engine engine, string role, string key, string body, int revision = 0) =>
@@ -589,14 +744,16 @@ public sealed class ConversationFlowTests
                     var text = responses[response];
                     var tool = text switch
                     {
-                        "activate_search" => ("activate_skill", """{"name":"web-research"}"""),
+                        "activate_search" => ("activateSkill", """{"name":"search-full"}"""),
+                        "activate_assets" => ("activateSkill", """{"name":"assets"}"""),
+                        "fixture_asset" => ("create_asset", """{"name":"fixture.txt","text":"Synthetic trace"}"""),
                         "search_before" => ("search", """{"query":"before checkpoint"}"""),
                         "search_after" => ("search", """{"query":"after checkpoint"}"""),
-                        "submit_search_results" => ("submit_search_results", """{"refs":[]}"""),
-                        "checkpoint_note" => ("db_write", """{"key":"result","content":"first","expected_revision":0}"""),
-                        "add_fact" => ("add_fact", """{"fact":"new fact"}"""),
+                        "submitSearchResults" => ("submitSearchResults", """{"refs":[]}"""),
+                        "checkpoint_note" => ("exec", new JsonObject { ["code"] = "const u=await api.Storage.getLibrary('memory'); const d=await api.Library.openDB(u); const t=d.transaction('notes','readwrite'); await t.store.put({content:'first'},'result'); await t.done; await d.close();" }.ToJsonString()),
+                        "add_fact" => ("exec", new JsonObject { ["code"] = "const d=await api.Library.openDB(await api.Storage.getLibrary('facts'));const t=d.transaction('facts','readwrite');await t.store.put({title:'Fact',category:'World facts',body:'new fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44');await t.done;await d.close();" }.ToJsonString()),
                         "preset_subtitle" => ("exec", PresetScript.Edit("doc.subtitle = 'A branched subtitle';").ToJsonString()),
-                        "virtual_search" => ("virtual_search", "{}"),
+                        "read_cache" => ("exec", new JsonObject { ["code"] = "return await (await api.Library.openDB(await api.Storage.getLibrary('research'))).count('queries');" }.ToJsonString()),
                         "env_title" => ("set_room_title", """{"title":"A good title"}"""),
                         _ => ("", "")
                     };

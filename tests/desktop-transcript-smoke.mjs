@@ -63,6 +63,7 @@ const snapshot = (id, name, blocks, before = null) => ({ kind: "loaded", preset,
 const clients = new Set();
 const historyQueries = [];
 const firstPage = Promise.withResolvers();
+const boundaryPage = Promise.withResolvers();
 let displayLocale = "en";
 const initial = [
   { kind: "ready", preset, config: { name: "Fixture preset" } },
@@ -94,6 +95,7 @@ const vite = await createServer({
           const query = Object.fromEntries(url.searchParams);
           historyQueries.push(query);
           if (query.room === boundaryRoom && query.before === "boundary-older") {
+            await boundaryPage.promise;
             json(res, { blocks: boundaryOlder, before: null });
             return;
           }
@@ -173,11 +175,12 @@ try {
   const input = card.frameLocator("iframe").getByRole("textbox", { name: "Card value" });
   await input.fill("Keep current card input");
   await transcript.evaluate((element) => {
-    element.scrollTop = 112;
+    // Keep the text to quote on screen without the old pagination header.
+    const paragraph = element.querySelector("[data-transcript-row=message-882] .assistant-reply p");
+    element.scrollTop += paragraph.getBoundingClientRect().top - element.getBoundingClientRect().top - 36;
     const top = element.getBoundingClientRect().top;
     const anchor = [...element.querySelectorAll("[data-transcript-row]")].find((item) => item.getBoundingClientRect().bottom > top);
     window.transcriptAnchor = { node: anchor, offset: anchor.getBoundingClientRect().top - top };
-    const paragraph = element.querySelector("[data-transcript-row=message-882] .assistant-reply p");
     const text = paragraph.firstChild;
     const range = document.createRange();
     const start = text.textContent.indexOf("selected");
@@ -343,7 +346,9 @@ try {
   await library.getByRole("button", { name: "Room 64", exact: true }).waitFor();
   assert.equal(await library.locator(".room-row").count(), 1);
   await page.getByRole("searchbox", { name: "Search chats" }).fill("");
-  await page.locator(".sidebar").getByRole("button", { name: "Load more" }).click();
+  assert.equal(await page.locator(".sidebar").getByRole("button", { name: "Load more" }).count(), 0);
+  await page.locator(".sidebar-body").evaluate(element => element.scrollTop = element.scrollHeight);
+  await library.locator(".room-row").nth(69).waitFor({ state: "attached" });
   assert.equal(await library.locator(".room-row").count(), 70);
   const openRoom = async (name) => {
     await library.getByRole("button", { name, exact: true }).click();
@@ -500,7 +505,10 @@ try {
   const timestamps = () => transcript.locator("time.transcript-time")
     .evaluateAll(elements => elements.map(element => element.dateTime));
   assert.deepEqual(await timestamps(), [new Date(boundaryTime + 2 * 60_000).toISOString()]);
-  await transcript.locator(".transcript-load-older").click();
+  assert.equal(await transcript.getByRole("button", { name: "Load more" }).count(), 0);
+  await transcript.evaluate(element => element.scrollTop = 0);
+  await page.locator('.transcript[aria-busy="true"]').waitFor();
+  boundaryPage.resolve();
   await boundaryGroup.locator("summary").getByText("3 actions", { exact: true }).waitFor();
   assert.equal(await existingGroup.evaluate(element => element.isConnected && element.open), true);
   assert.deepEqual(await boundaryGroup.locator("[data-trace-step]").evaluateAll(steps => steps.map(step => step.dataset.traceStep)),
@@ -511,6 +519,7 @@ try {
   console.log("Desktop transcript paging, selection, focus, RTL touch and a 16-card conversation with bounded offscreen frames and restored state passed.");
 } finally {
   firstPage.resolve();
+  boundaryPage.resolve();
   await browser?.close();
   for (const client of clients) client.end();
   await vite.close();

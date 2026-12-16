@@ -11,14 +11,23 @@ public sealed partial class Engine
     internal AgentSession? LoadedCharacterSession(string participant, string role) =>
         Volatile.Read(ref roomCharacters).TryGetValue(participant, out var actor) ? actor.LoadedSession(role) : null;
 
-    private void CloseRoomAgents()
+    private async Task CloseRoomAgents()
     {
         Workspace.Pacing.StopObserving();
-        Interlocked.Exchange(ref copilot, null)?.Dispose();
-        Interlocked.Exchange(ref roomAgentMail, null)?.Dispose();
-        Interlocked.Exchange(ref roomActivity, null)?.Stop();
-        var closing = Interlocked.Exchange(ref roomCharacters, new(StringComparer.Ordinal));
-        foreach (var actor in closing.Values) actor.Dispose();
+        var player = Interlocked.Exchange(ref copilot, null);
+        var mail = Interlocked.Exchange(ref roomAgentMail, null);
+        var activity = Interlocked.Exchange(ref roomActivity, null);
+        try
+        {
+            // Drain all producers before disposing their character sessions or switching worlds.
+            await Task.WhenAll(player?.DisposeAsync().AsTask() ?? Task.CompletedTask,
+                mail?.DisposeAsync().AsTask() ?? Task.CompletedTask, activity?.StopAsync() ?? Task.CompletedTask);
+        }
+        finally
+        {
+            var closing = Interlocked.Exchange(ref roomCharacters, new(StringComparer.Ordinal));
+            foreach (var actor in closing.Values) actor.Dispose();
+        }
     }
 
     private async Task PrepareRoom(Workspace workspace, EnsembleConversation room,

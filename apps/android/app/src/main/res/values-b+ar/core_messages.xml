@@ -9,6 +9,7 @@
     <string name="core_error_prompt">اختر وكيلًا مدعومًا وأدخل ما لا يزيد على ١٦٬٠٠٠ حرف.</string>
     <string name="core_error_empty_message">أدخل نصًا أو أضف مرفقات مدعومة.</string>
     <string name="core_error_copilot_unavailable">لا يتوفر Copilot حاليًا.</string>
+    <string name="core_error_room_paused">استأنف الغرفة قبل إرسال رسالة أخرى.</string>
     <string name="core_error_interaction_unavailable">لم يعد الرد التفاعلي متاحًا.</string>
     <string name="core_error_interaction_size">بيانات الرد التفاعلي كبيرة جدًا.</string>
     <string name="core_error_preset_setup">أكمِل إعداد القالب باستخدام PresetAgent قبل بدء المحادثة.</string>

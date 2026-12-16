@@ -57,6 +57,7 @@ internal sealed partial class StorageSession
         var path = args.GetString("path");
         if (url == guest.Url)
         {
+            if (method == "containerFS.directory" && path.Length == 0) return WorkspaceUrl("");
             if (method == "containerFS.list")
             {
                 if (path.Length != 0) ContainerFS.Name(path);
@@ -92,6 +93,7 @@ internal sealed partial class StorageSession
         switch (method)
         {
             case "containerFS.stat":
+                if (file.Length == 0) return new JsonObject { ["path"] = "", ["kind"] = "directory", ["size"] = 0 };
                 var info = await guest.Access(FileRequest("stat", file), null, ct);
                 return new JsonObject { ["path"] = file, ["kind"] = info.GetString("kind"), ["size"] = info["size"]?.DeepClone() };
             case "containerFS.open":
@@ -109,10 +111,18 @@ internal sealed partial class StorageSession
                 }
                 catch { opened.Dispose(); throw; }
             case "containerFS.move":
+            case "containerFS.rename":
             case "containerFS.remove":
+                if (file.Length == 0) throw new UnauthorizedAccessException("The workspace root cannot be changed.");
                 using (new FileLease(guest.LeasePath(file), true))
                 {
-                    var move = method == "containerFS.move";
+                    var move = method is "containerFS.move" or "containerFS.rename";
+                    if (method == "containerFS.rename") path = ContainerFS.RenameTarget(file, args.GetString("name"));
+                    if (method == "containerFS.rename" && path == file)
+                    {
+                        await guest.Access(FileRequest("stat", file), null, ct);
+                        return null;
+                    }
                     var request = FileRequest(move ? "move" : "remove", file);
                     if (move) request["destination"] = ContainerFS.Name(path);
                     using var destination = move ? new FileLease(guest.LeasePath(path), true) : null;

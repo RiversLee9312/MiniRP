@@ -26,11 +26,12 @@
 啟用後，在下一次 exec 中按需讀取。
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ return results[0]
 - 軌跡元件包括 `Badge`、`Card`、`Chart`、`Col`、`Divider`、`Row`、`Table`、`Text`、`Title` 和 `ToolFacts`。只讀頁面禁用動作互動，內容安全策略阻止網路、圖片和 Asset 載入以及 Worker。可以使用純表示式計算顯示值。把參數和結果作為卡片資料傳入，保持簽名卡片的 OpenUI 程式固定。
 - 模型收到原有的工具定義和回傳值。工具軌跡保留參數和結果的原始文字供複製。未宣告展示、卡片不可用、渲染失敗、工具回傳錯誤或資料超出展示限制時，宿主顯示原有文字或 JSON。
 
-測試時從真實聊天呼叫工具。展開軌跡並分別檢查參數、結果和原始資料複製。再觸發一次錯誤，或構造一次無法渲染的卡片，確認原始文字仍可讀、可複製。用窄視窗或手機複查較長的欄位。完整清單見 [航站狀態範例](../../../../examples/room-status/plugin/manifest.library)。
+測試時從真實聊天呼叫工具。展開軌跡並分別檢查參數、結果和原始資料複製。再觸發一次錯誤，或構造一次無法渲染的卡片，確認原始文字仍可讀、可複製。用窄視窗或手機複查較長的欄位。完整清單見 [航站狀態範例](../../../../examples/room-status/plugin/manifest.jsonl)。
 
 `ToolFacts(rows, status, note, more, less)` 用於只讀軌跡。提供最多 18 個 `{label, value, mono?}` 形式的欄位。標題和取值使用純文字字串，`mono` 可將取值設為等寬字型。文字可選擇，長欄位可單獨展開。`status` 和 `note` 為空時隱藏，`more` 和 `less` 是展開與收起的文案。可以使用卡片的 `$labels` 為這些文字提供譯文。
 
@@ -68,7 +69,7 @@ return results[0]
 
 ## 設定
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ return results[0]
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base 的搜尋和網頁抓取設定使用同一儲存，以服務名作為金鑰 ID。Windows 使用目前使用者的 DPAPI，Android 使用 Android Keystore，Linux 使用使用者私有配置目錄中的金鑰加密。
 

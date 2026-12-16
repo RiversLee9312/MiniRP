@@ -32,7 +32,7 @@ public sealed partial class AgentSession
         }
         finally
         {
-            metrics.EndRequest();
+            metrics.EndRequest(stream.FinishReason);
             metrics.Usage = stream.Usage;
         }
     }
@@ -49,7 +49,7 @@ public sealed partial class AgentSession
         }
         finally
         {
-            metrics.EndRequest();
+            metrics.EndRequest(stream.FinishReason);
             metrics.Usage = stream.Usage;
         }
     }

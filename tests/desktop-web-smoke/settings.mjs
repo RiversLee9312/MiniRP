@@ -277,6 +277,12 @@ export async function verifyDesktopSettings(page) {
   await about.locator("iframe").contentFrame().getByText(/WebUI · \d+\./).waitFor();
   const aboutLink = about.locator("iframe").contentFrame().getByText("GitHub", { exact: true });
   await aboutLink.waitFor();
+  // Frame content can be located before its first height arrives and while
+  // the parent dialog is still moving under the pointer.
+  await about.locator('.open-ui-viewport[aria-busy="false"] iframe').waitFor();
+  await about.evaluate(dialog => Promise.allSettled(dialog.getAnimations()
+    .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)
+    .map(animation => animation.finished)));
   if (process.env.MINIRP_VISUAL_CAPTURE) {
     await mkdir(process.env.MINIRP_VISUAL_CAPTURE, { recursive: true });
     await about.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-about-github.png"), animations: "disabled" });
@@ -287,9 +293,11 @@ export async function verifyDesktopSettings(page) {
   const sourceLink = card.getByText("FFmpeg and dependencies · Source code on GitHub Releases");
   for (const [link, url] of [[aboutLink, repository], [sourceLink, repository + "/releases/tag/v" + version]]) {
     await page.context().route(url, route => route.fulfill({ body: "Repository fixture" }));
-    const tab = page.context().waitForEvent("page");
-    await link.click();
-    const opened = await tab;
+    await link.scrollIntoViewIfNeeded();
+    const [opened] = await Promise.all([
+      page.context().waitForEvent("page", { timeout: 12000 }),
+      link.click()
+    ]).catch(error => { throw new Error("About link failed for " + url, { cause: error }); });
     await opened.waitForURL(url);
     await opened.close();
     await page.context().unroute(url);

@@ -20,11 +20,6 @@
           "AngleSharp": "1.5.2"
         }
       },
-      "Scout.Text.Regex": {
-        "type": "Transitive",
-        "resolved": "0.8.0",
-        "contentHash": "kQ41D/mRW1BfR0T5grX/b4Gi1vNJxmjl1/DiW9OAn1TIt9j9pjMbRXOBvga6AZjL/J0cKwnpRB2uvo2Oa5+TxQ=="
-      },
       "SQLitePCLRaw.lib.e_sqlite3": {
         "type": "Transitive",
         "resolved": "3.53.3",
@@ -47,7 +42,6 @@
           "MiniRP.Protocol": "[1.0.0, )",
           "ReverseMarkdown": "[6.3.1, )",
           "SQLitePCLRaw.lib.e_sqlite3": "[3.53.3, )",
-          "Scout.Text.Regex": "[0.8.0, )",
           "System.IO.Hashing": "[10.0.16, )",
           "UTF.Unknown": "[2.8.0, )"
         }

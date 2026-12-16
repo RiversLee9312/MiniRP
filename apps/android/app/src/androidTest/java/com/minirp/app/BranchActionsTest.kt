@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -55,6 +56,7 @@ class BranchActionsTest {
         val blocks = mutableStateOf(listOf(TraceBlock("response", content = "Visible reply")))
         var copied = ""
         var branched = ""
+        var retried = ""
         compose.setContent {
             val clipboard = LocalClipboard.current
             val testClipboard =
@@ -67,7 +69,7 @@ class BranchActionsTest {
                 }
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalClipboard provides testClipboard) {
-                    TraceLog(blocks.value, false, onBranchReply = { branched = it })
+                    TraceLog(blocks.value, false, onBranchReply = { branched = it }, onReplay = { retried = it })
                 }
             }
         }
@@ -81,14 +83,17 @@ class BranchActionsTest {
                 TraceBlock(
                     "end",
                     version = "saved",
-                    replyEnd = ReplyEnd("**Visible reply**", "user"),
+                    replyEnd = ReplyEnd("**Visible reply**", "user", "original-input"),
                 )
         }
+        compose.onRoot().captureBottomBar("branch-retry-icon")
         copy.performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.retry)).performClick()
         branch.performClick()
         compose.runOnIdle {
             assertEquals("**Visible reply**", copied)
             assertEquals("end", branched)
+            assertEquals("original-input", retried)
         }
     }
 

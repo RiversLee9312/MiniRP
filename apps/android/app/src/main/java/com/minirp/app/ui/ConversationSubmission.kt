@@ -26,8 +26,12 @@ internal class ConversationSubmission(
         pluginAttachment: PluginAttachmentType? = null,
         openUiAction: JSONObject? = null,
         quotes: List<QuoteAttachment> = emptyList(),
+        presetUpgrade: Boolean = false,
     ): Boolean {
         val current = state.value
+        if (role != AgentRole.Preset && !current.canOpenChatIn(current.preset)) return false
+        if (presetUpgrade && (role != AgentRole.Preset || !current.canReviewPresetUpgrade || !current.presetEditorOpen)) return false
+        if (role == AgentRole.Chat && current.roomPaused && current.ensembleChats != null) return false
         if (!current.ready || current.preparing || current.preset.isBlank()) return false
         val sceneDraft = current.branchDraft?.takeIf {
             it.agent == role && it.conversation.isNotBlank() && it.conversation == current.ensembleChatId
@@ -69,8 +73,10 @@ internal class ConversationSubmission(
         }
         state.update { it.copy(submitting = role, replyError = null) }
         try {
-            val draft = if (role == AgentRole.Preset) current.presetBranchDraft else sceneDraft ?: current.branchDraft?.takeIf {
-                it.agent == role && it.conversation.isBlank()
+            val draft = when {
+                presetUpgrade -> null
+                role == AgentRole.Preset -> current.presetBranchDraft
+                else -> sceneDraft ?: current.branchDraft?.takeIf { it.agent == role && it.conversation.isBlank() }
             }
             val imported =
                 attachments.import(
@@ -93,6 +99,7 @@ internal class ConversationSubmission(
                             .put("role", if (system) "system" else "user")
                             .put("text", text)
                             .put("editor_turn", role == AgentRole.Preset)
+                            .apply { if (presetUpgrade) put("preset_upgrade", true) }
                             .put("open_ui_action", action)
                             .put("attachments", imported),
                         timeoutMillis = null,

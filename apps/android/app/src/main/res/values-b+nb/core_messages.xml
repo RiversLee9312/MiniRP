@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Velg en støttet agent og skriv inn maksimalt 16 000 tegn.</string>
     <string name="core_error_empty_message">Skriv inn tekst eller legg til støttede vedlegg.</string>
     <string name="core_error_copilot_unavailable">Copilot er ikke tilgjengelig.</string>
+    <string name="core_error_room_paused">Gjenoppta rommet før du sender en ny melding.</string>
     <string name="core_error_interaction_unavailable">Det interaktive svaret er ikke lenger tilgjengelig.</string>
     <string name="core_error_interaction_size">Dataene i det interaktive svaret er for store.</string>
     <string name="core_error_preset_setup">Fullfør oppsettet av forhåndsinnstillingen med PresetAgent før du starter en samtale.</string>

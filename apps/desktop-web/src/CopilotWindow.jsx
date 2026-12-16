@@ -1,6 +1,9 @@
+import { useFloatingButton } from "./useFloatingButton.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DisclosureChevron, Icon, IconButton, Modal, Slider, useScrollEdgeFade } from "./ui.jsx";
+import { RetryBranches } from "./RetryBranches.jsx";
 import { MessageBlock, TraceGroup, useRevealedText } from "./Conversation.jsx";
+import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { send } from "./api.js";
 
@@ -10,8 +13,7 @@ const showingWork = info => info.working && (!info.awaiting_status || replying(i
 
 export function CopilotPanel({ info, answer, disabled, t }) {
   const question = info.question;
-  const pending = replying(info) && !info.response_acknowledged && info.status_style !== "full";
-  const full = !pending && info.status_style === "full" && info.status;
+  const pending = replying(info) && !info.response_acknowledged;
   const visible = useRevealedText(question || pending ? "" : info.status || "", info.status_reveal_ms, info.statusStarted);
   const animating = !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     info.statusStarted + info.status_reveal_ms > performance.now();
@@ -26,13 +28,10 @@ export function CopilotPanel({ info, answer, disabled, t }) {
           started={question.reveal_started} disabled={disabled} choose={() => answer(index)} />)}
       </div>
     </CopilotExpandedPanel> : pending ? <div className="copilot-response-placeholder" aria-hidden="true" /> :
-      full ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
+      info.status ? <CopilotExpandedPanel key={info.status_id || info.status} title={t("copilot_response")}
         summary={revealed} t={t}>
         <p className="copilot-full-reply" dir="auto">{revealed}</p>
-      </CopilotExpandedPanel> : info.status &&
-      <div className="copilot-update" data-style="compact" key={info.status_id || info.status}>
-        <p dir="auto">{revealed}</p>
-      </div>}
+      </CopilotExpandedPanel> : null}
   </section>;
 }
 
@@ -97,7 +96,7 @@ export function ReadingSpeedSetting({ speed, change, t }) {
   </div>;
 }
 
-export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close, branch, t }) {
+export function CopilotHistoryDialog({ trace, scope, scenes, locale, dark, theme, close, branch, t }) {
   const { preset, room } = scope;
   const [page, setPage] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -146,7 +145,8 @@ export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close,
   }, [page?.before, loading, failed]);
 
   const locations = new Intl.ListFormat(locale || undefined);
-  return <Modal title={t(trace ? "copilot_trace" : "copilot_history")} t={t} close={close} wide className="ensemble-trace-modal copilot-history-modal">
+  return <Modal title={t(trace ? "copilot_trace" : "copilot_history")} t={t} close={close} wide className="ensemble-trace-modal copilot-history-modal"
+    actions={<DetailsButton scope={{ preset, room, agent: "copilot" }} t={t} />}>
     {loading && !page && <p className="ensemble-trace-empty" role="status">{t("running")}</p>}
     {failed && <div className="ensemble-trace-empty" role="status">
       <p>{t("ensemble_trace_load_failed")}</p>
@@ -158,8 +158,8 @@ export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close,
       {groupTraceRows(page.items, (item) => item.block).map(({ id, row: item, trace: group, conversation, suppressTrace }) => {
         if (group) return <div key={id}><TraceGroup blocks={group} scope={{ ...scope, conversation }} expandActivity={trace}
           {...{ locale, dark, theme, t }} /></div>;
-        if (item.kind === "copilot_status") return <section key={item.id} className="copilot-history-status" data-style={item.style}>
-          {item.style === "full" && <h3>{t("copilot_response")}</h3>}
+        if (item.kind === "copilot_status") return <section key={item.id} className="copilot-history-status">
+          <h3>{t("copilot_response")}</h3>
           <p dir="auto">{item.text || t("copilot_status_cleared")}</p>
         </section>;
         if (item.block) {
@@ -168,8 +168,14 @@ export function CopilotHistoryDialog({ trace, scope, locale, dark, theme, close,
           return <div key={item.id}>
             <MessageBlock block={item.block} suppressTrace={suppressTrace} nested scope={{ ...scope, conversation: scene || "" }} {...{ locale, dark, theme, t }} />
             {branch && scene && item.block.version && <div className="message-actions">
+              {(!after || item.block.retry_block) && <IconButton icon="refresh" label={t("retry")}
+                onClick={() => branch(after ? item.block.retry_block : item.block.id, "replay", scene)} />}
               <IconButton icon="fork_right" label={t(after ? "branch_chat" : "branch_edit_message")}
                 onClick={() => branch(item.block.id, after ? "reply" : "edit", scene)} />
+              {after && <DetailsButton scope={{ preset, room, conversation: scene,
+                agent: scenes?.some(chat => chat.id === scene) ? "ensemble" : "archive" }}
+                block={item.block.id} sentAt={item.block.sent_at_ms} t={t} />}
+              <RetryBranches block={item.block} scope={{ preset, room, conversation: scene }} input={!after} {...{ branch, locale, t }} />
             </div>}
           </div>;
         }
@@ -214,11 +220,7 @@ export function surfaceFrameMotion(workspace, anchor, opening) {
 }
 
 export function CopilotWindow({ info, open, visible, t }) {
-  const frameMargin = 16;
-  const [corner, setCorner] = useState(() => ({
-    right: document.documentElement.dir === "rtl", bottom: true,
-  }));
-  const [position, setPosition] = useState(null);
+  const floating = useFloatingButton(open);
   const windowRef = useRef(null);
   useLayoutEffect(() => {
     if (!visible) return;
@@ -230,60 +232,8 @@ export function CopilotWindow({ info, open, visible, t }) {
     observer.observe(button);
     return () => { observer.disconnect(); parent.style.removeProperty("--copilot-window-height"); };
   }, [visible]);
-  const drag = useRef(null);
-  const ignoreClick = useRef(false);
-
-  function pointerDown(event) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    ignoreClick.current = false;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const parent = event.currentTarget.offsetParent;
-    const frame = parent.getBoundingClientRect();
-    const footer = Number.parseFloat(getComputedStyle(parent).getPropertyValue("--composer-height")) || 0;
-    drag.current = { frame, bounds, footer, startX: event.clientX, startY: event.clientY, pointer: event.pointerId };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function pointerMove(event) {
-    const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    const dx = event.clientX - current.startX;
-    const dy = event.clientY - current.startY;
-    if (!current.position && Math.hypot(dx, dy) < 8) return;
-    const { bounds, frame, footer } = current;
-    current.position = {
-      x: Math.min(Math.max(bounds.left - frame.left + dx, frameMargin), Math.max(frameMargin, frame.width - bounds.width - frameMargin)),
-      y: Math.min(Math.max(bounds.top - frame.top + dy, frameMargin), Math.max(frameMargin, frame.height - footer - bounds.height - frameMargin)),
-    };
-    setPosition(current.position);
-  }
-
-  function endDrag(event, cancelled = false) {
-    const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    drag.current = null;
-    if (!current.position) return;
-    ignoreClick.current = !cancelled;
-    const popup = event.currentTarget;
-    const before = popup.getBoundingClientRect();
-    if (!cancelled) setCorner({
-      right: current.position.x + current.bounds.width / 2 > current.frame.width / 2,
-      bottom: current.position.y + current.bounds.height / 2 > (current.frame.height - current.footer) / 2,
-    });
-    setPosition(null);
-    requestAnimationFrame(() => {
-      if (!popup.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const after = popup.getBoundingClientRect();
-      popup.animate([
-        { transform: `translate(${before.x - after.x}px, ${before.y - after.y}px)` },
-        { transform: "translate(0, 0)" },
-      ], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
-    });
-  }
-
   const waiting = waitingForHandoff(info);
   const text = info.question?.question ||
-    ((info.awaiting_status ? info.response_acknowledged : info.working) && info.status_style === "compact" && info.status) ||
     (replying(info) && t("copilot_replying")) ||
     info.preview || info.status || (waiting && t("copilot_waiting_for_characters")) ||
     t(showingWork(info) ? info.scene_name ? "running" : "copilot_selecting_chat" : "copilot_idle");
@@ -291,20 +241,8 @@ export function CopilotWindow({ info, open, visible, t }) {
     : text === info.preview ? [info.preview_reveal_ms, info.previewStarted]
     : text === info.status ? [info.status_reveal_ms, info.statusStarted] : [];
   const preview = useRevealedText(text, revealMs, started) ?? text;
-  return <button ref={windowRef} type="button" className="copilot-window" hidden={!visible} data-right={corner.right} data-bottom={corner.bottom}
-    data-dragging={Boolean(position)} style={position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined}
-    onClick={event => { if (!ignoreClick.current || event.detail === 0) open(); }}
-    onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={endDrag}
-    onPointerCancel={(event) => endDrag(event, true)}
-    onKeyDown={event => {
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-      event.preventDefault();
-      setCorner(current => ({
-        right: event.key === "ArrowLeft" ? false : event.key === "ArrowRight" ? true : current.right,
-        bottom: event.key === "ArrowUp" ? false : event.key === "ArrowDown" ? true : current.bottom,
-      }));
-    }}>
-    <span className="copilot-window-label"><Icon name="smart_toy" />{t("copilot")}
+  return <button ref={windowRef} type="button" className="copilot-window" hidden={!visible} {...floating}>
+    <span className="copilot-window-label"><Icon name="explore" />{t("copilot")}
       {(showingWork(info) || replying(info)) && !info.question && !waiting &&
         <span className="copilot-window-working" role="img" aria-label={t(replying(info) ? "copilot_replying" : "running")} />}
     </span>

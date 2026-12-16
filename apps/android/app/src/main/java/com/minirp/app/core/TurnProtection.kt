@@ -97,13 +97,26 @@ internal class TurnProtection(private val context: Context, private val preferen
     private fun canNotify(): Boolean =
         context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    private fun protectionRequested(): Boolean = activeRuns.isNotEmpty() && mutableState.value.enabled && canNotify()
+    private val exports = mutableMapOf<Any, Int>()
+    val exportProgress: Int? get() = exports.values.lastOrNull()
+
+    fun exportChanged(owner: Any, progress: Int?) {
+        if (progress == null) exports.remove(owner) else exports[owner] = progress
+        updateService()
+        service?.refresh()
+    }
+
+    // Export is an explicit file operation. Its notification must neither depend on
+    // permission for background replies nor grant that permission to concurrent runs.
+    internal val protectReplies get() = activeRuns.isNotEmpty() && mutableState.value.enabled
+    private fun protectionRequested(): Boolean = (protectReplies || exports.isNotEmpty()) && canNotify()
 
     fun updateService() {
         if (!protectionRequested()) {
             service?.finish()
             return
         }
+        if (!protectReplies) service?.releaseReplies()
         if (service != null || startingService) return
         try {
             startingService = context.startForegroundService(Intent(context, TurnForegroundService::class.java)) != null

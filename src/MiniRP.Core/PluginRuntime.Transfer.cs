@@ -18,21 +18,54 @@ internal sealed partial class PluginRuntime
     internal PluginPackage[] PresetPlugins(string preset, JsonObject config, string workspace)
     {
         return catalog.Current.Where(package => !package.BuiltIn && package.Signed &&
-                (package.PresetId == preset || package.PresetId.Length == 0 && IsLocalDraft(package) && LegacyOwner(package)))
+                (package.PresetId == preset || package.PresetId.Length == 0 && IsLocalDraft(package) && LegacyOwner(workspace, preset, config, package.Id, package.Signer)))
             .ToArray();
+    }
 
-        bool LegacyOwner(PluginPackage package)
+    internal bool HasLegacyProject(string preset, JsonObject config, string workspace) =>
+        catalog.BlockedPackages.Any(item => IsLocalDraft(item.Id, item.PackageName) &&
+            LegacyOwner(workspace, preset, config, item.Id, item.Signer));
+
+    internal bool HasLoadedCatalog => catalog.Current.Length > 0;
+
+    internal bool PresetDependenciesNeedUpgrade(string preset, JsonObject config)
+    {
+        if (HasLegacyProject(preset, config, Path.GetDirectoryName(root)!)) return true;
+        var templates = config.GetObject("agentTemplates");
+        var localPrefix = AgentTemplate.Preset + "agent-" + preset.Replace("-", "") + "-";
+        HashSet<string>? published = null;
+        try
         {
-            if (config.GetObject(LegacyOwners).GetString(package.Id) == package.Signer) return true;
-            var deployment = Path.Combine(SessionFiles.PluginDirectory(workspace, preset),
-                package.Id[6..], "deployment.json");
-            if (!File.Exists(deployment)) return false;
-            try
+            foreach (var role in AgentTemplate.Roles)
             {
-                return JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer") == package.Signer;
+                var url = templates.GetString(role, AgentTemplate.BaseUrl(role));
+                if (url == AgentTemplate.BaseUrl(role)) continue;
+                if (url.StartsWith(localPrefix, StringComparison.Ordinal) &&
+                    config.GetObject("agentTemplateAssets")[url] is JsonObject local)
+                {
+                    if (AgentTemplate.Parse(url, local).Role != role) return true;
+                }
+                else if (url.StartsWith(AgentTemplate.Base, StringComparison.Ordinal) ||
+                    !(published ??= TemplateUrls(preset).ToHashSet(StringComparer.Ordinal)).Contains(url))
+                    return true;
             }
-            catch (JsonException) { return false; }
+            var background = config.GetObject("appearance").GetString("background_url");
+            if (background.Length > 0) RequirePresetBackground(background, preset);
+            return false;
         }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static bool LegacyOwner(string workspace, string preset, JsonObject config, string id, string signer)
+    {
+        if (config.GetObject(LegacyOwners).GetString(id) == signer) return true;
+        var deployment = Path.Combine(SessionFiles.PluginDirectory(workspace, preset), id[6..], "deployment.json");
+        if (!File.Exists(deployment)) return false;
+        try { return JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer") == signer; }
+        catch (JsonException) { return false; }
     }
 
     internal void ImportPresetPlugins(string preset, JsonObject config, string stage, string[] archives,
@@ -68,6 +101,7 @@ internal sealed partial class PluginRuntime
                         throw new InvalidOperationException($"The installed plugin {package.Name} conflicts with this archive.");
                     continue;
                 }
+                package.CheckGroup(installed.Concat(added));
                 files.Add(target, package.ArchivePath);
                 var settings = SettingsPath(package);
                 if (!File.Exists(settings))
@@ -79,8 +113,8 @@ internal sealed partial class PluginRuntime
                 }
                 added.Add(package with { ArchivePath = target, Enabled = ReadEnabled(package) });
             }
-            if (Directory.EnumerateFiles(root, "*.plugin").Take(32).Count() + added.Count > 32)
-                throw new InvalidOperationException("At most 32 plugins can be installed.");
+            if (Directory.EnumerateFiles(root, "*.plugin").Take(MaxInstalledPlugins).Count() + added.Count > MaxInstalledPlugins)
+                throw new InvalidOperationException($"At most {MaxInstalledPlugins} plugins can be installed.");
 
             commit(files);
             foreach (var package in added) scopes.TryRemove(package.StorageKey, out _);
@@ -90,6 +124,8 @@ internal sealed partial class PluginRuntime
         }
     }
 
-    private static bool IsLocalDraft(PluginPackage package) => package.Id.StartsWith("draft-", StringComparison.Ordinal) &&
-        (package.PackageName == "local.minirp.p" + package.Id[6..] || package.PackageName == "local.minichat.p" + package.Id[6..]);
+    private static bool IsLocalDraft(PluginPackage package) => IsLocalDraft(package.Id, package.PackageName);
+
+    private static bool IsLocalDraft(string id, string name) => id.StartsWith("draft-", StringComparison.Ordinal) &&
+        (name == "local.minirp.p" + id[6..] || name == "local.minichat.p" + id[6..]);
 }

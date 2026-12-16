@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifiesto
 
-`manifest.library` está en la raíz del ZIP, codificado en UTF-8, es de solo lectura y está cubierto por la firma. Véase el [ejemplo completo](../../../../examples/stream-assets/plugin/manifest.library).
+`manifest.library` está en la raíz del ZIP, codificado en UTF-8, es de solo lectura y está cubierto por la firma. Véase el [ejemplo completo](../../../../examples/stream-assets/plugin/manifest.jsonl).
 
 | Campo | Tipo y significado |
 | --- | --- |
@@ -72,7 +72,7 @@ Los módulos se cargan por ruta interna del paquete en cada isolate. Cada archiv
 
 En la gestión de complementos se puede definir el ámbito por escenario. Los de terceros se ejecutan por defecto en todos; se pueden incluir o excluir los elegidos. Al incluir únicamente los elegidos, se omiten los eventos sin escenario; al excluirlos, esos eventos siguen llegando. Los integrados son siempre globales. El anfitrión guarda la configuración; el paquete firmado y su `manifest.library` siguen siendo de solo lectura.
 
-El ámbito se aplica a eventos, habilidades, adjuntos, ajustes y Hook y Asset invocados por URL. Si el complemento indica un escenario mediante la API Harness, el anfitrión también comprueba el destino. `harness.listPresets()` pagina según el ámbito. Eliminar un escenario no amplía automáticamente el ámbito.
+El ámbito se aplica a eventos, habilidades, adjuntos, ajustes y Hook y Asset invocados por URL. Si el complemento indica un escenario mediante la API Harness, el anfitrión también comprueba el destino. `api.Storage.getLibrary("sessions", {view: "presets"})` pagina según el ámbito. Eliminar un escenario no amplía automáticamente el ámbito.
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ Escriba esta configuración en el manifiesto firmado. La clave es el identificad
 }
 ```
 
-Al abrir la sala, el anfitrión lee los manifiestos activos y aplicables al escenario. Solo cuentan los personajes presentes en el Room. Se suman los máximos declarados por varios complementos para un mismo personaje. Cada personaje informa de su propio progreso del turno con `room_progress({progress})`; puede mantener o aumentar el valor. Informar del máximo completa la preparación. Los personajes sin límite declarado usan `room_progress({percent})` con un máximo de 100. Cada personaje decide cuándo informar de su progreso. Si el escenario pide una apertura, la completa antes de informar del máximo. El progreso del Room es la suma de los valores informados dividida por la suma de los máximos. En el ejemplo, si Ada indica 3 y Bryn 5, el progreso de la sala es `(3 + 5) / 17`.
+Al abrir la sala, el anfitrión lee los manifiestos activos y aplicables al escenario. Solo cuentan los personajes presentes en el Room. Se suman los máximos declarados por varios complementos para un mismo personaje. Cada personaje informa de su propio progreso del turno con `api.RoomLoading.roomProgress({progress})`; puede mantener o aumentar el valor. Informar del máximo completa la preparación. Los personajes sin límite declarado usan `api.RoomLoading.roomProgress({percent})` con un máximo de 100. Cada personaje decide cuándo informar de su progreso. Si el escenario pide una apertura, la completa antes de informar del máximo. El progreso del Room es la suma de los valores informados dividida por la suma de los máximos. En el ejemplo, si Ada indica 3 y Bryn 5, el progreso de la sala es `(3 + 5) / 17`.
 
 Aunque haya declaraciones válidas, los personajes sin máximo declarado siguen confirmando que están listos. El Room se abre cuando todos están listos y termina la apertura. Sin declaraciones coincidentes, cada personaje y cada apertura tienen el mismo peso en el cálculo.
 
@@ -96,7 +96,7 @@ Aunque haya declaraciones válidas, los personajes sin máximo declarado siguen 
 
 ## Localización
 
-Conserve los textos de origen en el manifiesto y coloque las traducciones en `i18n.locales`. Use JSON Pointer RFC 6901 sensibles a mayúsculas, con índices de array desde 0. En un segmento del puntero, `~1` representa la barra y `~0` la virgulilla. Fragmento del [ejemplo de estado de guardia de sala](../../../../examples/room-status/plugin/manifest.library).
+Conserve los textos de origen en el manifiesto y coloque las traducciones en `i18n.locales`. Use JSON Pointer RFC 6901 sensibles a mayúsculas, con índices de array desde 0. En un segmento del puntero, `~1` representa la barra y `~0` la virgulilla. Fragmento del [ejemplo de estado de guardia de sala](../../../../examples/room-status/plugin/manifest.jsonl).
 
 ```json
 {

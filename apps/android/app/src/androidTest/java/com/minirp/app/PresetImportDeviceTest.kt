@@ -215,17 +215,17 @@ class PresetImportDeviceTest {
             val result = history.lastOrNull { it.optString("role") == "tool" }?.optString("content").orEmpty()
             val delta = when {
                 history.first().getString("content").startsWith("You are BrowserAgent") -> when (fetchRounds.getAndIncrement()) {
-                    0 -> { assertTrue(user.contains(lore)); tool("browser_navigate", "url" to lore) }
-                    1 -> { assertTrue(result.contains(WebMarker)); tool("capture_page") }
-                    2 -> { assertTrue(result.contains(WebMarker)); tool("finish_fetch", "complete" to true) }
+                    0 -> { assertTrue(user.contains(lore)); tool("browserNavigate", "url" to lore) }
+                    1 -> { assertTrue(result.contains(WebMarker)); tool("capturePage") }
+                    2 -> { assertTrue(result.contains(WebMarker)); tool("finishFetch", "complete" to true) }
                     else -> error("Unexpected browser step")
                 }
                 user.startsWith(ImportSetting) -> setting(user, result)
                 user.startsWith(ImportCard) -> card(user, result)
                 user == CompleteSetup -> when (setupRounds.getAndIncrement()) {
                     0 -> tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = true;"))
-                    1 -> { assertTrue(JSONObject(result).getBoolean("staged")); tool("finish_preset_setup") }
-                    2 -> { assertTrue(JSONObject(result).getBoolean("completed")); json("content" to SetupDone) }
+                    1 -> { assertTrue(JSONObject(result).getBoolean("committed")); tool("exec", "code" to CodeModeFixture.editPreset("doc.setup_status = 'complete';")) }
+                    2 -> { assertTrue(JSONObject(result).getBoolean("committed")); json("content" to SetupDone) }
                     else -> error("Unexpected setup completion step")
                 }
                 else -> {
@@ -244,40 +244,40 @@ class PresetImportDeviceTest {
             CodeModeFixture.delta("preset-import-${callIds.incrementAndGet()}", name, json(*args))
 
         private fun setting(user: String, result: String): JSONObject = when (settingRounds.getAndIncrement()) {
-            0 -> tool("activate_skill", "name" to "view_asset")
-            1 -> tool("grep", "url" to asset(user), "pattern" to "^")
+            0 -> tool("activateSkill", "name" to "assets")
+            1 -> tool("exec", "code" to CodeModeFixture.search(asset(user), Setting).getString("code"))
             2 -> {
-                val text = JSONObject(result).getJSONArray("lines").getJSONObject(0).getString("text")
+                val text = JSONObject(result).getJSONArray("matches").getJSONObject(0).getString("match")
                 assertEquals(Setting, text)
                 tool("exec", "code" to CodeModeFixture.editPreset("doc.world.summary = ${JSONObject.quote(text)};"))
             }
-            3 -> { assertTrue(JSONObject(result).getBoolean("staged")); json("content" to SettingDone) }
+            3 -> { assertTrue(JSONObject(result).getBoolean("committed")); json("content" to SettingDone) }
             else -> error("Unexpected setting import step")
         }
 
         private fun card(user: String, result: String): JSONObject = when (cardRounds.getAndIncrement()) {
-            0 -> tool("activate_skill", "name" to "container")
-            1 -> tool("export_asset", "url" to asset(user), "path" to "mira-card.png")
+            0 -> tool("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+            1 -> tool("exec", "code" to CodeModeFixture.copyToWorkspace(asset(user), "mira-card.png"))
             2 -> { assertEquals("mira-card.png", JSONObject(result).getString("path")); tool("shell", "command" to ReadPngCard) }
             3 -> {
                 val output = JSONObject(result)
-                assertEquals(0, output.getInt("exit_code"))
+                assertEquals(0, output.getInt("exitCode"))
                 character = JSONObject(output.getString("output").trim()).getJSONObject("data")
                 assertEquals("Mira", character.getString("name"))
                 assertEquals(CharacterDescription, character.getString("description"))
                 tool("exec", "code" to CodeModeFixture.editPreset("doc.instructions = ${JSONObject.quote(character.getString("description"))};", template = true))
             }
             4 -> {
-                assertTrue(JSONObject(result).getBoolean("staged"))
+                assertTrue(JSONObject(result).getBoolean("committed"))
                 tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_agent.greeting_system_message = ${JSONObject.quote(character.getString("first_mes"))};"))
             }
-            5 -> { assertTrue(JSONObject(result).getBoolean("staged")); tool("activate_skill", "name" to "curl") }
-            6 -> tool("curl", "args" to JSONArray().put("--fail").put("--silent").put(download))
+            5 -> { assertTrue(JSONObject(result).getBoolean("committed")); tool("activateSkill", "name" to "Curl") }
+            6 -> tool("Curl", "args" to JSONArray().put("--fail").put("--silent").put(download))
             7 -> {
                 val transfer = JSONObject(result)
-                assertEquals(0, transfer.getInt("exit_code"))
+                assertEquals(0, transfer.getInt("exitCode"))
                 assertEquals(CurlMarker.toByteArray().size, transfer.getInt("bytes"))
-                tool("export_asset", "url" to transfer.getString("asset_url"), "path" to "tide-ledger.txt")
+                tool("exec", "code" to CodeModeFixture.copyToWorkspace(transfer.getString("assetUrl"), "tide-ledger.txt"))
             }
             8 -> {
                 assertEquals("tide-ledger.txt", JSONObject(result).getString("path"))
@@ -285,7 +285,7 @@ class PresetImportDeviceTest {
             }
             9 -> {
                 val downloaded = JSONObject(result)
-                assertEquals(0, downloaded.getInt("exit_code"))
+                assertEquals(0, downloaded.getInt("exitCode"))
                 assertEquals(CurlMarker, downloaded.getString("output").trim())
                 tool("search", "query" to "open source search engine")
             }
@@ -293,11 +293,11 @@ class PresetImportDeviceTest {
                 val hits = JSONObject(result).getJSONArray("results")
                 assertTrue("Expected a live web search result: $result",
                     hits.length() > 0 && hits.getJSONObject(0).getString("url").startsWith("http"))
-                tool("open_url", "url" to lore, "backend" to "local")
+                tool("openUrl", "url" to lore, "backend" to "local")
             }
             11 -> {
                 assertTrue(JSONObject(result).getString("content").contains(WebMarker))
-                tool("open_url", "url" to lore)
+                tool("openUrl", "url" to lore)
             }
             12 -> { assertTrue(JSONObject(result).getString("content").contains(WebMarker)); json("content" to CardDone) }
             else -> error("Unexpected card import step")

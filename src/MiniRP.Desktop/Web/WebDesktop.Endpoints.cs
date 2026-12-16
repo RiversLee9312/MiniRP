@@ -10,8 +10,13 @@ internal static partial class WebDesktop
         app.MapGet("/api/events", (HttpContext context) => Events(session, context, app.Lifetime.ApplicationStopping));
         async Task Transcript(HttpContext context, string operation)
         {
+            if (operation == "conversation_details" && !session.Settings.ProfessionalMode)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             var command = new JsonObject { ["op"] = operation };
-            foreach (var key in new[] { "agent", "preset", "room", "conversation", "before", "after", "run" })
+            foreach (var key in new[] { "agent", "preset", "room", "conversation", "before", "after", "run", "participant", "owner", "block" })
                 command[key] = context.Request.Query[key].ToString();
             var locale = context.Request.Query["locale"].ToString();
             if (locale.Length > 128 || locale.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-'))
@@ -19,10 +24,16 @@ internal static partial class WebDesktop
             if (locale.Length > 0) command["locale"] = locale;
             using var limit = Timeout(context, 30);
             var page = await session.Query(command, limit.Token);
+            if (operation == "conversation_details" && !session.Settings.ProfessionalMode)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             page.Remove("kind");
             page.Remove("request");
             await WriteJson(context, page);
         }
+        app.MapGet("/api/conversation/details", (HttpContext context) => Transcript(context, "conversation_details"));
         app.MapGet("/api/transcript", (HttpContext context) => Transcript(context, "transcript_page"));
         app.MapGet("/api/preset/activity", (HttpContext context) => Transcript(context, "preset_activity"));
         app.MapGet("/api/ensemble/archive", (HttpContext context) => Transcript(context, "ensemble_archive"));

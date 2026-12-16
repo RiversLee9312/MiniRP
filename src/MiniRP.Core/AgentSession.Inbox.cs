@@ -44,7 +44,7 @@ public sealed partial class AgentSession
     // Idle deliveries run before a turn exists. Only an earlier committed
     // activation may wake a session. During a turn use the current snapshot.
     internal bool HasHookSkill(string id) => ActiveRun is { } run
-        ? run.CurrentSkills?.ActiveNames.Contains(id) == true
+        ? run.CurrentSkills?.SavedActivations.Contains(id) == true
         : instructionState.GetArray("active").Any(item => JsonValues.GetText(item) == id);
 
     internal void ReadAgentHooks() => HookBus?.ReadAgentHooks(this, HookPreset());

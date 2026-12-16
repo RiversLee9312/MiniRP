@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyDetails } from "./conversation-details.mjs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -48,7 +49,7 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await mainPreset.getByText("Parent preset output.").waitFor();
   assert.equal(await mainPreset.getByText(/Latest worker output|fixture_browser_tool/).count(), 0);
   const presetSubagents = page.locator(".toolbar").getByRole("button", { name: "Subagents", exact: true });
-  assert.equal(await presetSubagents.locator(".symbol").textContent(), "smart_toy");
+  assert.equal(await presetSubagents.locator(".symbol").textContent(), "account_tree");
   const presetBadge = presetSubagents.locator(".subagent-count");
   assert.equal(await presetBadge.textContent(), "99+");
   assert.equal(await presetBadge.getAttribute("dir"), "ltr");
@@ -77,10 +78,12 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   const activity = page.getByRole("dialog", { name: "Subagents", exact: true });
   assert.equal(await activity.getByRole("button", { name: "Browser subagent", exact: true }).count(), 0);
   const workerButton = activity.getByRole("button", { name: "Fixture worker Cancelled", exact: true });
-  assert.equal(await workerButton.locator(".symbol").first().textContent(), "smart_toy");
+  assert.equal(await workerButton.locator(".symbol").first().textContent(), "extension");
   await workerButton.click();
   const workerTrace = page.getByRole("dialog", { name: "Fixture worker", exact: true });
   await workerTrace.getByText("Latest worker output.", { exact: true }).waitFor();
+  await verifyDetails(page, "plugin", { container: workerTrace, check: (_dialog, _data, params) =>
+    assert.equal(params.get("run"), latestRun) });
   const invalidRun = await page.request.get("/api/preset/activity?" + new URLSearchParams({ preset: greetingPreset, run: "ffffffffffff" }));
   assert.equal(invalidRun.status(), 400);
   assert.equal(await workerTrace.getByText("fixture_browser_tool", { exact: true }).count(), 0);
@@ -89,6 +92,8 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await workerChildren.click();
   await topDialog().getByRole("button", { name: "Browser subagent", exact: true }).click();
   await browserTrace.getByText("fixture_browser_tool", { exact: true }).waitFor();
+  await verifyDetails(page, "browser", { container: browserTrace, check: (_dialog, _data, params) =>
+    assert.equal(params.get("owner"), "plugin") });
   assert.equal(await browserTrace.getByText("Latest worker output.", { exact: true }).count(), 0);
   await browserTrace.getByRole("button", { name: "Back", exact: true }).click();
   await topDialog().getByRole("button", { name: "Back", exact: true }).click();
@@ -167,7 +172,10 @@ export async function verifySubagentAndHistory(page, settings, presetSession, co
   await page.mouse.wheel(590, 0);
   await page.waitForFunction(() => document.querySelector(".transcript pre").scrollLeft > 0);
   assert.equal(await scrolling.evaluate((element) => element.scrollWidth === element.clientWidth), true);
-  if (await page.locator(".jump").isVisible()) await page.locator(".jump").click();
+  // Hovering the code can scroll its parent before React has rendered the jump button.
+  await ruler.press("End");
+  await page.waitForFunction((element) => element.dataset.following === "true" &&
+    element.scrollHeight - element.clientHeight - element.scrollTop < 3, await scrolling.elementHandle());
   await page.setViewportSize({ width: 420, height: 590 });
   await message.fill(Array.from({ length: 25 }, (_, index) => "Draft line " + index).join("\n"));
   assert.equal(await message.evaluate((element) => element.scrollHeight > element.clientHeight && element.clientHeight <= 160), true);

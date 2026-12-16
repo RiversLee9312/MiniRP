@@ -122,10 +122,6 @@ Turndown 7.2.2: [MIT](https://github.com/mixmark-io/turndown/blob/v7.2.2/LICENSE
 
 UTF.Unknown 2.8.0 detects character encodings in text assets. [MPL 1.1 license](https://github.com/CharsetDetector/UTF-unknown/blob/4654fbf0cdb47705e74a2c74bae20d486eb23fa8/license/MPL-1.1.txt) · [Unmodified source](https://github.com/CharsetDetector/UTF-unknown/tree/4654fbf0cdb47705e74a2c74bae20d486eb23fa8).
 
-## Scout.Text.Regex
-
-Scout.Text.Regex 0.8.0: [MIT](https://github.com/willibrandon/scout/blob/main/LICENSE). Managed port of the ripgrep search engine.
-
 ## ReverseMarkdown · AngleSharp
 
 ReverseMarkdown 6.3.1 and AngleSharp 1.5.2: [ReverseMarkdown license](https://github.com/mysticmind/reversemarkdown-net/blob/e55a603c6d93dd3eb2bb4824a08a3b5313d1652a/LICENSE), [AngleSharp license](https://github.com/AngleSharp/AngleSharp/blob/devel/LICENSE).

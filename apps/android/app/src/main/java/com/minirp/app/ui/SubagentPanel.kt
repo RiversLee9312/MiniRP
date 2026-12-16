@@ -68,10 +68,40 @@ private data class SubagentRun(
 private data class Subagent(val id: String, val role: AgentRole, val name: String, val runs: List<SubagentRun>) {
     val latest = runs.last()
     val running = latest.status == "running"
-    val icon = when (role) {
-        AgentRole.Search -> "search"
-        AgentRole.Browser -> "language"
-        else -> "smart_toy"
+    val icon = role.assignmentSymbol
+}
+
+internal typealias WorkerDetailsLoader =
+    suspend (agent: String, owner: String, run: String, block: String) -> ConversationDetails
+
+internal fun ChatViewModel.workerDetails(professionalMode: Boolean, participant: String = ""): WorkerDetailsLoader? =
+    if (!professionalMode) null else { agent, owner, run, block ->
+        conversationDetails(agent, block, run = run, participant = participant,
+            owner = if (participant.isEmpty()) owner else "member")
+    }
+
+@Composable
+private fun workerActions(
+    parent: AgentRole,
+    worker: Subagent,
+    run: SubagentRun,
+    route: AgentPanelRoute.Trace,
+    load: WorkerDetailsLoader?,
+): DetailsActions? {
+    val nestedSearch = worker.role == AgentRole.Browser && route.owner.isNotEmpty() && parent == AgentRole.Chat
+    val nestedPlugin = worker.role == AgentRole.Browser && route.owner.isNotEmpty() && parent == AgentRole.Preset
+    val agent = when {
+        nestedSearch -> "search/browser"
+        worker.role == AgentRole.Browser -> "browser"
+        else -> worker.role.id
+    }
+    val pluginRun = when {
+        nestedPlugin -> route.owner.substringAfterLast('/')
+        worker.role == AgentRole.Plugin -> run.id
+        else -> ""
+    }
+    return rememberDetailsActions(load != null, route to run.id) { block, _ ->
+        checkNotNull(load)(agent, if (nestedPlugin) "plugin" else parent.id, pluginRun, block)
     }
 }
 
@@ -138,7 +168,7 @@ internal fun SubagentAction(count: Int, hideWhenEmpty: Boolean = false, onClick:
                 }
             }
         }) {
-            Symbol("smart_toy", stringResource(R.string.subagents))
+            Symbol("account_tree", stringResource(R.string.subagents))
         }
     }
 }
@@ -157,6 +187,9 @@ internal fun AgentPanel(
     showExportTranscript: Boolean = true,
     onExportTranscript: (String, String) -> Unit = { _, _ -> },
     onSettings: () -> Unit = {},
+    onUpgrade: (() -> Unit)? = null,
+    details: DetailsActions? = null,
+    workerDetails: WorkerDetailsLoader? = null,
     library: @Composable (DrawerState) -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     conversation: (@Composable (Modifier) -> Unit)? = null,
@@ -164,6 +197,7 @@ internal fun AgentPanel(
     val workers by rememberUpdatedState(remember(parent, blocks) { subagents(parent, blocks) })
     val currentConversation by rememberUpdatedState(conversation)
     val currentAssets by rememberUpdatedState(displayAssets)
+    val loadWorker by rememberUpdatedState(workerDetails)
     val exportTranscript by rememberUpdatedState(onExportTranscript)
     val exportEnabled by rememberUpdatedState(canExportTranscript)
     val fullScreen = conversation != null
@@ -221,11 +255,13 @@ internal fun AgentPanel(
     val conversationPage: @Composable () -> Unit = {
         frame(stringResource(parent.label), true, onClose, {
             ToolbarActions(buildList {
-                if (workers.isNotEmpty()) add(ToolbarAction(R.string.subagents, "smart_toy", { openSubagents() }, primary = true,
+                if (workers.isNotEmpty()) add(ToolbarAction(R.string.subagents, "account_tree", { openSubagents() }, primary = true,
                     button = { SubagentAction(workers.size) { openSubagents() } }))
+                if (onUpgrade != null) add(ToolbarAction(R.string.preset_upgrade, "extension", onUpgrade, primary = true))
+                if (details != null) add(details.toolbar)
                 if (showExportTranscript) add(ToolbarAction(R.string.export_transcript, "share", { exportTranscript("", "") },
                     enabled = exportEnabled && canSwitchPreset))
-                if (locked) add(ToolbarAction(R.string.settings, "settings", onSettings, primary = true))
+                if (locked || parent == AgentRole.Preset) add(ToolbarAction(R.string.settings, "settings", onSettings, primary = true))
             })
         }) {
             currentConversation?.invoke(Modifier.weight(1f).fillMaxWidth())
@@ -284,18 +320,21 @@ internal fun AgentPanel(
                 val route = page.toRoute<AgentPanelRoute.Trace>()
                 val worker = workers.at(route.owner).find { it.id == route.workerId }
                 val run = worker?.let { selectedRun(it, route) }
+                val workerInfo = if (worker != null && run != null)
+                    workerActions(parent, worker, run, route, loadWorker) else null
                 val title = worker?.let { it.name.ifBlank { stringResource(it.role.label) } } ?: stringResource(R.string.subagents)
                 currentPanelPage(title, false, { navigation.popPage(page) }, {
                     if (worker != null && run != null) {
                         SubagentAction(run.children.size, hideWhenEmpty = true) {
                             openSubagents(listOf(route.owner, worker.id, run.id).filter(String::isNotBlank).joinToString("/"), from = page)
                         }
+                        if (workerInfo != null) ConversationInfoButton(workerInfo.conversation)
                     }
                 }) {
                     if (worker != null && run != null) {
                         SubagentTrace(worker, run, { selected ->
                             runSelections = HashMap(runSelections).apply { put(selectionKey(route), selected) }
-                        }, currentAssets, showExportTranscript, exportEnabled, exportTranscript)
+                        }, currentAssets, showExportTranscript, exportEnabled, exportTranscript, workerInfo?.reply)
                     }
                 }
             }
@@ -359,7 +398,7 @@ private fun AgentPanelFrame(
         Column(Modifier.fillMaxSize()) {
             topBar()
             Box(Modifier.fillMaxWidth().weight(1f)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Horizontal))) {
                 CompositionLocalProvider(
                     LocalTraceBarColors provides TraceBarColors(bar.containerColor, bar.titleContentColor),
                     LocalConversationFooter provides footer,
@@ -369,7 +408,7 @@ private fun AgentPanelFrame(
         val height = with(LocalDensity.current) { footer.intValue.toDp() }
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = height)
             .consumeWindowInsets(PaddingValues(bottom = height))
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
             .testTag("page-snackbar")) { snackbarHost() }
     }
 }
@@ -383,6 +422,7 @@ private fun SubagentTrace(
     showExportTranscript: Boolean,
     canExportTranscript: Boolean,
     onExportTranscript: (String, String) -> Unit,
+    onReplyDetails: ((TraceBlock) -> Unit)?,
 ) {
     var choosingRun by remember { mutableStateOf(false) }
     val status = pluginRunStatus(run.status)
@@ -430,6 +470,7 @@ private fun SubagentTrace(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 displayAssets = displayAssets,
                 expandActivity = true,
+                onReplyDetails = onReplyDetails,
             )
         }
     }

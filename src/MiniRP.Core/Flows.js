@@ -1,9 +1,9 @@
 // Loaded in both the plugin isolate and the PsychoScript guest. A cursor is
 // specific to one iterator, so a slow collector never consumes a peer's values.
-function createFlows(read) {
+function createFlows(read, decode = value => value) {
     const urls = new WeakMap();
     let sequence = 0;
-    const unwrap = result => result.present ? result.value : undefined;
+    const unwrap = result => result.present ? decode(result.value) : undefined;
     function field(url) {
         const source = Object.freeze({
             current: async () => unwrap(await read(url, "current", ++sequence)),
@@ -28,7 +28,7 @@ function createFlows(read) {
                         if (done) return {done: true};
                         const item = await read(url, mode, reader);
                         if (done || item.closed) return {done: true};
-                        return {done: false, value: item.value};
+                        return {done: false, value: decode(item.value)};
                     },
                     async return() {
                         if (!done) {

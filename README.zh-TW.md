@@ -57,7 +57,7 @@ _這次試玩的智慧體回覆和外掛程式由 DeepSeek V4.1 Flash 1017（And
 - **查資料。** 聊天中的角色可以委託搜尋智能體查詢來源。展開工具軌跡，就能看到它搜尋或讀過哪些網頁。
 - **改變世界。** 在世界面板告訴智能體「港口停電了，把時間推進到下一班交接時」，它會根據預設規則更新事實和劇情進度。
 - **操作介面。** Android 和桌面 WebUI 都支援在回覆中直接顯示 OpenUI 元件，用來查狀態、填表或調整數值。
-- **嘗試另一條劇情。** 從有快照的訊息建立分支，可以帶上當時的世界和智能體狀態繼續玩。正在生成的回覆也可以隨時停止。
+- **嘗試另一條劇情。** 從有快照的訊息建立分支，可以帶上當時的世界和智能體狀態繼續玩。正在生成的回覆也可以隨時停止。在 Android 和桌面 WebUI 中，點「重試」可從傳送前的狀態產生另一則回覆。用編號兩側的箭頭切換此裝置上的重試分支，切換時不會再次呼叫模型。
 
 <a id="topic-5"></a>
 
@@ -186,15 +186,15 @@ Android 的供應商設定和桌面 WebUI 的供應商設定 都可以選擇 [Co
 
 在桌面 WebUI 的研究設定中選擇服務並填寫金鑰，也可用 `MINIRP_SEARCH_PROVIDER` 與 `MINIRP_FETCH_PROVIDER` 選擇服務。金鑰分別使用 `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY` 或 `MINIRP_BRAVE_SEARCH_API_KEY`。
 
-搜尋和網頁抓取金鑰可選。`real_search` 在所選服務未配置、失敗或沒有結果時嘗試 [Mwmbl 的免金鑰搜尋 API](https://developer.mwmbl.org/)。Mwmbl 也沒有可用結果時，BrowserAgent 用現有的本機瀏覽器順序嘗試搜尋網站。中國大陸嘗試百度和 Bing，其他地區嘗試 Google、DuckDuckGo 和 Bing。所有來源沿用相同的搜尋結果格式。預設網頁抓取策略會在 API 不可用時使用本機瀏覽器 Fetch。
+搜尋和網頁抓取金鑰可選。`realSearch` 在所選服務未配置、失敗或沒有結果時嘗試 [Mwmbl 的免金鑰搜尋 API](https://developer.mwmbl.org/)。Mwmbl 也沒有可用結果時，BrowserAgent 用現有的本機瀏覽器順序嘗試搜尋網站。中國大陸嘗試百度和 Bing，其他地區嘗試 Google、DuckDuckGo 和 Bing。所有來源沿用相同的搜尋結果格式。預設網頁抓取策略會在 API 不可用時使用本機瀏覽器 Fetch。
 
 <a id="topic-11"></a>
 
 ## 網頁工作流
 
-預設的 `agentic_search` 預設開啟。開啟時，ChatAgent 的 `search` 技能透過 `search` 和 `open_url` 委託 SearchAgent。EnvAgent、PresetAgent 和 PluginAgent 也只得到這兩個工具，直接使用各自作用域中的搜尋和網頁快取。關閉時，ChatAgent 使用 `search-full` 自行處理研究，EnvAgent 可以為目前世界補充搜尋指引。
+預設的 `agentic_search` 預設開啟。開啟時，ChatAgent 的 `Search` 技能透過 `search` 和 `openUrl` 委託 SearchAgent。EnvAgent、PresetAgent 和 PluginAgent 也只得到這兩個工具，直接使用各自作用域中的搜尋和網頁快取。關閉時，ChatAgent 使用 `search-full` 自行處理研究，EnvAgent 可以為目前世界補充搜尋指引。
 
-`real_fetch(url, backend)` 保持同一工具介面：
+`realFetch({ url, backend })` 保持同一工具介面：
 
 - `api`：只呼叫所選網頁抓取 API。
 - `local`：顯式使用臨時 BrowserAgent；可用於重抓疑似截斷的頁面。
@@ -203,13 +203,13 @@ Android 的供應商設定和桌面 WebUI 的供應商設定 都可以選擇 [Co
 
 API 沒有可靠的完整性欄位時記錄為 `unknown`。本地採集不加正文字元上限：原文完整歸檔，編輯稿存入 `page/markdown`，長內容透過 DB 分頁讀取。摘要儲存在獨立欄位。無法存取的嵌入框架會被標記，避免宣稱已完整採集。
 
-`search-full` 在 `search` 和 `open_url` 之外提供 `real_search`、`real_fetch`、`virtual_search`、`cache_search_results` 和 `cache_page`。候選項附有當輪的 `ref` 和 `asset_url`。用 `assets` 讀取完整 Markdown 或搜尋條目的 JSON，並編輯可寫資源。快取隨對話分支和存檔恢復。SearchAgent 用 `search-workflow` 編輯、選擇並提交結果。
+透過 `api.Library.openDB(await api.Storage.getLibrary("research"))` 開啟目前對話的研究快取，在授權範圍內讀取及編輯候選結果。SearchAgent 使用 `SearchWorkflow` 提交所選結果。分支和存檔會保留快取版本。
 
-BrowserAgent 使用 `browser` 操作和採集目前網頁。抓取任務透過 `browser-fetch-workflow` 提交正文，結果頁任務透過 `browser-search-workflow` 提交結果。BrowserAgent 也可使用 `search-full` 呼叫配置的 API 或查詢快取，本地網頁操作由目前瀏覽器任務完成。
+BrowserAgent 使用 `Browser` 操作和採集目前網頁。抓取任務透過 `BrowserFetchWorkflow` 提交正文，結果頁任務透過 `BrowserSearchWorkflow` 提交結果。BrowserAgent 也可使用 `search-full` 呼叫配置的 API 或查詢快取，本地網頁操作由目前瀏覽器任務完成。
 
-智能體可用 `assets` 建立和管理會話檔案，並在回答中提供 Markdown 下載連結。Android 的 OpenUI 卡片也支援 Asset 圖片和下載連結。
+智能體可用 `api.ContainerFS` / `api.Assets` 建立和管理會話檔案，並在回答中提供 Markdown 下載連結。Android 的 OpenUI 卡片也支援 Asset 圖片和下載連結。
 
-瀏覽器工具透過快照中的元素引用定位頁面內容：`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`，再用 `capture_page` / `finish_fetch` 提交。桌面複用官方 Playwright MCP 和 C# MCP SDK；Android 用 WebView 實作相同的平台介面。頁面 JavaScript 僅由固定採集程式碼執行，模型沒有宿主程式碼執行工具。
+瀏覽器工具透過快照中的元素引用定位頁面內容：`browserNavigate`、`browserSnapshot`、`browserClick`、`browserType`、`browserPressKey`、`browserScroll`、`browserWait`，再用 `capturePage` / `finishFetch` 提交。桌面複用官方 Playwright MCP 和 C# MCP SDK；Android 用 WebView 實作相同的平台介面。頁面 JavaScript 僅由固定採集程式碼執行，模型沒有宿主程式碼執行工具。
 
 相關設計來源：[Playwright MCP](https://playwright.dev/mcp/introduction)、[快照和引用](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use 驅動](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。
 
@@ -219,11 +219,11 @@ BrowserAgent 使用 `browser` 操作和採集目前網頁。抓取任務透過 `
 
 ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conversations/<preset>/<chat>/agents`，彼此獨立。PresetAgent 的會話和 DB 儲存在 `preset_sessions/<preset>`，供該預設的所有聊天共享。臨時 BrowserAgent 的 DB 儲存在該對話的 `fetch` 目錄。
 
-工具包括 `db_list`、`db_read`、`db_write`、`db_patch`、`db_delete`、`db_search`。索引是字串；寫入/刪除驗證 revision，修改使用精確文字替換。搜尋採用 FTS5 trigram；短查詢使用文字掃描，不使用向量和 RAG。分頁以 UTF-16 偏移計數，並保留完整 Unicode 字元。
+用 `api.Storage.getLibrary("memory")` 取得目前智能體的記憶庫位址，再用 `api.Library.openDB(url)` 開啟 `notes`。`history` 庫的 `messages` 僅供讀取。優先用 `api.Ripgrep.search` 尋找記錄，用 `api.Ripgrep.replace` 局部修改可寫欄位。交易提交後，即使停止生成或重設程式碼環境，修改也會保留。
 
-所有智能體都會被提示主動記錄值得保留的資訊，並及時更新過期筆記。`history_search` 和 `history_recall` 用於在自己的會話中搜尋和分頁讀取原始訊息，無需依賴模型的上下文。壓縮會持續更新工作、事實、參照資料與 DB key 的摘要。套用背景檢查點時，會用摘要取代該檢查點涵蓋的全部歷程，並保留其後新增的訊息。前景壓縮會保留尚未處理的輸入。套用摘要時會封存被取代的歷程及前一個檢查點。世界進度和搜尋快取按聊天隔離，分支時恢復對應版本。
+所有智能體都會被提示主動記錄值得保留的資訊，並及時更新過期筆記。`api.Library.openDB(await api.Storage.getLibrary("history"))` 用於在自己的會話中搜尋和分頁讀取原始訊息，無需依賴模型的上下文。壓縮會持續更新工作、事實、參照資料與 DB key 的摘要。套用背景檢查點時，會用摘要取代該檢查點涵蓋的全部歷程，並保留其後新增的訊息。前景壓縮會保留尚未處理的輸入。套用摘要時會封存被取代的歷程及前一個檢查點。世界進度和搜尋快取按聊天隔離，分支時恢復對應版本。
 
-各智能體透過同一會話路徑建置請求、估算輸入和應用壓縮。輸入估算基於協議實際會傳送的指令、訊息、附件和工具定義。供應商返回輸入 token 數時，後續請求沿用仍然匹配的用量基準，只估算新增內容。壓縮、歷史改寫和模型切換會使舊用量基準失效。PresetAgent 用 `inspect_preset` 讀取目前配置，預設快照留在預設儲存中。
+各智能體透過同一會話路徑建置請求、估算輸入和應用壓縮。輸入估算基於協議實際會傳送的指令、訊息、附件和工具定義。供應商返回輸入 token 數時，後續請求沿用仍然匹配的用量基準，只估算新增內容。壓縮、歷史改寫和模型切換會使舊用量基準失效。PresetAgent 用 `api.Storage.getContainer("preset")` → `preset.library` 讀取目前配置，預設快照留在預設儲存中。
 
 非同步壓縮預設開啟。用量到上下文視窗的 70% 時在背景產生檢查點，到 80% 時可套用已完成的檢查點，並接回這期間新增的訊息。檢查點仍在產生時，預設會繼續回覆，直到用量達到 95% 才等待。同步和非同步壓縮都從目前會話分支，用會話所選的模型續跑，並在分支末尾附加生成檢查點的系統訊息。分支保留模型視窗能容納的原始訊息字首，可只讀檢索會話筆記和歸檔，生成的檢查點會提示後續智能體關注相關事實和準確的 DB key。字首能否命中快取取決於模型供應商。
 
@@ -235,6 +235,9 @@ ChatAgent、EnvAgent、SearchAgent 的會話和 SQLite DB 分別儲存在 `conve
 
 ### 匯出與匯入
 
+- 點選聊天標題旁的頭像即可選擇圖片或還原預設頭像。一般聊天及群像房間內的各個群組聊天都能單獨設定。預設頭像與角色頭像一樣，顯示名稱的第一個字。
+- 群像房間的聊天氣泡可在 Android 和桌面 WebUI 預覽你在場的其他群聊。關閉 Copilot 後可直接回覆。在 Android 開啟跨應用程式懸浮顯示，並允許 MiniRP 顯示在其他應用程式上層，切換至背景後就能繼續使用同一套懸浮控制項。此時可查看所有在場群聊，啟用 Copilot 時只顯示 Copilot。新訊息通知可單獨開關，開啟時需要通知權限。
+- 僅在「專業模式」下，點分支旁的 ⓘ 查看「回覆詳情」，或從右上角開啟「對話詳情」。Token 用量依模型請求累計，快取命中與推理已計入對應的輸入、輸出。上下文視窗顯示最近一次請求的輸入佔用，估算值會另行標示。
 - Android 可從普通聊天和群像聊天的「更多選項」匯出 JSONL 轉錄。世界、預設和外掛子智能體轉錄頁的下載按鈕也可匯出。外掛子智能體匯出目前選中的執行。該轉錄中的回覆或工具仍在生成時，等它完成或停止後再匯出。桌面在目前對話或面板的輸入框執行 `/export-transcript 文件名.jsonl`。
 - JSONL 使用 UTF-8。首行記錄轉錄型別和來源，之後每行記錄一條訊息、思考過程、工具呼叫與回傳結果、卡片或子智能體狀態。附件只附帶檔名與媒體型別。匯出的內容可能包含私人對話，分享前請檢查。
 - 在 Android 聊天列表長按 Room 匯出單個 Room，群像 Room 包含其中所有聊天。

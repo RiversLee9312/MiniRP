@@ -352,10 +352,10 @@ class ModelNavigationTest : NavigationFixture() {
             assertEquals("help-default", second.getString("model"))
             assertTrue(second.getJSONArray("messages").objects().any { it.optString("content") == firstQuestion })
             assertTrue(second.getJSONArray("messages").objects().any { it.optString("content") == firstReply })
-            assertEquals(listOf("activate_skill", "exec"), second.getJSONArray("tools").objects().map {
+            assertEquals(listOf("activateSkill", "exec", "reset"), second.getJSONArray("tools").objects().map {
                 it.getJSONObject("function").getString("name")
             })
-            assertEquals(setOf("transaction"), CodeModeFixture.activeTools(second))
+            assertTrue(CodeModeFixture.activeTools(second).isEmpty())
             assertEquals(stateBefore.chatId, model.state.value.chatId)
             assertEquals(stateBefore.blocks, model.state.value.blocks)
 

@@ -8,19 +8,18 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
     public SearchAgent(Workspace world, AgentSession session, PageSource web, string identity = "", Func<string>? roomReference = null)
         : this(world, () => session, web, identity, roomReference) { }
 
-    private static readonly HashSet<string> TerminalTools = ["submit_search_results", "submit_page", "fail_request"];
     private readonly SearchWorkflow workflow = new(world);
 
     internal async Task<string> RunDirect(AgentSession chat, string system, string input, JsonArray? attachments,
         CancellationToken token, string inputRole, bool privateInput,
-        Func<bool>? finishAfterTool = null, IReadOnlySet<string>? terminalTools = null, string? inputId = null,
+        Func<bool>? finishAfterTool = null, string? inputId = null,
         AgentSkill? taskSkill = null, Func<bool>? submitted = null)
     {
-        var turn = new SearchTurn("direct", "", world, chat);
+        var turn = new SearchTurn("direct", "", world, chat, persist: persistResults);
         var response = await InResearch(chat, turn, web, () => chat.RunTurn(system + "\n" + SearchWorkflow.WorldInstructions + "\n" + workflow.Policies +
             "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + world.AgentPrompt("search"),
             input, taskSkill is null ? [] : [taskSkill],
-            token, submitted: submitted, terminalTools: terminalTools, attachments: attachments, inputRole: inputRole, privateInput: privateInput,
+            token, submitted: submitted, attachments: attachments, inputRole: inputRole, privateInput: privateInput,
             finishAfterTool: finishAfterTool, inputId: inputId));
         token.ThrowIfCancellationRequested();
         var answer = response.GetString("content");
@@ -46,11 +45,10 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
             ValidateUrl(target);
         }
         var session = getSession();
-        var turn = new SearchTurn(mode, target, world, session);
+        var turn = new SearchTurn(mode, target, world, session, persist: persistResults);
 
         var request = "Request " + mode + ": " + target;
-        var workflowSkill = new AgentSkill("search-workflow", "Find, recall, edit and submit search results or pages.", SearchTools.Create(),
-            (tool, arguments, token) => workflow.Execute(turn, tool, arguments, token), Required: true) { UsesSessionState = true };
+        var workflowSkill = SearchWorkflowSkill.Bind(turn, "search", required: true, dataLibrary: workflow.DataLibrary);
         await InResearch(session, turn, web, () => session.RunTurn(
             AgentSession.TemplateSlot + "\n" + SearchWorkflow.WorldInstructions + "\n" + world.WorldText + "\n" + workflow.Policies +
             "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + (session.AssignedTemplate is null && session.Template.Url == AgentTemplate.BaseUrl("search") ? world.AgentPrompt("search") : "") + "\n" + identity,
@@ -58,7 +56,6 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
             initiator is null ? [workflowSkill] : [workflowSkill, initiator.RepliesFrom(session)],
             cancellationToken,
             () => turn.Answer is not null,
-            terminalTools: TerminalTools,
             historyInput: request,
             historySubmission: () => session.ToolText(turn.HistoryAnswer()),
             reference: "Recent conversation reference:\n" + (roomReference?.Invoke() ?? world.RecentConversation(2400))));

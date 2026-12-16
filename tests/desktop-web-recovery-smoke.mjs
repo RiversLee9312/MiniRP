@@ -28,7 +28,14 @@ function delta(response, text) {
   response.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
 }
 function memoryCall(response, id, tool, args) {
-  const code = `return await skills["library"][${JSON.stringify(tool)}](${JSON.stringify(args)});`;
+  const write = tool === "write";
+  const code = `const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
+    try {
+      const tx = db.transaction("notes", ${JSON.stringify(write ? "readwrite" : "readonly")});
+      ${write ? `await tx.store.put({content:${JSON.stringify(args.content)}}, ${JSON.stringify(args.key)});` : ""}
+      const note = await tx.store.get(${JSON.stringify(args.key)}); await tx.done;
+      return {key:${JSON.stringify(args.key)}, ...note};
+    } finally { await db.close(); }`;
   response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
     id, index: 0, type: "function", function: { name: "exec", arguments: JSON.stringify({ code }) },
   }] }, finish_reason: "tool_calls" }] }) + "\n\n");
@@ -60,10 +67,10 @@ async function replyToModel(request, response) {
   }
   if (last?.startsWith?.(recordHandoff)) {
     const written = body.messages.find(message => message.tool_call_id === "fixture-write-note");
-    if (!written) return memoryCall(response, "fixture-write-note", "db_write", {
+    if (!written) return memoryCall(response, "fixture-write-note", "write", {
       key: noteKey, content: last.slice(recordHandoff.length),
     });
-    assert.equal(JSON.parse(written.content).revision, 1);
+    assert.equal(JSON.parse(written.content).content, last.slice(recordHandoff.length));
     delta(response, "Parcel handoff recorded.");
     return response.end("data: [DONE]\n\n");
   }
@@ -82,7 +89,7 @@ async function replyToModel(request, response) {
     const read = body.messages.find(message => message.tool_call_id === "fixture-read-note");
     if (!read) {
       assert.ok(!JSON.stringify(body.messages).includes(handoff));
-      return memoryCall(response, "fixture-read-note", "db_read", { key: noteKey });
+      return memoryCall(response, "fixture-read-note", "read", { key: noteKey });
     }
     const note = JSON.parse(read.content);
     assert.equal(note.key, noteKey);
@@ -100,7 +107,7 @@ async function replyToModel(request, response) {
     if (!body.messages.some(message => message.tool_call_id === "fixture-activate-ui")) {
       response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
         id: "fixture-activate-ui", index: 0, type: "function",
-        function: { name: "activate_skill", arguments: '{"names":["interactive-ui"]}' },
+        function: { name: "activateSkill", arguments: '{"names":["interactive-ui"]}' },
       }] }, finish_reason: "tool_calls" }] }) + "\n\n");
     } else delta(response, ["A code example.", "", "```js", "const sample = 42;", "```", "",
       "```openui-lang", 'root = Col([Text("Card fixture")])', "```", ""].join("\n"));
@@ -200,7 +207,10 @@ try {
     await client.bringToFront();
     await client.getByRole("button", { name: /^Stop/ }).waitFor({ state: "hidden" });
     await client.locator(".composer textarea").fill(text);
-    await client.locator(".composer .send-action:enabled").waitFor();
+    // The same button is also enabled for live interjections. Wait for
+    // ordinary submission after the resumed response has actually ended.
+    await client.locator(".composer .send-action:enabled").and(
+      client.getByRole("button", { name: "Send", exact: true })).waitFor();
     await client.locator(".composer textarea").press("Enter");
   }
   await send("Wait across reload");
@@ -212,19 +222,28 @@ try {
   await page.getByText("Finished after reload.", { exact: false }).waitFor();
 
   await send("Reject this request");
-  try { await page.getByText("The provider rejected the request.", { exact: false }).waitFor(); }
+  try { await page.getByRole("region", { name: "Chats" }).getByText("The provider rejected the request.", { exact: false }).waitFor(); }
   catch (error) { throw new Error(await page.locator(".notice:popover-open").allTextContents() + " | " + JSON.stringify(requests), { cause: error }); }
   await send("Stop this story");
   await page.getByText("Stopped partial.").waitFor();
   await page.getByRole("button", { name: /^Stop/ }).click();
-  await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.getByRole("button", { name: "Continue generating", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Continue generating", exact: true }).click();
   await page.getByText("Finished fixture response.").waitFor();
 
   await send("Show a card");
   const frame = page.locator("iframe.open-ui").last();
   try { await frame.contentFrame().getByText("Card fixture", { exact: true }).waitFor(); }
-  catch (error) { throw new Error(JSON.stringify({ count: await frame.count(), renderErrors }), { cause: error }); }
+  catch (error) {
+    throw new Error(JSON.stringify({
+      count: await frame.count(), renderErrors,
+      cardRequests: requests.filter(messages => messages.at(-1) === "Show a card").length,
+      codeBlocks: await page.locator(".reply-code").count(),
+      cards: await page.locator(".open-ui-card").count(),
+      generating: await page.locator(".composer .stop-action").isVisible(),
+      draftPending: Boolean(await page.locator(".composer textarea").inputValue()),
+    }), { cause: error });
+  }
   assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
   assert(await page.locator(".reply-code .token.keyword").getByText("const").isVisible());
   assert(await page.locator(".reply-code").getByRole("button", { name: "Copy", exact: true }).isVisible());
@@ -246,6 +265,32 @@ try {
   const reopened = await context.newPage();
   await reopened.goto(restarted);
   await reopened.getByText("Finished after reload.", { exact: false }).waitFor();
+  // Replay the latest turn once, then navigate in both directions without model calls.
+  const actions = reopened.locator(".message-actions:not(.input-branch-actions)");
+  await actions.getByRole("button", { name: "Retry", exact: true }).last().click();
+  const picker = index => actions.locator(`.retry-branches[data-index="${index}"]`);
+  await picker(1).locator("button:first-child:enabled").waitFor();
+  assert.equal(await reopened.locator(".transcript .retry-branches:visible").count(), 1);
+  assert(await picker(1).locator("button:last-child").isDisabled());
+  assert.equal(await picker(1).getAttribute("aria-label"), "Branch 2 of 2");
+  const cardRequests = () => requests.filter(messages => messages.at(-1) === "Show a card").length;
+  const calls = cardRequests();
+  const commands = [];
+  reopened.on("request", request => {
+    if (request.url().endsWith("/api/command") && request.method() === "POST") {
+      const command = request.postDataJSON();
+      if (command.op === "branch") commands.push(command.mode);
+    }
+  });
+  await picker(1).locator("button:first-child").click();
+  await picker(0).locator("button:last-child:enabled").waitFor();
+  assert(await picker(0).locator("button:first-child").isDisabled());
+  await reopened.emulateMedia({ reducedMotion: "reduce" });
+  await picker(0).locator("button:last-child").press("ArrowRight");
+  await picker(1).locator("button:first-child:enabled").waitFor();
+  assert.deepEqual(commands, ["switch", "switch"]);
+  assert.equal(cardRequests(), calls);
+  await reopened.emulateMedia({ reducedMotion: "no-preference" });
   await reopened.locator("#preset-select").click();
   await reopened.locator(".sidebar-preset-choices").getByRole("button", { name: "Second preset", exact: true }).click();
   await reopened.getByRole("heading", { name: "Second preset", exact: true }).waitFor();

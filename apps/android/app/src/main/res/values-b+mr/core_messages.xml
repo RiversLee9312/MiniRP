@@ -9,6 +9,7 @@
     <string name="core_error_prompt">समर्थित एजंट निवडा आणि जास्तीत जास्त १६,००० अक्षरे टाका.</string>
     <string name="core_error_empty_message">मजकूर टाका किंवा समर्थित संलग्नके जोडा.</string>
     <string name="core_error_copilot_unavailable">Copilot उपलब्ध नाही.</string>
+    <string name="core_error_room_paused">दुसरा संदेश पाठवण्यापूर्वी रूम पुन्हा सुरू करा.</string>
     <string name="core_error_interaction_unavailable">परस्परसंवादी उत्तर आता उपलब्ध नाही.</string>
     <string name="core_error_interaction_size">परस्परसंवादी उत्तराचा डेटा खूप मोठा आहे.</string>
     <string name="core_error_preset_setup">चॅट सुरू करण्यापूर्वी PresetAgent वापरून प्रीसेटचे सेटअप पूर्ण करा.</string>

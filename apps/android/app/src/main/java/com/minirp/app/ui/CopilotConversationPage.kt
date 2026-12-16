@@ -49,6 +49,10 @@ internal fun CopilotConversationPage(
     val cameraSnapshot = liveCamera ?: previousCamera.takeIf { !selected }
     if (state.chatId == room && state.copilot.enabled) {
         val scene = cameraSnapshot?.ensembleChatId.orEmpty()
+        val details = rememberDetailsActions(state.professionalMode, room) { block, selectedScene ->
+            if (block.isEmpty()) model.conversationDetails("copilot")
+            else model.conversationDetails("ensemble", block, selectedScene)
+        }
         val sceneTitle = state.copilot.sceneName.ifBlank { stringResource(R.string.copilot) }
         val activity = remember(state.ensembleActivity, state.participants) {
             orderedThinkingMembers(state.ensembleActivity, state.participants)
@@ -58,6 +62,7 @@ internal fun CopilotConversationPage(
             toolbarOnBackground = background != null,
             topBar = {
                 EnsembleMemberToolbar(sceneTitle, back,
+                    details = details,
                     subtitle = stringResource(R.string.copilot).takeIf { state.copilot.sceneName.isNotBlank() },
                     onBackground = background != null, minimize = true,
                     onCopilotHistory = { showLog(false) },
@@ -79,12 +84,15 @@ internal fun CopilotConversationPage(
                     pickModel,
                     modelPicker = modelPicker,
                     onBranch = { id: String -> model.branch(id, conversation = scene) }.takeIf { scene.isNotBlank() },
+                    onSwitchBranch = { id, target -> model.branch(id, target = target, conversation = scene) },
+                    onReplay = { id: String -> model.branch(id, replay = true, conversation = scene) }.takeIf { scene.isNotBlank() },
                     onBranchReply = { id: String -> model.branch(id, afterReply = true, conversation = scene) }.takeIf { scene.isNotBlank() },
                     loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
                     displayAssets = remember(model, assetDownloader, state.preset, room, scene) {
                         DisplayAssets(model, assetDownloader, state.preset, room, scene)
                     },
                     sceneKey = scene,
+                    onReplyDetails = details?.reply,
                     showTranscript = settled,
                     environmentQuestion = environmentQuestion,
                     onRetryReadiness = model.roomActions::retryReadiness,

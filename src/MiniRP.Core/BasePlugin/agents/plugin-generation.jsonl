@@ -1,0 +1,6 @@
+{"format":"minirp.library/1","version":1}
+{"store":"template","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["name"],"value":"Generation agent"}
+{"path":["role"],"value":"plugin-generation"}
+{"path":["instructions"],"value":"Complete the requested text generation."}

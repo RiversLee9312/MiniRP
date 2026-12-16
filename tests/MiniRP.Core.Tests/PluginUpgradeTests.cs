@@ -19,9 +19,9 @@ public sealed class PluginUpgradeTests
         {
             var root = directory.FullName;
             var pluginRoot = Directory.CreateDirectory(Path.Combine(root, "plugins"));
-            var installed = Path.Combine(pluginRoot.FullName, "upgrade.plugin");
+            var installed = Path.Combine(pluginRoot.FullName, "draft-fixture.plugin");
             const string manifest = """
-                {"id":"upgrade","packageName":"test.upgrade","name":"Upgrade","apiVersion":2,"entry":"index.js"}
+                {"id":"draft-fixture","packageName":"local.minirp.pfixture","name":"Upgrade","apiVersion":2,"entry":"index.js"}
                 """;
             using var original = Certificate();
             using var different = Certificate();
@@ -36,16 +36,40 @@ public sealed class PluginUpgradeTests
             using (var entry = archive.CreateEntry(PluginSignature.EntryName).Open())
                 entry.Write(PluginSignature.Sign(payload, original));
 
+            var legacyBytes = File.ReadAllBytes(installed);
             var notifications = new List<JsonObject>();
             await using var runtime = new PluginRuntime(root, new HostPort(_ => Assert.Fail("Legacy code must stay disabled.")),
                 notifications.Add, (_, _, _, _, _) => throw new InvalidOperationException());
             runtime.Load();
             Assert.AreEqual(1, runtime.List().Count);
+            Assert.IsTrue(runtime.HasLegacyPlugins);
+            var owner = WorkspaceIds.New();
+            using (var source = File.OpenRead(installed))
+            {
+                var identity = PluginPackage.ReadArchivedIdentity(source, null)!;
+                AtomicFile.Write(Path.Combine(SessionFiles.PluginDirectory(root, owner), "fixture", "deployment.json"),
+                    new JsonObject { ["signer"] = identity.Signer }.ToJsonString());
+            }
+            Assert.IsTrue(runtime.HasLegacyProject(owner, new(), root));
+            Assert.IsFalse(runtime.HasLegacyProject(WorkspaceIds.New(), new(), root));
+            Assert.IsTrue(notifications.Single().GetBoolean("upgrade_required"));
             StringAssert.Contains(notifications.Single().GetString("message"), "Legacy plugin disabled");
+            var random = new Random(1499);
+            var damaged = Path.Combine(root, "damaged.plugin");
+            for (var i = 0; i < 20; i++)
+            {
+                File.WriteAllBytes(damaged, legacyBytes[..random.Next(legacyBytes.Length)]);
+                try { runtime.Install(damaged, inspect: false); Assert.Fail("Truncated plugin was installed."); }
+                catch (Exception error) when (error is InvalidDataException or InvalidOperationException or IOException) { }
+                CollectionAssert.AreEqual(legacyBytes, File.ReadAllBytes(installed));
+                Assert.HasCount(1, runtime.List());
+            }
             var other = Pack(root, "other", different, manifest, "globalThis.handlers = {};");
             Assert.ThrowsExactly<InvalidOperationException>(() => runtime.Install(other, inspect: false));
             var update = Pack(root, "update", original, manifest, "globalThis.handlers = {};");
-            Assert.AreEqual("upgrade", runtime.Install(update, inspect: false).Id);
+            Assert.AreEqual("draft-fixture", runtime.Install(update, inspect: false).Id);
+            Assert.IsFalse(runtime.HasLegacyPlugins);
+            Assert.IsFalse(runtime.HasLegacyProject(owner, new(), root));
             Assert.AreEqual(2, runtime.List().Count);
         }
         finally { directory.Delete(recursive: true); }
@@ -88,20 +112,22 @@ public sealed class PluginUpgradeTests
                 """, """
                 globalThis.handlers = {
                   async observe(event, api) {
-                    const root = await api.storage.plugin("preset");
-                    const names = (await api.containerFS.entries(root)).map(file => file.name).sort();
-                    const file = await api.containerFS.getFile(root, "data.library");
-                    const asset = await api.containerFS.open(file, ["read","write"]);
+                    const root = await api.Storage.getContainer("plugin", "preset");
+                    const names = (await api.ContainerFS.entries(root)).map(file => file.name).sort();
+                    const file = await api.ContainerFS.getFile(root, "data.library");
+                    const asset = await api.ContainerFS.open(file, ["read","write"]);
                     try {
-                      const db = await api.library.open(asset);
+                      const db = await api.Library.openDB(asset);
                       try {
-                        const records = await db.transaction("entries", "readonly", tx => tx.objectStore("entries").getAll());
-                        await db.transaction("entries", "readwrite", tx => tx.objectStore("entries").put(
-                            {...records[0], content: "updated progress", revision: 2}, "progress"));
-                        await api.harness.generate({text: JSON.stringify({name: event.arguments.name, sender: event.sender,
+                        const read = db.transaction("entries");
+                        const records = await read.store.getAll(); await read.done;
+                        const write = db.transaction("entries", "readwrite");
+                        await write.store.put({...records[0], content: "updated progress", revision: 2}, "progress");
+                        await write.done;
+                        await api.Sessions.generate({text: JSON.stringify({name: event.arguments.name, sender: (await api.Harness.getCaller()).kind,
                             records, names})});
                       } finally { await db.close(); }
-                    } finally { await api.containerFS.close(asset); }
+                    } finally { await api.ContainerFS.close(asset); }
                   }
                 };
                 """);
@@ -116,7 +142,7 @@ public sealed class PluginUpgradeTests
             runtime.Publish("chat.loaded", new() { ["privateTranscript"] = "unavailable to the plugin" }, new() { ["preset"] = preset });
             var result = await received.Reader.ReadAsync(deadline.Token);
             Assert.AreEqual("chat.loaded", result.GetString("name"));
-            Assert.AreEqual("minirp.app", result.GetString("sender"));
+            Assert.AreEqual("host", result.GetString("sender"));
             CollectionAssert.AreEqual(new[] { "data.library", "state.library" },
                 result.GetArray("names").Select(item => JsonValues.GetText(item)).ToArray());
             var previous = result.GetArray("records").Single();

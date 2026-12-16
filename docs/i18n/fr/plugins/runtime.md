@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifeste
 
-`manifest.library` se trouve à la racine du ZIP. Il est en UTF-8, en lecture seule et couvert par la signature du paquet. Voir l’[exemple complet](../../../../examples/stream-assets/plugin/manifest.library).
+`manifest.library` se trouve à la racine du ZIP. Il est en UTF-8, en lecture seule et couvert par la signature du paquet. Voir l’[exemple complet](../../../../examples/stream-assets/plugin/manifest.jsonl).
 
 | Champ | Type et signification |
 | --- | --- |
@@ -72,7 +72,7 @@ Les modules sont chargés par chemin interne au paquet dans chaque isolate. Un f
 
 En gestion des extensions, l’utilisateur peut régler la portée par scénario. Par défaut, les extensions tierces s’exécutent partout ; on peut inclure ou exclure les scénarios sélectionnés. En inclusion seule, les événements sans scénario sont ignorés ; en exclusion, ils sont encore reçus. Les extensions intégrées sont toujours globales. L’hôte garde la configuration ; le paquet signé et son `manifest.library` restent en lecture seule.
 
-La portée couvre événements, compétences, pièces jointes, réglages, Hooks et Assets appelés par URL. Si l’extension désigne un scénario par l’API Harness, l’hôte vérifie aussi la cible. `harness.listPresets()` pagine selon la portée. Supprimer un scénario n’élargit pas automatiquement la portée.
+La portée couvre événements, compétences, pièces jointes, réglages, Hooks et Assets appelés par URL. Si l’extension désigne un scénario par l’API Harness, l’hôte vérifie aussi la cible. `api.Storage.getLibrary("sessions", {view: "presets"})` pagine selon la portée. Supprimer un scénario n’élargit pas automatiquement la portée.
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ Inscrivez la configuration suivante dans le manifeste signé. La clé est l’id
 }
 ```
 
-À l’ouverture, l’hôte lit les manifestes activés et applicables au scénario. Seuls les personnages présents dans le Room comptent. Les maxima déclarés par plusieurs extensions pour un personnage s’additionnent. Le personnage signale sa propre progression dans ce tour avec `room_progress({progress})` ; la valeur peut rester identique ou augmenter. Indiquer le maximum termine la préparation. Les personnages sans limite déclarée utilisent `room_progress({percent})` avec un maximum de 100. Chaque personnage choisit quand signaler sa progression. Si le scénario prévoit une ouverture, il la termine avant d’indiquer son maximum. La progression du Room est la somme des valeurs signalées divisée par la somme des maximums. Dans l’exemple, si Ada indique 3 et Bryn 5, la progression de la salle vaut `(3 + 5) / 17`.
+À l’ouverture, l’hôte lit les manifestes activés et applicables au scénario. Seuls les personnages présents dans le Room comptent. Les maxima déclarés par plusieurs extensions pour un personnage s’additionnent. Le personnage signale sa propre progression dans ce tour avec `api.RoomLoading.roomProgress({progress})` ; la valeur peut rester identique ou augmenter. Indiquer le maximum termine la préparation. Les personnages sans limite déclarée utilisent `api.RoomLoading.roomProgress({percent})` avec un maximum de 100. Chaque personnage choisit quand signaler sa progression. Si le scénario prévoit une ouverture, il la termine avant d’indiquer son maximum. La progression du Room est la somme des valeurs signalées divisée par la somme des maximums. Dans l’exemple, si Ada indique 3 et Bryn 5, la progression de la salle vaut `(3 + 5) / 17`.
 
 Même avec une déclaration valide, les personnages sans maximum déclaré confirment leur disponibilité. Le Room ouvre après confirmation de tous et fin de l’ouverture. Sans déclaration correspondante, chaque personnage et chaque ouverture gardent un poids égal dans le calcul.
 
@@ -96,7 +96,7 @@ Même avec une déclaration valide, les personnages sans maximum déclaré confi
 
 ## Localisation
 
-Conservez les textes sources dans le manifeste et placez les traductions dans `i18n.locales`. Utilisez des JSON Pointer RFC 6901 sensibles à la casse, avec indices de tableau à partir de 0. Dans un segment du pointeur, `~1` représente la barre oblique et `~0` le tilde. Extrait de l’[exemple d’état de service en salle](../../../../examples/room-status/plugin/manifest.library).
+Conservez les textes sources dans le manifeste et placez les traductions dans `i18n.locales`. Utilisez des JSON Pointer RFC 6901 sensibles à la casse, avec indices de tableau à partir de 0. Dans un segment du pointeur, `~1` représente la barre oblique et `~0` le tilde. Extrait de l’[exemple d’état de service en salle](../../../../examples/room-status/plugin/manifest.jsonl).
 
 ```json
 {

@@ -26,11 +26,12 @@ Der Skill enthält nur eine Kurzbeschreibung, wichtige Hinweise und die URL der 
 Nach der Aktivierung die Dokumentation im nächsten exec-Aufruf lesen.
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ Ein Werkzeug `report` deklariert beispielsweise `"presentation": {"arguments":"r
 - Zu den Komponenten für Spuren gehören `Badge`, `Card`, `Chart`, `Col`, `Divider`, `Row`, `Table`, `Text`, `Title` und `ToolFacts`. Schreibgeschützte Seiten deaktivieren Aktionen. Die Inhaltssicherheitsrichtlinie blockiert Netzwerk-, Bild- und Asset-Zugriffe sowie Worker. Reine Ausdrücke können Anzeigewerte berechnen. Übergib Argumente und Ergebnisse als Kartendaten und halte das signierte OpenUI-Programm unverändert.
 - Das Modell erhält die ursprüngliche Werkzeugdefinition und den Rückgabewert. Der Rohtext von Argumenten und Ergebnis lässt sich aus der Spur kopieren. Ohne Darstellungsdeklaration, bei fehlender Karte, Render- oder Werkzeugfehlern oder überschrittenem Datenlimit zeigt der Host den ursprünglichen Text oder das JSON.
 
-Rufe das Werkzeug in einem echten Chat auf. Klappe die Spur aus und prüfe Argumente, Ergebnis und Kopieren der Rohdaten. Löse einen Fehler aus oder verwende eine nicht darstellbare Karte und prüfe die Les- und Kopierbarkeit des Rohtexts. Prüfe lange Felder am Telefon oder in einem schmalen Fenster. Ein vollständiges Manifest bietet das [Beispiel zum Terminalstatus](../../../../examples/room-status/plugin/manifest.library).
+Rufe das Werkzeug in einem echten Chat auf. Klappe die Spur aus und prüfe Argumente, Ergebnis und Kopieren der Rohdaten. Löse einen Fehler aus oder verwende eine nicht darstellbare Karte und prüfe die Les- und Kopierbarkeit des Rohtexts. Prüfe lange Felder am Telefon oder in einem schmalen Fenster. Ein vollständiges Manifest bietet das [Beispiel zum Terminalstatus](../../../../examples/room-status/plugin/manifest.jsonl).
 
 `ToolFacts(rows, status, note, more, less)` dient schreibgeschützten Spuren. Übergib bis zu 18 Felder der Form `{label, value, mono?}`. Titel und Werte sind reine Zeichenfolgen, `mono` stellt den Wert nichtproportional dar. Text ist auswählbar. Lange Felder klappen einzeln auf. Leere `status` und `note` werden ausgeblendet. `more` und `less` beschriften das Auf- und Zuklappen. Übersetzungen können über `$labels` der Karte bereitgestellt werden.
 
@@ -68,7 +69,7 @@ Rufe das Werkzeug in einem echten Chat auf. Klappe die Spur aus und prüfe Argum
 
 ## Einstellungen
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ Konfigurieren Sie ID, vertrauenswürdige HTTPS-Ressource und HTTP-Methode in den
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Die Such- und Webabrufeinstellungen von Base verwenden denselben Speicher mit Dienstnamen als Schlüssel-IDs. Windows nutzt die DPAPI des aktuellen Nutzers, Android den Android Keystore und Linux einen Schlüssel im privaten Konfigurationsverzeichnis des Nutzers zur Verschlüsselung.
 

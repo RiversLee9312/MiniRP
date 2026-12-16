@@ -26,3 +26,5 @@ Les agents partagent les sessions et outils de HarnessCore. L’interface échan
 Sous Android, ViewModel détient l’état observé par Compose selon le cycle de vie. Des clés stables de messages et de blocs Markdown ancrent la liste. Paging 3 charge le tiroir par lots depuis SQLite. Navigation Compose utilise des routes typées. AndroidX et Material 3 gèrent le geste de retour.
 
 [.gitignore](../../../../.gitignore) exclut les données locales, pièces jointes, paquets d’extension, certificats et produits de compilation. Les sources du SDK et des exemples, les verrous de dépendances et la configuration de build sont versionnés.
+
+Consultez la [migration de l’espace de travail](workspace-identifiers.md) pour les fichiers de salle, la conversion des anciens fichiers JSON et les sauvegardes. Les [parcours d’exécution](runtime.md) expliquent le chargement automatique des messages précédents dans Android et WebUI.

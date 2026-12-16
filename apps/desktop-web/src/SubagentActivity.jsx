@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { presetActivityPage } from "./api.js";
 import { Transcript } from "./Conversation.jsx";
+import { DetailsButton } from "./ConversationDetails.jsx";
+import { researchScope } from "./conversation-details.js";
 import { Icon, IconButton, LinearProgress, Modal, Select, Surface } from "./ui.jsx";
 import { researchSubagents, subagentIcon, subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 
@@ -62,6 +64,7 @@ function ActivityStatus({ failed, retry, loaded, t }) {
 
 function RunActivity({ preset, run, locale, dark, theme, t, onError, title, close, dismiss, controls }) {
   const scope = useMemo(() => ({ preset, room: "", agent: "preset", run: run.id }), [preset, run.id]);
+  const detailsScope = useMemo(() => ({ ...scope, agent: "plugin" }), [scope]);
   const { page, failed, retry } = useActivityPage(scope, locale, run.status === "running");
   const [older, setOlder] = useState(null);
   const [childrenOpen, setChildrenOpen] = useState(false);
@@ -80,13 +83,16 @@ function RunActivity({ preset, run, locale, dark, theme, t, onError, title, clos
   const showBrowser = page?.has_browser || traceRows(rawBlocks, "plugin/browser").length > 0 ||
     history.pages.some((items) => traceRows(items, "plugin/browser").length);
   return <Modal title={title} back={close} close={dismiss} t={t} wide className="preset-run-modal"
-    actions={page && <SubagentButton count={Number(Boolean(showBrowser))} hideWhenEmpty t={t} onClick={() => setChildrenOpen(true)} />}>
+    actions={<>
+      <DetailsButton scope={detailsScope} t={t} />
+      {page && <SubagentButton count={Number(Boolean(showBrowser))} hideWhenEmpty t={t} onClick={() => setChildrenOpen(true)} />}
+    </>}>
     {controls}
     {failed && blocks.length > 0 && <ActivityStatus failed retry={retry} t={t} />}
     {blocks.length > 0 || history.before || history.pages.length > 0
       ? <Transcript blocks={blocks} contextKey={run.id} history={mainHistory}
         pane="plugin" addHistory={addHistory} onHistoryError={onError} loadPage={presetActivityPage}
-        expanded {...{ scope, locale, dark, theme, t }} />
+        expanded {...{ scope, detailsScope, locale, dark, theme, t }} />
       : <ActivityStatus {...{ failed, retry, t }} loaded={Boolean(page)} />}
     <Surface>{childrenOpen && <BrowserChildren projection="plugin/browser" blocks={rawBlocks} pane="plugin"
       loadPage={presetActivityPage} close={() => setChildrenOpen(false)}
@@ -129,19 +135,23 @@ function BrowserChildren({ close, t, ...view }) {
 }
 
 function ResearchActivity({ type, projection = type.id, blocks, history, scope, pane, addHistory, loadPage,
-  locale, dark, theme, t, close, back, onError }) {
+  detailsScope = scope, locale, dark, theme, t, close, back, onError }) {
   const [childrenOpen, setChildrenOpen] = useState(false);
   const rows = traceRows(blocks, projection);
   const older = useMemo(() => traceHistory(history, projection), [history, projection]);
   const hasBrowser = type.id === "search" && subagentSummary(blocks, history).searchBrowser;
+  const target = useMemo(() => researchScope(detailsScope, projection), [detailsScope, projection]);
   return <Modal title={t(type.label)} close={close} back={back} t={t} wide className="preset-run-modal subagent-research-modal"
-    actions={<SubagentButton count={Number(hasBrowser)} hideWhenEmpty t={t} onClick={() => setChildrenOpen(true)} />}>
+    actions={<>
+      <DetailsButton scope={target} t={t} />
+      <SubagentButton count={Number(hasBrowser)} hideWhenEmpty t={t} onClick={() => setChildrenOpen(true)} />
+    </>}>
     {rows.length || older?.before || older?.pages.some((page) => page.length)
       ? <Transcript blocks={rows} history={older} contextKey={projection} pane={pane} addHistory={addHistory} loadPage={loadPage}
-        onHistoryError={onError} expanded {...{ scope, locale, dark, theme, t }} />
+        onHistoryError={onError} detailsScope={target} expanded {...{ scope, locale, dark, theme, t }} />
       : <ActivityStatus loaded t={t} />}
     <Surface>{childrenOpen && <BrowserChildren projection="search/browser" close={() => setChildrenOpen(false)}
-      {...{ blocks, history, scope, pane, addHistory, loadPage, locale, dark, theme, t, onError }} />}</Surface>
+      {...{ blocks, history, scope, detailsScope, pane, addHistory, loadPage, locale, dark, theme, t, onError }} />}</Surface>
   </Modal>;
 }
 
@@ -170,7 +180,7 @@ export function SubagentActivity({ blocks, history, scope, pane, addHistory, loc
   return <Modal title={t("subagents")} close={close} t={t}>
     {research.length > 0 || workers.length > 0 ? <ul className="preset-worker-list">
       {research.map((item) => <AgentRow key={item.id} icon={item.icon} open={() => setSelected(item.id)}>{t(item.label)}</AgentRow>)}
-      {workers.map((item) => <AgentRow key={item.id} icon={subagentIcon} open={() => setSelected(item.id)}>
+      {workers.map((item) => <AgentRow key={item.id} icon="extension" open={() => setSelected(item.id)}>
         <bdi className="choice-label">{item.name || t("plugin_agent")}</bdi>
         {item.runs.at(-1).status && <small>{runStatus(item.runs.at(-1).status, t)}</small>}
       </AgentRow>)}

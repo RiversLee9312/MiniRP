@@ -127,7 +127,7 @@ class BottomBarsDeviceTest {
                                     )
                                 }
                                 if (role == AgentRole.Chat) PageScaffold(
-                                    topBar = { ChatToolbar(state, {}, {}, {}, {}) },
+                                    topBar = { ChatToolbar(state, {}, {}, {}) },
                                     snackbarHost = { SnackbarHost(snackbar) },
                                     drawBehindNavigation = true,
                                 ) { screen(Modifier.fillMaxSize()) }
@@ -221,7 +221,7 @@ class BottomBarsDeviceTest {
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
                 PageScaffold(
-                    topBar = { ChatToolbar(state, {}, {}, {}, {}) },
+                    topBar = { ChatToolbar(state, {}, {}, {}) },
                     snackbarHost = {},
                     drawBehindNavigation = true,
                 ) {
@@ -238,9 +238,9 @@ class BottomBarsDeviceTest {
         snapshot("copilot-single-steer")
         compose.runOnIdle {
             state = state.copy(copilot = state.copilot.copy(working = true,
-                update = CopilotUpdate("working", "我先查看灯塔。", full = false)))
+                update = CopilotUpdate("working", "我先查看灯塔。")))
         }
-        compose.onNodeWithTag("copilot-status").assertIsDisplayed()
+        compose.onNodeWithTag("copilot-status-full").assertIsDisplayed()
         assertCenteredActivity()
         snapshot("copilot-single-working")
         compose.runOnIdle { state = state.copy(copilot = state.copilot.copy(question = question)) }
@@ -315,7 +315,7 @@ class BottomBarsDeviceTest {
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
                 PageScaffold(
-                    topBar = { ChatToolbar(chat, {}, {}, {}, {}, onLeave = { joined = false }.takeIf { joined }) },
+                    topBar = { ChatToolbar(chat, {}, {}, {}, onLeave = { joined = false }.takeIf { joined }) },
                     snackbarHost = {},
                     drawBehindNavigation = true,
                 ) {

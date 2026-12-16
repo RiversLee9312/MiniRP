@@ -16,7 +16,7 @@ For multiple agents, state and cards, see the [full integration example](automat
 
 ## Built-in Skills
 
-See the [built-in Skill index](host-skills.md) for each API’s purpose, permissions and documentation Library. In the app, use the `skills` topic of `read_manual`.
+See the [built-in Skill index](host-skills.md) for each API’s purpose, permissions and documentation Library. In the app, use the `skills` topic of `api.Storage.getLibrary("manual")`.
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@ See the [built-in Skill index](host-skills.md) for each API’s purpose, permiss
 - [Skills and settings](skills-settings.md) covers agent tools, Asset results and declarative settings.
 
 [SDK types](../../../../sdk/javascript/index.d.ts) · [Manifest schema](../../../../sdk/javascript/manifest.schema.json) · [Preset design](../presets/README.md)
+
+- [Code Mode execution guide](codemode.md)
+
+- [Bundled MiniRP plugin SDK](sdk.md)

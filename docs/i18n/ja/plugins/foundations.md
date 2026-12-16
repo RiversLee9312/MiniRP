@@ -1,5 +1,17 @@
 # プラグインと Skill
 
+## Ripgrep：検索と編集
+
+検索パターンと `find` の長さは 1〜1,048,576 単位です。文字列は UTF-16 コード単位、バイナリはバイト単位です。
+
+`await api.Ripgrep.search(options)` と `await api.Ripgrep.replace(options)` を使用し、`string`、`blob`、`asset`、`path` のいずれか一つを指定します。文字列の位置は UTF-16 コード単位、バイナリはバイト単位です。Blob の MIME は保持され、Asset と PathURL はホストが認可を確認します。
+
+大きな通常ファイルではリテラルを検索し、結果の `start`、`end`、`version` を置換に渡します。ContainerFS は範囲指定のみの編集をストリーム処理し、公開前に元のバージョンを検証します。正規表現検索と `find` 置換では最大 128 MiB の通常ファイルをメモリに読み込みます。`.library` にはレコードキーと JSON Pointer を使います。破損したライブラリはテキストとして編集できません。
+
+検索には `pattern`、`regex`、`caseSensitive`、`before`、`after`、`limit`、`offset`、`mode` を指定できます。結果には `start`、`end` とキャプチャが含まれ、`mode: "files"` はページ単位の `files` と `fileCount` を返します。
+
+編集はすべて元の入力に対して行います。`{start,end,replace?,expect?}` は半開区間の置換で、同じ位置なら挿入、置換値の省略は削除です。`{find,replace?,all?}` は既定で一意の一致を要求します。正規表現編集では `{find,regex:true,replace,all?}` と `$1`、`$<name>`、`$&`、`$$` を使えます。無効または競合する編集は事前検証に失敗し、`dryRun` は公開しません。ディレクトリは全対象を事前検証後、ファイルごとに原子的にコミットします。同時変更や中断時は先行ファイルがコミット済みの場合があり、エラーに失敗した PathURL が示されます。
+
 ## 1 回の呼び出しから始める
 
 プラグインは TypeScript で開発し、公開時に JavaScript にコンパイルします。Agent は Code Mode で PsychoScript を使って有効化した Skill を呼び出します。どちらの呼び出し元も同じサービス契約を使います。
@@ -24,7 +36,7 @@
     "description": "報告を保存し、更新します。",
     "important": "認証情報を報告に含めないでください。",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@
 
 ## 旧バージョンから移行する
 
-旧形式の `skills[].exports`、`skills[].tools`、`agents`、`instructions` は公開時に拒否されます。業務処理は TypeScript のサービスメソッドに、ロールは `access.agents` に移し、手順やパラメーターの説明はドキュメント Library に記載します。`skills["room-status-status"].report({line:"引き継ぎ完了"})` のように名前で直接呼び出します。メソッド名は現在の Skill 内で解決します。
+旧形式の `skills[].exports`、`skills[].tools`、`agents`、`instructions` は公開時に拒否されます。業務処理は TypeScript のサービスメソッドに、ロールは `access.agents` に移し、手順やパラメーターの説明はドキュメント Library に記載します。`(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"引き継ぎ完了"})` のように名前で直接呼び出します。メソッド名は現在の Skill 内で解決します。
 
-インストール済みの署名付きパッケージを更新するときは、短い ID、パッケージ名、署名証明書を維持します。古いパッケージは更新まで無効です。更新後、旧 `db` API を使っていたスコープに初めて `storage.plugin(scope)` でアクセスすると、そのスコープのデータが移行されます。`containerFS` で `data.library` を開き、`library` の `entries` ストアを元のキーで読み取り、更新します。移行したレコードには `content`、`revision`、`updatedAt` が含まれます。ホストは移行を検証してから切り替え、復元用に旧データベースを残します。`session`、`chat`、`room`、`preset` は現在の呼び出しコンテキストで決まります。既存の `state.library` も別途開けます。
+インストール済みの署名付きパッケージを更新するときは、短い ID、パッケージ名、署名証明書を維持します。古いパッケージは更新まで無効です。更新後、旧 `db` API を使っていたスコープに初めて `api.Storage.getContainer("plugin", scope)` でアクセスすると、そのスコープのデータが移行されます。`api.ContainerFS` で `data.library` を開き、`api.Library` の `entries` ストアを元のキーで読み取り、更新します。移行したレコードには `content`、`revision`、`updatedAt` が含まれます。ホストは移行を検証してから切り替え、復元用に旧データベースを残します。`session`、`chat`、`room`、`preset` は現在の呼び出しコンテキストで決まります。既存の `state.library` も別途開けます。
 
 認可されたリソースを返す場合、AssetURL または AssetURL の配列を返すメソッド名を `assetResults` に列挙します。ホストは実際に返されたリソースを検証し、入力リソースへのアクセスを現在の呼び出しに限定します。プラグインストレージ内の開いたファイルを返すには、ハンドルに `read` と `ownership` の両方が必要です。ホストは呼び出しの終了前に内容を読み取り専用のスナップショットへコピーします。現在の Agent は 7 日間読み取れます。Media や Network が生成した一時出力も同様に返せます。作業コンテナーとホストが管理するファイルは、この方法で再委譲できません。
 
@@ -44,13 +56,18 @@
 
 ## アクセス範囲を選ぶ
 
-- `access.plugins` は `"same-signer"`、特定の `{packageName, signer}`、明示的な `"*"` を受け付けます。署名のフィンガープリントは SHA-256 を 64 桁の 16 進数で表した値です。
+- `access.plugins` は `private`、`protected`、`public`、指定の `{packageName, signer}` を受け付けます。signer は 64 桁の SHA-256 証明書フィンガープリントです。旧 `*` は公開を意味します。`same-signer` は双方がグループ未指定の場合のみ従来の証明書照合を使い、それ以外は同じグループも必要です。
+- `access.visibility` は追加制限です。`private` は自身のみ、`protected` は同じ信頼グループ、`public` でも役割またはプラグインの許可、プリセット範囲、リソース権限が必要です。
+- プラグインの `groupId` は逆ドメイン形式で、既定はパッケージ名です。ホストは証明書フィンガープリントを検証し、異なる署名者の同一グループを拒否します。プリセットも同形式のグループを指定できますが、信頼はそのプリセット内に限られます。既定は UUID で分離され、コピーや名前一致では権限を得ません。`base` は予約済みです。
+- サービスメソッドは `(input, api)` を受け取ります。`api.Harness.selfUUID` と `callerUUID` は現在の主体と直接の呼び出し元、`execution` と `callerExecution` は各実行を識別します。`await api.Harness.getCaller()` または `await api.Harness.getExecution(id)` で現在または直接上流を確認します。入れ子の呼び出しはさらに上流の権限を継承しません。UUID は認証情報ではありません。
 - `access.agents` に Agent のロールを列挙します。このフィールドがない場合、Agent は Skill を参照できません。一覧にあるロールの Agent が Skill を有効化すると利用できます。
 - 両方を組み合わせられます。ランタイムは署名、インストール状態、プリセットのスコープも確認します。AssetURL を渡す場合は、Asset 自体のアクセス規則も適用されます。
 
 ## プラグインで Skill を見つけて使う
 
 サービスでは Action を Promise を返すメソッドとして、ストリームを読み取り専用フィールドとして宣言します。SDK の `AsyncIterable` を明示的にインポートします。メソッドは `current()` と `next()` のみです。SDK の Flow アダプターは標準の非同期反復プロトコルを実装します。
+
+ホストは文字列リテラルをストリーム検索し、大文字小文字、前後の文脈、ページ分割に対応します。非常に長い文脈行はメモリに保持されます。正規表現検索と置換にはリソース単位のサイズ制限があります。正規表現は JavaScript 形式ですが、一部の境界的な式はホストとローカルで異なる場合があります。
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ interface Reports {
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "引き継ぎ完了" })
 ```
 
-利用側プラグインは `api.actions.stub<Reports>(service)` または `await api.skills.open<Reports>(skill.url)` で同じ Stub を取得します。Action の結果やエラーは `async` と `await` で扱います。
+利用側プラグインは `api.Actions.stub<Reports>(service)` または `await api.Skills.open<Reports>(skill.url)` で同じ Stub を取得します。Action の結果やエラーは `async` と `await` で扱います。
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "引き継ぎ完了" })
@@ -86,7 +103,7 @@ const after = await update
 ## ストリームの読み取り方法を選ぶ
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "引き継ぎ完了") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` は最初に次の項目を要求した時点から新しい値を受け取ります。重複を保持し、現在値は再送しません。反復子ごとに最大 64 個の値を保持し、満杯になると最も古い値を捨てます。
 - `break` または反復子の `return()` で読み取りを終了します。プラグインの呼び出しや 1 回の `exec` が終わると、ホストが残りの読み取りを解放します。ホットストリームは自動では終了しません。
 
-Agent も Skill を有効化した後、同じ Stub とフィールドを使います。Code Mode では `hooks.stateFlow` と `hooks.sharedFlow` を使います。ターンをまたいで通知を受けるには、communications Skill で購読、購読解除を明示します。通知と現在値は別に管理されます。
+Agent も Skill を有効化した後、同じ Stub とフィールドを使います。Code Mode では `api.Hooks.stateFlow` と `api.Hooks.sharedFlow` を使います。ターンをまたいで通知を受けるには、`api.Hooks` Skill で購読、購読解除を明示します。通知と現在値は別に管理されます。
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// 購読を解除するには次を呼び出します await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// 購読を解除するには次を呼び出します await api.Hooks.unwatch(reports.ready)
 ```
+
+## 引数と戻り値のバリアントを区別する
+
+1 つのメソッドシグネチャに 2～32 種類のオブジェクトを指定できます。各種類に固有の必須フィールドを設けるか、共通の必須フィールドに種類ごとに異なるリテラルを指定します。
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+プラグインと Code Mode は共通の契約を使います。必須フィールドの欠落、複数の種類の混在、余分なフィールドは許可されません。URL はリソースの種類を示すだけで、アクセス権は付与しません。バイナリデータは Blob、Uint8Array、ArrayBuffer のいずれかで直接渡します。
 
 ## 静的な購読
 
@@ -126,15 +157,18 @@ await hooks.watch(reports.ready)
 ドキュメント Library の `documentation` ストアの `root` レコードには空でない説明が必要です。例えば `{"body":"更新後は ready イベントで購読者に通知します。"}` です。使用方法、制約、例もこの Library に記載します。公開時にホストが TypeScript インターフェース、JSDoc、Hook の参照先を署名付きコピーの `methods` ストアへ書き込み、作成者の他のストアは保持します。`methods` はコンパイラー用です。RPC はメソッド名で、Hook は `event:ready` のようなキーで調べます。
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-Agent はまず `activate_skill` を呼び、次の `exec` で `await inspect_skill(id)` を使ってドキュメントの URL を取得します。必要なレコードは `skills.library.transaction` で読み取ります。モデル用ツールを提供するのは、メタ Skill の skill-management と codemode だけです。
+Agent はまず `activateSkill` を呼び、次の `exec` で `await api.Skills.inspect(id)` を使ってドキュメントの URL を取得します。必要なレコードは `api.Library.openDB` で読み取ります。モデル用ツールを提供するのは、メタ Skill の skill-management と codemode だけです。
 
 [組み込み Skill 一覧](host-skills.md)、[ファイルと Library](library.md)、[パッケージ化と署名検証](packaging.md)も参照してください。
 

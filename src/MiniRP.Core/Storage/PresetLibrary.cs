@@ -19,6 +19,9 @@ internal static class PresetLibrary
             .Select(path => Path.GetFileNameWithoutExtension(path))
             .Where(WorkspaceIds.IsValid).Distinct(StringComparer.Ordinal);
 
+    internal static bool IsUnreadable(Exception error) => error is System.Text.Json.JsonException or
+        InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException;
+
     internal static JsonObject Read(string root, string id)
     {
         var path = Location(root, id);
@@ -26,7 +29,7 @@ internal static class PresetLibrary
         {
             if (!File.Exists(path))
             {
-                var legacy = JsonNode.Parse(AtomicFile.Read(Path.ChangeExtension(path, ".json"))) as JsonObject
+                var legacy = StrictJson.Parse(AtomicFile.Read(Path.ChangeExtension(path, ".json"))) as JsonObject
                     ?? throw new InvalidDataException("Expected a preset document.");
                 if (legacy.ContainsKey("id") && legacy.GetString("id") != id)
                     throw new InvalidDataException("The preset identifier does not match the file.");
@@ -89,6 +92,7 @@ internal static class PresetLibrary
     internal static void Write(string root, string id, JsonObject config)
     {
         var path = Location(root, id);
+        PrincipalGroup.FromPreset(id, config);
         lock (Gate(path)) Publish(path, config, replace: File.Exists(path));
     }
 

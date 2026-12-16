@@ -396,11 +396,16 @@ public sealed class ModelRecoveryTests
             }
             Task<JsonNode?> Execute(JsonObject command) => coordinator.Execute(context, command, Trace, token);
 
-            var created = await Execute(new() { ["action"] = "subagent_spawn", ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
+            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
             var id = created.GetString("id");
             Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             var request = await requests.Reader.ReadAsync(token);
-            Frame(port, request, Tool("persisted-write", "db_write", new() { ["key"] = "recovery-fixture", ["content"] = "value" }));
+            Frame(port, request, Tool("persisted-write", CodeMode.Name, new() { ["code"] = """
+                const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
+                await db.put("notes", {content:"value"}, "recovery-fixture");
+                await db.close();
+                return "saved";
+                """ }));
             for (var attempt = 0; attempt <= ModelEvents.MaximumRetries; attempt++)
             {
                 request = await requests.Reader.ReadAsync(token);
@@ -415,9 +420,9 @@ public sealed class ModelRecoveryTests
                 var report = owner.Get(SessionNotifications.NotificationPrefix + "run-" + interrupted.GetString("plugin_run"));
                 StringAssert.Contains(report, id);
             }
-            var workers = (JsonArray)(await Execute(new() { ["action"] = "subagent_list" }))!;
+            var workers = (JsonArray)(await Execute(new() { ["action"] = "subagentList" }))!;
             Assert.AreEqual("interrupted", workers.Single().GetString("status"));
-            await new AgentSkill.Turn([coordinator.Communication(preset, Trace)]).Invoke("send_message", new() { ["to"] = id, ["text"] = "Describe the saved fixture." }, token);
+            await new AgentSkill.Turn([coordinator.Communication(preset, Trace)]).Invoke("sendMessage", new() { ["to"] = id, ["text"] = "Describe the saved fixture." }, token);
             var restarted = await statuses.Reader.ReadAsync(token);
             Assert.AreEqual(id, restarted.GetString("plugin_agent"));
             Assert.AreEqual("running", restarted.GetString("status"));
@@ -429,7 +434,7 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual("finished", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             await coordinator.Drain();
             using var db = MemoryDb.ReadOnly(Path.Combine(SessionFiles.PluginDirectory(root, preset), id, "session.sqlite"));
-            var entry = db.Call("db_read", new() { ["key"] = "recovery-fixture" });
+            var entry = db.ReadEntry("recovery-fixture", new());
             Assert.AreEqual("value", entry.GetString("content"));
             Assert.AreEqual(1, entry.GetInt32("revision"));
         }

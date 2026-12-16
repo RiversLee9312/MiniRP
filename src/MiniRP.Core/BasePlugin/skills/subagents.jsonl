@@ -1,0 +1,31 @@
+{"format":"minirp.library/1","version":2}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["name"],"value":"subagents"}
+{"path":["description"],"value":"Create and manage delegated agents from declared template Asset URLs."}
+{"path":["instructions"],"value":"Open with const workers = await api.Skills.open(\"subagents\"). For an existing project, use await workers.subagentList({}) to find its id. Resume if archived, then await api.Communications.sendMessage({to:id, text:task, attachments:urls}). For a new plugin project, call await workers.subagentSpawn({template:\"minirp://assets/minirp.base/agent-plugin\", name, message:task}). Keep the returned id. Include the user entry point, expected behavior, constraints, exact reference AssetURLs and deployment authorization. Each project has its own agent. Its final report arrives in your inbox. Verify the live entry point when possible. Archive inactive agents."}
+{"store":"methods","options":{},"indexes":{}}
+{"key":"subagentArchive","value":{}}
+{"path":["name"],"value":"subagentArchive"}
+{"path":["description"],"value":"Stop and archive an agent while retaining its project and conversation."}
+{"path":["signature"],"value":"(args: { \"id\": string }) => Promise<unknown>"}
+{"path":["parameters"],"value":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}
+{"path":["returns"],"value":null}
+{"key":"subagentList","value":{}}
+{"path":["name"],"value":"subagentList"}
+{"path":["description"],"value":"List the current preset's subagents with statuses and latest results."}
+{"path":["signature"],"value":"(args: Record<string, unknown>) => Promise<unknown>"}
+{"path":["parameters"],"value":{"type":"object","properties":{}}}
+{"path":["returns"],"value":null}
+{"key":"subagentResume","value":{}}
+{"path":["name"],"value":"subagentResume"}
+{"path":["description"],"value":"Restore an archived subagent so you can send another task."}
+{"path":["signature"],"value":"(args: { \"id\": string }) => Promise<unknown>"}
+{"path":["parameters"],"value":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}
+{"path":["returns"],"value":null}
+{"key":"subagentSpawn","value":{}}
+{"path":["name"],"value":"subagentSpawn"}
+{"path":["description"],"value":"Start an independent agent from the specified template Asset URL. Returns the agent id, run and completion hook."}
+{"path":["signature"],"value":"(args: { \"template\": string, \"name\": string, \"message\": string }) => Promise<unknown>"}
+{"path":["parameters"],"value":{"type":"object","properties":{"template":{"type":"string","description":"A declared template AssetURL. Use minirp://assets/minirp.base/agent-plugin for a plugin project."},"name":{"type":"string"},"message":{"type":"string"}},"required":["template","name","message"]}}
+{"path":["returns"],"value":null}

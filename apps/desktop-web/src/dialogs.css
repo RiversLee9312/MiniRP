@@ -71,16 +71,6 @@
 }
 .dialog-header h2 { padding-block: 4px; overflow-wrap: anywhere; }
 .dialog-header .icon-button { background: var(--surface-low); }
-.help-symbol {
-  display: grid;
-  place-items: center;
-  inline-size: 20px;
-  block-size: 20px;
-  border: 1.5px solid;
-  border-radius: 50%;
-  color: var(--variant);
-  font: 650 13px/1 system-ui, sans-serif;
-}
 .dialog-actions { display: flex; flex: none; gap: 4px; }
 .dialog-header:has(.dialog-actions) h2 { flex: 1; }
 .dialog-header:has(.dialog-back) h2 { flex: 1; }

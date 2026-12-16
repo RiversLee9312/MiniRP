@@ -5,13 +5,13 @@ namespace MiniRP.Core;
 internal static class ConversationVersions
 {
     public static string Capture(Workspace workspace, IReadOnlyDictionary<string, AgentSession> sessions,
-        AgentSession.ReplyCheckpoint? reply = null)
+        AgentSession.ReplyCheckpoint? reply = null, bool paused = false)
     {
         var id = JsonValues.NewId();
         var root = VersionRoot(workspace, id);
         Directory.CreateDirectory(root);
         void CaptureSession(MemoryDb database, string path) =>
-            ConversationStorage.Capture(database, path, reply?.Database == database.Path ? reply.Apply : null);
+            ConversationStorage.Capture(database, path, reply?.Database == database.Path ? reply.Apply : null, paused);
         foreach (var (role, session) in sessions)
         {
             if (role != "preset")
@@ -22,6 +22,8 @@ internal static class ConversationVersions
         lock (workspace.RoomGate)
         {
             ConversationStorage.WriteWorld(Path.Combine(root, "world.json"), JsonValues.Serialize(workspace.State));
+            if (ChatAvatars.Entry(workspace.Chat) is { } avatar)
+                ConversationStorage.WriteWorld(Path.Combine(root, "avatar.json"), JsonValues.Serialize(avatar));
             if (workspace.Chat["ensemble"] is JsonObject ensemble)
             {
                 ConversationStorage.WriteWorld(Path.Combine(root, "ensemble.json"), JsonValues.Serialize(ensemble));
@@ -54,7 +56,7 @@ internal static class ConversationVersions
 
     public static (string Id, string Input, JsonArray Attachments, JsonObject? OpenUiAction) Fork(
         Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat",
-        JsonArray? sceneBlocks = null, string scene = "")
+        JsonArray? sceneBlocks = null, string scene = "", CancellationToken ct = default)
     {
         var blocks = workspace.Chat.GetArray("blocks");
         var source = sceneBlocks ?? blocks;
@@ -63,19 +65,30 @@ internal static class ConversationVersions
 
         var root = VersionRoot(workspace, version);
         var id = WorkspaceIds.New();
-        var parent = Path.Combine(workspace.Root, "conversations", workspace.PresetId);
+        ct.ThrowIfCancellationRequested();
+        using var stage = new WorkspaceTransfer.Staging(workspace.Root);
+        var parent = Path.Combine(stage.Path, "conversations", workspace.PresetId);
         var target = SessionFiles.ConversationDirectory(Path.Combine(parent, id));
         Directory.CreateDirectory(target);
-        foreach (var role in roles) Restore(Path.Combine(root, role + ".sqlite"), Path.Combine(target, role + ".sqlite"));
+        void RestoreSession(string snapshot, string database)
+        {
+            ct.ThrowIfCancellationRequested();
+            Restore(snapshot, database);
+            stage.Include(database);
+        }
+        foreach (var role in roles) RestoreSession(Path.Combine(root, role + ".sqlite"), Path.Combine(target, role + ".sqlite"));
 
         var prefix = new JsonArray();
         var sourceMessages = workspace.Chat.GetArray("messages");
+        var messageOffsets = new int[sourceMessages.Count + 1];
+        for (var i = 0; i < sourceMessages.Count; i++)
+            messageOffsets[i + 1] = messageOffsets[i] + (PresetConversation.IsPreset(sourceMessages[i]) ? 0 : 1);
         foreach (var block in blocks.Take(sceneBlocks is null ? (afterReply ? position + 1 : position) : marker.GetInt32("room_block_index")).Where(block => !PresetConversation.IsPreset(block)))
         {
             var copy = (JsonObject)block!.DeepClone();
             if (copy.ContainsKey("message_index"))
             {
-                copy["message_index"] = sourceMessages.Take(copy.GetInt32("message_index")).Count(message => !PresetConversation.IsPreset(message));
+                copy["message_index"] = messageOffsets[Math.Clamp(copy.GetInt32("message_index"), 0, sourceMessages.Count)];
             }
             prefix.AddNode(copy);
         }
@@ -96,6 +109,8 @@ internal static class ConversationVersions
             ["messages"] = messages,
             ["world"] = world
         };
+        var avatar = Path.Combine(root, "avatar.json");
+        if (ConversationStorage.Exists(avatar)) branch[ChatAvatars.Key] = Read(avatar);
         if (workspace.Mode == "ensemble")
         {
             var ensemble = Read(Path.Combine(root, "ensemble.json"));
@@ -113,14 +128,14 @@ internal static class ConversationVersions
             }
             branch["ensemble"] = ensemble;
             var copilot = Path.Combine(root, "copilot.json");
-            if (File.Exists(copilot) || File.Exists(copilot + ".gz"))
+            if (ConversationStorage.Exists(copilot))
             {
                 branch["_copilot"] = Read(copilot);
                 foreach (var role in CopilotRoles)
                 {
                     var snapshot = Path.Combine(root, role + ".sqlite");
-                    if (File.Exists(snapshot) || File.Exists(snapshot + ".gz"))
-                        Restore(snapshot, Path.Combine(target, role + ".sqlite"));
+                    if (ConversationStorage.Exists(snapshot))
+                        RestoreSession(snapshot, Path.Combine(target, role + ".sqlite"));
                 }
             }
             foreach (var member in ensemble.GetArray("agents"))
@@ -128,9 +143,9 @@ internal static class ConversationVersions
             {
                 var participant = PresetDesign.Id(member.GetString("id"));
                 var snapshot = ActorFile(root, participant, role);
-                if (!File.Exists(snapshot) && !File.Exists(snapshot + ".gz")) continue;
+                if (!ConversationStorage.Exists(snapshot)) continue;
                 var database = SessionFiles.Ensemble(Path.Combine(parent, id), participant, role);
-                Restore(snapshot, database);
+                RestoreSession(snapshot, database);
                 if (afterReply && scene.Length > 0 && role == "chat" && participant == marker.GetString("participant"))
                 {
                     using var copy = MemoryDb.OpenScratch(database);
@@ -147,17 +162,29 @@ internal static class ConversationVersions
             if (scene.Length > 0) draft["conversation"] = scene;
             branch["draft"] = draft;
         }
-        AtomicFile.Write(Path.Combine(parent, id + ".json"), JsonValues.Serialize(branch));
+        var document = Path.Combine(parent, id + ".json");
+        RoomLibrary.Write(document, branch);
+        stage.Include(Path.ChangeExtension(document, ".library"));
+        stage.Publish(ct);
         return (id, input, attachments, action);
     }
 
     public static (int Position, string Version) Find(JsonArray blocks, string blockId, bool reply, string agent, bool scene = false)
     {
-        var position = blocks.ToList().FindIndex(block => block.GetString("id") == blockId);
-        if (position >= 0 && blocks[position] is JsonObject marker && marker.GetString("agent", "chat") == agent &&
-            (marker.GetString("kind", marker.GetString("role")) == (reply ? (scene ? "assistant" : "reply_end") : "user") || scene && !reply && marker.GetString("role") == "system") &&
-            marker.GetString("version") is { Length: > 0 } version)
-            return (position, version);
+        ArgumentException.ThrowIfNullOrWhiteSpace(blockId);
+        var expected = reply ? (scene ? "assistant" : "reply_end") : "user";
+        for (var position = 0; position < blocks.Count; position++)
+        {
+            if (blocks[position] is not JsonObject marker || marker.GetString("id") != blockId) continue;
+            var role = marker.GetString("role");
+            var kind = marker.GetString("kind", role);
+            var version = marker.GetString("version");
+            if (marker.GetString("agent", "chat") == agent &&
+                (kind == expected || scene && !reply && role == "system") &&
+                version.Length > 0)
+                return (position, version);
+            break;
+        }
         throw new InvalidOperationException("This message has no saved version for this agent.");
     }
 

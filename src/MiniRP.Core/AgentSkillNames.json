@@ -160,7 +160,7 @@
     "zh-hans": "插件开发",
     "zh-hant": "外掛開發"
   },
-  "browser": {
+  "Browser": {
     "en": "Browser",
     "ar": "المتصفح",
     "bg": "Браузър",
@@ -212,7 +212,7 @@
     "zh-hans": "浏览器",
     "zh-hant": "瀏覽器"
   },
-  "browser-fetch-workflow": {
+  "BrowserFetchWorkflow": {
     "en": "Browser page workflow",
     "ar": "قراءة صفحة ويب",
     "bg": "Работен процес за страници в браузъра",
@@ -264,7 +264,7 @@
     "zh-hans": "网页抓取流程",
     "zh-hant": "網頁擷取流程"
   },
-  "browser-search-workflow": {
+  "BrowserSearchWorkflow": {
     "en": "Browser search workflow",
     "ar": "قراءة نتائج البحث",
     "bg": "Работен процес за търсене в браузъра",
@@ -524,7 +524,7 @@
     "zh-hans": "curl",
     "zh-hant": "curl"
   },
-  "ensemble-chats": {
+  "EnsembleChats": {
     "en": "Ensemble conversations",
     "ar": "محادثات المجموعة",
     "bg": "Групови разговори",
@@ -576,7 +576,7 @@
     "zh-hans": "群像对话",
     "zh-hant": "群像對話"
   },
-  "ensemble-management": {
+  "EnsembleManagement": {
     "en": "Ensemble management",
     "ar": "إدارة المجموعة",
     "bg": "Управление на групата",
@@ -784,7 +784,7 @@
     "zh-hans": "编辑预设",
     "zh-hant": "編輯預設"
   },
-  "room-loading": {
+  "RoomLoading": {
     "en": "Room preparation",
     "ar": "تهيئة الغرفة",
     "bg": "Подготовка на стаята",
@@ -940,7 +940,7 @@
     "zh-hans": "完整搜索",
     "zh-hant": "完整搜尋"
   },
-  "search-workflow": {
+  "SearchWorkflow": {
     "en": "Search workflow",
     "ar": "سير عمل البحث",
     "bg": "Работен процес за търсене",

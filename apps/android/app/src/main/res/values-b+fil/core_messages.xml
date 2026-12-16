@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Pumili ng suportadong ahente at maglagay ng hanggang 16,000 karakter.</string>
     <string name="core_error_empty_message">Maglagay ng teksto o magdagdag ng suportadong attachment.</string>
     <string name="core_error_copilot_unavailable">Hindi available ang Copilot.</string>
+    <string name="core_error_room_paused">Ipagpatuloy ang silid bago magpadala ng panibagong mensahe.</string>
     <string name="core_error_interaction_unavailable">Hindi na available ang interaktibong tugon.</string>
     <string name="core_error_interaction_size">Masyadong malaki ang data ng interaktibong tugon.</string>
     <string name="core_error_preset_setup">Tapusin ang pag-set up ng preset gamit ang PresetAgent bago magsimula ng chat.</string>

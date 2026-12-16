@@ -108,57 +108,57 @@ class RoomNetworkFlowTest {
                     val text = request.body?.utf8().orEmpty()
                     val names = CodeModeFixture.activeTools(JSONObject(text))
                     val role = when {
-                        "inspect_world" in names -> if ("The room is idle." in text) "env-idle" else "env"
-                        "show_chat" in names -> if ("fixture-camera" in text) "copilot-continuation" else "copilot-camera"
-                        "room_progress" in names -> "opening"
+                        "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) -> if ("The room is idle." in text) "env-idle" else "env"
+                        "showChat" in names -> if ("fixture-camera" in text) "copilot-continuation" else "copilot-camera"
+                        "roomProgress" in names -> "opening"
                         else -> "other"
                     }
                     modelActivity.add(if (prompt in text) "$role:player-input" else role)
-                    fun responseId() = Regex("Current response_id: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
+                    fun responseId() = Regex("Current responseId: ([0-9a-f-]{36})").findAll(text).last().groupValues[1]
                     return when {
-                        measureStop && "inspect_world" in names && stopPrompt in text -> {
+                        measureStop && "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) && stopPrompt in text -> {
                             worldRequestStarted.countDown()
                             finishWorldRequest.await(20, TimeUnit.SECONDS)
                             responsesFixture("stop-fixture", "fixture", text = "The fixture request has ended.")
                         }
-                        "inspect_world" in names && prompt !in text && "The room is still idle after the previous notification." in text -> {
+                        "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) && prompt !in text && "The room is still idle after the previous notification." in text -> {
                             idleFollowUp.countDown()
                             responsesFixture("env-idle-follow-up", "fixture")
                         }
-                        "inspect_world" in names && "The room is idle." in text && prompt !in text -> {
+                        "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) && "The room is idle." in text && prompt !in text -> {
                             envStarted.countDown()
                             allowEnvReply.await(16, TimeUnit.SECONDS)
                             responsesFixture("env-idle", "fixture")
                         }
-                        "ready_for_copilot" in names -> {
-                            val barrier = Regex("barrier_id ([0-9a-f-]{36})").find(text)?.groupValues?.get(1).orEmpty()
+                        "readyForCopilot" in names -> {
+                            val barrier = Regex("barrierId ([0-9a-f-]{36})").find(text)?.groupValues?.get(1).orEmpty()
                             if (readinessAttempts.incrementAndGet() <= 2) responsesFixture("missed-confirmation", "fixture")
-                            else responsesFixture("ready", "fixture", listOf(CodeModeFixture.responseCall("ready-fixture", "ready_for_copilot",
-                                    JSONObject().put("barrier_id", barrier))))
+                            else responsesFixture("ready", "fixture", listOf(CodeModeFixture.responseCall("ready-fixture", "readyForCopilot",
+                                    JSONObject().put("barrierId", barrier))))
                         }
-                        "room_progress" in names -> responsesFixture("opening", "fixture", listOf(
-                            CodeModeFixture.responseCall("open", "room_progress", JSONObject().put("percent", 100))))
-                        ensemble && !worldPanel && "resume_room" in names && "fixture-recovered-status" in text &&
+                        "roomProgress" in names -> responsesFixture("opening", "fixture", listOf(
+                            CodeModeFixture.responseCall("open", "roomProgress", JSONObject().put("percent", 100))))
+                        ensemble && !worldPanel && "resumeRoom" in names && "fixture-recovered-status" in text &&
                             "fixture-recovered-resume" !in text ->
                             responsesFixture("recovered-resume", "fixture", listOf(CodeModeFixture.responseCall(
-                                "fixture-recovered-resume", "resume_room", JSONObject().put("response_id", responseId()))))
+                                "fixture-recovered-resume", "resumeRoom", JSONObject().put("responseId", responseId()))))
                         prompt in text && answer !in text && when {
-                            worldPanel -> "inspect_world" in names
-                            ensemble -> "update_copilot_status" in names
-                            else -> "chat_history" in names
+                            worldPanel -> "world-state" in CodeModeFixture.activeSkills(JSONObject(text))
+                            ensemble -> "updateCopilotStatus" in names
+                            else -> "EnsembleChats" in CodeModeFixture.activeSkills(JSONObject(text))
                         } -> {
                             val attempt = networkAttempts.incrementAndGet()
                             if (attempt <= 11) MockResponse.Builder().code(503).build()
                             else {
                                 allowNetworkReply.await(12, TimeUnit.SECONDS)
                                 if (ensemble && !worldPanel) responsesFixture("recovered", "fixture", listOf(
-                                    CodeModeFixture.responseCall("fixture-recovered-status", "update_copilot_status", JSONObject()
-                                        .put("text", answer).put("style", "full").put("response_id", responseId()))))
+                                    CodeModeFixture.responseCall("fixture-recovered-status", "updateCopilotStatus", JSONObject()
+                                        .put("text", answer).put("style", "detailed").put("responseId", responseId()))))
                                 else responsesFixture("recovered", "fixture", text = answer)
                             }
                         }
-                        ensemble && "show_chat" in names && "fixture-camera" !in text ->
-                            responsesFixture("camera", "fixture", listOf(CodeModeFixture.responseCall("fixture-camera", "show_chat",
+                        ensemble && "showChat" in names && "fixture-camera" !in text ->
+                            responsesFixture("camera", "fixture", listOf(CodeModeFixture.responseCall("fixture-camera", "showChat",
                                 JSONObject().put("chat", scene))))
                         else -> responsesFixture("quiet", "fixture")
                     }
@@ -260,7 +260,7 @@ class RoomNetworkFlowTest {
                     finishWorldRequest.countDown()
                 }
                 if (roomScreen) {
-                    val retryReadiness = compose.onNodeWithTag("retry-copilot-readiness")
+                    val retryReadiness = compose.onNodeWithTag("retry-CopilotReadiness")
                     compose.waitUntil(12_000) { model.state.value.copilot.waitingForCharacters && retryReadiness.isDisplayed() }
                     assertEquals(2, readinessAttempts.get())
                     compose.onRoot().captureBottomBar("copilot-character-readiness-retry")

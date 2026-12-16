@@ -21,9 +21,9 @@ With an opening configured, the Android home screen shows “New conversation.�
 Tell PresetAgent how dates should advance. For example: “Follow the real date,” or “Start on February 29, 2032 and have the plugin advance one day at the end of each act.” PresetAgent saves the date source and initial date for new Rooms using `date_mode`.
 
 - **Real date** follows the device’s local calendar and is the default for new presets.
-- **Plugin-controlled dates:** each Room stores its own date. Plugins read and write it through Harness. Reopening a Room, branching, exporting a save and importing it again all preserve the corresponding timeline. Existing presets retain their simulated dates.
+- **Plugin-controlled dates:** each Room stores its own date. Plugins read and write it through the `sessions` Library’s `worldDate` view. Reopening a Room, branching, exporting a save and importing it again all preserve the corresponding timeline. Existing presets retain their simulated dates.
 
-To change the date manually, tell EnvAgent the date. It sets the current Room using the `world-state` Skill’s `set_date` tool. The format is `YYYY-MM-DD`. In real-date mode the override lasts until the local date changes. With delegated search, EnvAgent and SearchAgent know the world date, while ChatAgent’s `{date}` still refers to the real date. A plugin Skill or EnvAgent can tell the character the world date when needed.
+To change the date manually, tell EnvAgent the date. It sets the current Room using the `sim_date` field in the `world` Library. The format is `YYYY-MM-DD`. In real-date mode the override lasts until the local date changes. With delegated search, EnvAgent and SearchAgent know the world date, while ChatAgent’s `{date}` still refers to the real date. A plugin Skill or EnvAgent can tell the character the world date when needed.
 
 <a id="topic-4"></a>
 

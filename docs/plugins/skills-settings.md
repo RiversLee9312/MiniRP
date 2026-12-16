@@ -2,6 +2,20 @@
 
 ## Skills
 
+### 找到并调用 Skill
+
+在 Agent 的 `exec` 中，先看本次调用可用的能力。只返回需要的字段，避免把所有文档地址和说明都送入模型上下文。
+
+```js
+return (await api.Skills.list()).map(({name, active}) => ({name, active}))
+```
+
+- 用 `await api.Skills.listActive()` 查看已激活项。可见但未激活的 Skill 只提供摘要。
+- 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `name` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/reports`。
+- 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。
+
+### 导出与说明
+
 普通 Skill 的声明仅写基本说明、可选的重要提示和公开文档 Library 的 AssetURL。方法说明写在 TypeScript 接口的 JSDoc 中，示例和详细操作写入文档 Library。发布时宿主会在签名副本中生成 `methods` 仓库，按方法名保存说明、签名、参数和返回值。
 
 ```json
@@ -15,18 +29,18 @@
 }
 ```
 
-用 `activate_skill` 激活后，在下一次 `exec` 中按需读取。
+ChatAgent 先调用 `activateSkill`，参数为 `{"names":["minirp://skills/example.reports/reports"]}`。下一次 `exec` 只读取需要的方法签名。
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const reportSkill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(reportSkill)
+const db = await api.Library.openDB(url)
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
-[TypeScript → Skill](getting-started.md) · [SDK](README.md)
+确认签名后，在同一会话的下一次 `exec` 中可复用 `reportSkill`，例如 `return await (await api.Skills.open(reportSkill)).report({line:"已交班"})`。若重启了代码环境，先重新查询。需要检查服务实现时，见[开发示例](getting-started.md)和 [SDK 类型](../../sdk/javascript/index.d.ts)。
 
 ## 工具轨迹展示
 
@@ -50,13 +64,13 @@ return results[0]
 - 轨迹组件包括 `Badge`、`Card`、`Chart`、`Col`、`Divider`、`Row`、`Table`、`Text`、`Title` 和 `ToolFacts`。只读页面禁用动作交互，内容安全策略阻止网络、图片和 Asset 加载以及 Worker。可以使用纯表达式计算显示值。把参数和结果作为卡片数据传入，保持签名卡片的 OpenUI 程序固定。
 - 模型收到原有的工具定义和返回值。工具轨迹保留参数和结果的原始文本供复制。未声明展示、卡片不可用、渲染失败、工具返回错误或数据超出展示限制时，宿主显示原有文本或 JSON。
 
-测试时从真实聊天调用工具。展开轨迹并分别检查参数、结果和原始数据复制。再触发一次错误，或构造一次无法渲染的卡片，确认原始文本仍可读、可复制。用窄窗口或手机复查较长的字段。完整清单见 [航站状态示例](../../examples/room-status/plugin/manifest.library)。
+测试时从真实聊天调用工具。展开轨迹并分别检查参数、结果和原始数据复制。再触发一次错误，或构造一次无法渲染的卡片，确认原始文本仍可读、可复制。用窄窗口或手机复查较长的字段。完整清单见 [航站状态示例](../../examples/room-status/plugin/manifest.jsonl)。
 
 `ToolFacts(rows, status, note, more, less)` 用于只读轨迹。提供最多 18 个 `{label, value, mono?}` 形式的字段。标题和取值使用纯文本字符串，`mono` 可将取值设为等宽字体。文本可选择，长字段可单独展开。`status` 和 `note` 为空时隐藏，`more` 和 `less` 是展开与收起的文案。可以使用卡片的 `$labels` 为这些文字提供译文。
 
 ## 设置
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 ### Secrets API
 
@@ -64,13 +78,13 @@ return results[0]
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base 的搜索和网页抓取设置使用同一存储，以服务名作为密钥 ID。Windows 使用当前用户的 DPAPI，Android 使用 Android Keystore，Linux 使用用户私有配置目录中的密钥加密。
 

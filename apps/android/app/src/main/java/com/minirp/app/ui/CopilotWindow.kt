@@ -57,7 +57,7 @@ internal fun CopilotWindow(
     val motion = MaterialTheme.motionScheme
     val opacity by animateFloatAsState(if (visible) 1f else 0f, motion.fastEffectsSpec(), label = "Copilot window")
     BoxWithConstraints(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+        Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets)
             .padding(start = 16.dp, end = 16.dp, top = 76.dp, bottom = 16.dp + bottomClearance),
     ) {
         val density = LocalDensity.current
@@ -105,7 +105,7 @@ internal fun CopilotWindow(
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Symbol("smart_toy", size = 16)
+                        Symbol("explore", size = 16)
                         Text(stringResource(R.string.copilot), style = MaterialTheme.typography.labelLarge)
                         AnimatedContent((info.showingWork || info.replying) && info.question == null && !info.waitingForHandoff,
                             label = "Copilot preview activity") { working ->
@@ -118,7 +118,6 @@ internal fun CopilotWindow(
                     }
                     val status = when {
                         info.question != null -> info.question.text
-                        (if (info.awaitingStatus) info.responseAcknowledged else info.working) && info.update?.full == false -> info.status
                         info.replying -> stringResource(R.string.copilot_replying)
                         info.preview.isNotBlank() -> info.preview
                         info.status.isNotBlank() -> info.status

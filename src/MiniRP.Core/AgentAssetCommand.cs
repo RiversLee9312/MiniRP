@@ -18,54 +18,53 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
 
     private sealed record Destination(string Url, string Name, Func<Stream, CancellationToken, Task<JsonObject>> Write);
 
-    internal AgentSkill Curl() => new("curl", "Run curl with Asset URLs for local input and output.",
-        new(Tools.Define("curl", "Run curl arguments. Returns stdout as an Asset URL.", Fields(), "args")), Run,
-        Instructions: "Use standard curl arguments without the command name. List each input Asset in read_assets and each writable destination in write_assets. " +
-        "Use the exact Asset URLs in curl options, for example -o <Asset URL> and --data-binary @<Asset URL>. " +
-        "Use file:///<Asset URL> as a URL to transfer an Asset through curl's file protocol. Stdout always goes to an Asset. " +
-        "Set seconds only when the transfer needs a deadline.");
+    internal AgentSkill Curl(string role) => Bind("curl", role, true);
 
-    internal AgentSkill Media(string tool, bool canCreateAssets)
+    internal AgentSkill Media(string tool, bool canCreateAssets, string role) => Bind(tool, role, canCreateAssets);
+
+    private AgentSkill Bind(string tool, string role, bool canCreateAssets)
     {
-        var probe = tool == "ffprobe";
-        var description = probe ? "Inspect media streams, codecs and duration using ffprobe."
-            : "Convert, trim and combine media using ffmpeg.";
-        var definition = probe ? Tools.Define("ffprobe", description, Fields(), "args") :
-            Tools.Define("ffmpeg", description, Fields(), "args");
-        return new(tool, description, new(definition), Run,
-            Instructions: "Use upstream arguments without the command name. Declare every input URL in read_assets " +
-                "and every writable output URL in write_assets. Pass the exact URLs as filenames. " +
-                "Use pipe:0 and pipe:1 for standard input and output. Standard output can be returned as a temporary Asset. " +
-                (canCreateAssets ? "Use create_asset to make an empty writable Asset for file output. "
-                    : "For a new output, use pipe:1 with a format that can write to a pipe. ") +
-                "Use an authorized Asset for media downloaded from the web. " +
-                (probe ? "For metadata use -v error -show_streams -show_format -of json followed by the input Asset URL. "
-                        : "For H.264 MP4 use -c:v libx264 -pix_fmt yuv420p -f mp4. Choose the output format explicitly with -f. " +
-                          "For image2 input, minirp:frame-%d reads the images in read_assets order, starting at zero. " +
-                          "For filter files, bind each font, subtitle, LUT or model URL in read_assets. " +
-                          "For OCR, datapath is the traineddata Asset. For subtitles and ass, fontsdir accepts a font Asset. " +
-                          "Use -nostdin and -y for unattended runs. ") +
-                "Run -version or -formats to inspect the runtime. Successful outputs are saved as Assets.");
+        var instruction = "Declare every input and output Asset and use its exact URL in command arguments. " +
+            "Use pipe:0 and pipe:1 for standard input and output. " +
+            (canCreateAssets ? "Create output files through api.Storage and api.ContainerFS. " : "Use pipe:1 for new output. ") +
+            (tool == "ffprobe" ? "For metadata use -v error -show_streams -show_format -of json. " : "") +
+            (tool == "ffmpeg" ? "Specify the output format, use -nostdin and -y, and use minirp:frame-%d for image sequences. " : "") +
+            "Commands run on the host without a Linux workspace.";
+        var (contract, action) = Command(tool, null);
+        action = action with { Behavior = action.Behavior with { Result = SkillResult.Command } };
+        return contract.Bind(role, false, [action], new(), instructions: instruction);
     }
 
-    private static JsonObject Fields() => new()
-    {
-        ["args"] = Tools.StringArray(), ["read_assets"] = Tools.StringArray(), ["write_assets"] = Tools.StringArray(),
-        ["stdin_asset"] = Tools.String("Optional readable Asset to supply as standard input."),
-        ["asset_url"] = Tools.String("Optional writable Asset for stdout. Otherwise a temporary Asset is created."),
-        ["seconds"] = Tools.Integer()
-    };
+    internal Task<JsonNode?> InvokePlugin(PluginPackage caller, string tool, JsonObject input, CancellationToken ct) =>
+        Command(tool, caller).Action.Execute(input, ct);
 
-    internal async Task<JsonNode?> Run(string tool, JsonObject args, CancellationToken ct)
+    private (NativeSkillContract Contract, SkillAction Action) Command(string tool, PluginPackage? caller)
+    {
+        Task<AssetCommandResult> Execute(AssetCommandInput input, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (caller is not null && tool == "curl") input = PluginNetwork.Validate(caller, input);
+            return Run(tool, input, ct);
+        }
+        return tool switch
+        {
+            "curl" => (CurlSkill.Contract, CurlSkill.MethodRun.Bind(Execute)),
+            "ffmpeg" => (FFmpegSkill.Contract, FFmpegSkill.MethodRun.Bind(Execute)),
+            "ffprobe" => (FFprobeSkill.Contract, FFprobeSkill.MethodRun.Bind(Execute)),
+            _ => throw new ArgumentException("Unknown host command.")
+        };
+    }
+
+    private async Task<AssetCommandResult> Run(string tool, AssetCommandInput command, CancellationToken ct)
     {
         var media = tool is "ffmpeg" or "ffprobe";
-        var arguments = args.GetArray("args");
+        var arguments = new JsonArray(command.Args.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
         if (arguments.Count is 0 or > 128 || JsonValues.Serialize(arguments).Length > 32768 ||
-            arguments.Any(item => item is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Contains('\0')))
+            command.Args.Any(value => value.Contains('\0')))
             throw new ArgumentException($"Supply up to 128 {tool} arguments.");
-        var reads = Urls(args, "read_assets");
-        var writes = Urls(args, "write_assets");
-        var stdout = args.GetString("asset_url");
+        var reads = Urls(command.ReadAssets);
+        var writes = Urls(command.WriteAssets);
+        var stdout = command.AssetUrl?.Value ?? "";
         if (writes.Contains(stdout, StringComparer.Ordinal)) throw new ArgumentException("Use a separate Asset for stdout.");
         var destinations = writes.Select((url, index) => new Destination(url, "write-" + index, prepareWrite(url))).ToArray();
         var writeStdout = stdout.Length > 0 ? prepareWrite(stdout) : null;
@@ -75,7 +74,7 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
         try
         {
             var files = new JsonArray();
-            if (args.GetString("stdin_asset") is { Length: > 0 } stdin) await Stage(stdin, "stdin");
+            if (command.StdinAsset?.Value is { Length: > 0 } stdin) await Stage(stdin, "stdin");
             foreach (var destination in destinations)
             {
                 if (reads.Contains(destination.Url, StringComparer.Ordinal)) await Stage(destination.Url, destination.Name);
@@ -97,11 +96,11 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
 
             var reply = await port.CallHost(media ? "ffmpeg_run" : "curl_download", new()
             {
-                ["tool"] = tool, ["run"] = id, ["args"] = arguments.DeepClone(),
-                ["seconds"] = args.GetInt32("seconds"), ["files"] = files
+                ["tool"] = tool, ["run"] = id, ["args"] = arguments,
+                ["seconds"] = command.Seconds ?? 0, ["files"] = files
             }, ct);
             var exit = reply.GetInt32("exit_code", -1);
-            var written = new JsonArray();
+            var written = new List<AssetURL>();
             if (exit == 0)
             {
                 if (media)
@@ -113,7 +112,7 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
                     if (!File.Exists(file)) continue;
                     await using var input = Read(file);
                     await destination.Write(input, ct);
-                    written.AddNode(destination.Url);
+                    written.Add(new(destination.Url));
                 }
             }
             var output = Path.Combine(directory, "stdout");
@@ -130,10 +129,9 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
                 using var reader = new StreamReader(contents, leaveOpen: true);
                 reply["output"] = await reader.ReadToEndAsync(ct);
             }
-            reply["asset_url"] = stdout.Length == 0 ? null : stdout;
-            reply["written_assets"] = written;
-            reply["bytes"] = contents.Length;
-            return reply;
+            return new(exit, reply["stderr"]?.GetValue<string>(), reply["output"]?.GetValue<string>(),
+                stdout.Length == 0 ? null : new AssetURL(stdout), [..written], checked((int)contents.Length),
+                reply["timed_out"]?.GetValue<bool>());
         }
         finally
         {
@@ -159,9 +157,9 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
         return file;
     }
 
-    private static string[] Urls(JsonObject args, string key)
+    private static string[] Urls(AssetURL[]? assets)
     {
-        var urls = args.GetArray(key).Select(item => JsonValues.GetText(item)).Distinct(StringComparer.Ordinal).ToArray();
+        var urls = (assets ?? []).Select(item => item.Value).Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length > 8 || urls.Any(url => PluginUrls.Route(url, "assets").Length == 0))
             throw new ArgumentException("Supply up to eight Asset URLs per access list.");
         return urls;

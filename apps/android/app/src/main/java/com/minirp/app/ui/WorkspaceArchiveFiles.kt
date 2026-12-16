@@ -17,12 +17,16 @@ internal class WorkspaceArchiveFiles(
     private val application: Application,
     private val client: suspend () -> CoreClient,
 ) {
-    suspend fun export(uri: Uri, request: JSONObject) = stagingFile { file ->
-        client().query(request.put("op", "archive_export").put("path", file.path), timeoutMillis = null)
+    suspend fun export(uri: Uri, request: JSONObject, progress: suspend (Int) -> Unit) = stagingFile { file ->
+        client().exportArchive(request.put("path", file.path)) { percent ->
+            withContext(Dispatchers.Main.immediate) { progress(percent) }
+        }
         withContext(Dispatchers.IO) {
             val resolver = application.contentResolver
             checkNotNull(resolver.openOutputStream(uri, "wt")) { "Could not open the export destination." }.use { output ->
-                file.inputStream().use { input -> copyArchive(input, output, Long.MAX_VALUE) }
+                file.inputStream().use { input -> copyArchive(input, output, Long.MAX_VALUE, file.length()) {
+                    progress(90 + it / 10)
+                } }
             }
         }
     }
@@ -46,7 +50,9 @@ internal class WorkspaceArchiveFiles(
         }
     }
 
-    private suspend fun copyArchive(input: InputStream, output: OutputStream, limit: Long) {
+    private suspend fun copyArchive(input: InputStream, output: OutputStream, limit: Long,
+        total: Long = 0, progress: suspend (Int) -> Unit = {}) {
+        var reported = -1
         val buffer = ByteArray(65536)
         var size = 0L
         while (true) {
@@ -56,6 +62,13 @@ internal class WorkspaceArchiveFiles(
             size += count
             check(size <= limit) { "The workspace archive exceeds its size limit." }
             output.write(buffer, 0, count)
+            if (total > 0) {
+                val percent = (size * 100 / total).toInt().coerceAtMost(99)
+                if (percent != reported) {
+                    reported = percent
+                    withContext(Dispatchers.Main.immediate) { progress(percent) }
+                }
+            }
         }
     }
 }

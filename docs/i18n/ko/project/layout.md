@@ -26,3 +26,5 @@
 Android는 ViewModel이 UI 상태를 보유하고 Compose가 수명 주기에 맞춰 구독한다. 메시지와 Markdown 블록의 안정 키로 목록 위치를 잡고 서랍은 Paging 3로 SQLite에서 나눠 읽는다. Navigation Compose의 타입 경로와 AndroidX 및 Material 3의 뒤로 가기 제스처를 사용한다.
 
 [.gitignore](../../../../.gitignore)는 로컬 데이터, 첨부, 플러그인 패키지, 인증서, 빌드 출력을 제외한다. SDK 및 예제 소스, 의존성 잠금 파일, 빌드 설정은 버전 관리한다.
+
+방 파일 형식, 이전 JSON 변환과 백업 경로는 [작업 공간 마이그레이션](workspace-identifiers.md)을 참고하세요. Android와 WebUI에서 이전 메시지를 자동으로 불러오는 방식은 [실행 경로](runtime.md)에 설명되어 있습니다.

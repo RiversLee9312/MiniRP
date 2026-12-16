@@ -16,7 +16,7 @@
 
 ## 內建 Skill
 
-[內建 Skill 索引](host-skills.md)列出每項 API 的用途、權限和文件 Library。在應用程式中可以從 `read_manual` 的 `skills` 主題進入。
+[內建 Skill 索引](host-skills.md)列出每項 API 的用途、權限和文件 Library。在應用程式中可以從 `api.Storage.getLibrary("manual")` 的 `skills` 主題進入。
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@
 - [技能與設定](skills-settings.md)涵蓋智能體工具、Asset 回傳值和設定宣告。
 
 [SDK 型別](../../../../sdk/javascript/index.d.ts) · [清單 Schema](../../../../sdk/javascript/manifest.schema.json) · [預設設計](../presets/README.md)
+
+- [Code Mode 執行指南](codemode.md)
+
+- [MiniRP 內建外掛 SDK](sdk.md)

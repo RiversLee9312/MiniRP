@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { catalog } from "../code-mode-fixture.mjs";
 import { readFile } from "node:fs/promises";
+import { verifyDetails } from "./conversation-details.mjs";
 import {
   reply,
   longProvider,
@@ -102,15 +103,25 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await message.press("Enter");
   const transcriptReply = page.locator(".transcript .assistant-reply").getByText(reply, { exact: true });
   await transcriptReply.waitFor();
+  await verifyDetails(page, "chat", { reply: true, check: async (dialog, data) => {
+    assert.equal(data.input_tokens, 2048);
+    assert.equal(data.output_tokens, 128);
+    assert.equal(data.cached_tokens, 512);
+    assert.equal(data.reasoning_tokens, 32);
+    assert.equal(await dialog.locator(".usage-total strong").textContent(), "2,176");
+    assert.equal(await dialog.getByRole("meter").getAttribute("aria-valuenow"), "2048");
+    assert.ok(await dialog.locator(".dialog-content").evaluate(box => box.scrollWidth <= box.clientWidth + 1));
+  } });
+  await verifyDetails(page, "chat");
   await page.locator(".toolbar-rename").click();
   planTitle(generatedTitle);
-  await page.getByRole("dialog", { name: "Rename", exact: true }).getByRole("button", { name: "Generate title" }).click();
+  await page.getByRole("dialog", { name: "Chat settings", exact: true }).getByRole("button", { name: "Generate title" }).click();
   await page.getByRole("heading", { name: generatedTitle, level: 1 }).waitFor();
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
   // Without a title override, the title session uses the chat model.
   assert.equal(titleRequests[0].model, longModel);
-  assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activate_skill", "exec"]);
+  assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
   assert.deepEqual(Object.keys(catalog(titleRequests[0])).filter(name => name !== "library"), []);
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
@@ -225,7 +236,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.locator(".toolbar-rename").click();
-  const rename = page.getByRole("dialog", { name: "Rename", exact: true });
+  const rename = page.getByRole("dialog", { name: "Chat settings", exact: true });
   planTitle(regeneratedTitle);
   await rename.getByRole("button", { name: "Generate title" }).click();
   await page.getByRole("heading", { name: regeneratedTitle, level: 1 }).waitFor();
@@ -257,8 +268,15 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await more.click();
   await actions.getByRole("menuitem", { name: "Chat settings" }).click();
   const chatSettings = page.getByRole("dialog", { name: "Chat settings" });
-  assert.equal(await chatSettings.getByRole("button", { name: "Reset world" }).count(), 0);
+  await chatSettings.getByRole("textbox", { name: "Chat name" }).waitFor();
+  await chatSettings.getByRole("button", { name: "Choose image" }).waitFor();
   await chatSettings.getByRole("button", { name: "Close" }).click();
+  await more.click();
+  await actions.getByRole("menuitem", { name: /^System prompt/ }).click();
+  const contextSettings = page.getByRole("dialog", { name: /^System prompt/ });
+  assert.equal(await contextSettings.getByRole("button", { name: "Reset world" }).count(), 0);
+  await contextSettings.getByRole("switch").waitFor();
+  await contextSettings.getByRole("button", { name: "Close" }).click();
   await more.click();
   await actions.getByRole("menuitem", { name: "World", exact: true }).click();
   await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
@@ -268,8 +286,10 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await message.press("Enter");
   assert.equal(Object.hasOwn((await envRequest).postDataJSON(), "stage"), false);
   await page.locator(".transcript").getByText("The next watch has begun.", { exact: true }).waitFor();
+  await verifyDetails(page, "env", { reply: true });
+  await verifyDetails(page, "env");
   await more.click();
-  await actions.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await actions.getByRole("menuitem", { name: "Settings · World", exact: true }).click();
   const worldSettings = page.getByRole("dialog", { name: "Settings · World" });
   await worldSettings.getByRole("button", { name: "Reset world" }).waitFor();
   await worldSettings.getByRole("button", { name: "Close" }).click();
@@ -352,9 +372,11 @@ export async function verifyChatComposer(page, settings, presetSession) {
   assert.match(save.suggestedFilename(), /\.minirp-save$/);
   const sidebar = page.locator(".sidebar");
   async function verifyPresetActions(picker) {
+    assert.equal(await picker.locator(".library-footer > button").count(), 1);
+    assert.equal(await picker.getByRole("button", { name: /^New (chat|room)$/ }).count(), 0);
     const [importAction, createAction] = await Promise.all([
       picker.locator(".import-fab").boundingBox(),
-      picker.locator(".create-preset-fab").boundingBox(),
+      picker.getByRole("button", { name: "Create preset", exact: true }).boundingBox(),
     ]);
     assert.ok(importAction && createAction);
     assert.ok(Math.abs(importAction.x + importAction.width - createAction.x - createAction.width) < 1);

@@ -43,7 +43,11 @@ public sealed partial class AgentSession
                     }
                     else
                     {
-                        if (!display.TryGetValue(id, out var text)) display[id] = text = new();
+                        if (!display.TryGetValue(id, out var text))
+                        {
+                            if (id != block) item["_request_block"] = block;
+                            display[id] = text = new();
+                        }
                         text.Append(item.GetString("text"));
                         if (item.GetString("type") == "content")
                         {

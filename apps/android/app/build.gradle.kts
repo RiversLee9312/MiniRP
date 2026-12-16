@@ -1,10 +1,14 @@
 import groovy.json.JsonSlurper
+import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.ScopedArtifacts
 import javax.inject.Inject
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.DigestInputStream
 import java.io.OutputStream
 import java.util.HexFormat
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
@@ -162,7 +166,85 @@ val buildOpenUiAssets by tasks.registering(BuildOpenUiAssets::class) {
     outputDirectory.set(layout.buildDirectory.dir("generated/openui/assets"))
 }
 
+val buildTestLibraries by tasks.registering(Exec::class) {
+    workingDir(rootProject.layout.projectDirectory.dir("../..").asFile)
+    commandLine("dotnet", "run", "--project", "src/MiniRP.Core", "-p:LibrarySourceTool=true",
+        "--artifacts-path", "artifacts/android-test-library-tool", "--", "build", ".")
+}
+tasks.matching { it.name.endsWith("AndroidTestAssets") && it.name.startsWith("merge") }.configureEach {
+    dependsOn(buildTestLibraries)
+}
+
+// The instrumentation APK and target are shrunk separately. Keep only the ABI
+// actually referenced by instrumentation, never these extra roots in release.
+abstract class TraceTestApi : DefaultTask() {
+    @get:Classpath abstract val appJars: ListProperty<RegularFile>
+    @get:Classpath abstract val appDirs: ListProperty<Directory>
+    @get:Classpath abstract val testJars: ListProperty<RegularFile>
+    @get:Classpath abstract val testDirs: ListProperty<Directory>
+    @get:Classpath abstract val boot: ListProperty<RegularFile>
+    @get:Classpath abstract val d8: RegularFileProperty
+    @get:OutputFile abstract val rules: RegularFileProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction fun generate() {
+        val targets = (appJars.get() + appDirs.get()).map { it.asFile }.filter { it.exists() }.toSet()
+        val sources = (testJars.get() + testDirs.get()).map { it.asFile }.filter { it.exists() } - targets
+        val argsFile = temporaryDir.resolve("args.txt")
+        argsFile.printWriter().use { args ->
+            var archiveIndex = 0
+            fun add(flag: String, file: File) {
+                val input = if (file.isDirectory) {
+                    // TraceReferences accepts archives but not javac/kotlinc directories.
+                    temporaryDir.resolve("classes-${archiveIndex++}.jar").also { jar ->
+                        ZipOutputStream(jar.outputStream().buffered()).use { zip ->
+                            zip.setLevel(0)
+                            file.walkTopDown().filter { it.isFile && it.extension == "class" }.forEach { item ->
+                                zip.putNextEntry(ZipEntry(item.relativeTo(file).invariantSeparatorsPath))
+                                item.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                } else file
+                args.println(flag)
+                args.println(input.absolutePath)
+            }
+            args.println("--keep-rules")
+            // Optional Android test dependencies can reference non-SDK classes.
+            args.println("--map-diagnostics:MissingDefinitionsDiagnostic\nerror\nwarning")
+            boot.get().forEach { add("--lib", it.asFile) }
+            targets.forEach { add("--target", it) }
+            sources.forEach { add("--source", it) }
+            add("--output", rules.get().asFile)
+        }
+        exec.javaexec {
+            classpath(d8.get().asFile)
+            mainClass.set("com.android.tools.r8.tracereferences.TraceReferences")
+            args("@${argsFile.absolutePath}")
+        }
+        check(rules.get().asFile.length() > 0) { "No instrumentation references found" }
+        // Kotlin multifile facades extend package-private parts. A traced part
+        // can stay named while R8 would move its subclass to the root package.
+        rules.get().asFile.appendText("\n-keeppackagenames kotlin.**\n")
+    }
+}
+
 androidComponents.onVariants { variant ->
+    if (variant.name == "debug" && optimizeDebug && providers.gradleProperty("minirp.profileTests").orNull == "true") {
+        val sdk = androidComponents.sdkComponents
+        val tools = android.buildToolsVersion
+        val trace = tasks.register<TraceTestApi>("traceTestApi") {
+            boot.set(sdk.bootClasspath)
+            d8.set(sdk.sdkDirectory.map { it.file("build-tools/$tools/lib/d8.jar") })
+            rules.set(layout.buildDirectory.file("generated/profile/tests.pro"))
+        }
+        variant.artifacts.forScope(ScopedArtifacts.Scope.ALL).use(trace)
+            .toGet(ScopedArtifact.CLASSES, TraceTestApi::appJars, TraceTestApi::appDirs)
+        checkNotNull(variant.androidTest).artifacts.forScope(ScopedArtifacts.Scope.ALL).use(trace)
+            .toGet(ScopedArtifact.CLASSES, TraceTestApi::testJars, TraceTestApi::testDirs)
+        variant.proguardFiles.add(trace.flatMap { it.rules })
+    }
     variant.sources.assets?.addGeneratedSourceDirectory(buildOpenUiAssets, BuildOpenUiAssets::outputDirectory)
     if (containerImage != null || curlRuntime != null || ffmpegRuntime != null) {
         variant.sources.assets?.addGeneratedSourceDirectory(stageContainerImage, StageContainerImage::outputDirectory)
@@ -180,8 +262,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.5.0"
+        versionCode = 32
+        versionName = "1.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val symbolSource = JsonSlurper().parse(file("../../../assets/branding/material-symbols-source.json")) as Map<*, *>
         testInstrumentationRunnerArguments["materialSymbols"] = (symbolSource["icons"] as List<*>).joinToString(",")
@@ -222,7 +304,7 @@ android {
     }
     if (curlRuntime != null) sourceSets.named("main") { jniLibs.srcDir(curlRuntime.resolve("jniLibs")) }
     if (ffmpegRuntime != null) sourceSets.named("main") { jniLibs.srcDir(ffmpegRuntime.resolve("jniLibs")) }
-    sourceSets.named("androidTest") { assets.srcDir("../../../tests/fixtures") }
+    sourceSets.named("androidTest") { assets.srcDir("../../../artifacts/libraries/tests/fixtures") }
     buildTypes {
         debug {
             if (optimizeDebug) {
@@ -296,6 +378,7 @@ dependencies {
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")

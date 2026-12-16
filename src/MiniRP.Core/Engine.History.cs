@@ -5,10 +5,12 @@ namespace MiniRP.Core;
 public sealed partial class Engine
 {
     private bool WebHistory => Volatile.Read(ref routing).Settings.GetBoolean("_web_transcripts");
+    private bool AndroidHistory => ensemble is null && Workspace.ChatId.Length > 0 &&
+        Volatile.Read(ref routing).Settings.GetBoolean("_android_transcripts");
 
     private void RecordWebDisplay(JsonObject item, Dictionary<string, JsonObject> blocks, string conversation, Workspace workspace)
     {
-        if (WebHistory && (item.GetString("kind") == "open_ui_card" || ToolTrace.IsEvent(item)) &&
+        if ((WebHistory || AndroidHistory) && (item.GetString("kind") == "open_ui_card" || ToolTrace.IsEvent(item)) &&
             blocks.TryGetValue(item.GetString("block"), out var block))
             transcriptProjection.TrackDisplay(block, item.GetString("block"), conversation, workspace);
     }
@@ -32,7 +34,7 @@ public sealed partial class Engine
             {
                 var history = new JsonObject();
                 var panes = new JsonObject();
-                void Project(string pane, JsonArray source, string conversation = "", bool messagesOnly = false)
+                void Project(string pane, IList<JsonNode?> source, string conversation = "", bool messagesOnly = false)
                 {
                     var blocks = new JsonArray();
                     transcriptProjection.ProjectPane(workspace, pane, source, history, blocks, conversation, preserveRunning: true, messagesOnly: messagesOnly);
@@ -40,7 +42,7 @@ public sealed partial class Engine
                 }
                 if (workspace.ChatId.Length > 0)
                 {
-                    var blocks = workspace.Chat.GetArray("blocks");
+                    var blocks = workspace.StoredBlocks;
                     Project("chat", blocks);
                     Project("env", blocks);
                 }
@@ -74,8 +76,9 @@ public sealed partial class Engine
         var reply = new JsonObject { ["kind"] = "transcript_page", ["request"] = command.GetString("request") };
         try
         {
-            if (!WebHistory) throw new InvalidOperationException("Web transcript history is unavailable.");
-            transcriptProjection.ReadPage(command, reply, presetTraceGate);
+            var web = WebHistory;
+            if (!web && !AndroidHistory) throw new InvalidOperationException("Transcript history is unavailable.");
+            transcriptProjection.ReadPage(command, reply, presetTraceGate, android: !web);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {

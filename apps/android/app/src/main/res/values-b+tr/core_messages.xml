@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Desteklenen bir aracı seçin ve en fazla 16.000 karakter girin.</string>
     <string name="core_error_empty_message">Metin girin veya desteklenen ekler ekleyin.</string>
     <string name="core_error_copilot_unavailable">Copilot kullanılamıyor.</string>
+    <string name="core_error_room_paused">Yeni bir mesaj göndermeden önce odayı devam ettirin.</string>
     <string name="core_error_interaction_unavailable">Etkileşimli yanıt artık kullanılamıyor.</string>
     <string name="core_error_interaction_size">Etkileşimli yanıtın verileri çok büyük.</string>
     <string name="core_error_preset_setup">Sohbet başlatmadan önce hazır ayarın kurulumunu PresetAgent ile tamamlayın.</string>

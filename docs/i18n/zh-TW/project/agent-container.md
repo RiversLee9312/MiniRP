@@ -6,25 +6,42 @@
 [简体中文](../../../project/agent-container.md) · **繁體中文** · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android、Windows 和 Linux 共用一份 x86-64 Alpine 映像，各自使用原生無介面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可啟用 `container`。PresetAgent 和所屬 PluginAgent 共用預設工作目錄與獲授權的 Asset。宣告 `workspace.execute` 的外掛可透過 `storage.workspace()` 取得目前 Linux 工作容器的 ContainerURL。宿主 FFmpeg 和 cURL 不需要啟動虛擬機器，通常更快，FFmpeg 也可能使用硬體加速。
+Android、Windows 和 Linux 共用一份 x86-64 Alpine 映像，各自使用原生無介面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可啟用 `container`。PresetAgent 和所屬 PluginAgent 共用預設工作目錄與獲授權的 Asset。宣告 `workspace.execute` 的外掛可透過 `api.Storage.getContainer("workspace")` 取得目前 Linux 工作容器的 ContainerURL。宿主 FFmpeg 和 cURL 不需要啟動虛擬機器，通常更快，FFmpeg 也可能使用硬體加速。
 
-- `shell(command, seconds?, memory_mib?, async?)` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。同步呼叫向 Code Mode 回傳最多 1 MiB 的 UTF-8 文字。截斷時回傳 `output_truncated` 和 `output_bytes`。`async: true` 立即返回輸出的 `asset_url` 和 `db_key`，完成後可用同一 URL 讀取輸出。透過 `db_watch` 訂閱下一輪模型呼叫前的更新，用 `db_read` 讀取 `running`、`failed` 或 `success`。非零退出碼、超時、輸出達到 128 MiB 上限以及執行中斷都會標記為 `failed`，可讀取已捕獲的輸出。
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。同步呼叫向 Code Mode 回傳最多 1 MiB 的 UTF-8 文字。截斷時回傳 `outputTruncated` 和 `outputBytes`。`async: true` 立即返回輸出的 `assetUrl` 和 `dbKey`，完成後可用同一 URL 讀取輸出。透過 `api.Hooks.watch({key})` 訂閱下一輪模型呼叫前的更新，用 `api.Library.openDB(await api.Storage.getLibrary("memory"))` 讀取 `running`、`failed` 或 `success`。非零退出碼、超時、輸出達到 128 MiB 上限以及執行中斷都會標記為 `failed`，可讀取已捕獲的輸出。
 
-`shell`、`curl`、`ffmpeg` 和 `ffprobe` 的 `seconds` 參數用於設定可選的執行期限，留空時執行到完成或取消。
+`shell`、`Curl`、`FFmpeg` 和 `FFprobe` 的 `seconds` 參數用於設定可選的執行期限，留空時執行到完成或取消。
 - 映像檔內含 Alpine 的 `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd` 和 GNU diffutils。三端提供相同的使用者態網路和工具參數。
-- `export_asset(url, path)` 將目前會話或所屬預設已授權的 Asset 寫入客體系統中的檔案。
-- `import_asset(url, path)` 將客戶機普通檔案寫入已授權且宣告為可寫的 Asset。成功提交後複用現有 Asset 作用域和原子替換機制。
-- 智能體可單獨啟用 `curl` Skill，使用 `curl(args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?)`。`args` 是原始 curl 參數陣列，省略命令名。把命令裡的檔案參數寫成 Asset URL，並在 `read_assets` 或 `write_assets` 中宣告。`-o` 等顯式目的地只在 curl 成功後提交。標準輸入可來自 `stdin_asset`，標準輸出儲存為 Asset。可用 `asset_url` 指定已有的可寫檔案。單個 Asset 上限為 128 MiB。宿主內建單獨從 curl 原始碼建置的工具，啟動 Skill 時無需等待 Room 虛擬機器。
+- 在會話檔案與 Linux 工作區間複製 (`assets`, `container`).
+
+```js
+const root = await api.Storage.getContainer("workspace");
+const file = await api.ContainerFS.getFile(root, path, {create:true});
+const output = await api.ContainerFS.open(file, ["write"]);
+try {
+    const input = await api.Assets.open(source);
+    try { await api.Assets.write(output, input.body); }
+    finally { await input.close(); }
+} finally { await api.ContainerFS.close(output); }
+```
+
+- `api.ContainerFS.open(file, ["read"])` → `api.Assets.open(url)` → `api.Assets.write(target, input.body)`.
+- 智能體可單獨啟用 `Curl` Skill，使用 `api.Curl.run({args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?})`。`args` 是原始 curl 參數陣列，省略命令名。把命令裡的檔案參數寫成 Asset URL，並在 `readAssets` 或 `writeAssets` 中宣告。`-o` 等顯式目的地只在 curl 成功後提交。標準輸入可來自 `stdinAsset`，標準輸出儲存為 Asset。可用 `assetUrl` 指定已有的可寫檔案。單個 Asset 上限為 128 MiB。宿主內建單獨從 curl 原始碼建置的工具，啟動 Skill 時無需等待 Room 虛擬機器。
 
 <a id="topic-2"></a>
 
 ## 宿主媒體技能
 
-`ffmpeg` 和 `ffprobe` 獨立啟用，參數與 `curl` 使用同一套 Asset 授權。`args` 使用原版命令參數，省略命令名。輸入用 `read_assets` 宣告，可寫輸出用 `write_assets` 宣告。使用 `stdin_asset` 和 `pipe:0` 提供標準輸入。使用 `pipe:1` 寫標準輸出，結果包含其 `asset_url`。命令成功後才提交宣告的輸出檔案。
+`FFmpeg` 和 `FFprobe` 獨立啟用，參數與 `Curl` 使用同一套 Asset 授權。`args` 使用原版命令參數，省略命令名。輸入用 `readAssets` 宣告，可寫輸出用 `writeAssets` 宣告。使用 `stdinAsset` 和 `pipe:0` 提供標準輸入。使用 `pipe:1` 寫標準輸出，結果包含其 `assetUrl`。命令成功後才提交宣告的輸出檔案。
+
+```ts
+await api.FFmpeg.run({args, readAssets, writeAssets})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+```
 
 宿主提供 FFmpeg 執行環境時，ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent 和外掛建立的 TemporaryAgent 均可啟用這兩個技能。TemporaryAgent 可透過標準輸出在本會話內生成臨時 Asset。
 
-`image2` 輸入透過 `minirp:frame-%d` 按 `read_assets` 的宣告順序讀取圖片，從 0 開始計數。匯出單張 JPEG 時，將 `image2` 輸出指向一個已宣告的可寫 Asset。`lavfi` 可直接生成測試畫面和測試音。
+`image2` 輸入透過 `minirp:frame-%d` 按 `readAssets` 的宣告順序讀取圖片，從 0 開始計數。匯出單張 JPEG 時，將 `image2` 輸出指向一個已宣告的可寫 Asset。`lavfi` 可直接生成測試畫面和測試音。
 
 外部濾鏡資源同樣透過 Asset 提供。Whisper 的 `model` 需要 whisper.cpp 模型，`arnndn` 的 `model` 需要降噪模型，OCR 的 `datapath` 接收與 `language` 匹配的單個 traineddata 檔案。`drawtext` 的 `fontfile` 和字幕濾鏡的 `fontsdir` 都接收字型檔案 Asset。
 
@@ -36,7 +53,7 @@ Android、Windows 和 Linux 共用一份 x86-64 Alpine 映像，各自使用原�
 
 首次存取工作區才會啟動虛擬機器，開啟 Room 不會建立工作磁碟。系統使用唯讀 XZ SquashFS。家目錄 `/workspace` 是獨立的稀疏 ext4 磁碟。後續呼叫沿用核心、程序和暫存目錄。可將背景輸出重新導向工作目錄。儲存檢查點時短暫凍結 ext4。離開 Room 時儲存磁碟並關機。
 
-每個 Room 的來賓記憶體上限為 2 GiB。QEMU 使用按需分配的記憶體後端。來賓支援 cgroup v2 記憶體控制時，可用 `memory_mib` 為單條命令及其子程序設定更低的上限。映像檔重建與 Alpine 包對應的 musl，將預設 pthread 棧設為 8 MiB。Android ARM64 使用 microVM 和 TCG。Windows x64 優先使用可用的 WHPX，並可使用 TCG。
+每個 Room 的來賓記憶體上限為 2 GiB。QEMU 使用按需分配的記憶體後端。來賓支援 cgroup v2 記憶體控制時，可用 `memoryMiB` 為單條命令及其子程序設定更低的上限。映像檔重建與 Alpine 包對應的 musl，將預設 pthread 棧設為 8 MiB。Android ARM64 使用 microVM 和 TCG。Windows x64 優先使用可用的 WHPX，並可使用 TCG。
 
 Linux user-mode 的 `-R` 參數預留來賓虛擬地址區間。x86-64 的高地址 vsyscall 頁超出 `-R 4G` 的範圍，Android ARM64 上的 PRoot 原型會因此在啟動階段失敗。 [QEMU user-mode 參數](https://www.qemu.org/docs/master/user/main.html) · [x86-64 裝載器原始碼](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.4/linux-user/x86_64/elfload.c)
 

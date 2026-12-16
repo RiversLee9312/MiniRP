@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Επιλέξτε υποστηριζόμενο πράκτορα και πληκτρολογήστε έως 16.000 χαρακτήρες.</string>
     <string name="core_error_empty_message">Πληκτρολογήστε κείμενο ή προσθέστε υποστηριζόμενα συνημμένα.</string>
     <string name="core_error_copilot_unavailable">Το Copilot δεν είναι διαθέσιμο.</string>
+    <string name="core_error_room_paused">Συνέχισε τη λειτουργία του δωματίου πριν στείλεις άλλο μήνυμα.</string>
     <string name="core_error_interaction_unavailable">Η διαδραστική απάντηση δεν είναι πλέον διαθέσιμη.</string>
     <string name="core_error_interaction_size">Τα δεδομένα της διαδραστικής απάντησης είναι πολύ μεγάλα.</string>
     <string name="core_error_preset_setup">Ολοκληρώστε τη ρύθμιση της προεπιλογής με το PresetAgent πριν ξεκινήσετε συνομιλία.</string>

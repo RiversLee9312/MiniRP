@@ -19,7 +19,7 @@ public sealed partial class Engine
         public void ObserveChatInputs(IEnumerable<JsonObject> inputs)
         {
             // Inputs accumulate across tool calls. Once a direct message is present,
-            // only an explicit chat_send may publish to the shared conversation.
+            // only an explicit chatSend may publish to the shared conversation.
             foreach (var input in inputs)
             {
                 if (input.ContainsKey("_agent_message") || input.GetBoolean("_harness_hidden"))
@@ -50,7 +50,7 @@ public sealed partial class Engine
         return current?.Agent == role ? current : Volatile.Read(ref roomAgentMail)?.Inbox(role);
     }
 
-    private sealed class RoomAgentMail : IDisposable
+    private sealed class RoomAgentMail : IAsyncDisposable
     {
         private sealed class Receiver
         {
@@ -156,7 +156,7 @@ public sealed partial class Engine
                     {
                         engine.roomMailTurn.Value = new(selected);
                         await engine.RunMessage(role,
-                            "Process your inbox. Choose whether to respond. Use send_message for private agent replies and chat_send for visible chat messages when it is available.",
+                            "Process your inbox. Choose whether to respond. Use sendMessage for private agent replies and chatSend for visible chat messages when it is available.",
                             false, new(), turn.Token, inputRole: "system", hiddenInput: true,
                             allowSilence: true, backgroundMail: this);
                         if (role == "chat" && Volatile.Read(ref engine.copilot)?.RemindReadiness(workspace, role, engine.sessions[role]) == true)
@@ -179,18 +179,19 @@ public sealed partial class Engine
             catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            stopping.Cancel();
-            titleTask.GetAwaiter().GetResult();
-            lock (workspace.RoomGate)
+            try { await Task.WhenAll(stopping.CancelAsync(), titleTask, workers); }
+            finally
             {
-                titleCancellation?.Dispose();
-                titleCancellation = null;
+                lock (workspace.RoomGate)
+                {
+                    titleCancellation?.Dispose();
+                    titleCancellation = null;
+                }
+                foreach (var receiver in receivers.Values) receiver.Turn.Dispose();
+                stopping.Dispose();
             }
-            workers.GetAwaiter().GetResult();
-            foreach (var receiver in receivers.Values) receiver.Turn.Dispose();
-            stopping.Dispose();
         }
     }
 }

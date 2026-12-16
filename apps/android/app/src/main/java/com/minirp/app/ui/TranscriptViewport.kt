@@ -2,6 +2,8 @@ package com.minirp.app.ui
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -32,11 +34,14 @@ internal fun rememberTranscriptViewport(
     list: LazyListState,
     expandThoughts: Boolean,
     expandActivity: Boolean,
+    anchor: BranchAnchor?,
+    olderCursor: String? = null,
+    loadOlder: suspend (String) -> Unit = {},
 ): TranscriptViewport {
     val firstId = content.historyKey
     val visibleBlocks = content.visible
     var openingRows by remember(list, firstId) {
-        mutableIntStateOf(if (visibleBlocks.isNotEmpty() && list.firstVisibleItemIndex == Int.MAX_VALUE) 3 else Int.MAX_VALUE)
+        mutableIntStateOf(if (visibleBlocks.isNotEmpty() && list.firstVisibleItemIndex == Int.MAX_VALUE) 2 else Int.MAX_VALUE)
     }
     val streamingBlocks = remember(visibleBlocks) { visibleBlocks.filter { it.streaming && it.content.isNotBlank() } }
     val streamed = buildMap {
@@ -70,39 +75,99 @@ internal fun rememberTranscriptViewport(
     // Materialize the bottom of a newly opened history first. On a cold rich
     // transcript, measuring every table in the first viewport in a single
     // traversal can monopolize the UI thread. Existing items stay at the bottom.
-    val entries = if (openingRows < timelineEntries.size)
+    val entries = if (anchor == null && openingRows < timelineEntries.size)
         timelineEntries.subList(timelineEntries.size - openingRows, timelineEntries.size) else timelineEntries
     val fullRowCount by rememberUpdatedState(timelineEntries.size + 1)
+    val followingLatest = rememberSaveable(firstId) { mutableStateOf(list.firstVisibleItemIndex == Int.MAX_VALUE) }
     LaunchedEffect(list, firstId) {
         while (openingRows < fullRowCount - 1) {
             withFrameNanos { }
             val layout = list.layoutInfo
             if (layout.visibleItemsInfo.isEmpty()) continue
-            openingRows = if (list.isScrollInProgress || list.canScrollBackward) Int.MAX_VALUE else openingRows + 2
+            if (list.isScrollInProgress || !followingLatest.value) break
+            if (list.canScrollBackward) {
+                // Adding a full page can move the visible keys outside LazyColumn's
+                // nearest range. Anchor the end before it can report a false top edge.
+                list.requestScrollToItem(Int.MAX_VALUE)
+                break
+            }
+            openingRows++
         }
         openingRows = Int.MAX_VALUE
     }
-    val followingLatest = rememberSaveable(firstId) { mutableStateOf(list.firstVisibleItemIndex == Int.MAX_VALUE) }
-    LaunchedEffect(list, firstId, content.head) {
-        if (content.head > 0) {
-            snapshotFlow {
+    if (anchor != null) {
+        val row = entries.indexOfFirst { it.id == anchor.key }
+        val inset = with(LocalDensity.current) { 64.dp.roundToPx() }
+        // Seek once before measure. Further composition, markdown preparation
+        // and prepends rely on the stable row key and never interrupt a drag.
+        SideEffect {
+            openingRows = Int.MAX_VALUE
+            if (row >= 0 && !list.isScrollInProgress) {
+                val atEnd = row == entries.lastIndex && content.showNewer == null
+                followingLatest.value = atEnd
+                if (atEnd) list.requestScrollToItem(entries.size)
+                else list.requestScrollToItem(row, -inset)
+            }
+        }
+    }
+    val newer = content.showNewer
+    if (newer != null) LaunchedEffect(list, firstId, content.head, content.visible.size) {
+        snapshotFlow {
+            val layout = list.layoutInfo
+            layout.totalItemsCount == fullRowCount &&
+                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= fullRowCount - 16
+        }.first { it }
+        followingLatest.value = false
+        newer(false)
+    }
+    val latestLoad by rememberUpdatedState(loadOlder)
+    LaunchedEffect(list, firstId, content.head, olderCursor) {
+        if (content.head > 0 || olderCursor != null) {
+            val nearStart = snapshotFlow {
                 val layout = list.layoutInfo
                 val first = layout.visibleItemsInfo.firstOrNull()
                 openingRows == Int.MAX_VALUE && layout.totalItemsCount == fullRowCount &&
                     first != null && first.index < 16
-            }.first { it }
+            }
+            nearStart.first { it }
             if (list.canScrollForward) followingLatest.value = false
-            content.prepend()
+            if (content.head > 0) content.prepend()
+            else if (olderCursor != null) {
+                var failures = 0
+                while (true) {
+                    try {
+                        latestLoad(olderCursor)
+                        break
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Transient failures retry at the edge. Do not poll a broken archive forever.
+                        if (++failures >= 3) {
+                            nearStart.first { !it }
+                            failures = 0
+                        } else kotlinx.coroutines.delay(300L * failures)
+                        nearStart.first { it }
+                    }
+                }
+            }
         }
     }
     var traceAnchor by remember(list, firstId) { mutableStateOf<TraceBottomAnchor?>(null) }
     val latestRows by rememberUpdatedState(entries)
-    val returnToLatest = rememberTranscriptFollowing(
+    val jump = rememberTranscriptFollowing(
         list, firstId, entries.size, followingLatest,
         traceChanging = { traceMotion.isNotEmpty() },
         anchored = { traceAnchor != null },
         releaseAnchor = { traceAnchor = null },
     )
+    val returnToLatest: (() -> Unit)? = if (newer == null) jump else {
+        {
+            traceAnchor = null
+            followingLatest.value = true
+            newer(true)
+            list.requestScrollToItem(Int.MAX_VALUE)
+        }
+    }
     val pins = rememberTranscriptPins(list, entries, expanded)
     fun captureTraceBottom(lastRow: Int): TraceBottomAnchor? {
         if (lastRow !in entries.indices) return null

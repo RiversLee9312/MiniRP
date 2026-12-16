@@ -11,19 +11,20 @@
 ## Library
 
 ```ts
-const volume = await api.storage.plugin()
-const file = await api.containerFS.getFile(volume, "settings.library")
-const asset = await api.containerFS.open(file, ["read"])
+const volume = await api.Storage.getContainer("plugin")
+const file = await api.ContainerFS.getFile(volume, "settings.library")
+const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.library.open(asset)
+    const db = await api.Library.openDB(asset)
     try {
-        const flag = await db.transaction("settings", "readonly",
-            tx => tx.objectStore("settings").get("flag"))
+        const tx = db.transaction("settings", "readonly")
+        const flag = await tx.store.get("flag")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(asset) }
+} finally { await api.ContainerFS.close(asset) }
 ```
 
-Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert `storage.plugin(scope)` die Daten der alten `db`-API beim ersten Zugriff. Öffne `data.library` über `containerFS`. Der Store `entries` behält die ursprünglichen Schlüssel und speichert je Datensatz `content`, `revision` und `updatedAt`. Die Bibliothek ist beschreibbar. Der Host prüft die Migration und behält die alte Datenbank als Sicherung.
+Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert `api.Storage.getContainer("plugin", scope)` die Daten der alten `db`-API beim ersten Zugriff. Öffne `data.library` über `api.ContainerFS`. Der Store `entries` behält die ursprünglichen Schlüssel und speichert je Datensatz `content`, `revision` und `updatedAt`. Die Bibliothek ist beschreibbar. Der Host prüft die Migration und behält die alte Datenbank als Sicherung.
 
 <a id="topic-3"></a>
 
@@ -33,28 +34,27 @@ Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert 
 
 | API | Argumente und Ergebnis |
 | --- | --- |
-| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
-| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
+| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
+| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Sendet nach dem Speichern eines neuen Werts `{name:"state.changed",key,scope,value,previous,revision}` an einen Hook dieses Pakets. Ein unveränderter Wert behält die Revision. |
-| `skills[].stateEntries` | Erlaubt ausgewählten Rollen, deklarierte Einträge des Plugins zu lesen. Das erzeugte Lesewerkzeug liefert `db_key` für `db_read` und `db_watch`. Änderungen nehmen die Fachwerkzeuge des Plugins vor. |
+| `skills[].stateEntries` | Den Zustand über die schreibgeschützte Library des autorisierten Skills lesen. Änderungen erfolgen über Plugin-Aktionen. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
 | `skills[].cards` | Erlaubt ausgewählten Rollen, deklarierte Karten dieses Plugins zu referenzieren. Der gebundene Zustand wird aus dem aktuellen Scope gelesen. |
 
-Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `db.transaction` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
+Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `tx.done` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
 
 ```js
-const container = await api.storage.plugin("room")
-const file = await api.containerFS.getFile(container, "state.library")
-const url = await api.containerFS.open(file, ["read", "write"])
+const container = await api.Storage.getContainer("plugin", "room")
+const file = await api.ContainerFS.getFile(container, "state.library")
+const url = await api.ContainerFS.open(file, ["read", "write"])
 try {
-    const db = await api.library.open(url)
+    const db = await api.Library.openDB(url)
     try {
-        await db.transaction("state", "readwrite", async tx => {
-            const store = tx.objectStore("state")
-            const {revision} = await store.get("station")
-            await store.put({revision, value: {line: "Ready"}}, "station")
-        })
+        const tx = db.transaction("state", "readwrite")
+        const {revision} = await tx.store.get("station")
+        await tx.store.put({revision, value: {line: "Ready"}}, "station")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(url) }
+} finally { await api.ContainerFS.close(url) }
 ```
 
 Alle Felder, Beispielprogramme, das Verhalten von Abonnements und die Erkennung doppelter Ereignisse beschreibt der [Leitfaden zur Plugin-Integration](automation.md).

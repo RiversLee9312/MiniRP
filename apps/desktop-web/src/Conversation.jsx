@@ -8,6 +8,8 @@ import { Icon, IconButton } from "./ui.jsx";
 
 import { TraceGroup } from "./ConversationTrace.jsx";
 import { MessageBlock } from "./MessageBlock.jsx";
+import { retryCandidates } from "./retry-branches.js";
+import { useScrollPagination } from "./useScrollPagination.js";
 
 // Keep row anchors and searchable text in the DOM. Only parse rich Markdown
 // once its chunk approaches the viewport; retain it when the reader scrolls back.
@@ -42,6 +44,10 @@ const TranscriptRows = memo(function TranscriptRows({ pages, latest = false, t, 
       for (const [index, block] of page.entries()) {
         const position = block.kind === "reply_end" && index > 0 ? index - 1 : index;
         locations.set(block.id, { page, chunk: page[0].id + ":" + Math.floor(position / 12) });
+        if (block.kind === "reply_end" && block.retry_branches && block.retry_block) {
+          const input = locations.get(block.retry_block);
+          if (input) input.hasRetryFooter = true;
+        }
       }
     }
     return { blocks, locations };
@@ -85,7 +91,8 @@ const TranscriptRows = memo(function TranscriptRows({ pages, latest = false, t, 
       const id = page ? row.trace.find(block => locations.get(block.id).page === page).id : row.id;
       const key = locations.get(id).chunk;
       const last = chunks.at(-1);
-      const entry = row.trace ? { ...row, id: "activity:" + id } : row;
+      const entry = row.trace ? { ...row, id: "activity:" + id } :
+        locations.get(id).hasRetryFooter ? { ...row, row: { ...row.row, retry_branches: undefined } } : row;
       if (last?.key === key) last.rows.push(entry);
       else chunks.push({ key, rows: [entry] });
     }
@@ -150,6 +157,7 @@ function MessageContextMenu({ transcript, branch, t }) {
       event.preventDefault();
       message.current = row;
       menu.querySelector("[data-copy]").hidden = !row.hasAttribute("data-copy-message");
+      menu.querySelector("[data-replay]").hidden = !row.hasAttribute("data-branch-message");
       menu.querySelector("[data-branch]").hidden = !row.hasAttribute("data-branch-message");
       row.focus({ preventScroll: true });
       const bounds = row.getBoundingClientRect();
@@ -199,6 +207,11 @@ function MessageContextMenu({ transcript, branch, t }) {
       if (text) navigator.clipboard.writeText(text);
       close();
     }}><Icon name="content_copy" />{t("copy")}</button>
+    <button type="button" role="menuitem" className="action-menu-item" data-replay onClick={() => {
+      const id = message.current?.dataset.branchMessage;
+      close();
+      if (id) branch?.(id, "replay");
+    }}><Icon name="refresh" />{t("retry")}</button>
     <button type="button" role="menuitem" className="action-menu-item" data-branch onClick={() => {
       const id = message.current?.dataset.branchMessage;
       close();
@@ -208,7 +221,7 @@ function MessageContextMenu({ transcript, branch, t }) {
 }
 
 export function Transcript({ blocks, contextKey, history, pane, addHistory, onHistoryError, t, quoteReply,
-  introduction, latestAccessory, loadPage = transcriptPage, ...view }) {
+  introduction, latestAccessory, retryAnchor, loadPage = transcriptPage, ...view }) {
   const controls = useId();
   const rowPrefix = controls + "-row-";
   const turnPages = history?.ruler ? [history.ruler] : history?.pages;
@@ -216,7 +229,9 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   const pages = useMemo(() => [...history?.pages ?? [], blocks], [history?.pages, blocks]);
   const expansion = useMemo(() => new Map(), [contextKey]);
   const list = useRef(null);
-  const loadButton = useRef(null);
+  const column = useRef(null);
+  const visited = useMemo(() => new Set(), [contextKey, pane, history?.version,
+    view.scope?.preset, view.scope?.room, view.scope?.conversation, view.scope?.agent, view.scope?.run]);
   const pending = useRef(null);
   const load = useRef(null);
   const follow = useRef(true);
@@ -225,6 +240,7 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
   const [showJump, setShowJump] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState(false);
+  const [retryFocused, setRetryFocused] = useState(false);
   const before = history?.before;
   const jump = useCallback(() => {
     const element = list.current;
@@ -242,12 +258,12 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
     const resized = viewport !== previous.viewport || content !== previous.content;
     const limit = Math.max(0, content - viewport);
     const distance = limit - top;
-    const deliberateScroll = scrolling && (!resized ? Math.abs(top - previous.top) > 0.5 :
-      follow.current && top < Math.min(previous.top, limit) - 1);
+    const deliberateScroll = (scrolling && !resized && Math.abs(top - previous.top) > 0.5) ||
+      (follow.current && top < Math.min(previous.top, limit) - 1);
     layout.current = { viewport, content, top };
     if (resized && follow.current && !deliberateScroll) {
       jump();
-      return false;
+      return;
     }
     if (deliberateScroll && follow.current !== (distance <= 12)) {
       follow.current = distance <= 12;
@@ -256,49 +272,66 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
     if (pending.current && deliberateScroll)
       pending.current.anchor = follow.current ? null : readingAnchor(element);
     setShowJump(visible => !follow.current && distance > (visible ? 12 : 40));
-    return deliberateScroll && !follow.current && top < 140;
   }, [jump]);
-  const loadOlder = useCallback(async () => {
+  const loadOlder = useCallback(async (seek = null) => {
     if (!before || load.current || pending.current ||
       !view.scope.preset && !view.scope.run ||
       view.scope.agent !== "preset" && !view.scope.room && !view.scope.run) return;
     const controller = new AbortController();
-    const operation = { controller, locale: view.locale };
+    const operation = { controller, locale: view.locale, seek, before };
     load.current = operation;
     setLoadingOlder(true);
     setHistoryError(false);
     try {
       const page = await loadPage(view.scope, before, view.locale, controller.signal);
       if (controller.signal.aborted) return;
-      if (!Array.isArray(page.blocks) || (page.before !== null && typeof page.before !== "string") || page.before === before)
+      const next = page?.before;
+      if (!Array.isArray(page?.blocks) || page.blocks.some(row => !row || typeof row !== "object") ||
+        (next !== null && (typeof next !== "string" || !next || next === before || visited.has(next))))
         throw new Error(t("connection_failed"));
       const element = list.current;
+      updateScroll(element, true);
       pending.current = {
         before,
         anchor: follow.current ? null : readingAnchor(element),
-        focused: document.activeElement === loadButton.current,
       };
+      visited.add(before);
       addHistory(pane, history.version, before, page);
     } catch (error) {
       if (!controller.signal.aborted) {
+        if (seek) seek.cancelled = true;
+        pending.current = null;
+        visited.delete(before);
         setHistoryError(true);
-        onHistoryError(error.message);
+        onHistoryError?.(error.message);
       }
     } finally {
       if (load.current === operation) load.current = null;
       if (!controller.signal.aborted) setLoadingOlder(false);
     }
-  }, [addHistory, before, history?.version, loadPage, onHistoryError, pane, t, view.locale, view.scope]);
+  }, [addHistory, before, history?.version, loadPage, onHistoryError, pane, t, updateScroll, visited, view.locale, view.scope]);
 
-  useLayoutEffect(() => () => load.current?.controller.abort(), []);
+  useLayoutEffect(() => {
+    setHistoryError(false);
+    setLoadingOlder(false);
+    setRetryFocused(false);
+    return () => {
+      const previous = load.current;
+      if (previous?.seek) previous.seek.cancelled = true;
+      previous?.controller.abort();
+      load.current = null;
+      pending.current = null;
+    };
+  }, [visited]);
   useLayoutEffect(() => {
     const previous = load.current;
-    if (previous && previous.locale !== view.locale) {
+    if (previous && (previous.before !== before || previous.locale !== view.locale)) {
       previous.controller.abort();
       load.current = null;
-      loadOlder();
+      setLoadingOlder(false);
+      if (previous.before === before) loadOlder(previous.seek);
     }
-  }, [loadOlder, view.locale]);
+  }, [before, loadOlder, view.locale]);
   useLayoutEffect(() => {
     const element = list.current;
     const restore = pending.current;
@@ -310,19 +343,60 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
           document.getElementById(id) || element.querySelector(`[data-trace-rows~="${CSS.escape(trace)}"]`);
         if (target) element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - offset;
       }
-      if (restore.focused && !before) element.focus({ preventScroll: true });
     }
     if (follow.current) jump();
   }, [blocks, before, history, jump]);
+
+  // Match regenerated input IDs through host-provided sibling membership. Use
+  // the same sequential page loader as the ruler, stopping at the first match.
+  const anchor = retryAnchor?.current;
+  const seek = anchor && !anchor.restored && !anchor.cancelled &&
+    anchor.target === (view.scope.agent === "preset" ? view.scope.preset : view.scope.room) &&
+    anchor.role === view.scope.agent && (anchor.scene || "") === (view.scope.conversation || "") ? anchor : null;
+  const cancelSeek = useCallback(() => {
+    if (!seek || seek.restored || seek.cancelled) return;
+    seek.cancelled = true;
+    if (load.current?.seek === seek) {
+      load.current.controller.abort();
+      load.current = null;
+      setLoadingOlder(false);
+    }
+  }, [seek]);
   useLayoutEffect(() => {
+    if (!seek || seek.restored || seek.cancelled) return;
     const element = list.current;
-    const observer = new ResizeObserver(() => updateScroll(element));
-    observer.observe(element);
-    observer.observe(element.firstElementChild);
-    return () => observer.disconnect();
-  }, [updateScroll]);
-  return <div className="transcript-shell">
-    <div id={controls} className="transcript" ref={list} role="region" aria-label={t("conversations")} tabIndex={0} data-following={following}
+    // Prepending retains page identities. Avoid rescanning the entire
+    // transcript on every request, including when the stream also updates.
+    seek.scanned ??= new WeakSet();
+    const unseen = pages.filter(page => !seek.scanned.has(page));
+    for (const page of unseen) seek.scanned.add(page);
+    for (const block of retryCandidates(unseen, view.scope, seek)) {
+      const picker = element.querySelector('[data-retry-id="' + CSS.escape(block.id) + '"]');
+      if (!picker) continue;
+      seek.restored = true;
+      // A retry can land right at the edge. Wait for navigation input before
+      // fetching beyond the requested message and shifting the focus target.
+      setRetryFocused(true);
+      picker.scrollIntoView({ block: "center", behavior: "instant" });
+      follow.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 12;
+      setFollowing(follow.current);
+      picker.focus({ preventScroll: true });
+      updateScroll(element, true);
+      return;
+    }
+    if (!before || historyError) cancelSeek();
+    else if (!loadingOlder) void loadOlder(seek);
+  }, [seek, pages, before, historyError, loadingOlder, loadOlder, view.scope, updateScroll, cancelSeek]);
+  useScrollPagination({ viewport: list, content: column, prepend: true, resize: updateScroll,
+    cursor: !historyError && !loadingOlder && !retryFocused && !seek && before, load: () => loadOlder() });
+  function navigate() {
+    if (retryFocused) setRetryFocused(false);
+    cancelSeek();
+  }
+  return <div className="transcript-shell" onPointerDownCapture={navigate} onWheelCapture={navigate}
+    onKeyDownCapture={navigate} onTouchStartCapture={navigate}>
+    <div id={controls} className="transcript" ref={list} role="region" aria-label={t("conversations")}
+      aria-busy={loadingOlder} tabIndex={0} data-following={following}
       onClick={(event) => {
         if (event.defaultPrevented || !follow.current) return;
         const summary = event.target.closest("summary");
@@ -334,16 +408,21 @@ export function Transcript({ blocks, contextKey, history, pane, addHistory, onHi
         setFollowing(false);
       }}
       onScroll={(event) => {
-        if (updateScroll(event.currentTarget, true) && !historyError) loadOlder();
+        updateScroll(event.currentTarget, true);
+        if (!follow.current) cancelSeek();
       }}>
-      <div className="message-column">
+      <div className="message-column" ref={column}>
         {introduction}
-        {before && <button className="text-button transcript-load-older" type="button" ref={loadButton}
-          aria-disabled={loadingOlder} onClick={loadOlder}>{t(loadingOlder ? "running" : "load_more")}</button>}
         <TranscriptRows latest pages={pages} rowPrefix={rowPrefix} expansion={expansion} t={t} {...view} />
         {latestAccessory}
       </div>
     </div>
+    {before && (loadingOlder || historyError) && <div className="transcript-page-status" role="status">
+      {historyError ? <button className="tonal" type="button" aria-controls={controls} onClick={() => {
+        list.current.focus({ preventScroll: true });
+        loadOlder();
+      }}><Icon name="refresh" />{t("retry")}</button> : t("agent_session_loading")}
+    </div>}
     <TranscriptRuler key={contextKey} scroller={list} controls={controls} rowPrefix={rowPrefix} turns={turns}
       before={before} loadingOlder={loadingOlder} historyError={historyError} loadOlder={loadOlder} t={t} />
     <ReplySelectionMenu key={"selection:" + contextKey} transcript={list} onQuote={quoteReply} t={t} />

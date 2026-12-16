@@ -195,15 +195,15 @@ public sealed partial class Engine
                 Synchronize();
                 token.ThrowIfCancellationRequested();
                 var context = control is not null ? "Follow the lifecycle notice and use the confirmation tool when ready." :
-                    "Messages in your inbox have their own sender and destination. Use my_chats for your memberships. " +
-                    "Choose whether to respond. Use chat_send for visible chat messages and send_message for direct agent messages. " +
-                    "A plain final answer stays private. If you mean for others in the scene to hear or see your reply, use chat_send, with the Chat where the exchange is happening. You can finish quietly when the scene calls for silence. " +
-                    "Use chat_join and chat_leave to move in single-threaded groups. Use chat_participation to check where you are present. " +
+                    "Messages in your inbox have their own sender and destination. Read your memberships from the chats Library. " +
+                    "Choose whether to respond. Use chatSend for visible chat messages and sendMessage for direct agent messages. " +
+                    "A plain final answer stays private. If you mean for others in the scene to hear or see your reply, use chatSend, with the Chat where the exchange is happening. You can finish quietly when the scene calls for silence. " +
+                    "Use chatJoin and chatLeave to move in single-threaded groups. Read participation from the chats Library to check where you are present. " +
                     "Respect private and out-of-character framing. Never repeat private details in a wider audience without authorization.";
                 lock (room.SyncRoot) context += "\n" + room.AgentDirectory() + "\n" + room.GroupGuidance(Id);
                 if (prepare is not null) await prepare();
                 else await Agent.Run(input, token, inputRole: "system", privateInput: true, turnInstructions: context,
-                    finishAfterTool: () => confirmedLifecycle.Length > 0, terminalTools: LifecycleTools);
+                    finishAfterTool: () => confirmedLifecycle.Length > 0);
                 lock (room.SyncRoot)
                 {
                     token.ThrowIfCancellationRequested();
@@ -297,7 +297,7 @@ public sealed partial class Engine
 
         private void Record(string role, JsonObject item, SessionModelInfo? info, JsonObject? fetchContext = null)
         {
-            // Dialogue goes through chat_send. Plain model prose remains in the character's history.
+            // Dialogue goes through chatSend. Plain model prose remains in the character's history.
             var scene = fetchContext?.GetString("chat") ?? conversation;
             if (scene.Length == 0 && activeInbox is null || item.GetString("kind") == "delta" && item.GetString("type") == "content") return;
             if (item.GetString("kind") == "turn_end") item.Remove("asset_links");

@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using Org.BouncyCastle.Crypto.Digests;
 
 namespace MiniRP.Core;
 
@@ -14,16 +13,6 @@ internal sealed class RoomFacts(JsonObject state)
     private JsonArray Facts => state.GetArray("canon");
 
     internal static bool IsUrl(string url) => url == Library || url.StartsWith(EntryPrefix, StringComparison.Ordinal);
-
-    internal static IEnumerable<JsonObject> CompatibilityTools()
-    {
-        yield return Tools.Define("add_fact", "Compatibility tool. Prefer write_library_entry with the World facts library URL.",
-            new() { ["fact"] = Tools.String() }, "fact");
-        yield return Tools.Define("replace_fact", "Compatibility tool. Prefer write_library_entry with the fact Asset URL.",
-            new() { ["old"] = Tools.String(), ["new"] = Tools.String() }, "old", "new");
-        yield return Tools.Define("remove_fact", "Compatibility tool. Prefer delete_library_entry with the fact Asset URL.",
-            new() { ["fact"] = Tools.String() }, "fact");
-    }
 
     internal IEnumerable<PresetKnowledge.Entry> Entries()
     {
@@ -90,29 +79,6 @@ internal sealed class RoomFacts(JsonObject state)
         return new() { ["deleted"] = true };
     }
 
-    internal JsonObject LegacyEdit(string tool, JsonObject args)
-    {
-        string Required(string key) => string.IsNullOrWhiteSpace(args.GetString(key))
-            ? throw new ArgumentException(key + " required") : args.GetString(key);
-        var facts = Facts;
-        var text = Required(tool == "replace_fact" ? "old" : "fact");
-        var matches = Enumerable.Range(0, facts.Count).Where(index => Body(facts[index]) == text).ToArray();
-        if (tool == "add_fact")
-        {
-            if (matches.Length > 0) throw new ArgumentException("duplicate fact");
-            facts.AddNode(text);
-        }
-        else
-        {
-            if (matches.Length != 1) throw new ArgumentException("fact not unique or missing");
-            if (tool == "remove_fact") facts.RemoveAt(matches[0]);
-            else if (facts[matches[0]] is JsonObject entry) entry["body"] = Required("new");
-            else facts[matches[0]] = Required("new");
-        }
-        if (state["canon"] is null) state["canon"] = facts;
-        return new() { ["staged"] = true };
-    }
-
     private int Index(string url)
     {
         if (url.Length == 0) return -1;
@@ -145,10 +111,7 @@ internal sealed class RoomFacts(JsonObject state)
     private static string LegacyId(string fact, int occurrence)
     {
         var bytes = Encoding.UTF8.GetBytes(fact + "\0" + occurrence.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var digest = new Sha256Digest();
-        digest.BlockUpdate(bytes, 0, bytes.Length);
-        var hash = new byte[digest.GetDigestSize()];
-        digest.DoFinal(hash, 0);
+        var hash = ContentHash.Compute(bytes);
         return new Guid(hash.AsSpan(0, 16)).ToString("D");
     }
 }

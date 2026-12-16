@@ -13,14 +13,12 @@ internal fun WorkspaceConversationOverlays(
     assetDownloader: AssetDownloader,
     roomShare: Boolean,
     copilotLog: Boolean?,
-    editTitle: Boolean,
     showSubagents: Boolean,
     dismissShare: () -> Unit,
     dismissLog: () -> Unit,
-    dismissTitle: () -> Unit,
     dismissSubagents: () -> Unit,
 ) {
-    if (roomShare && state.ensembleChats != null && state.chatId.isNotBlank()) {
+    if (roomShare && state.chatId.isNotBlank()) {
         val name = state.chatName.ifBlank { stringResource(R.string.new_room) }
         RoomShareDialog(onDismiss = { dismissShare() },
             onExportSave = { archives.export(ArchiveType.Room, name, state.preset, state.chatId) },
@@ -30,30 +28,36 @@ internal fun WorkspaceConversationOverlays(
         if (state.copilot.enabled && (!trace || state.professionalMode)) {
             CopilotHistorySheet(
                 trace = trace,
+                professionalMode = state.professionalMode,
                 onDismiss = { dismissLog() },
                 load = { before -> model.roomActions.copilotHistory(state.chatId, trace, before) },
+                loadDetails = { block, scene ->
+                    // Both views interleave scene messages with Copilot's own activity.
+                    when {
+                        scene.isNotEmpty() -> {
+                            val active = state.ensembleChats.orEmpty().any { it.id == scene }
+                            model.conversationDetails(if (active) "ensemble" else "archive", block, scene)
+                        }
+                        block.isEmpty() || trace -> model.conversationDetails("copilot", block)
+                        else -> model.conversationDetails("chat", block)
+                    }
+                },
                 displayAssets = DisplayAssets(model, assetDownloader, state.preset, state.chatId),
                 loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
+                onSwitchBranch = { block: String, scene: String, target: String ->
+                    dismissLog()
+                    model.branch(block, conversation = scene, target = target)
+                }.takeIf { state.ensembleChats != null },
+                onReplay = { block: String, scene: String ->
+                    dismissLog()
+                    model.branch(block, conversation = scene, replay = true)
+                }.takeIf { state.ensembleChats != null && !state.roomPaused },
                 onBranch = { block: String, conversation: String, afterReply: Boolean ->
                     dismissLog()
                     model.branch(block, afterReply = afterReply, conversation = conversation)
                 }.takeIf { state.ensembleChats != null },
             )
         }
-    }
-    if (editTitle) {
-        TitleDialog(
-            state,
-            onDismiss = { dismissTitle() },
-            onSave = {
-                model.rename(it)
-                dismissTitle()
-            },
-            onGenerate = {
-                model.generateTitle()
-                dismissTitle()
-            },
-        )
     }
     state.roomLoading?.let { RoomLoadingScreen(it, model::cancel) }
     if (showSubagents) {
@@ -64,6 +68,7 @@ internal fun WorkspaceConversationOverlays(
         AgentPanel(
             AgentRole.Chat, if (scene.isBlank()) state.blocks else state.ensembleBlocks,
             assets, onClose = { dismissSubagents() },
+            workerDetails = model.workerDetails(state.professionalMode),
         )
     }
 }

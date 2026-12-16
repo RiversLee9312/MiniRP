@@ -51,32 +51,15 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         if (!file.StartsWith(prefix, StringComparison.Ordinal)) throw new UnauthorizedAccessException("Choose a file in this container.");
         var path = Uri.UnescapeDataString(file[prefix.Length..]);
         ValidatePath(path);
-        if (file != FileUrl(path)) throw new ArgumentException("Use the FileURL returned by getFile.");
+        if (file != FileUrl(path)) throw new ArgumentException("Use the PathURL returned by getFile.");
         return path;
     }
 
     internal const string Instructions = """
-        Get the project ContainerURL with getContainer({}). Use skills.containerFS to list, create, open and close files.
-        Edit manifest.library with skills.library.transaction using store "manifest" and key "root". Edit TypeScript through assets.
+        Get the project ContainerURL with api.Storage.getContainer("pluginDraft"). Use api.ContainerFS to list, create, open and close files.
+        Edit manifest.library with api.Library.openDB using store "manifest" and key "root". Edit TypeScript through assets.
         Close all open files before debugging, previewing, verifying or publishing.
         """;
-
-    internal static JsonArray Definitions() => new(
-        Tools.Define("getContainer", "Return the current plugin draft ContainerURL.", new()));
-
-    internal AgentSkill ContainerSkill(AgentAssetWatches? watches) => new("containerFS",
-        "Manage files through a ContainerURL, FileURL and open AssetURL.", new JsonArray(
-            Tools.Define("entries", "List paths, FileURLs and open handles in a container.",
-                new() { ["container"] = Tools.String(), ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }, "container"),
-            Tools.Define("getFile", "Get a FileURL by path. Set create to create missing files, optionally copying a source Asset.",
-                new() { ["container"] = Tools.String(), ["path"] = Tools.String(), ["create"] = Tools.Boolean(), ["source"] = Tools.String() },
-                "container", "path"),
-            Tools.Define("open", "Open a FileURL and return a writable AssetURL.", new() { ["file"] = Tools.String() }, "file"),
-            Tools.Define("close", "Close an AssetURL, or supply a container and relative path. Use . to close all.",
-                new() { ["url"] = Tools.String(), ["container"] = Tools.String(), ["path"] = Tools.String() }),
-            Tools.Define("remove", "Remove a FileURL and invalidate all its handles.", new() { ["file"] = Tools.String() }, "file")),
-        (method, args, ct) => Execute(method, args, ct, watches is null ? null : watches.Remove), Required: true,
-        Instructions: "Use getFile({container,path}) then open({file}) to obtain an AssetURL. Use assets for bytes and library for databases. Close with close({url}).");
 
     private JsonObject State() => JsonValues.ParseObject(db.Get(Key) ?? "{}");
 
@@ -93,7 +76,25 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     private static string Source(string url) => "minirp://hooks/minirp.draft/file-" + url[HandlePrefix.Length..];
 
-    internal PluginRuntime.AssetContent Open(string url) => backing.Open(Handle(url).Asset) with { ChangeEvent = Source(url) };
+    internal PluginRuntime.AssetContent Open(string url)
+    {
+        var (path, asset) = Handle(url);
+        return backing.Open(asset) with { Name = Path.GetFileName(path), ChangeEvent = Source(url) };
+    }
+
+    internal async Task<AgentLibraryBridge.Resource> OpenLibrary(string url, CancellationToken ct)
+    {
+        await fileGate.WaitAsync(ct);
+        try
+        {
+            var (path, asset) = Handle(url);
+            return backing.Library(asset, () =>
+            {
+                if (Handle(url) != (path, asset)) throw new UnauthorizedAccessException("The draft file was replaced.");
+            }, fileGate);
+        }
+        finally { fileGate.Release(); }
+    }
 
     internal PluginRuntime.AssetWatchState Watch(string url)
     {
@@ -104,17 +105,6 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct) =>
         Update(url, (asset, token) => backing.Edit(method, asset, args, token), ct);
-
-    internal async Task<JsonObject> Transaction(string url, JsonObject args, CancellationToken ct)
-    {
-        await fileGate.WaitAsync(ct);
-        try
-        {
-            var (_, asset) = Handle(url);
-            return await LibraryDb.Batch(backing.Open(asset), args, (input, token) => backing.Import(asset, input, token), ct);
-        }
-        finally { fileGate.Release(); }
-    }
 
     internal Task<JsonObject> Import(string url, Stream input, CancellationToken ct) =>
         Update(url, (asset, token) => backing.Import(asset, input, token), ct);
@@ -139,7 +129,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         try
         {
             if (tool == "getContainer") return JsonValue.Create(ContainerUrl);
-            if ((tool is "entries" or "getFile" || tool == "close" && args.GetString("url").Length == 0)
+            if ((tool is "entries" or "getFile" or "getDirectory" || tool == "close" && args.GetString("url").Length == 0)
                 && args.GetString("container") != ContainerUrl)
                 throw new UnauthorizedAccessException("Choose the current container.");
             var state = await Files(ct);
@@ -178,6 +168,45 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
                         await StoreFile(state, path, source.Length > 0 ? open(source, new()) : empty, ct);
                     }
                     return JsonValue.Create(FileUrl(path));
+                case "getDirectory":
+                    if (path.Length == 0) return JsonValue.Create(FileUrl(""));
+                    ValidatePath(path);
+                    if (!files.Any(item => item.Key.StartsWith(path + "/", StringComparison.Ordinal)))
+                        throw new DirectoryNotFoundException("Directory not found.");
+                    return JsonValue.Create(FileUrl(path));
+                case "stat":
+                    var selected = args.GetString("file");
+                    if (selected == FileUrl("")) return new JsonObject { ["path"] = "", ["kind"] = "directory", ["size"] = 0 };
+                    path = FilePath(selected);
+                    if (files.GetString(path) is { Length: > 0 } statAsset)
+                    {
+                        var content = backing.Find(statAsset) is null ? open(statAsset, new()) : backing.Open(statAsset);
+                        return new JsonObject { ["path"] = path, ["kind"] = "file", ["size"] = content.Length };
+                    }
+                    if (files.Any(item => item.Key.StartsWith(path + "/", StringComparison.Ordinal)))
+                        return new JsonObject { ["path"] = path, ["kind"] = "directory", ["size"] = 0 };
+                    throw new FileNotFoundException("File not found.");
+                case "rename":
+                case "move":
+                    if (args.GetString("file") == FileUrl("")) throw new UnauthorizedAccessException("The draft root cannot be renamed.");
+                    path = FilePath(args.GetString("file"));
+                    if (files.GetString(path) is not { Length: > 0 } renamedAsset)
+                    {
+                        if (files.Any(item => item.Key.StartsWith(path + "/", StringComparison.Ordinal)))
+                            throw new IOException("Directory is not empty.");
+                        throw new FileNotFoundException("File not found.");
+                    }
+                    var destination = tool == "rename" ? ContainerFS.RenameTarget(path, args.GetString("newName")) : args.GetString("path");
+                    ValidatePath(destination);
+                    if (handles.Values.Contains(path)) throw new IOException("The file is in use.");
+                    if (destination != path && files.Any(item => PathsConflict(item.Key, destination))) throw new IOException("Conflicting file path.");
+                    if (destination != path)
+                    {
+                        files.Remove(path);
+                        files[destination] = renamedAsset;
+                        db.WriteInternal((Key, JsonValues.Serialize(state)));
+                    }
+                    return JsonValue.Create(FileUrl(destination));
                 case "open":
                     path = FilePath(args.GetString("file"));
                     var asset = files.GetString(path);
@@ -255,6 +284,8 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal async Task Stage(string destination, CancellationToken ct)
     {
         var files = (await Files(ct)).GetObject("files");
+        if (files.ContainsKey("manifest.json"))
+            throw new InvalidDataException("Repair the legacy manifest.json or resolve conflicting manifests before building the draft.");
         if (files.Count >= 256) throw new InvalidDataException("The draft has too many files.");
         var entries = files.Select(entry =>
         {
@@ -308,17 +339,34 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     {
         var files = state.GetObject("files");
         if (!files.ContainsKey("manifest.json")) return state;
-        if (files.ContainsKey(PluginPackage.ManifestFile)) throw new InvalidDataException("Conflicting draft manifests.");
+        // Keep the original files accessible through ContainerFS for repair. Stage refuses
+        // to build until the conflict is resolved and the manifest has been verified.
+        if (files.ContainsKey(PluginPackage.ManifestFile) || handles.Values.Contains("manifest.json")) return state;
         var old = files.GetString("manifest.json");
         var asset = backing.Find(old) is null ? open(old, new()) : backing.Open(old);
         using var input = new MemoryStream();
         await foreach (var chunk in asset.Chunks(ct))
         {
-            if (input.Length + chunk.Length > PluginPackage.ManifestLimit) throw new InvalidDataException("Draft manifest too large.");
+            if (input.Length + chunk.Length > PluginPackage.ManifestLimit) return state;
             input.Write(chunk);
         }
-        input.Position = 0;
-        var document = (await JsonNode.ParseAsync(input, cancellationToken: ct))!.AsObject();
+        ct.ThrowIfCancellationRequested();
+        JsonObject document;
+        try
+        {
+            if (StrictJson.Parse(input.GetBuffer().AsSpan(0, (int)input.Length)) is not JsonObject parsed) return state;
+            document = parsed;
+        }
+        catch (System.Text.Json.JsonException) { return state; }
+        var owner = document.GetString("presetId");
+        if (owner.Length > 0 && owner != preset)
+        {
+            try
+            {
+                if (WorkspaceIds.Preset(owner) == preset) document["presetId"] = preset;
+            }
+            catch (ArgumentException) { return state; }
+        }
         var bytes = LibraryDb.Document("manifest", document);
         if (!JsonNode.DeepEquals(document, LibraryDb.ReadDocument("manifest", bytes)))
             throw new InvalidDataException("Manifest migration verification failed.");

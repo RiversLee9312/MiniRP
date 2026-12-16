@@ -39,6 +39,7 @@ internal sealed class FileLease : IDisposable
 // Names are catalogue data. Only host-generated IDs can become OS paths.
 internal sealed class ContainerFS(string root) : IDisposable
 {
+    private const ResourceAccess AllRights = ResourceAccess.Read | ResourceAccess.Write | ResourceAccess.Ownership;
     private const string Asset = "minirp://assets/minirp.storage/";
     private const string FilePrefix = "minirp://files/";
     private const string ContainerPrefix = "minirp://containers/";
@@ -87,11 +88,8 @@ internal sealed class ContainerFS(string root) : IDisposable
         return access == ResourceAccess.None ? throw new ArgumentException("Specify Asset permissions.") : access;
     }
 
-    internal string TemporaryPath()
-    {
-        var directory = Directory.CreateDirectory(Path.Combine(root, "temporary"));
-        return Path.Combine(directory.FullName, WorkspaceIds.New());
-    }
+    internal string TemporaryDirectory => Directory.CreateDirectory(Path.Combine(root, "temporary")).FullName;
+    internal string TemporaryPath() => Path.Combine(TemporaryDirectory, WorkspaceIds.New());
 
     internal string Container(string owner)
     {
@@ -136,6 +134,7 @@ internal sealed class ContainerFS(string root) : IDisposable
         lock (gate)
         {
             var volume = Volume(owner, container);
+            if (path.Length == 0 && directory) return FilePrefix + volume;
             var name = Name(path);
             var db = Catalogue;
             var file = db.Query("SELECT id,directory FROM files WHERE volume=? AND name=?", volume, name).SingleOrDefault();
@@ -184,11 +183,27 @@ internal sealed class ContainerFS(string root) : IDisposable
     {
         lock (gate)
         {
+            var id = Id(url, FilePrefix);
+            if (Catalogue.Query("SELECT 1 FROM volumes WHERE owner=? AND id=?", owner, id).Count != 0)
+                return new() { ["path"] = "", ["kind"] = "directory", ["size"] = 0 };
             var row = FileRow(owner, url);
             var folder = row["directory"] == "1";
             return new() { ["path"] = row["name"], ["kind"] = folder ? "directory" : "file",
                 ["size"] = folder ? 0 : new FileInfo(Data(row["id"])).Length };
         }
+    }
+
+    internal static string RenameTarget(string path, string name)
+    {
+        Name(name);
+        if (name.Contains('/')) throw new ArgumentException("Use a single file or directory name.");
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? name : path[..(slash + 1)] + name;
+    }
+
+    internal void Rename(string owner, string url, string name)
+    {
+        lock (gate) Change(owner, url, RenameTarget(FileRow(owner, url)["name"], name));
     }
 
     internal void Change(string owner, string url, string? destination)
@@ -277,6 +292,10 @@ internal sealed class ContainerFS(string root) : IDisposable
         }
     }
 
+    internal bool IsLibrary(string owner, Handle handle) =>
+        Use(owner, handle, ResourceAccess.Read, () => Catalogue.Query("SELECT name FROM files WHERE id=?", handle.File)
+            .Single()["name"].EndsWith(".library", StringComparison.OrdinalIgnoreCase));
+
     internal Handle Resolve(string owner, string url, GrantContext? context = null)
     {
         lock (gate)
@@ -284,7 +303,8 @@ internal sealed class ContainerFS(string root) : IDisposable
             var id = Id(url, Asset);
             var grant = Catalogue.Query("SELECT file,rights FROM grants WHERE id=? AND recipient=?", id, owner)
                 .SingleOrDefault() ?? throw Denied();
-            var handle = new Handle(grant["file"], Data(grant["file"]), (ResourceAccess)int.Parse(grant["rights"]), id, context);
+            if (!int.TryParse(grant["rights"], out var rights)) throw Denied();
+            var handle = new Handle(grant["file"], Data(grant["file"]), (ResourceAccess)rights, id, context);
             Check(owner, handle, ResourceAccess.None);
             return handle;
         }
@@ -303,14 +323,18 @@ internal sealed class ContainerFS(string root) : IDisposable
         // Revalidate every delegate and the original owner even on an open
         // stream. Removing an intermediate plugin invalidates all descendants.
         var chain = Catalogue.Query("""
-            WITH RECURSIVE chain(id,file,parent,recipient,preset) AS (
-                SELECT id,file,parent,recipient,preset FROM grants WHERE id=? AND recipient=? AND file=?
-                UNION SELECT g.id,g.file,g.parent,g.recipient,g.preset FROM grants g JOIN chain c ON g.id=c.parent AND g.file=c.file
+            WITH RECURSIVE chain(id,file,parent,recipient,preset,rights) AS (
+                SELECT id,file,parent,recipient,preset,rights FROM grants WHERE id=? AND recipient=? AND file=?
+                    AND typeof(rights)='integer' AND rights BETWEEN 1 AND ? AND (rights & ?) = ?
+                UNION SELECT g.id,g.file,g.parent,g.recipient,g.preset,g.rights FROM grants g JOIN chain c
+                    ON g.id=c.parent AND g.file=c.file AND typeof(g.rights)='integer' AND g.rights BETWEEN 1 AND ?
+                    AND (g.rights & (c.rights | ?)) = (c.rights | ?)
             )
             SELECT c.parent,c.recipient,c.preset,v.owner FROM chain c JOIN files f ON f.id=c.file JOIN volumes v ON v.id=f.volume
-            """, handle.Grant, owner, handle.File);
+            """, handle.Grant, owner, handle.File, (int)AllRights, (int)handle.Access, (int)handle.Access,
+                (int)AllRights, (int)ResourceAccess.Ownership, (int)ResourceAccess.Ownership);
         if (!chain.Any(row => row["parent"].Length == 0) ||
-            chain.Any(row => row["preset"] != (handle.Context?.Preset ?? ""))) throw Denied();
+            chain.Any(row => row["preset"] == "legacy" || row["preset"] != (handle.Context?.Preset ?? ""))) throw Denied();
         if (handle.Context is { } context && (!context.Available(chain[0]["owner"]) ||
             chain.Any(row => !context.Available(row["recipient"])))) throw Denied();
     }
@@ -328,6 +352,7 @@ internal sealed class ContainerFS(string root) : IDisposable
         Use(owner, source, ResourceAccess.Ownership | rights, () =>
         {
             var id = WorkspaceIds.New();
+            if (rights == ResourceAccess.None || (rights & ~AllRights) != 0) throw Denied();
             var scope = context ?? source.Context;
             if (source.Grant.Length != 0 && source.Context?.Preset != scope?.Preset) throw Denied();
             if (scope is not null && (!scope.Available(owner) || !scope.Available(recipient))) throw Denied();
@@ -343,7 +368,7 @@ internal sealed class ContainerFS(string root) : IDisposable
             Catalogue.Execute("""
                 WITH RECURSIVE descendants(id) AS (
                     SELECT id FROM grants WHERE id=? AND file=? AND (parent=? OR ?='')
-                    UNION ALL SELECT g.id FROM grants g JOIN descendants d ON g.parent=d.id
+                    UNION SELECT g.id FROM grants g JOIN descendants d ON g.parent=d.id
                 ) DELETE FROM grants WHERE id IN descendants
                 """, id, source.File, source.Grant, source.Grant);
             return true;

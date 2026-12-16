@@ -14,8 +14,7 @@ internal sealed record AgentTemplate
 
     internal const string Base = "minirp://assets/minirp.base/agent-";
     internal const string Preset = "minirp://assets/minirp.preset/";
-    internal static readonly string[] Roles = ["chat", "env", "preset", "search", "fetch", "copilot", "plugin", "temporary",
-        "title", "model-help", "media-description", "plugin-generation"];
+    internal static readonly string[] Roles = AgentRoles.All;
     internal static string BaseUrl(string role) => Base + (role == "fetch" ? "browser" : role);
     internal static AgentTemplate BuiltIn(string role) => PluginRuntime.DefaultAgentTemplates[role];
 
@@ -126,9 +125,11 @@ internal sealed record AgentTemplate
             var selected = await Resolve(url, world, config, plugins, ct);
             return selected.Role == role ? selected : throw new InvalidDataException("The assigned template has a different agent role.");
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is UnauthorizedAccessException or InvalidDataException ||
+            error is ArgumentException && plugins is null)
         {
-            // Preserve the assignment so enabling the plugin restores its template.
+            // A broken or unavailable assignment must not disable the editor used to repair it.
+            // Explicit assignment and editing still validate through Resolve and Parse.
             return BuiltIn(role);
         }
     }

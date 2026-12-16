@@ -1,0 +1,6 @@
+{"format":"minirp.library/1","version":1}
+{"store":"template","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["name"],"value":"Media description agent"}
+{"path":["role"],"value":"media-description"}
+{"path":["instructions"],"value":"Describe the supplied media."}

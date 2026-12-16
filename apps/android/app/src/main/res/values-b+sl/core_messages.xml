@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Izberite podprtega agenta in vnesite največ 16.000 znakov.</string>
     <string name="core_error_empty_message">Vnesite besedilo ali dodajte podprte priloge.</string>
     <string name="core_error_copilot_unavailable">Copilot ni na voljo.</string>
+    <string name="core_error_room_paused">Preden pošljete novo sporočilo, znova zaženite sobo.</string>
     <string name="core_error_interaction_unavailable">Interaktivni odgovor ni več na voljo.</string>
     <string name="core_error_interaction_size">Podatki interaktivnega odgovora so preveliki.</string>
     <string name="core_error_preset_setup">Preden začnete klepet, dokončajte nastavitev prednastavitve s pomočjo PresetAgent.</string>

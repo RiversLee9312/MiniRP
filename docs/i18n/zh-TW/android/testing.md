@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 首次執行時在真機上允許隔離測試版傳送通知。測試用本機模型回應驗證切到桌面後回覆完成、通知撤下，同時輸出系統是否允許、請求是否有效及通知是否已被提升。已開啟通知的測試版可以重複執行，用同一輪流程比較不同的系統設定。
 
 在已驗證的 ColorOS 17 上，MiniRP 的「設定 → 背景回覆 → 即時更新」開啟應用通知設定。開啟其中的「流體雲顯示即時活動」後，進行中的回覆會在桌面顯示流體雲；本次測試裝置上的開關初始為關閉，關閉時背景回覆仍能完成。
+
+## 長對話分頁
+
+在裝置擁有者帳戶下執行 `TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader`。快速捲到頂端兩次，檢查每次只要求對應的上一頁，載入後第一則可見訊息的穩定鍵維持不變。再以 `TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` 檢查本機長歷程從最新一則開啟。
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+在 `apps/android` 下同時建置最佳化的應用程式和測試套件。只有效能測試版本會保留測試呼叫的介面。使用 `adb install -r --user 0` 依序覆蓋安裝兩個 APK。Android 12 以上可用 3,000 則模擬訊息測量移轉後首次開啟對話的時間。分別比較首批資料到達、含最後一則訊息的畫面提交（`contentFrameMs`）和無障礙樹顯示（`reachedMs`）時間。
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

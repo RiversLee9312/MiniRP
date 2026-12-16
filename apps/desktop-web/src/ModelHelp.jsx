@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { send } from "./api.js";
 import { Composer, Transcript } from "./Conversation.jsx";
+import { DetailsButton } from "./ConversationDetails.jsx";
 import { Icon, LinearProgress, Modal } from "./ui.jsx";
 
 const helpScope = Object.freeze({});
@@ -64,7 +65,8 @@ export function ModelHelp({ session, available, configure, subscribe, close, loc
     ]),
     ...(partial ? [{ id: turn, kind: "assistant", content: partial }] : []),
   ], [messages, partial, turn]);
-  return <Modal title={t("model_help_title")} className="model-help" close={close} t={t}>
+  return <Modal title={t("model_help_title")} className="model-help" close={close} t={t}
+    actions={available && <DetailsButton scope={{ agent: "model-help", run: session }} t={t} />}>
     {available ? <>
       <Transcript blocks={blocks} contextKey={session} scope={helpScope} {...{ locale, t }}
         introduction={<p className="settings-caption">{t("model_help_intro")}</p>}

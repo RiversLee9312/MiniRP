@@ -7,7 +7,131 @@ namespace MiniRP.Core.Tests;
 public sealed class TranscriptPagingTests
 {
     [TestMethod]
-    public async Task WebTranscriptPagesKeepScopeOrderAndAssetsAcrossCheckpoints()
+    public Task WebTranscriptPagesKeepScopeOrderAndAssetsAcrossCheckpoints() => CheckPages(android: false);
+
+    [TestMethod]
+    public Task AndroidTranscriptPagesKeepScopeOrderActionsAndAssets() => CheckPages(android: true);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RoomPagesSkipUnrelatedHistoryAndKeepCursorsAfterMaterialization(bool android)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var world = new Workspace(directory.FullName);
+            var preset = world.InitialPreset().Id;
+            world.Select(preset, null);
+            var room = world.ChatId;
+            var blocks = world.Chat.GetArray("blocks");
+            for (var i = 0; i < 400; i++)
+            {
+                var block = Block(i is >= 160 and < 240 ? "EnvAgent" : "ChatAgent", i);
+                if (i == 1) block.Remove("id");
+                if (!android && i == 4) block["agent"] = "SearchAgent";
+                blocks.AddNode(block);
+            }
+            world.Save();
+            await using var engine = new Engine(directory.FullName);
+            engine.Dispatch(new() { ["op"] = "configure", ["settings"] = new JsonObject
+                { [android ? "_android_transcripts" : "_web_transcripts"] = true } });
+            engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
+            var loaded = await Event(engine, "loaded");
+            Assert.IsTrue(engine.Workspace.HistoryDeferred);
+            var pages = (RoomBlockList)engine.Workspace.StoredBlocks;
+            Assert.AreEqual(2, pages.LoadedPages);
+            var history = loaded.GetObject("history");
+            Assert.IsNull(history["env"]);
+            if (!android)
+            {
+                var ruler = history.GetObject("_ruler").GetArray("chat");
+                Assert.HasCount(240, ruler);
+                Assert.AreEqual("ChatAgent-240", ruler[160].GetString("content"));
+                Assert.IsFalse(ruler[1]!.AsObject().ContainsKey("_offset"));
+                Assert.AreEqual("search", JsonValues.GetText(history.GetObject("_subagents").GetArray("chat").Single()));
+            }
+            Task<JsonObject> PreviousPage(string cursor) => Request(engine, new() { ["op"] = "transcript_page",
+                ["preset"] = preset, ["room"] = room, ["agent"] = "chat", ["before"] = cursor });
+            var older = await PreviousPage(history.GetString("chat"));
+            Assert.AreEqual("ChatAgent-240", older.GetArray("blocks")[0].GetString("content"));
+            Assert.AreEqual(3, pages.LoadedPages);
+            lock (engine.Workspace.RoomGate)
+            {
+                var seen = pages[240];
+                var mutable = engine.Workspace.Chat.GetArray("blocks");
+                Assert.AreSame(seen, mutable[240]);
+                mutable.AddNode(Block("ChatAgent", 400));
+                engine.Workspace.Save();
+                Assert.AreEqual(401, pages.Count);
+                Assert.IsFalse(engine.Workspace.HistoryDeferred);
+            }
+            var next = await PreviousPage(older.GetString("before"));
+            Assert.AreEqual("ChatAgent-80", next.GetArray("blocks")[0].GetString("content"));
+            var oldest = await PreviousPage(next.GetString("before"));
+            Assert.HasCount(80, oldest.GetArray("blocks"));
+            Assert.IsNull(oldest["before"]);
+            if (!android)
+                Assert.AreEqual(history.GetObject("_ruler").GetArray("chat")[1].GetString("id"),
+                    oldest.GetArray("blocks")[1].GetString("id"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public void AndroidPagesAlignLegacyTurnsAndKeepSubagentsAndSwitchTargetsInTheirOwnPanes()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var world = new Workspace(directory.FullName);
+            world.Select(world.InitialPreset().Id, null);
+            var blocks = world.Chat.GetArray("blocks");
+            var preset = new PresetConversation(world);
+            for (var index = 0; index < 150; ++index)
+            {
+                var chat = Block("ChatAgent", index);
+                if (index == 76) chat["role"] = "user";
+                blocks.AddNode(chat);
+                blocks.AddNode(Block("EnvAgent", index));
+                preset.Blocks.AddNode(Block("PresetAgent", index));
+            }
+            var rendered = 0;
+            var projection = new TranscriptProjection(() => world, () => "", (block, _, _, _, _) =>
+            {
+                rendered++;
+                return block.DeepClone().AsObject();
+            });
+            var history = new JsonObject();
+            var latest = projection.ProjectRoom(world, preset, history, android: true);
+            Assert.AreEqual(74 + 80 + 80, rendered);
+            Assert.AreEqual("ChatAgent-76", latest[0].GetString("content"));
+            var previous = new JsonObject();
+            projection.ReadPage(new() { ["preset"] = world.PresetId, ["room"] = world.ChatId,
+                ["agent"] = "chat", ["before"] = history.GetString("chat") }, previous, new object(), android: true);
+            Assert.HasCount(76, previous.GetArray("blocks"));
+            Assert.AreEqual("ChatAgent-75", previous.GetArray("blocks")[75].GetString("content"));
+            Assert.IsNull(previous["before"]);
+
+            blocks[0]!["agent"] = "SearchAgent";
+            blocks[1]!["speaker"] = "BrowserAgent";
+            preset.Blocks[0]!["plugin_run"] = "old-run";
+            var full = projection.ProjectRoom(world, preset, history, android: true);
+            Assert.HasCount(450, full);
+            Assert.IsTrue(history.All(pair => pair.Value is null));
+            blocks[0]!["agent"] = "ChatAgent";
+            blocks[1]!.AsObject().Remove("speaker");
+            preset.Blocks[0]!.AsObject().Remove("plugin_run");
+            var switched = projection.ProjectRoom(world, preset, history, android: true, switchPane: "env");
+            Assert.HasCount(74 + 150 + 80, switched);
+            Assert.IsNull(history["env"]);
+            Assert.IsNotNull(history["chat"]);
+            Assert.IsNotNull(history["preset"]);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task CheckPages(bool android)
     {
         var directory = Directory.CreateTempSubdirectory("minirp-transcript-test-");
         try
@@ -25,6 +149,9 @@ public sealed class TranscriptPagingTests
             var attachment = WorkspaceIds.New();
             var url = "minirp://assets/minirp.attachments/" + attachment;
             var oldBlock = blocks.OfType<JsonObject>().Single(block => block.GetString("content") == "ChatAgent-80");
+            oldBlock["attachments"] = new JsonArray(new JsonObject { ["id"] = attachment, ["text"] = new string('a', 1024) });
+            oldBlock["open_ui_action"] = new JsonObject { ["id"] = "option" };
+            oldBlock["version"] = "fixture";
             oldBlock["asset_links"] = new JsonObject { [url] = new JsonObject
                 { ["attachment"] = new JsonObject { ["id"] = attachment, ["name"] = "history.txt", ["mime"] = "text/plain" } } };
             // An unavailable plugin still used to emit a card update for an unrequested old block.
@@ -47,7 +174,8 @@ public sealed class TranscriptPagingTests
 
             await using (var engine = new Engine(directory.FullName))
             {
-                engine.Dispatch(new() { ["op"] = "configure", ["settings"] = new JsonObject { ["_web_transcripts"] = true } });
+                engine.Dispatch(new() { ["op"] = "configure", ["settings"] = new JsonObject
+                    { [android ? "_android_transcripts" : "_web_transcripts"] = true } });
                 engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
                 var loaded = await Event(engine, "loaded");
                 var history = loaded.GetObject("history");
@@ -58,12 +186,16 @@ public sealed class TranscriptPagingTests
                 Assert.AreEqual("PresetAgent-3", newest[160].GetString("content"));
                 Assert.AreEqual("PresetAgent-82", newest[239].GetString("content"));
                 var before = history.GetString("chat");
-                var ruler = history.GetObject("_ruler").GetArray("chat");
-                Assert.HasCount(125, ruler);
-                Assert.AreEqual("ChatAgent-0", ruler[0].GetString("content"));
-                Assert.AreEqual("ChatAgent-124", ruler[124].GetString("content"));
-                Assert.IsFalse(ruler[80]!.AsObject().ContainsKey("asset_links"));
-                Assert.HasCount(15, history.GetObject("_ruler").GetArray("env"));
+                if (android) Assert.HasCount(3, history);
+                else
+                {
+                    var ruler = history.GetObject("_ruler").GetArray("chat");
+                    Assert.HasCount(125, ruler);
+                    Assert.AreEqual("ChatAgent-0", ruler[0].GetString("content"));
+                    Assert.AreEqual("ChatAgent-124", ruler[124].GetString("content"));
+                    Assert.IsFalse(ruler[80]!.AsObject().ContainsKey("asset_links"));
+                    Assert.HasCount(15, history.GetObject("_ruler").GetArray("env"));
+                }
 
                 async Task<int> RefreshCards()
                 {
@@ -87,6 +219,10 @@ public sealed class TranscriptPagingTests
                 Assert.HasCount(80, middle.GetArray("blocks"));
                 Assert.AreEqual("ChatAgent-45", middle.GetArray("blocks")[0].GetString("content"));
                 Assert.AreEqual("ChatAgent-124", middle.GetArray("blocks")[79].GetString("content"));
+                var restored = middle.GetArray("blocks")[35];
+                Assert.AreEqual("fixture", restored.GetString("version"));
+                Assert.AreEqual("option", restored.GetObject("open_ui_action").GetString("id"));
+                Assert.AreEqual(new string('a', 1024), restored.GetArray("attachments")[0].GetString("text"));
                 Assert.AreEqual(1, await RefreshCards());
                 var beginning = await Page("chat", middle.GetString("before"), room);
                 Assert.HasCount(45, beginning.GetArray("blocks"));
@@ -115,10 +251,13 @@ public sealed class TranscriptPagingTests
 
                 lock (engine.Workspace.RoomGate)
                     engine.Workspace.Chat.GetArray("blocks").AddNode(Block("ChatAgent", 205));
-                engine.Dispatch(new() { ["op"] = "_transcript_checkpoint" });
-                var checkpoint = await Event(engine, "transcript_checkpoint");
-                Assert.AreEqual("ChatAgent-205", checkpoint.GetObject("panes").GetArray("chat")[79].GetString("content"));
-                Assert.HasCount(126, checkpoint.GetObject("history").GetObject("_ruler").GetArray("chat"));
+                if (!android)
+                {
+                    engine.Dispatch(new() { ["op"] = "_transcript_checkpoint" });
+                    var checkpoint = await Event(engine, "transcript_checkpoint");
+                    Assert.AreEqual("ChatAgent-205", checkpoint.GetObject("panes").GetArray("chat")[79].GetString("content"));
+                    Assert.HasCount(126, checkpoint.GetObject("history").GetObject("_ruler").GetArray("chat"));
+                }
                 var repeated = await Page("chat", before, room);
                 CollectionAssert.AreEqual(middle.GetArray("blocks").Select(block => block.GetString("id")).ToArray(),
                     repeated.GetArray("blocks").Select(block => block.GetString("id")).ToArray());

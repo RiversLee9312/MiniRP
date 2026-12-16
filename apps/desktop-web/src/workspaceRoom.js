@@ -1,4 +1,5 @@
 import { publicMessages, snapshotHistory, splitPanes, startReveal } from "./workspaceTranscript.js";
+import { bubbleSnapshot } from "./chatBubbles.js";
 
 function updateEnsembleActivity(activity, event) {
   const { conversation, participant, speaker, running } = event;
@@ -29,8 +30,8 @@ export function applyRoomEvent(state, event) {
         privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: splitPanes(), history: {}, draft: null, presetDraft: null };
     case "loaded":
-      return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset, config: event.config, chat: event.chat.id, title: event.chat.name, chatPreview: event.chat.display_name || "", untitledBranch: event.chat.untitled_branch,
-        conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: event.ensemble_chats, ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
+      return { ...state, generating: {}, chats: state.preset === event.preset ? state.chats : [], preset: event.preset, config: event.config, chat: event.chat.id, avatar: event.avatar ?? event.chat.avatar ?? null, title: event.chat.name, chatPreview: event.chat.display_name || "", untitledBranch: event.chat.untitled_branch,
+        conversation: "", copilot: { enabled: event.copilot_enabled === true }, ensembleCamera: false, ensemble: bubbleSnapshot(event.ensemble_chats ?? null), ensembleGroups: event.ensemble_groups || [], participants: event.participants || [],
         privateParticipant: "", roomNetwork: "", recoverableRuns: {},
         ensembleActivity: (event.activity || []).reduce(updateEnsembleActivity, {}),
         panes: splitPanes(event.chat.blocks), ...snapshotHistory(state, event, ["chat", "env", "preset"], true),
@@ -41,6 +42,7 @@ export function applyRoomEvent(state, event) {
         privateParticipant: "", ensembleActivity: {}, roomNetwork: "", recoverableRuns: {},
         panes: splitPanes(), chats: state.preset === event.preset ? state.chats : [] } : state;
       return { ...current, preset: event.preset, config: event.config || state.config, opened: state.opened + 1,
+        presetRequest: event.request, presetRecoveryPending: true,
         presetDraft: event.draft || null,
         panes: { ...current.panes, preset: event.blocks || [] }, ...snapshotHistory(state, event, ["preset"], selected) };
     }
@@ -71,17 +73,29 @@ export function applyRoomEvent(state, event) {
     case "title":
       return { ...state, ...(event.id === state.chat && { title: event.name, untitledBranch: false }),
         chats: state.chats.map((chat) => chat.id === event.id ? { ...chat, name: event.name, untitled_branch: false } : chat) };
+    case "chat_avatar_changed": {
+      if (event.preset !== state.preset) return state;
+      if (!event.conversation) return { ...state,
+        avatar: state.chat === event.chat ? event.avatar : state.avatar,
+        chats: state.chats.map(chat => chat.id === event.chat ? { ...chat, avatar: event.avatar } : chat) };
+      if (event.chat !== state.chat || !state.ensemble) return state;
+      return { ...state, ensemble: state.ensemble.map(scene =>
+        scene.id === event.conversation ? { ...scene, avatar: event.avatar } : scene) };
+    }
     case "ensemble_chats": {
       if (event.chat !== state.chat || event.preset && event.preset !== state.preset) return state;
       const ensembleGroups = event.groups || state.ensembleGroups;
-      if (!event.removed) return { ...state, ensemble: event.items || [], ensembleGroups };
+      const ensemble = bubbleSnapshot(event.items || []);
+      if (!event.removed) return { ...state, ensemble, ensembleGroups };
       const { [event.removed]: _, ...ensembleActivity } = state.ensembleActivity;
-      return { ...state, ensemble: event.items || [], ensembleGroups, ensembleActivity };
+      return { ...state, ensemble, ensembleGroups, ensembleActivity };
     }
     case "ensemble_chat_loaded": {
       if (event.chat !== state.chat || event.preset && event.preset !== state.preset) return state;
       const privateParticipant = event.private_participant || "";
-      return { ...state, conversation: event.conversation, privateParticipant, ensembleCamera: event.copilot_camera === true,
+      const ensemble = Object.hasOwn(event, "avatar") && event.conversation && state.ensemble ?
+        state.ensemble.map(scene => scene.id === event.conversation ? { ...scene, avatar: event.avatar } : scene) : state.ensemble;
+      return { ...state, ensemble, conversation: event.conversation, privateParticipant, ensembleCamera: event.copilot_camera === true,
         ensembleActivity: snapshotEnsembleActivity(state, event),
         panes: { ...state.panes, ensemble: publicMessages(event.blocks || []) },
         ...snapshotHistory(state, event, ["ensemble"]) };

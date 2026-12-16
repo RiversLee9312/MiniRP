@@ -1,0 +1,19 @@
+{"format":"minirp.library/1","version":1}
+{"store":"manifest","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["id"],"value":"asset-watch-probe"}
+{"path":["packageName"],"value":"test.asset_watch"}
+{"path":["name"],"value":"Asset watch fixture"}
+{"path":["apiVersion"],"value":2}
+{"path":["entry"],"value":"index.js"}
+{"path":["actions"],"value":{}}
+{"path":["actions","handlers"],"value":{"update":"update","current":"current","receipt":"receipt","listen":"listen"}}
+{"path":["actions","events"],"value":["current-changed"]}
+{"path":["actions","subscriptions"],"value":{"minirp://actions/test.asset_watch/events/current-changed":{"service":"minirp://actions/test.asset_watch/updates","method":"listen"}}}
+{"path":["actions","services"],"value":{"updates":{"source":"contract.ts","interface":"Updates"}}}
+{"path":["skills"],"value":[{"name":"updates","description":"Return the Asset to watch.","documentation":"minirp://assets/test.asset_watch/guide","access":{"agents":["chat"]},"service":"minirp://actions/test.asset_watch/updates","assetResults":["grant"]}]}
+{"path":["assets"],"value":[]}
+{"path":["assets",0],"value":{"id":"update","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/update","mimeType":"application/json"}}
+{"path":["assets",1],"value":{"id":"receipt","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/receipt","mimeType":"application/json"}}
+{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/current","mimeType":"text/plain","listenable":true,"changeEvent":"minirp://actions/test.asset_watch/events/current-changed"}}
+{"path":["assets",3],"value":{"id":"guide","type":"file","path":"guide.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}

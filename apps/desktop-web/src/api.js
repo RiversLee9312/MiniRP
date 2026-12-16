@@ -11,6 +11,7 @@ async function check(response) {
   const detail = error.error || error.message || response.statusText;
   const failure = new Error(interfaceMessage(interfaceLocale, error, detail), { cause: detail });
   failure.code = error.code;
+  failure.status = response.status;
   throw failure;
 }
 

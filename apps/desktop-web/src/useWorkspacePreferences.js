@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { request } from "./api.js";
 import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
 
@@ -37,7 +37,10 @@ export function useWorkspacePreferences(run) {
   }, [wantedLocale]);
   const t = useMemo(() => translator(locale), [locale]);
   const dark = preferences.theme === "dark" || preferences.theme === "system_default" && systemDark;
-  useEffect(() => {
+  const setProfessionalMode = useCallback(mode => {
+    setPreferences(value => value.professionalMode === mode ? value : { ...value, professionalMode: mode });
+  }, []);
+  const loadSettings = useCallback(() => {
     run(async () => {
       const current = await request("/api/settings");
       setSettings(current);
@@ -45,23 +48,45 @@ export function useWorkspacePreferences(run) {
         const saved = tabLocale();
         const locale = saved ?? current.preferences.locale ?? defaultPreferences.locale;
         if (saved === null) saveTabLocale(locale);
-        setPreferences({ ...defaultPreferences, ...current.preferences, locale });
+        const initial = { ...defaultPreferences, ...current.preferences, locale };
+        setPreferences(initial);
+        localStorage.setItem("minirp.ui", JSON.stringify(initial));
       }
     });
-    const change = (event) => setSystemDark(event.matches);
-    systemTheme.addEventListener("change", change);
-    return () => systemTheme.removeEventListener("change", change);
   }, [run]);
   useEffect(() => {
-    setDocumentLocale(locale);
-    localStorage.setItem("minirp.ui", JSON.stringify(preferences));
-  }, [locale, preferences]);
+    const change = (event) => setSystemDark(event.matches);
+    function syncProfessionalMode(event) {
+      if (event.key !== "minirp.ui") return;
+      let mode;
+      try { mode = JSON.parse(event.newValue)?.professionalMode; }
+      catch { return; }
+      if (typeof mode === "boolean") setProfessionalMode(mode);
+    }
+    systemTheme.addEventListener("change", change);
+    setSystemDark(systemTheme.matches);
+    window.addEventListener("storage", syncProfessionalMode);
+    return () => {
+      systemTheme.removeEventListener("change", change);
+      window.removeEventListener("storage", syncProfessionalMode);
+    };
+  }, [setProfessionalMode]);
+  useEffect(() => setDocumentLocale(locale), [locale]);
   function savePreferences(value) {
     if (value.locale !== preferences.locale) saveTabLocale(value.locale);
     setPreferences(value);
-    run(() => request("/api/preferences", value));
+    run(async () => {
+      try { await request("/api/preferences", value); }
+      catch (error) {
+        if (value.professionalMode !== preferences.professionalMode) setProfessionalMode(preferences.professionalMode);
+        throw error;
+      }
+      // Write only locally saved preferences. Rewriting on every storage
+      // event would echo a different tab's theme and language back to it.
+      localStorage.setItem("minirp.ui", JSON.stringify(value));
+    });
   }
-  return { preferences, settings, setSettings, dark, locale, t, savePreferences };
+  return { preferences, settings, setSettings, loadSettings, dark, locale, t, savePreferences, setProfessionalMode };
 }
 
 export function loadInitialWorkspaceLanguage() {

@@ -71,7 +71,7 @@ class NavigationTest : NavigationFixture() {
                     if (request.method == "GET")
                         return MockResponse.Builder().setHeader("Content-Type", "application/json")
                             .body("""{"data":[{"id":"fixture"}]}""").build()
-                    val delta = CodeModeFixture.delta("ready", "room_progress", org.json.JSONObject().put("percent", 100))
+                    val delta = CodeModeFixture.delta("ready", "roomProgress", org.json.JSONObject().put("percent", 100))
                     val ready = """{"choices":[{"delta":$delta}]}"""
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: $ready\n\ndata: [DONE]\n\n").build()
@@ -285,9 +285,7 @@ class NavigationTest : NavigationFixture() {
         fun label(id: Int) = compose.activity.getString(id)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = instrumentation.context.assets
-        val files = listOf("manifest.library", "index.js", "guide.library").associateWith { name ->
-            assets.open("asset-watch/$name").use { it.readBytes() }
-        }
+        val files = assetWatchFixtureFiles(assets)
         val archive = writeSignedPlugin(presetFile.parentFile!!.parentFile!!, preset, "asset-watch-probe", files,
             temporary.newFolder().resolve("scope-fixture.plugin"))
         compose.runOnIdle { setDocumentPicker(archive) }

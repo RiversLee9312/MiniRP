@@ -60,6 +60,7 @@ internal fun EnsembleRoom(
     showActivity: Boolean = true,
     avatars: Map<String, String> = emptyMap(),
     avatarImages: CharacterAvatars? = null,
+    chatAvatar: (@Composable (EnsembleChat) -> Unit)? = null,
     onActivityHeight: (Int) -> Unit = {},
 ) {
     val activeMembers = remember(activity, participants) { orderedThinkingMembers(activity, participants) }
@@ -87,7 +88,8 @@ internal fun EnsembleRoom(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(visible, key = { it.id }, contentType = { "conversation" }) { chat ->
-                        RoomConversationItem(chat.name, sceneColors, { openChat(chat.id) }) {
+                        RoomConversationItem(chat.name, sceneColors, { openChat(chat.id) },
+                            leading = chatAvatar?.let { render -> { render(chat) } }) {
                             val members = remember(chat.presentMemberIds, chat.presentMembers, participants) {
                                 if (chat.presentMemberIds.isNotEmpty()) chat.presentMemberIds.mapNotNull { id ->
                                     participants.firstOrNull { it.id == id }
@@ -114,10 +116,10 @@ internal fun EnsembleRoom(
                         }
                     }
                 }
-                if (!showActivity) item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing)) }
+                if (!showActivity) item { Spacer(Modifier.windowInsetsBottomHeight(appSafeInsets)) }
             }
             if (showActivity) Box(Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
                 .onSizeChanged { onActivityHeight(it.height) }
                 .padding(horizontal = 16.dp, vertical = 8.dp)) {
                 key(room) {
@@ -177,10 +179,12 @@ private fun RoomConversationItem(
     colors: ListItemColors,
     open: () -> Unit,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
     supporting: (@Composable () -> Unit)? = null,
 ) {
     ListItem(
         content = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = leading,
         supportingContent = supporting,
         trailingContent = { Symbol("chevron_right") },
         colors = colors,
@@ -284,6 +288,7 @@ internal fun EnsembleMemberToolbar(
     onShareRoom: (() -> Unit)? = null,
     shareEnabled: Boolean = true,
     pauseAction: (@Composable () -> Unit)? = null,
+    details: DetailsActions? = null,
 ) {
     TopAppBar(
         colors = chatToolbarColors(onBackground),
@@ -315,8 +320,9 @@ internal fun EnsembleMemberToolbar(
                 if (onCopilotHistory != null) add(ToolbarAction(R.string.copilot_history, "schedule", onCopilotHistory, primary = true))
                 if (onCopilotTrace != null) add(ToolbarAction(R.string.copilot_trace, "visibility", onCopilotTrace))
                 if (onSubagents != null && (!hideSubagentsWhenEmpty || subagents > 0))
-                    add(ToolbarAction(R.string.subagents, "smart_toy", onSubagents, button = { SubagentAction(subagents, onClick = onSubagents) }))
+                    add(ToolbarAction(R.string.subagents, "account_tree", onSubagents, button = { SubagentAction(subagents, onClick = onSubagents) }))
                 if (onTrace != null) add(ToolbarAction(R.string.ensemble_member_trace, "visibility", onTrace, primary = true))
+                if (details != null) add(details.toolbar)
             }
             val share = onShareRoom?.let { listOf(ToolbarAction(R.string.share_room, "share", it, enabled = shareEnabled)) }.orEmpty()
             ToolbarActions(controls, share)
@@ -330,6 +336,8 @@ internal fun EnsembleMemberTrace(
     subtitle: String?,
     snackbarHost: @Composable () -> Unit,
     load: suspend () -> List<TraceBlock>,
+    details: DetailsActions?,
+    workerDetails: WorkerDetailsLoader?,
     active: Boolean,
     displayAssets: DisplayAssets?,
 ) {
@@ -356,6 +364,7 @@ internal fun EnsembleMemberTrace(
     val count = remember(snapshot) { subagentCount(AgentRole.Chat, snapshot.orEmpty()) }
     PageScaffold(topBar = {
         EnsembleMemberToolbar(stringResource(R.string.ensemble_member_trace), back, subtitle = subtitle,
+            details = details,
             onSubagents = { showSubagents = true }, subagents = count, hideSubagentsWhenEmpty = true)
     }, snackbarHost = snackbarHost, drawBehindNavigation = true) {
         when {
@@ -381,11 +390,12 @@ internal fun EnsembleMemberTrace(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         displayAssets = displayAssets,
                         expandActivity = true,
-                        bottomOverlay = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding(),
+                        onReplyDetails = details?.reply,
+                        bottomOverlay = appSafeInsets.asPaddingValues().calculateBottomPadding(),
                     )
                 }
                 if (showSubagents) AgentPanel(AgentRole.Chat, snapshot, displayAssets, onClose = { showSubagents = false },
-                    showExportTranscript = false)
+                    showExportTranscript = false, workerDetails = workerDetails)
             }
         }
     }

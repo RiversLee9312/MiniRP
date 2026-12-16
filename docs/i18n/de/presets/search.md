@@ -20,7 +20,7 @@ Aktiviere die Option, wenn die Perspektive der Figur gewahrt bleiben soll, Weltw
 
 ### Aufgaben verteilen
 
-- `chat_agent.system_prompt` beschreibt Verhalten, Ausdrucksweise, Entscheidungsspielraum und Grenzen der Figur oder Spielleitung gegenüber dem Spieler.
-- `search_agent.system_prompt` legt Umfang, Verlässlichkeit und Darstellung der Belege fest. Bei Einzelfiguren kommt es auf erreichbare Quellen an, bei Ensembles auf die Figurenperspektive und Chat-Grenzen, bei Tischrollenspielen auf die Trennung zwischen Regeln, Varianten und Szenariomaterial.
+- `templates/chat.library → template → root → instructions` beschreibt Verhalten, Ausdrucksweise, Entscheidungsspielraum und Grenzen der Figur oder Spielleitung gegenüber dem Spieler.
+- `templates/search.library → template → root → instructions` legt Umfang, Verlässlichkeit und Darstellung der Belege fest. Bei Einzelfiguren kommt es auf erreichbare Quellen an, bei Ensembles auf die Figurenperspektive und Chat-Grenzen, bei Tischrollenspielen auf die Trennung zwischen Regeln, Varianten und Szenariomaterial.
 - `world.summary`, `world.rules`, `canon` und die Phasenrichtlinien erfassen die Welt. Bei delegierter Suche formulierst du individuelle Chat-Anweisungen aus der Sicht der Figur. Hintergrundwissen gehört in die Welt- und Suchkonfiguration.
 - Vereinbart zuerst das gewünschte Erlebnis, dann die anfänglichen Figuren, Chats und den Einstieg. PresetAgent kann alles kurz zusammenfassen und die Bestätigung abwarten, bevor die Vorlage angelegt wird.

@@ -24,7 +24,7 @@ public sealed class PluginUrlCompatibilityTests
                  "actions":{"handlers":{"send":"send"},"events":["ready"]},
                  "assets":[{"id":"item","mimeType":"text/plain","type":"file","path":"item.txt","accessibility":"public"}]}
                 """, """
-                globalThis.handlers = { send: (_, api) => api.hooks.source("minirp://actions/test.rename.publisher/notices").ready.emit({
+                globalThis.handlers = { send: (_, api) => api.Hooks.source("minirp://actions/test.rename.publisher/notices").ready.emit({
                     assets: {item: 'minichat://assets/test.rename.publisher/item'}
                 }) };
                 """);
@@ -36,8 +36,8 @@ public sealed class PluginUrlCompatibilityTests
                  "skills":[{"name":"receiver","description":"Consume asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = { async receive(event, api) {
-                    const { bytes } = await api.assets.read(event.arguments.assets.item);
-                    await fixtureRecord(api, { scope: 'preset', key: 'received', content: event.sender + ' ' + bytes[0] });
+                    const { bytes } = await api.Assets.read(event.arguments.assets.item);
+                    await fixtureRecord(api, { scope: 'preset', key: 'received', content: (await api.Harness.getCaller()).name + ' ' + bytes[0] });
                 } };
                 """);
             using var scripts = new PluginScripts();

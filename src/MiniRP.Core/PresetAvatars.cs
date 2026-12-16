@@ -39,22 +39,27 @@ internal static class PresetAvatars
             }
             if (content.Length == 0) throw new ArgumentException("The image Asset is empty.");
             token.ThrowIfCancellationRequested();
-            var id = WorkspaceIds.New();
-            var folder = Path.Combine(world.Root, "attachments");
-            Directory.CreateDirectory(folder);
-            var temporary = Path.Combine(folder, id + ".avatar.tmp");
-            try
-            {
-                await File.WriteAllBytesAsync(temporary, content.ToArray(), token);
-                token.ThrowIfCancellationRequested();
-                File.Move(temporary, Path.Combine(folder, id));
-            }
-            finally { File.Delete(temporary); }
-            avatars[character] = new JsonObject { ["id"] = id, ["mime"] = mime };
+            avatars[character] = await Store(world, mime, content.GetBuffer().AsMemory(0, (int)content.Length), token);
         }
         if (avatars.Parent is null) appearance["character_avatars"] = avatars;
         if (appearance.Parent is null) config["appearance"] = appearance;
         return new() { ["character"] = character, ["avatar"] = avatars[character]?.DeepClone(), ["staged"] = true };
+    }
+
+    internal static async Task<JsonObject> Store(Workspace world, string mime, ReadOnlyMemory<byte> content, CancellationToken token)
+    {
+        var id = WorkspaceIds.New();
+        var folder = Path.Combine(world.Root, "attachments");
+        Directory.CreateDirectory(folder);
+        var temporary = Path.Combine(folder, id + ".avatar.tmp");
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, content, token);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, Path.Combine(folder, id));
+        }
+        finally { File.Delete(temporary); }
+        return new JsonObject { ["id"] = id, ["mime"] = mime };
     }
 
     internal static IEnumerable<string> Attachments(JsonObject config) => Entries(config)
@@ -66,6 +71,11 @@ internal static class PresetAvatars
         if (preset != world.PresetId || !WorkspaceIds.IsValid(entry.GetString("id")) ||
             !IsImage(entry.GetString("mime")) || url != MessageAttachments.AssetUrl(entry))
             throw new UnauthorizedAccessException("This character avatar is not configured for the active preset.");
+        return Open(plugins, entry, url);
+    }
+
+    internal static JsonObject Open(PluginRuntime plugins, JsonObject entry, string url)
+    {
         var content = plugins.OpenAttachmentAsset(entry);
         if (content.Length is null or <= 0 or > MaxBytes) throw new InvalidDataException("Invalid avatar size.");
         return plugins.OpenDisplayAsset(content, url);

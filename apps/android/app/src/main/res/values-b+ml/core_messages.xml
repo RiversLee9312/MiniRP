@@ -9,6 +9,7 @@
     <string name="core_error_prompt">പിന്തുണയ്ക്കുന്ന ഏജന്റിനെ തിരഞ്ഞെടുത്ത് പരമാവധി 16,000 അക്ഷരങ്ങൾ നൽകുക.</string>
     <string name="core_error_empty_message">ടെക്‌സ്‌റ്റ് നൽകുക അല്ലെങ്കിൽ പിന്തുണയ്ക്കുന്ന അറ്റാച്ച്‌മെന്റുകൾ ചേർക്കുക.</string>
     <string name="core_error_copilot_unavailable">Copilot ലഭ്യമല്ല.</string>
+    <string name="core_error_room_paused">മറ്റൊരു സന്ദേശം അയയ്ക്കുന്നതിന് മുമ്പ് റൂം പുനരാരംഭിക്കുക.</string>
     <string name="core_error_interaction_unavailable">സംവേദനാത്മക മറുപടി ഇനി ലഭ്യമല്ല.</string>
     <string name="core_error_interaction_size">സംവേദനാത്മക മറുപടിയുടെ ഡാറ്റ വളരെ വലുതാണ്.</string>
     <string name="core_error_preset_setup">ചാറ്റ് ആരംഭിക്കുന്നതിനുമുമ്പ് PresetAgent ഉപയോഗിച്ച് പ്രീസെറ്റിന്റെ സജ്ജീകരണം പൂർത്തിയാക്കുക.</string>

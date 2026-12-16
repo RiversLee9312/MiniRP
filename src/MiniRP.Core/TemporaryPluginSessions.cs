@@ -13,7 +13,12 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
     {
         var entry = PluginTemporarySession(id, package);
         await entry.Gate.WaitAsync(ct);
-        try { return pageMessages(entry.Session.History, args); }
+        try
+        {
+            // A close, scope change or package replacement may have won the gate.
+            var current = PluginTemporarySession(id, package);
+            return pageMessages(current.Session.History, args);
+        }
         finally { entry.Gate.Release(); }
     }
 
@@ -22,10 +27,9 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
     {
         if (op == "createTemporarySession")
         {
-            var key = JsonValues.NewId();
+            var key = WorkspaceIds.New();
             var temporaryContext = new JsonObject { ["session"] = key, ["agent"] = "temporary", ["preset"] = JsonValues.Clone(context["preset"]) };
-            var session = agentSessions.Open(AgentTemplate.BuiltIn("temporary"), ":memory:", chatProvider,
-                () => temporaryContext, _ => { });
+            var session = agentSessions.OpenForPlugin(package, "temporary", chatProvider, temporaryContext);
             temporary[key] = new(package.StorageKey, context.GetString("preset"), session, new(1));
             return new JsonObject { ["id"] = key };
         }
@@ -33,7 +37,7 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
         await item.Gate.WaitAsync(ct);
         try
         {
-            if (!temporary.ContainsKey(id)) throw new ArgumentException("Temporary session is closed.");
+            PluginTemporarySession(id, package, requireScope: op != "closeTemporary");
             if (op == "closeTemporary")
             {
                 temporary.TryRemove(id, out _);
@@ -50,7 +54,8 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
 
     private TemporarySession PluginTemporarySession(string id, PluginPackage package, bool requireScope = true)
     {
-        if (!temporary.TryGetValue(id, out var session) || session.Owner != package.StorageKey)
+        if (!temporary.TryGetValue(id, out var session) || session.Owner != package.StorageKey ||
+            session.Session.CreatorGroup() != PrincipalGroup.Plugin(package))
             throw new ArgumentException("Unknown temporary session.");
         if (requireScope) plugins.RequireScope(package, session.Preset);
         return session;

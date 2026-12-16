@@ -25,6 +25,7 @@ internal fun ChatPageContent(
     openScene: (String) -> Unit,
     openDebug: ((String) -> Unit)?,
     onActivityHeight: (Int) -> Unit,
+    onReplyDetails: ((TraceBlock) -> Unit)?,
 ) {
     if (state.ensembleChats != null) {
         Box(Modifier.fillMaxSize()) {
@@ -41,6 +42,7 @@ internal fun ChatPageContent(
                 showActivity = environmentQuestion == null,
                 avatars = state.appearance.characterAvatars,
                 avatarImages = avatarImages,
+                chatAvatar = { ChatAvatar(model, state.preset, state.chatId, it.id, it.avatar, it.name, 40.dp) },
                 onActivityHeight = onActivityHeight,
             )
             AgentConversation(state.copy(copilot = CopilotState()), AgentRole.Chat, Modifier.fillMaxSize(),
@@ -51,7 +53,7 @@ internal fun ChatPageContent(
         HomeGreeting(
             state.presetName,
             Modifier.fillMaxSize().windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                appSafeInsets.only(WindowInsetsSides.Bottom),
             ),
             { model.openPresetEditor() },
             enabled = state.ready && !state.busy && !state.preparing,
@@ -64,7 +66,7 @@ internal fun ChatPageContent(
         PresetBackdropLayout(background, Modifier.fillMaxSize(), home = true) { contrast ->
             Column(
                 Modifier.fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
                     .padding(
                         horizontal = if (contrast == null) 24.dp else 0.dp,
                         vertical = 24.dp,
@@ -109,9 +111,13 @@ internal fun ChatPageContent(
                     else model.send(draft, AgentRole.Chat)
                 },
                 pickModel,
+                loadOlder = model::loadOlderTranscript,
                 modelPicker = modelPicker,
                 onBranch = { model.branch(it) },
+                onSwitchBranch = { id, target -> model.branch(id, target = target) },
+                onReplay = { model.branch(it, replay = true) },
                 onBranchReply = { model.branch(it, afterReply = true) },
+                onReplyDetails = onReplyDetails,
                 loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
                 onOpenPreset = { model.openPresetEditor() },
                 onPresetHintSeen = homeHint,

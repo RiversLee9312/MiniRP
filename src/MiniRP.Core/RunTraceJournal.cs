@@ -11,9 +11,11 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
     internal const string Streaming = "_run_trace_streaming";
     internal const string Database = "_run_trace_database";
     internal const string Call = "_run_trace_call";
+    private static readonly string[] MetadataKeys = ["_visit", "_trace_order", "sent_at_ms"];
     private static readonly object[] Gates = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
-    private object Gate => Gates[(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
-        .GetHashCode(path) & (Gates.Length - 1)];
+    // Case aliases must share a lock on case-insensitive volumes on any OS.
+    // The lock stripe never determines file identity.
+    private object Gate => Gates[StringComparer.OrdinalIgnoreCase.GetHashCode(path) & (Gates.Length - 1)];
 
     internal void Append(JsonArray destination, JsonObject item, JsonObject block, bool first)
     {
@@ -28,7 +30,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
         if (first)
         {
             var metadata = new JsonObject();
-            foreach (var key in new[] { "_visit", "_trace_order", "sent_at_ms" })
+            foreach (var key in MetadataKeys)
                 if (block[key] is { } value) metadata[key] = value.DeepClone();
             if (metadata.Count != 0) record["metadata"] = metadata;
         }
@@ -58,7 +60,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
             {
                 if (line.Length == 0) continue;
                 JsonObject? record;
-                try { record = JsonNode.Parse(line) as JsonObject; }
+                try { record = StrictJson.Parse(line) as JsonObject; }
                 catch (JsonException) { continue; } // The last write may have been interrupted.
                 if (record is not null) yield return record;
             }
@@ -66,15 +68,18 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
 
     internal void Restore(JsonNode snapshot)
     {
-        var records = ReadRecords(path).ToList();
-        var positions = records.Select((record, index) => (record.GetString("position"), index))
-            .Where(item => item.Item1.Length > 0).ToDictionary(item => item.Item1, item => item.index, StringComparer.Ordinal);
+        var records = new List<JsonObject>();
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var record in ReadRecords(path))
+            if (IsTraceRecord(record, out var position) && positions.TryAdd(position, records.Count))
+                records.Add(record);
         var destinations = new Dictionary<JsonArray, Dictionary<string, JsonObject>>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < records.Count; index++)
         {
             var record = records[index];
-            if (record["event"] is not JsonObject item || item.GetString("block") is not { Length: > 0 } id ||
-                Resolve(snapshot, record.GetArray("path")) is not { } destination) continue;
+            if (Resolve(snapshot, record.GetArray("path")) is not { } destination) continue;
+            var item = record["event"]!.AsObject();
+            var id = item.GetString("block");
             if (!destinations.TryGetValue(destination, out var blocks))
             {
                 blocks = new(StringComparer.Ordinal);
@@ -86,9 +91,33 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
             if (!TranscriptTrace.Record(item, blocks, destination)) continue;
             var updated = blocks[id];
             updated[Position] = record.GetString("position");
-            foreach (var (key, value) in record.GetObject("metadata")) updated[key] = JsonValues.Clone(value);
+            if (record["metadata"] is JsonObject metadata)
+                foreach (var key in MetadataKeys)
+                    if (metadata[key] is { } value) updated[key] = value.DeepClone();
         }
         FinishInterrupted(snapshot);
+    }
+
+    // Validate before indexing positions. A damaged line must not shadow a later
+    // valid record or create arbitrary objects in the saved world.
+    private static bool IsTraceRecord(JsonObject record, out string position)
+    {
+        position = record.GetString("position");
+        if (position.Length == 0 || record["event"] is not JsonObject item ||
+            item.GetString("block").Length == 0 || record["path"] is not JsonArray path ||
+            item.GetString("kind") == "delta" && item.GetString("type") is not ("content" or "reasoning"))
+            return false;
+        string Key(int index) => path[index] is JsonValue value && value.TryGetValue<string>(out var key) ? key : "";
+        return path.Count switch
+        {
+            0 => true, // Preset transcript
+            1 => Key(0) == "blocks",
+            2 => Key(0) == "_copilot" && Key(1) == "trace",
+            3 => Key(0) == "ensemble" && Key(1) == "room_traces" && Key(2).Length > 0,
+            4 => Key(0) == "ensemble" && Key(1) is "chats" or "archived_chats" &&
+                 path[2].GetString("id").Length > 0 && Key(3) == "blocks",
+            _ => false
+        };
     }
 
     private static JsonArray? Resolve(JsonNode root, JsonArray location)
@@ -98,6 +127,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
         {
             if (location[i] is JsonValue scalar && current is JsonObject owner)
             {
+                // IsTraceRecord already validated every scalar segment before replay.
                 var key = scalar.GetValue<string>();
                 current = owner[key] ??= i + 1 == location.Count || location[i + 1] is JsonObject ? new JsonArray() : new JsonObject();
             }
@@ -139,10 +169,16 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
         var segments = relative.Split('/');
         if (segments.Length < 2 || segments[0] is not ("conversations" or "preset_sessions") ||
             segments.Any(segment => segment is "" or "." or ".." || segment.Contains('\\'))) return false;
+        // An inherited trace can name its parent. Never consult a different branch's live Outbox.
+        var owner = Path.GetRelativePath(workspaceRoot, Path.GetDirectoryName(path)!)
+            .Replace(Path.DirectorySeparatorChar, '/') + "/";
+        if (!relative.StartsWith(owner, StringComparison.Ordinal) ||
+            !relative.EndsWith(".sqlite", StringComparison.Ordinal) || relative.Contains(':')) return false;
         var database = Path.Combine(workspaceRoot, relative);
         if (!File.Exists(database)) return false;
         try
         {
+            WorkspaceTransfer.EnsureUnlinked(database, workspaceRoot);
             using var db = MemoryDb.ReadOnly(database);
             if (db.Get(AgentRun.Calls + call) is not { } record) return false;
             var result = JsonValues.ParseObject(record);
@@ -151,7 +187,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
             block[ToolTrace.ResultPlain] = result.GetBoolean("plain");
             return true;
         }
-        catch (Exception error) when (error is InvalidOperationException or JsonException or IOException)
+        catch (Exception error) when (error is InvalidOperationException or JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
             // An unavailable Outbox must not hide the rest of the trace.
             return false;
@@ -164,9 +200,10 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
         {
             if (!File.Exists(path)) return;
             var latest = new Dictionary<(string Location, string Block), string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var record in ReadRecords(path))
-                if (record["event"] is JsonObject item)
-                    latest[(record.GetArray("path").ToJsonString(), item.GetString("block"))] = record.GetString("position");
+                if (IsTraceRecord(record, out var position) && seen.Add(position))
+                    latest[(record.GetArray("path").ToJsonString(), record["event"].GetString("block"))] = position;
             var positions = latest.Values.ToHashSet(StringComparer.Ordinal);
             void Included(JsonNode? node)
             {
@@ -174,7 +211,7 @@ internal sealed class RunTraceJournal(string path, string workspaceRoot)
                     foreach (var item in array) Included(item);
                 else if (node is JsonObject obj)
                 {
-                    if (obj[Position] is JsonValue value) positions.Remove(value.GetValue<string>());
+                    if (obj[Position] is JsonValue value && value.TryGetValue<string>(out var saved)) positions.Remove(saved);
                     else foreach (var (_, child) in obj) Included(child);
                 }
             }

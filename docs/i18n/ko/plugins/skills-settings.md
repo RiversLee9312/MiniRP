@@ -26,11 +26,12 @@
 활성화한 뒤 다음 exec 호출에서 필요한 문서를 읽으세요.
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ return results[0]
 - 추적용 컴포넌트에는 `Badge`, `Card`, `Chart`, `Col`, `Divider`, `Row`, `Table`, `Text`, `Title`, `ToolFacts`가 있습니다. 읽기 전용 페이지에서는 액션을 비활성화하고 CSP로 네트워크, 이미지, Asset 로드와 Worker를 차단합니다. 순수 표현식으로 표시값을 계산할 수 있습니다. 인수와 결과는 카드 데이터로 전달하고 서명한 카드의 OpenUI 프로그램은 고정하세요.
 - 모델은 기존 도구 정의와 반환값을 받으며 원본 인수와 결과는 추적에서 복사할 수 있습니다. 표시 선언이 없거나 카드 사용 불가, 렌더링 실패, 도구 오류, 표시 한도 초과 시 호스트는 원래 텍스트나 JSON을 표시합니다.
 
-실제 채팅에서 도구를 호출하고 추적을 펼쳐 인수, 결과, 원본 복사를 따로 확인합니다. 오류나 렌더링 불가 카드를 만들어 원문을 읽고 복사할 수 있는지도 확인하세요. 좁은 창이나 휴대전화에서는 긴 필드를 점검합니다. 전체 매니페스트는 [터미널 상태 예제](../../../../examples/room-status/plugin/manifest.library)를 참고하세요.
+실제 채팅에서 도구를 호출하고 추적을 펼쳐 인수, 결과, 원본 복사를 따로 확인합니다. 오류나 렌더링 불가 카드를 만들어 원문을 읽고 복사할 수 있는지도 확인하세요. 좁은 창이나 휴대전화에서는 긴 필드를 점검합니다. 전체 매니페스트는 [터미널 상태 예제](../../../../examples/room-status/plugin/manifest.jsonl)를 참고하세요.
 
 `ToolFacts(rows, status, note, more, less)`는 읽기 전용 추적용이며 `{label, value, mono?}` 형식 필드를 최대 18개 제공합니다. 제목과 값은 일반 텍스트이고 `mono`로 값을 고정폭 글꼴로 표시할 수 있습니다. 텍스트를 선택하거나 긴 필드를 따로 펼칠 수 있습니다. `status`와 `note`는 비면 숨기며 `more`와 `less`는 펼치기와 접기 문구입니다. 카드의 `$labels`로 번역을 제공할 수 있습니다.
 
@@ -68,7 +69,7 @@ return results[0]
 
 ## 설정
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ return results[0]
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base의 검색 및 웹 수집 설정도 같은 저장소에 서비스명을 키 ID로 사용합니다. Windows는 현재 사용자의 DPAPI, Android는 Android Keystore, Linux는 사용자 전용 설정 디렉터리의 키로 암호화합니다.
 

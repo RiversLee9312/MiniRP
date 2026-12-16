@@ -47,7 +47,7 @@ public sealed partial class AgentSession
         if (retry) request += "\nThe previous attempt did not complete. Summarize the available context promptly and read only to recover essential missing details.";
         var withOverflow = request + $"\nRecords that did not fit are available at '{OverflowKey}'. Read them in pages as needed. This key is temporary and must not appear in the checkpoint.";
         var budget = new ContextBudget(model.SelectedProvider);
-        var definitions = CheckpointSkills((_, _, _) => Task.FromResult<JsonNode?>(null), locale).ModelDefinitions();
+        var definitions = CheckpointSkills(locale).ModelDefinitions();
         JsonObject? candidateMessage = null;
 
         int Cost(int count, string checkpointRequest)
@@ -114,8 +114,7 @@ public sealed partial class AgentSession
                 var remaining = new JsonArray(prompt.Skip(count + 1).Select(JsonValues.Clone).ToArray());
                 branch.Db.Write(OverflowKey, JsonValues.Serialize(remaining), internalWrite: true);
             }
-            var result = await branch.RunTurn("", request, [], ct, null, null, null, null, null,
-                "system", null, privateInput: true, checkpointBranch: true);
+            var result = await branch.RunTurn("", request, [], ct, inputRole: "system", privateInput: true, checkpointBranch: true);
             ct.ThrowIfCancellationRequested();
             var checkpoint = result.GetString("content").Trim();
             if (!ContextCheckpoint.IsValid(checkpoint)) throw IncompleteCheckpoint();
@@ -131,24 +130,13 @@ public sealed partial class AgentSession
         }
     }
 
-    private static AgentSkill.Turn CheckpointSkills(
-        Func<string, JsonObject, CancellationToken, Task<JsonNode?>> read, string locale)
-    {
-        var definitions = new JsonArray(Tools.Memory().Where(tool => tool.GetObject("function").GetString("name") is
-            "db_list" or "db_read" or "history_recall").Select(JsonValues.Clone).ToArray());
-        return new([new("library", "Read durable notes and recall earlier messages.", definitions, read, Required: true) { IsSessionLibrary = true }],
-            locale: locale, allowActivation: false);
-    }
+    private static AgentSkill.Turn CheckpointSkills(string locale) =>
+        new([SessionLibrary(readOnly: true)], locale: locale, allowActivation: false);
 
-    private JsonObject ReadCheckpointMemory(string name, JsonObject args)
-    {
-        if (name == "db_read" && args.GetString("key") is { } key &&
-            (key.StartsWith("_context/", StringComparison.Ordinal) || key.StartsWith("_inbox/", StringComparison.Ordinal)))
-            throw new ArgumentException("Use the session memory and history tools for checkpoint details.");
-        if (name is "db_list" or "db_search" && !args.GetString("prefix").StartsWith("_archive/", StringComparison.Ordinal))
-            args["notes_only"] = true;
-        return CallMemory(name, args);
-    }
+    private static AgentSkill SessionLibrary(bool readOnly, Func<JsonObject, JsonObject>? watch = null) =>
+        new("library", readOnly ? "Read durable notes and recall earlier messages." : "Save durable notes and recall earlier messages.",
+            new(), (_, _, _) => throw new InvalidOperationException(), Required: true,
+            Instructions: readOnly ? "" : MemoryInstructions) { IsSessionLibrary = true, WatchKey = watch };
 
     private static int CheckpointReserve(ContextBudget budget) => Math.Clamp(budget.Capacity / 10, 256, 32768);
 }

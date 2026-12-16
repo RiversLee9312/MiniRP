@@ -49,8 +49,8 @@ internal sealed class CopilotReadiness(Workspace world, EnsembleConversation? en
     {
         ["role"] = "system", ["_harness_hidden"] = true,
         ["content"] = $"The player character has yielded. Process the scene and any relevant inbox messages. " +
-            "Decide for yourself whether to speak. If you want others to see a reply, post it with chat_send first. " +
-            $"When you are ready for the player character to continue, call ready_for_copilot with barrier_id {id}, even if you chose silence."
+            "Decide for yourself whether to speak. If you want others to see a reply, post it with chatSend first. " +
+            $"When you are ready for the player character to continue, call readyForCopilot with barrierId {id}, even if you chose silence."
     };
 
     public void RestoreReadiness()
@@ -140,24 +140,22 @@ internal sealed class CopilotReadiness(Workspace world, EnsembleConversation? en
         {
             if (closed() || !ReferenceEquals(owner, world) || !PendingCharacters().Contains(character, StringComparer.Ordinal)) return null;
             var id = Readiness.GetString("id");
-            return new("copilot-readiness", "Confirm that your character is ready for the player character to continue.",
-                new JsonArray(Tools.Define("ready_for_copilot", $"After optional in-story actions, confirm readiness for barrier_id {id}. " +
-                    "Call even if your character chose silence.", new() { ["barrier_id"] = Tools.String() }, "barrier_id")),
-                (_, args, token) =>
+            var action = CopilotReadinessSkill.MethodReadyForCopilot.BindSync((input, token) =>
                 {
                     lock (world.RoomGate)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (closed() || Readiness is not { } current || current.GetString("id") != id || args.GetString("barrier_id") != id ||
+                        if (closed() || Readiness is not { } current || current.GetString("id") != id || input.BarrierId != id ||
                             !PendingCharacters().Contains(character, StringComparer.Ordinal))
                             throw new InvalidOperationException("The Copilot readiness request has changed.");
                         current["pending"] = new JsonArray(PendingCharacters().Where(member => member != character)
                             .Select(member => (JsonNode?)JsonValue.Create(member)).ToArray());
                         ReconcileReadiness();
                         world.Save();
-                        return Task.FromResult<JsonNode?>(new JsonObject { ["ready"] = true });
+                        return new ReadinessReceipt(true);
                     }
-                }, Required: true);
+                }, guidance: $"Confirm readiness for barrierId {id} after optional in-story actions, even if you chose silence.");
+            return CopilotReadinessSkill.Contract.Bind("chat", true, [action], new());
         }
     }
 

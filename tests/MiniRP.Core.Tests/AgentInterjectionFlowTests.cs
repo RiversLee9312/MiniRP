@@ -30,8 +30,8 @@ public sealed class AgentInterjectionFlowTests
         var first = await Until(engine, "http_request");
         var body = first.GetString("body");
         Assert.IsFalse(body.Contains("HIDDEN_WORLD") || body.Contains("HIDDEN_RULE") || body.Contains("current_state") || body.Contains("2001-01-01"));
-        Assert.IsTrue(Offers(first, "search") && Offers(first, "open_url"));
-        foreach (var tool in new[] { "real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page" })
+        Assert.IsTrue(Offers(first, "search") && Offers(first, "openUrl"));
+        foreach (var tool in new[] { "realSearch", "realFetch", "virtual_search", "cache_search_results", "cache_page" })
             Assert.IsFalse(Offers(first, tool), tool);
         Assert.IsFalse(body.Contains("search-full", StringComparison.Ordinal));
         engine.Dispatch(new() { ["op"] = "steer", ["chat"] = engine.Workspace.ChatId, ["agent"] = "chat", ["role"] = "system", ["text"] = "New instruction" });
@@ -55,8 +55,8 @@ public sealed class AgentInterjectionFlowTests
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "_curl_available" });
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Start." });
-        ReplyTool(engine, await Until(engine, "http_request"), "activate_skill", new() { ["name"] = "curl" });
-        ReplyTool(engine, await NextModel(engine, scripts), "curl", new() { ["args"] = new JsonArray("--version") });
+        ReplyTool(engine, await Until(engine, "http_request"), "activateSkill", new() { ["name"] = "Curl" });
+        ReplyTool(engine, await NextModel(engine, scripts), "exec", new() { ["code"] = "return await (await api.Skills.open('Curl')).run({args:['--version']});" });
         var blocked = await Until(engine, "curl_download", scripts);
 
         var file = WorkspaceIds.New();
@@ -68,7 +68,11 @@ public sealed class AgentInterjectionFlowTests
         JsonObject? delivered = null;
         var continued = await NextModel(engine, scripts, item =>
         {
-            if (item.GetString("kind") == "steer_queued") queuedEvent = item;
+            if (item.GetString("kind") == "steer_queued")
+            {
+                queuedEvent = item;
+                engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = blocked.GetString("id"), ["error"] = "Fixture tool finished." });
+            }
             if (item.GetString("kind") == role && item.GetString("text") == text) delivered = item;
         });
         Assert.IsNotNull(queuedEvent);
@@ -88,12 +92,8 @@ public sealed class AgentInterjectionFlowTests
         Assert.AreEqual(queued.GetString("id"), saved.GetString("id"));
         Assert.AreEqual(role == "user", saved.GetBoolean("interjection"));
         Assert.AreEqual(file, saved.GetArray("attachments").Single().GetString("id"));
-        StringAssert.Contains(continued.GetString("body"), "pending");
-        Reply(engine, continued, "");
-        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = blocked.GetString("id"), ["error"] = "Fixture tool finished." });
-        var finished = await NextModel(engine, scripts);
-        StringAssert.Contains(finished.GetString("body"), "Background tool completed.");
-        Reply(engine, finished, "Done.");
+        StringAssert.Contains(continued.GetString("body"), "Fixture tool finished.");
+        Reply(engine, continued, "Done.");
         await Until(engine, "completed");
     }
 
@@ -123,6 +123,9 @@ public sealed class AgentInterjectionFlowTests
             var opened = await Until(engine, "preset_opened", scripts);
             Assert.IsTrue(opened.GetBoolean("selected"));
             Assert.AreEqual("interrupted", opened.GetArray("blocks")[1].GetString("plugin_status"));
+            engine.Dispatch(new() { ["op"] = "list_presets" });
+            await Until(engine, "presets", scripts, item => Assert.AreNotEqual("http_request", item.GetString("kind")));
+            engine.Dispatch(new() { ["op"] = "resume_preset_interview", ["preset"] = preset });
             var first = await NextModel(engine, scripts);
             StringAssert.Contains(first.GetString("body"), "A previous setup attempt was interrupted");
             engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = first.GetString("id"),

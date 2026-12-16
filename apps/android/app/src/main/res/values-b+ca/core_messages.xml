@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Tria un agent compatible i introdueix com a màxim 16.000 caràcters.</string>
     <string name="core_error_empty_message">Introdueix text o afegeix fitxers adjunts compatibles.</string>
     <string name="core_error_copilot_unavailable">El Copilot no està disponible.</string>
+    <string name="core_error_room_paused">Reprèn la sala abans d’enviar un altre missatge.</string>
     <string name="core_error_interaction_unavailable">La resposta interactiva ja no està disponible.</string>
     <string name="core_error_interaction_size">Les dades de la resposta interactiva són massa grans.</string>
     <string name="core_error_preset_setup">Acaba de configurar la preconfiguració amb PresetAgent abans d’iniciar un xat.</string>

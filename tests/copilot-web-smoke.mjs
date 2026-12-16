@@ -1,5 +1,6 @@
-import { catalog, codeCall } from "./code-mode-fixture.mjs";
+import { catalog, codeCall, libraryScript, execCall } from "./code-mode-fixture.mjs";
 import assert from "node:assert/strict";
+import { verifyDetails } from "./desktop-web-smoke/conversation-details.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -65,7 +66,7 @@ const endpoint = createServer(async (request, response) => {
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks));
     const definitions = (body.tools ?? []).map(item => item.function);
-    assert.ok(definitions.every(({ name }) => ["activate_skill", "exec"].includes(name)));
+    assert.ok(definitions.every(({ name }) => ["activateSkill", "exec", "reset"].includes(name)));
     const active = catalog(body);
     const tools = Object.values(active).flat();
     const text = JSON.stringify(body.messages);
@@ -74,7 +75,8 @@ const endpoint = createServer(async (request, response) => {
       assert.match(text, /out_of_character/);
       diagnosticReceived = true;
     }
-    if (tools.includes("inspect_world") && text.includes(outagePrompt) && outageRequests < 12) {
+    const environment = body.messages[0].content.includes("You are EnvAgent");
+    if (environment && text.includes(outagePrompt) && outageRequests < 12) {
       if (++outageRequests <= 11) {
         response.writeHead(503).end();
         return;
@@ -82,36 +84,37 @@ const endpoint = createServer(async (request, response) => {
       await restored;
     }
     let call;
-    if (tools.includes("set_room_title") && text.includes("The user chose Generate title") && titleRequests === 0) {
+    let script;
+    if (environment && text.includes("The user chose Generate title") && titleRequests === 0) {
       titleRequests++;
-      call = ["set_room_title", { title: "The lookout", replace_manual: true }];
-    } else if (tools.includes("room_progress")) call = ["room_progress", { percent: 100 }];
-    else if (tools.includes("ask_question") && tools.includes("inspect_world")) {
+      script = libraryScript("world", 'doc.title = "The lookout"; doc.replace_manual = true;');
+    } else if (tools.includes("roomProgress")) call = ["roomProgress", { percent: 100 }];
+    else if (environment && tools.includes("askQuestion")) {
       if (text.includes("The player answered your story question.")) {
         assert.match(text, /Signal the ship/);
         assert.match(text, /lookout-notes\.txt/);
         worldAnswerReceived = true;
       } else if (text.includes("Announce a decision from the lookout.") && !text.includes(worldQuestion)) {
-        call = ["ask_question", { question: worldQuestion, options: [{ label: "Signal the ship" }, { label: "Stay quiet" }] }];
+        call = ["askQuestion", { question: worldQuestion, options: [{ label: "Signal the ship" }, { label: "Stay quiet" }] }];
       }
-    } else if (tools.includes("ready_for_copilot")) {
-      const barrier = [...text.matchAll(/barrier_id ([0-9a-f-]{36})/g)].at(-1)?.[1];
+    } else if (tools.includes("readyForCopilot")) {
+      const barrier = [...text.matchAll(/barrierId ([0-9a-f-]{36})/g)].at(-1)?.[1];
       assert.ok(barrier);
       assert.doesNotMatch(JSON.stringify(body.messages), /Your character is Off-duty\./);
       if (barrier === firstBarrier) await charactersReady;
-      call = ["ready_for_copilot", { barrier_id: barrier }];
-    } else if (tools.includes("ask_question")) {
-      const responseId = [...text.matchAll(/Current response_id: ([0-9a-f-]{36})/g)].at(-1)?.[1];
+      call = ["readyForCopilot", { barrierId: barrier }];
+    } else if (tools.includes("updateCopilotStatus")) {
+      const responseId = [...text.matchAll(/Current responseId: ([0-9a-f-]{36})/g)].at(-1)?.[1];
       switch (turn++) {
         case 0:
-          call = ["chat_join", { chat: lab }];
+          call = ["chatJoin", { chat: lab }];
           break;
         case 1:
-          call = ["update_copilot_status", { text: status }];
+          call = ["updateCopilotStatus", { text: status }];
           break;
         case 2:
           await ask.promise;
-          call = ["ask_question", { question: scenePrompt + "\n\n" +
+          call = ["askQuestion", { question: scenePrompt + "\n\n" +
             options.map(({ label }, i) => String.fromCharCode(65 + i) + ". " + label).join("\n"), options }];
           break;
         case 3:
@@ -120,45 +123,46 @@ const endpoint = createServer(async (request, response) => {
           assert.ok(!text.includes(unfinished));
           await acknowledgement;
           assert.ok(responseId);
-          call = ["update_copilot_status", { text: progressText, style: "compact", response_id: responseId }];
+          call = ["updateCopilotStatus", { style: "temporary", text: progressText, responseId: responseId }];
           break;
         case 4:
           await finalReply;
-          call = ["update_copilot_status", { text: answerStatus, style: "full", response_id: responseId }];
+          call = ["updateCopilotStatus", { style: "detailed", text: answerStatus, responseId: responseId }];
           break;
         case 5:
-          call = ["chat_send", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
+          call = ["chatSend", { chat: lab, text: "Ada, where is the key?", audience: "scene" }];
           break;
         case 6:
           await resume;
           firstBarrier = responseId;
-          call = ["resume_room", { response_id: responseId }];
+          call = ["resumeRoom", { responseId: responseId }];
           break;
         case 7:
           assert.match(text, /Try the bridge/);
           assert.match(text, /route-notes\.txt/);
           await steerAcknowledgement;
           assert.ok(responseId);
-          call = ["update_copilot_status", { text: "I’ll head to the bridge.", style: "compact", response_id: responseId }];
+          call = ["updateCopilotStatus", { text: "I’ll head to the bridge.", responseId: responseId }];
           break;
         case 8:
-          call = ["chat_join", { chat: bridge }];
+          call = ["chatJoin", { chat: bridge }];
           break;
         case 9:
-          call = ["chat_send", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
+          call = ["chatSend", { chat: bridge, text: "I reach the bridge.", audience: "scene" }];
           break;
         case 10:
-          call = ["resume_room", { response_id: responseId }];
+          call = ["resumeRoom", { responseId: responseId }];
           break;
       }
     }
     let delta = { content: "" };
-    if (call) {
+    if (script) delta = execCall(script, "fixture_" + ++callId);
+    else if (call) {
       const [name, args] = call;
       delta = codeCall(active, name, args, "fixture_" + ++callId);
     }
     response.writeHead(200, { "Content-Type": "text/event-stream" });
-    response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: call ? "tool_calls" : "stop" }] })}
+    response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }] })}
 
 data: [DONE]
 
@@ -245,9 +249,9 @@ try {
   await hint.getByRole("button", { name: "Close", exact: true }).click();
   await hint.waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: "Test room", exact: true }).click();
-  assert.equal(await page.getByRole("dialog", { name: "Rename", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("dialog", { name: "Chat settings", exact: true }).count(), 0);
   await page.locator(".toolbar-title").getByRole("button", { name: "Rename", exact: true }).click();
-  const rename = page.getByRole("dialog", { name: "Rename", exact: true });
+  const rename = page.getByRole("dialog", { name: "Chat settings", exact: true });
   await rename.getByRole("textbox").fill("Renamed room");
   await rename.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: "Renamed room", exact: true }).waitFor();
@@ -367,9 +371,9 @@ try {
   }));
   await capture("web-copilot-answer-pending");
   allowAcknowledgement();
-  await page.locator('.composer .copilot-update[data-style="compact"]').getByText(progressText, { exact: true }).waitFor();
+  await page.locator('.composer .copilot-full-reply').getByText(progressText, { exact: true }).waitFor();
   assert.ok(await pending.isVisible());
-  assert.equal(await page.locator(".copilot-response-placeholder,.copilot-full-reply").count(), 0);
+  assert.equal(await page.locator(".copilot-response-placeholder").count(), 0);
   allowFinalReply();
   await page.locator(".transcript").getByText("Ada, where is the key?", { exact: true }).waitFor();
   await page.locator(".composer").getByText(answerStatus, { exact: true }).waitFor();
@@ -432,7 +436,7 @@ try {
   await page.getByRole("heading", { name: bridgeName, exact: true }).waitFor();
   await page.locator(".transcript").getByText("I reach the bridge.", { exact: true }).waitFor();
   await pending.waitFor({ state: "hidden" });
-  await page.locator('.composer .copilot-update[data-style="compact"]').getByText("I’ll head to the bridge.").waitFor();
+  await page.locator('.composer .copilot-full-reply').getByText("I’ll head to the bridge.").waitFor();
   const playerMessage = page.locator(".transcript [data-copy-message]").filter({ hasText: "I reach the bridge." });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await playerMessage.click({ button: "right" });
@@ -441,10 +445,12 @@ try {
   await copyMessage.click();
   await page.waitForFunction(async (text) => await navigator.clipboard.readText() === text, "I reach the bridge.");
   await page.setViewportSize({ width: 460, height: 760 });
+  await verifyDetails(page, "copilot");
   await page.locator(".toolbar-actions").getByRole("button", { name: "Copilot history", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Copilot history" });
   await dialog.getByText("Showing " + bridgeName).waitFor();
-  await dialog.locator('.copilot-history-status[data-style="full"]').getByText(answerStatus, { exact: true }).waitFor();
+  await verifyDetails(page, "copilot", { container: dialog });
+  await dialog.locator('.copilot-history-status').getByText(answerStatus, { exact: true }).waitFor();
   const markers = dialog.locator(".copilot-history-marker");
   assert.deepEqual(await markers.allTextContents(), ["Showing Lab", "Showing " + bridgeName]);
   assert.equal(await dialog.getByText("In " + bridgeName, { exact: true }).count(), 0);

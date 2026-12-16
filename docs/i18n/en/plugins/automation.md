@@ -14,11 +14,11 @@ When a user says “The gate on the bridge might close,” ChatAgent can stay in
 
 Start with the [terminal status example](../../../../examples/room-status/plugin/). It maintains a duty status within a room and illustrates the following flow.
 
-1. ChatAgent or EnvAgent activates `room-status-status`. The Skill supplies three tools to read state, display a card and report changes.
+1. ChatAgent or EnvAgent activates `minirp://skills/example.minichat.roomstatus/status` to read authorized state, show cards and call `report` to record changes.
 2. The agent calls `report` with a brief new status. The JavaScript handler reads the current revision, validates the input and invokes `db.transaction`.
-3. After the save succeeds, the host schedules `state.changed`. The handler compares the event’s previous and current values and uses `harness.send` to ask EnvAgent whether to advance the world. This API returns a queue receipt.
-4. EnvAgent decides the actual update under the world rules. In ordinary conversations enable the example plugin’s `room-status-notifications` and invoke `notify_status`. The plugin sends a system message to ChatAgent through `harness.insertSystemMessage`. In ensembles, use `ensemble-chats`’s `chat_send` to notify a chat or `ensemble-chats`’ `send_message` to contact another Agent in the same Room. The example uses Room scope so multiple Chats in a Room read the same terminal status.
-5. The agent calls `plugin_room-status_status-card` and Android displays an OpenUI card. Subsequent state changes update the open card. Reopening an old chat reads current state from the plugin.
+3. After the save succeeds, the host schedules `state.changed`. The handler compares the event’s previous and current values and uses `api.Sessions.send` to ask EnvAgent whether to advance the world. This API returns a queue receipt.
+4. EnvAgent decides the actual update under the world rules. In ordinary conversations enable the example plugin’s `minirp://skills/example.minichat.roomstatus/notifications` and invoke `notifyStatus`. The plugin sends a system message to ChatAgent through `api.Sessions.insertSystemMessage`. In ensembles, use `Communications`’s `api.Communications.chatSend` to notify a chat or `Communications`’ `api.Communications.sendMessage` to contact another Agent in the same Room. The example uses Room scope so multiple Chats in a Room read the same terminal status.
+5. The agent calls `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})` and Android displays an OpenUI card. Subsequent state changes update the open card. Reopening an old chat reads current state from the plugin.
 
 Expand the tool trace for `report` to see the report and the value actually saved. Two read-only cards display them. Raw arguments and results remain available to copy. Cards receive the data for that tool invocation. See [tool trace presentation](skills-settings.md#topic-3).
 
@@ -47,7 +47,21 @@ Each `cards` entry declares `id`, `title`, `program` and optional `state` and `l
 
 Use components supported by the renderer. Forms and buttons can return the user’s selection to the agent through OpenUI’s continue-conversation action. The agent then calls a plugin domain tool. The renderer manages temporary form state. The plugin confirms and persists long-lived state.
 
-List declarations accessible to the Skill in `skills[].stateEntries` and `skills[].cards`. The host generates `plugin_<id>_<skill>-state({key})` and `plugin_<id>_<skill>-card({id})` respectively. The state read tool also returns `db_key`. Declare domain operations separately under `skills[].service` and bind their own Actions URLs.
+`skills[].stateEntries` and `skills[].cards` restrict the entries and cards each Skill can expose. After activation, use `api.Skills.inspect` in Code Mode to discover the read-only `stateLibrary` and `cards`. Each record in `state` includes `value`, `revision`, `scope`, `description` and a notification key, `db_key`. Update state through the business methods exported by `skills[].service`.
+
+```ts
+const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
+const db = await api.Library.openDB(info.stateLibrary)
+try {
+  const tx = db.transaction("state")
+  const station = await tx.objectStore("state").get("station")
+  await tx.done
+  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
+  return station.value
+} finally {
+  await db.close()
+}
+```
 
 <a id="topic-4"></a>
 
@@ -55,12 +69,12 @@ List declarations accessible to the Skill in `skills[].stateEntries` and `skills
 
 After activating `plugin-dev`, PluginAgent can complete the following loop independently on Android.
 
-1. Use `plugin_card_catalog` to look up component signatures. The catalog is generated from the Android renderer’s component library and supports pagination with `next_offset`.
-2. Write the card into the draft’s `manifest.library` and preview the declared card with `plugin_card_preview({id})`. Preview signs and loads the draft and reports OpenUI diagnostics, rendered text, dimensions, horizontal overflow and controls. Specify `width` and `dark` to test layouts and light/dark themes.
+1. Open the read-only Library at `(await api.Skills.inspect("OpenUI")).catalog`. Read `root` in the `catalog` store, check `available` and search its `text` for component signatures from the Android renderer.
+2. Write the card into the draft’s `manifest.library` and preview the declared card with `api.OpenUI.preview({id})`. Preview signs and loads the draft and reports OpenUI diagnostics, rendered text, dimensions, horizontal overflow and controls. Specify `width` and `dark` to test layouts and light/dark themes.
 3. Add `handler` and `event` to run an Action from the draft first and populate bound state with test data. Ordinary sessions use the same virtual Chat and Room ID. `ensemble: true` uses different IDs. Each preview starts with independent temporary storage.
 4. Take control labels from the preview and use `steps` to replay up to six steps. Omitting `value` clicks the control. Native inputs that support direct assignment also accept `value`. Check each interaction, rendered output and state. Form submission and link opening record the action and arguments for inspecting the actual payload.
 5. Models with image input can pass `screenshot: true`. The host captures the card after interaction and attaches the PNG to the next model request. For long cards it captures the first screen. The result includes `cropped`.
-6. Get the source Asset URL with `plugin-dev`, correct the source through `assets` and rerun the same preview. If the delegation requests deployment, submit a standalone Action test with `plugin_publish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
+6. Get the source Asset URL with `plugin-dev`, correct the source through `assets` and rerun the same preview. If the delegation requests deployment, submit a standalone Action test with `pluginPublish`. Display the card via the corresponding Skill in a chat under the target preset and observe a real interaction. See [verifying a deployed plugin](packaging.md#topic-6) for test roles and entry points.
 
 The preview reuses Android’s chat WebView and OpenUI components. It returns structured results offline. Remote images and map tiles need network access in actual use. The desktop WebUI opens the interactive preview in the browser.
 
@@ -68,10 +82,10 @@ The preview reuses Android’s chat WebView and OpenUI components. It returns st
 
 ## Read, update and subscribe
 
-- `await api.storage.plugin(scope)` → `state.library` → `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` → `{key,value,revision}`
-- [`db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))`](state.md)
+- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
+- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
 - Optional `onChange` uses a Hook URL from this package. The event contains `name:"state.changed"`, `key`, `scope`, `revision`, `value` and `previous`. It fires after successful persistence. Keep repeated actions idempotent and deduplicate external side effects by processed revision or domain ID.
-- Agents use `db_read` to read the read-only projection identified by `db_key`. Subscribe with `db_watch({key,enabled:true})` and unsubscribe with `enabled:false`. Before the next model request, a system message reports changes and the agent can read the latest value. Consecutive changes may coalesce to the latest revision. Agents can also watch ordinary DB entries they create.
+- Read state through the authorized Skill’s read-only Library. Use plugin actions for changes. Subscribe to revisions. Changes arrive before the next model request and can be combined into the latest revision. `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
 - Agents request writes through plugin domain tools. After validating the conditions, the plugin writes to its own storage. The session DB projection supports reading and subscriptions. Plugin state is authoritative.
 
 <a id="topic-6"></a>
@@ -85,15 +99,15 @@ The preview reuses Android’s chat WebView and OpenUI components. It returns st
 | `chat` | Data private to one chat. | Investigation records for the bridge Chat alone. |
 | `preset` | Configuration or reference material shared by a preset. | List of available maps. |
 
-In ensembles `api.environment.room` is the enclosing Room ID, `chat` is the current Chat ID inside it and `participant` is the current character. The room list can have `room` without `chat`. Characters use `chat_send` to speak in their chats. EnvAgent manages membership with `set_chat_members`.
+In ensembles `api.environment.room` is the enclosing Room ID, `chat` is the current Chat ID inside it and `participant` is the current character. The room list can have `room` without `chat`. Characters use `api.Communications.chatSend` to speak in their chats. EnvAgent manages membership with the `chats` Library.
 
-A character keeps one session within a Room. Its current Chat changes with the interaction. Use Room, Chat and character IDs to identify events and scopes. The plugin writes shared structured facts by revision. Commit state before notifying any Chat entitled to know. Keep local Chat data in Chat scope. Project fields readable by a character through its Skill and use `db_watch` to receive revision changes before the next model request. See [designing ensemble characters and state](../presets/modes.md#topic-3).
+A character keeps one session within a Room. Its current Chat changes with the interaction. Use Room, Chat and character IDs to identify events and scopes. The plugin writes shared structured facts by revision. Commit state before notifying any Chat entitled to know. Keep local Chat data in Chat scope. Project fields readable by a character through its Skill and use `api.Hooks.watch({key})` to receive revision changes before the next model request. See [designing ensemble characters and state](../presets/modes.md#topic-3).
 
 <a id="topic-7"></a>
 
 ## Design maintainable integrations
 
-Name events for their domain meaning, such as “handover confirmed” or “lead verified.” The triggering tool validates input and permissions. Keep rules known only to EnvAgent in the environment layer. Tell a character the consequences it needs to know and their source. Exchange cross-plugin events and content through `api.hooks.source<T>(service).ready.emit(value)` and signed Assets. Bind UI buttons to existing domain operations so selection, presentation and agent calls share the same rules.
+Name events for their domain meaning, such as “handover confirmed” or “lead verified.” The triggering tool validates input and permissions. Keep rules known only to EnvAgent in the environment layer. Tell a character the consequences it needs to know and their source. Exchange cross-plugin events and content through `api.Hooks.source<T>(service).ready.emit(value)` and signed Assets. Bind UI buttons to existing domain operations so selection, presentation and agent calls share the same rules.
 
 Test at least a normal update, duplicate input, concurrent writes, missing room context, identically named keys in two Chats in one Room, scope revocation and reopening an existing chat. Check actual state and visible outcomes: a queued receipt only confirms delivery to the queue. For ensemble boundaries use two Chats in one Room and at least one character belonging to only one of them.
 

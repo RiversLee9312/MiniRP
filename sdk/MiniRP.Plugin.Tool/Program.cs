@@ -34,7 +34,7 @@ try
         {
             using var certificate = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, Password(),
                 X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
-            PluginArchive.Pack(directory, output, certificate);
+            PluginArchive.Pack(ExampleBuildDirectory(directory), output, certificate);
             PrintIdentity(output);
             break;
         }
@@ -57,6 +57,18 @@ static string Password() => (Environment.GetEnvironmentVariable("MINIRP_SIGNING_
     ?? Environment.GetEnvironmentVariable("MINICHAT_SIGNING_PASSWORD")) is { Length: > 0 } password
     ? password
     : throw new InvalidOperationException("Set MINIRP_SIGNING_PASSWORD for the signing key.");
+
+// Repository examples contain reviewable development sources. Only sign the
+// compiled directory, and leave the normal manifest.library contract untouched.
+static string ExampleBuildDirectory(string path)
+{
+    var directory = new DirectoryInfo(path);
+    if (!File.Exists(Path.Combine(directory.FullName, "manifest.jsonl"))) return path;
+    if (directory is not { Name: "plugin", Parent: { Name: var example, Parent: { Name: "examples", Parent: { } root } } } ||
+        !File.Exists(Path.Combine(root.FullName, "MiniRP.slnx")))
+        throw new InvalidDataException("Compile Library sources into a separate package directory before signing.");
+    return Path.Combine(root.FullName, "artifacts", "libraries", "examples", example, "plugin");
+}
 
 static void PrintIdentity(string path)
 {

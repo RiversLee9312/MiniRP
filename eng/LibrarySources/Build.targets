@@ -1,0 +1,22 @@
+<Project>
+  <!-- Use the same LibraryDb implementation in a managed host build without embedded Libraries. -->
+  <PropertyGroup>
+    <LibraryRoot>$(MSBuildThisFileDirectory)../..</LibraryRoot>
+    <LibraryOutput>$(LibraryRoot)/artifacts/libraries/src/MiniRP.Core/BasePlugin</LibraryOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(LibraryRoot)/artifacts/libraries/manual.library" LogicalName="MiniRP.PluginDocs.manual.library" />
+    <EmbeddedResource Include="$(LibraryRoot)/artifacts/libraries/codemode.md" LogicalName="MiniRP.BasePlugin.codemode.guide" />
+    <LibraryAgent Include="BasePlugin/agents/*.jsonl" />
+    <LibrarySkill Include="BasePlugin/skills/*.jsonl" />
+    <EmbeddedResource Include="@(LibraryAgent->'$(LibraryOutput)/agents/%(Filename).library')" LogicalName="MiniRP.BasePlugin.agents.%(Filename).library" />
+    <EmbeddedResource Include="@(LibrarySkill->'$(LibraryOutput)/skills/%(Filename).library')" LogicalName="MiniRP.BasePlugin.skills.%(Filename).library" />
+    <EmbeddedResource Include="$(LibraryOutput)/manifest.library" LogicalName="MiniRP.BasePlugin.manifest.library" />
+  </ItemGroup>
+  <Target Name="BuildSourceLibraries" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <LibraryToolPath>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)', '$(MSBuildProjectDirectory)'))/library-tool</LibraryToolPath>
+    </PropertyGroup>
+    <Exec WorkingDirectory="$(LibraryRoot)" Command="dotnet run --project src/MiniRP.Core -p:LibrarySourceTool=true --artifacts-path &quot;$(LibraryToolPath)&quot; -- build ." />
+  </Target>
+</Project>

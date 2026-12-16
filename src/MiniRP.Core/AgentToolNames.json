@@ -577,7 +577,7 @@
       "id"
     ]
   },
-  "activate_skill": {
+  "activateSkill": {
     "skill": "skill-management",
     "names": {
       "en": "Activate skill",
@@ -1579,8 +1579,8 @@
       "player_prompt"
     ]
   },
-  "ask_question": {
-    "skill": "ensemble-chats",
+  "askQuestion": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Ask the player",
       "ar": "طرح سؤال على اللاعب",
@@ -1997,8 +1997,8 @@
       "refs"
     ]
   },
-  "show_chat": {
-    "skill": "ensemble-chats",
+  "showChat": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Show chat",
       "ar": "عرض الدردشة",
@@ -2055,8 +2055,8 @@
       "chat"
     ]
   },
-  "update_copilot_status": {
-    "skill": "ensemble-chats",
+  "updateCopilotStatus": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Update Copilot status",
       "ar": "تحديث حالة Copilot",
@@ -2113,8 +2113,8 @@
       "text"
     ]
   },
-  "resume_room": {
-    "skill": "ensemble-chats",
+  "resumeRoom": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Resume the room",
       "ar": "إعادة تدوير الغرفة",
@@ -2168,11 +2168,11 @@
       "zh-hant": "恢復房間"
     },
     "arguments": [
-      "response_id"
+      "responseId"
     ]
   },
-  "ready_for_copilot": {
-    "skill": "copilot-readiness",
+  "readyForCopilot": {
+    "skill": "CopilotReadiness",
     "names": {
       "en": "Confirm readiness for Copilot",
       "ar": "تأكيد الاستعداد للطفل",
@@ -2226,7 +2226,7 @@
       "zh-hant": "確認可以繼續"
     },
     "arguments": [
-      "barrier_id"
+      "barrierId"
     ]
   },
   "configure_chat_appearance": {
@@ -2866,7 +2866,7 @@
     ]
   },
   "my_chats": {
-    "skill": "ensemble-chats",
+    "skill": "EnsembleChats",
     "names": {
       "en": "List joined scenes",
       "ar": "قائمة المشاركة المشاهد",
@@ -2920,7 +2920,7 @@
       "zh-hant": "查看已加入的場景"
     }
   },
-  "chat_send": {
+  "chatSend": {
     "skill": "communications",
     "names": {
       "en": "Post to chat",
@@ -2981,7 +2981,7 @@
     ]
   },
   "chat_history": {
-    "skill": "ensemble-chats",
+    "skill": "EnsembleChats",
     "names": {
       "en": "Read chat history",
       "ar": "اقرأ قصة الدردشة",
@@ -3041,8 +3041,8 @@
       "limit"
     ]
   },
-  "chat_join": {
-    "skill": "ensemble-chats",
+  "chatJoin": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Join chat",
       "ar": "الانضمام إلى المحادثة",
@@ -3100,8 +3100,8 @@
       "note"
     ]
   },
-  "chat_leave": {
-    "skill": "ensemble-chats",
+  "chatLeave": {
+    "skill": "EnsembleChats",
     "names": {
       "en": "Leave chat",
       "ar": "مغادرة المحادثة",
@@ -3160,7 +3160,7 @@
     ]
   },
   "chat_participation": {
-    "skill": "ensemble-chats",
+    "skill": "EnsembleChats",
     "names": {
       "en": "Check chat participation",
       "ar": "تحقق من مشاركة الدردشة",
@@ -3214,7 +3214,7 @@
       "zh-hant": "查看群聊參與狀態"
     }
   },
-  "send_message": {
+  "sendMessage": {
     "skill": "communications",
     "names": {
       "en": "Message agent",
@@ -3275,7 +3275,7 @@
     ]
   },
   "inspect_chats": {
-    "skill": "ensemble-management",
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Inspect scenes and cast",
       "ar": "مشاهدة المشاهد والرسم",
@@ -3330,7 +3330,7 @@
     }
   },
   "create_ensemble_chat": {
-    "skill": "ensemble-management",
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Create scene",
       "ar": "خلق المشهد",
@@ -3390,7 +3390,7 @@
     ]
   },
   "set_chat_members": {
-    "skill": "ensemble-management",
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Update scene members",
       "ar": "تحديث الأعضاء المسرحية",
@@ -3449,7 +3449,7 @@
     ]
   },
   "delete_ensemble_chat": {
-    "skill": "ensemble-management",
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Archive scene",
       "ar": "أرشيف المشهد",
@@ -3506,8 +3506,8 @@
       "chat"
     ]
   },
-  "disable_chat_agent": {
-    "skill": "ensemble-management",
+  "disableChatAgent": {
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Disable character",
       "ar": "إلغاء تشغيل قصة الشخصية",
@@ -3564,8 +3564,8 @@
       "participant"
     ]
   },
-  "enable_chat_agent": {
-    "skill": "ensemble-management",
+  "enableChatAgent": {
+    "skill": "EnsembleManagement",
     "names": {
       "en": "Enable character",
       "ar": "إمكانيات قصة شخصية",
@@ -3623,8 +3623,8 @@
       "message"
     ]
   },
-  "confirm_chat_agent_stopped": {
-    "skill": "chat-agent-lifecycle",
+  "confirmChatAgentStopped": {
+    "skill": "ChatAgentLifecycle",
     "names": {
       "en": "Confirm stopping",
       "ar": "تأكيد توقف",
@@ -3678,8 +3678,8 @@
       "zh-hant": "確認停止"
     }
   },
-  "confirm_chat_agent_enabled": {
-    "skill": "chat-agent-lifecycle",
+  "confirmChatAgentEnabled": {
+    "skill": "ChatAgentLifecycle",
     "names": {
       "en": "Confirm enabling",
       "ar": "تأكيد إمكانية",
@@ -3733,8 +3733,8 @@
       "zh-hant": "確認啟用"
     }
   },
-  "room_progress": {
-    "skill": "room-loading",
+  "roomProgress": {
+    "skill": "RoomLoading",
     "names": {
       "en": "Report preparation progress",
       "ar": "تقرير عن التقدم في إعداد الغرفة",
@@ -3850,7 +3850,7 @@
       "query"
     ]
   },
-  "open_url": {
+  "openUrl": {
     "skill": "search",
     "names": {
       "en": "Delegate page reading",
@@ -3908,8 +3908,8 @@
       "url"
     ]
   },
-  "browser_navigate": {
-    "skill": "browser",
+  "browserNavigate": {
+    "skill": "Browser",
     "names": {
       "en": "Open page",
       "ar": "الصفحة المفتوحة",
@@ -3966,8 +3966,8 @@
       "url"
     ]
   },
-  "browser_snapshot": {
-    "skill": "browser",
+  "browserSnapshot": {
+    "skill": "Browser",
     "names": {
       "en": "Read page structure",
       "ar": "قراءة بنية الصفحة",
@@ -4021,8 +4021,8 @@
       "zh-hant": "讀取網頁結構"
     }
   },
-  "browser_click": {
-    "skill": "browser",
+  "browserClick": {
+    "skill": "Browser",
     "names": {
       "en": "Click page element",
       "ar": "كليك صفحة عنصر",
@@ -4079,8 +4079,8 @@
       "ref"
     ]
   },
-  "browser_type": {
-    "skill": "browser",
+  "browserType": {
+    "skill": "Browser",
     "names": {
       "en": "Fill page field",
       "ar": "ملء الصفحة",
@@ -4139,8 +4139,8 @@
       "submit"
     ]
   },
-  "browser_press_key": {
-    "skill": "browser",
+  "browserPressKey": {
+    "skill": "Browser",
     "names": {
       "en": "Press key in browser",
       "ar": "اضغط على المفتاح في المتصفح",
@@ -4197,8 +4197,8 @@
       "key"
     ]
   },
-  "browser_scroll": {
-    "skill": "browser",
+  "browserScroll": {
+    "skill": "Browser",
     "names": {
       "en": "Scroll page",
       "ar": "صفحة Scroll",
@@ -4255,8 +4255,8 @@
       "direction"
     ]
   },
-  "browser_wait": {
-    "skill": "browser",
+  "browserWait": {
+    "skill": "Browser",
     "names": {
       "en": "Wait for page",
       "ar": "انتظر الصفحة",
@@ -4313,8 +4313,8 @@
       "seconds"
     ]
   },
-  "capture_page": {
-    "skill": "browser",
+  "capturePage": {
+    "skill": "Browser",
     "names": {
       "en": "Capture page",
       "ar": "صفحة القبض",
@@ -4368,8 +4368,8 @@
       "zh-hant": "擷取網頁"
     }
   },
-  "finish_fetch": {
-    "skill": "browser-fetch-workflow",
+  "finishFetch": {
+    "skill": "BrowserFetchWorkflow",
     "names": {
       "en": "Submit captured page",
       "ar": "إرسال صفحة مسجلة",
@@ -4423,13 +4423,13 @@
       "zh-hant": "提交擷取的網頁"
     },
     "arguments": [
-      "content_key",
+      "contentKey",
       "summary",
       "complete"
     ]
   },
-  "finish_search": {
-    "skill": "browser-search-workflow",
+  "finishSearch": {
+    "skill": "BrowserSearchWorkflow",
     "names": {
       "en": "Submit web results",
       "ar": "إرسال نتائج WEB",
@@ -4486,7 +4486,7 @@
       "results"
     ]
   },
-  "fail_request": {
+  "failRequest": {
     "names": {
       "en": "Report failed request",
       "ar": "تقرير طلب فاشل",
@@ -4781,7 +4781,7 @@
       "ref"
     ]
   },
-  "submit_search_results": {
+  "submitSearchResults": {
     "names": {
       "en": "Submit research results",
       "ar": "إرسال نتائج البحث",
@@ -4839,7 +4839,7 @@
       "refs"
     ]
   },
-  "submit_page": {
+  "submitPage": {
     "names": {
       "en": "Submit page",
       "ar": "إرسال الصفحة",
@@ -5308,7 +5308,8 @@
       "command",
       "seconds",
       "memory_mib",
-      "async"
+      "async",
+      "memoryMiB"
     ]
   },
   "export_asset": {
@@ -5489,7 +5490,11 @@
       "read_assets",
       "write_assets",
       "stdin_asset",
-      "seconds"
+      "seconds",
+      "readAssets",
+      "writeAssets",
+      "stdinAsset",
+      "assetUrl"
     ]
   },
   "ffmpeg": {
@@ -5552,7 +5557,11 @@
       "read_assets",
       "write_assets",
       "stdin_asset",
-      "seconds"
+      "seconds",
+      "readAssets",
+      "writeAssets",
+      "stdinAsset",
+      "assetUrl"
     ]
   },
   "ffprobe": {
@@ -5615,7 +5624,11 @@
       "read_assets",
       "write_assets",
       "stdin_asset",
-      "seconds"
+      "seconds",
+      "readAssets",
+      "writeAssets",
+      "stdinAsset",
+      "assetUrl"
     ]
   },
   "transaction": {
@@ -5790,7 +5803,246 @@
     },
     "arguments": [
       "offset",
-      "limit"
+      "limit",
+      "url"
+    ]
+  },
+  "getDirectory": {
+    "skill": "containerFS",
+    "names": {
+      "en": "Get folder",
+      "ar": "الحصول على مجلد",
+      "bg": "Получаване на папка",
+      "bn": "ফোল্ডার নিন",
+      "ca": "Obtén la carpeta",
+      "cs": "Získat složku",
+      "da": "Hent mappe",
+      "de": "Ordner abrufen",
+      "el": "Λήψη φακέλου",
+      "es": "Obtener carpeta",
+      "fa": "دریافت پوشه",
+      "fi": "Hae kansio",
+      "fil": "Kunin ang folder",
+      "fr": "Obtenir le dossier",
+      "gu": "ફોલ્ડર મેળવો",
+      "he": "קבלת תיקייה",
+      "hi": "फ़ोल्डर पाएं",
+      "hr": "Dohvati mapu",
+      "hu": "Mappa lekérése",
+      "id": "Dapatkan folder",
+      "it": "Ottieni cartella",
+      "ja": "フォルダを取得",
+      "kn": "ಫೋಲ್ಡರ್ ಪಡೆಯಿರಿ",
+      "ko": "폴더 가져오기",
+      "lt": "Gauti aplanką",
+      "lv": "Iegūt mapi",
+      "ml": "ഫോൾഡർ നേടുക",
+      "mr": "फोल्डर मिळवा",
+      "ms": "Dapatkan folder",
+      "nb": "Hent mappe",
+      "nl": "Map ophalen",
+      "pa": "ਫੋਲਡਰ ਪ੍ਰਾਪਤ ਕਰੋ",
+      "pl": "Pobierz folder",
+      "pt-br": "Obter pasta",
+      "ro": "Obține dosarul",
+      "ru": "Получить папку",
+      "sk": "Získať priečinok",
+      "sl": "Pridobi mapo",
+      "sr": "Преузми фасциклу",
+      "sv": "Hämta mapp",
+      "sw": "Pata folda",
+      "ta": "கோப்புறையைப் பெறு",
+      "te": "ఫోల్డర్ పొందండి",
+      "th": "รับโฟลเดอร์",
+      "tr": "Klasörü al",
+      "uk": "Отримати папку",
+      "ur": "فولڈر حاصل کریں",
+      "vi": "Lấy thư mục",
+      "zh-hans": "获取文件夹",
+      "zh-hant": "取得資料夾"
+    },
+    "arguments": [
+      "container",
+      "path",
+      "url"
+    ]
+  },
+  "stat": {
+    "skill": "containerFS",
+    "names": {
+      "en": "Inspect file or folder",
+      "ar": "فحص ملف أو مجلد",
+      "bg": "Преглед на файл или папка",
+      "bn": "ফাইল বা ফোল্ডার পরীক্ষা করুন",
+      "ca": "Inspecciona un fitxer o una carpeta",
+      "cs": "Prozkoumat soubor nebo složku",
+      "da": "Undersøg fil eller mappe",
+      "de": "Datei oder Ordner prüfen",
+      "el": "Έλεγχος αρχείου ή φακέλου",
+      "es": "Inspeccionar archivo o carpeta",
+      "fa": "بررسی فایل یا پوشه",
+      "fi": "Tarkista tiedosto tai kansio",
+      "fil": "Suriin ang file o folder",
+      "fr": "Inspecter un fichier ou un dossier",
+      "gu": "ફાઇલ અથવા ફોલ્ડર તપાસો",
+      "he": "בדיקת קובץ או תיקייה",
+      "hi": "फ़ाइल या फ़ोल्डर की जाँच करें",
+      "hr": "Pregledaj datoteku ili mapu",
+      "hu": "Fájl vagy mappa vizsgálata",
+      "id": "Periksa file atau folder",
+      "it": "Esamina file o cartella",
+      "ja": "ファイルまたはフォルダを確認",
+      "kn": "ಫೈಲ್ ಅಥವಾ ಫೋಲ್ಡರ್ ಪರಿಶೀಲಿಸಿ",
+      "ko": "파일 또는 폴더 확인",
+      "lt": "Tikrinti failą arba aplanką",
+      "lv": "Pārbaudīt failu vai mapi",
+      "ml": "ഫയലോ ഫോൾഡറോ പരിശോധിക്കുക",
+      "mr": "फाइल किंवा फोल्डर तपासा",
+      "ms": "Periksa fail atau folder",
+      "nb": "Undersøk fil eller mappe",
+      "nl": "Bestand of map controleren",
+      "pa": "ਫਾਈਲ ਜਾਂ ਫੋਲਡਰ ਦੀ ਜਾਂਚ ਕਰੋ",
+      "pl": "Sprawdź plik lub folder",
+      "pt-br": "Inspecionar arquivo ou pasta",
+      "ro": "Verifică fișierul sau dosarul",
+      "ru": "Проверить файл или папку",
+      "sk": "Skontrolovať súbor alebo priečinok",
+      "sl": "Preglej datoteko ali mapo",
+      "sr": "Провери датотеку или фасциклу",
+      "sv": "Granska fil eller mapp",
+      "sw": "Kagua faili au folda",
+      "ta": "கோப்பு அல்லது கோப்புறையைச் சரிபார்",
+      "te": "ఫైల్ లేదా ఫోల్డర్ తనిఖీ చేయండి",
+      "th": "ตรวจสอบไฟล์หรือโฟลเดอร์",
+      "tr": "Dosyayı veya klasörü incele",
+      "uk": "Перевірити файл або папку",
+      "ur": "فائل یا فولڈر کی جانچ کریں",
+      "vi": "Kiểm tra tệp hoặc thư mục",
+      "zh-hans": "查看文件或文件夹信息",
+      "zh-hant": "檢視檔案或資料夾資訊"
+    },
+    "arguments": [
+      "file",
+      "url"
+    ]
+  },
+  "move": {
+    "skill": "containerFS",
+    "names": {
+      "en": "Move file",
+      "ar": "نقل الملف",
+      "bg": "Преместване на файл",
+      "bn": "ফাইল সরান",
+      "ca": "Mou el fitxer",
+      "cs": "Přesunout soubor",
+      "da": "Flyt fil",
+      "de": "Datei verschieben",
+      "el": "Μετακίνηση αρχείου",
+      "es": "Mover archivo",
+      "fa": "انتقال فایل",
+      "fi": "Siirrä tiedosto",
+      "fil": "Ilipat ang file",
+      "fr": "Déplacer le fichier",
+      "gu": "ફાઇલ ખસેડો",
+      "he": "העברת קובץ",
+      "hi": "फ़ाइल ले जाएँ",
+      "hr": "Premjesti datoteku",
+      "hu": "Fájl áthelyezése",
+      "id": "Pindahkan file",
+      "it": "Sposta file",
+      "ja": "ファイルを移動",
+      "kn": "ಫೈಲ್ ಸರಿಸಿ",
+      "ko": "파일 이동",
+      "lt": "Perkelti failą",
+      "lv": "Pārvietot failu",
+      "ml": "ഫയൽ നീക്കുക",
+      "mr": "फाइल हलवा",
+      "ms": "Alihkan fail",
+      "nb": "Flytt fil",
+      "nl": "Bestand verplaatsen",
+      "pa": "ਫ਼ਾਈਲ ਹਿਲਾਓ",
+      "pl": "Przenieś plik",
+      "pt-br": "Mover arquivo",
+      "ro": "Mută fișierul",
+      "ru": "Переместить файл",
+      "sk": "Presunúť súbor",
+      "sl": "Premakni datoteko",
+      "sr": "Премести датотеку",
+      "sv": "Flytta fil",
+      "sw": "Hamisha faili",
+      "ta": "கோப்பை நகர்த்து",
+      "te": "ఫైల్‌ను తరలించు",
+      "th": "ย้ายไฟล์",
+      "tr": "Dosyayı taşı",
+      "uk": "Перемістити файл",
+      "ur": "فائل منتقل کریں",
+      "vi": "Di chuyển tệp",
+      "zh-hans": "移动文件",
+      "zh-hant": "移動檔案"
+    },
+    "arguments": [
+      "url",
+      "path"
+    ]
+  },
+  "rename": {
+    "skill": "containerFS",
+    "names": {
+      "en": "Rename file",
+      "ar": "إعادة تسمية ملف",
+      "bg": "Преименуване на файл",
+      "bn": "ফাইলের নাম বদলান",
+      "ca": "Canvia el nom del fitxer",
+      "cs": "Přejmenovat soubor",
+      "da": "Omdøb fil",
+      "de": "Datei umbenennen",
+      "el": "Μετονομασία αρχείου",
+      "es": "Cambiar nombre de archivo",
+      "fa": "تغییر نام فایل",
+      "fi": "Nimeä tiedosto uudelleen",
+      "fil": "Palitan ang pangalan ng file",
+      "fr": "Renommer le fichier",
+      "gu": "ફાઇલનું નામ બદલો",
+      "he": "שינוי שם קובץ",
+      "hi": "फ़ाइल का नाम बदलें",
+      "hr": "Preimenuj datoteku",
+      "hu": "Fájl átnevezése",
+      "id": "Ganti nama file",
+      "it": "Rinomina file",
+      "ja": "ファイル名を変更",
+      "kn": "ಫೈಲ್ ಹೆಸರು ಬದಲಿಸಿ",
+      "ko": "파일 이름 변경",
+      "lt": "Pervadinti failą",
+      "lv": "Pārdēvēt failu",
+      "ml": "ഫയലിന്റെ പേര് മാറ്റുക",
+      "mr": "फाइलचे नाव बदला",
+      "ms": "Namakan semula fail",
+      "nb": "Gi filen nytt navn",
+      "nl": "Bestandsnaam wijzigen",
+      "pa": "ਫਾਈਲ ਦਾ ਨਾਮ ਬਦਲੋ",
+      "pl": "Zmień nazwę pliku",
+      "pt-br": "Renomear arquivo",
+      "ro": "Redenumește fișierul",
+      "ru": "Переименовать файл",
+      "sk": "Premenovať súbor",
+      "sl": "Preimenuj datoteko",
+      "sr": "Преименуј датотеку",
+      "sv": "Byt namn på fil",
+      "sw": "Badilisha jina la faili",
+      "ta": "கோப்பின் பெயரை மாற்று",
+      "te": "ఫైల్ పేరు మార్చండి",
+      "th": "เปลี่ยนชื่อไฟล์",
+      "tr": "Dosyayı yeniden adlandır",
+      "uk": "Перейменувати файл",
+      "ur": "فائل کا نام تبدیل کریں",
+      "vi": "Đổi tên tệp",
+      "zh-hans": "重命名文件",
+      "zh-hant": "重新命名檔案"
+    },
+    "arguments": [
+      "file",
+      "newName",
+      "url"
     ]
   },
   "getFile": {
@@ -5849,7 +6101,8 @@
     },
     "arguments": [
       "path",
-      "source"
+      "source",
+      "url"
     ]
   },
   "open": {
@@ -5907,7 +6160,8 @@
       "zh-hant": "開啟草稿檔案"
     },
     "arguments": [
-      "file"
+      "file",
+      "url"
     ]
   },
   "close": {
@@ -6024,7 +6278,8 @@
       "zh-hant": "移除外掛草稿檔案"
     },
     "arguments": [
-      "file"
+      "file",
+      "url"
     ]
   },
   "plugin_state_read": {
@@ -6084,6 +6339,188 @@
       "key"
     ]
   },
+  "preview": {
+    "skill": "OpenUI",
+    "names": {
+      "en": "Preview plugin card",
+      "ar": "عاين بطاقة الإضافة",
+      "bg": "Предварителен преглед на карта на приставка",
+      "bn": "প্লাগইন কার্ডের পূর্বরূপ দেখুন",
+      "ca": "Previsualitza la targeta del connector",
+      "cs": "Zobrazit náhled karty pluginu",
+      "da": "Se forhåndsvisning af pluginkort",
+      "de": "Plug-in-Karte ansehen",
+      "el": "Προεπισκόπηση κάρτας προσθέτου",
+      "es": "Previsualizar tarjeta del complemento",
+      "fa": "پیش‌نمایش کارت افزونه",
+      "fi": "Esikatsele lisäosan korttia",
+      "fil": "I-preview ang card ng plugin",
+      "fr": "Prévisualiser la carte de l’extension",
+      "gu": "પ્લગઇન કાર્ડનું પૂર્વાવલોકન જુઓ",
+      "he": "תצוגה מקדימה של כרטיס תוסף",
+      "hi": "प्लगइन कार्ड का प्रीव्यू देखें",
+      "hr": "Pretpregledaj karticu dodatka",
+      "hu": "Bővítménykártya előnézete",
+      "id": "Pratinjau kartu plugin",
+      "it": "Visualizza l’anteprima della scheda del plugin",
+      "ja": "プラグインカードをプレビュー",
+      "kn": "ಪ್ಲಗಿನ್ ಕಾರ್ಡ್‌ನ ಪೂರ್ವವೀಕ್ಷಣೆ ನೋಡಿ",
+      "ko": "플러그인 카드 미리 보기",
+      "lt": "Peržiūrėti papildinio kortelę",
+      "lv": "Priekšskatīt spraudņa kartīti",
+      "ml": "പ്ലഗിൻ കാർഡിന്റെ പ്രിവ്യൂ കാണുക",
+      "mr": "प्लगइन कार्डचे पूर्वावलोकन पाहा",
+      "ms": "Pratonton kad pemalam",
+      "nb": "Forhåndsvis programtilleggskort",
+      "nl": "Toon voorbeeld van plug-inkaart",
+      "pa": "ਪਲੱਗਇਨ ਕਾਰਡ ਦੀ ਝਲਕ ਵੇਖੋ",
+      "pl": "Wyświetl podgląd karty wtyczki",
+      "pt-br": "Pré-visualizar cartão do plug-in",
+      "ro": "Previzualizează cardul pluginului",
+      "ru": "Посмотреть карточку плагина",
+      "sk": "Zobraziť náhľad karty doplnku",
+      "sl": "Prikaži predogled kartice vtičnika",
+      "sr": "Прегледај картицу додатка",
+      "sv": "Förhandsvisa tilläggskort",
+      "sw": "Hakiki kadi ya programu jalizi",
+      "ta": "செருகுநிரல் அட்டையை முன்னோட்டமிடு",
+      "te": "ప్లగిన్ కార్డ్ ప్రివ్యూ చూడండి",
+      "th": "ดูตัวอย่างการ์ดปลั๊กอิน",
+      "tr": "Eklenti kartını önizle",
+      "uk": "Переглянути картку плагіна",
+      "ur": "پلگ اِن کارڈ کا پیش نظارہ دیکھیں",
+      "vi": "Xem trước thẻ plugin",
+      "zh-hans": "预览插件卡片",
+      "zh-hant": "預覽外掛卡片"
+    },
+    "arguments": [
+      "id",
+      "handler",
+      "ensemble",
+      "width",
+      "dark",
+      "screenshot"
+    ]
+  },
+  "catalog": {
+    "skill": "OpenUI",
+    "names": {
+      "en": "Browse card components",
+      "ar": "تصفّح مكوّنات البطاقات",
+      "bg": "Преглед на компоненти на карти",
+      "bn": "কার্ডের উপাদানগুলো দেখুন",
+      "ca": "Explora els components de les targetes",
+      "cs": "Procházet součásti karet",
+      "da": "Gennemse kortkomponenter",
+      "de": "Kartenkomponenten durchsuchen",
+      "el": "Περιήγηση στα στοιχεία καρτών",
+      "es": "Explorar componentes de tarjetas",
+      "fa": "مرور اجزای کارت",
+      "fi": "Selaa korttikomponentteja",
+      "fil": "Tingnan ang mga bahagi ng card",
+      "fr": "Parcourir les composants de cartes",
+      "gu": "કાર્ડના ઘટકો જુઓ",
+      "he": "עיון ברכיבי כרטיסים",
+      "hi": "कार्ड के घटक ब्राउज़ करें",
+      "hr": "Pregledaj komponente kartica",
+      "hu": "Kártyakomponensek böngészése",
+      "id": "Jelajahi komponen kartu",
+      "it": "Sfoglia i componenti delle schede",
+      "ja": "カードコンポーネントを参照",
+      "kn": "ಕಾರ್ಡ್ ಘಟಕಗಳನ್ನು ನೋಡಿ",
+      "ko": "카드 구성 요소 찾아보기",
+      "lt": "Naršyti kortelių komponentus",
+      "lv": "Pārlūkot kartīšu komponentus",
+      "ml": "കാർഡിന്റെ ഘടകങ്ങൾ കാണുക",
+      "mr": "कार्डचे घटक पाहा",
+      "ms": "Semak imbas komponen kad",
+      "nb": "Bla gjennom kortkomponenter",
+      "nl": "Bekijk kaartcomponenten",
+      "pa": "ਕਾਰਡ ਦੇ ਭਾਗ ਵੇਖੋ",
+      "pl": "Przeglądaj komponenty kart",
+      "pt-br": "Explorar componentes de cartões",
+      "ro": "Răsfoiește componentele cardurilor",
+      "ru": "Просмотреть компоненты карточек",
+      "sk": "Prehliadať súčasti kariet",
+      "sl": "Prebrskaj gradnike kartic",
+      "sr": "Прегледај компоненте картица",
+      "sv": "Bläddra bland kortkomponenter",
+      "sw": "Vinjari vipengele vya kadi",
+      "ta": "அட்டைக் கூறுகளை உலாவு",
+      "te": "కార్డ్ భాగాలను బ్రౌజ్ చేయండి",
+      "th": "เรียกดูส่วนประกอบการ์ด",
+      "tr": "Kart bileşenlerine göz at",
+      "uk": "Переглянути компоненти карток",
+      "ur": "کارڈ کے اجزے دیکھیں",
+      "vi": "Duyệt thành phần thẻ",
+      "zh-hans": "浏览卡片组件",
+      "zh-hant": "瀏覽卡片元件"
+    },
+    "arguments": [
+      "query",
+      "offset",
+      "length"
+    ]
+  },
+  "show": {
+    "skill": "OpenUI",
+    "names": {
+      "en": "Show plugin card",
+      "ar": "عرض بطاقة Plugin",
+      "bg": "Показване на Plugin карта",
+      "bn": "প্লাগিন কার্ড দেখুন",
+      "ca": "Mostra la targeta Plugin",
+      "cs": "Zobrazení Plugin karty",
+      "da": "Vis plugin kort",
+      "de": "Plugin Karten zeigen",
+      "el": "Εμφάνιση καρτών Plugin",
+      "es": "Mostrar tarjetas de Plugin",
+      "fa": "نمایش کارت پلاگین",
+      "fi": "Näytä plugin kortti",
+      "fil": "Pagkatapos ng plugin card",
+      "fr": "Afficher la carte plugin",
+      "gu": "Plugin કોડ",
+      "he": "הצג כרטיס Plugin",
+      "hi": "प्लगइन कार्ड दिखाएं",
+      "hr": "Prikazati plugin karticu",
+      "hu": "Plugin kártya",
+      "id": "Menampilkan kartu plugin",
+      "it": "Visualizza il plugin",
+      "ja": "プラグインカードを表示する",
+      "kn": "Plugin Card ಅಪ್ಲೋಡ್",
+      "ko": "플러그인 카드 보기",
+      "lt": "Parodyti Plugin korteles",
+      "lv": "Plugins kartes",
+      "ml": "Plugin Card കാണുക",
+      "mr": "प्लगइन कार्ड प्रदर्शित",
+      "ms": "Pameran kad plugin",
+      "nb": "Vis plugin kort",
+      "nl": "Plugin kaart laten zien",
+      "pa": "Plugin ਨਕਸ਼ਾ",
+      "pl": "Pokaż kartę Plugin",
+      "pt-br": "Exibindo o Plugin Card",
+      "ro": "Cărți Plugin",
+      "ru": "Показать плагин карты",
+      "sk": "Zobraziť Plugin karty",
+      "sl": "Prikaži kartico plugin",
+      "sr": "Показати Плугин картицу",
+      "sv": "Visa Plugin kort",
+      "sw": "Kuonyesha kadi ya Plugin",
+      "ta": "பதிவிறக்கம் Plugin Card",
+      "te": "ప్లగిన్ కార్డ్‌ను చూపించండి",
+      "th": "แสดงการ์ดปลั๊กอิน",
+      "tr": "Plugin Kartı Göster",
+      "uk": "Показати плагіни картки",
+      "ur": "Plugin کارڈ دکھائیں",
+      "vi": "Hiển thị plugin card",
+      "zh-hans": "显示插件卡片",
+      "zh-hant": "顯示外掛卡片"
+    },
+    "arguments": [
+      "skill",
+      "id"
+    ]
+  },
   "plugin_card_show": {
     "names": {
       "en": "Show plugin card",
@@ -6140,6 +6577,245 @@
     "arguments": [
       "id",
       "card"
+    ]
+  },
+  "inboxStatus": {
+    "skill": "Communications",
+    "names": {
+      "en": "Inspect inbox",
+      "ar": "إدخال Inbox",
+      "bg": "Инспекция на Inbox",
+      "bn": "INBOX পরীক্ষা",
+      "ca": "Inspecció Inbox",
+      "cs": "Inspekce Inbox",
+      "da": "Inspektion af Inbox",
+      "de": "Inspektion Inbox",
+      "el": "Ελέγξτε το Inbox",
+      "es": "Inspeccion de Inbox",
+      "fa": "بررسی Inbox",
+      "fi": "Tarkista sisäänkäynti",
+      "fil": "Mga Inbox",
+      "fr": "Inspecteur Inbox",
+      "gu": "INBOX પ્રિન્ટ્સ",
+      "he": "בדיקת Inbox",
+      "hi": "Inbox की जांच करें",
+      "hr": "Pregled kutije",
+      "hu": "Inbox ellenőrzés",
+      "id": "Pemeriksaan Inbox",
+      "it": "Controllo inbox",
+      "ja": "インボックス検査",
+      "kn": "ಇನ್ಫೋಗ್ರಾಫಿಕ್ಸ್",
+      "ko": "Inbox 검사",
+      "lt": "Įrašas Inbox",
+      "lv": "Pārbaudiet inbox",
+      "ml": "INBOX പരിശോധന",
+      "mr": "निरीक्षण बॉक्स",
+      "ms": "Pemeriksaan Inbox",
+      "nb": "Inspeksjon i innboksen",
+      "nl": "Inspectie inbox",
+      "pa": "Inbox ਟੈਟੂ",
+      "pl": "Inspekcja Inbox",
+      "pt-br": "Inspecção Inbox",
+      "ro": "Inspecție Inbox",
+      "ru": "Инспекция Inbox",
+      "sk": "Inštalácia Inbox",
+      "sl": "Preverjanje inbox",
+      "sr": "Инспекција инбокс",
+      "sv": "Inspekterar inbox",
+      "sw": "Utafiti wa Inbox",
+      "ta": "Inbox விசாரணை",
+      "te": "ఇన్‌బాక్స్‌ను పరిశీలించండి",
+      "th": "การตรวจสอบ Inbox",
+      "tr": "İnceleme Inbox",
+      "uk": "Перевірка вхідної коробки",
+      "ur": "انکوائری انکوائری",
+      "vi": "Kiểm tra Inbox",
+      "zh-hans": "查看收件箱",
+      "zh-hant": "查看收件匣"
+    },
+    "arguments": []
+  },
+  "outboxStatus": {
+    "skill": "Communications",
+    "names": {
+      "en": "Inspect tool calls",
+      "ar": "مكالمات أداة التحقق",
+      "bg": "Инспекция на инструментите",
+      "bn": "ইনস্টলেশন টুল কল",
+      "ca": "Instal·lació de les trucades",
+      "cs": "Inspekční nástroj volání",
+      "da": "Inspektionsværktøj opkald",
+      "de": "Inspektionsinstrument Anrufe",
+      "el": "Ελέγξτε το εργαλείο κλήσεων",
+      "es": "Instalaciones de las herramientas de inspección",
+      "fa": "ابزارهای بازرسی تماس",
+      "fi": "Tarkista työkalun puhelu",
+      "fil": "Ang mga tool ng inspeksyon",
+      "fr": "Tools d'inspection appels",
+      "gu": "સાધન સંબોધન",
+      "he": "צלצול מכשיר",
+      "hi": "निरीक्षण उपकरण कॉल",
+      "hr": "Inspekcijski alat poziva",
+      "hu": "Ellenőrző eszköz hívások",
+      "id": "Alat pemeriksaan panggilan",
+      "it": "Inchiesta strumento chiamate",
+      "ja": "インスペクトツールの呼び出し",
+      "kn": "ಇನ್ಫೋಗ್ರಾಫಿಕ್ಸ್ ಔಷಧಿ",
+      "ko": "검사 도구 통화",
+      "lt": "Įrankis skambina",
+      "lv": "Inspekcijas rīku zvanus",
+      "ml": "പരിശോധന ഉപകരണം Calls",
+      "mr": "निरीक्षण टूल कॉल",
+      "ms": "Panggilan Alat Pemeriksaan",
+      "nb": "Inspeksjonsverktøy samtaler",
+      "nl": "Inspectie tool oproepen",
+      "pa": "ਕੰਟਰੋਲ ਸੰਦ",
+      "pl": "Inspekcja narzędzi",
+      "pt-br": "Instruções de Instrumento de Inspecção",
+      "ro": "Instrucțiuni de inspecție",
+      "ru": "Инспекционный инструмент звонков",
+      "sk": "Inšpekčné nástroje volania",
+      "sl": "Inšpekcijski klic orodja",
+      "sr": "Инспекцијски алат позива",
+      "sv": "Inspekterar verktyget samtal",
+      "sw": "Utafiti wa orodha ya simu",
+      "ta": "கண்காணிப்பு கருவி அழைப்புகள்",
+      "te": "టూల్ కాల్‌లను పరిశీలించండి",
+      "th": "เครื่องมือตรวจสอบโทรศัพท์",
+      "tr": "Kontrol Araçları Çağrı",
+      "uk": "Інспекційні інструменти",
+      "ur": "ٹیسٹ آلہ کالز",
+      "vi": "Công cụ kiểm tra cuộc gọi",
+      "zh-hans": "查看工具调用",
+      "zh-hant": "查看工具呼叫"
+    },
+    "arguments": [
+      "id"
+    ]
+  },
+  "cancelCall": {
+    "skill": "Communications",
+    "names": {
+      "en": "Cancel tool call",
+      "ar": "إلغاء الاتصال أداة",
+      "bg": "Отмяна на инструмента за обаждане",
+      "bn": "টুল কল বাতিল",
+      "ca": "Cancel·lació de la trucada",
+      "cs": "Zrušit nástroj volání",
+      "da": "Afbestillingsværktøj Call",
+      "de": "Abrufen von Tools Call",
+      "el": "Ακύρωση κλήσης εργαλείου",
+      "es": "Cancelar la llamada de herramientas",
+      "fa": "لغو ابزار تماس",
+      "fi": "Peruuta työkalu soitto",
+      "fil": "Pagkatapos ng Call Tool",
+      "fr": "Annuler l’outil de téléphone",
+      "gu": "ટ્રાફિક કૉલ",
+      "he": "ביטול כלי שיחה",
+      "hi": "टूल कॉल रद्द करें",
+      "hr": "Otkazivanje pozivnog alata",
+      "hu": "Törölje az eszközt",
+      "id": "Membatalkan alat panggilan",
+      "it": "Cancellare l'instrumento di chiamata",
+      "ja": "キャンセルツール通話",
+      "kn": "ಕ್ಯಾಮೆರಾ ಕ್ಯಾಮೆರಾ ಕ್ಯಾಮೆರಾ",
+      "ko": "취소 도구 전화",
+      "lt": "Atšaukti įrankį",
+      "lv": "Atcelt rīku zvanu",
+      "ml": "Call Tools അക്കൗണ്ട്",
+      "mr": "कॉल टॅक रद्द करा",
+      "ms": "Membatalkan alat panggilan",
+      "nb": "Avbestill verktøyet Call",
+      "nl": "Tools call annuleren",
+      "pa": "ਸੰਦ ਕੰਟਰੋਲ",
+      "pl": "Anuluj narzędzie Call",
+      "pt-br": "Cancelar a chamada de ferramentas",
+      "ro": "Anularea apelului",
+      "ru": "Отменить инструмент звонка",
+      "sk": "Zrušiť nástroj volania",
+      "sl": "Preklic orodja klica",
+      "sr": "Отклањање алата позива",
+      "sv": "Avbryt verktyget samtal",
+      "sw": "Kutoa maombi ya kazi",
+      "ta": "அழைப்பு Tools Call",
+      "te": "టూల్ కాల్‌ను రద్దు చేయండి",
+      "th": "ปล่อยเครื่องมือโทร",
+      "tr": "İptal Araç Çağrı",
+      "uk": "Відмінити інструмент дзвінка",
+      "ur": "کلک کریں Call Tool",
+      "vi": "Phá hủy công cụ gọi",
+      "zh-hans": "取消工具调用",
+      "zh-hant": "取消工具呼叫"
+    },
+    "arguments": [
+      "id"
+    ]
+  },
+  "run": {
+    "skill": "Curl",
+    "names": {
+      "en": "Download with cURL",
+      "ar": "تحميل مع cURL",
+      "bg": "Изтеглете с cURL",
+      "bn": "CURL দিয়ে ডাউনলোড করুন",
+      "ca": "Descarregar amb cURL",
+      "cs": "Stáhnout pomocí cURL",
+      "da": "Download med cURL",
+      "de": "Download mit cURL",
+      "el": "Κατεβάστε με το cURL",
+      "es": "Descargar con cURL",
+      "fa": "دانلود با cURL",
+      "fi": "Lataa CURL",
+      "fil": "Download sa pamamagitan ng cURL",
+      "fr": "Téléchargez avec cURL",
+      "gu": "CURL સાથે Download",
+      "he": "הורד עם cURL",
+      "hi": "CURL के साथ डाउनलोड",
+      "hr": "Preuzimanje s cURL",
+      "hu": "Letöltés a cURL",
+      "id": "Download dengan cURL",
+      "it": "Scarica con cURL",
+      "ja": "cURLでダウンロード",
+      "kn": "ಡೌನ್ ಲೋಡ್ ಮಾಡಿಕೊಳ್ಳಿ CURL",
+      "ko": "cURL로 다운로드",
+      "lt": "Atsisiųsti su cURL",
+      "lv": "Lejupielādēt ar cURL",
+      "ml": "CURL ഉപയോഗിച്ച് ഡൗൺലോഡ്",
+      "mr": "डाउनलोड करा CURL",
+      "ms": "Download dengan cURL",
+      "nb": "Last ned med cURL",
+      "nl": "Download met cURL",
+      "pa": "ਡਾਊਨਲੋਡ ਕਰਨ ਲਈ CURL",
+      "pl": "Pobierz za pomocą cURL",
+      "pt-br": "Descarregar com cURL",
+      "ro": "Descărcați cu cURL",
+      "ru": "Скачать с cURL",
+      "sk": "Stiahnuť s cURL",
+      "sl": "Prenesite z cURL",
+      "sr": "Преузмите помоћу cURL-а",
+      "sv": "Ladda ner med cURL",
+      "sw": "Kupakua kwa CURL",
+      "ta": "பதிவிறக்கம் CURL",
+      "te": "cURLతో డౌన్‌లోడ్ చేయండి",
+      "th": "ดาวน์โหลดด้วย cURL",
+      "tr": "cURL ile indirmek",
+      "uk": "Завантажити з cURL",
+      "ur": "CURL کے ساتھ ڈاؤن لوڈ",
+      "vi": "Tải về với cURL",
+      "zh-hans": "通过 cURL 下载",
+      "zh-hant": "透過 cURL 下載"
+    },
+    "arguments": [
+      "args",
+      "asset_url",
+      "read_assets",
+      "write_assets",
+      "stdin_asset",
+      "seconds",
+      "readAssets",
+      "writeAssets",
+      "stdinAsset",
+      "assetUrl"
     ]
   }
 }

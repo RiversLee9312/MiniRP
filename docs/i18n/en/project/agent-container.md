@@ -6,25 +6,42 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · **English** · [日本語](../../ja/project/agent-container.md) · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android, Windows and Linux share one x86-64 Alpine image and use platform-specific headless QEMU builds. ChatAgent, PresetAgent and PluginAgent can activate `container`. PresetAgent and its PluginAgent share a preset workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `storage.workspace()`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
+Android, Windows and Linux share one x86-64 Alpine image and use platform-specific headless QEMU builds. ChatAgent, PresetAgent and PluginAgent can activate `container`. PresetAgent and its PluginAgent share a preset workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainer("workspace")`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
 
-- `shell(command, seconds?, memory_mib?, async?)` runs Bash in `/workspace` and returns the exit code and combined output. A synchronous call returns up to 1 MiB of UTF-8 text to Code Mode. A shortened result includes `output_truncated` and `output_bytes`. With `async: true` the call immediately returns `asset_url` and `db_key`. Read the same URL when the command finishes. Subscribe with `db_watch` for updates before the next model call and read `running`, `failed` or `success` with `db_read`. A nonzero exit code, timeout, 128 MiB output limit or interruption sets `failed`. Captured output remains available.
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` runs Bash in `/workspace` and returns the exit code and combined output. A synchronous call returns up to 1 MiB of UTF-8 text to Code Mode. A shortened result includes `outputTruncated` and `outputBytes`. With `async: true` the call immediately returns `assetUrl` and `dbKey`. Read the same URL when the command finishes. Subscribe with `api.Hooks.watch({key})` for updates before the next model call and read `running`, `failed` or `success` with `api.Library.openDB(await api.Storage.getLibrary("memory"))`. A nonzero exit code, timeout, 128 MiB output limit or interruption sets `failed`. Captured output remains available.
 
-For `shell`, `curl`, `ffmpeg` and `ffprobe`, `seconds` sets an optional deadline. Omit it to run until completion or cancellation.
+For `shell`, `Curl`, `FFmpeg` and `FFprobe`, `seconds` sets an optional deadline. Omit it to run until completion or cancellation.
 - The image includes Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` and GNU diffutils. All three hosts expose the same user-mode networking and tool parameters.
-- `export_asset(url, path)` writes an Asset authorized for this session or its preset to a guest file.
-- `import_asset(url, path)` imports a regular guest file into an authorized, writable Asset using the existing Asset scope and atomic replacement on commit.
-- Agents can activate `curl` independently and call `curl(args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?)`. Supply native curl arguments in `args` without the executable name. Use Asset URLs for file arguments and declare them in `read_assets` or `write_assets`. Explicit destinations such as `-o` are committed only on success. `stdin_asset` supplies stdin. Stdout is saved as an Asset; use `asset_url` to select an existing writable file. Each Asset is limited to 128 MiB. The host ships a separately built curl and can run it without waiting for the Room VM.
+- Copy between session files and the Linux workspace (`assets`, `container`).
+
+```js
+const root = await api.Storage.getContainer("workspace");
+const file = await api.ContainerFS.getFile(root, path, {create:true});
+const output = await api.ContainerFS.open(file, ["write"]);
+try {
+    const input = await api.Assets.open(source);
+    try { await api.Assets.write(output, input.body); }
+    finally { await input.close(); }
+} finally { await api.ContainerFS.close(output); }
+```
+
+- `api.ContainerFS.open(file, ["read"])` → `api.Assets.open(url)` → `api.Assets.write(target, input.body)`.
+- Agents can activate `Curl` independently and call `api.Curl.run({args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?})`. Supply native curl arguments in `args` without the executable name. Use Asset URLs for file arguments and declare them in `readAssets` or `writeAssets`. Explicit destinations such as `-o` are committed only on success. `stdinAsset` supplies stdin. Stdout is saved as an Asset; use `assetUrl` to select an existing writable file. Each Asset is limited to 128 MiB. The host ships a separately built curl and can run it without waiting for the Room VM.
 
 <a id="topic-2"></a>
 
 ## Host media skills
 
-Activate `ffmpeg` and `ffprobe` separately. They use the same Asset authorization as `curl`. `args` takes native arguments without the program name. Declare inputs in `read_assets` and writable outputs in `write_assets`. Feed stdin with `stdin_asset` and `pipe:0`. Write stdout to `pipe:1` to receive its `asset_url`. Output files are committed only after success.
+Activate `FFmpeg` and `FFprobe` separately. They use the same Asset authorization as `Curl`. `args` takes native arguments without the program name. Declare inputs in `readAssets` and writable outputs in `writeAssets`. Feed stdin with `stdinAsset` and `pipe:0`. Write stdout to `pipe:1` to receive its `assetUrl`. Output files are committed only after success.
+
+```ts
+await api.FFmpeg.run({args, readAssets, writeAssets})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+```
 
 When the host provides FFmpeg, ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent and plugin-created TemporaryAgents can activate both skills. A TemporaryAgent can use stdout to create a temporary Asset in its session.
 
-`image2` reads `minirp:frame-%d` starting at zero in the order given by `read_assets`. For a single JPEG, direct `image2` output to a declared writable Asset. `lavfi` generates test images and audio.
+`image2` reads `minirp:frame-%d` starting at zero in the order given by `readAssets`. For a single JPEG, direct `image2` output to a declared writable Asset. `lavfi` generates test images and audio.
 
 Provide external filter resources as Assets. Whisper `model` takes a whisper.cpp model, `arnndn` `model` a denoising model, and OCR `datapath` one traineddata file matching `language`. Both `drawtext` `fontfile` and the subtitle filters’ `fontsdir` take font file Assets.
 
@@ -36,7 +53,7 @@ The host runs the FFmpeg CLI in a separate process. Shared-library AVIO callback
 
 The VM boots on first workspace use. Opening a Room alone creates no work disk. The system disk is read-only XZ-compressed SquashFS. The agent’s home, `/workspace`, is a separate sparse ext4 disk. Calls reuse the guest kernel, processes and temporary directory. Redirect background output to the workspace. Checkpoints briefly freeze ext4. Leaving the Room saves the disk and shuts down the VM.
 
-Each Room has up to 2 GiB of guest memory, allocated on demand by QEMU. With a guest cgroup v2 memory controller, `memory_mib` can limit a command and its children further. The image rebuilds Alpine’s matching musl with an 8 MiB default pthread stack. Android ARM64 uses microVM and TCG. Windows x64 prefers WHPX when available and can use TCG.
+Each Room has up to 2 GiB of guest memory, allocated on demand by QEMU. With a guest cgroup v2 memory controller, `memoryMiB` can limit a command and its children further. The image rebuilds Alpine’s matching musl with an 8 MiB default pthread stack. Android ARM64 uses microVM and TCG. Windows x64 prefers WHPX when available and can use TCG.
 
 Linux user-mode reserves guest virtual addresses with `-R`. The high x86-64 vsyscall page lies outside `-R 4G`, so the Android ARM64 PRoot prototype fails at startup. [QEMU user-mode options](https://www.qemu.org/docs/master/user/main.html) · [x86-64 loader source](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.4/linux-user/x86_64/elfload.c)
 

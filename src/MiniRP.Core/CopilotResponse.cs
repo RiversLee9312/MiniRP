@@ -126,5 +126,6 @@ internal sealed class CopilotResponse
 
     private static bool IsResponseInput(JsonObject input, string id) =>
         input.GetString("_copilot_response_id") is { Length: > 0 } response ? response == id :
+            input.GetString("content").Contains($"\nCurrent responseId: {id}. Reply promptly with updateCopilotStatus", StringComparison.Ordinal) ||
             input.GetString("content").Contains($"\nCurrent response_id: {id}. Reply promptly with update_copilot_status", StringComparison.Ordinal);
 }

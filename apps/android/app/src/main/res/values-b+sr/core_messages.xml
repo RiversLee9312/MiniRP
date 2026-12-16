@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Изаберите подржаног агента и унесите највише 16.000 знакова.</string>
     <string name="core_error_empty_message">Унесите текст или додајте подржане прилоге.</string>
     <string name="core_error_copilot_unavailable">Copilot није доступан.</string>
+    <string name="core_error_room_paused">Наставите рад собе пре него што пошаљете нову поруку.</string>
     <string name="core_error_interaction_unavailable">Интерактивни одговор више није доступан.</string>
     <string name="core_error_interaction_size">Подаци интерактивног одговора су превелики.</string>
     <string name="core_error_preset_setup">Довршите подешавање предлошка уз PresetAgent пре него што започнете разговор.</string>

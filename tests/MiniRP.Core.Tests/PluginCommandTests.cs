@@ -10,6 +10,90 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginCommandTests
 {
     [TestMethod]
+    public async Task DiscoveredHostSkillsOpenTheSameAuthorizedMethodsAndReferenceLibraries()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var signer = Certificate();
+            using var scripts = new PluginScripts();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            HostPort? port = null;
+            port = new(item => Assert.IsTrue(Script(port!, scripts, item, timeout.Token)));
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException());
+            runtime.Load();
+            var archive = Pack(root.FullName, "directory", signer, """
+                {"name":"Directory","packageName":"test.directory","id":"directory","apiVersion":2,"entry":"index.js",
+                 "permissions":["harness.read"],"actions":{"handlers":{"run":"run"}},
+                 "assets":[{"type":"dynamic","id":"out","handler":"minirp://hooks/test.directory/run",
+                   "mimeType":"text/plain","accessibility":"public"}]}
+                """, """
+                globalThis.handlers = { async run(_, api) {
+                    const names = new Set();
+                    for (const item of await api.Skills.list()) {
+                        if (!item.url.startsWith("minirp://skills/minirp.api/")) continue;
+                        const skill = await api.Skills.open(item.url);
+                        if (!skill || api[item.name] !== skill || names.has(item.name))
+                            throw new Error("Invalid Skill projection " + item.name);
+                        names.add(item.name);
+                        const db = await api.Library.openDB(item.documentation);
+                        try {
+                            const doc = await db.get("documentation", "root");
+                            if (doc.name !== item.name) throw new Error("Wrong guide " + item.name);
+                            const methods = db.transaction("methods");
+                            const declared = new Set();
+                            for await (const row of methods.store.iterate()) declared.add(row.primaryKey);
+                            await methods.done;
+                            for (const key of Object.keys(skill))
+                                if (!declared.has(key)) throw new Error("Missing documentation " + item.name + "." + key);
+                            if (item.name === "Sessions" && (declared.has("send") || skill.send))
+                                throw new Error("Write capability leaked into read-only projection");
+                        } finally { await db.close(); }
+                    }
+                    for (const name of ["Harness","Sessions","Ripgrep","FFmpeg","FFprobe","Library","ContainerFS"])
+                        if (!names.has(name)) throw new Error("Missing Skill " + name);
+                    return api.Text.encode("verified");
+                }};
+                """);
+            var plugin = runtime.Install(archive, false);
+            var output = runtime.OpenAgentAsset("minirp://assets/test.directory/out", plugin.PackageName, plugin.Signer,
+                new() { ["preset"] = WorkspaceIds.New() });
+            await using var stream = new AssetStream(output, timeout.Token);
+            using var reader = new StreamReader(stream);
+            Assert.AreEqual("verified", await reader.ReadToEndAsync(timeout.Token));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public void OnlySignedPluginsReceiveHostCommandSkillsAndCurlRequiresHttp()
+    {
+        var caller = new PluginPackage("reader", "Reader", "", new() { ["packageName"] = "test.reader" }, Signer: new string('b', 64));
+        foreach (var grant in new[] { false, true, false })
+        {
+            caller.Manifest["permissions"] = grant ? new JsonArray("http") : new JsonArray();
+            var bindings = PluginRuntime.HostSkillBindings(caller);
+            Assert.AreEqual(grant, bindings.ContainsKey("curl"));
+            foreach (var name in new[] { "Curl", "FFmpeg", "FFprobe" })
+            {
+                var id = name.ToLowerInvariant();
+                var method = id + ".run";
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.RequireHostSkill(caller with { Signer = "" }, method));
+                if (name == "Curl" && !grant)
+                {
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.RequireHostSkill(caller, method));
+                    continue;
+                }
+                PluginRuntime.RequireHostSkill(caller, method);
+                Assert.AreEqual(name, bindings[id].GetString("name"));
+                Assert.AreEqual("run", JsonValues.GetText(bindings[id].GetArray("methods").Single()));
+            }
+            foreach (var old in new[] { "network.curl", "media.ffmpeg", "media.ffprobe" })
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.RequireHostSkill(caller, old));
+        }
+    }
+
+    [TestMethod]
     public async Task SignedPluginUsesHostCommandsWithoutWorkspaceAndOnlyDeclaredOriginsAndAssets()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -43,36 +127,48 @@ public sealed class PluginCommandTests
                 """, $$$"""
                 globalThis.handlers = { async run(_, api) {
                     const fail = message => { throw new Error(message); };
-                    if (api.http || api.image || api.viewer || api.media.decodeAudio) fail("obsolete API");
-                    const skills = await api.skills.list();
-                    const media = skills.find(s => s.url === "minirp://skills/minirp.api/media");
-                    if (!media || (await api.skills.open(media.url)) !== api.media) fail("missing host Skill");
-                    if (api.workspace || skills.some(s => s.name === "workspace")) fail("unauthorized workspace");
-                    const guide = await api.library.open(media.documentation);
-                    const spec = await guide.transaction("methods","readonly",tx => tx.objectStore("methods").get("ffmpeg"));
-                    const root = await guide.transaction("documentation","readonly",tx => tx.objectStore("documentation").get("root"));
+                    if (api.http || api.image || api.viewer || api.Media || api.Network) fail("obsolete API");
+                    const skills = await api.Skills.list();
+                    const media = skills.find(s => s.url === "minirp://skills/minirp.api/ffmpeg");
+                    if (!media || (await api.Skills.open(media.url)) !== api.FFmpeg) fail("missing host Skill");
+                    if (api.Workspace || skills.some(s => s.name === "Workspace")) fail("unauthorized workspace");
+                    for (const name of ["Curl","FFmpeg","FFprobe"]) {
+                        const found = skills.find(s => s.name === name);
+                        if (!found || (await api.Skills.open(found.url)) !== api[name]) fail("missing command " + name);
+                        for (const input of [{args:["-version"],read_assets:[]},{args:[1]},{args:[],seconds:1.5},
+                            {args:["-version"],writeAssets:["not-an-asset"]},{args:["-version"],stdinAsset:"minirp://assets/test.foreign/unknown"}]) {
+                            let blocked = false;
+                            try { await api[name].run(input); } catch { blocked = true; }
+                            if (!blocked) fail("invalid command accepted");
+                        }
+                    }
+                    const guide = await api.Library.openDB(media.documentation);
+                    const methods = guide.transaction("methods");
+                    const spec = await methods.store.get("run"); await methods.done;
+                    const docs = guide.transaction("documentation");
+                    const root = await docs.store.get("root"); await docs.done;
                     if (!spec.signature.includes("NativeCommand") || !spec.description.includes("FFmpeg") ||
-                        !root.types.NativeCommand.includes("read_assets")) fail("missing FFmpeg contract");
+                        !root.types.NativeCommand.includes("readAssets")) fail("missing FFmpeg contract");
                     await guide.close();
                     const url = "{{{origin}}}/data";
                     for (const args of [["https://other.invalid"], [url,url], ["-L",url], ["--config","-",url],
                         ["--header","Host: other.invalid",url], ["--data-binary","@local",url], ["-o","local",url]]) {
                         let blocked = false;
-                        try { await api.network.curl({args}); } catch { blocked = true; }
+                        try { await api.Curl.run({args}); } catch { blocked = true; }
                         if (!blocked) fail("unrestricted curl");
                     }
-                    const response = await api.network.curl({args:["--fail",url], seconds:10});
-                    if (response.exit_code) fail(response.stderr);
-                    const text = await api.text.decode((await api.assets.read(response.asset_url)).bytes);
-                    await api.containerFS.close(response.asset_url);
-                    const file = await api.containerFS.getFile(await api.storage.plugin(),"sample.wav",{create:true});
-                    const audio = await api.containerFS.open(file,["read","write"]);
-                    const result = await api.media.ffmpeg({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio],write_assets:[audio]});
-                    if (result.exit_code || result.written_assets[0] !== audio) fail(result.stderr);
-                    const probe = await api.media.ffprobe({args:["-v","error","-show_entries","format=format_name","-of","json",audio],read_assets:[audio]});
-                    if (probe.exit_code) fail(probe.stderr);
-                    await api.containerFS.close(audio);
-                    return api.text.encode(text + "/" + JSON.parse(probe.output).format.format_name);
+                    const response = await api.Curl.run({args:["--fail",url], seconds:10});
+                    if (response.exitCode !== 0 || "exit_code" in response || "asset_url" in response) fail(response.stderr || "invalid Curl result");
+                    const text = await api.Text.decode((await api.Assets.read(response.assetUrl)).bytes);
+                    await api.ContainerFS.close(response.assetUrl);
+                    const file = await api.ContainerFS.getFile(await api.Storage.getContainer("plugin"),"sample.wav",{create:true});
+                    const audio = await api.ContainerFS.open(file,["read","write"]);
+                    const result = await api.FFmpeg.run({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio],writeAssets:[audio]});
+                    if (result.exitCode || result.writtenAssets[0] !== audio) fail(result.stderr);
+                    const probe = await api.FFprobe.run({args:["-v","error","-show_entries","format=format_name","-of","json",audio],readAssets:[audio]});
+                    if (probe.exitCode !== 0 || "written_assets" in probe) fail(probe.stderr || "invalid FFprobe result");
+                    await api.ContainerFS.close(audio);
+                    return api.Text.encode(text + "/" + JSON.parse(probe.output).format.format_name);
                 }};
                 """);
             var plugin = runtime.Install(archive, false);

@@ -9,6 +9,7 @@
     <string name="core_error_prompt">ਸਮਰਥਿਤ ਏਜੰਟ ਚੁਣੋ ਅਤੇ ਵੱਧ ਤੋਂ ਵੱਧ ੧੬,੦੦੦ ਅੱਖਰ ਲਿਖੋ।</string>
     <string name="core_error_empty_message">ਲਿਖਤ ਦਾਖਲ ਕਰੋ ਜਾਂ ਸਮਰਥਿਤ ਨੱਥੀਆਂ ਜੋੜੋ।</string>
     <string name="core_error_copilot_unavailable">Copilot ਉਪਲਬਧ ਨਹੀਂ ਹੈ।</string>
+    <string name="core_error_room_paused">ਹੋਰ ਸੁਨੇਹਾ ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਰੂਮ ਮੁੜ ਚਾਲੂ ਕਰੋ।</string>
     <string name="core_error_interaction_unavailable">ਇਹ ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।</string>
     <string name="core_error_interaction_size">ਇੰਟਰਐਕਟਿਵ ਜਵਾਬ ਦਾ ਡਾਟਾ ਬਹੁਤ ਵੱਡਾ ਹੈ।</string>
     <string name="core_error_preset_setup">ਚੈਟ ਸ਼ੁਰੂ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ PresetAgent ਨਾਲ ਪ੍ਰੀਸੈੱਟ ਦਾ ਸੈੱਟਅੱਪ ਪੂਰਾ ਕਰੋ।</string>

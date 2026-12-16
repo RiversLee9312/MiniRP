@@ -44,6 +44,8 @@ internal fun TraceLog(
     openUi: OpenUiInteractions? = null,
     displayAssets: DisplayAssets? = null,
     onBranchReply: ((String) -> Unit)? = null,
+    onSwitchBranch: SwitchBranch? = null,
+    onReplay: ((String) -> Unit)? = null,
     expandActivity: Boolean = false,
     onQuote: ((String) -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
@@ -53,15 +55,21 @@ internal fun TraceLog(
     onRetryNetwork: (() -> Unit)? = null,
     openUiScope: List<String> = emptyList(),
     replyErrorDetails: String? = null,
+    onReplyDetails: ((TraceBlock) -> Unit)? = null,
+    branchWorkspace: String? = null,
+    olderCursor: String? = null,
+    loadOlder: suspend (String) -> Unit = {},
 ) {
-    val content = rememberTranscriptContent(historyKey, blocks)
-    val viewport = rememberTranscriptViewport(content, list, expandThoughts, expandActivity)
+    val anchor = rememberBranchAnchor(branchWorkspace, blocks)?.takeUnless { list.isScrollInProgress }
+    val content = rememberTranscriptContent(historyKey, blocks, anchor)
+    val viewport = rememberTranscriptViewport(content, list, expandThoughts, expandActivity, anchor, olderCursor, loadOlder)
     val documentScope = openUiScope + displayAssets?.documentScope.orEmpty() + if (openUi == null) "read-only" else "interactive"
     val openUiPages = remember(documentScope) { OpenUiPageCache(documentScope) }
     Box(modifier) {
         // Share a selection across prose rows while retaining the lazy timeline and its stable keys.
         val hasMath = remember(content.visible) {
-            content.visible.any { !it.user && ('$' in it.content || "\\" in it.content) }
+            content.visible.any { !it.user && (!it.deferredMarkdown || it.markdown != null || it.streaming || it.revealMs > 0) &&
+                ('$' in it.content || "\\" in it.content) }
         }
         val formulas = if (hasMath) rememberTranscriptFormulas() else null
         ReplySelection(onQuote) {
@@ -96,7 +104,7 @@ internal fun TraceLog(
                         Box(rowMotion.fillMaxWidth().padding(bottom = spacing)) {
                             TranscriptRow(
                                 item, displayAssets, formulas, openUi, openUiPages, loadThumbnail, onBranch, onBranchReply,
-                                markRevealed = content.markRevealed,
+                                onReplay = onReplay, onSwitchBranch = onSwitchBranch, onDetails = onReplyDetails, markRevealed = content.markRevealed,
                                 activityHeader = { header ->
                                     TraceHeading(header.header, obscured = header.id in viewport.pins.pinnedIds.value,
                                         modifier = viewport.pins.measureHeading(header.id)) { viewport.toggleGroup(header.header, false) }
@@ -117,7 +125,7 @@ internal fun TraceLog(
                     }
                 }
                 item(key = TranscriptEnd, contentType = "status") {
-                    DisableSelection {
+                    if (content.showNewer == null) DisableSelection {
                         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
                             if (connection != RoomNetwork.Connected && onRetryNetwork != null) {
                                 NetworkRecoveryCard(connection, onRetryNetwork, roomPaused = false)
@@ -131,7 +139,7 @@ internal fun TraceLog(
                                         }
                                         if (expanded) Text(replyErrorDetails, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                                    if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.continue_generation)) }
                                 }
                             } else if (status != null) ConversationStatus(status)
                         }

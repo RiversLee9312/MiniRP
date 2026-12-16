@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { archivedChatPage, assetUrl, send } from "./api.js";
 import { MessageBlock, TraceGroup, Transcript } from "./Conversation.jsx";
+import { ChatAvatar, ProfileAvatar } from "./ChatAvatar.jsx";
+import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
-function ThinkingAvatar({ person, id, preset }) {
-  const [failedSource, setFailedSource] = useState(null);
+export function ThinkingAvatar({ person, id, preset }) {
   const source = id && preset ? assetUrl("minirp://assets/minirp.attachments/" + id, { preset },
     { mode: "avatar", participant: person.participant, inline: "1" }) : null;
-  return <span className="room-thinking-avatar" aria-hidden="true">
-    {person.participant === "EnvAgent" ? <Icon name="language" /> : source && source !== failedSource ?
-      <img key={source} src={source} alt="" decoding="async" onError={() => setFailedSource(source)} /> :
-      Array.from(person.speaker.trim())[0]}
-  </span>;
+  return <ProfileAvatar className="room-thinking-avatar" name={person.speaker} source={source}>
+    {person.participant === "EnvAgent" ? <Icon name="language" /> : null}
+  </ProfileAvatar>;
 }
 
 function truncateName(name) {
@@ -96,11 +95,11 @@ export function RoomActivityDialog({ cast, avatars = {}, preset, scenes, activit
   </Modal>;
 }
 
-function RoomConversationItem({ name, members, preset, avatars, disabled, open, present, t }) {
+function RoomConversationItem({ chat, scene, name, members, preset, avatars, disabled, open, present, t }) {
   const shown = members.slice(0, 3);
   return <li>
     <button type="button" className="room-select ensemble-scene" disabled={disabled} onClick={open}>
-      <span className="ensemble-scene-icon"><Icon name="chat_bubble" /></span>
+      <ChatAvatar {...{ preset, chat, name }} conversation={scene.id} avatar={scene.avatar} />
       <span className="ensemble-scene-text">
         <strong><bdi>{name}</bdi></strong>
         {shown.length > 0 && <span className="room-member-line">
@@ -116,7 +115,7 @@ function RoomConversationItem({ name, members, preset, avatars, disabled, open, 
   </li>;
 }
 
-export function EnsembleOverview({ scenes, groups = [], cast = [], avatars = {}, preset, open, disabled, t }) {
+export function EnsembleOverview({ chat, scenes, groups = [], cast = [], avatars = {}, preset, open, disabled, t }) {
   const publicScenes = scenes.filter(scene => !scene.private_participant);
   const groupIds = new Set(groups.map(group => group.id));
   const castById = new Map(cast.map(person => [person.id, person.name]));
@@ -130,7 +129,7 @@ export function EnsembleOverview({ scenes, groups = [], cast = [], avatars = {},
           ? scene.present_member_ids.flatMap(id => castById.has(id) ? [{ participant: id, speaker: castById.get(id) }] : [])
           : (scene.present_members || scene.members || []).map((name, index) =>
             ({ participant: cast.find(person => person.name === name)?.id || "member-" + index, speaker: name }));
-        return <RoomConversationItem key={scene.id} name={scene.name || t("chat")} members={members}
+        return <RoomConversationItem key={scene.id} {...{ chat, scene }} name={scene.name || t("chat")} members={members}
           present={scene.singleThreaded && scene.player_joined} {...{ preset, avatars, disabled, t }} open={() => open(scene.id)} />;
       })}</ul>
     </div>)}
@@ -181,6 +180,7 @@ function ArchiveStatus({ page, retry, empty, t }) {
 
 function ArchivedTranscript({ chat, close, preset, room, locale, t, dark, theme, onError }) {
   const scope = useMemo(() => ({ preset, room, conversation: chat.id, agent: "chat" }), [preset, room, chat.id]);
+  const detailsScope = useMemo(() => ({ ...scope, agent: "archive" }), [scope]);
   const [page, retry] = useArchivePage(scope, locale);
   const [additional, setAdditional] = useState(null);
   const history = additional?.initial === page ? additional
@@ -189,11 +189,12 @@ function ArchivedTranscript({ chat, close, preset, room, locale, t, dark, theme,
     if (before === history.before) setAdditional({ ...history, before: older.before,
       pages: older.blocks.length ? [older.blocks, ...history.pages] : history.pages });
   }
-  return <Modal title={chat.name || t("chat")} back={close} close={close} t={t} wide className="ensemble-archive-transcript">
-    {page?.blocks?.length
+  return <Modal title={chat.name || t("chat")} back={close} close={close} t={t} wide className="ensemble-archive-transcript"
+    actions={<DetailsButton scope={detailsScope} t={t} />}>
+    {page?.blocks?.length || page?.before
       ? <Transcript key={chat.id + ":" + locale} blocks={traceRows(page.blocks, "")} contextKey={chat.id} history={traceHistory(history, "")}
         pane="archive" addHistory={addHistory} onHistoryError={onError} loadPage={archivedChatPage}
-        {...{ scope, locale, t, dark, theme }} />
+        {...{ scope, detailsScope, locale, t, dark, theme }} />
       : <ArchiveStatus {...{ page, retry, t }} empty="ensemble_archive_empty_history" />}
   </Modal>;
 }
@@ -206,7 +207,7 @@ export function EnsembleArchive({ close, preset, room, locale, t, ...view }) {
     {page?.items?.length ? <ul className="ensemble-contact-list">
       {page.items.map(chat => <li key={chat.id}>
         <button type="button" className="room-select ensemble-contact" onClick={() => setSelected(chat)}>
-          <span className="ensemble-scene-icon"><Icon name="archive" /></span>
+          <ChatAvatar preset={preset} chat={room} conversation={chat.id} avatar={chat.avatar} name={chat.name || t("chat")} />
           <bdi className="choice-label">{chat.name || t("chat")}</bdi>
           <span className="directional"><Icon name="chevron_right" /></span>
         </button>
@@ -247,9 +248,13 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
   }, [active, locale, participant, preset, retry, room]);
   const parentRows = blocks && traceRows(blocks, "");
   const traceScope = { ...scope, conversation: "" };
+  const detailsScope = { preset, room, agent: "member", participant };
   const children = useMemo(() => blocks ? subagentSummary(blocks).count : 0, [blocks]);
   return <Modal title={t("ensemble_member_trace")} close={close} t={t} wide className="ensemble-trace-modal"
-    actions={blocks && <SubagentButton count={children} hideWhenEmpty t={t} onClick={() => setShowSubagents(true)} />}>
+    actions={<>
+      <DetailsButton scope={detailsScope} t={t} />
+      {blocks && <SubagentButton count={children} hideWhenEmpty t={t} onClick={() => setShowSubagents(true)} />}
+    </>}>
     {error
       ? <div className="ensemble-trace-empty" role="status">
         <p>{t("ensemble_trace_load_failed")}</p>
@@ -265,6 +270,6 @@ export function EnsembleTraceDialog({ participant, active, scope, locale, dark, 
       </section>)}
     </div>}
     <Surface>{showSubagents && blocks && <SubagentActivity blocks={blocks} close={() => setShowSubagents(false)}
-      scope={traceScope} {...{ locale, dark, theme, t }} />}</Surface>
+      scope={traceScope} {...{ detailsScope, locale, dark, theme, t }} />}</Surface>
   </Modal>;
 }

@@ -8,32 +8,33 @@ let received = null;
 
 globalThis.handlers = {
     grant(_event, api) {
-        return api.assets.url("current");
+        return api.Assets.url("current");
     },
     async update(_event, api) {
-        const url = api.assets.url("current");
-        const metadata = await api.assets.describe(url);
+        const url = api.Assets.url("current");
+        const metadata = await api.Assets.describe(url);
         let reserved = false;
-        try { await api.hooks.source("minirp://actions/test.asset_watch/updates")["current-changed"].emit({}); }
+        try { await api.Hooks.source("minirp://actions/test.asset_watch/updates")["current-changed"].emit({}); }
         catch { reserved = true; }
         value = value === "before" ? "after" : "before";
-        const result = await api.assets.notifyChanged(url);
-        return api.text.encode(JSON.stringify({ result, listenable: metadata.listenable, reserved }));
+        const result = await api.Assets.notifyChanged(url);
+        return api.Text.encode(JSON.stringify({ result, listenable: metadata.listenable, reserved }));
     },
     current(_event, api) {
-        return api.text.encode(value);
+        return api.Text.encode(value);
     },
     async listen(event, api) {
-        const { text } = await api.text.read(event.assets.asset);
+        const { text } = await api.Text.read(event.assets.asset);
         received = { name: event.name, url: event.url, source: event.source, reason: event.reason, text };
     },
     receipt(_event, api) {
-        return api.text.encode(JSON.stringify({ received }));
+        return api.Text.encode(JSON.stringify({ received }));
     },
 };
 
 globalThis.services = {
     updates: {
         grant: (input, api) => globalThis.handlers.grant({arguments: input}, api),
+        listen: (event, api) => globalThis.handlers.listen(event, api),
     },
 }

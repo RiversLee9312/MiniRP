@@ -65,8 +65,8 @@ const server = createServer(async (request, response) => {
       return codeCall(active, name, args, "fixture_" + round);
     };
     const delta = (() => {
-      if (round === 1) return call("open_url", { url: article });
-      if (round === 2) return call("real_fetch", { url: article, backend: "local" });
+      if (round === 1) return call("openUrl", { url: article });
+      if (round === 2) return call("realFetch", { url: article, backend: "local" });
       if (round === 3) return call("browser_navigate", { url: article });
       if (scenario === "later" || scenario === "cancel") {
         if (round === 4) {

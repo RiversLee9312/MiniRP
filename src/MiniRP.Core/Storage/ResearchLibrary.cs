@@ -155,7 +155,7 @@ internal sealed class ResearchLibrary(string root, string preset)
                 size = checked(size + part.Length);
                 db.Put(Text, PartKey(hash, number), JsonValue.Create(text), add: true);
             }
-            if (size != input.Length || ResearchAssets.Finish(digest) != hash)
+            if (size != input.Length || Convert.ToHexStringLower(ContentHash.Finish(digest)) != hash)
                 throw new InvalidDataException("Research Asset checksum mismatch.");
             db.Put(Payloads, hash, JsonValue.Create(size), add: true);
         }

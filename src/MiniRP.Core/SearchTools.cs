@@ -1,44 +1,20 @@
-using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
-internal static class SearchTools
-{
-    public static JsonArray Create()
-    {
-        var fields = new JsonObject { ["ref"] = Tools.String(), ["title"] = Tools.String(), ["url"] = Tools.String(), ["snippet"] = Tools.String(), ["source"] = Tools.String(), ["date"] = Tools.String(), ["credibility"] = Tools.String() };
-        JsonObject F(params (string, JsonObject)[] extras)
-        {
-            var f = (JsonObject)fields.DeepClone();
-            foreach (var (k, v) in extras)
-            {
-                f[k] = v;
-            }
+internal sealed record SearchSelection(string[]? Refs);
+internal sealed record PageSelection(string? Ref);
+internal sealed record SubmissionReceipt(bool Submitted);
+internal sealed record RequestFailure(string Message);
+internal sealed record SearchFailure(string Error, string Code);
 
-            return f;
-        }
-        return new JsonArray(
-            Tools.Define("inspect_world", "Inspect current world rules and phase. Use library for established facts."),
-            Tools.Define("add_result", "Copy ref or create a result and append to selected list.", F()),
-            Tools.Define("select_results", "Set selected refs in requested order. No final count limit.", new()
-            {
-                ["refs"] = Tools.StringArray()
-            }, "refs"),
-            Tools.Define("create_page", "Create simulated page; omit URL for current fetch URL.", F(("content", Tools.String())), "title", "content"),
-            Tools.Define("set_page", "Select recalled/fetched/simulated page.", new()
-            {
-                ["ref"] = Tools.String()
-            }, "ref"),
-            Tools.Define("submit_search_results", "Submit selected or supplied refs. Ends request; must be last tool in batch. Empty list allowed.", new()
-            {
-                ["refs"] = Tools.StringArray()
-            }),
-            Tools.Define("submit_page", "Submit corresponding requested URL page. Ends request; must be last tool.", new()
-            {
-                ["ref"] = Tools.String()
-            }),
-            Tools.Define("fail_request", "End failed request without committing staged cache changes.", new()
-            {
-                ["message"] = Tools.String()
-            }, "message"));
-    }
+[Skill("SearchWorkflow", "Submit the selected research or report a failed request.", SkillAccess.Private, "search")]
+internal interface ISearchWorkflow
+{
+    [Action("Submit selected or supplied refs. Ends the request and must be last. An empty list is allowed.", SessionState = true, Terminal = true)]
+    Task<SubmissionReceipt> SubmitSearchResults(SearchSelection input, CancellationToken token);
+
+    [Action("Submit the page matching the requested URL. Ends the request and must be last.", SessionState = true, Terminal = true)]
+    Task<SubmissionReceipt> SubmitPage(PageSelection input, CancellationToken token);
+
+    [Action("End this request. Previously committed research stays available.", SessionState = true, Terminal = true)]
+    Task<SearchFailure> FailRequest(RequestFailure input, CancellationToken token);
 }

@@ -17,9 +17,9 @@ internal sealed record ToolPresentation(JsonObject Display, JsonObject Reference
         JsonNode? data;
         try
         {
-            data = plain ? JsonValue.Create(text) : ToolDiagnostics.ParsePayload(text);
+            data = plain ? JsonValue.Create(text) : StrictJson.Parse(text);
             if (phase == Arguments && data is not JsonObject || phase == Result && data is JsonObject result &&
-                (result.GetString("error").Length > 0 || result.ContainsKey("diagnostic") || result.ContainsKey("content_key"))) return null;
+                (result.GetString("error").Length > 0 || result.ContainsKey("diagnostic") || result.ContainsKey("content_key") || tool == "capturePage" && result.ContainsKey("contentKey"))) return null;
         }
         catch (Exception error) when (error is JsonException or ArgumentException) { return null; }
         return new() { ["program"] = program, ["title"] = title,

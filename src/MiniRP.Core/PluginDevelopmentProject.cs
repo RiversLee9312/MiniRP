@@ -22,10 +22,10 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
         ct.ThrowIfCancellationRequested();
         switch (action)
         {
-            case "plugin_debug":
-            case "plugin_publish":
-                return await draft.WithClosedFiles(() => Build(draft, action == "plugin_publish", args, ct), ct);
-            case "plugin_verify":
+            case "pluginDebug":
+            case "pluginPublish":
+                return await draft.WithClosedFiles(() => Build(draft, action == "pluginPublish", args, ct), ct);
+            case "pluginVerify":
                 return await draft.WithClosedFiles(async () =>
                 {
                     var package = runtime.DevelopmentDeployment(PackageId, DeploymentSigner());
@@ -33,12 +33,10 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
                     try { return await Verify(package, workspace, args, ct); }
                     finally { if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true); }
                 }, ct);
-            case "plugin_card_catalog":
-                return await runtime.OpenUiCatalog(args, ct);
-            case "plugin_card_preview":
+            case "openUiPreview":
                 var card = PluginPackage.Identifier(args.GetString("id"));
                 return await draft.WithClosedFiles(() => Build(draft, false, args, ct, card, imageOutput), ct);
-            case "plugin_uninstall":
+            case "pluginUninstall":
                 runtime.RemoveDevelopment(PackageId, DeploymentSigner());
                 changed();
                 return new JsonObject { ["removed"] = true, ["id"] = PackageId };
@@ -105,7 +103,7 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
     {
         var deployment = Path.Combine(root, "deployment.json");
         if (!File.Exists(deployment))
-            throw new InvalidOperationException("This project has no deployment. Use plugin_publish before testing the installed plugin.");
+            throw new InvalidOperationException("This project has no deployment. Use pluginPublish before testing the installed plugin.");
         return JsonValues.ParseObject(File.ReadAllText(deployment)).GetString("signer");
     }
 
@@ -119,25 +117,25 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
 
     private static void RequireExpectedResult(JsonObject args, JsonNode? result, string stage)
     {
-        var field = args.ContainsKey("expected_result_json") ? "expected_result_json" : "expected_result";
+        var field = args.ContainsKey("expectedResultJson") ? "expectedResultJson" : "expectedResult";
         if (!args.TryGetPropertyValue(field, out var expected)) return;
-        if (field == "expected_result_json")
+        if (field == "expectedResultJson")
         {
-            if (args.ContainsKey("expected_result")) throw new InvalidDataException("Supply only one of expected_result or expected_result_json.");
+            if (args.ContainsKey("expectedResult")) throw new InvalidDataException("Supply only one of expectedResult or expectedResultJson.");
             if (expected is not JsonValue value || !value.TryGetValue<string>(out var text))
-                throw new InvalidDataException("expected_result_json must be a string containing a JSON value.");
+                throw new InvalidDataException("expectedResultJson must be a string containing a JSON value.");
             try { expected = JsonNode.Parse(text); }
             catch (JsonException error)
             {
                 throw new InvalidDataException(
-                    $"expected_result_json must contain valid JSON. Parsing stopped on line {(error.LineNumber ?? 0) + 1}, byte {(error.BytePositionInLine ?? 0) + 1}.",
+                    $"expectedResultJson must contain valid JSON. Parsing stopped on line {(error.LineNumber ?? 0) + 1}, byte {(error.BytePositionInLine ?? 0) + 1}.",
                     error);
             }
         }
         if (JsonNode.DeepEquals(expected, result)) return;
-        var guidance = field == "expected_result" && expected?.GetValueKind() == JsonValueKind.String &&
+        var guidance = field == "expectedResult" && expected?.GetValueKind() == JsonValueKind.String &&
             result is JsonObject or JsonArray
-            ? " Pass the JSON value directly to expected_result, or serialize it into expected_result_json."
+            ? " Pass the JSON value directly to expectedResult, or serialize it into expectedResultJson."
             : " Check the fields, JSON types, and array order against the Action result.";
         var actual = JsonValues.Serialize(result);
         if (actual.Length > 512)

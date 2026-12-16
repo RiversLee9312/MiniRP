@@ -54,7 +54,7 @@ const workspace = await createSmokeWorkspace("minirp-live-copilot-");
 const [preset, room, scene, message] = Array.from({ length: 4 }, randomUUID);
 const sceneName = "Signal station";
 const agents = [{ id: "ada", name: "艾达",
-  prompt: "你是艾达，只在玩家角色公开发言并直接问你事实时用 chat_send 简短答复。回答请用中文。收到角色准备确认请求时调用 ready_for_copilot。没有公开的提问就保持安静并确认就绪。信标是琥珀色，备用电池三块，警铃五点测试。" }];
+  prompt: "你是艾达，只在玩家角色公开发言并直接问你事实时用 chatSend 简短答复。回答请用中文。收到角色准备确认请求时调用 readyForCopilot。没有公开的提问就保持安静并确认就绪。信标是琥珀色，备用电池三块，警铃五点测试。" }];
 const groups = [{ id: "places", name: "Places", singleThreaded: true }];
 const chat = { id: scene, name: sceneName, group: "places", members: { player: {}, ada: {} } };
 const initial = { id: message, sequence: 1, role: "assistant", agent: "chat", participant: "ada", speaker: "艾达", content: scenario };
@@ -139,7 +139,6 @@ try {
                 if (item.response_started && sample.started === null) sample.started = now - sample.at;
                 if (item.response_acknowledged && item.status_id !== sample.priorStatus && item.status) {
                   sample.answer = item.status;
-                  sample.style = item.status_style;
                   sample.privateReply = now - sample.at;
                   sample.priorStatus = item.status_id;
                   sample.updates++;
@@ -203,7 +202,7 @@ try {
         started: null, completed: null, updates: 0, privateReply: null, firstVisible: null, post: null, peerReply: null };
       const observe = () => {
         if (trace.sample !== sample || sample.firstVisible !== null) return;
-        const visible = document.querySelector(".copilot-full-reply, .copilot-update[data-style=compact] p");
+        const visible = document.querySelector(".copilot-full-reply");
         if (sample.answer && visible?.offsetWidth && visible.textContent?.trim() &&
             sample.answer.startsWith(visible.textContent.trim()))
           sample.firstVisible = performance.now() - sample.at;
@@ -226,7 +225,7 @@ try {
     const sample = await page.evaluate(() => window.benchmark.sample);
     const ms = value => value === null ? null : Math.round(value);
     const result = { sample: index + 1, peer, modelStartedMs: ms(sample.started), firstVisibleMs: ms(sample.firstVisible),
-      updates: sample.updates, lastStyle: sample.style, completedMs: ms(sample.completed),
+      updates: sample.updates, completedMs: ms(sample.completed),
       privateReplyMs: ms(sample.privateReply), actorPostMs: ms(sample.post), characterFirstPostMs: ms(sample.peerReply),
       characterAfterActorMs: sample.peerReply === null || sample.post === null ? null : ms(sample.peerReply - sample.post),
       valid: sample.completed !== null && Boolean(sample.answer) && (peer || expected.test(sample.answer)), error: Boolean(sample.error) };

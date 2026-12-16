@@ -26,3 +26,5 @@ Agents share HarnessCore’s session and tool runtime. The UI exchanges JSON com
 On Android a ViewModel owns UI state, observed by Compose with lifecycle awareness. Stable message and Markdown block keys anchor the chat list. Paging 3 loads the drawer from SQLite in batches. Navigation Compose uses typed routes. AndroidX and Material 3 handle back gestures.
 
 [.gitignore](../../../../.gitignore) excludes local workspace data, attachments, plugin packages, certificates and build outputs. SDK and example sources, dependency lockfiles and build configuration are versioned.
+
+See [workspace migration](workspace-identifiers.md) for room files, legacy JSON conversion and backups. [Runtime paths](runtime.md) describes how Android and WebUI load earlier messages automatically.

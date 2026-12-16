@@ -6,7 +6,46 @@ namespace MiniRP.Core;
 // create public endpoints. Both discovery and dispatch use these bindings.
 internal static class PluginSkillExports
 {
+    internal static string Url(PluginPackage package, string name) => $"minirp://skills/{package.PackageName}/{name}";
+
+    // A URL segment is stable across localization. JS symbols are case-sensitive and
+    // never select the owning package or participate in authorization.
+    internal static string Symbol(string name)
+    {
+        if (name.Length is > 0 and <= 48 && char.IsAsciiLetterUpper(name[0]) &&
+            name.All(char.IsAsciiLetterOrDigit)) return name;
+        PluginPackage.Identifier(name);
+        return string.Concat(name.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
+    }
+
     internal static bool Public(JsonObject skill) => skill.ContainsKey("service");
+
+    // Resolve identities and access from the signed manifest. Only visible text comes
+    // from a localized projection, and service names need not match Skill names.
+    internal readonly record struct Binding(JsonObject Skill, string Service, JsonObject Contract)
+    {
+        internal string Name => Skill.GetString("name");
+        internal string ServiceUrl => Skill.GetString("service");
+        internal string Text(PluginPackage package, string field, string? locale, string fallback = "") =>
+            package.Localization?.Text(Skill, field, locale) ?? Skill.GetString(field, fallback);
+        internal JsonObject Methods => Contract.GetObject("methods");
+        internal JsonObject Access => Skill.GetObject("access");
+        internal bool ReturnsAsset(string name) => Skill.GetArray("assetResults").Any(value => JsonValues.GetText(value) == name);
+    }
+
+    internal static IEnumerable<Binding> Bindings(PluginPackage package)
+    {
+        var services = package.Manifest.GetObject("actions").GetObject("services");
+        foreach (var skill in package.Manifest.GetArray("skills").OfType<JsonObject>())
+        {
+            if (!Public(skill)) continue;
+            var (owner, id) = PluginRpc.Parse(skill.GetString("service"));
+            if (owner != package.PackageName || services[id] is not JsonObject service)
+                throw new InvalidDataException("Skill must bind a local Action service.");
+            yield return new(skill, id, service);
+        }
+    }
 
     internal static JsonObject? Service(PluginPackage package, string id) =>
         package.Manifest.GetArray("skills").OfType<JsonObject>().SingleOrDefault(skill =>

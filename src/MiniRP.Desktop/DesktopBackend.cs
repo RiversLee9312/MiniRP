@@ -43,7 +43,7 @@ internal sealed class DesktopBackend : IAsyncDisposable
     {
         cancellation.ThrowIfCancellationRequested();
         var operation = command.GetString("op");
-        var id = (operation is "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or "asset_pull"
+        var id = (operation is "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or "chat_avatar_open" or "asset_pull"
             ? "asset:" : "query:") + Guid.NewGuid().ToString("N");
         var completion = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         queries[id] = completion;
@@ -114,7 +114,7 @@ internal sealed class DesktopBackend : IAsyncDisposable
             if (kind == "error" && delivered) return true;
         }
         // A turn may fail after its submission query returned message_accepted.
-        return query && kind is ("chat_search" or "transcript_page" or "preset_activity" or "ensemble_archive" or
+        return query && kind is ("chat_search" or "transcript_page" or "conversation_details" or "preset_activity" or "ensemble_archive" or
             "ensemble_member_trace" or "ensemble_presence_updated" or "memory" or "models" or "models_error" or
             "model_effort_levels" or "plugin_page" or "plugin");
     }

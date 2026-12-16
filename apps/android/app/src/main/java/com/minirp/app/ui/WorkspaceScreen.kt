@@ -86,15 +86,14 @@ internal fun WorkspaceScreen(
         return true
     }
     fun closePanel(): Boolean = exitAgentPage(false)
-    var editTitle by rememberSaveable { mutableStateOf(false) }
     var modelPicker by rememberSaveable { mutableStateOf<AgentRole?>(null) }
     var tierPicker by rememberSaveable { mutableStateOf<AgentModelTier?>(null) }
     var language by rememberSaveable { mutableStateOf(false) }
     val screens = rememberSaveableStateHolder()
     val drawer = rememberDrawerState(DrawerValue.Closed)
-    val showPresetHints = state.ready && state.preset.isNotBlank() && !state.presetSetupPending &&
+    val showPresetHints = state.ready && state.preset.isNotBlank() && !state.presetSetupPending && !state.presetUpgradeRequired &&
         !state.busy && !state.preparing && activePanel.isBlank() && drawer.isClosed &&
-        modelPicker == null && tierPicker == null && !editTitle
+        modelPicker == null && tierPicker == null
     val homeHint: (() -> Unit)? =
         if (showPresetHints && isChat && state.chatId.isBlank() && !state.presetHomeHintSeen)
             ({ model.markPresetHintSeen(inChat = false) }) else null
@@ -105,8 +104,16 @@ internal fun WorkspaceScreen(
     fun open(route: AppRoute, from: NavBackStackEntry? = null) {
         navigation.pushPage(route, from)
     }
+    val upgradePrompt = rememberSaveable(state.preset) { mutableStateOf(false) }
+    val reviewUpgrade = {
+        if (state.canEnterPresetEditor) {
+            upgradePrompt.value = !state.presetUpgradePaused
+            model.openPresetEditor(onFailure = { upgradePrompt.value = false })
+        }
+    }
     val context = LocalContext.current
     val archives = rememberArchivePicker(model)
+    ExportProgressDialog(model)
     val assetDownloader = rememberAssetDownloader(model, snackbars)
     val actions =
         remember(context, navigation) { ActionsRouter(context, { open(it) }) { language = true } }
@@ -146,7 +153,7 @@ internal fun WorkspaceScreen(
         AgentPanelPage(
             role, entry, destination == entry, showTranscript, state, model, navigation, homePreset,
             assetDownloader, screens, modelPicker, { modelPicker = it }, archives, library, snackbars,
-            ::dismissKeyboard, ::exitAgentPage, { open(AppRoute.Settings) },
+            ::dismissKeyboard, ::exitAgentPage, { open(AppRoute.Settings) }, upgradePrompt,
         )
     }
     WorkspaceDrawer(
@@ -192,10 +199,11 @@ internal fun WorkspaceScreen(
                         state, model, navigation, entry, destination == entry, isChat, homePreset, drawer,
                         background, screens, assetDownloader, avatarImages, environmentQuestion, homeHint,
                         chatHint, modelPicker, { modelPicker = it }, archives, agentPage,
-                        openPanel = { panel = it }, rename = { editTitle = true }, share = { roomShare = true },
+                        openPanel = { panel = it }, share = { roomShare = true },
                         showSubagents = { showSubagents = true }, showCopilotLog = ::showCopilotLog,
                         pauseAction = roomPauseAction, onActivityHeight = { roomActivityHeight.intValue = it },
                         openDebug = ::debugCharacter.takeIf { state.professionalMode }, onClosePreset = ::closePanel,
+                        reviewUpgrade = reviewUpgrade,
                         snackbar = { if (activePanel.isBlank()) roomSnackbar(entry) },
                     )
                 }
@@ -212,14 +220,19 @@ internal fun WorkspaceScreen(
                 }
                 page<AppRoute.ArchivedChat> { entry ->
                     val route = entry.toRoute<AppRoute.ArchivedChat>()
+                    val details = rememberDetailsActions(state.professionalMode, route) { block, _ ->
+                        model.conversationDetails("archive", block, route.id)
+                    }
                     PageScaffold(
                         drawBehindNavigation = true,
-                        topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.chat) }, backFrom(entry)) },
+                        topBar = { EnsembleMemberToolbar(route.name.ifBlank { stringResource(R.string.chat) }, backFrom(entry),
+                            details = details) },
                         snackbarHost = { roomSnackbar(entry) },
                     ) {
                         if (state.preset == route.preset && state.chatId == route.room) {
                             ArchivedChatHistory(
                                 load = { before -> model.roomActions.archivedHistory(route.preset, route.room, route.id, before) },
+                                onReplyDetails = details?.reply,
                                 loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
                                 displayAssets = remember(route, model, assetDownloader) {
                                     DisplayAssets(model, assetDownloader, route.preset, route.room, route.id)
@@ -247,12 +260,21 @@ internal fun WorkspaceScreen(
                             subtitle = name,
                             snackbarHost = { roomSnackbar(entry) },
                             load = { model.roomActions.memberTrace(room, participant) },
+                            details = rememberDetailsActions(state.professionalMode, room to participant) { block, _ ->
+                                model.conversationDetails("member", block, participant = participant)
+                            },
+                            workerDetails = model.workerDetails(state.professionalMode, participant),
                             active = state.ensembleActivity.any { it.participant == participant },
                             displayAssets = DisplayAssets(model, assetDownloader, state.preset, room),
                         )
                     }
                 }
             }
+            WorkspaceBubbles(model, state,
+                visible = isConversation && drawer.isClosed && activePanel.isBlank() && environmentQuestion == null,
+                showing = if (active?.hasRoute<AppRoute.EnsembleChat>() == true) state.ensembleChatId else "",
+                open = { open(AppRoute.EnsembleChat(state.chatId, it), destination) },
+            )
             WorkspaceCopilotWindow(
                 state, model, navigation, destination, copilotSurface, drawer.isClosed && activePanel.isBlank() && environmentQuestion == null,
                 copilotOpenedThisVisit, { copilotOpenedThisVisit = true }, pendingCopilotHint, { pendingCopilotHint = "" },
@@ -262,10 +284,10 @@ internal fun WorkspaceScreen(
         }
     }
     WorkspaceConversationOverlays(
-        state, model, archives, assetDownloader, roomShare, copilotLog, editTitle,
+        state, model, archives, assetDownloader, roomShare, copilotLog,
         showSubagents && isConversation && activePanel.isBlank(),
         dismissShare = { roomShare = false }, dismissLog = { copilotLog = null },
-        dismissTitle = { editTitle = false }, dismissSubagents = { showSubagents = false },
+        dismissSubagents = { showSubagents = false },
     )
     WorkspaceModelAssignment(
         state, model, modelPicker, tierPicker, dismiss = { modelPicker = null; tierPicker = null },

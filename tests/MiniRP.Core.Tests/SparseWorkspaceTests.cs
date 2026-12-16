@@ -8,7 +8,98 @@ namespace MiniRP.Core.Tests;
 public sealed class SparseWorkspaceTests
 {
     [TestMethod]
-    public void MaintenanceKeepsLiveBranchAndTrashedChunksAndSkipsIncompleteScans()
+    public async Task PresetForkPublishesOnlyFullyVerifiedWorkspaceChunks()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var workspace = new Workspace(root.FullName);
+            workspace.UsePreset(workspace.InitialPreset().Id);
+            var target = WorkspaceIds.New();
+            var version = ConversationVersions.VersionRoot(workspace, JsonValues.NewId());
+            Directory.CreateDirectory(version);
+            var database = Path.Combine(version, "preset.sqlite");
+            var chunks = new JsonObject();
+            var bytes = new byte[AgentContainer.Chunk];
+            for (var index = 0; index < 2; index++)
+            {
+                bytes[0]++;
+                var hash = AgentContainer.Hash(bytes);
+                chunks[index.ToString()] = hash;
+                if (index == 1) bytes[0]++;
+                await AgentContainer.WriteChunk(AgentContainer.Blob(root.FullName, workspace.PresetId, hash), bytes, default);
+            }
+            var state = new JsonObject { ["version"] = 3, ["image"] = new string('0', 64),
+                ["bytes"] = 512L * 1024 * 1024, ["chunks"] = chunks };
+            var article = ResearchLibrary.Utf8.GetBytes(new string('a', 16383) + "🌏");
+            var digest = ResearchAssets.Hash(article);
+            var revision = new JsonObject { ["hash"] = digest, ["metadata"] = new JsonObject { ["title"] = "Article" } };
+            var url = "minirp://assets/minirp.base/research-" + Guid.NewGuid().ToString("N");
+            var research = new JsonObject { [ResearchAssets.Index] = new JsonObject { [url] = revision } };
+            using (var db = new MemoryDb(database))
+            {
+                db.Write(AgentContainer.StateKey, JsonValues.Serialize(state), internalWrite: true);
+                db.Write(PresetResearch.StateKey, JsonValues.Serialize(research), internalWrite: true);
+            }
+            var config = (JsonObject)workspace.Config.DeepClone();
+            config["id"] = target;
+            var blocks = new JsonArray(new JsonObject { ["asset_links"] = new JsonObject
+            {
+                [url] = new JsonObject { ["research"] = revision.DeepClone() },
+                [url[..^1] + (url[^1] == '0' ? "1" : "0")] = new JsonObject(),
+                [url[..^2] + (url[^2] == '0' ? "10" : "00")] = null
+            }, ["version"] = JsonValues.NewId() });
+            Task Fork(CancellationToken ct) => WorkspaceTransfer.PublishPresetFork(workspace, version, config,
+                blocks, new JsonObject { ["text"] = "retry" }, ct);
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Fork(default));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => Fork(new CancellationToken(true)));
+            Assert.IsFalse(Directory.Exists(Path.Combine(root.FullName, AgentContainer.Storage, target)));
+            var source = AgentContainer.Blob(root.FullName, workspace.PresetId, chunks.GetString("1"));
+            using (var oversized = File.OpenWrite(source)) oversized.SetLength(AgentContainer.MaxChunkFileBytes + 1L);
+            var tooLarge = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Fork(default));
+            StringAssert.Contains(tooLarge.Message, "too large");
+            var prior = JsonValues.NewId();
+            var priorRoot = ConversationVersions.VersionRoot(workspace, prior);
+            Directory.CreateDirectory(priorRoot);
+            var legacy = (JsonObject)state.DeepClone();
+            legacy["version"] = 2;
+            using (var old = new MemoryDb(Path.Combine(priorRoot, "preset.sqlite")))
+                old.Write(AgentContainer.StateKey, JsonValues.Serialize(legacy), internalWrite: true);
+            blocks.AddNode(new JsonObject { ["version"] = prior });
+            var conflict = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Fork(default));
+            StringAssert.Contains(conflict.Message, "Conflicting workspace block sizes");
+            blocks.RemoveAt(1);
+            Assert.IsFalse(Directory.Exists(Path.Combine(root.FullName, AgentContainer.Storage, target)));
+            File.Delete(source);
+            bytes[0]--;
+            await AgentContainer.WriteChunk(source, bytes, default);
+            var session = SessionFiles.PresetDirectory(workspace.Root, target);
+            Assert.IsFalse(Directory.Exists(session));
+            await Assert.ThrowsAsync<IOException>(() => Fork(default));
+            Assert.IsFalse(Directory.Exists(session));
+            new ResearchLibrary(workspace.Root, workspace.PresetId).Store(digest, article, revision);
+            var occupied = new JsonObject { ["id"] = target, ["name"] = "existing" };
+            PresetLibrary.Write(workspace.Root, target, occupied);
+            await Assert.ThrowsAsync<IOException>(() => Fork(default));
+            Assert.IsTrue(JsonNode.DeepEquals(occupied, PresetLibrary.Read(workspace.Root, target)));
+            Assert.IsFalse(Directory.EnumerateFiles(session).Any());
+            Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(root.FullName, AgentContainer.Storage, target)).Any());
+            Assert.IsFalse(File.Exists(ResearchLibrary.Location(workspace.Root, target)));
+            File.Delete(PresetLibrary.Location(workspace.Root, target));
+            await Fork(default);
+            var copied = new ResearchLibrary(workspace.Root, target);
+            CollectionAssert.AreEqual(article, copied.Read(digest));
+            Assert.AreEqual("Article", copied.Metadata(revision, default).GetString("title"));
+            Assert.IsTrue(JsonNode.DeepEquals(config, PresetLibrary.Read(workspace.Root, target)));
+            Assert.AreEqual("retry", JsonValues.ParseObject(AtomicFile.Read(Path.Combine(session, "draft.json"))).GetString("text"));
+            foreach (var hash in AgentContainer.References(state))
+                await AgentContainer.ValidateChunk(AgentContainer.Blob(root.FullName, target, hash), hash, default, bytes.Length);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task MaintenanceKeepsLiveBranchAndTrashedChunksAndSkipsIncompleteScans()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -35,18 +126,33 @@ public sealed class SparseWorkspaceTests
             var live = Reference('a', $"conversations/{preset}/agents/chat.sqlite");
             var branch = Reference('b', "versions/123456789012/env.sqlite");
             var trash = Reference('c', "trash/123456789012/agent.sqlite");
+            var compressed = Reference('f', "trash/123456789012/archive.sqlite");
+            var archived = Path.Combine(root.FullName, "trash", "123456789012", "archive.sqlite");
+            using (var input = File.OpenRead(archived))
+            using (var output = File.Create(archived + ".gz"))
+            using (var gzip = new GZipStream(output, CompressionLevel.Fastest)) input.CopyTo(gzip);
+            File.Delete(archived);
             var reused = Blob('d');
             var orphan = Blob('e');
+            // Identical bytes can be stored separately by two presets. Collect every unused copy.
+            var duplicate = AgentContainer.Blob(root.FullName, WorkspaceIds.New(), Path.GetFileName(orphan));
+            Directory.CreateDirectory(Path.GetDirectoryName(duplicate)!);
+            File.Copy(orphan, duplicate);
+            File.SetLastWriteTimeUtc(duplicate, old);
+            using (var empty = new MemoryDb(Path.Combine(root.FullName, "conversations", "empty.sqlite")))
+                empty.Write("note", "No container state");
             var other = Blob('x');
             var broken = Path.Combine(root.FullName, "conversations", "broken.sqlite");
             using (var db = new MemoryDb(broken)) db.Write(AgentContainer.StateKey, "{}", internalWrite: true);
-            ConversationStorage.Maintain(root.FullName, default);
+            await StorageMaintenance.Run(root.FullName, default);
             Assert.IsTrue(File.Exists(orphan));
             File.Delete(broken);
             Assert.IsTrue(AgentContainer.ReuseBlob(reused));
-            ConversationStorage.Maintain(root.FullName, default);
+            await StorageMaintenance.Run(root.FullName, default);
             Assert.IsFalse(File.Exists(orphan));
-            foreach (var file in new[] { live, branch, trash, reused, other }) Assert.IsTrue(File.Exists(file));
+            Assert.IsFalse(File.Exists(duplicate));
+            Assert.IsTrue(File.Exists(Path.Combine(root.FullName, "trash", "123456789012.zip")));
+            foreach (var file in new[] { live, branch, trash, compressed, reused, other }) Assert.IsTrue(File.Exists(file));
         }
         finally { root.Delete(true); }
     }

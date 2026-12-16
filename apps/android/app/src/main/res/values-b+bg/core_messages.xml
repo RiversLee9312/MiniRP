@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Изберете поддържан агент и въведете до 16 000 знака.</string>
     <string name="core_error_empty_message">Въведете текст или добавете поддържани прикачени файлове.</string>
     <string name="core_error_copilot_unavailable">Copilot в момента не е наличен.</string>
+    <string name="core_error_room_paused">Възобновете стаята, преди да изпратите друго съобщение.</string>
     <string name="core_error_interaction_unavailable">Интерактивният отговор вече не е наличен.</string>
     <string name="core_error_interaction_size">Данните на интерактивния отговор са прекалено големи.</string>
     <string name="core_error_preset_setup">Завършете предварителната настройка с PresetAgent, преди да започнете чат.</string>

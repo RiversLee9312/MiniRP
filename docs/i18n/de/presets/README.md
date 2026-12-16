@@ -11,3 +11,7 @@ Unter „Vorlage erstellen“ fragt PresetAgent zuerst, was du erleben möchtest
 - [Gesprächsmodi und Räume](modes.md) vergleicht Einzelfigur, Ensemble und Tischrollenspiel.
 - [Agentensuche](search.md) erläutert beide Aufgabenverteilungen und die Suchanweisungen der einzelnen Agenten.
 - [Welt und Plugins verbinden](workflows.md) zeigt, wie Gespräche, Ereignisse, Regeln und Zustandskarten zusammenspielen.
+
+- [Eine Vorlage mit dem Nutzer erstellen](preset-creation.md)
+
+- [Natürlich wirkende Rollenspieldialoge schreiben](roleplay-dialogue.md)

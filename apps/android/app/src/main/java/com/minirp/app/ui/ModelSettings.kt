@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 import kotlinx.coroutines.CancellationException
@@ -50,7 +49,7 @@ internal fun ModelsScreen(
         ModelCatalogContent(state, model, provider, query, { query = it },
             { providerId = it; query = "" }, onProviders, catalogScroll, listModifier)
     }
-    ModelSettingsHelp(model, state.assigned(AgentRole.Chat))
+    ModelSettingsHelp(model, state.assigned(AgentRole.Chat), state.professionalMode)
 }
 
 @Composable
@@ -62,13 +61,20 @@ internal fun AgentModelsScreen(
     val tiersScroll = rememberLazyListState()
     val useTiers = state.modelAssignmentMode == AgentModelMode.Tiers
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        PrimaryTabRow(selectedTabIndex = if (useTiers) 0 else 1, modifier = Modifier.widthIn(max = ModelSettingsWidth)) {
+        val tabs: @Composable () -> Unit = {
             Tab(useTiers, { model.setAgentModelMode(AgentModelMode.Tiers) },
                 text = { Text(stringResource(R.string.models_by_tier), textAlign = TextAlign.Center) },
                 modifier = Modifier.testTag("agent-models-by-tier"))
             Tab(!useTiers, { model.setAgentModelMode(AgentModelMode.Roles) },
                 text = { Text(stringResource(R.string.models_by_role), textAlign = TextAlign.Center) },
                 modifier = Modifier.testTag("agent-models-by-role"))
+        }
+        val selected = if (useTiers) 0 else 1
+        val tabWidth = Modifier.widthIn(max = ModelSettingsWidth)
+        if (largeSettingsText()) {
+            PrimaryScrollableTabRow(selectedTabIndex = selected, modifier = tabWidth, edgePadding = 12.dp, tabs = tabs)
+        } else {
+            PrimaryTabRow(selectedTabIndex = selected, modifier = tabWidth, tabs = tabs)
         }
         val listModifier = Modifier.weight(1f).widthIn(max = ModelSettingsWidth).fillMaxWidth().testTag("models-list")
         if (useTiers) {
@@ -77,7 +83,7 @@ internal fun AgentModelsScreen(
             ModelAssignments(state, onAssign, rolesScroll, listModifier)
         }
     }
-    ModelSettingsHelp(model, state.assigned(AgentRole.Chat))
+    ModelSettingsHelp(model, state.assigned(AgentRole.Chat), state.professionalMode)
 }
 
 @Composable
@@ -97,7 +103,7 @@ private fun ModelTierAssignments(
                 modifier = Modifier.testTag("agent-tier-${tier.id}"),
                 shapes = ListItemDefaults.segmentedShapes(index, AgentModelTier.entries.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                leadingContent = { Symbol(tier.symbol, size = 20) },
+                leadingContent = if (largeSettingsText()) null else ({ Symbol(tier.symbol, size = 20) }),
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (roleLabels.isNotBlank()) Text(roleLabels, style = MaterialTheme.typography.bodySmall)
@@ -141,7 +147,7 @@ private fun LazyListScope.modelAssignmentRows(roles: List<AgentRole>, state: Cha
                     if (!role.independentModel) R.string.select_model else R.string.media_description_off,
                 ))
             },
-            leadingContent = { Symbol(role.assignmentSymbol, size = 20) },
+            leadingContent = if (largeSettingsText()) null else ({ Symbol(role.assignmentSymbol, size = 20) }),
             trailingContent = { Symbol("chevron_right") },
         ) { Text(stringResource(role.modelLabel)) }
     }
@@ -151,13 +157,13 @@ internal val AgentRole.assignmentSymbol: String
     get() = when (this) {
         AgentRole.Chat -> "chat_bubble"
         AgentRole.Search -> "search"
-        AgentRole.World -> "language"
+        AgentRole.World -> "public"
         AgentRole.Browser -> "browse"
         AgentRole.Preset -> "auto_stories"
         AgentRole.Plugin -> "extension"
         AgentRole.ImageDescription -> "image"
         AgentRole.AudioDescription -> "graphic_eq"
-        AgentRole.Embedding -> "search"
+        AgentRole.Embedding -> "schema"
     }
 
 @Composable
@@ -175,7 +181,7 @@ private fun ModelCatalogContent(
     var editingModel by rememberSaveable(provider?.id) { mutableStateOf<String?>(null) }
     var addingById by rememberSaveable(provider?.id) { mutableStateOf(false) }
     if (provider == null) {
-        Column(modifier.padding(ModelListPadding), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(modifier.verticalScroll(rememberScrollState()).padding(ModelListPadding), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Symbol("cloud", size = 28) }
@@ -226,30 +232,37 @@ private fun ModelCatalogContent(
         }
         if (models.isEmpty() && !catalog.loading && catalog.error == null) {
             item(key = "catalog-empty", contentType = "message") {
-                ModelMessage(stringResource(R.string.no_models), if (query.isBlank()) "smart_toy" else "search")
+                ModelMessage(stringResource(R.string.no_models), if (query.isBlank()) "model_training" else "search")
             }
         }
         itemsIndexed(models, key = { _, choice -> "model:${provider.id}:${choice.id}" },
             contentType = { _, _ -> "catalog-model" }) { index, choice ->
             val checked = choice.id in configured
+            val stacked = largeSettingsText()
+            val actions: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (checked) {
+                        IconButton(onClick = { editingModel = choice.id }) {
+                            Symbol("settings", description = stringResource(R.string.model_settings))
+                        }
+                    }
+                    Switch(checked, onCheckedChange = null)
+                }
+            }
             SegmentedListItem(
                 checked = checked,
                 onCheckedChange = { model.enableModel(SavedModel(provider.id, choice), it) },
                 shapes = settingSwitchShapes(index, models.size),
                 colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.semantics { role = Role.Switch },
-                supportingContent = choice.id.takeUnless { it == choice.name }?.let { id -> { SecondaryLabel(id) } },
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (checked) {
-                            IconButton(onClick = { editingModel = choice.id }) {
-                                Symbol("settings", description = stringResource(R.string.model_settings))
-                            }
-                        }
-                        Switch(checked, onCheckedChange = null)
+                supportingContent = if (stacked || choice.id != choice.name) ({
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        if (choice.id != choice.name) Text(choice.id, Modifier.fillMaxWidth())
+                        if (stacked) actions()
                     }
-                },
-            ) { Text(choice.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }) else null,
+                trailingContent = if (stacked) null else actions,
+            ) { Text(choice.name) }
         }
     }
     if (addingById) {
@@ -289,15 +302,15 @@ private fun ModelProviderPicker(
             shapes = ListItemDefaults.segmentedShapes(0, 1),
             colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier.fillMaxWidth().testTag("model-provider-picker"),
-            leadingContent = { Symbol("cloud") },
+            leadingContent = if (largeSettingsText()) null else ({ Symbol("cloud") }),
             overlineContent = { Text(stringResource(R.string.provider_type)) },
             trailingContent = { DisclosureChevron(expanded) },
-        ) { Text(provider.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        ) { Text(provider.name) }
         DropdownMenu(expanded, { expanded = false }, Modifier.heightIn(max = 420.dp)) {
             providers.forEach { item ->
                 val active = provider.id == item.id
                 DropdownMenuItem(
-                    text = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    text = { Text(item.name) },
                     modifier = Modifier.semantics { this.selected = active },
                     onClick = {
                         expanded = false
@@ -336,8 +349,8 @@ internal fun ModelSearchField(query: String, onQueryChange: (String) -> Unit, mo
 }
 
 @Composable
-internal fun SecondaryLabel(text: String, maxLines: Int = 2) {
-    Text(text, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+internal fun SecondaryLabel(text: String) {
+    Text(text)
 }
 
 @Composable

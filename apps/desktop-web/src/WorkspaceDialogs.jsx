@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { send } from "./api.js";
+import { ChatSettingsDialog } from "./ChatAvatar.jsx";
 import { CopilotHistoryDialog } from "./CopilotWindow.jsx";
 import { EnsembleArchive, EnsembleTraceDialog, PresenceNoteDialog, RoomActivityDialog } from "./EnsembleRoom.jsx";
 import { Settings } from "./Settings.jsx";
@@ -13,6 +14,8 @@ export function WorkspaceDialogs({ dialog, workspace, settings, preferences, loc
   exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, contextSettingsTitle,
   editPrompt, config, context, role, confirmDelete }) {
   return <Surface>{dialog && <Fragment key={dialog.type}>
+      {dialog.type === "chatSettings" && dialog.preset === preset && dialog.chat === chat && dialog.conversation === conversation &&
+        <ChatSettingsDialog key={dialog.editorId} target={dialog} close={() => setDialog(current => current === dialog ? null : current)} t={t} />}
       {dialog.type === "presenceNote" && dialog.conversation === conversation && presenceScene &&
         <PresenceNoteDialog scene={presenceScene} submit={setPresence} close={closeDialog} t={t} />}
       {dialog.type === "subagents" && dialog.key === transcriptKey &&
@@ -43,8 +46,8 @@ export function WorkspaceDialogs({ dialog, workspace, settings, preferences, loc
           </div>
         </Modal>}
       {dialog.type === "copilotHistory" && dialog.chat === chat && copilotInput && (!dialog.trace || preferences.professionalMode) &&
-        <CopilotHistoryDialog key={JSON.stringify([chat, dialog.trace, locale])} trace={dialog.trace} close={closeDialog}
-          branch={loadedEnsemble ? (block, mode, scene) => { closeDialog(); branch(block, mode, scene); } : undefined}
+        <CopilotHistoryDialog key={JSON.stringify([chat, dialog.trace, locale])} trace={dialog.trace} close={closeDialog} scenes={workspace.ensemble}
+          branch={loadedEnsemble ? (...args) => { closeDialog(); return branch(...args); } : undefined}
           {...{ scope, locale, dark, theme, t }} />}
       {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t, subscribeModelHelp }}
         initialPage={dialog.page} setPreferences={savePreferences} close={closeDialog} update={saveSettings}

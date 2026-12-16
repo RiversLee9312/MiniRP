@@ -106,6 +106,7 @@ public sealed partial class Engine
     private void OpenPresetEditor(string request, bool created = false, bool selected = false)
     {
         EnsurePresetSession();
+        ReconcilePausedInput("preset");
         lock (presetTraceGate)
         {
             var history = WebHistory ? new JsonObject() : null;
@@ -116,6 +117,7 @@ public sealed partial class Engine
                 ["created"] = created,
                 ["selected"] = selected,
                 ["preset"] = Workspace.PresetId,
+                ["upgrade_required"] = Workspace.UpgradeRequired,
                 ["config"] = Workspace.Config.DeepClone(),
                 ["draft"] = presetConversation!.Draft?.DeepClone(),
                 ["blocks"] = transcriptProjection.ProjectPreset(Workspace, presetConversation!, history)
@@ -128,8 +130,9 @@ public sealed partial class Engine
 
     private void EmitRunRecovery(string role)
     {
-        var pending = sessions.TryGetValue(role, out var session) && InteractiveRun.IsPending(session);
-        Emit(new() { ["kind"] = "run_recovery", ["agent"] = role, ["available"] = pending,
+        var pending = sessions.TryGetValue(role, out var session) ? InteractiveRun.Read(session) : null;
+        Emit(new() { ["kind"] = "run_recovery", ["agent"] = role, ["available"] = pending != null,
+            ["preset_upgrade"] = pending?.Plan.GetBoolean("preset_upgrade") == true, ["failure"] = pending?.Plan["failure"]?.DeepClone(),
             ["preset"] = Workspace.PresetId, ["chat"] = role == "preset" ? "" : Workspace.ChatId });
     }
 
@@ -137,6 +140,8 @@ public sealed partial class Engine
     {
         var cleaned = (JsonObject)block.DeepClone();
         RemoveDeliveryMetadata(cleaned);
+        cleaned.Remove("_measurement");
+        cleaned.Remove("_request_block");
         cleaned.Remove(RunTraceJournal.Streaming);
         cleaned.Remove(RunTraceJournal.Position);
         cleaned.Remove(RunTraceJournal.Database);

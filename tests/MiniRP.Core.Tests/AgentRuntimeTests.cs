@@ -9,6 +9,119 @@ namespace MiniRP.Core.Tests;
 public sealed class AgentRuntimeTests
 {
     [TestMethod]
+    public async Task ForkKeepsCompletedReceiptsWithoutInheritingSubscriptionsOrLiveChildren()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            using var parent = TestAgentSession.Open("chat", Path.Combine(folder.FullName, "parent.sqlite"), model, _ => { });
+            var original = new AgentRun(parent, null);
+            using var cancel = new CancellationTokenSource();
+            var call = original.Start("job", "report", cancel, "turn", "ancestor");
+            var id = call.GetString("id");
+            var hook = new HookRequest(call.GetString("hook"));
+            Assert.AreEqual(id, (await original.OutboxStatus(new(null), default)).Single().Id);
+            await original.Watch(hook, default);
+            var result = new string('界', 30000);
+            original.Finish(call, "completed", result);
+            var preview = parent.PendingSteers().Single().Input.GetString("content");
+            StringAssert.Contains(preview, "result_truncated");
+            Assert.IsTrue(preview.Length < result.Length);
+            var done = WorkspaceIds.New();
+            var pending = WorkspaceIds.New();
+            AgentRun.RegisterChild(parent.Db, done);
+            AgentRun.CompleteChild(parent.Db, done, new() { ["role"] = "user", ["content"] = "complete" });
+            AgentRun.RegisterChild(parent.Db, pending);
+            parent.Db.WriteInternal((SessionNotifications.NotificationPrefix + "run-" + done, null));
+            var path = Path.Combine(folder.FullName, "fork.sqlite");
+            parent.Db.SnapshotSession(path, branchHistory: true);
+            AgentRun.CompleteChild(parent.Db, pending, new() { ["content"] = "future" });
+            using var child = TestAgentSession.Open("chat", path, model, _ => { });
+            var fork = new AgentRun(child, null);
+            var inbox = await fork.InboxStatus(new(), default);
+            Assert.AreNotEqual(original.SessionId, inbox.Session);
+            Assert.AreEqual(0, inbox.Watches.Length);
+            Assert.AreEqual(0, (await fork.OutboxStatus(new(null), default)).Length);
+            var receipt = (await fork.OutboxStatus(new(id), default)).Single();
+            Assert.AreEqual(result, receipt.Result);
+            Assert.AreEqual(original.Id, receipt.Run);
+            Assert.AreEqual("ancestor", receipt.ParentToolCallId);
+            Assert.IsFalse((await fork.CancelCall(new(id), default)).Requested);
+            var childHook = new HookRequest(AgentRun.HookPrefix + "run-" + done);
+            for (var i = 0; i < 2; i++)
+            {
+                await fork.Watch(childHook, default);
+                await fork.Watch(hook, default);
+            }
+            inbox = await fork.InboxStatus(new(), default);
+            CollectionAssert.AreEquivalent(new[] { "tool-" + id, "run-" + done }, inbox.Pending.Select(n => n.Id).ToArray());
+            CollectionAssert.AreEquivalent(new[] { hook.Hook, childHook.Hook }, inbox.Watches);
+            Assert.IsFalse((await fork.Unwatch(childHook, default)).Watching);
+            SessionNotifications.Discard(child.Db, "run-" + done);
+            await fork.Watch(childHook, default);
+            Assert.AreEqual(1, (await fork.InboxStatus(new(), default)).Pending.Length);
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
+                fork.Watch(new(AgentRun.HookPrefix + "run-" + pending), default));
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => fork.OutboxStatus(new("unknown"), default));
+            cancel.Cancel();
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fork.Unwatch(hook, cancel.Token));
+            Assert.AreEqual(2, (await fork.InboxStatus(new(), default)).Watches.Length);
+            Assert.AreEqual(1, (await original.InboxStatus(new(), default)).Watches.Length);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    public void PausedForkRecoversToolBatchBeforeSelectingInputWithoutParentHooks()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            using var token = new CancellationTokenSource();
+            using var parent = TestAgentSession.Open("chat", Path.Combine(folder.FullName, "parent.sqlite"), model, _ => { });
+            var turn = InteractiveRun.Create(parent, "Original", "Original", "user", new(), false, false, null);
+            turn.Begin();
+            var run = new AgentRun(parent, null);
+            var frame = JsonValues.ParseObject("""
+                {"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"deferred","arguments":"{}"}},
+                 {"id":"b","type":"function","function":{"name":"saved","arguments":"{}"}}]}
+                """);
+            run.BeginBatch(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Original" }, frame),
+                "", new(), [turn.Delivery]);
+            var slow = run.Start("a", "deferred", token);
+            run.Defer(slow);
+            run.Finish(run.Start("b", "saved", token), "completed", "saved-once");
+            var version = Path.Combine(folder.FullName, "versions", JsonValues.NewId(), "chat.sqlite");
+            Directory.CreateDirectory(Path.GetDirectoryName(version)!);
+            ConversationStorage.Capture(parent.Db, version, paused: true);
+            run.Finish(slow, "completed", "parent-only");
+            var path = Path.Combine(folder.FullName, "child.sqlite");
+            ConversationVersions.Restore(version, path);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                using var child = TestAgentSession.Open("chat", path, model, _ => { });
+                var resumed = new AgentRun(child, null, () =>
+                {
+                    Assert.IsTrue(InteractiveRun.Read(child)!.InputDelivered);
+                    return default;
+                });
+                var history = AgentSession.ReadHistory(child.Db);
+                Assert.AreEqual(4, history.Count);
+                Assert.AreEqual("saved-once", history.Single(item => item.GetString("tool_call_id") == "b").GetString("content"));
+                var result = history.Single(item => item.GetString("tool_call_id") == "a").GetString("content");
+                StringAssert.Contains(result, "Check its effects");
+                Assert.IsFalse(result.Contains(AgentRun.HookPrefix));
+                Assert.IsFalse(child.PendingSteers().Any());
+                resumed.End("completed");
+            }
+            Assert.AreEqual(1, parent.PendingSteers().Count());
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
     public void ReopeningAfterToolCompletionRecoversOneResultForEveryCall()
     {
         var folder = Path.Combine(Path.GetTempPath(), "minirp-outbox-" + WorkspaceIds.New());
@@ -169,8 +282,8 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual("Done.", (await session.Run("Shared instructions.", "Start", CancellationToken.None)).GetString("content"));
         Assert.AreEqual(2, bodies.Count);
         string[] ToolsIn(JsonObject request) => request.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolsIn(bodies[0]));
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolsIn(bodies[1]));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, ToolsIn(bodies[0]));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, ToolsIn(bodies[1]));
         Assert.IsTrue(ExtensionTestFixtures.OffersInBody(bodies[0], "replace_catalog"));
         Assert.IsFalse(ExtensionTestFixtures.OffersInBody(bodies[1], "replace_catalog"));
         Assert.IsTrue(ExtensionTestFixtures.OffersInBody(bodies[1], "read_updated_catalog"));
@@ -184,7 +297,7 @@ public sealed class AgentRuntimeTests
     [TestMethod]
     public async Task DuplicateCodeArgumentsAreRejectedWithoutEndingTheTurn()
     {
-        const string tool = "chat_send";
+        const string tool = "chatSend";
         const string duplicate = """{"code":"first","code":"second"}""";
         var events = new List<JsonObject>();
         var attempts = 0;
@@ -213,7 +326,7 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual("Turn continued.", (await session.Run("Shared instructions.", "Start", CancellationToken.None)).GetString("content"));
         Assert.AreEqual(2, attempts);
         Assert.AreEqual("invalid_arguments", JsonValues.ParseObject(result).GetString("code"));
-        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start" && item.GetString("name") != "activate_skill"));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "tool_start" && item.GetString("name") != "activateSkill"));
         Assert.IsFalse(events.Any(item => item.GetString("kind") == "error"));
         Assert.IsNull(ToolPresentation.Render("root = Text($data)", "Fixture", tool, ToolPresentation.Arguments,
             """{"message":{"text":"first","text":"second"}}"""));
@@ -254,17 +367,17 @@ public sealed class AgentRuntimeTests
             var delta = requests.Count switch
             {
                 1 => new JsonObject { ["tool_calls"] = new JsonArray(
-                    Program("too_soon", """return await inspect_skill("fixture");"""),
-                    Program("unknown", """return await inspect_skill("unknown");"""),
-                    ExtensionTestFixtures.CodeCall("activate_skill", new() { ["names"] = new JsonArray("fixture") }, id: "activate")) },
+                    Program("too_soon", """return await api.Skills.inspect("fixture");"""),
+                    Program("unknown", """return await api.Skills.inspect("unknown");"""),
+                    ExtensionTestFixtures.CodeCall("activateSkill", new() { ["names"] = new JsonArray("fixture") }, id: "activate")) },
                 2 => new JsonObject { ["tool_calls"] = new JsonArray(
-                    Program("allowed", "return await skills.fixture.owned_tool();"),
+                    Program("allowed", "return await (await api.Skills.open('fixture')).owned_tool();"),
                     new JsonObject { ["id"] = "not_offered", ["type"] = "function", ["function"] = new JsonObject
                         { ["name"] = "owned_tool", ["arguments"] = "{}" } },
                     new JsonObject { ["id"] = "malformed", ["type"] = "function",
                         ["function"] = new JsonObject { ["name"] = "exec", ["arguments"] = "{\"code\":" } },
-                    Program("timeout", """return await skills.fixture.owned_tool({mode:"timeout"});"""),
-                    Program("reported", """return await skills.fixture.owned_tool({mode:"reported"});""")) },
+                    Program("timeout", """return await (await api.Skills.open('fixture')).owned_tool({mode:"timeout"});"""),
+                    Program("reported", """return await (await api.Skills.open('fixture')).owned_tool({mode:"reported"});""")) },
                 _ => new JsonObject { ["content"] = "Done." }
             };
             var reply = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = delta }) };
@@ -277,8 +390,8 @@ public sealed class AgentRuntimeTests
         string[] ToolNames(int request) => requests[request].GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
         string Response(string id) => requests[2].GetArray("messages").Single(item => item.GetString("tool_call_id") == id).GetString("content");
         JsonObject Diagnostic(string id) => JsonValues.ParseObject(Response(id)).GetObject("diagnostic");
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolNames(0));
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, ToolNames(1));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, ToolNames(0));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, ToolNames(1));
         StringAssert.Contains(Response("too_soon"), "Activate the skill before inspecting");
         StringAssert.Contains(Response("not_offered"), "tool_unavailable");
         Assert.AreEqual("script_error", Diagnostic("unknown").GetString("code"));
@@ -290,7 +403,7 @@ public sealed class AgentRuntimeTests
         Assert.AreEqual("fixture_rejected", Diagnostic("reported").GetString("code"));
         Assert.AreEqual(1, executions);
         Assert.AreEqual(1, activations);
-        CollectionAssert.AreEqual(new[] { "activate_skill", owned, owned, owned }, events.Where(item => item.GetString("kind") == "tool_start")
+        CollectionAssert.AreEqual(new[] { "activateSkill", owned, owned, owned }, events.Where(item => item.GetString("kind") == "tool_start")
             .Select(item => item.GetString("name")).ToArray());
         var start = events.Single(item => item.GetString("name") == owned && item.GetString("kind") == "tool_start" &&
             item.GetString("arguments") == "{}");
@@ -517,7 +630,7 @@ public sealed class AgentRuntimeTests
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]
-    public async Task DurableSteerCanRunBeforeAnOutstandingToolCompletes(bool subagentReply, bool synchronousTool)
+    public async Task DurableSteerWaitsForTheDeclaredToolResult(bool subagentReply, bool synchronousTool)
     {
         using var scripts = new PluginScripts();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -562,31 +675,22 @@ public sealed class AgentRuntimeTests
             using var worker = TestAgentSession.Open("search", ":memory:",
                 new(port, () => new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture")), _ => { });
             var tool = new AgentSkill.Turn([session.RepliesFrom(worker)]);
-            var receipt = await tool.Invoke("send_message", new() { ["to"] = "ChatAgent", ["text"] = message }, deadline.Token);
+            var receipt = await tool.Invoke("sendMessage", new() { ["to"] = "ChatAgent", ["text"] = message }, deadline.Token);
             Assert.IsTrue(receipt.GetBoolean("accepted"));
             Assert.AreEqual("ChatAgent", receipt.GetString("to"));
         }
         else session.QueueSteer("fixture-steer", new() { ["role"] = "user", ["content"] = message });
-        await processed.Task.WaitAsync(deadline.Token);
         Assert.IsFalse(turn.IsCompleted);
+        Assert.HasCount(1, requests);
+        resume.TrySetResult();
+        await processed.Task.WaitAsync(deadline.Token);
+        await turn.WaitAsync(deadline.Token);
+        Assert.HasCount(3, requests);
         Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains(message, StringComparison.Ordinal)));
         if (subagentReply) Assert.IsTrue(requests[1].Any(input => input.GetString("content").Contains("SearchAgent", StringComparison.Ordinal)));
-        var pending = requests[1].Single(message => message.GetString("tool_call_id") == "work");
-        Assert.AreEqual("pending", JsonValues.ParseObject(pending.GetString("content")).GetString("status"));
+        var result = requests[1].Single(message => message.GetString("tool_call_id") == "work");
+        Assert.AreEqual(output, result.GetString("content"));
         Assert.IsTrue(requests[2].Any(item => item.GetString("tool_call_id") == "fast" && JsonValues.GetText(JsonNode.Parse(item.GetString("content"))) == "917"));
-        StringAssert.StartsWith(JsonValues.ParseObject(pending.GetString("content")).GetString("hook"), AgentRun.HookPrefix);
-        resume.TrySetResult();
-        await turn.WaitAsync(deadline.Token);
-        Assert.AreEqual(4, requests.Count);
-        var notice = requests[3].Select(item => item.GetString("content"))
-            .Single(content => content.StartsWith("Background tool completed.", StringComparison.Ordinal));
-        var notification = JsonValues.ParseObject(notice[(notice.IndexOf('\n') + 1)..]);
-        Assert.IsTrue(notification.GetBoolean("result_truncated"));
-        var preview = notification.GetString("result");
-        StringAssert.Contains(preview, "Completed fixture work.");
-        StringAssert.Contains(preview, "outbox_status");
-        Assert.IsTrue(preview.Length < output.Length);
-        Assert.AreEqual(output, JsonValues.ParseObject(session.Db.Get(AgentRun.Calls + notification.GetString("id"))!).GetString("result"));
         Assert.IsFalse(session.PendingSteers().Any());
     }
 

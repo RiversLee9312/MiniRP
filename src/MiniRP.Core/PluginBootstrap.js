@@ -4,6 +4,7 @@
     const stringify = JSON.stringify.bind(JSON);
     const freeze = Object.freeze;
     const Bytes = Uint8Array;
+    const wire = createBinaryCodec();
     const Stream = ReadableStream;
     const slice = Function.call.bind(Bytes.prototype.slice);
     const reader = Function.call.bind(Stream.prototype.getReader);
@@ -21,10 +22,11 @@
             const id = ++nextId;
             pending.set(id, { resolve, reject });
             flowRequests.push({ id, url, mode, reader });
-        }));
+        }), wire.decode);
         const assetHandles = new WeakMap();
         const hostFailures = new WeakMap();
         const requests = [];
+        const libraryTransactions = new Set();
         let state = { done: false };
         let output;
         let remainder;
@@ -86,51 +88,63 @@
         return freeze({
             start(payload) {
                 const info = parse(payload);
-                const storage = createStorageApi(call);
+                const storage = createStorageApi(call, libraryTransactions);
                 const groups = freeze({
                     skills: freeze({
                         list: () => call("skills.list", {}),
-                        async open(url) {
+                        async inspect(url) {
                             const info = (await call("skills.list", {})).find(item => item.url === url);
                             if (!info) throw new Error("Skill unavailable.");
+                            return info;
+                        },
+                        async open(url) {
+                            const info = await groups.skills.inspect(url);
                             if (url.startsWith("minirp://skills/minirp.api/")) return surface[info.name];
                             return groups.actions.stub(info.service);
                         }
                     }),
-                    storage: freeze({ ...storage.storage, workspace: () => call("storage.workspace", {}) }),
+                    storage: freeze({
+                        async getContainer(kind, scope) {
+                            if (kind === "plugin") return storage.storage.plugin(scope);
+                            if (kind === "workspace" && scope === undefined) return call("storage.workspace", {});
+                            throw new TypeError("Unknown container or unsupported scope.");
+                        },
+                        async getLibrary(kind, scope) {
+                            if (kind === "sessions") return call("storage.sessions", scope ?? {});
+                            if (kind !== "state" || !scope) throw new TypeError("Expected a scoped state Library.");
+                            const container = await storage.storage.plugin(scope);
+                            const file = await storage.containerFS.getFile(container, "state.library");
+                            return storage.containerFS.open(file, ["read", "write"]);
+                        },
+                    }),
                     workspace: freeze({
-                        shell: (container, command, options = {}) => call("workspace.shell", {
-                            container, command, seconds: options.seconds, memory_mib: options.memoryMiB,
-                        }),
+                        async shell(...args) {
+                            if (args.length !== 1 || !args[0] || typeof args[0] !== "object" || Array.isArray(args[0]))
+                                throw new TypeError("Workspace.shell expects one command object.");
+                            return call("workspace.shell", args[0]);
+                        },
                     }),
                     containerFS: storage.containerFS,
-                    library: storage.library,
+                    library: freeze({
+                        embed: storage.library.embed,
+                        async openDB(url, version, options = {}) {
+                            if (version !== undefined && (!Number.isSafeInteger(version) || version < 1))
+                                throw new TypeError("Expected a positive integer Library version.");
+                            return storage.library.open(url, { version, upgrade: options.upgrade });
+                        }
+                    }),
                     environment: freeze(info.environment),
-                    harness: bind("harness", ["getSessionInfo", "readSession", "readChat", "listPresets", "listChats", "listRooms", "readRoom", "createChat", "createRoom", "createPreset", "send", "steer", "insertSystemMessage", "createTemporarySession", "runTemporary", "closeTemporary", "renameChat", "renameRoom", "generateTitle", "getWorldDate", "setWorldDate", "branchChat", "generate"]),
-                    ...(info.development ? {
-                        development: bind("development", ["run"]),
-                        manual: bind("manual", ["read"]),
-                        subagents: bind("subagents", ["run"]),
-                        assetEdit: bind("assetEdit", ["binPatch", "textEdit"]),
-                        research: bind("research", ["request", "local", "normalize", "backend", "register", "registerAll", "cached",
-                            "recall", "selection", "metadata", "retain"]),
-                        assetView: freeze({
-                            grep: (args) => call("assetView.grep", args),
-                            rawGrep: (args) => call("assetView.rawGrep", args),
-                            present(url, resource) {
-                                const handle = resource === undefined ? undefined : assetHandles.get(resource);
-                                if (resource !== undefined && !handle) throw new TypeError("Expected an open codec output.");
-                                return call("assetView.present", { url, handle });
-                            },
-                        }),
-                    } : {}),
-                    network: bind("network", ["curl"]),
-                    picker: bind("picker", ["media", "file"]),
+                    assetView: freeze({
+                        present({ url, resource }) {
+                            const handle = resource === undefined ? undefined : assetHandles.get(resource);
+                            if (resource !== undefined && !handle) throw new TypeError("Expected an open codec output.");
+                            return call("assetView.present", { url, resource: handle });
+                        },
+                    }),
                     attachments: freeze({
                         open: ({ id }) => openContent("attachments.open", { id }),
                         ...(info.legacy ? bind("attachments", ["read"]) : {}),
                     }),
-                    secrets: bind("secrets", ["status", "authorize", "poll", "refresh", "request", "revoke"]),
                     hooks: freeze({
                         source(url) {
                             const service = info.services[url];
@@ -138,7 +152,7 @@
                             const fields = Object.create(null);
                             for (const [name, source] of Object.entries(service.hooks))
                                 fields[name] = freeze({ async emit(data) {
-                                    await call("hooks.source", { url: source, data });
+                                    await call("hooks.source", { url: source, data: await wire.encode(data) });
                                 }});
                             return freeze(fields);
                         },
@@ -152,7 +166,7 @@
                             const service = info.services[url];
                             const target = Object.create(null);
                             for (const method of service.methods)
-                                target[method] = (input = {}) => call("actions.call", { url, method, input });
+                                target[method] = wire.wrap(input => call("actions.call", { url, method, input }));
                             for (const [name, source] of Object.entries(service.hooks))
                                 target[name] = flows.field(source);
                             return freeze(target);
@@ -170,31 +184,24 @@
                     text: freeze({
                         async encode(text, options = {}) {
                             if (typeof text !== "string") throw new TypeError("Expected text.");
-                            return new Bytes(await call("text.encode", { ...options, text }));
+                            return Bytes.fromBase64(await call("text.encode", { ...options, text }));
                         },
                         decode(bytes, options = {}) {
                             if (!(bytes instanceof Bytes) || bytes.byteLength > chunkSize)
                                 throw new TypeError("Expected up to 64 KiB of bytes.");
-                            return call("text.decode", { ...options, bytes: Array.from(bytes) });
+                            return call("text.decode", { ...options, base64: bytes.toBase64() });
                         },
                         read: (url, options = {}) => call("text.read", { ...options, url }),
                     }),
-                    media: bind("media", ["ffmpeg", "ffprobe"]),
-                    ...(info.viewer ? {
-                        image: freeze({
-                            metadata: (url) => call("codecs.image_metadata", { url }),
-                            preview: (url, options = {}) => openContent("codecs.image_preview", { ...options, url }),
-                            decode: (url) => openContent("codecs.image_decode", { url }),
-                            encode: (url, options = {}) => openContent("codecs.image_encode", { ...options, url }),
-                        }),
-                        viewer: freeze({
-                            videoMetadata: (url) => call("codecs.video_metadata", { url }),
-                            decodeFrame: (url, options = {}) => openContent("codecs.video_frame", { ...options, url }),
-                            decodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
-                            encodeVideo: (url, options = {}) => openContent("codecs.video_encode", { ...options, url }),
-                            encodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
-                        }),
-                    } : {}),
+                    image: freeze({
+                        metadata: (url) => call("codecs.image_metadata", { url }),
+                        preview: (url, options = {}) => openContent("codecs.image_preview", { ...options, url }),
+                    }),
+                    viewer: freeze({
+                        videoMetadata: (url) => call("codecs.video_metadata", { url }),
+                        decodeFrame: (url, options = {}) => openContent("codecs.video_frame", { ...options, url }),
+                        decodeAudio: (url, options = {}) => openContent("codecs.audio_clip", { ...options, url }),
+                    }),
                     pdf: freeze({
                         metadata: (url) => call("codecs.pdf_metadata", { url }),
                         renderPage: (url, options = {}) => openContent("codecs.pdf_page", { ...options, url }),
@@ -203,20 +210,31 @@
                     ...(info.legacy ? { url: bind("url", ["open"]) } : {}),
                 });
                 const surface = Object.create(null);
+                surface.Ripgrep = createRipgrep(async (method, args) => wire.decode(await call("Ripgrep." + method, await wire.encode(args))));
                 surface.environment = groups.environment;
-                for (const [name, methods] of Object.entries(info.hostSkills)) {
-                    const implementation = groups[name];
+                const self = freeze(info.executionInfo);
+                const upstream = freeze(info.callerInfo);
+                surface.Harness = freeze({
+                    selfUUID: self.uuid, callerUUID: upstream.uuid,
+                    execution: self.execution, callerExecution: upstream.execution,
+                    async getCaller() { return upstream; },
+                    async getExecution(id = self.execution) {
+                        if (id === self.execution) return self;
+                        if (id === upstream.execution) return upstream;
+                        throw new Error("Execution unavailable.");
+                    }
+                });
+                for (const [name, {name: symbol, methods}] of Object.entries(info.hostSkills)) {
+                    // Object-argument RPC methods bind directly from the authorized catalog.
+                    // Only streams, codecs and local helpers need a custom implementation.
+                    const implementation = surface[name] ?? groups[name] ?? bind(name, methods);
                     const exported = Object.create(null);
                     for (const method of methods) {
-                        if (!Object.hasOwn(implementation, method) || typeof implementation[method] !== "function")
+                        if (!Object.hasOwn(implementation, method) || (typeof implementation[method] !== "function" && name !== "Harness"))
                             throw new Error("Missing host Skill method: " + name + "." + method);
                         exported[method] = implementation[method];
                     }
-                    surface[name] = freeze(exported);
-                }
-                if (info.development) {
-                    for (const name of ["development","manual","subagents","assetEdit","research","assetView","viewer","image"])
-                        surface[name] = groups[name];
+                    surface[symbol] = freeze(exported);
                 }
                 const api = freeze(surface);
                 Promise.resolve().then(() => {
@@ -224,8 +242,8 @@
                         const service = globalThis.services?.[info.service];
                         if (!service || !Object.hasOwn(service, info.handler) || typeof service[info.handler] !== "function")
                             throw new Error("Missing service method: " + info.handler);
-                        const { sender, agent } = info.event;
-                        return service[info.handler](info.event.arguments, api, freeze({sender, agent}));
+                        return Promise.resolve(service[info.handler](wire.decode(info.event.arguments), api))
+                            .then(result => wire.encode(result ?? null));
                     }
                     const handler = globalThis.handlers?.[info.handler];
                     if (typeof handler !== "function") throw new Error("Missing plugin handler: " + info.handler);
@@ -285,7 +303,8 @@
                 return chunk;
             },
             poll() {
-                return stringify({ ...state, requests: requests.splice(0), flows: flowRequests.splice(0) });
+                for (const idle of libraryTransactions) idle();
+                return stringify({ ...(libraryTransactions.size ? { ...state, done: false } : state), requests: requests.splice(0), flows: flowRequests.splice(0) });
             }
         });
     }

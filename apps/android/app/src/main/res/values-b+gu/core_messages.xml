@@ -9,6 +9,7 @@
     <string name="core_error_prompt">સમર્થિત એજન્ટ પસંદ કરો અને વધુમાં વધુ ૧૬,૦૦૦ અક્ષરો દાખલ કરો.</string>
     <string name="core_error_empty_message">લખાણ દાખલ કરો અથવા સમર્થિત જોડાણો ઉમેરો.</string>
     <string name="core_error_copilot_unavailable">Copilot ઉપલબ્ધ નથી.</string>
+    <string name="core_error_room_paused">બીજો સંદેશ મોકલતાં પહેલાં રૂમ ફરી શરૂ કરો.</string>
     <string name="core_error_interaction_unavailable">ઇન્ટરેક્ટિવ જવાબ હવે ઉપલબ્ધ નથી.</string>
     <string name="core_error_interaction_size">ઇન્ટરેક્ટિવ જવાબનો ડેટા ખૂબ મોટો છે.</string>
     <string name="core_error_preset_setup">ચેટ શરૂ કરતાં પહેલાં PresetAgent વડે પ્રીસેટ સેટ કરવાનું પૂરું કરો.</string>

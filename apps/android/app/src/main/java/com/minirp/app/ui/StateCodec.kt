@@ -46,6 +46,12 @@ internal fun encodeProvider(value: ProviderConfig) =
         .put("context_window", value.contextWindow)
         .put("max_output", value.maxOutput)
 
+internal fun JSONObject.chatAvatarUrl(): String =
+    (optJSONObject("avatar")?.opt("id") as? String)?.takeIf { it.matches(avatarAssetId) }
+        ?.let { "minirp://assets/minirp.attachments/$it" }.orEmpty()
+
+private val avatarAssetId = Regex("[a-zA-Z0-9_-]{1,96}")
+
 internal fun decodeChoice(value: JSONObject) =
     Choice(
         value.getString("id"),
@@ -57,6 +63,7 @@ internal fun decodeChoice(value: JSONObject) =
             value.optInt("max_tokens"), value.optJSONObject("top_provider")?.optInt("max_completion_tokens") ?: 0)
             .firstOrNull { it > 0 } ?: 0,
         ensemble = value.optBoolean("ensemble"),
+        avatar = value.chatAvatarUrl(),
         inputModalities =
             (value.optJSONArray("input_modalities") ?: value.optJSONObject("architecture")?.optJSONArray("input_modalities"))
                 ?.let { (0 until it.length()).map(it::getString) },
@@ -145,6 +152,10 @@ internal fun TraceBlock.withToolTraceMetadata(value: JSONObject): TraceBlock {
     else copy(toolTitle = tool, skillTitle = skill, toolArgumentsUi = argumentsUi, toolResultUi = resultUi)
 }
 
+internal fun JSONObject.retryBranches() = optJSONArray("retry_branches")?.let { options ->
+    RetryBranches.parse(options.length(), opt("retry_index") as? Int ?: -1) { options.opt(it) as? String }
+}
+
 internal fun decodeBlock(value: JSONObject) =
     TraceBlock(
         value.getString("id"),
@@ -156,6 +167,7 @@ internal fun decodeBlock(value: JSONObject) =
         value.optString("arguments"),
         value.optString("result"),
         version = value.optString("version"),
+        retryBranches = value.retryBranches(),
         sentAtMs = value.optLong("sent_at_ms"),
         revealMs = value.optInt("reveal_ms"),
         revealedFrom = if (value.optInt("reveal_ms") > 0)
@@ -165,7 +177,7 @@ internal fun decodeBlock(value: JSONObject) =
         openUi = value.optString("open_ui").takeIf(String::isNotBlank),
         replyEnd =
             if (value.optString("kind") == "reply_end")
-                ReplyEnd(value.optString("reply"), value.optString("first_block"))
+                ReplyEnd(value.optString("reply"), value.optString("first_block"), value.optString("retry_block"))
             else null,
         speaker = value.optString("speaker").takeUnless { value.isNull("speaker") }.orEmpty(),
         openUiCollapsed = value.optBoolean("open_ui_collapsed"),
@@ -185,6 +197,29 @@ internal fun decodeBlock(value: JSONObject) =
         parentAgent = value.optString("parent_agent"),
     ).withToolTraceMetadata(value)
 
+internal fun decodeConversationDetails(value: JSONObject): ConversationDetails {
+    fun count(key: String) = value.optLong(key, -1L).takeIf { it >= 0L }
+    return ConversationDetails(
+        messages = value.optInt("messages"), requests = value.optInt("requests"), tools = value.optInt("tools"),
+        inputTokens = count("input_tokens"), outputTokens = count("output_tokens"),
+        cachedTokens = count("cached_tokens"), reasoningTokens = count("reasoning_tokens"),
+        contextTokens = count("context_tokens"), contextWindow = count("context_window"),
+        estimated = value.optBoolean("estimated"), partial = value.optBoolean("partial"),
+        model = value.optString("model"), durationMs = count("duration_ms"), firstTextMs = count("first_text_ms"),
+    )
+}
+
+internal fun bubbleMessage(value: JSONObject): BubbleMessage? {
+    val id = value.optString("id")
+    val role = value.optString("role", value.optString("kind"))
+    if (id.isBlank() || value.optBoolean("_harness_hidden") || value.optString("private_participant").isNotBlank() ||
+        role !in listOf("user", "assistant", "system") || value.has("tool") || value.optBoolean("compaction")) return null
+    val text = value.optString("content")
+    return BubbleMessage(id, value.optString("speaker").takeUnless { value.isNull("speaker") }.orEmpty(),
+        if (text.length <= 360) text else text.take(359).trimEnd { it.isHighSurrogate() } + "…",
+        role == "user")
+}
+
 internal fun decodeEnsembleChat(value: JSONObject): EnsembleChat {
     val members = value.getJSONArray("members")
     val present = value.optJSONArray("present_members") ?: members
@@ -197,6 +232,9 @@ internal fun decodeEnsembleChat(value: JSONObject): EnsembleChat {
         playerJoined = value.optBoolean("player_joined", true),
         presentMembers = List(present.length()) { present.getString(it) },
         privateParticipant = value.optString("private_participant"),
+        avatar = value.chatAvatarUrl(),
+        bubbleEligible = value.optBoolean("bubble_eligible"),
+        recentMessages = value.optJSONArray("recent_messages")?.objects()?.mapNotNull(::bubbleMessage).orEmpty().takeLast(5),
         presentMemberIds = value.optJSONArray("present_member_ids")?.let { ids ->
             List(ids.length()) { ids.getString(it) }
         }.orEmpty(),

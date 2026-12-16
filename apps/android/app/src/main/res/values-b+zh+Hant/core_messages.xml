@@ -9,6 +9,7 @@
     <string name="core_error_prompt">請選擇支援的代理程式，並輸入不超過 16,000 個字元。</string>
     <string name="core_error_empty_message">請輸入文字或加入支援的附件。</string>
     <string name="core_error_copilot_unavailable">Copilot 目前無法使用。</string>
+    <string name="core_error_room_paused">繼續房間後才能傳送新訊息。</string>
     <string name="core_error_interaction_unavailable">這則互動回覆已無法使用。</string>
     <string name="core_error_interaction_size">互動回覆的資料過大。</string>
     <string name="core_error_preset_setup">請先用 PresetAgent 完成預設設定，再開始對話。</string>

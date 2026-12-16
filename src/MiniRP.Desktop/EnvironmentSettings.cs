@@ -99,6 +99,11 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         return hadSecrets;
     }
 
+    internal bool ProfessionalMode
+    {
+        get { lock (gate) return desktop.GetObject("preferences").GetBoolean("professionalMode"); }
+    }
+
     public void SavePreferences(JsonObject changes)
     {
         lock (gate)
@@ -152,7 +157,20 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
 
     public void Load()
     {
-        if (File.Exists(DesktopFile)) desktop = JsonValues.ParseObject(File.ReadAllText(DesktopFile));
+        if (File.Exists(DesktopFile))
+        {
+            using var file = File.OpenRead(DesktopFile);
+            // Older saves inherited the umask. Restrict the file we actually read
+            // even when loading it does not otherwise require a migration.
+            if (!OperatingSystem.IsWindows() && new FileInfo(DesktopFile).LinkTarget is null)
+            {
+                var mode = File.GetUnixFileMode(file.SafeFileHandle);
+                var restricted = mode & (UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                if (mode != restricted) File.SetUnixFileMode(file.SafeFileHandle, restricted);
+            }
+            using var reader = new StreamReader(file);
+            desktop = JsonValues.ParseObject(reader.ReadToEnd());
+        }
         var lines = File.Exists(FileName) ? File.ReadAllLines(FileName) : [];
         foreach (var line in lines)
         {

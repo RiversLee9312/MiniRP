@@ -45,13 +45,13 @@ class PluginDraftDeviceTest {
                     val messages = (0 until input.length()).map(input::getJSONObject)
                     val definitions = body.getJSONArray("tools")
                     val visible = (0 until definitions.length()).map { definitions.getJSONObject(it).getJSONObject("function").getString("name") }
-                    assertEquals(listOf("activate_skill", "exec"), visible)
+                    assertEquals(listOf("activateSkill", "exec", "reset"), visible)
                     fun call(name: String, args: JSONObject) = obj("tool_calls" to JSONArray().put(obj(
                         "index" to 0, "id" to "draft-${++callId}", "type" to "function",
                         "function" to obj("name" to name, "arguments" to args.toString()),
                     )))
                     fun run(code: String) = call("exec", obj("code" to code))
-                    fun activate(vararg names: String) = call("activate_skill", obj("names" to JSONArray(names.toList())))
+                    fun activate(vararg names: String) = call("activateSkill", obj("names" to JSONArray(names.toList())))
                     val result = messages.latestToolResult()
                     val worker = messages.first().getString("content").startsWith("You are PluginAgent")
                     val delta = when {
@@ -59,16 +59,16 @@ class PluginDraftDeviceTest {
                         worker -> when (workerRound++) {
                             0 -> activate("plugin-dev", "assets")
                             1 -> run("""
-                                const container = await skills['plugin-dev'].getContainer({});
-                                const fs = skills.containerFS;
-                                const open = async path => fs.open({file:await fs.getFile({container,path})});
+                                const container = await api.Storage.getContainer("pluginDraft");
+                                const fs = api.ContainerFS;
+                                const open = async path => fs.open(await fs.getFile(container,path),["read","write"]);
                                 return await Promise.all([open('manifest.library'), open('index.ts')]);
                             """.trimIndent())
                             2 -> {
                                 val files = JSONArray(result)
                                 assertEquals(2, files.length())
                                 assertTrue(files.getString(0).startsWith("minirp://assets/minirp.draft/file-"))
-                                run("return await skills['plugin-dev'].plugin_publish();")
+                                run("return await (await api.Skills.open('plugin-dev')).pluginPublish();")
                             }
                             3 -> {
                                 val rejected = JSONObject(result)
@@ -77,11 +77,11 @@ class PluginDraftDeviceTest {
                                 assertEquals(setOf("manifest.library", "index.ts"), (0 until files.length()).map {
                                     files.getJSONObject(it).getString("path")
                                 }.toSet())
-                                run("return await skills.containerFS.close({container:await skills['plugin-dev'].getContainer({}),path:'.'});")
+                                run("const files=$files; for(const item of files) await api.ContainerFS.close(item.url); return {closed:files};")
                             }
                             4 -> {
                                 assertEquals(2, JSONObject(result).getJSONArray("closed").length())
-                                run("return await skills['plugin-dev'].plugin_publish();")
+                                run("return await (await api.Skills.open('plugin-dev')).pluginPublish();")
                             }
                             5 -> {
                                 val deployed = JSONObject(result)
@@ -94,14 +94,14 @@ class PluginDraftDeviceTest {
                         else -> when (presetRound++) {
                             0 -> run(CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.agentic_search = false;"))
                             1 -> {
-                                assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("staged"))
+                                assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("committed"))
                                 run(CodeModeFixture.editPreset("doc.date_mode = 'plugin'; doc.sim_date = '2032-02-29';"))
                             }
                             2 -> {
-                                assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("staged"))
+                                assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("committed"))
                                 activate("subagents")
                             }
-                            3 -> run("""return await skills.subagents.subagent_spawn({
+                            3 -> run("""return await (await api.Skills.open('subagents')).subagentSpawn({
                                 template:'minirp://assets/minirp.base/agent-plugin', name:'Draft fixture', message:'Publish the starter draft.'});""")
                             4 -> obj("content" to "Waiting for draft verification.")
                             5 -> {

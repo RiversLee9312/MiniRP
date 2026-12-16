@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Valitse tuettu agentti ja kirjoita enintään 16 000 merkkiä.</string>
     <string name="core_error_empty_message">Kirjoita tekstiä tai lisää tuettuja liitteitä.</string>
     <string name="core_error_copilot_unavailable">Copilot ei ole käytettävissä.</string>
+    <string name="core_error_room_paused">Jatka huonetta ennen uuden viestin lähettämistä.</string>
     <string name="core_error_interaction_unavailable">Vuorovaikutteinen vastaus ei ole enää käytettävissä.</string>
     <string name="core_error_interaction_size">Vuorovaikutteisen vastauksen tiedot ovat liian suuret.</string>
     <string name="core_error_preset_setup">Viimeistele esiasetuksen määritys PresetAgentin avulla ennen keskustelun aloittamista.</string>

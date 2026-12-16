@@ -1,0 +1,10 @@
+{"format":"minirp.library/1","version":1}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["title"],"value":"Room status"}
+{"path":["sections"],"value":{}}
+{"path":["sections","status"],"value":{"body":"Use api.Skills.inspect('minirp://skills/example.minichat.roomstatus/status') and api.Library.openDB(info.stateLibrary) to read station in the state store. Await tx.done before closing. Ask for confirmation if the reported change is uncertain. When the user asks about status, use api.OpenUI.show({skill:info.name,id:'station'}).","report":"Report a verified change in the station status."}}
+{"path":["sections","notifications"],"value":{"body":"Send a verified station update to the current regular conversation.","notifyStatus":"Give the current regular conversation's ChatAgent a verified update as a system message."}}
+{"path":["locales"],"value":{}}
+{"path":["locales","zh-Hans"],"value":{"status.report.instructions":"通过 api.Skills.inspect 和 api.Library.openDB(info.stateLibrary) 读取 state 仓库的 station。变化尚未核实时，请求确认。用户询问状态时调用 api.OpenUI.show({skill:info.name,id:'station'})。","status.report.description":"报告一条已核实的值班状态变动。","notifications.notifyStatus.description":"将经核实的状态更新作为系统消息送给当前普通对话的 ChatAgent。"}}
+{"path":["locales","zh-Hant"],"value":{"notifications.notifyStatus.description":"將經核實的狀態更新作為系統訊息傳送給目前普通對話的 ChatAgent。"}}

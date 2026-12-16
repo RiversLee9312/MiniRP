@@ -59,6 +59,53 @@ internal constructor(
     private val engine = CompletableDeferred<CoreClient>()
     internal val roomActions = WorkspaceRoomActions(state, attachments, { engine.await() }, ::appLocale, ::command, ::report)
     internal val plugins = WorkspacePlugins(viewModelScope, { engine.await() }, ::appLocale, ::command, { receive(it) }, ::report)
+    internal val bubbles = ChatBubbleController(application, this, preferences, viewModelScope, workspace === application)
+    internal suspend fun loadOlderTranscript(role: AgentRole, before: String) {
+        val source = state.value
+        if (source.olderTranscripts[role] != before) return
+        try {
+            val page = engine.await().query(JSONObject().put("op", "transcript_page")
+                .put("preset", source.preset).put("agent", role.id).put("locale", appLocale())
+                .put("room", if (role == AgentRole.Preset) "" else source.chatId).put("before", before))
+            check(page.optString("kind") == "transcript_page" && !page.has("error"))
+            val next = page.optString("before").takeUnless { page.isNull("before") || it.isBlank() }
+            check(next != before)
+            withContext(Dispatchers.Default) {
+                val older = page.getJSONArray("blocks").decodeTranscript()
+                mutableState.update { current ->
+                    if (current.preset != source.preset || current.chatId != source.chatId) current
+                    else current.prependTranscript(role, before, next, older)
+                }
+            }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (state.value.olderTranscripts[role] == before)
+                throw error
+        }
+    }
+
+    internal suspend fun conversationDetails(
+        agent: String, block: String = "", conversation: String = "", run: String = "",
+        participant: String = "", owner: String = "chat",
+    ): ConversationDetails {
+        val current = state.value
+        check(current.professionalMode)
+        val reply = engine.await().query(JSONObject().put("op", "conversation_details")
+            .put("preset", current.preset).put("room", current.chatId).put("agent", agent)
+            .put("block", block).put("conversation", conversation).put("run", run)
+            .put("participant", participant).put("owner", owner))
+        check(reply.optString("kind") == "conversation_details" && !reply.has("error"))
+        check(state.value.professionalMode && state.value.preset == current.preset && state.value.chatId == current.chatId)
+        return decodeConversationDetails(reply)
+    }
+
+    internal fun markBubbleRead(room: String, scene: String) {
+        mutableState.update { current ->
+            if (current.chatId != room || current.ensembleChats?.any { it.id == scene && it.unread > 0 } != true) current
+            else current.copy(ensembleChats = current.ensembleChats.map { if (it.id == scene) it.copy(unread = 0) else it })
+        }
+    }
+
     private val archiveFiles = WorkspaceArchiveFiles(application) { engine.await() }
     private val submission = ConversationSubmission(
         mutableState, attachments, { engine.await() }, ::appLocale, ::localizedString, ::report,
@@ -71,10 +118,18 @@ internal constructor(
     private var agentForeground = false
     private var agentRunProtected = false
 
+    private var overlayExpanded = false
+
+    internal fun bubbleVisibility(started: Boolean) {
+        if (overlayExpanded == started) return
+        overlayExpanded = started
+        if (!agentForeground) setAgentForeground(false, agentRunProtected)
+    }
+
     internal fun setAgentForeground(visible: Boolean, protectedRun: Boolean) {
         agentForeground = visible
         agentRunProtected = protectedRun
-        core?.send(JSONObject().put("op", "agent_foreground").put("visible", visible).put("protected_run", protectedRun))
+        core?.send(JSONObject().put("op", "agent_foreground").put("visible", visible || overlayExpanded).put("protected_run", protectedRun))
     }
     private var saveJob: Job? = null
 
@@ -117,10 +172,24 @@ internal constructor(
                 engine.complete(client)
                 configure()
                 command("room_reading_speed") { put("characters_per_second", state.value.readingSpeed) }
-                client.events.collect { events.receiveFromCore(it, options) }
+                client.events.collect { event ->
+                    // One malformed legacy snapshot must not stop delivery of settings, recovery or busy=false.
+                    try {
+                        events.receiveFromCore(event, options)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val request = event.optString("request")
+                        mutableState.update { state ->
+                            if (state.openingChat?.request == request) state.copy(openingChat = null) else state
+                        }
+                        report(error)
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                mutableState.update { it.copy(openingChat = null) }
                 engine.completeExceptionally(error)
                 report(error)
             }
@@ -139,8 +208,11 @@ internal constructor(
         quotes: List<QuoteAttachment> = emptyList(),
     ): Boolean = submission.send(text, documents, role, system, pluginAttachment, openUiAction, quotes)
 
-    internal suspend fun sendFromPanel(role: AgentRole, draft: ComposerSubmission): Boolean =
-        viewModelScope.async { send(draft, role) }.await()
+    internal suspend fun sendFromPanel(role: AgentRole, draft: ComposerSubmission, upgrade: Boolean = false): Boolean =
+        viewModelScope.async {
+            submission.send(draft.text, draft.files, role, draft.system, draft.pluginAttachment,
+                quotes = draft.quotes, presetUpgrade = upgrade)
+        }.await()
 
     internal suspend fun send(draft: ComposerSubmission, role: AgentRole): Boolean =
         send(draft.text, draft.files, role, draft.system, draft.pluginAttachment, quotes = draft.quotes)
@@ -182,21 +254,26 @@ internal constructor(
         return true
     }
 
-    fun chooseChat(preset: String, id: String = "") =
+    fun chooseChat(preset: String, id: String = "") {
+        if (id.isNotBlank() && !state.value.canOpenChatIn(preset)) return
+        val current = state.value
+        val opening = if (id.isNotBlank() && (id != current.chatId || preset != current.preset || current.openingChat != null))
+            OpeningChat(preset, id, UUID.randomUUID().toString()) else null
         command(if (id.isEmpty()) "home" else "select_chat") {
             put("preset", preset)
             put("id", id)
+            if (opening != null) put("request", opening.request)
+            mutableState.update { it.copy(openingChat = opening) }
         }
+    }
 
-    fun createEnsembleRoom(preset: String = state.value.preset) =
-        command("select_chat") {
-            put("preset", preset)
-        }
+    fun createEnsembleRoom(preset: String = state.value.preset) {
+        if (state.value.canOpenChatIn(preset)) command("select_chat") { put("preset", preset) }
+    }
 
-    fun createChat(preset: String = state.value.preset) =
-        command("start_chat") {
-            put("preset", preset)
-        }
+    fun createChat(preset: String = state.value.preset) {
+        if (state.value.canOpenChatIn(preset)) command("start_chat") { put("preset", preset) }
+    }
 
     private fun greetActiveChat(current: ChatState = state.value) {
         if (!current.chatGreeting || current.chatId.isBlank() || current.ensembleChats != null) return
@@ -236,13 +313,14 @@ internal constructor(
     internal fun retryPresetInterview() {
         val current = state.value
         if (!current.presetEditorOpen || !current.presetSetupPending || current.presetWorking ||
-            current.replyError?.presetInterview != true) return
+            current.replyError?.presetInterview != true && current.blocks.isEmpty()) return
         mutableState.update { it.copy(replyError = null) }
         resumePresetInterview(current.preset)
     }
 
-    private fun resumePresetInterview(preset: String) = command("resume_preset_interview") {
-        put("preset", preset)
+    private fun resumePresetInterview(preset: String) {
+        if (preset == state.value.preset && !state.value.presetUpgradeRequired)
+            command("resume_preset_interview") { put("preset", preset) }
     }
 
     internal fun presetCardReturnStatus(preset: String, blockId: String): PresetHomeResult {
@@ -301,8 +379,22 @@ internal constructor(
 
     private fun localizedString(id: Int): String = workspace.localizedAppContext().getString(id)
 
+    private val mutableExportProgress = MutableStateFlow<Int?>(null)
+    val exportProgress = mutableExportProgress.asStateFlow()
+
+    private fun updateExportProgress(percent: Int?) {
+        if (mutableExportProgress.value == percent) return
+        mutableExportProgress.value = percent
+        turnProtection?.exportChanged(this, percent)
+    }
+
     internal fun exportArchive(uri: Uri, request: JSONObject) = transferArchive {
-        archiveFiles.export(uri, request)
+        try {
+            updateExportProgress(-1)
+            archiveFiles.export(uri, request) { updateExportProgress(it) }
+        } finally {
+            updateExportProgress(null)
+        }
         mutableState.update { it.copy(archiveSaved = true) }
     }
 
@@ -332,6 +424,31 @@ internal constructor(
     internal suspend fun savePresetBackground(preset: String, url: String, frame: String, destination: File): String =
         engine.await().savePresetBackground(preset, url, frame, destination)
 
+    internal val chatAvatars = ChatAvatars { preset, room, scene, url ->
+        engine.await().readChatAvatar(preset, room, scene, url)
+    }
+
+    internal suspend fun prepareChatAvatar(uri: Uri) = encodeChatAvatar(workspace.contentResolver, uri)
+
+    internal fun saveChatSettings(target: BubbleTarget, name: String?, avatar: JSONObject?, changeAvatar: Boolean) {
+        val active = state.value
+        if (target.preset != active.preset || target.room != active.chatId ||
+            (target.scene.isNotEmpty() && active.ensembleChats?.none { it.id == target.scene } != false)) return
+        fun JSONObject.scope() {
+            put("preset", target.preset)
+            put("chat", target.room)
+            put("conversation", target.scene.takeIf(String::isNotEmpty))
+        }
+        if (name != null) command(if (target.scene.isEmpty()) "rename" else "rename_ensemble_chat") {
+            scope()
+            put("name", name)
+        }
+        if (changeAvatar) command("set_chat_avatar") {
+            scope()
+            put("avatar", avatar ?: JSONObject.NULL)
+        }
+    }
+
     internal suspend fun readPresetAvatar(preset: String, participant: String, url: String) =
         engine.await().readPresetAvatar(preset, participant, url)
 
@@ -345,19 +462,27 @@ internal constructor(
 
     internal fun pluginFailure(failure: Exception) = report(failure)
 
-    fun branch(id: String, afterReply: Boolean = false, agent: AgentRole = AgentRole.Chat, conversation: String = "") =
+    fun branch(id: String, afterReply: Boolean = false, agent: AgentRole = AgentRole.Chat, conversation: String = "", replay: Boolean = false, target: String? = null) =
         command("branch") {
             put("conversation", conversation)
             put("block", id)
             put("chat", state.value.chatId)
             put("preset", state.value.preset)
             put("agent", agent.id)
-            put("mode", if (afterReply) "reply" else "edit")
+            if (target != null) put("target", target)
+            put("mode", if (target != null) "switch" else if (replay) "replay" else if (afterReply) "reply" else "edit")
         }
 
-    fun generateTitle() = command("generate_title")
+    internal fun generateTitle(target: BubbleTarget) = command("generate_title") {
+        put("preset", target.preset)
+        put("chat", target.room)
+    }
 
-    fun rename(title: String) = command("rename") { put("name", title.trim()) }
+    internal fun retryStorageMigration() {
+        val progress = state.value.storageMigration ?: return
+        if (progress.failed <= 0) return
+        command("retry_storage_migration")
+    }
 
     fun cancel() = command("cancel")
 
@@ -476,6 +601,7 @@ internal constructor(
         try {
             core?.send(JSONObject().put("op", op).put("locale", appLocale()).apply(build))
         } catch (error: Exception) {
+            if (op == "select_chat") mutableState.update { it.copy(openingChat = null) }
             report(error)
         }
     }
@@ -485,6 +611,7 @@ internal constructor(
     }
 
     override fun onCleared() {
+        bubbles.close()
         presetBackgrounds.close()
         core?.close()
         browser.close()

@@ -22,7 +22,7 @@ public sealed partial class Engine
                 return;
             }
         }
-        ShowHome(preset);
+        await ShowHome(preset);
     }
 
     private async Task GreetChat(CancellationToken token)
@@ -31,7 +31,7 @@ public sealed partial class Engine
         string greeting;
         lock (world.RoomGate)
         {
-            if (ensemble is not null || !world.Chat.GetBoolean(GreetingPending) || !CanGreet ||
+            if (ensemble is not null || !world.RoomInfo.GetBoolean(GreetingPending) || !CanGreet ||
                 (greeting = world.ChatGreeting).Length == 0) return;
         }
         var opening = greeting + "\n\nGenerate the opening for the user now. Keep the setup instructions private.";

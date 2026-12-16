@@ -33,7 +33,7 @@ public sealed class RoomAgentLifecycleTests
                 {
                     var type = item.GetString("kind");
                     if (type is "loaded" or "home" or "ensemble_message" or "ensemble_chat_loaded" or "tool_end" or "cancel_io" ||
-                        type == "http_request" && !Offers(item, "room_progress")) events.Add(item);
+                        type == "http_request" && !Offers(item, "roomProgress")) events.Add(item);
                     else Process(engine, item, scripts, timeout.Token);
                 }
                 var index = events.FindIndex(item => item.GetString("kind") == kind && (matches is null || matches(item)));
@@ -72,8 +72,8 @@ public sealed class RoomAgentLifecycleTests
         var ids = new List<string>();
         for (var repeat = 0; repeat < 2; repeat++)
         {
-            ReplyTool(engine, ada, "send_message", new() { ["to"] = "bryn", ["text"] = "Identical direct report." });
-            var receipt = await Next("tool_end", item => item.GetString("name") == "send_message");
+            ReplyTool(engine, ada, "sendMessage", new() { ["to"] = "bryn", ["text"] = "Identical direct report." });
+            var receipt = await Next("tool_end", item => item.GetString("name") == "sendMessage");
             var result = JsonValues.ParseObject(receipt.GetString("text"));
             Assert.IsTrue(result.GetBoolean("accepted"));
             ids.Add(result.GetString("id"));
@@ -82,7 +82,7 @@ public sealed class RoomAgentLifecycleTests
         Assert.AreNotEqual(ids[0], ids[1]);
 
         var posts = new[] { "Ada sent a group report.", "Lab burst 1.", "Lab burst 2.", "Lab burst 3.", "Lab burst 4." };
-        ReplyTool(engine, ada, "chat_send", new() { ["chat"] = bridge, ["text"] = posts[0] });
+        ReplyTool(engine, ada, "chatSend", new() { ["chat"] = bridge, ["text"] = posts[0] });
         foreach (var text in posts.Skip(1)) Post(lab, text);
         engine.Dispatch(new() { ["op"] = "select_ensemble_chat", ["chat"] = room, ["conversation"] = lab });
         await Next("ensemble_chat_loaded", item => item.GetString("conversation") == lab);
@@ -148,7 +148,7 @@ public sealed class RoomAgentLifecycleTests
         var workspace = new Workspace(root);
         workspace.Select(preset, null);
         var room = new EnsembleConversation(workspace);
-        var path = Path.Combine(root, "conversations", preset, workspace.ChatId + ".json");
+        var path = Path.Combine(root, "conversations", preset, workspace.ChatId + ".library");
         Directory.CreateDirectory(path);
         lock (room.SyncRoot)
         {
@@ -211,7 +211,9 @@ public sealed class RoomAgentLifecycleTests
             engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["agent"] = "env", ["text"] = "Adjust Bryn's participation." });
             var env = await NextModel(engine, scripts);
             Assert.IsTrue(Offers(env, tool));
-            ReplyTool(engine, env, tool, new() { ["participant"] = "bryn", ["message"] = custom });
+            var arguments = new JsonObject { ["participant"] = "bryn" };
+            if (custom.Length > 0) arguments["message"] = custom;
+            ReplyTool(engine, env, tool, arguments);
             var requests = await NextModels(engine, scripts, 2);
             var character = requests.Single(request => Offers(request, confirmationTool));
             var followUp = requests.Single(request => request != character);
@@ -237,16 +239,16 @@ public sealed class RoomAgentLifecycleTests
             Assert.AreEqual(current, State());
         }
         await Post(queuedMessage, "queue-before-stop");
-        var stop = await Request("disable_chat_agent", "confirm_chat_agent_stopped", "stopping");
+        var stop = await Request("disableChatAgent", "confirmChatAgentStopped", "stopping");
         var messages = JsonValues.ParseObject(stop.GetString("body")).GetArray("messages");
         var notice = messages.Single(message => message.GetString("role") == "system" &&
             message.GetString("content").Contains("Pending replies:", StringComparison.Ordinal));
         StringAssert.Contains(notice.GetString("content"), "Wait for the lab crew.");
         StringAssert.Contains(notice.GetString("content"), queuedMessage);
-        await Reject("enable_chat_agent", "stopping");
-        await Reject("disable_chat_agent", "stopping");
-        ReplyTool(engine, stop, "chat_send", new() { ["chat"] = scene, ["text"] = "I finished the lab report before stopping." });
-        ReplyTool(engine, await NextModel(engine, scripts), "confirm_chat_agent_stopped", new());
+        await Reject("enableChatAgent", "stopping");
+        await Reject("disableChatAgent", "stopping");
+        ReplyTool(engine, stop, "chatSend", new() { ["chat"] = scene, ["text"] = "I finished the lab report before stopping." });
+        ReplyTool(engine, await NextModel(engine, scripts), "confirmChatAgentStopped", new());
         await WaitState("disabled");
         await Post(pausedMessage, "post-while-disabled");
 
@@ -255,34 +257,34 @@ public sealed class RoomAgentLifecycleTests
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
         await Until(engine, "loaded", scripts);
         Assert.AreEqual("disabled", State());
-        await Reject("disable_chat_agent", "disabled");
-        await Request("enable_chat_agent", "confirm_chat_agent_enabled", "starting", "Cancelled request");
+        await Reject("disableChatAgent", "disabled");
+        await Request("enableChatAgent", "confirmChatAgentEnabled", "starting", "Cancelled request");
         engine.Dispatch(new() { ["op"] = "cancel", ["agent"] = "chat" });
         await WaitState("disabled");
-        var enable = await Request("enable_chat_agent", "confirm_chat_agent_enabled", "starting", enabledMessage);
+        var enable = await Request("enableChatAgent", "confirmChatAgentEnabled", "starting", enabledMessage);
         StringAssert.Contains(enable.GetString("body"), "You have no queued replies.");
         Assert.IsFalse(enable.GetString("body").Contains(enabledMessage, StringComparison.Ordinal));
-        Assert.IsFalse(Offers(enable, "chat_send"));
-        await Reject("enable_chat_agent", "starting");
-        ReplyTool(engine, enable, "confirm_chat_agent_enabled", new());
+        Assert.IsFalse(Offers(enable, "chatSend"));
+        await Reject("enableChatAgent", "starting");
+        ReplyTool(engine, enable, "confirmChatAgentEnabled", new());
         await WaitState("enabled");
         var enabled = await NextModel(engine, scripts);
         StringAssert.Contains(enabled.GetString("body"), enabledMessage);
         Reply(engine, enabled, "");
-        await Reject("enable_chat_agent", "enabled");
+        await Reject("enableChatAgent", "enabled");
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = scene, ["text"] = "The lab has reopened." });
         var resumed = await NextModel(engine, scripts);
         StringAssert.Contains(resumed.GetString("body"), "Your character is Bryn");
         StringAssert.Contains(resumed.GetString("body"), "The lab has reopened.");
         StringAssert.Contains(resumed.GetString("body"), enabledMessage);
         Assert.IsFalse(resumed.GetString("body").Contains(pausedMessage, StringComparison.Ordinal));
-        Assert.IsFalse(Offers(resumed, "confirm_chat_agent_stopped") || Offers(resumed, "confirm_chat_agent_enabled"));
+        Assert.IsFalse(Offers(resumed, "confirmChatAgentStopped") || Offers(resumed, "confirmChatAgentEnabled"));
         Reply(engine, resumed, "Ready.");
-        await Request("disable_chat_agent", "confirm_chat_agent_stopped", "stopping");
+        await Request("disableChatAgent", "confirmChatAgentStopped", "stopping");
         engine.Dispatch(new() { ["op"] = "cancel", ["agent"] = "chat" });
         await WaitState("enabled");
-        var retriedStop = await Request("disable_chat_agent", "confirm_chat_agent_stopped", "stopping");
-        ReplyTool(engine, retriedStop, "confirm_chat_agent_stopped", new());
+        var retriedStop = await Request("disableChatAgent", "confirmChatAgentStopped", "stopping");
+        ReplyTool(engine, retriedStop, "confirmChatAgentStopped", new());
         await WaitState("disabled");
     }
 
@@ -306,7 +308,7 @@ public sealed class RoomAgentLifecycleTests
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = input, ["name"] = "ada.png", ["mime"] = "image/png" }),
         });
         var turn = await Until(engine, "http_request");
-        Assert.IsTrue(Offers(turn, "getContainer") && !Offers(turn, "set_character_avatar"));
+        Assert.IsTrue(HasSkill(turn, "preset-editing") && !Offers(turn, "set_character_avatar"));
         ReplyTool(engine, turn, "exec", PresetScript.Edit("doc.appearance = {character_avatars:{ada:input.url}};",
             new() { ["url"] = MessageAttachments.AssetPrefix + input }));
         Reply(engine, await NextModel(engine, scripts), "Avatar saved.");

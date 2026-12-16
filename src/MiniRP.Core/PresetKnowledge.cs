@@ -26,7 +26,7 @@ internal sealed class PresetKnowledge(string root, string preset)
 
     // Only the completed, verified image marks the switch. Retained JSON is never
     // read again, even if the last entry in the new library has been deleted.
-    private void EnsureMigrated(CancellationToken token)
+    internal void EnsureMigrated(CancellationToken token)
     {
         WorkspaceTransfer.EnsureUnlinked(LibraryPath, root);
         if (File.Exists(LibraryPath)) return;
@@ -89,7 +89,7 @@ internal sealed class PresetKnowledge(string root, string preset)
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var page = db.Scan(Store, options);
+            var page = db.Scan(Store, options, ct: token);
             foreach (var row in page)
             {
                 token.ThrowIfCancellationRequested();
@@ -182,7 +182,7 @@ internal sealed class PresetKnowledge(string root, string preset)
         {
             result["text_in_asset"] = true;
             result["characters"] = entry.Body.Length;
-            result["instructions"] = "Activate the assets skill and use grep with this Asset URL. Search for the section you need, or use pattern ^ and next_line to read consecutive lines.";
+            result["instructions"] = "Use api.Ripgrep.search inside exec with this Asset URL. Search for the section you need and use nextOffset to continue.";
         }
         return result;
     }

@@ -16,7 +16,7 @@ Für mehrere Agenten, Zustand und Karten siehe das [vollständige Integrationsbe
 
 ## Integrierte Skills
 
-Das [Verzeichnis eingebauter Skills](host-skills.md) führt Zweck, Berechtigungen und Dokumentations-Library jeder API auf. In der App findest du es unter `skills` in `read_manual`.
+Das [Verzeichnis eingebauter Skills](host-skills.md) führt Zweck, Berechtigungen und Dokumentations-Library jeder API auf. In der App findest du es unter `skills` in `api.Storage.getLibrary("manual")`.
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@ Das [Verzeichnis eingebauter Skills](host-skills.md) führt Zweck, Berechtigunge
 - [Skills und Einstellungen](skills-settings.md) beschreibt Agentenwerkzeuge, Asset-Rückgabewerte und Einstellungsdeklarationen.
 
 [SDK-Typen](../../../../sdk/javascript/index.d.ts) · [Manifest-Schema](../../../../sdk/javascript/manifest.schema.json) · [Vorlagen entwerfen](../presets/README.md)
+
+- [Code Mode ausführen](codemode.md)
+
+- [Mitgeliefertes MiniRP-Plugin-SDK](sdk.md)

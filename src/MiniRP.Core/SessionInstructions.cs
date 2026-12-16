@@ -25,7 +25,7 @@ internal sealed class SessionInstructions(JsonObject saved)
             var function = tool.GetObject("function");
             definitions[function.GetString("name")] = function.DeepClone();
         }
-        var active = new JsonArray(skills.ActiveNames.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
+        var active = new JsonArray(skills.SavedActivations.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
         var previous = State;
         var basePrompt = previous.GetString("base");
         State = new()

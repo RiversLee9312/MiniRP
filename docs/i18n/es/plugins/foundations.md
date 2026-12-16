@@ -1,5 +1,17 @@
 # Plugins y Skills
 
+## Ripgrep: búsqueda y edición
+
+El patrón de búsqueda y `find` deben tener entre 1 y 1.048.576 unidades: unidades UTF-16 para texto o bytes para datos binarios.
+
+Usa `await api.Ripgrep.search(options)` y `await api.Ripgrep.replace(options)` con exactamente uno de `string`, `blob`, `asset` o `path`. Los desplazamientos de texto usan unidades UTF-16 y los binarios, bytes. Los Blob conservan su MIME y el anfitrión comprueba el acceso a Asset y PathURL.
+
+Para archivos grandes, busca un literal y pasa los valores `start`, `end` y `version` al reemplazo. ContainerFS procesa por flujo las ediciones por rango y verifica la versión antes de publicar. La búsqueda con expresiones regulares y el reemplazo con `find` cargan archivos normales de hasta 128 MiB en memoria. Usa claves de registro y JSON Pointer para `.library`. Las bibliotecas dañadas no se pueden editar como texto.
+
+La búsqueda acepta `pattern`, `regex`, `caseSensitive`, `before`, `after`, `limit`, `offset` y `mode`. Las coincidencias incluyen `start`, `end` y capturas; `mode: "files"` devuelve `files` paginado y `fileCount`.
+
+Cada edición usa la entrada original: `{start,end,replace?,expect?}` reemplaza un intervalo semiabierto; posiciones iguales insertan y omitir el reemplazo elimina. `{find,replace?,all?}` exige por defecto una única coincidencia. Las ediciones regex usan `{find,regex:true,replace,all?}` y admiten `$1`, `$<name>`, `$&` y `$$`. Las ediciones inválidas o en conflicto fallan en la validación; `dryRun` no publica. En directorios se validan primero todos los destinos y después se confirma cada archivo de forma atómica. Una modificación concurrente o interrupción puede dejar archivos anteriores confirmados; el error identifica el PathURL fallido.
+
 ## Empezar con una llamada
 
 Los plugins se desarrollan en TypeScript y se compilan a JavaScript al publicarlos. En Code Mode, los agentes usan PsychoScript para llamar a los Skills que han activado. Ambos tipos de cliente usan el mismo contrato de servicio.
@@ -24,7 +36,7 @@ Edita el registro `root` del almacén `manifest` en `manifest.library`. Este fra
     "description": "Guarda y actualiza informes.",
     "important": "Mantén las credenciales fuera de los informes.",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@ Cada servicio público pertenece a un único Skill. Si solo emite eventos, basta
 
 ## Migrar desde una versión anterior
 
-La publicación rechaza los campos antiguos `skills[].exports`, `skills[].tools`, `agents` e `instructions`. Convierte las operaciones en métodos de servicio TypeScript, coloca los roles en `access.agents` y documenta los pasos y parámetros en la Library correspondiente. Llama a cada método por su nombre, como en `skills["room-status-status"].report({line:"Relevo completado"})`. Los nombres se resuelven dentro del Skill actual.
+La publicación rechaza los campos antiguos `skills[].exports`, `skills[].tools`, `agents` e `instructions`. Convierte las operaciones en métodos de servicio TypeScript, coloca los roles en `access.agents` y documenta los pasos y parámetros en la Library correspondiente. Llama a cada método por su nombre, como en `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Relevo completado"})`. Los nombres se resuelven dentro del Skill actual.
 
-Al actualizar un paquete firmado e instalado, conserva su ID corto, nombre de paquete y certificado de firma. Los paquetes antiguos permanecen deshabilitados hasta que se actualizan. Tras actualizar, el primer acceso con `storage.plugin(scope)` a un ámbito que usaba la API `db` anterior migra los datos de ese ámbito. Abre `data.library` con `containerFS` y lee o actualiza el almacén `entries` con `library` y las claves originales. Los registros migrados incluyen `content`, `revision` y `updatedAt`. El anfitrión verifica la migración antes de aplicar el cambio y conserva la base anterior para poder revertirlo. El contexto de la llamada determina `session`, `chat`, `room` y `preset`. Puedes seguir abriendo el `state.library` existente por separado.
+Al actualizar un paquete firmado e instalado, conserva su ID corto, nombre de paquete y certificado de firma. Los paquetes antiguos permanecen deshabilitados hasta que se actualizan. Tras actualizar, el primer acceso con `api.Storage.getContainer("plugin", scope)` a un ámbito que usaba la API `db` anterior migra los datos de ese ámbito. Abre `data.library` con `api.ContainerFS` y lee o actualiza el almacén `entries` con `api.Library` y las claves originales. Los registros migrados incluyen `content`, `revision` y `updatedAt`. El anfitrión verifica la migración antes de aplicar el cambio y conserva la base anterior para poder revertirlo. El contexto de la llamada determina `session`, `chat`, `room` y `preset`. Puedes seguir abriendo el `state.library` existente por separado.
 
 Para devolver recursos autorizados, enumera en `assetResults` los métodos que devuelven un AssetURL o un arreglo de AssetURL. El anfitrión comprueba los recursos devueltos y solo habilita los recursos de entrada durante la llamada actual. Para devolver un archivo del almacén del plugin que siga abierto, su identificador de acceso debe tener los permisos `read` y `ownership`. Antes de que termine la llamada, el anfitrión copia el contenido a una instantánea de solo lectura que el agente actual puede leer durante siete días. Los resultados temporales de Media o Network se pueden devolver del mismo modo. Los archivos del contenedor de trabajo o gestionados por el anfitrión no se pueden delegar así.
 
@@ -44,13 +56,18 @@ Para mostrar tarjetas, usa nombres de métodos como claves de `display` y config
 
 ## Elegir quién puede acceder
 
-- `access.plugins` admite `"same-signer"`, un par `{packageName, signer}` específico y el valor explícito `"*"`. La huella de firma es un valor SHA-256 de 64 dígitos hexadecimales.
+- `access.plugins` admite `private`, `protected`, `public` y un `{packageName, signer}` concreto. signer es la huella SHA-256 hexadecimal de 64 dígitos del certificado. El antiguo `*` significa público. `same-signer` usa la comparación anterior solo si ninguna parte indica grupo; de lo contrario también exige el mismo grupo.
+- `access.visibility` añade otra restricción: `private` solo permite al propietario; `protected` exige el mismo grupo de confianza; `public` sigue exigiendo autorización de rol o plugin, ámbito de preset y permisos del recurso.
+- El `groupId` del plugin usa formato de dominio inverso y por defecto es el nombre del paquete. El anfitrión verifica las huellas y rechaza un mismo grupo con otra firma. Un preset puede declarar un grupo del mismo formato, confiable solo dentro de ese preset; por defecto se aísla por UUID. Copiar un preset o coincidir en nombre no concede derechos del grupo. `base` está reservado.
+- Los métodos reciben `(input, api)`. `api.Harness.selfUUID` y `callerUUID` identifican al sujeto actual y al llamador directo; `execution` y `callerExecution`, sus ejecuciones. Usa `await api.Harness.getCaller()` o `await api.Harness.getExecution(id)` para consultar la ejecución actual o la inmediatamente anterior. Las llamadas anidadas no heredan permisos de llamadores más lejanos. Los UUID no son credenciales.
 - `access.agents` enumera los roles de agente. Si se omite, los agentes no ven el Skill. Para usarlo, un agente debe tener un rol de la lista y activar el Skill.
 - Puedes combinar ambos grupos. El entorno de ejecución también comprueba la firma, el estado de instalación y el ámbito del preajuste. Para pasar un AssetURL, aún se deben cumplir las reglas de acceso del Asset.
 
 ## Encontrar y usar un Skill desde un plugin
 
 El servicio declara las Actions como métodos que devuelven Promises y los flujos como campos de solo lectura. Importa `AsyncIterable` explícitamente desde el SDK. Solo tiene `current()` y `next()`. Los adaptadores Flow del SDK implementan el protocolo estándar de iteración asíncrona.
+
+El anfitrión busca literales de texto en streaming con opciones de mayúsculas, contexto y paginación; las líneas de contexto muy largas requieren memoria. Las búsquedas con expresiones regulares y los reemplazos conservan el límite de tamaño por recurso. La sintaxis es similar a JavaScript, aunque algunos casos límite pueden diferir entre el anfitrión y el entorno local.
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ El plugin emisor implementa `report` en `globalThis.services.reports`. El produc
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Relevo completado" })
 ```
 
-El plugin consumidor obtiene el mismo Stub con `api.actions.stub<Reports>(service)` o `await api.skills.open<Reports>(skill.url)`. Usa `async` y `await` para gestionar los resultados y errores de las Actions.
+El plugin consumidor obtiene el mismo Stub con `api.Actions.stub<Reports>(service)` o `await api.Skills.open<Reports>(skill.url)`. Usa `async` y `await` para gestionar los resultados y errores de las Actions.
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "Relevo completado" })
@@ -86,7 +103,7 @@ const after = await update
 ## Elegir cómo consumir el flujo
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "Relevo completado") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` empieza a recibir nuevos valores en la primera solicitud del siguiente elemento. Conserva duplicados y no vuelve a emitir el estado actual. Cada iterador tiene su propio búfer de 64 valores y descarta el más antiguo si se llena.
 - Termina el consumo con `break` o con `return()` del iterador. El anfitrión libera los lectores restantes al finalizar una llamada del plugin o una ejecución de `exec`. Un flujo activo no termina por sí solo.
 
-Tras activar el Skill, los agentes usan el mismo Stub y los mismos campos. En Code Mode, usa `hooks.stateFlow` y `hooks.sharedFlow`. Para recibir avisos entre turnos, suscríbete explícitamente con el Skill communications y cancela la suscripción con él. Los avisos y el estado actual se gestionan por separado.
+Tras activar el Skill, los agentes usan el mismo Stub y los mismos campos. En Code Mode, usa `api.Hooks.stateFlow` y `api.Hooks.sharedFlow`. Para recibir avisos entre turnos, suscríbete explícitamente con el Skill `api.Hooks` y cancela la suscripción con él. Los avisos y el estado actual se gestionan por separado.
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// Para cancelar la suscripción, llama a await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// Para cancelar la suscripción, llama a await api.Hooks.unwatch(reports.ready)
 ```
+
+## Distinguir las variantes de los argumentos y resultados
+
+Declara de 2 a 32 variantes de objeto en una misma firma de método. Asigna a cada variante un campo obligatorio exclusivo o usa un campo obligatorio común con un valor literal distinto en cada variante.
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+Los complementos y Code Mode usan el mismo contrato. Se rechazan los campos obligatorios ausentes, las mezclas de variantes y los campos adicionales. Las URL indican el tipo de recurso sin conceder permisos. Envía los datos binarios directamente como Blob, Uint8Array o ArrayBuffer.
 
 ## Suscripciones estáticas
 
@@ -126,15 +157,18 @@ Los eventos del ciclo de vida del anfitrión también se asignan mediante `actio
 La Library de documentación debe incluir una descripción de texto no vacía en el registro `root` del almacén `documentation`, por ejemplo, `{"body":"El evento ready avisa a los suscriptores tras actualizar el informe."}`. Añade allí el uso, las restricciones y los ejemplos. Al publicar, el anfitrión copia la interfaz TypeScript, JSDoc y las referencias a Hooks al almacén `methods` de la copia firmada y conserva los demás almacenes del autor. Reserva `methods` para el compilador. Las entradas de RPC se buscan por nombre de método y los Hooks por claves como `event:ready`.
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-El agente llama primero a `activate_skill` y usa `await inspect_skill(id)` en su siguiente `exec` para obtener la URL de documentación. Lee los registros necesarios con `skills.library.transaction`. Solo los meta-Skills skill-management y codemode proporcionan herramientas al modelo.
+El agente llama primero a `activateSkill` y usa `await api.Skills.inspect(id)` en su siguiente `exec` para obtener la URL de documentación. Lee los registros necesarios con `api.Library.openDB`. Solo los meta-Skills skill-management y codemode proporcionan herramientas al modelo.
 
 Consulta el [índice de Skills integrados](host-skills.md), [archivos y Libraries](library.md) y [empaquetado y verificación de firmas](packaging.md).
 

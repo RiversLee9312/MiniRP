@@ -42,7 +42,7 @@ public sealed partial class Engine
                     ["_notification_type"] = "room_idle", ["role"] = "system", ["_harness_hidden"] = true,
                     ["content"] = idleNotifications == 0
                         ? "The room is idle. All characters, Copilot, and EnvAgent are idle, and playback is not paused. Use a room tool to advance the current scene or send a message to a character who can take the next action. Give the player a natural opening without inventing their decision."
-                        : "The room is still idle after the previous notification. No agent is working, and nothing is pausing playback. If you were waiting for an agent or event, use a room tool to create the next playable beat or send a concrete prompt to a character. If a player decision is required, ask the player through ask_question when available."
+                        : "The room is still idle after the previous notification. No agent is working, and nothing is pausing playback. If you were waiting for an agent or event, use a room tool to create the next playable beat or send a concrete prompt to a character. If a player decision is required, ask the player through askQuestion when available."
                 });
                 idleNotifications++;
             }
@@ -163,14 +163,16 @@ public sealed partial class Engine
             }
         }
 
-        public void Stop()
+        public async Task StopAsync()
         {
             lock (room.SyncRoot) closing = true;
-            stopped.Cancel();
-            workers.GetAwaiter().GetResult();
-            turn?.Dispose();
-            foreach (var cancelled in retired) cancelled.Dispose();
-            stopped.Dispose();
+            try { await Task.WhenAll(stopped.CancelAsync(), workers); }
+            finally
+            {
+                turn?.Dispose();
+                foreach (var cancelled in retired) cancelled.Dispose();
+                stopped.Dispose();
+            }
         }
     }
 

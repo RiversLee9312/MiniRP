@@ -30,6 +30,49 @@ public sealed class ContainerFSTests
     }
 
     [TestMethod]
+    public void DelegationRechecksStoredRightsAndRejectsMalformedOrUnscopedLegacyRows()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "containers.library");
+            const ResourceAccess all = ResourceAccess.Read | ResourceAccess.Write | ResourceAccess.Ownership;
+            var scope = new ContainerFS.GrantContext(WorkspaceIds.New(), _ => true);
+            string parent, child;
+            using (var fs = new ContainerFS(dir.FullName))
+            {
+                var file = fs.Get("owner", fs.Container("owner"), "notes", false, true);
+                var source = fs.Open("owner", file, all);
+                parent = fs.Grant("owner", source, "relay", all, scope);
+                child = fs.Grant("relay", fs.Resolve("relay", parent, scope), "reader", ResourceAccess.Read, scope);
+                var opened = fs.Resolve("reader", child, scope);
+                using var db = MemoryDb.OpenScratch(path);
+                foreach (var invalid in new object[] { (int)ResourceAccess.Read, (int)ResourceAccess.Ownership, 0, -1, 15, "invalid" })
+                {
+                    db.Execute("UPDATE grants SET rights=? WHERE recipient='relay'", invalid);
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Use("reader", opened, ResourceAccess.Read, () => true));
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Resolve("reader", child, scope));
+                }
+                db.Execute("UPDATE grants SET rights=? WHERE recipient='relay'", (int)all);
+                db.Execute("UPDATE grants SET rights=? WHERE recipient='reader'", (int)ResourceAccess.Write);
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Use("reader", opened, ResourceAccess.Read, () => true));
+                db.Execute("UPDATE grants SET rights=? WHERE recipient='reader'", (int)ResourceAccess.Read);
+                Assert.IsTrue(fs.Use("reader", opened, ResourceAccess.Read, () => true));
+            }
+            using (var db = MemoryDb.OpenScratch(path))
+                db.Execute("ALTER TABLE grants DROP COLUMN preset");
+            for (var reopen = 0; reopen < 2; reopen++)
+            {
+                using var fs = new ContainerFS(dir.FullName);
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Resolve("reader", child, scope));
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Resolve("relay", parent));
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => fs.Resolve("relay", parent, scope with { Preset = "legacy" }));
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [TestMethod]
     public void FailedAndInterruptedRemovalsPreserveLiveFilesAndGrants()
     {
         var dir = Directory.CreateTempSubdirectory();

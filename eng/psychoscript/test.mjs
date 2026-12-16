@@ -9,6 +9,7 @@ const read = path => readFileSync(new URL(path, core))
 const bundle = name => brotliDecompressSync(read("Vendor/" + name + ".js.br")).toString("utf8")
 const interpreter = bundle("psychoscript")
 const compiler = bundle("plugin-compiler")
+const codeBootstrap = "const __minirpPatchSource = " + JSON.stringify(read("Storage/Binary.js").toString("utf8") + "\n" + read("Patch.js").toString("utf8")) + ";\nconst __minirpLibrarySource = " + JSON.stringify(read("Storage/Library.js").toString("utf8")) + ";\n" + read("CodeModeBootstrap.js")
 
 function isolate(source, input) {
     const context = createContext({ payload: JSON.stringify(input) }, {
@@ -31,7 +32,7 @@ function isolate(source, input) {
 }
 
 function run(code) {
-    return isolate(interpreter + "\n" + read("CodeModeBootstrap.js"), {
+    return isolate(interpreter + "\n" + codeBootstrap, {
         code, skills: { probe: { methods: [{ name: "invoke" }] } }
     })
 }
@@ -43,13 +44,23 @@ test("the V8 bundles work without ICU property escapes", () => {
 test("PsychoScript awaits host functions without exposing host globals", () => {
     const vm = run(`
         interface Result { text: string }
-        const answer: Result = await skills.probe.invoke({ key: "你好" })
+        const answer: Result = await (await api.Skills.open('probe')).invoke({ key: "你好" })
         return [answer.text, typeof require, typeof fetch, typeof globalThis, typeof __minirp]
     `)
     const request = vm.poll().requests[0]
     assert.deepEqual(request.args, { key: "你好" })
     vm.reply(request.id, { text: "ok" })
     assert.deepEqual(vm.poll().result, ["ok", "undefined", "undefined", "undefined", "undefined"])
+})
+
+test("Code Mode applies patches without host IO", () => {
+    const output = run(`
+        const text = (await api.Ripgrep.replace({string:"A😀B A😀B", edits:[{find:"😀", replace:"x", all:true}]})).value;
+        const bytes = (await api.Ripgrep.replace({blob:new Uint8Array([1,2,3]), edits:[{start:1,end:2,expect:new Uint8Array([2]),replace:new Uint8Array([9])}]})).value;
+        return [text, Array.from(bytes)];
+    `).poll()
+    assert.deepEqual(output.result, ["AxB AxB", [1,9,3]])
+    assert.equal(run('const api = {value: 4}; return api.value;').poll().result, 4)
 })
 
 test("large non-ASCII results and partial UTF-8 writes fit the host watchdog", () => {
@@ -84,19 +95,58 @@ test("service contracts require finite types and asynchronous methods", () => {
     const observer = compile(hooks)
     assert.deepEqual(observer.contracts.echo.hooks.myHook.data.required, ["text"])
     assert.ok(compile(hooks.replace("readonly myHook", "myHook")).error)
+    for (const member of ["not_camel", "Upper", "$invalid", '"dash-case"', "constructor", "then"]) {
+        assert.ok(compile(hooks.replace("myHook", member)).error)
+        assert.ok(compile("interface Echo { " + member + "(): Promise<void> }").error)
+        assert.ok(compile("interface Echo { run(input: {" + member + ": string}): Promise<void> }").error)
+    }
     assert.ok(compile(hooks.replace("text: string", "cb: () => void")).error)
+})
+
+test("RPC aliases preserve closed tagged and exclusive variants for inputs and results", () => {
+    const compile = type => isolate(compiler, {
+        files: { "index.ts": "type Payload = " + type + "; interface Echo { echo(input: Payload): Promise<Payload> }" },
+        module: true, services: { echo: { source: "index.ts", interface: "Echo" } }
+    }).poll()
+    const method = compile('{ kind:"file"; value:AssetURL } | { kind:"data"; value:Blob }').contracts.echo.methods.echo
+    assert.deepEqual(method.returns, method.parameters)
+    assert.equal(method.parameters.oneOf[0].properties.kind.const, "file")
+    assert.equal(method.parameters.oneOf[0].properties.value.format, "asset-url")
+    assert.equal(method.parameters.oneOf[1].properties.value.format, "blob")
+    assert.equal(compile("{string:string}|{asset:AssetURL}|{path:PathURL}|{blob:Blob}").contracts.echo.methods.echo.returns.oneOf.length, 4)
+    for (const bad of ["{a?:string}|{b?:string}", "{id:string}|{id:number}", "{a:string}|{b:number,a?:string}",
+        '{kind:"x"}|{kind:"x"}', "string|number", "Payload|{ok:true}", "Blob|{text:string}"])
+        assert.ok(compile(bad).error, bad)
+})
+
+for (const client of ['api.Actions.stub("fixture")', 'await api.Skills.open("source")'])
+test("Code Mode binary round trip via " + client, () => {
+    const vm = isolate(interpreter + "\n" + codeBootstrap, {
+        skills: { source: { service: "fixture", methods: [{ name: "echo" }] } },
+        code: `const client = ${client}
+            const output = await client.echo({blob:new Blob([new Uint8Array([0,128,255])],{type:"application/octet-stream"})})
+            return [output.blob.type, (await output.blob.bytes()).toBase64()]`
+    })
+    const first = vm.poll()
+    assert.equal(first.error, undefined)
+    const request = first.requests[0]
+    assert.deepEqual(request.args.blob, { $minirpBinary: "blob", type:"application/octet-stream", base64:"AID/" })
+    vm.reply(request.id, request.args)
+    const last = vm.poll()
+    assert.equal(last.error, undefined)
+    assert.deepEqual(last.result, ["application/octet-stream", "AID/"])
 })
 
 test("PsychoScript consumes stream fields and closes iterators on break", () => {
     const url = "minirp://hooks/test.source/my-hook"
-    const vm = isolate(interpreter + "\n" + read("CodeModeBootstrap.js"), {
+    const vm = isolate(interpreter + "\n" + codeBootstrap, {
         skills: { source: { service: "fixture", methods: [{name:"ping"}], hooks: {myHook:url} } },
-        code: `const stub = actions.stub("fixture")
+        code: `const stub = api.Actions.stub("fixture")
             if (await stub.myHook.current() !== undefined) throw new Error("Unexpected state")
             const next = stub.myHook.next()
             await stub.ping()
             const result = [await next]
-            for await (const value of hooks.stateFlow(stub.myHook)) {
+            for await (const value of api.Hooks.stateFlow(stub.myHook)) {
                 result.push(value)
                 break
             }
@@ -115,4 +165,29 @@ test("PsychoScript consumes stream fields and closes iterators on break", () => 
     vm.flow(readFlow("state").flows[0].id, true, 2)
     vm.flow(readFlow("close").flows[0].id, false)
     assert.deepEqual(vm.poll(), {done:true, result:[1,2]})
+})
+
+test("idle sessions restore closures and bytes without carrying old host grants", () => {
+    const cell = (code, previous, skills = {}) => isolate(interpreter + "\n" + codeBootstrap,
+        { code, skills, previous, persist: true })
+    const blob = cell("const data = new Blob([new Uint8Array([7,8])]); return data.size").poll()
+    assert.equal(blob.error, undefined)
+    const restored = cell("return (await data.bytes())[1]", blob.snapshot).poll()
+    assert.equal(restored.error, undefined)
+    assert.equal(restored.result, 8)
+    const fresh = cell("return await (await api.Skills.open('newlyActivated')).echo({})", blob.snapshot,
+        { newlyActivated: { methods: [{ name: "echo" }] } }).poll()
+    assert.equal(fresh.error, undefined)
+    assert.equal(fresh.requests[0].name, "echo")
+    const first = cell("let n = 40; const f = () => ++n; const bytes = new Uint8Array([8,9]); const call = (await api.Skills.open('probe')).invoke; return f()",
+        null, { probe: { methods: [{ name: "invoke" }] } }).poll()
+    assert.equal(first.error, undefined)
+    assert.ok(first.snapshot)
+    assert.equal(first.result, 41)
+    const next = cell("return [f(), bytes[1], (await api.Ripgrep.replace({string:'ok',edits:[]})).value]", first.snapshot).poll()
+    assert.equal(next.error, undefined)
+    assert.deepEqual(next.result, [42, 9, "ok"])
+    const revoked = cell("return await call({})", next.snapshot).poll()
+    assert.match(revoked.error, /no longer available/)
+    assert.equal(cell("return f()", first.snapshot).poll().result, 42)
 })

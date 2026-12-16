@@ -80,6 +80,19 @@ public sealed partial class AgentSession
             expired?.Dispose();
         }
 
+        // These two roles are created directly by a package. Neither the current
+        // workspace nor an upstream Harness execution is their authority.
+        internal AgentSession OpenForPlugin(PluginPackage package, string role, Func<Provider> provider, JsonObject context)
+        {
+            if (plugins is null || role is not ("temporary" or "plugin-generation"))
+                throw new UnauthorizedAccessException("This role cannot be created by a plugin.");
+            plugins.RequireScope(package, context.GetString("preset"));
+            var group = PrincipalGroup.Plugin(package);
+            var session = Open(AgentTemplate.BuiltIn(role), ":memory:", provider, () => context, _ => { });
+            session.CreatorGroup = () => group;
+            return session;
+        }
+
         public AgentSession Open(AgentTemplate template, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
@@ -94,11 +107,12 @@ public sealed partial class AgentSession
         {
             var role = template.Role;
             var policy = RolePolicy(template);
+            var repairing = role is "preset" or "plugin" && presetWorkspace?.UpgradeRequired == true;
             var model = new ModelClient(port, provider, attachmentRoot);
             var result = new AgentSession(template, database, model, emit, inbox, session =>
             {
                 if ((role is "chat" or "copilot" or "preset" or "plugin") && database != ":memory:") AgentContainer.RecoverJobs(session.Db);
-                var scoped = policy.Plugins == PluginAccess.Scoped;
+                var scoped = !repairing && policy.Plugins == PluginAccess.Scoped;
                 var assetDb = sharedAssets ?? session.Db;
                 var presetResearch = presetWorkspace is null ? null : new PresetResearch(presetWorkspace, assetDb);
                 if (role == "preset" && presetWorkspace is not null)
@@ -122,11 +136,11 @@ public sealed partial class AgentSession
                     if (assets is not null && policy.Plugins != PluginAccess.None)
                     {
                         var commands = new AgentAssetCommand(port, assets, Path.GetDirectoryName(attachmentRoot!)!);
-                        if (persistent && curlAvailable?.Invoke() == true) yield return commands.Curl();
+                        if (persistent && curlAvailable?.Invoke() == true) yield return commands.Curl(role);
                         if (mediaAvailable?.Invoke() == true)
                         {
-                            yield return commands.Media("ffmpeg", persistent);
-                            yield return commands.Media("ffprobe", persistent);
+                            yield return commands.Media("ffmpeg", persistent, role);
+                            yield return commands.Media("ffprobe", persistent, role);
                         }
                     }
                     AgentContainer? linuxWorkspace = null;
@@ -151,8 +165,8 @@ public sealed partial class AgentSession
                             else yield return skill;
                     }
                     if (plugins is not null && assets is not null)
-                        yield return new AgentLibrary(plugins, assets, context, role).Skill(manual);
-                    if (linuxWorkspace is not null) yield return linuxWorkspace.Skill();
+                        yield return new AgentLibrary(plugins, role).Skill(manual);
+                    if (linuxWorkspace is not null) yield return linuxWorkspace.Skill(role);
                     if (skills is not null)
                         foreach (var skill in skills()) yield return skill;
                 }
@@ -162,7 +176,7 @@ public sealed partial class AgentSession
                         AgentLanguage.Normalize(session.Db.Get(LocaleKey)) ?? AgentLanguage.Normalize(context().GetString("locale")) ?? AgentLanguage.Default,
                     attachmentRoot is null ? null : Path.Combine(Path.GetDirectoryName(attachmentRoot)!, "checkpoint-runs"), DescribeMedia);
             });
-            if (followAssignment && (presetWorkspace ?? conversationWorkspace) is { } templateOwner)
+            if (!repairing && followAssignment && (presetWorkspace ?? conversationWorkspace) is { } templateOwner)
                 result.AssignedTemplate = token => AgentTemplate.Assigned(role, templateOwner, templateOwner.Config, plugins, token);
             if (database != ":memory:" && (presetWorkspace ?? conversationWorkspace ?? workspace?.Invoke()) is { } traceOwner)
             {
@@ -170,8 +184,19 @@ public sealed partial class AgentSession
                 if (!Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     result.traceDatabase = relative.Replace(Path.DirectorySeparatorChar, '/');
             }
+            if ((presetWorkspace ?? conversationWorkspace ?? workspace?.Invoke()) is { } creator &&
+                WorkspaceIds.IsValid(creator.PresetId))
+            {
+                var owner = creator.PresetId;
+                result.CreatorGroup = () =>
+                {
+                    if (creator.PresetId != owner || context().GetString("preset", owner) != owner) return null;
+                    try { return PrincipalGroup.FromPreset(owner, creator.Config); }
+                    catch (InvalidDataException) { return null; } // An invalid legacy declaration must remain repairable.
+                };
+            }
             result.ForegroundToken = ForegroundToken;
-            if (policy.Plugins != PluginAccess.None)
+            if (!repairing && policy.Plugins != PluginAccess.None)
             {
                 result.HookBus = plugins;
                 result.HookPreset = () => context().GetString("preset");

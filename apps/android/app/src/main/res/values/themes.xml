@@ -3,7 +3,8 @@
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#F9F8FF</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
+    <color name="window_background">#F9F8FF</color>
     <color name="icon_background">#F3F0FA</color>
 </resources>

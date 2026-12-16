@@ -14,7 +14,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     private readonly MessageAttachments files = new(directory);
     private readonly AgentAssetStorage storage = new(runtime, db, directory, protectDraftAssets);
     private static readonly Regex AssetLinks = new(@"minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+", RegexOptions.NonBacktracking);
-    internal Task<JsonNode?> Manage(string tool, JsonObject args, CancellationToken ct) => storage.Manage(tool, args, Open, ct);
+    internal AgentAssetStorage Files => storage;
+    internal StorageSession FileSession() => runtime.FileSession();
     internal AgentToolOutput Output => new(storage);
     internal string DatabasePath => db.Path;
     internal JsonObject LibraryEnvironment(string? agentRole = null)
@@ -25,6 +26,47 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     }
     private string LibraryRole => role.Length > 0 ? role : environment().GetString("agent");
     private bool CanUseLibrary(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, LibraryRole, write);
+    internal string KnowledgeLibrary() => CanUseLibrary("preset") && Knowledge is { } knowledge
+        ? knowledge.Library : throw MissingGrant();
+    internal string ManualLibrary() => LibraryRole is "preset" or "plugin" ? PluginDevelopmentDocs.Library : throw MissingGrant();
+    internal AgentLibraryBridge.Resource PluginLibraryCatalog()
+    {
+        var preset = environment().GetString("preset");
+        var role = LibraryRole;
+        var granted = new List<(string Package, string Signer, string Id)>();
+        var entries = new List<(string Url, JsonObject Record)>();
+        foreach (var (package, declaration) in runtime.Libraries(preset))
+        {
+            var libraryId = declaration.GetString("asset");
+            if (!PluginRuntime.CanUseLibraryAsset(package, libraryId, role)) continue;
+            var libraryUrl = PluginRuntime.LibraryAssetUrl(package, libraryId);
+            Add(libraryId, declaration.GetString("title"), "", libraryUrl);
+            foreach (var entry in declaration.GetArray("entries"))
+                Add(entry.GetString("asset"), entry.GetString("title"), entry.GetString("description"), libraryUrl);
+
+            void Add(string id, string title, string description, string library)
+            {
+                if (!PluginRuntime.CanUseLibraryAsset(package, id, role)) return;
+                var url = PluginRuntime.LibraryAssetUrl(package, id);
+                Grant(package, JsonValue.Create(url));
+                granted.Add((package.PackageName, package.Signer, id));
+                var writable = package.Assets?.GetValueOrDefault(id)?.Writable == true &&
+                    PluginRuntime.CanUseLibraryAsset(package, id, role, write: true);
+                entries.Add((url, new JsonObject { ["title"] = title, ["description"] = description,
+                    ["asset_url"] = url, ["library"] = library, ["writable"] = writable }));
+            }
+        }
+        return new([], _ =>
+        {
+            if (environment().GetString("preset") != preset || LibraryRole != role) throw MissingGrant();
+            var current = runtime.Libraries(preset).Select(pair => pair.Package).ToArray();
+            if (granted.Any(item => !current.Any(package => package.PackageName == item.Package && package.Signer == item.Signer &&
+                PluginRuntime.CanUseLibraryAsset(package, item.Id, role)))) throw MissingGrant();
+        }, Connect: () => LibraryDb.Projection("entries", false, db =>
+        {
+            foreach (var (url, record) in entries) db.Put("entries", url, record);
+        }));
+    }
     internal PresetKnowledge? Knowledge => environment().GetString("preset") is { } preset && WorkspaceIds.IsValid(preset)
         ? new(Path.GetDirectoryName(Path.GetFullPath(directory))!, preset) : null;
     internal PresetResearch? PresetResearch => presetResearch;
@@ -33,7 +75,6 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     internal sealed record Reading(JsonObject Result, JsonObject? Attachment = null);
     internal sealed record ResearchScope(SearchTurn Turn, PageSource Source);
     internal ResearchScope? Research { get; set; }
-    internal JsonObject? StagedFacts { get; set; }
 
     private Workspace? CurrentRoom()
     {
@@ -43,11 +84,10 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             owner.ChatId == context.GetString("room", context.GetString("chat")) ? owner : null;
     }
 
-    internal RoomFacts? Facts => StagedFacts is { } staged ? new(staged) : CurrentRoom() is { } owner ? new(owner.State) : null;
+    internal RoomFacts? Facts => CurrentRoom() is { } owner ? new(owner.State) : null;
 
     internal JsonObject EditFacts(Func<RoomFacts, JsonObject> edit)
     {
-        if (StagedFacts is { } staged) return edit(new(staged));
         var room = CurrentRoom() ?? throw MissingGrant();
         lock (room.RoomGate)
         {
@@ -91,8 +131,8 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             db.Write(ResearchGrants + url, "1", internalWrite: true);
     }
 
-    internal Task<JsonNode?> CacheResearch(JsonObject args, CancellationToken ct) =>
-        runtime.CacheResearch(environment(), Research ?? throw MissingGrant(), args, ct);
+    internal string ResearchLibrary() => CanUseLibrary("research") && CurrentResearch() is not null
+        ? ResearchAssets.Library : throw MissingGrant();
 
     internal string StoreFile(JsonObject file)
     {
@@ -250,6 +290,9 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
 
     internal PluginRuntime.AssetContent Open(string url, JsonObject options)
     {
+        if (url == CodeMode.GuideUrl || url == CodeMode.LibraryUrl)
+            return PresetKnowledge.TextAsset(PluginRuntime.Resource(url == CodeMode.GuideUrl
+                ? "MiniRP.BasePlugin.codemode.guide" : "MiniRP.BasePlugin.codemode.index"), "codemode.md");
         if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Open(url);
         if (url.StartsWith(AgentTemplate.Preset, StringComparison.Ordinal) && templateWorkspace is { } owner &&
             owner.PresetId == environment().GetString("preset") && owner.Config.GetObject("agentTemplateAssets")[url] is JsonObject document)
@@ -275,7 +318,9 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (ResearchAssets.IsUrl(url)) return ResearchFor(url).Open(url) with { Writable = CanUseLibrary("research", write: true) };
         if (MessageAttachments.IsAttachmentUrl(url))
             return runtime.OpenAttachmentAsset(FileGrant(url) ?? throw MissingGrant());
-        var grant = Load()[url] as JsonObject ?? throw MissingGrant();
+        var grant = Load()[url] as JsonObject;
+        if (grant is null)
+            return Development?.OpenPublicAsset(url, options) ?? throw MissingGrant();
         var asset = runtime.OpenAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment(), options);
         return grant.GetBoolean("read_only") ? asset with { Writable = false } : asset;
     }
@@ -297,7 +342,40 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (ResearchAssets.IsUrl(url)) return EditResearch(url, (store, token) => store.Edit(method, url, args, token), ct);
         var grant = Load()[url] as JsonObject ?? throw MissingGrant();
         if (grant.GetBoolean("read_only")) throw new UnauthorizedAccessException("The agent shared read access to this Asset.");
-        return runtime.EditAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment(), method, args, ct);
+        var context = LibraryEnvironment();
+        void CheckGrant()
+        {
+            var current = LibraryEnvironment();
+            if (current.GetString("preset") != context.GetString("preset") ||
+                current.GetString("_library_role") != context.GetString("_library_role") ||
+                !JsonNode.DeepEquals(grant, Load()[url])) throw MissingGrant();
+        }
+        return runtime.EditAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), context, method, args, ct, CheckGrant);
+    }
+
+    internal async Task<JsonObject> Ripgrep(JsonObject args, bool replace, CancellationToken ct)
+    {
+        var url = args.GetString("asset");
+        if (url.Length == 0 || args.ContainsKey("path") || args.ContainsKey("string") || args.ContainsKey("blob"))
+            throw new ArgumentException("Supply one authorized AssetURL.");
+        var content = Open(url, new());
+        var library = content.IsLibrary;
+        if (library && (PluginProjectAssets.IsHandle(url) || AgentAssetStorage.IsUrl(url) || !replace))
+        {
+            var resource = await LibraryResource(url, ct);
+            return await resource.Ripgrep(args, replace, ct);
+        }
+        if (replace && (library || !args.GetBoolean("dryRun"))) return await Edit("ripgrep", url, args, ct);
+        if (replace) _ = PrepareWrite(url);
+        if (!library && !replace && await RipgrepStream.TrySearch(content, args, ct) is { } streamed)
+        {
+            foreach (var file in streamed.GetArray("files").OfType<JsonObject>()) file["asset"] = url;
+            return streamed;
+        }
+        if (!replace && content.Text.Length > 0 && args["pattern"] is JsonValue)
+            return StorageSession.RipgrepImage(System.Text.Encoding.UTF8.GetBytes(content.Text), args, false, ct).Result;
+        var data = await LibraryDb.ReadBytes(content, MessageAttachments.MaxAssetBytes, ct);
+        return StorageSession.RipgrepImage(data, args, replace, ct).Result;
     }
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareWrite(string url)
@@ -322,6 +400,69 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         var grant = Load()[url] as JsonObject ?? throw MissingGrant();
         if (grant.GetBoolean("read_only")) throw new UnauthorizedAccessException("The agent shared read access to this Asset.");
         return runtime.PrepareAssetWrite(url, grant.GetString("package"), grant.GetString("signer"), LibraryEnvironment());
+    }
+
+    internal async Task<AgentLibraryBridge.Resource> LibraryResource(string url, CancellationToken ct)
+    {
+        if (url == ResearchAssets.Library && Research is { } scope && CanUseLibrary("research"))
+            return scope.Turn.OpenResearch(write =>
+            {
+                if (Research != scope || !CanUseLibrary("research") || write && !CanUseLibrary("research", true))
+                    throw MissingGrant();
+            }, ct);
+        if (url == ResearchAssets.Library)
+        {
+            if (!CanUseLibrary("research") || CurrentResearch(migrate: true) is not { } store) throw MissingGrant();
+            var researchContext = environment();
+            var preset = researchContext.GetString("preset");
+            var room = researchContext.GetString("room", researchContext.GetString("chat"));
+            void Check(bool write)
+            {
+                var current = environment();
+                if (write || !CanUseLibrary("research") || current.GetString("preset") != preset ||
+                    current.GetString("room", current.GetString("chat")) != room || CurrentResearch() is null)
+                    throw MissingGrant();
+            }
+            return new([], Check, Connect: () => store.ReadOnlyLibrary(GrantResearch, ct));
+        }
+        if (Knowledge is { } knowledge && url == knowledge.Library && CanUseLibrary("preset"))
+        {
+            knowledge.EnsureMigrated(ct);
+            return new([], write =>
+            {
+                if (!CanUseLibrary("preset") || write && !CanUseLibrary("preset", true) || Knowledge?.Library != url) throw MissingGrant();
+            }, knowledge.LibraryPath, CanUseLibrary("preset", true), (method, args) =>
+            {
+                if (method == "begin" && args.GetString("mode") == "versionchange")
+                    throw new UnauthorizedAccessException("The knowledge schema is managed by the host.");
+                if (method is "createStore" or "deleteStore" or "createIndex" or "deleteIndex")
+                    throw new UnauthorizedAccessException("The knowledge schema is managed by the host.");
+                if (method is "put" or "add" or "delete")
+                {
+                    if (args.GetString("store") != "entries") throw MissingGrant();
+                    WorkspaceIds.Require(JsonValues.GetText(args["key"]));
+                    if (method is "put" or "add")
+                    {
+                        var value = args["value"] as JsonObject ?? throw new ArgumentException("Expected a knowledge entry.");
+                        PresetKnowledge.Validate(value);
+                        if (value.GetString("category").Trim().Length == 0) throw new ArgumentException("Choose a category for this knowledge entry.");
+                    }
+                }
+                if (method == "clear") throw new UnauthorizedAccessException("Delete entries individually.");
+            });
+        }
+        if (PluginProjectAssets.IsHandle(url))
+            return await (Project ?? throw MissingGrant()).OpenLibrary(url, ct);
+        var source = Open(url, new());
+        if (AgentAssetStorage.IsUrl(url) && source.Writable && storage.Find(url) is not null)
+            return storage.Library(url);
+        var sourcePreset = environment().GetString("preset");
+        return new([], write =>
+        {
+            if (write) throw new UnauthorizedAccessException("This library is read-only.");
+            if (environment().GetString("preset") != sourcePreset || Open(url, new()).Generation != source.Generation)
+                throw MissingGrant();
+        }, ConnectAsync: token => LibraryDb.ReadSnapshot(directory, source, token));
     }
 
     private ResearchAssets RequireResearchWrite(string url) => CanUseLibrary("research", write: true) ? ResearchFor(url) : throw MissingGrant();
@@ -437,8 +578,18 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             var file = Path.Combine(folder, "session.sqlite");
             var key = "_context/plugin-asset-import/" + Path.GetFileName(folder);
             if (!File.Exists(file) || target.Get(key) is not null) continue;
+            try { Import(file, key); }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error))
+            {
+                // Do not mark a failed import complete. One damaged worker must not
+                // prevent opening PresetAgent or importing the other workers.
+            }
+        }
+
+        void Import(string file, string key)
+        {
             using var source = MemoryDb.ReadOnly(file);
-            if (!source.HasEntriesTable()) continue;
+            if (!source.HasEntriesTable()) return;
             foreach (var row in source.Query(
                 "SELECT key,content FROM entries WHERE key GLOB ? OR key GLOB ? OR key GLOB ? OR key GLOB ?",
                 AgentAssetStorage.EntryPrefix + "*", AgentAssetStorage.OutputPrefix + "*", FileGrants + "*", ResearchGrants + "*"))

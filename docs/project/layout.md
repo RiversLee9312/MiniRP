@@ -24,3 +24,5 @@
 Android 由 ViewModel 持有界面状态，Compose 随生命周期收集。对话列表用消息和 Markdown 块的稳定 key 定位，抽屉使用 Paging 3 从 SQLite 目录分批读取。页面导航使用 Navigation Compose 类型路由，返回手势由 AndroidX 和 Material3 组件处理。
 
 本地工作区数据、附件、插件包、证书与构建产物均由 [.gitignore](../../.gitignore) 排除。SDK 源码、示例源码、依赖锁文件和构建配置纳入版本控制。
+
+房间文件格式、旧 JSON 转换和备份路径见[工作区迁移](workspace-identifiers.md)。Android 与 WebUI 如何读取和自动补齐历史见[运行路径](runtime.md)。

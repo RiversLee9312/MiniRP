@@ -42,7 +42,7 @@ internal sealed class SessionStateWatches(MemoryDb db, Func<string, JsonObject?>
             watches[key] = revision;
             var status = revision < 0 ? "is no longer available" : $"changed to revision {revision}";
             history.AddNode(new JsonObject { ["role"] = "system",
-                ["content"] = $"Watched DB entry {key} {status}." + (revision < 0 ? "" : " Use db_read to obtain the current value.") });
+                ["content"] = $"Watched DB entry {key} {status}." + (revision < 0 ? "" : " Reopen the authorized Library to read the current value.") });
         }
     }
 

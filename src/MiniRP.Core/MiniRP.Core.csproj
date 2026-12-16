@@ -17,10 +17,22 @@
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
     <DefineConstants>$(DefineConstants);MINIRP_ANDROID_BIONIC</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(LibrarySourceTool)' == 'true'">
+    <OutputType>Exe</OutputType>
+    <NuGetLockFilePath>$(BaseIntermediateOutputPath)library-source.lock.json</NuGetLockFilePath>
+    <PublishAot>false</PublishAot>
+    <NativeLib></NativeLib>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LibrarySourceTool)' == 'true'">
+    <Compile Include="../../eng/LibrarySources/*.cs" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MiniRP.Core.Tests" />
+    <EmbeddedResource Include="Vendor/binary.js.br" LogicalName="MiniRP.Binary.br" />
+    <EmbeddedResource Include="Storage/Binary.js" LogicalName="MiniRP.Binary.js" />
     <EmbeddedResource Include="Storage/Library.js" LogicalName="MiniRP.Library.js" />
     <EmbeddedResource Include="Flows.js" LogicalName="MiniRP.Flows.js" />
+    <EmbeddedResource Include="Patch.js" LogicalName="MiniRP.Patch.js" />
     <EmbeddedResource Include="PluginBootstrap.js" LogicalName="MiniRP.PluginBootstrap.js" />
     <EmbeddedResource Include="CodeModeBootstrap.js" LogicalName="MiniRP.CodeModeBootstrap.js" />
     <EmbeddedResource Include="Vendor/psychoscript.js.br" LogicalName="MiniRP.PsychoScript.br" />
@@ -28,10 +40,7 @@
     <EmbeddedResource Include="PluginWebCrypto.js" LogicalName="MiniRP.PluginWebCrypto.js" />
     <EmbeddedResource Include="PluginWebCryptoProvider.js" LogicalName="MiniRP.PluginWebCryptoProvider.js" />
     <EmbeddedResource Include="Vendor/web-streams-polyfill.js" LogicalName="MiniRP.WebStreams.js" />
-    <EmbeddedResource Include="BasePlugin/agents/*.library" LogicalName="MiniRP.BasePlugin.agents.%(Filename).library" />
-    <EmbeddedResource Include="BasePlugin/skills/*.library" LogicalName="MiniRP.BasePlugin.skills.%(Filename).library" />
-    <EmbeddedResource Include="BasePlugin/manifest.library" LogicalName="MiniRP.BasePlugin.manifest.library" />
-    <EmbeddedResource Include="BasePlugin/codemode/*.md" LogicalName="MiniRP.BasePlugin.codemode.%(Filename)" />
+    <EmbeddedResource Include="BasePlugin/codemode/index.md" LogicalName="MiniRP.BasePlugin.codemode.index" />
     <EmbeddedResource Include="BasePlugin/licenses.zip" LogicalName="MiniRP.BasePlugin.licenses" />
     <EmbeddedResource Include="BasePlugin/app-info.openui" LogicalName="MiniRP.BasePlugin.appinfo" />
     <EmbeddedResource Include="BasePlugin/index.js" LogicalName="MiniRP.BasePlugin.index.js" />
@@ -39,22 +48,17 @@
     <EmbeddedResource Include="AgentSkillNames.json" LogicalName="MiniRP.AgentSkillNames.json" />
     <EmbeddedResource Include="AgentToolNames.json" LogicalName="MiniRP.AgentToolNames.json" />
     <EmbeddedResource Include="ToolCardLabels.json" LogicalName="MiniRP.ToolCardLabels.json" />
-    <EmbeddedResource Include="../../docs/plugins/*.md" Exclude="../../docs/plugins/README.md" LogicalName="MiniRP.PluginDocs.plugins.%(Filename)" />
-    <EmbeddedResource Include="../../docs/presets/*.md" Exclude="../../docs/presets/README.md" LogicalName="MiniRP.PluginDocs.presets.%(Filename)" />
-    <EmbeddedResource Include="LibraryGuides/*.md" LogicalName="MiniRP.PluginDocs.presets.%(Filename)" />
-    <EmbeddedResource Include="../../sdk/javascript/manifest.schema.json" LogicalName="MiniRP.PluginDocs.schema" />
-    <EmbeddedResource Include="../../sdk/javascript/index.d.ts" LogicalName="MiniRP.PluginDocs.sdk-types" />
-    <EmbeddedResource Include="../../sdk/javascript/index.js" LogicalName="MiniRP.PluginDocs.sdk-runtime" />
-    <EmbeddedResource Include="../../sdk/javascript/package.json" LogicalName="MiniRP.PluginDocs.sdk-package" />
     <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="MiniRP.BasePlugin.notices.md" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="MiniRP.BasePlugin.license" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="ReverseMarkdown" Version="6.3.1" />
-    <PackageReference Include="Scout.Text.Regex" Version="0.8.0" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.16" />
     <PackageReference Include="UTF.Unknown" Version="2.8.0" />
+    <ProjectReference Include="../MiniRP.SkillGenerator/MiniRP.SkillGenerator.csproj" OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishAot;NativeLib" />
     <ProjectReference Include="../MiniRP.Protocol/MiniRP.Protocol.csproj" />
   </ItemGroup>
+  <Import Project="../../eng/LibrarySources/Build.targets" Condition="'$(LibrarySourceTool)' != 'true'" />
   <Import Project="../../eng/AndroidNativeAot.targets" Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))" />
 </Project>

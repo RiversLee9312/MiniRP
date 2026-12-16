@@ -70,7 +70,8 @@ internal fun ConversationDrawer(
         var selectedEnsemble by rememberSaveable { mutableStateOf(false) }
         val ensemble = if (preset == state.preset) state.chatMode == "ensemble" else selectedEnsemble
         var choosingPreset by rememberSaveable { mutableStateOf(false) }
-        val picking = presetsFirst || choosingPreset
+        val upgrading = preset == state.preset && state.presetUpgradeRequired
+        val picking = presetsFirst || upgrading || choosingPreset
         var deletion by remember { mutableStateOf<Pair<Choice, Boolean>?>(null) }
         val workLocked = presetsFirst && state.presetWorking
         LaunchedEffect(open) {
@@ -83,7 +84,7 @@ internal fun ConversationDrawer(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            if (presetsFirst) {
+            if (presetsFirst || upgrading) {
                 Text(stringResource(R.string.choose_preset), Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.titleMedium)
             } else TextButton(onClick = { choosingPreset = !choosingPreset }, modifier = Modifier.weight(1f).testTag("library-presets")) {
@@ -125,6 +126,11 @@ internal fun ConversationDrawer(
                     enabled = enabled && showPresets == picking,
                     fallback =
                         if (!showPresets && ensemble) R.string.new_room else R.string.new_chat,
+                    avatar = if (showPresets) null else { item ->
+                        ChatAvatar(model, preset, item.id, "", item.avatar, item.name.ifBlank {
+                            stringResource(if (ensemble || item.ensemble) R.string.new_room else R.string.new_chat)
+                        })
+                    },
                     onDelete = { deletion = it to showPresets },
                     actions = { item ->
                         if (showPresets) listOf(
@@ -132,7 +138,7 @@ internal fun ConversationDrawer(
                             R.string.export_save to { onArchiveExport(ArchiveType.Save, item.name, item.id, "") },
                         )
                         else if (ensemble || item.ensemble) emptyList()
-                        else listOf(R.string.export_chat to { onArchiveExport(ArchiveType.Room, item.name, preset, item.id) })
+                        else listOf(R.string.export_save to { onArchiveExport(ArchiveType.Room, item.name, preset, item.id) })
                     },
                 ) { item ->
                     if (showPresets) {
@@ -364,6 +370,7 @@ private fun LazyListScope.pagedChoices(
     selected: String,
     enabled: Boolean = true,
     fallback: Int = R.string.new_chat,
+    avatar: (@Composable (Choice) -> Unit)?,
     onDelete: (Choice) -> Unit,
     actions: (Choice) -> List<Pair<Int, () -> Unit>>,
     onClick: (Choice) -> Unit,
@@ -391,6 +398,7 @@ private fun LazyListScope.pagedChoices(
                 { onDelete(row) },
                 fallback,
                 actions(row),
+                avatar,
             )
         }
     }

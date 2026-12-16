@@ -57,7 +57,7 @@ On the desktop you can pass an existing workspace path to keep using its convers
 - **Research.** Characters can ask a search agent to find sources. Expand the tool trace to see which pages it searched or read.
 - **Change the world.** Tell the agent in the world panel, “The port has lost power. Advance to the next shift.” It updates facts and story progress according to the preset rules.
 - **Use interactive interfaces.** Android and desktop WebUI can display OpenUI components directly inside a reply to check state, fill out forms or adjust values.
-- **Try another storyline.** Branch from a message with a snapshot to continue with the world and agent state as they were then. You can stop a reply at any point during generation.
+- **Try another storyline.** Branch from a message with a snapshot to continue with the world and agent state as they were then. You can stop a reply at any point during generation. On Android and the desktop WebUI, Retry generates another reply from the state before you sent the message. Use the arrows beside the counter to switch between local retries without calling the model again.
 
 <a id="topic-5"></a>
 
@@ -186,15 +186,15 @@ Web search supports DeepSeek, Tavily, Exa and Brave Search. Page retrieval suppo
 
 Choose services and enter keys in the desktop research settings, or select services with `MINIRP_SEARCH_PROVIDER` and `MINIRP_FETCH_PROVIDER`. Key variables are `MINIRP_SEARCH_API_KEY` (DeepSeek), `MINIRP_TAVILY_API_KEY`, `MINIRP_EXA_API_KEY` and `MINIRP_BRAVE_SEARCH_API_KEY` respectively.
 
-Search and retrieval keys are optional. When the selected service is unconfigured, fails or returns no results, `real_search` tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/). If Mwmbl also has no usable results, BrowserAgent tries search sites in order using the existing local browser. In mainland China it tries Baidu and Bing. Elsewhere it tries Google, DuckDuckGo and Bing. All sources use the same result format. The default page retrieval strategy uses local browser Fetch when an API is unavailable.
+Search and retrieval keys are optional. When the selected service is unconfigured, fails or returns no results, `realSearch` tries [Mwmbl’s keyless search API](https://developer.mwmbl.org/). If Mwmbl also has no usable results, BrowserAgent tries search sites in order using the existing local browser. In mainland China it tries Baidu and Bing. Elsewhere it tries Google, DuckDuckGo and Bing. All sources use the same result format. The default page retrieval strategy uses local browser Fetch when an API is unavailable.
 
 <a id="topic-11"></a>
 
 ## Web search and retrieval
 
-The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `search` Skill delegates through `search` and `open_url` to SearchAgent. EnvAgent, PresetAgent and PluginAgent also receive only these two tools, using search and web cache in their respective scopes. With it disabled, ChatAgent uses `search-full` to research independently. EnvAgent can supply additional search guidance for the current world.
+The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `Search` Skill delegates through `search` and `openUrl` to SearchAgent. EnvAgent, PresetAgent and PluginAgent also receive only these two tools, using search and web cache in their respective scopes. With it disabled, ChatAgent uses `search-full` to research independently. EnvAgent can supply additional search guidance for the current world.
 
-`real_fetch(url, backend)` uses the same tool interface across strategies:
+`realFetch({ url, backend })` uses the same tool interface across strategies:
 
 - `api` calls only the selected retrieval API.
 - `local` explicitly uses a temporary BrowserAgent, for example to refetch a possibly truncated page.
@@ -203,13 +203,13 @@ The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `sea
 
 If the API lacks a reliable completeness field, record `unknown`. Local capture has no body character cap. The original is archived in full and the editable version stored in `page/markdown`. Read long content through DB pagination. Summaries have a separate field. Inaccessible embedded frames are marked so a capture is not incorrectly labeled complete.
 
-Alongside `search` and `open_url`, `search-full` provides `real_search`, `real_fetch`, `virtual_search`, `cache_search_results` and `cache_page`. Candidates include the current turn’s `ref` and `asset_url`. Use `assets` to read full Markdown or search-entry JSON and edit writable resources. Branches and saved games restore the corresponding cache. SearchAgent edits, selects and submits results with `search-workflow`.
+Use `api.Library.openDB(await api.Storage.getLibrary("research"))` to locate the current session’s research cache. Read candidates and edit permitted records. SearchAgent submits selected results through `SearchWorkflow`. Branches and archives retain the cache version.
 
-BrowserAgent uses `browser` to operate and capture the current page. Fetch tasks submit bodies through `browser-fetch-workflow`, and results-page tasks submit results through `browser-search-workflow`. BrowserAgent can also call configured APIs or check caches through `search-full`. The current browser task handles local page operations.
+BrowserAgent uses `Browser` to operate and capture the current page. Fetch tasks submit bodies through `BrowserFetchWorkflow`, and results-page tasks submit results through `BrowserSearchWorkflow`. BrowserAgent can also call configured APIs or check caches through `search-full`. The current browser task handles local page operations.
 
-Agents can create and manage session files with `assets` and provide Markdown download links in replies. Android OpenUI cards also support Asset images and download links.
+Agents can create and manage session files with `api.ContainerFS` / `api.Assets` and provide Markdown download links in replies. Android OpenUI cards also support Asset images and download links.
 
-Browser tools locate page content using element references in snapshots: `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press_key`, `browser_scroll` and `browser_wait`, followed by `capture_page` / `finish_fetch` to submit. Desktop reuses official Playwright MCP and the C# MCP SDK. Android implements the same platform interface with WebView. Only fixed capture code executes page JavaScript. Models have no tool for executing host code.
+Browser tools locate page content using element references in snapshots: `browserNavigate`, `browserSnapshot`, `browserClick`, `browserType`, `browserPressKey`, `browserScroll` and `browserWait`, followed by `capturePage` / `finishFetch` to submit. Desktop reuses official Playwright MCP and the C# MCP SDK. Android implements the same platform interface with WebView. Only fixed capture code executes page JavaScript. Models have no tool for executing host code.
 
 Design references: [Playwright MCP](https://playwright.dev/mcp/introduction), [snapshots and references](https://playwright.dev/mcp/snapshots), [agent-browser](https://github.com/vercel-labs/agent-browser), [browser-use](https://docs.browser-use.com/open-source/tools), [Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/) and [OpenAI computer-use drivers](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers).
 
@@ -219,11 +219,11 @@ Design references: [Playwright MCP](https://playwright.dev/mcp/introduction), [s
 
 ChatAgent, EnvAgent and SearchAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset. A temporary BrowserAgent stores its DB in the conversation’s `fetch` directory.
 
-Tools include `db_list`, `db_read`, `db_write`, `db_patch`, `db_delete` and `db_search`. Indexes are strings. Writes and deletes check revisions. Edits replace exact text. Search uses FTS5 trigrams or a text scan for short queries, without vectors or RAG. Pagination counts UTF-16 offsets while preserving whole Unicode characters.
+Get the current agent’s memory URL with `api.Storage.getLibrary("memory")`. Open it with `api.Library.openDB(url)` to access `notes`. The `messages` store in `history` is read-only. Prefer `api.Ripgrep.search` to locate records and `api.Ripgrep.replace` to edit writable fields. Committed changes survive cancellation and Code Mode resets.
 
-All agents are prompted to save useful information proactively and update stale notes. Use `history_search` and `history_recall` to search and page through original messages in the agent’s session independently of the model context. Compaction updates a rolling summary of tasks, facts, references and DB keys. An applied background checkpoint replaces all history it covered and keeps messages added afterward. Foreground compaction keeps pending input. Applying a summary archives the replaced history and the previous checkpoint. World progress and search caches are isolated by chat and restored to the corresponding versions when branching.
+All agents are prompted to save useful information proactively and update stale notes. Use `api.Library.openDB(await api.Storage.getLibrary("history"))` to search and page through original messages in the agent’s session independently of the model context. Compaction updates a rolling summary of tasks, facts, references and DB keys. An applied background checkpoint replaces all history it covered and keeps messages added afterward. Foreground compaction keeps pending input. Applying a summary archives the replaced history and the previous checkpoint. World progress and search caches are isolated by chat and restored to the corresponding versions when branching.
 
-All agents construct requests, estimate input and apply compaction through the same session path. Estimates use the instructions, messages, attachments and tool definitions the protocol will actually send. When a provider reports input token usage, later requests reuse the matching baseline and estimate only new content. Compaction, history rewrites and model changes invalidate the old baseline. PresetAgent reads current configuration using `inspect_preset`. Preset snapshots remain in preset storage.
+All agents construct requests, estimate input and apply compaction through the same session path. Estimates use the instructions, messages, attachments and tool definitions the protocol will actually send. When a provider reports input token usage, later requests reuse the matching baseline and estimate only new content. Compaction, history rewrites and model changes invalidate the old baseline. PresetAgent reads current configuration using `api.Storage.getContainer("preset")` → `preset.library`. Preset snapshots remain in preset storage.
 
 Asynchronous compaction is enabled by default. At 70% of the context window it starts a checkpoint in the background. From 80%, it can apply a completed checkpoint and reattach intervening messages. While the checkpoint is still running, replies continue until usage reaches 95% by default. Both sync and async compaction branch the current session, continue with its selected model and append a system message requesting a checkpoint. The branch retains as much of the original message prefix as fits and can search notes and archives read-only. Its checkpoint directs subsequent agents to relevant facts and exact DB keys. Prefix cache hits depend on the provider.
 
@@ -235,6 +235,9 @@ Conversations in the old Python format are imported automatically. Originals are
 
 ### Export and import
 
+- Select the picture next to the chat title to choose an image or restore the default. Each regular chat and each group chat in an ensemble room has its own picture. Like character pictures, default chat pictures show the first character of the name.
+- In ensemble rooms on Android and desktop WebUI, use bubbles to preview other group chats where you are present. Turn off Copilot to reply directly. On Android, turn on the overlay and allow MiniRP to display over other apps to keep using the same floating controls in the background. You’ll see all group chats where you’re present, or just Copilot when it’s enabled. New message notifications have a separate switch and require notification permission.
+- In Professional mode, select ⓘ next to Branch for Reply details or open Conversation details at the top right. Token usage adds up across model requests. Cached input and reasoning are already included in input and output respectively. The context window shows the most recent request’s input, with estimates marked.
 - In an ordinary or ensemble Android chat, use More options to export a JSONL transcript. The download button on world, preset and plugin subagent transcript pages also exports. Plugin subagent export uses the selected run. If a reply or tool in the transcript is still running, wait for it or stop it before exporting. On desktop run `/export-transcript 文件名.jsonl` in the current conversation or panel.
 - JSONL uses UTF-8. The first line records the transcript type and source. Each following line records one message, reasoning trace, tool call or receipt, card or subagent status. Attachments include only filename and media type. Check transcripts before sharing as they may contain private conversations.
 - Long-press a Room in the Android chat list to export it. Ensemble exports include every chat in the Room.

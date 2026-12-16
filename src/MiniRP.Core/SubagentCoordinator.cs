@@ -9,7 +9,7 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
     private readonly object gate = new();
     private readonly Dictionary<(string Preset, string Id), Worker> running = new();
 
-    private sealed record Worker(CancellationTokenSource Cancellation, TurnInbox Inbox)
+    private sealed record Worker(CancellationTokenSource Cancellation, TurnInbox Inbox, string Database)
     {
         public Task Task { get; set; } = Task.CompletedTask;
         public PluginProjectAssets? Draft { get; set; }
@@ -25,7 +25,7 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
         var locale = AgentLanguage.Normalize(context.GetString("locale"));
         switch (action)
         {
-            case "subagent_spawn":
+            case "subagentSpawn":
                 var parentWorkspace = new Workspace(root, seedDefaultPreset: false);
                 parentWorkspace.UsePreset(preset);
                 var template = await AgentTemplate.Resolve(args.GetString("template"), parentWorkspace, parentWorkspace.Config, runtime, ct);
@@ -37,10 +37,10 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
                     var id = JsonValues.NewId();
                     var task = Instruction(args);
                     var state = new JsonObject { ["id"] = id, ["name"] = name, ["status"] = "idle", ["template"] = template.Url, ["role"] = template.Role, ["template_name"] = template.Name };
-                    Start(preset, id, state, task, locale, emit, ct);
+                    Start(preset, id, state, task, locale, emit, ct, WorkerDatabase(preset, id, state));
                     return ToolState(state);
                 }
-            case "subagent_list":
+            case "subagentList":
                 lock (gate)
                 {
                     var folder = PresetPath(preset);
@@ -48,9 +48,9 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
                         .Where(directory => File.Exists(Path.Combine(directory, "worker.json")))
                         .Select(directory => (JsonNode?)ToolState(Read(preset, Path.GetFileName(directory)))).ToArray());
                 }
-            case "subagent_archive":
-            case "subagent_resume":
-                var archive = action == "subagent_archive";
+            case "subagentArchive":
+            case "subagentResume":
+                var archive = action == "subagentArchive";
                 var workerId = Workspace.Safe(args.GetString("id"));
                 Worker? worker;
                 lock (gate)
@@ -83,32 +83,34 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
     }
 
     internal AgentSkill Communication(string preset, Action<JsonObject> emit) =>
-        new("communications", "Contact a subagent in this preset.", new(EnsembleConversation.SendMessageTool()),
-            (_, args, token) =>
+        AgentSkill.MailSkill("Contact a subagent in this preset.", "Use the worker ID returned by subagentSpawn or subagentList as the address.",
+            (mail, token) =>
             {
                 token.ThrowIfCancellationRequested();
-                var id = Workspace.Safe(args.GetString("to"));
-                var receipt = Engine.DeliverAgentMessage("PresetAgent", id, EnsembleConversation.Text(args), (_, delivery, input) =>
+                var id = Workspace.Safe(mail.To);
+                var receipt = Engine.DeliverAgentMessage("PresetAgent", id, EnsembleConversation.RequireText(mail.Text), (_, delivery, input) =>
                 {
                     lock (gate)
                     {
                         var state = Read(preset, id);
                         if (state.GetBoolean("archived")) throw new InvalidOperationException("Resume this archived agent first.");
-                        using var db = new MemoryDb(Path.Combine(WorkerPath(preset, id), "session.sqlite"));
+                        running.TryGetValue((preset, id), out var current);
+                        var database = current?.Database ?? WorkerDatabase(preset, id, state);
+                        using var db = new MemoryDb(database);
                         AgentSession.StoreSteer(db, delivery, input);
-                        if (running.TryGetValue((preset, id), out var current)) current.Inbox.SignalInput();
-                        else Start(preset, id, state, "Process the message in your inbox.", null, emit, token);
+                        if (current is not null) current.Inbox.SignalInput();
+                        else Start(preset, id, state, "Process the message in your inbox.", null, emit, token, database);
                         return true;
                     }
                 });
-                return Task.FromResult<JsonNode?>(receipt);
-            }, Required: true, Instructions: "Use the worker ID returned by subagent_spawn or subagent_list as the address.");
+                return MailReceipt.From(receipt);
+            });
 
-    private void Start(string preset, string id, JsonObject state, string instruction, string? locale, Action<JsonObject> emit, CancellationToken parent)
+    private void Start(string preset, string id, JsonObject state, string instruction, string? locale, Action<JsonObject> emit, CancellationToken parent, string database)
     {
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, parent);
-        var worker = new Worker(cancellation, new TurnInbox("", state.GetString("role", "plugin"), _ => null));
-        var run = JsonValues.NewId();
+        var worker = new Worker(cancellation, new TurnInbox("", state.GetString("role", "plugin"), _ => null), database);
+        var run = WorkspaceIds.New();
         state["status"] = "running";
         state["task"] = instruction;
         state["_run"] = run;
@@ -147,12 +149,16 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
         string result;
         try
         {
-            var workspace = new Workspace(root, seedDefaultPreset: false);
+            var workspace = new Workspace(root, seedDefaultPreset: false) { UpgradePlugins = runtime };
             workspace.UsePreset(preset);
-            var template = await AgentTemplate.Resolve(templateUrl, workspace, workspace.Config, runtime, worker.Cancellation.Token);
+            // A disabled plugin can own the worker’s old template. Resolve the trusted
+            // repair role before touching that dependency, even when its asset is gone.
+            var template = workspace.UpgradeRequired && worker.Inbox.Agent == "plugin"
+                ? AgentTemplate.BuiltIn("plugin")
+                : await AgentTemplate.Resolve(templateUrl, workspace, workspace.Config, runtime, worker.Cancellation.Token);
             var context = new JsonObject { ["agent"] = template.Role, ["preset"] = preset, ["session"] = id, ["locale"] = locale };
             using var sharedAssets = template.Role == "plugin" ? MemoryDb.OpenScratch(PresetDatabase(preset)) : null;
-            using var session = sessions.Open(template, Path.Combine(WorkerPath(preset, id), "session.sqlite"),
+            using var session = sessions.Open(template, worker.Database,
                 () => provider(template.Role), () => context, trace, () => [AgentSkill.ParentCommunication(id, "PresetAgent", (_, delivery, input) =>
                 {
                     using var db = new MemoryDb(PresetDatabase(preset));
@@ -258,6 +264,18 @@ internal sealed class SubagentCoordinator(string root, AgentSession.Factory sess
         }
         return result;
     }
+    private const string RepairDatabase = "repair-v1.sqlite";
+    private string WorkerDatabase(string preset, string id, JsonObject state)
+    {
+        var folder = WorkerPath(preset, id);
+        var repair = Path.Combine(folder, RepairDatabase);
+        // A completed or archived legacy worker may also have an unreadable session.
+        // Pin the inbox and runtime to one database even if upgrade validation finishes mid-run.
+        if (File.Exists(repair) || state.GetString("role", "plugin") == "plugin" &&
+            new Workspace(root, false) { UpgradePlugins = runtime }.NeedsUpgrade(preset)) return repair;
+        return Path.Combine(folder, "session.sqlite");
+    }
+
     private string WorkerPath(string preset, string id) => Path.Combine(PresetPath(preset), id);
     private PluginDevelopmentProject Project(string preset, string id) => new(WorkerPath(preset, id), id, preset, runtime, pluginsChanged);
     private void Write(string preset, string id, JsonObject state) => AtomicFile.Write(Path.Combine(WorkerPath(preset, id), "worker.json"), JsonValues.Serialize(state));

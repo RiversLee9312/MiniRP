@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 Au premier lancement, autorisez les notifications de la version de test isolée. Une réponse de modèle locale permet de vérifier que, depuis l’accueil, la génération se termine et que la notification disparaît. Le test indique aussi si le système l’autorise, si la demande est valide et si la notification a été promue. Une fois les notifications activées, répétez la même séquence pour comparer les réglages système.
 
 Sur ColorOS 17, « Paramètres → Réponses en arrière-plan → Mises à jour en direct » ouvre les réglages de notification de MiniRP. Lorsque l’affichage des activités en direct dans Fluid Cloud y est activé, la réponse en cours apparaît dans Fluid Cloud sur l’accueil. Cette option était initialement désactivée sur l’appareil testé ; la réponse pouvait tout de même se terminer en arrière-plan.
+
+## Historique des longues conversations
+
+Lancez `TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader` avec le compte propriétaire de l’appareil. Remontez rapidement deux fois en haut de la liste. Vérifiez que chaque passage demande uniquement la page précédente correspondante et que le premier message visible garde sa clé après insertion. Utilisez `TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` pour vérifier qu’un long historique local s’ouvre sur le dernier message.
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Compilez les deux APK optimisés depuis `apps/android`. Seule la version de profilage conserve les interfaces utilisées par les tests. Installez l’application puis l’APK de test avec `adb install -r --user 0`. Sous Android 12 ou version ultérieure, mesurez l’ouverture à froid après migration avec 3 000 messages fictifs. Comparez séparément l’arrivée de la première page, la soumission de l’image contenant le dernier message (`contentFrameMs`) et sa visibilité dans l’arbre d’accessibilité (`reachedMs`).
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

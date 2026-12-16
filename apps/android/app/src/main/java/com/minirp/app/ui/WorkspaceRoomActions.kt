@@ -55,6 +55,14 @@ internal class WorkspaceRoomActions(
         }
     }
 
+    suspend fun quickReply(preset: String, room: String, scene: String, text: String): Boolean {
+        val current = state.value
+        if (text.isBlank() || current.preset != preset || current.chatId != room || !current.canQuickReply(scene)) return false
+        return submit(JSONObject().put("op", "message").put("agent", "chat").put("role", "user")
+            .put("quick_reply", true).put("chat", room).put("preset", preset).put("conversation", scene)
+            .put("text", text).put("locale", appLocale()), null, "message_accepted")
+    }
+
     suspend fun sendCopilot(
         room: String, question: String = "", draft: ComposerSubmission? = null, option: Int? = null,
     ): Boolean {

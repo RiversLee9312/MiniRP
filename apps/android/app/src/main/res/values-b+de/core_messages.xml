@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Wähle einen unterstützten Agenten aus und gib höchstens 16.000 Zeichen ein.</string>
     <string name="core_error_empty_message">Gib Text ein oder füge unterstützte Anhänge hinzu.</string>
     <string name="core_error_copilot_unavailable">Copilot ist nicht verfügbar.</string>
+    <string name="core_error_room_paused">Setze den Raum fort, bevor du eine weitere Nachricht sendest.</string>
     <string name="core_error_interaction_unavailable">Die interaktive Antwort ist nicht mehr verfügbar.</string>
     <string name="core_error_interaction_size">Die Daten der interaktiven Antwort sind zu groß.</string>
     <string name="core_error_preset_setup">Richte die Voreinstellung mit PresetAgent fertig ein, bevor du einen Chat startest.</string>

@@ -10,6 +10,25 @@ internal static class ToolArguments
 
     internal static void ValidateResult(JsonNode? value, JsonObject schema) => Check(value, schema, "result");
 
+    internal static JsonObject SelectObject(JsonObject fields, JsonObject schema, string path = "")
+    {
+        if (schema["oneOf"] is not JsonArray variants) return schema;
+        JsonObject? selected = null;
+        foreach (var variant in variants.OfType<JsonObject>())
+        {
+            var definitions = variant.GetObject("properties");
+            if (!variant.GetArray("required").All(key =>
+            {
+                var name = JsonValues.GetText(key);
+                return fields.TryGetPropertyValue(name, out var field) &&
+                    (definitions[name]?["const"] is not { } literal || JsonNode.DeepEquals(literal, field));
+            })) continue;
+            if (selected != null) throw Invalid(path, "exactly one declared variant");
+            selected = variant;
+        }
+        return selected ?? throw Invalid(path, "exactly one declared variant");
+    }
+
     private static void Check(JsonNode? value, JsonObject schema, string path)
     {
         if (schema["type"] is JsonArray alternatives)
@@ -19,9 +38,35 @@ internal static class ToolArguments
         }
         else if (schema.GetString("type") is { Length: > 0 } type && !Matches(value, type))
             throw Invalid(path, type);
+        if (schema["const"] is { } literal && !JsonNode.DeepEquals(literal, value))
+            throw Invalid(path, literal.ToJsonString());
+        if (schema.GetString("format") is "asset-url" or "path-url" or "container-url" && value is JsonValue url)
+        {
+            var format = schema.GetString("format");
+            var host = format switch { "asset-url" => "assets", "path-url" => "files", _ => "containers" };
+            var text = JsonValues.GetText(url);
+            var route = PluginUrls.Route(text, host);
+            if (route.Length == 0 || text.Any(char.IsWhiteSpace) || text.Any(char.IsControl) ||
+                (host == "assets" ? route.IndexOf('/') <= 0 || route.EndsWith('/') : !text.StartsWith("minirp://", StringComparison.Ordinal)))
+                throw Invalid(path, format);
+        }
 
         if (value is JsonObject fields)
         {
+            if (schema.GetString("format") is "blob" or "buffer" or "bytes")
+            {
+                var tag = schema.GetString("format");
+                if (fields.GetString("$minirpBinary") != tag || fields.Count != (tag == "blob" ? 3 : 2) ||
+                    !Matches(fields["base64"], "string") ||
+                    tag == "blob" && (!Matches(fields["type"], "string") ||
+                        fields.GetString("type").Any(c => c is < ' ' or > '~')))
+                    throw Invalid(path, tag);
+                var encoded = fields.GetString("base64");
+                if (encoded.Any(char.IsWhiteSpace) || !System.Buffers.Text.Base64.IsValid(encoded, out var length) ||
+                    length > 8 * 1024 * 1024) throw Invalid(path, "base64 data up to 8 MiB");
+                return;
+            }
+            schema = SelectObject(fields, schema, path.Length == 0 ? "arguments" : path);
             var properties = schema.GetObject("properties");
             foreach (var required in schema.GetArray("required"))
             {
@@ -40,7 +85,7 @@ internal static class ToolArguments
             for (var index = 0; index < items.Count; index++) Check(items[index], itemSchema, $"{path}[{index}]");
     }
 
-    private static bool Matches(JsonNode? value, string type) => type switch
+    internal static bool Matches(JsonNode? value, string type) => type switch
     {
         "null" => value is null,
         "object" => value is JsonObject,

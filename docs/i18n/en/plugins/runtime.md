@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## Manifest
 
-`manifest.library` is read-only UTF-8 at the ZIP root and is covered by the package signature. See the [example manifest](../../../../examples/stream-assets/plugin/manifest.library).
+`manifest.library` is read-only UTF-8 at the ZIP root and is covered by the package signature. See the [example manifest](../../../../examples/stream-assets/plugin/manifest.jsonl).
 
 | Field | Type and meaning |
 | --- | --- |
@@ -72,7 +72,7 @@ Modules load by package path in their respective isolates. A file is evaluated o
 
 Users set preset scope in plugin management. Third-party plugins default to all presets and can be limited to selected presets or exclude selected presets. Inclusion mode skips events without preset context. Exclusion mode still receives them. Built-in plugins are always global. The host stores scope configuration. Signed packages and their `manifest.library` stay read-only.
 
-Scope covers events, skills, attachments, settings, and Hooks and Assets accessed by URL. Explicit preset targets in Harness calls are also checked. `harness.listPresets()` paginates within scope. Removing a preset does not automatically broaden plugin scope.
+Scope covers events, skills, attachments, settings, and Hooks and Assets accessed by URL. Explicit preset targets in Harness calls are also checked. `api.Storage.getLibrary("sessions", {view: "presets"})` paginates within scope. Removing a preset does not automatically broaden plugin scope.
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ Put the following configuration in the signed manifest. Keys are preset characte
 }
 ```
 
-On opening an ensemble room, the host reads enabled plugin manifests applicable to the preset. Only characters present in the room count. Limits declared by multiple plugins for one character are added. Each character reports only its own progress this turn through `room_progress({progress})`. Values may stay equal or increase. Reporting the maximum completes preparation. Characters without a declared limit use `room_progress({percent})` with a maximum of 100. Characters decide when to report progress. When the preset specifies an opening, they finish it before reporting the maximum. Room progress is the sum of reported values divided by the sum of the characters’ limits. In the example, Ada reporting 3 and Bryn 5 gives room progress `(3 + 5) / 17`.
+On opening an ensemble room, the host reads enabled plugin manifests applicable to the preset. Only characters present in the room count. Limits declared by multiple plugins for one character are added. Each character reports only its own progress this turn through `api.RoomLoading.roomProgress({progress})`. Values may stay equal or increase. Reporting the maximum completes preparation. Characters without a declared limit use `api.RoomLoading.roomProgress({percent})` with a maximum of 100. Characters decide when to report progress. When the preset specifies an opening, they finish it before reporting the maximum. Room progress is the sum of reported values divided by the sum of the characters’ limits. In the example, Ada reporting 3 and Bryn 5 gives room progress `(3 + 5) / 17`.
 
 When valid declarations exist, undeclared characters still confirm readiness. The room opens after all characters are ready and openings finish. Without matching declarations, characters and openings retain equal weight in progress calculations.
 
@@ -96,7 +96,7 @@ When valid declarations exist, undeclared characters still confirm readiness. Th
 
 ## Localization
 
-Keep source text in the manifest and put translations in `i18n.locales`. Each entry uses a case-sensitive RFC 6901 JSON Pointer with zero-based array indexes. Escape slashes as `~1` and tildes as `~0` within path segments. The following excerpt comes from the [room duty status example](../../../../examples/room-status/plugin/manifest.library).
+Keep source text in the manifest and put translations in `i18n.locales`. Each entry uses a case-sensitive RFC 6901 JSON Pointer with zero-based array indexes. Escape slashes as `~1` and tildes as `~0` within path segments. The following excerpt comes from the [room duty status example](../../../../examples/room-status/plugin/manifest.jsonl).
 
 ```json
 {

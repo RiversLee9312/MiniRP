@@ -6,25 +6,42 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · **日本語** · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向けのヘッドレス QEMU を使う。ChatAgent、PresetAgent、PluginAgent は `container` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `storage.workspace()` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
+Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向けのヘッドレス QEMU を使う。ChatAgent、PresetAgent、PluginAgent は `container` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
 
-- `shell(command, seconds?, memory_mib?, async?)` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `output_truncated` と `output_bytes` を返す。`async: true` では直ちに `asset_url` と `db_key` が返り、終了後も同じ URL から読める。`db_watch` で次のモデル呼び出し前の更新を購読し、`db_read` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `outputTruncated` と `outputBytes` を返す。`async: true` では直ちに `assetUrl` と `dbKey` が返り、終了後も同じ URL から読める。`api.Hooks.watch({key})` で次のモデル呼び出し前の更新を購読し、`api.Library.openDB(await api.Storage.getLibrary("memory"))` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
 
-`shell`、`curl`、`ffmpeg`、`ffprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
+`shell`、`Curl`、`FFmpeg`、`FFprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
 - イメージには Alpine の `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd`、GNU diffutils がある。全環境でユーザーモードネットワークとツール引数は共通。
-- `export_asset(url, path)` はセッションまたは所属プリセットで許可された Asset をゲストのファイルに書き出す。
-- `import_asset(url, path)` は通常のゲストファイルを許可済みの書き込み可能な Asset に取り込み、既存のスコープとアトミックな置換を使ってコミットする。
-- `curl` は独立して有効化でき、`curl(args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?)` を呼び出せる。`args` はコマンド名を除いた curl 本来の引数配列。ファイル引数には Asset URL を使い、`read_assets` または `write_assets` で宣言する。`-o` などの明示的な出力先は成功時のみ確定する。`stdin_asset` で標準入力を渡せる。標準出力は Asset に保存され、`asset_url` で既存の書き込み可能なファイルを指定できる。上限は各 Asset 128 MiB。ホストが別途ビルドした curl を同梱するため Room VM を待たずに使える。
+- セッションのファイルと Linux ワークスペースの間でコピーする (`assets`, `container`).
+
+```js
+const root = await api.Storage.getContainer("workspace");
+const file = await api.ContainerFS.getFile(root, path, {create:true});
+const output = await api.ContainerFS.open(file, ["write"]);
+try {
+    const input = await api.Assets.open(source);
+    try { await api.Assets.write(output, input.body); }
+    finally { await input.close(); }
+} finally { await api.ContainerFS.close(output); }
+```
+
+- `api.ContainerFS.open(file, ["read"])` → `api.Assets.open(url)` → `api.Assets.write(target, input.body)`.
+- `Curl` は独立して有効化でき、`api.Curl.run({args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?})` を呼び出せる。`args` はコマンド名を除いた curl 本来の引数配列。ファイル引数には Asset URL を使い、`readAssets` または `writeAssets` で宣言する。`-o` などの明示的な出力先は成功時のみ確定する。`stdinAsset` で標準入力を渡せる。標準出力は Asset に保存され、`assetUrl` で既存の書き込み可能なファイルを指定できる。上限は各 Asset 128 MiB。ホストが別途ビルドした curl を同梱するため Room VM を待たずに使える。
 
 <a id="topic-2"></a>
 
 ## ホストのメディアスキル
 
-`ffmpeg` と `ffprobe` は別々に有効化する。Asset の認可は `curl` と共通。`args` にはプログラム名を除くネイティブ引数を渡す。入力は `read_assets`、書き込み先は `write_assets` に宣言し、`stdin_asset` と `pipe:0` で標準入力を渡す。`pipe:1` に書いた標準出力の `asset_url` が結果に含まれる。出力ファイルのコミットは成功後のみ。
+`FFmpeg` と `FFprobe` は別々に有効化する。Asset の認可は `Curl` と共通。`args` にはプログラム名を除くネイティブ引数を渡す。入力は `readAssets`、書き込み先は `writeAssets` に宣言し、`stdinAsset` と `pipe:0` で標準入力を渡す。`pipe:1` に書いた標準出力の `assetUrl` が結果に含まれる。出力ファイルのコミットは成功後のみ。
+
+```ts
+await api.FFmpeg.run({args, readAssets, writeAssets})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+```
 
 ホストに FFmpeg があれば ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent、およびプラグインが作成した TemporaryAgent が両スキルを利用できる。TemporaryAgent は標準出力からセッション内に一時 Asset を作成できる。
 
-`image2` 入力の `minirp:frame-%d` はゼロから始まり、`read_assets` の宣言順に画像を読む。JPEG 1 枚の書き出しは `image2` の出力に宣言済みの書き込み可能な Asset を指定する。`lavfi` はテスト画像・音声を生成できる。
+`image2` 入力の `minirp:frame-%d` はゼロから始まり、`readAssets` の宣言順に画像を読む。JPEG 1 枚の書き出しは `image2` の出力に宣言済みの書き込み可能な Asset を指定する。`lavfi` はテスト画像・音声を生成できる。
 
 外部フィルターのリソースも Asset で渡す。Whisper の `model` は whisper.cpp モデル、`arnndn` の `model` はノイズ除去モデル、OCR の `datapath` は `language` に対応する traineddata ファイル 1 個を受け取る。`drawtext` の `fontfile` と字幕フィルターの `fontsdir` にはフォントファイルの Asset を指定する。
 
@@ -36,7 +53,7 @@ Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向け
 
 作業領域を初めて使うときに仮想マシンを起動する。Room を開くだけではディスクを作らない。システムは読み取り専用の XZ 圧縮 SquashFS、ホーム `/workspace` は独立したスパース ext4 ディスク。カーネル、プロセス、一時ディレクトリは再利用する。バックグラウンド出力は作業領域に保存できる。チェックポイント作成時には ext4 を短時間凍結し、Room を離れるとディスクを保存して終了する。
 
-Room ごとのゲストメモリは最大 2 GiB で、QEMU が必要に応じて割り当てる。ゲストで cgroup v2 のメモリ制御が使えれば、`memory_mib` でコマンドとその子プロセスの上限をさらに下げられる。Alpine に対応する musl を再ビルドし、pthread の既定スタックを 8 MiB とする。Android ARM64 は microVM と TCG、Windows x64 は利用可能なら WHPX を優先し TCG にも対応する。
+Room ごとのゲストメモリは最大 2 GiB で、QEMU が必要に応じて割り当てる。ゲストで cgroup v2 のメモリ制御が使えれば、`memoryMiB` でコマンドとその子プロセスの上限をさらに下げられる。Alpine に対応する musl を再ビルドし、pthread の既定スタックを 8 MiB とする。Android ARM64 は microVM と TCG、Windows x64 は利用可能なら WHPX を優先し TCG にも対応する。
 
 Linux user-mode の `-R` はゲスト仮想アドレスを予約する。x86-64 の高位 vsyscall ページが `-R 4G` の範囲外にあり、Android ARM64 用 PRoot 試作版は起動に失敗する。[QEMU のオプション](https://www.qemu.org/docs/master/user/main.html) · [x86-64 ローダーのソース](https://gitlab.com/qemu-project/qemu/-/blob/v11.1.4/linux-user/x86_64/elfload.c)
 

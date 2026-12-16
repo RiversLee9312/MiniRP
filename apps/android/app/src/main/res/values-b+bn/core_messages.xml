@@ -9,6 +9,7 @@
     <string name="core_error_prompt">সমর্থিত একটি এজেন্ট বেছে নিন এবং সর্বোচ্চ ১৬,০০০ অক্ষর লিখুন।</string>
     <string name="core_error_empty_message">লেখা লিখুন অথবা সমর্থিত সংযুক্তি যোগ করুন।</string>
     <string name="core_error_copilot_unavailable">Copilot ব্যবহার করা যাচ্ছে না।</string>
+    <string name="core_error_room_paused">আরেকটি বার্তা পাঠানোর আগে রুমটি আবার চালু করুন।</string>
     <string name="core_error_interaction_unavailable">ইন্টার‌্যাক্টিভ উত্তরটি আর পাওয়া যাচ্ছে না।</string>
     <string name="core_error_interaction_size">ইন্টার‌্যাক্টিভ উত্তরের ডেটা খুব বড়।</string>
     <string name="core_error_preset_setup">চ্যাট শুরু করার আগে PresetAgent দিয়ে প্রিসেট সেটআপ শেষ করুন।</string>

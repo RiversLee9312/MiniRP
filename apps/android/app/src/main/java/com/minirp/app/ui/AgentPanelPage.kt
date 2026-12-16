@@ -32,6 +32,7 @@ internal fun AgentPanelPage(
     dismissKeyboard: () -> Unit,
     exitAgentPage: (Boolean) -> Boolean,
     openSettings: () -> Unit,
+    upgradePrompt: MutableState<Boolean>,
 ) {
     val context = LocalContext.current
     val homeMotion = homePreset.takeIf { role == AgentRole.Preset && entry.destination.hasRoute<AppRoute.Chat>() }
@@ -44,6 +45,9 @@ internal fun AgentPanelPage(
         return homeMotion.requestClose()
     }
     val session = if (role == AgentRole.Preset) state.preset else state.chatId
+    val details = rememberDetailsActions(state.professionalMode, role to session) { block, _ ->
+        model.conversationDetails(role.id, block)
+    }
     val assets = remember(model, assetDownloader, state.preset, state.chatId, role) {
         DisplayAssets(model, assetDownloader, state.preset, if (role == AgentRole.Preset) "" else state.chatId)
     }
@@ -77,6 +81,18 @@ internal fun AgentPanelPage(
         if (homeMotion?.composerMounted == false) Spacer(modifier)
         else screens.SaveableStateProvider("${role.id}:$session") {
             val draft = if (role == AgentRole.Preset) state.presetBranchDraft else state.branchDraft?.takeIf { it.agent == role }
+            val editor = rememberAgentEditorDraft(draft)
+            if (role == AgentRole.Preset && activePage && state.presetEditorOpen && upgradePrompt.value) {
+                LaunchedEffect(session, editor) {
+                    // Never replace an existing branch, attachment or hand-written draft.
+                    if (state.hasPresetUpgrade && !state.presetUpgradePaused && draft == null &&
+                        editor.text.value.isBlank() && editor.files.value.isEmpty() && editor.quotes.value.isEmpty()) {
+                        editor.text.value = context.getString(R.string.preset_upgrade_request)
+                        editor.upgrade = true
+                    }
+                    upgradePrompt.value = false
+                }
+            }
             AgentConversation(
                 state,
                 role,
@@ -87,11 +103,19 @@ internal fun AgentPanelPage(
                         draft.files.isEmpty() && draft.quotes.isEmpty()
                     ) {
                         navigation.currentBackStackEntry == entry && closeEditor()
-                    } else model.sendFromPanel(role, draft)
+                    } else {
+                        val upgrade = role == AgentRole.Preset && editor.upgrade && state.hasPresetUpgrade &&
+                            !draft.system && state.presetBranchDraft == null
+                        model.sendFromPanel(role, draft, upgrade).also { if (it) editor.upgrade = false }
+                    }
                 },
                 pickModel,
+                loadOlder = model::loadOlderTranscript,
                 onBranch = { model.branch(it, agent = role) },
+                onSwitchBranch = { id, target -> model.branch(id, target = target, agent = role) },
+                onReplay = { model.branch(it, replay = true, agent = role) },
                 onBranchReply = { model.branch(it, afterReply = true, agent = role) },
+                onReplyDetails = details?.reply,
                 loadThumbnail = { model.thumbnail(role, it) },
                 displayAssets = assets,
                 openUi = presetActions,
@@ -100,7 +124,7 @@ internal fun AgentPanelPage(
                 onRetryNetwork = (model.roomActions::retryNetwork).takeIf {
                     role == AgentRole.World
                 },
-                editorDraft = rememberAgentEditorDraft(draft),
+                editorDraft = editor,
                 modelPicker = modelPicker,
                 showTranscript = showTranscript,
             )
@@ -128,6 +152,11 @@ internal fun AgentPanelPage(
                 }
             },
             onSettings = openSettings,
+            details = details,
+            workerDetails = model.workerDetails(state.professionalMode),
+            onUpgrade = ({ upgradePrompt.value = true }).takeIf {
+                role == AgentRole.Preset && state.canReviewPresetUpgrade && !state.presetUpgradePaused
+            },
             library = { library(it, true) },
             snackbarHost = { if (homeMotion?.presented != false) SnackbarHost(snackbars) },
             conversation = renderConversation,

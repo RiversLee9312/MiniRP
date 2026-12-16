@@ -12,10 +12,12 @@ public sealed partial class Engine
             if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out var idValue)) WorkspaceIds.Require("");
             else WorkspaceIds.Require(idValue);
         }
-        if (op is "pluginDevelopment" or "subagents")
+        if (PluginRuntime.HarnessActions.TryGetValue(op, out var source))
         {
-            if (!package.BuiltIn || package.Id != "base") throw new UnauthorizedAccessException();
-            if (op == "pluginDevelopment") return await subagents.Develop(context, args, ct);
+            PluginRuntime.RequireHostSkill(package, op, source);
+            if (args.GetString("action") != PluginRuntime.ResolveHostOperation(op).Method)
+                throw new UnauthorizedAccessException("The action does not match the registered operation.");
+            if (source == BuiltInSkillIds.PluginDev) return await subagents.Develop(context, args, ct);
             var owner = presetConversation;
             return await subagents.Execute(context, args,
                 owner is null ? events.Enqueue : item => Record(item, workerOwner: owner), ct);
@@ -26,7 +28,7 @@ public sealed partial class Engine
             var provider = Volatile.Read(ref routing).For("chat") with { MaxOutput = 384, Thinking = false, ReasoningEffort = "" };
             var instructions = args.GetString("system");
             if (instructions.Length > 8192) throw new ArgumentException("Instructions are too long.");
-            using var session = agentSessions.Open(AgentTemplate.BuiltIn("plugin-generation"), ":memory:", () => provider, () => context, _ => { });
+            using var session = agentSessions.OpenForPlugin(package, "plugin-generation", () => provider, context);
             var reply = await session.Run(instructions, RequireText(args), ct, privateInput: true);
             return new JsonObject { ["text"] = reply.GetString("content") };
         }
@@ -39,8 +41,8 @@ public sealed partial class Engine
             var workspace = new Workspace(Workspace.Root, seedDefaultPreset: false);
             workspace.UsePreset(preset);
             var room = PluginRoom(args, context, preset, workspace.Config.GetString("chat_mode") == "ensemble");
-            var document = await ReadRoomDocument(preset, WorkspaceIds.Require(room), ct);
-            return WorldCalendar.Snapshot(workspace.Config, document.GetObject("world"), WorldCalendar.Today);
+            return await ReadRoomDocument(preset, WorkspaceIds.Require(room),
+                (document, _) => WorldCalendar.Snapshot(workspace.Config, document.GetObject("world"), WorldCalendar.Today), ct);
         }
         if (op is "readChat" or "listChats" or "listRooms" or "readRoom")
             return await QueryPluginConversations(op, package, context, args, ct);
@@ -117,44 +119,91 @@ public sealed partial class Engine
             plugins.WhileCurrent(package, targetPreset, () => InteractiveInbox(agent)?.TryPost(target, agent, new()
             { ["text"] = RequireText(args), ["role"] = "system" }) == true))
             return new JsonObject { ["accepted"] = true };
-        if (op is not ("createChat" or "createRoom" or "createPreset" or "send" or "insertSystemMessage" or "renameChat" or "renameRoom" or "generateTitle" or "setWorldDate" or "branchChat"))
-            throw new ArgumentException("Unknown harness operation.");
         if (op == "setWorldDate")
         {
             _ = WorldCalendar.RequireDate(args.GetString("date"));
             if (!activePreset || target != Workspace.ChatId) throw new InvalidOperationException("Choose the active room.");
             WorldCalendar.RequirePluginMode(Workspace.Config);
         }
-        var command = (JsonObject)args.DeepClone();
-        command.Remove("_character_origin");
+        // Only copy the domain payload. Never forward client routing, replay
+        // mode, hidden input or other engine flags through the plugin boundary.
+        var command = new JsonObject();
+        (string operation, string[] fields) = op switch
+        {
+            "send" => ("message", ["text", "role", "stage"]),
+            "insertSystemMessage" => ("system_message", ["text", "participant"]),
+            "renameChat" or "renameRoom" => (op == "renameChat" && grouped ? "rename_ensemble_chat" : "rename",
+                ["name", "_library_expected"]),
+            "setWorldDate" => ("set_world_date", ["date", "_library_expected"]),
+            "createPreset" => ("create_preset", ["name"]),
+            "branchChat" => ("branch", ["block"]),
+            "createChat" or "createRoom" => ("select_chat", Array.Empty<string>()),
+            "generateTitle" => ("generate_title", Array.Empty<string>()),
+            _ => throw new ArgumentException("Unknown workspace operation.")
+        };
+        foreach (var field in fields)
+            if (args.TryGetPropertyValue(field, out var value)) command[field] = value?.DeepClone();
         if (communicates && context.GetBoolean("_ensemble") && context.GetString("participant") is { Length: > 0 } member)
             command["_character_origin"] = new JsonObject { ["_ensemble"] = true, ["room"] = context.GetString("room"), ["participant"] = member };
         command["chat"] = op is "createChat" or "createRoom" or "createPreset" ? "" : target;
         command["conversation"] = conversation;
         command["preset"] = targetPreset;
         command["_plugin"] = package.Id;
-        command["_plugin_generation"] = package.Generation;
         command["agent"] = agent;
         command["action"] = op;
-        // A queued notice must keep its position ahead of later user turns.
-        command["op"] = op == "insertSystemMessage" ? "system_message" : "_plugin_workspace";
+        command["op"] = operation;
         command["request"] = JsonValues.NewId();
         if (op == "insertSystemMessage") command["_hidden_notice"] = true;
         if (op == "send")
         {
-            foreach (var attachment in command.GetArray("attachments").OfType<JsonObject>())
+            if (args["attachments"] is JsonArray files)
             {
-                if (attachment.GetString("type").Length > 0) attachment["plugin"] = package.Id;
-                attachment.Remove("text");
-                attachment.Remove("thumbnail");
-                attachment.Remove("thumbnail_url");
+                var attachments = new JsonArray();
+                foreach (var file in files)
+                {
+                    var attachment = new JsonObject
+                    {
+                        ["id"] = file.GetString("id"), ["name"] = file.GetString("name"), ["mime"] = file.GetString("mime")
+                    };
+                    if (file.GetString("type") is { Length: > 0 } type)
+                    {
+                        attachment["type"] = type;
+                        attachment["plugin"] = package.Id;
+                    }
+                    attachments.AddNode(attachment);
+                }
+                command["attachments"] = attachments;
             }
             if (command.GetArray("attachments").Count == 0 || args.GetString("text").Length > 0) _ = RequireText(args);
         }
         if (op == "insertSystemMessage") _ = RequireText(args);
         // Mutations can be requested from a tool callback while the workspace queue is occupied.
-        Dispatch(command);
+        plugins.QueueMutation(package, context.GetString("preset"), command, commands);
         return new JsonObject { ["queued"] = true, ["request"] = command.GetString("request") };
+    }
+
+    private void VerifySessionLibraryMutation(JsonObject command)
+    {
+        RequirePreset(command); RequireActiveChat(command);
+        var action = command.GetString("action");
+        string current;
+        lock (Workspace.RoomGate)
+        {
+            if (action == "setWorldDate")
+                current = WorldCalendar.Snapshot(Workspace.Config, Workspace.RoomInfo.GetObject("world"), WorldCalendar.Today).GetString("date");
+            else if (action == "renameChat" && ensemble is { } hub)
+            {
+                lock (hub.SyncRoot)
+                {
+                    var conversation = command.GetString("conversation");
+                    if (hub.PrivateParticipant(conversation).Length > 0) throw new UnauthorizedAccessException("A direct chat is private.");
+                    current = hub.Chat(conversation).GetString("name");
+                }
+            }
+            else if (action is "renameChat" or "renameRoom") current = Workspace.RoomInfo.GetString("name");
+            else throw new UnauthorizedAccessException("Invalid Library mutation.");
+        }
+        if (current != command.GetString("_library_expected")) throw new InvalidOperationException("The session changed. Open a fresh Library.");
     }
 
     private string SessionFile(string role, string preset, JsonObject args, JsonObject context)
@@ -180,22 +229,6 @@ public sealed partial class Engine
         return SessionFiles.Conversation(root, role);
     }
 
-    private void PluginWorkspace(JsonObject request)
-    {
-        RequireChat(request);
-        var op = request.GetString("action");
-        request["op"] = op switch
-        {
-            "createChat" or "createRoom" => "select_chat", "createPreset" => "create_preset",
-            "send" => "message",
-            "renameChat" when ensemble is not null => "rename_ensemble_chat",
-            "renameChat" or "renameRoom" => "rename",
-            "generateTitle" => "generate_title", "setWorldDate" => "set_world_date",
-            "branchChat" => "branch", _ => throw new ArgumentException("Unknown workspace operation.")
-        };
-        Dispatch(request);
-    }
-
     private string PluginPreset(PluginPackage package, JsonObject context, JsonObject args)
     {
         var preset = WorkspaceIds.Require(args.GetString("preset", context.GetString("preset")));
@@ -206,7 +239,7 @@ public sealed partial class Engine
     private static string RequireText(JsonObject args) => args.GetString("text").Trim() is { Length: > 0 and <= 64000 } text ?
         text : throw new ArgumentException("Provide between 1 and 64,000 characters.");
 
-    private static JsonArray PageMessages(JsonArray messages, JsonObject args) =>
+    private static JsonArray PageMessages(IEnumerable<JsonNode?> messages, JsonObject args) =>
         new(messages.Where(SessionHistory.IsVisible)
             .Skip(Math.Max(0, args.GetInt32("offset"))).Take(Math.Clamp(args.GetInt32("limit", 30), 1, 100))
             .Select(item => (JsonNode?)new JsonObject { ["role"] = item.GetString("role"), ["agent"] = item.GetString("agent"),

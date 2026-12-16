@@ -27,7 +27,10 @@ internal class PresetWorkspaceEditor(
     private val report: (Exception) -> Unit,
 ) {
     private var presetEditorToRestore: String? = null
-    private var openingHomePreset: String? = null
+    private data class Opening(
+        val request: String, val fromHome: Boolean, val previous: PresetEditorPhase, val onFailure: () -> Unit,
+    )
+    private var opening: Opening? = null
 
     fun restoreOnHome(preset: String) {
         presetEditorToRestore = preset
@@ -39,12 +42,17 @@ internal class PresetWorkspaceEditor(
         if (event.optBoolean("selected")) {
             presetEditorToRestore = null
             val blocks = withContext(Dispatchers.Default) { event.getJSONArray("blocks").decodeTranscript() }
-            showHome(event.getString("preset"), event.getJSONObject("config"), blocks, editPreset = true,
-                presetDraft = event.optJSONObject("draft")?.branchDraft())
-        } else if (mutableState.value.presetEditor == PresetEditorPhase.Opening ||
-            openingHomePreset == event.optString("request")
-        ) {
-            applyPresetEditorSnapshot(event)
+            showHome(event, blocks, editPreset = true)
+        } else {
+            val pending = opening?.takeIf { it.request == event.optString("request") } ?: return
+            try {
+                applyPresetEditorSnapshot(event, pending)
+            } catch (cancelled: CancellationException) {
+                failOpening(pending)
+                throw cancelled
+            } catch (error: Exception) {
+                if (failOpening(pending)) report(error)
+            }
         }
     }
 
@@ -56,12 +64,13 @@ internal class PresetWorkspaceEditor(
     }
 
     fun showHome(
-        preset: String,
-        config: JSONObject,
+        event: JSONObject,
         blocks: List<TraceBlock> = emptyList(),
         editPreset: Boolean = false,
-        presetDraft: BranchDraft? = null,
     ) {
+        val preset = event.getString("preset")
+        val config = event.getJSONObject("config")
+        invalidateOpening()
         selectLibraryPreset(preset)
         val changedPreset = preset != mutableState.value.preset
         mutableState.update {
@@ -69,6 +78,7 @@ internal class PresetWorkspaceEditor(
                 changedPreset && it.chatId.isBlank() && preset.isNotBlank() && !editPreset
             it.copy(
                 chatId = "",
+                olderTranscripts = emptyMap(),
                 copilot = CopilotState(),
                 roomQuestion = null,
                 roomQuestionSpeaker = "",
@@ -90,10 +100,12 @@ internal class PresetWorkspaceEditor(
                 branchDraft = null,
                 roomNetwork = RoomNetwork.Connected,
                 readinessStalled = false,
-                presetBranchDraft = presetDraft,
+                presetBranchDraft = event.optJSONObject("draft")?.branchDraft(),
                 replyError = null,
                 recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
+                presetUpgradePaused = !changedPreset && it.presetUpgradePaused,
                 preset = preset,
+                presetUpgradeRequired = event.optBoolean("upgrade_required"),
                 presetSetupPending = config.presetSetupPending(),
                 presetName = config.optString("name", preset),
                 appearance = config.presetAppearance(),
@@ -107,13 +119,12 @@ internal class PresetWorkspaceEditor(
 
     fun openPresetEditor(create: Boolean = false, fromHome: Boolean = false, onFailure: () -> Unit = {}) {
         val current = mutableState.value
-        if (!current.ready || current.busy || current.preparing || openingHomePreset != null ||
-            (!create && current.presetEditorOpen)
-        ) return onFailure()
-        if (!create && current.preset.isBlank()) return onFailure()
+        val allowed = if (create) current.ready && !current.busy && !current.preparing else current.canEnterPresetEditor
+        if (!allowed || opening != null) return onFailure()
         val request = UUID.randomUUID().toString()
-        if (fromHome) openingHomePreset = request
-        else presetTrace("Preset editor set opening") {
+        val pending = Opening(request, fromHome, current.presetEditor, onFailure)
+        opening = pending
+        if (!fromHome) presetTrace("Preset editor set opening") {
             mutableState.update { it.copy(presetEditor = PresetEditorPhase.Opening) }
         }
         scope.launch {
@@ -135,55 +146,58 @@ internal class PresetWorkspaceEditor(
                             .put("chat", current.chatId)
                 val locale = context.resources.configuration.locales[0]
                 val result = client().query(command.put("locale", locale.toLanguageTag()), requestId = request)
-                if (result.optString("kind") != "preset_opened") {
-                    if (fromHome) cancelHomePresetRequest(request) else restorePresetEditorPhase(current.presetEditor)
-                    onFailure()
+                if (result.optString("kind") != "preset_opened" && failOpening(pending)) {
+                    result.optString("message").takeIf(String::isNotBlank)?.let { report(IllegalStateException(it)) }
                 }
             } catch (cancelled: CancellationException) {
-                if (fromHome) cancelHomePresetRequest(request) else restorePresetEditorPhase(current.presetEditor)
+                failOpening(pending)
                 throw cancelled
             } catch (error: Exception) {
-                if (!fromHome || cancelHomePresetRequest(request)) {
-                    if (!fromHome) restorePresetEditorPhase(current.presetEditor)
-                    onFailure()
-                    report(error)
-                }
+                if (failOpening(pending)) report(error)
             }
         }
     }
 
-    private fun cancelHomePresetRequest(request: String): Boolean {
-        if (openingHomePreset != request) return false
-        openingHomePreset = null
+    fun invalidateOpening() {
+        opening?.let(::failOpening)
+    }
+
+    private fun failOpening(pending: Opening): Boolean {
+        if (opening !== pending) return false
+        opening = null
+        mutableState.update {
+            if (it.presetEditor == PresetEditorPhase.Opening) it.copy(presetEditor = pending.previous) else it
+        }
+        pending.onFailure()
         return true
     }
 
-    fun restorePresetEditorPhase(previous: PresetEditorPhase) {
-        mutableState.update {
-            if (it.presetEditor == PresetEditorPhase.Opening) it.copy(presetEditor = previous) else it
-        }
-    }
-
-    private suspend fun applyPresetEditorSnapshot(event: JSONObject) {
+    private suspend fun applyPresetEditorSnapshot(event: JSONObject, pending: Opening) {
         val preset = event.getString("preset")
         val config = event.getJSONObject("config")
         val draft = event.optJSONObject("draft")?.branchDraft()
-        val request = event.optString("request")
-        val fromHome = openingHomePreset == request
+        val fromHome = pending.fromHome
         val blocks = withContext(Dispatchers.Default) {
             presetTrace("Preset editor decode transcript") { event.getJSONArray("blocks").decodeTranscript() }
         }
+        if (opening !== pending) return
+        if (!event.optBoolean("created") && mutableState.value.preset != preset) {
+            failOpening(pending)
+            return
+        }
+        opening = null
         if (event.optBoolean("created")) {
-            showHome(preset, config, blocks, editPreset = mutableState.value.presetEditor == PresetEditorPhase.Opening, presetDraft = draft)
+            showHome(event, blocks, editPreset = mutableState.value.presetEditor == PresetEditorPhase.Opening)
         } else {
-            if (fromHome && !cancelHomePresetRequest(request)) return
             presetTrace("Preset editor publish snapshot") {
                 mutableState.update {
                     if (it.preset != preset || !fromHome && it.presetEditor != PresetEditorPhase.Opening) return@update it
                     it.copy(
+                        olderTranscripts = it.olderTranscripts - AgentRole.Preset,
                         blocks = it.blocks.filterNot { block -> block.role == AgentRole.Preset } + blocks,
                         replyError = it.replyError?.takeUnless { error -> error.agent == AgentRole.Preset },
                         presetName = config.optString("name", preset),
+                        presetUpgradeRequired = event.optBoolean("upgrade_required"),
                         presetSetupPending = config.presetSetupPending(),
                         appearance = config.presetAppearance(),
                         presetEditor = PresetEditorPhase.Open,
@@ -199,7 +213,7 @@ internal class PresetWorkspaceEditor(
 
     fun closePresetEditor(): Boolean {
         if (mutableState.value.presetExitLocked) return false
-        openingHomePreset = null
+        opening = null
         if (mutableState.value.presetEditor == PresetEditorPhase.Closed) return true
         mutableState.update { it.copy(presetEditor = PresetEditorPhase.Closed) }
         persist()

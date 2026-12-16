@@ -21,7 +21,8 @@ internal fun localizeCoreEvent(event: JSONObject, context: Context): JSONObject 
     }
     fields.forEach { field ->
         val detail = event.optString(field)
-        val separateDetail = key == "core_error_operation" && detail.isNotBlank() && detail != localized
+        val separateDetail = (key == "core_error_operation" || key == "preset_upgrade_detail") &&
+            detail.isNotBlank() && detail != localized
         if (separateDetail && field == "message" && event.optBoolean("model_turn")) {
             event.put("android_error_detail", detail)
             event.put(field, localized)
@@ -41,9 +42,11 @@ private fun messageResource(key: String): Int? = when (key) {
     "core_error_prompt" -> R.string.core_error_prompt
     "core_error_empty_message" -> R.string.core_error_empty_message
     "core_error_copilot_unavailable" -> R.string.core_error_copilot_unavailable
+    "core_error_room_paused" -> R.string.core_error_room_paused
     "core_error_interaction_unavailable" -> R.string.core_error_interaction_unavailable
     "core_error_interaction_size" -> R.string.core_error_interaction_size
     "core_error_preset_setup" -> R.string.core_error_preset_setup
+    "preset_upgrade_detail" -> R.string.preset_upgrade_detail
     "core_error_attachment_limit" -> R.string.core_error_attachment_limit
     "core_error_request_expired" -> R.string.core_error_request_expired
     "core_error_language" -> R.string.core_error_language

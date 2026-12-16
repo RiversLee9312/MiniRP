@@ -15,6 +15,188 @@ namespace MiniRP.Core.Tests;
 public sealed class PresetExtensionFlowTests
 {
     [TestMethod]
+    public void FailedWorkerDatabaseOpenReleasesTheFileForRepair()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(directory.FullName, "session.sqlite");
+            File.WriteAllBytes(file, new byte[4096]);
+            for (var attempt = 0; attempt < 32; attempt++)
+                Assert.ThrowsExactly<InvalidOperationException>(() => { using var db = new MemoryDb(file); });
+            File.Move(file, file + ".backup");
+            using var repaired = new MemoryDb(file);
+            Assert.IsTrue(repaired.HasEntriesTable());
+            CollectionAssert.AreEqual(new byte[4096], File.ReadAllBytes(file + ".backup"));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
+    [DataRow("running", false)]
+    [DataRow("running", true)]
+    [DataRow("failed", true)]
+    [DataRow("finished", true)]
+    [DataRow("archived", true)]
+    [DataRow("idle", false)]
+    public async Task LegacyPortablePresetWithMissingPluginStillOpensRepairTools(string priorStatus, bool missingTemplate)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var id = WorkspaceIds.New();
+            var source = Path.Combine(directory.FullName, "preset.zip");
+            using (var zip = ZipFile.Open(source, ZipArchiveMode.Create))
+            {
+                void Add(string path, JsonObject doc)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(path).Open());
+                    writer.Write(doc.ToJsonString());
+                }
+                Add("archive.json", new() { ["version"] = 1, ["kind"] = "preset", ["preset"] = id });
+                Add($"presets/{id}.json", new()
+                {
+                    ["id"] = id, ["name"] = "Legacy", ["chat_mode"] = "character", ["setup_status"] = "complete",
+                    ["appearance"] = new JsonObject { ["background_url"] = "minirp://assets/local.minirp.pfixture/sky" },
+                    ["chat_agent"] = new JsonObject { ["system_prompt"] = "Fixture" }
+                });
+            }
+            using var scripts = new PluginScripts();
+            await using var engine = new Engine(directory.FullName, false);
+            Configure(engine);
+            engine.Dispatch(new() { ["op"] = "archive_import", ["type"] = "preset", ["path"] = source });
+            var preset = (await Until(engine, "archive_imported", scripts)).GetString("preset");
+            Assert.IsTrue(engine.Workspace.UpgradeRequired);
+            var worker = JsonValues.NewId();
+            var project = Path.Combine(SessionFiles.PluginDirectory(directory.FullName, preset), worker);
+            AtomicFile.Write(Path.Combine(project, "worker.json"), new JsonObject
+            {
+                ["id"] = worker, ["status"] = priorStatus, ["name"] = "Upgrade fixture", ["role"] = "plugin",
+                ["template"] = missingTemplate ? "minirp://assets/local.minirp.pmissing/worker.library" : AgentTemplate.BaseUrl("plugin")
+            }.ToJsonString());
+            var original = Path.Combine(project, "session.sqlite");
+            File.WriteAllBytes(original, new byte[4096]);
+            engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
+            await Until(engine, "preset_opened", scripts);
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Check the legacy plugin",
+                ["editor_turn"] = true, ["preset_upgrade"] = true });
+            ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "subagents" });
+            var parent = await NextModel(engine, scripts);
+            Assert.IsTrue(Offers(parent, "subagentSpawn"));
+            ReplyTool(engine, parent, "subagentResume", new() { ["id"] = worker });
+            ReplyTool(engine, await NextModel(engine, scripts), "sendMessage", new() { ["to"] = worker, ["text"] = "Check the draft." });
+            var running = await NextModels(engine, scripts, 2);
+            var child = running.Single(item => item.GetString("body").Contains("You are PluginAgent working on Upgrade fixture", StringComparison.Ordinal));
+            CollectionAssert.AreEqual(new byte[4096], File.ReadAllBytes(original));
+            Assert.IsTrue(File.Exists(Path.Combine(project, "repair-v1.sqlite")));
+            Reply(engine, child, "Checked.");
+            Reply(engine, running.Single(item => item != child), "Missing source.");
+            await Until(engine, "error", scripts);
+            Assert.IsTrue(engine.Workspace.UpgradeRequired);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task LegacyUpgradeIsolatedFromBrokenWorkerAndMissingBackground()
+    {
+        var root = NewRoot();
+        var id = WorkspaceIds.New();
+        var path = Path.Combine(root, "presets", id + ".json");
+        var config = new JsonObject
+        {
+            ["id"] = id, ["name"] = "Legacy", ["setup_status"] = "complete",
+            ["appearance"] = new JsonObject { ["background_url"] = "minirp://assets/local.minirp.pfixture/sky" }
+        };
+        AtomicFile.Write(path, config.ToJsonString());
+        var worker = Directory.CreateDirectory(Path.Combine(SessionFiles.PluginDirectory(root, id), "broken"));
+        File.WriteAllBytes(Path.Combine(worker.FullName, "session.sqlite"), new byte[4096]);
+        using var scripts = new PluginScripts();
+        await using (var engine = new Engine(root, false))
+        {
+            Configure(engine);
+            engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = id });
+            Assert.IsTrue((await Until(engine, "home", scripts)).GetBoolean("upgrade_required"));
+            Assert.AreEqual("", engine.Workspace.ChatId);
+            engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = id });
+            await Until(engine, "preset_opened", scripts);
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Verify compatibility",
+                ["editor_turn"] = true, ["preset_upgrade"] = true });
+            Reply(engine, await NextModel(engine, scripts), "Checked.");
+            await Until(engine, "error", scripts);
+            Assert.IsTrue(engine.Workspace.UpgradeRequired);
+            Assert.IsTrue(File.Exists(path));
+        }
+        // A verified edit removes the unavailable dependency. A subsequent request can now complete.
+        var world = new Workspace(root, false);
+        world.UsePreset(id);
+        var revised = world.Config.DeepClone().AsObject();
+        revised.Remove("appearance");
+        world.CommitConfig(revised);
+        await using (var engine = new Engine(root, false))
+        {
+            Configure(engine);
+            engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = id });
+            await Until(engine, "preset_opened", scripts);
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Verify compatibility",
+                ["editor_turn"] = true, ["preset_upgrade"] = true });
+            Reply(engine, await NextModel(engine, scripts), "Verified.");
+            Assert.IsFalse((await Until(engine, "preset_config", scripts)).GetBoolean("upgrade_required"));
+        }
+        world.UsePreset(id);
+        Assert.IsFalse(world.UpgradeRequired);
+        Assert.IsTrue(File.Exists(path));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ReleasedPresetLibraryRequiresRepairOnlyForAnUnavailableDependency(bool previouslyVerified)
+    {
+        var root = NewRoot();
+        var workspace = new Workspace(root, false);
+        var legacy = workspace.CreatePreset("Needs repair");
+        var compatible = workspace.CreatePreset("Compatible");
+        workspace.UsePreset(legacy);
+        var legacyConfig = workspace.Config.DeepClone().AsObject();
+        legacyConfig["setup_status"] = "complete";
+        legacyConfig["chat_agent"] = new JsonObject { ["greeting_system_message"] = "Greet the guest." };
+        legacyConfig.GetObject("agentTemplates")["chat"] = "minirp://assets/test.removed/chat";
+        workspace.CommitConfig(legacyConfig);
+        Assert.IsFalse(File.Exists(Path.ChangeExtension(PresetLibrary.Location(root, legacy), ".json")));
+        if (previouslyVerified)
+            AtomicFile.Write(Path.Combine(SessionFiles.PresetDirectory(root, legacy), "verified-library-v1"), "1");
+        workspace.UsePreset(compatible);
+        var availableConfig = workspace.Config.DeepClone().AsObject();
+        availableConfig["setup_status"] = "complete";
+        // A preset without a greeting or Copilot intentionally opens home until the first send.
+        availableConfig["chat_agent"] = new JsonObject { ["greeting_system_message"] = "Greet the guest." };
+        AgentTemplate.Save(availableConfig, AgentTemplate.BuiltIn("chat"), "Use the preset's custom instructions.");
+        workspace.CommitConfig(availableConfig);
+
+        try
+        {
+            using var scripts = new PluginScripts();
+            await using var engine = new Engine(root, false, TimeProvider.System, legacy);
+            Configure(engine);
+            Assert.IsTrue((await Until(engine, "preset_config", scripts)).GetBoolean("upgrade_required"));
+            engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = legacy });
+            Assert.IsTrue((await Until(engine, "home", scripts)).GetBoolean("upgrade_required"));
+            engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = compatible });
+            var loaded = await Until(engine, "loaded", scripts);
+            Assert.AreEqual(compatible, loaded.GetString("preset"));
+            Assert.IsFalse(loaded.GetBoolean("upgrade_required"));
+
+            // The repair gate survives edits and a restart until verification.
+            workspace.UsePreset(legacy);
+            legacyConfig.GetObject("agentTemplates")["chat"] = AgentTemplate.BaseUrl("chat");
+            workspace.CommitConfig(legacyConfig);
+            Assert.IsTrue(new Workspace(root, false).NeedsUpgrade(legacy));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task PresetOpeningRunsAsPrivateSystemInputOnceForNewChats(bool agenticSearch)
@@ -80,7 +262,7 @@ public sealed class PresetExtensionFlowTests
         engine.Dispatch(new() { ["op"] = "delete_chat", ["preset"] = preset, ["id"] = chat });
         await Until(engine, "deleted");
         Assert.AreEqual("", engine.Workspace.ChatId);
-        Assert.IsFalse(File.Exists(Path.Combine(root, "conversations", preset, chat + ".json")));
+        Assert.IsFalse(RoomLibrary.Exists(Path.Combine(root, "conversations", preset, chat + ".json")));
         engine.Dispatch(new() { ["op"] = "delete_preset", ["preset"] = preset, ["id"] = preset });
         await Until(engine, "deleted");
         Assert.AreNotEqual(preset, engine.Workspace.PresetId);
@@ -115,7 +297,7 @@ public sealed class PresetExtensionFlowTests
         engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = opened.GetString("preset") });
         var reopened = await Until(engine, "preset_opened", scripts);
         var blocks = reopened.GetArray("blocks");
-        var reply = blocks.Single(block => block.GetString("kind") != "reply_end" && block.GetString("tool") != "activate_skill");
+        var reply = blocks.Single(block => block.GetString("kind") != "reply_end" && block.GetString("tool") != "activateSkill");
         var boundary = blocks.Single(block => block.GetString("kind") == "reply_end");
         Assert.AreEqual("你想创造一个什么样的世界？", reply.GetString("content"));
         Assert.AreEqual(blocks.First().GetString("id"), boundary.GetString("first_block"));
@@ -158,9 +340,9 @@ public sealed class PresetExtensionFlowTests
         await AssertOpensDraft("home");
 
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Complete the setup." });
-        ReplyTool(engine, await NextModel(engine, scripts), "finish_preset_setup", new());
+        ReplyTool(engine, await NextModel(engine, scripts), "exec", PresetScript.Edit("doc.setup_status = 'complete';"));
         var finished = await NextModel(engine, scripts);
-        StringAssert.Contains(finished.GetString("body"), "completed");
+        StringAssert.Contains(finished.GetString("body"), "staged");
         Reply(engine, finished, "The preset is ready.");
         await Until(engine, "completed", scripts);
         engine.Dispatch(new() { ["op"] = "home", ["preset"] = preset });
@@ -192,20 +374,22 @@ public sealed class PresetExtensionFlowTests
 
         var model = await NextModel(engine, scripts);
         Assert.IsTrue(Offers(model, "search"));
-        Assert.IsTrue(Offers(model, "open_url"));
-        Assert.IsFalse(Offers(model, "real_search"));
-        Assert.IsFalse(Offers(model, "real_fetch"));
+        Assert.IsTrue(Offers(model, "openUrl"));
+        Assert.IsFalse(Offers(model, "realSearch"));
+        Assert.IsFalse(Offers(model, "realFetch"));
         StringAssert.Contains(model.GetString("body"), MessageAttachments.AssetPrefix + id);
 
-        ReplyTool(engine, model, "activate_skill", new() { ["name"] = "container" });
+        ReplyTool(engine, model, "activateSkill", new() { ["name"] = "Workspace" });
         var withContainer = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(withContainer, "export_asset"));
-        ReplyTool(engine, withContainer, "activate_skill", new() { ["name"] = "curl" });
+        Assert.IsFalse(Offers(withContainer, "export_asset"));
+        ReplyTool(engine, withContainer, "activateSkill", new() { ["name"] = "Curl" });
         var withCurl = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(withCurl, "curl"));
-        ReplyTool(engine, withCurl, "activate_skill", new() { ["name"] = "view_asset" });
-        ReplyTool(engine, await NextModel(engine, scripts), "grep",
-            new() { ["url"] = MessageAttachments.AssetPrefix + id, ["pattern"] = "blue lantern" });
+        Assert.IsTrue(Offers(withCurl, "run"));
+        ReplyTool(engine, withCurl, "activateSkill", new() { ["name"] = "assets" });
+        ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
+        {
+            ["code"] = "return await api.Ripgrep.search({asset: " + JsonValues.Serialize(JsonValue.Create(MessageAttachments.AssetPrefix + id)) + ", pattern: 'Keeps a blue lantern'});"
+        });
         var card = await NextModel(engine, scripts);
         StringAssert.Contains(card.GetString("body"), "Keeps a blue lantern");
 
@@ -217,7 +401,7 @@ public sealed class PresetExtensionFlowTests
             ["data"] = """{"results":[{"url":"https://lore.fixture.invalid/lantern","title":"Lantern lore","snippet":"Harbor signal"}]}""" });
         var hits = await NextModel(engine, scripts);
         StringAssert.Contains(hits.GetString("body"), "Harbor signal");
-        ReplyTool(engine, hits, "open_url", new() { ["url"] = url });
+        ReplyTool(engine, hits, "openUrl", new() { ["url"] = url });
         var apiFetch = await NextModel(engine, scripts);
         Assert.AreEqual("https://research.fixture.invalid/v1/tools/fetch", apiFetch.GetString("url"));
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = apiFetch.GetString("id"), ["done"] = true,
@@ -226,10 +410,14 @@ public sealed class PresetExtensionFlowTests
         var lastTool = JsonValues.ParseObject(page.GetString("body")).GetArray("messages").Last(item => item.GetString("role") == "tool");
         var document = JsonValues.ParseObject(lastTool.GetString("content"));
         StringAssert.Contains(document.GetString("content"), "Blue lanterns signal safe harbor");
-        ReplyTool(engine, page, "open_url", new() { ["url"] = url });
+        ReplyTool(engine, page, "openUrl", new() { ["url"] = url });
         var cached = await NextModel(engine, scripts);
         StringAssert.EndsWith(cached.GetString("url"), "/chat/completions");
-        StringAssert.Contains(cached.GetString("body"), document.GetString("asset_url"));
+        var cachedPage = JsonValues.ParseObject(JsonValues.ParseObject(cached.GetString("body")).GetArray("messages")
+            .Last(item => item.GetString("role") == "tool").GetString("content"));
+        Assert.IsTrue(ResearchAssets.IsUrl(document.GetString("assetUrl")));
+        Assert.AreEqual(document.GetString("assetUrl"), cachedPage.GetString("assetUrl"));
+        Assert.IsFalse(cachedPage.ContainsKey("asset_url"));
         ReplyTool(engine, cached, "exec",
             PresetScript.Edit("doc.instructions = 'You are Mira and carry a blue lantern.';", store: "template"));
         Reply(engine, await NextModel(engine, scripts), "I imported Mira.");
@@ -320,7 +508,7 @@ public sealed class PresetExtensionFlowTests
     }
 
     [TestMethod]
-    public async Task PresetAppearanceOnlyAcceptsOwnedMediaAndPersistsTheStagedConfiguration()
+    public async Task PresetAppearanceOnlyAcceptsOwnedMediaAndRepairsSavedDiagnostics()
     {
         var root = NewRoot();
         await using var engine = new Engine(root);
@@ -362,7 +550,7 @@ public sealed class PresetExtensionFlowTests
             return request = await NextModel(engine, scripts);
         }
         Task<JsonObject> Appearance(JsonObject values) => Call("exec", PresetScript.Edit(
-            "doc.appearance = {...doc.appearance,...input};", values, result: "(await read()).appearance"));
+            "doc.appearance = {...doc.appearance,...input};", values, result: "db.diagnostic ?? (await read()).appearance"));
         var listed = Result(await Call("exec", PresetScript.Edit("", store: "catalog", result: "doc.backgrounds")));
         StringAssert.Contains(listed, background);
         Assert.IsFalse(listed.Contains("test.foreign", StringComparison.Ordinal));
@@ -374,9 +562,10 @@ public sealed class PresetExtensionFlowTests
         StringAssert.Contains(Result(await Appearance(new() { ["background_url"] = "minirp://assets/test.owned/text" })),
             "Choose a declared image");
         var staged = JsonValues.ParseObject(Result(await Appearance(new() { ["background_url"] = background })));
+        Assert.AreEqual(background, staged.GetString("background_url"), staged.ToJsonString());
         Assert.IsFalse(staged.ContainsKey("background_blur"));
         var edited = JsonValues.ParseObject(Result(await Appearance(new() { ["background_blur"] = false, ["theme_color"] = "#2277bc" })));
-        Assert.AreEqual(background, edited.GetString("background_url"));
+        Assert.AreEqual(background, edited.GetString("background_url"), edited.ToJsonString());
         Assert.IsFalse(edited.GetBoolean("background_blur", true));
         Assert.AreEqual("#2277BC", edited.GetString("theme_color"));
         Reply(engine, request, "Backdrop saved.");
@@ -477,11 +666,11 @@ public sealed class PresetExtensionFlowTests
              "settings":[{"key":"preview","type":"boolean","title":"Preview","default":true}]}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = { async run(event, api) {
-              const presets = await api.harness.listPresets({limit: 10});
+              const presets = await sessionView(api, "presets", {limit: 10});
               let denied = false;
-              if (api.harness.getPreset || api.harness.setPrompt || api.harness.setSearchMode)
+              if (api.Sessions.getPreset || api.Sessions.setPrompt || api.Sessions.setSearchMode)
                 throw new Error("Preset data must use an authorized Library.");
-              try { await api.harness.listRooms({preset: event.excludedPreset}); } catch { denied = true; }
+              try { await sessionView(api, "rooms", {preset: event.excludedPreset}); } catch { denied = true; }
               const badIds = [
                 ["readRoom", {room: "old-room"}],
                 ["readChat", {chat: "bridge"}],
@@ -489,14 +678,14 @@ public sealed class PresetExtensionFlowTests
               ];
               const malformed = [];
               for (const [method, args] of badIds) {
-                try { await api.harness[method](args); }
+                try { await sessionView(api, ({readRoom:"room",readChat:"chat",listRooms:"rooms"})[method], args); }
                 catch (error) { if (String(error.message).includes("UUID")) malformed.push(method); }
               }
-              const session = await api.harness.readSession({room:event.room});
+              const session = await sessionView(api, "session", {room:event.room});
               let roomConflict = false, participantDenied = false;
-              try { await api.harness.readSession({room:event.room, chat:event.otherRoom}); }
+              try { await sessionView(api, "session", {room:event.room, chat:event.otherRoom}); }
               catch (error) { roomConflict = String(error.message).includes("same."); }
-              try { await api.harness.readSession({room:event.room, participant:"ada"}); }
+              try { await sessionView(api, "session", {room:event.room, participant:"ada"}); }
               catch (error) { participantDenied = String(error.message).includes("no character sessions"); }
               await fixtureRecord(api, {scope: "preset", key: "result", content: JSON.stringify({presets, denied, malformed, session, roomConflict, participantDenied})});
             } };
@@ -570,40 +759,48 @@ public sealed class PresetExtensionFlowTests
         var token = CancellationToken.None;
         var staged = (JsonObject)world.Config.DeepClone();
         using var mount = new PresetContainer(world, null, runtime, staged);
-        var tools = new AgentSkill.Turn([mount.Editing(), mount.Files()]);
+        var tools = new AgentSkill.Turn([mount.Editing()]);
         Assert.IsFalse(tools.Offers("edit_agent_template"));
         Assert.IsFalse(tools.Offers("set_value"));
-        var container = await tools.Invoke("getContainer", new(), token);
+        var container = await tools.ManagedFile("getContainer", new(), token);
         async Task<string> Open(string path)
         {
-            var file = await tools.Invoke("getFile", new() { ["container"] = container!.DeepClone(), ["path"] = path }, token);
-            return JsonValues.GetText(await tools.Invoke("open", new() { ["file"] = file }, token));
+            var file = await tools.ManagedFile("getFile", new() { ["container"] = container!.DeepClone(), ["path"] = path }, token);
+            return JsonValues.GetText(await tools.ManagedFile("open", new() { ["file"] = file }, token));
         }
         async Task<JsonObject> Read(string handle, string store)
         {
-            var result = await tools.Invoke("transaction", new() { ["url"] = handle, ["store"] = store,
-                ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" }) }, token);
-            return result.GetArray("results")[0]!.AsObject();
+            using var bridge = new AgentLibraryBridge(async (url, ct) => await tools.LibraryFile(url, ct) ?? throw new UnauthorizedAccessException());
+            await bridge.Call("open", new() { ["url"] = handle }, token);
+            await bridge.Call("begin", new() { ["url"] = handle, ["stores"] = new JsonArray(store), ["mode"] = "readonly" }, token);
+            var value = await bridge.Call("get", new() { ["url"] = handle, ["store"] = store, ["key"] = "root" }, token);
+            await bridge.Call("commit", new() { ["url"] = handle }, token);
+            return value!.AsObject();
         }
-        async Task Write(string handle, string store, JsonObject value) =>
-            await tools.Invoke("transaction", new() { ["url"] = handle, ["store"] = store, ["mode"] = "readwrite",
-                ["operations"] = new JsonArray(new JsonObject { ["op"] = "put", ["key"] = "root", ["value"] = value.DeepClone() }) }, token);
+        async Task Write(string handle, string store, JsonObject value)
+        {
+            using var bridge = new AgentLibraryBridge(async (url, ct) => await tools.LibraryFile(url, ct) ?? throw new UnauthorizedAccessException());
+            await bridge.Call("open", new() { ["url"] = handle }, token);
+            await bridge.Call("begin", new() { ["url"] = handle, ["stores"] = new JsonArray(store), ["mode"] = "readwrite" }, token);
+            await bridge.Call("put", new() { ["url"] = handle, ["store"] = store, ["key"] = "root", ["value"] = value.DeepClone() }, token);
+            await bridge.Call("commit", new() { ["url"] = handle }, token);
+        }
         var catalog = await Open("catalog.library");
         Assert.IsTrue((await Read(catalog, "catalog")).GetArray("templates").Any(item => JsonValues.GetText(item) == url));
-        await tools.Invoke("close", new() { ["url"] = catalog }, token);
+        await tools.ManagedFile("close", new() { ["url"] = catalog }, token);
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Read(catalog, "catalog"));
         var presetFile = await Open("preset.library");
         await Assert.ThrowsExactlyAsync<IOException>(() => Open("preset.library"));
         var document = await Read(presetFile, "preset");
         document.GetObject("agentTemplates")["temporary"] = url;
         await Write(presetFile, "preset", document);
-        await tools.Invoke("close", new() { ["url"] = presetFile }, token);
+        await tools.ManagedFile("close", new() { ["url"] = presetFile }, token);
         var handle = await Open("templates/temporary.library");
         var copy = await Read(handle, "template");
         copy["instructions"] = "Check chronology.";
         await Write(handle, "template", copy);
         var local = (await Read(handle, "template")).GetString("url");
-        await tools.Invoke("close", new() { ["url"] = handle }, token);
+        await tools.ManagedFile("close", new() { ["url"] = handle }, token);
         Assert.AreEqual(local, staged.GetObject("agentTemplates").GetString("temporary"));
         Assert.AreNotEqual(local, world.Config.GetObject("agentTemplates").GetString("temporary"));
         world.CommitConfig(staged);

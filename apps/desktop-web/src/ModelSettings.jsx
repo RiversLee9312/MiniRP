@@ -11,9 +11,9 @@ const descriptionKinds = { image_description: "image", audio_description: "audio
 const agentRoles = { env: "world", preset: "preset", search: "search_subagent", fetch: "fetch_agent", plugin: "plugin_agent" };
 const tierRoles = { "tier:primary": "primary_agents", "tier:auxiliary": "auxiliary_agents", "tier:utility": "utility_agents",
   "tier:image_description": "image_description_model", "tier:audio_description": "audio_description_model" };
-const roleIcons = { embedding: "search", default: "tune", chat: "chat_bubble", env: "language", preset: "auto_stories",
+const roleIcons = { embedding: "schema", default: "tune", chat: "chat_bubble", env: "public", preset: "auto_stories",
   search: "search", fetch: "browse", plugin: "extension", image_description: "image", audio_description: "graphic_eq",
-  "tier:primary": "groups", "tier:auxiliary": "smart_toy", "tier:utility": "tune" };
+  "tier:primary": "groups", "tier:auxiliary": "hub", "tier:utility": "tune" };
 const mediaKind = (role) => descriptionKinds[role?.replace(/^tier:/, "")];
 const choiceKey = (item) => item ? JSON.stringify([item.provider, item.model]) : "";
 const inheritedModel = (role) => role === "embedding" || mediaKind(role) ? "media_description_off" : role === "plugin" ? "use_preset_model"

@@ -55,9 +55,12 @@ abstract class NavigationFixture {
     protected lateinit var preferences: Preferences
     protected lateinit var model: ChatViewModel
     protected var documentPicker by mutableStateOf<ActivityResultRegistryOwner?>(null)
+    protected var settingsPreview by mutableStateOf<(@androidx.compose.runtime.Composable () -> Unit)?>(null)
     protected var settingsAppearance by mutableStateOf<SettingsAppearance?>(null)
 
     protected data class SettingsAppearance(val dark: Boolean, val largeRtl: Boolean = false)
+
+    protected open fun seedWorkspace(directory: File) = Unit
 
     @Before
     fun launchPresetHome() {
@@ -75,6 +78,7 @@ abstract class NavigationFixture {
         presetFile.parentFile!!
             .resolve("$otherPreset.json")
             .writeText("""{"name":"Switch target"}""")
+        seedWorkspace(directory)
         preferences =
             Preferences(
                 PreferenceDataStoreFactory.create(scope = preferencesScope) {
@@ -98,7 +102,7 @@ abstract class NavigationFixture {
                 LocalLayoutDirection provides if (largeRtl) LayoutDirection.Rtl else layout,
                 LocalActivityResultRegistryOwner provides (picker ?: activity),
             ) {
-                MiniRP(model, darkTheme = appearance?.dark ?: isSystemInDarkTheme())
+                settingsPreview?.invoke() ?: MiniRP(model, darkTheme = appearance?.dark ?: isSystemInDarkTheme())
             }
         }
         compose.waitUntil(10_000) { model.state.value.ready }

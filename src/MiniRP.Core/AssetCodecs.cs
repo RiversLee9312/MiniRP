@@ -10,9 +10,6 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
     public Task<JsonObject> ReadText(PluginRuntime.AssetContent asset, JsonObject args, CancellationToken ct) =>
         WithText(asset, args, Page, ct);
 
-    public Task<JsonObject> Grep(PluginRuntime.AssetContent asset, JsonObject args, CancellationToken ct) =>
-        WithText(asset, args, AssetGrep.Text, ct);
-
     private static async Task<JsonObject> WithText(PluginRuntime.AssetContent asset, JsonObject args,
         Func<TextReader, JsonObject, CancellationToken, Task<JsonObject>> read, CancellationToken ct)
     {
@@ -26,20 +23,17 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
         return await read(reader, args, ct);
     }
 
-    public static JsonArray EncodeText(JsonObject args)
+    public static JsonValue EncodeText(JsonObject args)
     {
         var text = args.GetString("text");
         var encoding = AssetText.Named(args.GetString("encoding", "utf-8"));
         if (encoding.GetByteCount(text) > HostPort.ChunkBytes) throw new ArgumentException("Text exceeds 64 KiB after encoding.");
-        return new(encoding.GetBytes(text).Select(value => (JsonNode?)JsonValue.Create((int)value)).ToArray());
+        return JsonValue.Create(Convert.ToBase64String(encoding.GetBytes(text)))!;
     }
 
     public static JsonValue DecodeText(JsonObject args)
     {
-        var bytes = args.GetArray("bytes");
-        if (bytes.Count > HostPort.ChunkBytes) throw new ArgumentException("Pass at most 64 KiB of bytes.");
-        var input = bytes.Select(value => value is JsonValue scalar && scalar.TryGetValue<int>(out var number) && number is >= 0 and <= 255
-            ? (byte)number : throw new ArgumentException("Text decoding requires bytes.")).ToArray();
+        var input = StorageSession.WriteBytes(args);
         return JsonValue.Create(AssetText.Named(args.GetString("encoding", "utf-8")).GetString(input))!;
     }
 
@@ -71,8 +65,8 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
                 ["format"] = format, ["quality"] = Math.Clamp(args.GetInt32("quality", 90), 1, 100),
                 ["max_side"] = imageMaxSide,
                 ["page"] = Math.Max(1, args.GetInt32("page", 1)),
-                ["start_ms"] = Math.Max(0, args.GetInt32("start_ms")),
-                ["duration_ms"] = Math.Clamp(args.GetInt32("duration_ms", 10000), 100, 30000),
+                ["start_ms"] = Math.Max(0, args.GetInt32("startMs")),
+                ["duration_ms"] = Math.Clamp(args.GetInt32("durationMs", 10000), 100, 30000),
                 ["viewport"] = viewport?.Describe(),
             }, ct, TimeSpan.FromSeconds(45));
             if (mode.EndsWith("_metadata", StringComparison.Ordinal)) return (response, null);
@@ -129,7 +123,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
             count += await reader.ReadAsync(buffer.AsMemory(count, 1), ct);
         var text = new string(buffer, 0, count);
         var more = await reader.ReadAsync(buffer.AsMemory(0, 1), ct) > 0;
-        return new() { ["text"] = text, ["offset"] = skipped, ["next_offset"] = more ? JsonValue.Create(skipped + count) : null };
+        return new() { ["text"] = text, ["offset"] = skipped, ["nextOffset"] = more ? JsonValue.Create(skipped + count) : null };
     }
 
     public void Dispose()

@@ -1,0 +1,78 @@
+{"format":"minirp.library/1","version":2}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["context"],"value":"development"}
+{"path":["name"],"value":"plugin-dev"}
+{"path":["description"],"value":"Debug, publish and remove the PluginAgent's assigned plugin draft."}
+{"path":["instructions"],"value":"Use const dev = await api.Skills.open(\"plugin-dev\"). Close every draft handle before testing. Run await dev.pluginDebug({handler,event}) with the declared Action URL and fixture. For cards, read (await api.Skills.inspect(\"OpenUI\")).catalog with api.Library.openDB, store catalog, key root. Check rendered text and diagnostics via api.OpenUI.preview. After a change, rerun the affected fixture. Only when authorized, call dev.pluginPublish with the same handler and event and expectedResultJson set to JSON.stringify(debug.result). Check verification.ok and scope. pluginVerify repeats the isolated check. Verify the installed entry point separately. Uninstall keeps the draft."}
+{"store":"methods","options":{},"indexes":{}}
+{"key":"pluginDebug","value":{}}
+{"path":["name"],"value":"pluginDebug"}
+{"path":["description"],"value":"Validate the signed draft. Optionally call a declared Action URL in this draft's isolated environment with a fixture event."}
+{"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","handler"],"value":{"type":"string"}}
+{"path":["parameters","properties","event"],"value":{"type":"object"}}
+{"path":["parameters","properties","expectedResultJson"],"value":{"type":"string","description":"Optional JSON text for the exact handler result. Copy only the inner result. Omit on the first test."}}
+{"path":["parameters","properties","expectedResult"],"value":{"description":"Optional direct JSON value for existing callers. Supply only one expected result field."}}
+{"path":["returns"],"value":null}
+{"key":"pluginPublish","value":{}}
+{"path":["name"],"value":"pluginPublish"}
+{"path":["description"],"value":"Test and install the signed draft, then check the installed generation in isolation. A new deployment is scoped to this preset."}
+{"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","handler"],"value":{"type":"string","description":"A declared Action URL to test before and after install. Omit for a load check."}}
+{"path":["parameters","properties","event"],"value":{"type":"object"}}
+{"path":["parameters","properties","expectedResultJson"],"value":{"type":"string","description":"JSON text for the exact handler result. Copy only the inner result of a successful draft test. A mismatch blocks deployment."}}
+{"path":["parameters","properties","expectedResult"],"value":{"description":"Optional direct JSON value for existing callers. Supply only one expected result field."}}
+{"path":["returns"],"value":null}
+{"key":"pluginUninstall","value":{}}
+{"path":["name"],"value":"pluginUninstall"}
+{"path":["description"],"value":"Uninstall this project's deployment and retain its editable source."}
+{"path":["signature"],"value":"(args: Record<string, unknown>) => Promise<unknown>"}
+{"path":["parameters"],"value":{"type":"object","properties":{}}}
+{"path":["returns"],"value":null}
+{"key":"pluginVerify","value":{}}
+{"path":["name"],"value":"pluginVerify"}
+{"path":["description"],"value":"Retest this project's installed generation in isolation, with a fixture or a load check. Leaves the live plugin and its data alone."}
+{"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","handler"],"value":{"type":"string"}}
+{"path":["parameters","properties","event"],"value":{"type":"object"}}
+{"path":["parameters","properties","expectedResultJson"],"value":{"type":"string","description":"Optional JSON text for the exact handler result. Copy only the inner result."}}
+{"path":["parameters","properties","expectedResult"],"value":{"description":"Optional direct JSON value for existing callers. Supply only one expected result field."}}
+{"path":["returns"],"value":null}
+{"key":"preview","value":{}}
+{"path":["name"],"value":"preview"}
+{"path":["description"],"value":"Render this draft's declared card in the Android OpenUI renderer. Optionally run an Action hook with a fixture event first to seed the isolated state. Use up to six steps, each naming a visible control and an optional value for an input. Linking or replying captures a payload. Each call starts with fresh state."}
+{"path":["signature"],"value":"(args: { \"id\": string, \"handler\"?: string, \"event\"?: Record<string, unknown>, \"ensemble\"?: boolean, \"width\"?: number, \"dark\"?: boolean, \"screenshot\"?: boolean, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"steps\"?: Array<{ \"control\": string, \"value\"?: string }> }) => Promise<JsonObject & { assetUrl?: AssetURL }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","id"],"value":{"type":"string"}}
+{"path":["parameters","properties","handler"],"value":{"type":"string"}}
+{"path":["parameters","properties","event"],"value":{"type":"object"}}
+{"path":["parameters","properties","ensemble"],"value":{"type":"boolean"}}
+{"path":["parameters","properties","width"],"value":{"type":"integer","minimum":240,"maximum":768}}
+{"path":["parameters","properties","dark"],"value":{"type":"boolean"}}
+{"path":["parameters","properties","screenshot"],"value":{"type":"boolean","description":"Attach a PNG of the final rendered card to your next model request. A successful capture can return assetUrl for that PNG. Request this if your model accepts image input."}}
+{"path":["parameters","properties","viewport"],"value":{}}
+{"path":["parameters","properties","viewport","type"],"value":"object"}
+{"path":["parameters","properties","viewport","description"],"value":"Crop x, y, width, height from the source before resizing. Origin is top left."}
+{"path":["parameters","properties","viewport","properties"],"value":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}}
+{"path":["parameters","properties","viewport","required"],"value":["x","y","width","height"]}
+{"path":["parameters","properties","steps"],"value":{}}
+{"path":["parameters","properties","steps","type"],"value":"array"}
+{"path":["parameters","properties","steps","maxItems"],"value":6}
+{"path":["parameters","properties","steps","items"],"value":{}}
+{"path":["parameters","properties","steps","items","type"],"value":"object"}
+{"path":["parameters","properties","steps","items","properties"],"value":{"control":{"type":"string","description":"The exact label returned by the preview."},"value":{"type":"string","description":"Set a value on a native input. Pass numbers as strings. Omit to click."}}}
+{"path":["parameters","properties","steps","items","required"],"value":["control"]}
+{"path":["parameters","required"],"value":["id"]}
+{"path":["returns"],"value":{"type":"object","properties":{"assetUrl":{"type":"string","format":"asset-url"}}}}

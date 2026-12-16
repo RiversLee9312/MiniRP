@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -64,6 +63,10 @@ internal fun PluginsScreen(
                 }
         }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.legacyPluginsDisabled) item(key = "legacy-plugins", contentType = "notice") {
+            Text(stringResource(R.string.plugin_upgrade_detail), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         item(key = "install", contentType = "action") {
             FilledTonalButton(onClick = { installer.launch(arrayOf("*/*")) }) {
                 Symbol("add", size = 18)
@@ -73,8 +76,8 @@ internal fun PluginsScreen(
         }
         items(state.installedPlugins, key = { it.id }, contentType = { "plugin" }) { plugin ->
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                ListItem(
-                    content = { Text(plugin.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                SettingsRow(
+                    content = { Text(plugin.name) },
                     supportingContent = { Text(stringResource(plugin.status)) },
                     leadingContent = { Symbol("extension") },
                     trailingContent = { Symbol("chevron_right") },
@@ -164,7 +167,7 @@ internal fun PluginDetailsScreen(
     ) {
         item(key = "identity") {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                ListItem(
+                SettingsRow(
                     content = { Text(stringResource(plugin.status)) },
                     supportingContent = { Text(plugin.packageName.ifBlank { plugin.id }) },
                     leadingContent = { Symbol("extension", size = 28) },
@@ -257,7 +260,7 @@ private fun PluginDetailAction(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    ListItem(
+    SettingsRow(
         content = { Text(stringResource(label)) },
         leadingContent = { Symbol(icon) },
         supportingContent = support?.let { { Text(stringResource(it)) } },
@@ -280,7 +283,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
             item(key = "mode", contentType = "mode") {
                 Column(Modifier.selectableGroup()) {
                     PluginScopeMode.entries.forEach { option ->
-                        ListItem(
+                        SettingsRow(
                             content = { Text(stringResource(option.label)) },
                             leadingContent = {
                                 RadioButton(selected = mode == option, onClick = null)
@@ -304,7 +307,7 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
                 ) { index ->
                     val preset = presets[index] ?: return@items
                     val selected = preset.id in checked
-                    ListItem(
+                    SettingsRow(
                         content = { Text(preset.name) },
                         leadingContent = { Checkbox(checked = selected, onCheckedChange = null) },
                         modifier =

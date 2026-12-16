@@ -3,7 +3,6 @@ using System.IO.Compression;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
-using Org.BouncyCastle.Crypto.Digests;
 
 namespace MiniRP.Core;
 
@@ -44,7 +43,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         }
     }
 
-    internal AgentWorkspace Workspace => new((args, ct) => Execute("shell", args, ct), WorkspaceFile,
+    internal AgentWorkspace Workspace => new(RunTyped, WorkspaceFile,
         presetDatabase ?? preset + "/" + room);
 
     private Task<JsonObject> WorkspaceFile(JsonObject request, string? staging, CancellationToken ct) =>
@@ -72,42 +71,32 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             return response;
         }, ct);
 
-    public AgentSkill Skill() => new("container", "Run commands in a portable x86-64 Alpine Linux workspace. The ffmpeg and curl skills run directly on the host without a Linux workspace. Prefer them for media and network tasks: they can run faster and use host hardware acceleration where available.",
-        new JsonArray(
-            Tools.Define("shell", "Run a Bash command and return up to 1 MiB of text output. Set async to get an output Asset URL and a watchable DB key immediately.", new()
-            {
-                ["command"] = Tools.String(), ["seconds"] = Tools.Integer(),
-                ["memory_mib"] = Tools.Integer(), ["async"] = Tools.Boolean()
-            }, "command"),
-            Tools.Define("export_asset", "Copy a session Asset URL to a guest file.", AssetArguments(), "url", "path"),
-            Tools.Define("import_asset", "Copy a guest file into an existing writable session Asset.", AssetArguments(), "url", "path")),
-        Execute, Important: "Prefer the ffmpeg skill for media processing and the curl skill for network transfers when available. " +
-        "Neither requires a Linux workspace. Running them directly can often be faster and give FFmpeg better access to hardware acceleration.",
-        Instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
-        "Background processes keep running while this workspace is open. Redirect background output to a /workspace file to read it later. " +
-        "The image includes apk, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, rg, sqlite3, pdftotext, unzip, zstd and GNU diff. " +
-        "Use db_watch and db_read with an async shell's db_key to track running, failed or success. Read output Assets with the assets skill. " +
-        "Set seconds only when a command needs a deadline. export_asset writes a guest file and import_asset replaces a writable Asset.");
-
-    private static JsonObject AssetArguments() => new()
+    public AgentSkill Skill(string role)
     {
-        ["url"] = Tools.String("An Asset URL supplied in this session."),
-        ["path"] = Tools.String("A Linux file path. Relative paths start in /workspace.")
-    };
+        var workspace = Workspace;
+        var action = workspace.Shell;
+        action = action with { Behavior = action.Behavior with { Result = SkillResult.Shell } };
+        return WorkspaceSkill.Contract.Bind(role, false, [action], new(), linuxFiles: workspace,
+            important: "Prefer FFmpeg and Curl for media and network operations when available.",
+            instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
+                "Background processes remain active while the workspace is open. " +
+                "Watch with api.Hooks.watch({key:job.dbKey}), reopen the memory Library and read jobs[job.dbKey] for fresh status. " +
+                "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.");
+    }
 
-    private async Task<JsonNode?> Execute(string tool, JsonObject arguments, CancellationToken ct)
+    private async Task<ShellResult> RunTyped(ShellInput input, CancellationToken ct)
     {
-        var command = arguments.GetString("command");
-        var path = arguments.GetString("path");
-        var url = arguments.GetString("url");
-        if (tool == "shell" ? command.Length is 0 or > 12000 : path.Length is 0 or > 4096 || path.Contains('\0'))
-            throw new ArgumentException(tool == "shell" ? "Provide a Bash command up to 12,000 characters." : "Provide a Linux file path.");
-        var seconds = arguments.GetInt32("seconds");
-        var memory = Math.Clamp(arguments.GetInt32("memory_mib", 2048), 256, 2048);
-        if (tool == "shell" && arguments.GetBoolean("async")) return await StartShell(command, seconds, memory, ct);
-        return await Run(tool, command, path, seconds, memory, assets.Output, null, ct,
-            tool == "export_asset" ? assets.Open(url, new()) : null,
-            tool == "import_asset" ? assets.PrepareWrite(url) : null);
+        var seconds = input.Seconds ?? 0;
+        var memory = Math.Clamp(input.MemoryMiB ?? 2048, 256, 2048);
+        var result = input.Async == true
+            ? await StartShell(input.Command, seconds, memory, ct)
+            : await Run(input.Command, seconds, memory, assets.Output, null, ct);
+        return new(result?["exit_code"]?.GetValue<int>(), result?["output"]?.GetValue<string>(),
+            result?["output_truncated"]?.GetValue<bool>(), result?["output_bytes"]?.GetValue<int>(),
+            result?["status"]?.GetValue<string>(), result?["db_key"]?.GetValue<string>(),
+            result.GetString("asset_url") is { Length: > 0 } url ? new AssetURL(url) : null,
+            result?["error"]?.GetValue<string>(), result?["timed_out"]?.GetValue<bool>(),
+            result?["size"]?.GetValue<int>(), result?["instruction"]?.GetValue<string>());
     }
 
     private async Task<JsonObject> StartShell(string command, int seconds, int memory, CancellationToken ct)
@@ -137,7 +126,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             try
             {
                 using var assetConnection = assets.DatabasePath == connection.Path ? null : MemoryDb.OpenScratch(assets.DatabasePath);
-                var result = await Run("shell", command, "", seconds, memory,
+                var result = await Run(command, seconds, memory,
                     assets.Output.WithDatabase(assetConnection ?? connection), url, rooms.Lifetime);
                 if (result["exit_code"] is { } code) status["exit_code"] = code.DeepClone();
                 if (result["error"] is { } error) status["error"] = error.DeepClone();
@@ -146,7 +135,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             catch (OperationCanceledException) when (rooms.Lifetime.IsCancellationRequested)
             { status["error"] = "The shell job was interrupted before it finished."; }
             catch (Exception error) { status["error"] = error.Message; }
-            ToolDiagnostics.AnnotateResult("shell", "container", status);
+            ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
             try { connection.Write(key, JsonValues.Serialize(status), internalWrite: true); }
             catch (InvalidOperationException error) { System.Diagnostics.Trace.TraceError("Could not update shell job {0}: {1}", key, error.Message); }
             finally { Jobs.TryRemove((db.Path, key), out _); }
@@ -165,27 +154,23 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             if (status.GetString("status") != "running") continue;
             status["status"] = "failed";
             status["error"] = "The shell job was interrupted before it finished.";
-            ToolDiagnostics.AnnotateResult("shell", "container", status);
+            ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
             db.Write(key, JsonValues.Serialize(status), internalWrite: true);
         }
     }
 
-    private Task<JsonObject> Run(string tool, string command, string path, int seconds, int memory,
-        AgentToolOutput output, string? outputUrl, CancellationToken ct,
-        PluginRuntime.AssetContent? source = null, Func<Stream, CancellationToken, Task<JsonObject>>? write = null)
+    private Task<JsonObject> Run(string command, int seconds, int memory,
+        AgentToolOutput output, string? outputUrl, CancellationToken ct)
         => rooms.Use(preset, room, presetDatabase, async vm =>
         {
-            var request = new JsonObject { ["op"] = tool, ["command"] = command, ["path"] = path,
+            var request = new JsonObject { ["op"] = "shell", ["command"] = command,
                 ["seconds"] = seconds, ["memory_mib"] = memory, ["size"] = 0, ["asset_output"] = outputUrl is not null };
-            var response = await vm.Command(request, source, ct);
+            var response = await vm.Command(request, null, ct);
             var error = response.GetString("error");
-            if (error.Length > 0 && (tool != "shell" || !response.ContainsKey("exit_code"))) throw new IOException(error);
-            if (write is not null)
-                return await WriteAsset(vm, response.GetInt32("size", -1), write, ct);
+            if (error.Length > 0 && !response.ContainsKey("exit_code")) throw new IOException(error);
             response.Remove("id");
             response.Remove("frozen");
-            if (source is not null) response["path"] = path;
-            if (tool == "shell" && (response.ContainsKey("size") || outputUrl is not null))
+            if (response.ContainsKey("size") || outputUrl is not null)
             {
                 JsonObject stored;
                 if (response.ContainsKey("size"))
@@ -218,16 +203,6 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             }
             return response;
         }, ct);
-
-    private static async Task<JsonObject> WriteAsset(RoomVm vm, int size, Func<Stream, CancellationToken, Task<JsonObject>> write, CancellationToken ct)
-    {
-        if (size < 0 || size > MessageAttachments.MaxAssetBytes) throw new IOException("Invalid guest file size.");
-        await using var result = vm.ReadOutput();
-        await using var contents = File.Create(Path.Combine(vm.DirectoryPath, "out"), 65536, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        await CopyExactly(result, contents, size, ct);
-        contents.Position = 0;
-        return await write(contents, ct);
-    }
 
     private static JsonArray QemuArguments(bool microVm, bool initialize)
     {
@@ -286,20 +261,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             var hash = Hash(bytes);
             chunks[index.ToString(CultureInfo.InvariantCulture)] = hash;
             var target = Blob(root, preset, hash);
-            if (ReuseBlob(target)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            var temporary = target + "." + JsonValues.NewId() + ".tmp";
-            try
-            {
-                await using (var file = File.Create(temporary, 65536, FileOptions.Asynchronous))
-                {
-                    file.WriteByte(3);
-                    await using var encoded = new BrotliStream(file, CompressionLevel.Fastest);
-                    await encoded.WriteAsync(bytes, ct);
-                }
-                File.Move(temporary, target, overwrite: true);
-            }
-            finally { File.Delete(temporary); }
+            await WriteChunk(target, bytes, ct);
         }
         return new() { ["version"] = 3, ["image"] = image, ["bytes"] = disk.Length, ["chunks"] = chunks };
     }
@@ -351,13 +313,35 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         await ReadChunk(path, hash, new byte[expected], ct);
     }
 
-    private static async Task ReadChunk(string path, string hash, byte[] bytes, CancellationToken ct)
+    internal static async Task WriteChunk(string target, byte[] bytes, CancellationToken ct)
+    {
+        if (ReuseBlob(target)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var temporary = target + "." + JsonValues.NewId() + ".tmp";
+        try
+        {
+            await using (var file = File.Create(temporary, 65536, FileOptions.Asynchronous))
+            {
+                file.WriteByte(3);
+                await using var encoded = new BrotliStream(file, CompressionLevel.Fastest);
+                await encoded.WriteAsync(bytes, ct);
+            }
+            ct.ThrowIfCancellationRequested();
+            // Another branch may have published the same immutable chunk while we encoded it.
+            // Replacing it can fail on Windows when a restore already has the winning file open.
+            try { File.Move(temporary, target); }
+            catch (IOException) when (ReuseBlob(target)) { }
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    internal static async Task ReadChunk(string path, string hash, byte[] bytes, CancellationToken ct)
     {
         await using var file = File.OpenRead(path);
         if (file.Length > MaxChunkFileBytes) throw new InvalidDataException("A container checkpoint is too large.");
-        if (bytes.Length == Chunk && file.ReadByte() != 3)
+        if (bytes.Length != LegacyChunk && file.ReadByte() != 3)
             throw new InvalidDataException("Invalid workspace chunk header.");
-        using Stream decoded = bytes.Length == Chunk
+        using Stream decoded = bytes.Length != LegacyChunk
             ? new BrotliStream(file, CompressionMode.Decompress)
             : new GZipStream(file, CompressionMode.Decompress);
         await decoded.ReadExactlyAsync(bytes, ct);
@@ -366,11 +350,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     }
     internal static string Hash(byte[] bytes)
     {
-        var digest = new Sha256Digest();
-        digest.BlockUpdate(bytes, 0, bytes.Length);
-        var result = new byte[digest.GetDigestSize()];
-        digest.DoFinal(result, 0);
-        return Convert.ToHexStringLower(result);
+        return ContentHash.Hex(bytes);
     }
 
     private static async Task CopyExactly(Stream input, Stream output, long length, CancellationToken ct)

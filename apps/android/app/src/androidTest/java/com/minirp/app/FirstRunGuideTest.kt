@@ -202,7 +202,7 @@ class FirstRunGuideTest {
                 text(R.string.setup_copy_prompt).performClick()
                 text(R.string.copied).assertIsDisplayed()
                 compose.runOnIdle {
-                    assertTrue(copied.contains("real_search") && copied.contains("real_fetch"))
+                    assertTrue(copied.contains("realSearch") && copied.contains("realFetch"))
                     assertTrue(copied.contains("Mwmbl") && copied.contains("DeepSeek"))
                     assertTrue(listOf("Tavily", "Exa", "Brave Search").all(copied::contains))
                     assertSetupGuidance()

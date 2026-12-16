@@ -1,6 +1,5 @@
 package com.minirp.app.ui
 
-import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -28,7 +27,6 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 
 @Composable
 internal fun AttachmentPreviewSurface(
@@ -52,34 +50,11 @@ internal fun AttachmentPreviewSurface(
     val source = remember(origin, settled) { origin?.visibleBounds() }
     Dialog(onDismissRequest = ::dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, decorFitsSystemWindows = false)) {
-        PreviewWindow(dark)
+        EdgeToEdgeDialogWindow(dark)
         WindowNavigation { motion.HandleBack(enabled = true) { onClose() } }
         CompositionLocalProvider(LocalDensity provides density, LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             PreviewContainer(source, motion, glass) { content(::dismiss) }
         }
-    }
-}
-
-@Suppress("DEPRECATION") // Before Android 15 a dialog can still add opaque system bar colors.
-@Composable
-private fun PreviewWindow(dark: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(view, dark) {
-        (view.parent as? DialogWindowProvider)?.window?.let { window ->
-            window.setWindowAnimations(0)
-            window.setDimAmount(0f)
-            // Match Theme.MiniRP. Android force-dark can invert text but leave the sampled glass unchanged.
-            if (Build.VERSION.SDK_INT >= 29) window.decorView.isForceDarkAllowed = false
-            if (Build.VERSION.SDK_INT < 35) {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-            }
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
-            }
-        }
-        onDispose {}
     }
 }
 
@@ -127,7 +102,7 @@ private fun PreviewContainer(
                 scaleX = lerp(start?.width?.div(size.width.coerceAtLeast(1f)) ?: .92f, 1f, t)
                 scaleY = scaleX
                 alpha = surfaceFade(t, .15f, .90f)
-            }.safeDrawingPadding(), content = content)
+            }.windowInsetsPadding(appSafeInsets).testTag("preview-safe-content"), content = content)
         }
     }
 }

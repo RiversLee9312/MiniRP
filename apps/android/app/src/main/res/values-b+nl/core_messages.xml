@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Kies een ondersteunde agent en voer maximaal 16.000 tekens in.</string>
     <string name="core_error_empty_message">Voer tekst in of voeg ondersteunde bijlagen toe.</string>
     <string name="core_error_copilot_unavailable">Copilot is niet beschikbaar.</string>
+    <string name="core_error_room_paused">Hervat de ruimte voordat je nog een bericht stuurt.</string>
     <string name="core_error_interaction_unavailable">Het interactieve antwoord is niet meer beschikbaar.</string>
     <string name="core_error_interaction_size">De gegevens van het interactieve antwoord zijn te groot.</string>
     <string name="core_error_preset_setup">Rond de configuratie van de preset af met PresetAgent voordat je een gesprek begint.</string>

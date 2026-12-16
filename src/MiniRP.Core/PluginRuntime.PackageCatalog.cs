@@ -4,6 +4,8 @@ namespace MiniRP.Core;
 
 internal sealed partial class PluginRuntime
 {
+    internal const int MaxInstalledPlugins = 32;
+
     internal static string Resource(string name)
     {
         using var stream = typeof(PluginRuntime).Assembly.GetManifestResourceStream(name)!;
@@ -46,7 +48,7 @@ internal sealed partial class PluginRuntime
             Assets: assets, Resources: resources);
     });
 
-    private sealed record BaseGuide(string Instructions, Dictionary<string, JsonObject> Methods);
+    private sealed record BaseGuide(string Context, string Instructions, Dictionary<string, JsonObject> Methods);
 
     // The packaged reference is the only source for method signatures and documentation.
     // Sessions project it to the methods available in the current role and turn.
@@ -54,10 +56,13 @@ internal sealed partial class PluginRuntime
     {
         var package = Base.Value;
         var guides = new Dictionary<string, BaseGuide>(StringComparer.Ordinal);
-        foreach (var skill in package.Manifest.GetArray("skills"))
+        foreach (var binding in PluginSkillExports.Bindings(package))
         {
-            var id = skill.GetString("name");
-            var asset = package.Assets!["guide-" + id];
+            var id = binding.Name;
+            var (owner, assetId) = ParseAssetUrl(binding.Skill.GetString("documentation"));
+            if (owner != package.PackageName)
+                throw new InvalidDataException("Invalid built-in Skill documentation URL.");
+            var asset = package.Assets![assetId];
             using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream(package.Resources![asset.Path])!;
             var data = new byte[source.Length];
             source.ReadExactly(data);
@@ -66,16 +71,30 @@ internal sealed partial class PluginRuntime
             var root = library.Get("documentation", "root");
             if (root.GetString("name") != id) throw new InvalidDataException("Mismatched built-in Skill guide.");
             var methods = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-            foreach (var (method, binding) in package.Manifest.GetObject("actions").GetObject("services").GetObject(id).GetObject("methods"))
+            foreach (var (method, endpoint) in binding.Methods)
             {
-                PluginActions.BindRequired(package.Manifest, binding.GetString("handler"));
+                if (method.Length > 64) throw new InvalidDataException("Plugin tool name is too long.");
+                if (endpoint.GetString("hostAction") is { Length: > 0 } operation)
+                {
+                    RequireHostSkill(package, operation, id);
+                    if (!HarnessActions.TryGetValue(operation, out var sourceSkill) || sourceSkill != id ||
+                        ResolveHostOperation(operation).Method != method || endpoint is not JsonObject { Count: 1 })
+                        throw new InvalidDataException("Invalid native Skill binding.");
+                }
+                else PluginActions.BindRequired(package.Manifest, endpoint.GetString("handler"));
                 if (library.Get("methods", method) is not JsonObject doc || doc.GetString("name") != method ||
                     doc.GetString("signature").Length == 0 || doc.GetString("description").Length == 0)
                     throw new InvalidDataException($"Missing built-in Skill method reference for {id}.{method}.");
+                if (endpoint.GetString("hostAction").Length == 0 && (doc["parameters"] is not JsonObject ||
+                    doc["returns"] is not JsonObject result || result.GetString("type") != "object"))
+                    throw new InvalidDataException($"Incomplete built-in service contract for {id}.{method}.");
                 methods.Add(method, doc);
             }
+            if (root.GetString("context") == "development")
+                methods.Add("preview", library.Get("methods", "preview") as JsonObject ??
+                    throw new InvalidDataException("Missing OpenUI preview declaration."));
             library.Commit();
-            guides.Add(id, new(root.GetString("instructions"), methods));
+            guides.Add(id, new(root.GetString("context"), root.GetString("instructions"), methods));
         }
         return guides;
     });
@@ -85,32 +104,64 @@ internal sealed partial class PluginRuntime
         private PluginPackage[] packages = [];
         private readonly Dictionary<string, PluginPackage.ArchiveIdentity> disabled = new(StringComparer.Ordinal);
         public object Gate { get; } = new();
+        public PluginPackage.ArchiveIdentity[] LegacyPackages
+        {
+            get { lock (Gate) return disabled.Values.Where(item => item.Legacy).ToArray(); }
+        }
+        public PluginPackage.ArchiveIdentity[] BlockedPackages
+        {
+            get { lock (Gate) return disabled.Values.ToArray(); }
+        }
         public PluginPackage[] Current => Volatile.Read(ref packages);
 
         public void Load()
         {
             Directory.CreateDirectory(owner.root);
             var installed = new List<PluginPackage> { Base.Value };
-            disabled.Clear();
-            foreach (var path in Directory.EnumerateFiles(owner.root, "*.plugin").Order(StringComparer.Ordinal).Take(32))
+            lock (Gate) disabled.Clear();
+            foreach (var path in Directory.EnumerateFiles(owner.root, "*.plugin").Order(StringComparer.Ordinal).Take(MaxInstalledPlugins))
             {
                 try
                 {
                     using var stream = File.OpenRead(path);
                     var package = ReadPackage(stream, path, allowLegacy: true);
-                    if (Path.GetFileNameWithoutExtension(path) == package.Id && installed.All(item => item.PackageName != package.PackageName))
+                    if (Path.GetFileNameWithoutExtension(path) == package.Id && package.PackageName != Base.Value.PackageName)
                         installed.Add(package with { Enabled = owner.ReadEnabled(package) });
                 }
                 catch (Exception error)
                 {
                     try
                     {
-                        if (ReadIdentity(path) is { } identity) disabled.Add(path, identity);
+                        if (ReadIdentity(path) is { } identity)
+                        {
+                            lock (Gate) disabled.Add(path, identity);
+                            if (identity.Legacy)
+                            {
+                                owner.Fault(Path.GetFileName(path), error.Message, upgrade: true);
+                                continue;
+                            }
+                        }
                     }
                     catch (Exception identityError) when (identityError is IOException or InvalidDataException or ArgumentException or
                         InvalidOperationException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) { }
                     owner.Fault(Path.GetFileName(path), error.Message);
                 }
+            }
+            // A copied workspace may contain multiple conflicting archives. Never let
+            // filesystem enumeration order select a trusted group owner.
+            var external = installed.Where(p => !p.BuiltIn).ToArray();
+            var duplicateNames = external.GroupBy(p => p.PackageName, StringComparer.Ordinal)
+                .Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            var conflictingGroups = external.GroupBy(p => p.GroupId, StringComparer.Ordinal)
+                .Where(group => group.Select(p => p.Signer).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
+                .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            var collisions = external.Where(p => duplicateNames.Contains(p.PackageName) || conflictingGroups.Contains(p.GroupId));
+            foreach (var package in collisions)
+            {
+                installed.Remove(package);
+                lock (Gate) disabled[package.ArchivePath] = new(package.Id, package.PackageName, package.Signer, false);
+                owner.Fault(package.Id, duplicateNames.Contains(package.PackageName)
+                    ? "Multiple archives claim this plugin package." : "Plugin group belongs to multiple signers.");
             }
             Replace(installed.ToArray());
         }
@@ -152,6 +203,7 @@ internal sealed partial class PluginRuntime
         {
             lock (Gate)
             {
+                for (var i = 0; i < installed.Length; i++) installed[i].CheckGroup(installed.Take(i));
                 var former = Interlocked.Exchange(ref packages, installed);
                 owner.RetirePackages(former, installed);
             }
@@ -164,6 +216,7 @@ internal sealed partial class PluginRuntime
             var package = ReadPackage(input);
             lock (Gate)
             {
+                package.CheckGroup(Current.Where(item => item.Id != package.Id));
                 var conflicts = Current.Where(item => item.Id == package.Id || item.PackageName == package.PackageName);
                 if (conflicts.Any(existing => existing.Id != package.Id || existing.BuiltIn ||
                     existing.Signed && (existing.Signer != package.Signer || existing.PackageName != package.PackageName)))
@@ -177,8 +230,8 @@ internal sealed partial class PluginRuntime
                     ReadIdentity(target) is { } former)
                     RequireSameIdentity(target, former);
                 if (inspect) return package;
-                if (isNew && Directory.EnumerateFiles(owner.root, "*.plugin").Take(32).Count() >= 32)
-                    throw new InvalidOperationException("At most 32 plugins can be installed.");
+                if (isNew && Directory.EnumerateFiles(owner.root, "*.plugin").Take(MaxInstalledPlugins).Count() >= MaxInstalledPlugins)
+                    throw new InvalidOperationException($"At most {MaxInstalledPlugins} plugins can be installed.");
                 package = package with { Enabled = owner.ReadEnabled(package) };
                 var temp = target + ".tmp";
                 input.Position = 0;

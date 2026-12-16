@@ -172,6 +172,7 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 .sidebar-body { overflow: hidden auto; overscroll-behavior: contain; min-block-size: 0; padding: 0 10px 18px; display: flex; flex-direction: column; gap: 9px; }
 .sidebar-heading { gap: 5px; min-block-size: 48px; }
 .sidebar-heading h2 { font-size: 1rem; font-weight: 680; padding-inline-start: 10px; }
+#preset-list-title:focus { outline: 2px solid var(--focus); border-radius: var(--radius-small); }
 .sidebar-heading .icon-button { background: var(--surface-low); }
 .preset-select {
   --control-shape: 17px;
@@ -208,6 +209,7 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 650; }
 }
 .sidebar-preset-choices[data-open="true"] { grid-template-rows: 1fr; margin-block-start: 0; opacity: 1; }
 .sidebar-preset-choices > div { min-block-size: 0; min-inline-size: 0; overflow: clip; }
+.preset-suffix { max-inline-size: 54%; overflow-wrap: anywhere; font-size: var(--label); font-variant-numeric: tabular-nums; }
 .preset-list .room-select:focus-visible { outline-offset: -3px; }
 .room-row, .preset-list .room-select, .settings-list .list-item {
   --control-shape: var(--radius-small);

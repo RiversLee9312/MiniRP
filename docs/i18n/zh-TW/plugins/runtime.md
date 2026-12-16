@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 清單
 
-`manifest.library` 位於 ZIP 根目錄，UTF-8 編碼，只讀，由包簽名覆蓋。完整範例見 [範例清單](../../../../examples/stream-assets/plugin/manifest.library)。
+`manifest.library` 位於 ZIP 根目錄，UTF-8 編碼，只讀，由包簽名覆蓋。完整範例見 [範例清單](../../../../examples/stream-assets/plugin/manifest.jsonl)。
 
 | 欄位 | 型別和含義 |
 | --- | --- |
@@ -72,7 +72,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 使用者可在外掛管理中設定預設作用域。第三方外掛預設在所有預設中執行，可僅啟用所選預設，也可排除所選預設。僅啟用所選預設時，外掛也會跳過無預設上下文的事件。排除模式仍接收無預設上下文的事件。內建外掛固定為全域。宿主儲存此配置，簽名包及其 `manifest.library` 保持只讀。
 
-作用域適用於事件、技能、附件、設定和透過 URL 呼叫的 Hook 與 Asset。外掛使用 Harness API 顯式指定預設時，宿主也檢查目標預設。`harness.listPresets()` 按作用域分頁。預設刪除後，外掛的作用域不會自動擴大。
+作用域適用於事件、技能、附件、設定和透過 URL 呼叫的 Hook 與 Asset。外掛使用 Harness API 顯式指定預設時，宿主也檢查目標預設。`api.Storage.getLibrary("sessions", {view: "presets"})` 按作用域分頁。預設刪除後，外掛的作用域不會自動擴大。
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 }
 ```
 
-宿主在開啟群像房間時讀取已啟用且對目前預設生效的外掛清單。只計入房間已有的角色。同一角色在多個外掛中宣告的上限相加。角色只能用 `room_progress({progress})` 上報本輪自己的進度，上報值可以持平或增加。角色回報各自的進度上限時即完成準備。外掛未宣告上限的角色用 `room_progress({percent})` 回報，滿進度是 100。角色自行決定何時回報進度。預設有開場指令時，角色須完成開場再報滿。房間進度按各角色回報值之和除以各角色上限之和計算。上例中，Ada 報 3、Bryn 報 5，房間進度為 `(3 + 5) / 17`。
+宿主在開啟群像房間時讀取已啟用且對目前預設生效的外掛清單。只計入房間已有的角色。同一角色在多個外掛中宣告的上限相加。角色只能用 `api.RoomLoading.roomProgress({progress})` 上報本輪自己的進度，上報值可以持平或增加。角色回報各自的進度上限時即完成準備。外掛未宣告上限的角色用 `api.RoomLoading.roomProgress({percent})` 回報，滿進度是 100。角色自行決定何時回報進度。預設有開場指令時，角色須完成開場再報滿。房間進度按各角色回報值之和除以各角色上限之和計算。上例中，Ada 報 3、Bryn 報 5，房間進度為 `(3 + 5) / 17`。
 
 有有效宣告時，未宣告的角色仍會確認就緒。房間會等所有角色就緒且開場結束後開放。如果沒有匹配的宣告，沿用每個角色、每個開場等權的進度計算。
 
@@ -96,7 +96,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 本地化
 
-在清單中保留源文案，將翻譯放在 `i18n.locales` 裡。每項使用區分大小寫的 RFC 6901 JSON Pointer，陣列下標從 0 開始。指標的路徑片段用 `~1` 表示斜槓，用 `~0` 表示波浪號。以下片段來自 [房間值班狀態範例](../../../../examples/room-status/plugin/manifest.library)。
+在清單中保留源文案，將翻譯放在 `i18n.locales` 裡。每項使用區分大小寫的 RFC 6901 JSON Pointer，陣列下標從 0 開始。指標的路徑片段用 `~1` 表示斜槓，用 `~0` 表示波浪號。以下片段來自 [房間值班狀態範例](../../../../examples/room-status/plugin/manifest.jsonl)。
 
 ```json
 {

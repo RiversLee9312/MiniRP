@@ -68,7 +68,7 @@ internal fun WorkspaceCopilotWindow(
         val windowClearance = when {
             sceneReturn -> with(LocalDensity.current) {
                 // The measured footer already includes the bottom inset applied by the composer.
-                val bottomInset = WindowInsets.safeDrawing.getBottom(this)
+                val bottomInset = appSafeInsets.getBottom(this)
                 (sceneFooterHeight - bottomInset).coerceAtLeast(0).toDp()
             }.takeUnless { it == 0.dp } ?: if (debugReturn) 96.dp else RoomThinkingClearance
             roomReturn -> with(LocalDensity.current) {

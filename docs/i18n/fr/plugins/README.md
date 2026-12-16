@@ -16,7 +16,7 @@ Pour relier agents, états et cartes, consultez l’[exemple d’intégration co
 
 ## Skills intégrés
 
-Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, les permissions et la Library de chaque API. Dans l’application, ouvrez le sujet `skills` de `read_manual`.
+Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, les permissions et la Library de chaque API. Dans l’application, ouvrez le sujet `skills` de `api.Storage.getLibrary("manual")`.
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@ Le [répertoire des Skills intégrés](host-skills.md) présente la fonction, le
 - [Compétences et réglages](skills-settings.md) couvre les outils des agents, les résultats Asset et les déclarations de réglages.
 
 [Types du SDK](../../../../sdk/javascript/index.d.ts) · [Schéma du manifeste](../../../../sdk/javascript/manifest.schema.json) · [Conception de scénarios](../presets/README.md)
+
+- [Guide d’exécution de Code Mode](codemode.md)
+
+- [SDK MiniRP intégré pour les extensions](sdk.md)

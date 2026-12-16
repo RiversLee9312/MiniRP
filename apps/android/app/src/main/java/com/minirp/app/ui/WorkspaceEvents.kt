@@ -30,6 +30,10 @@ internal class WorkspaceEvents(
     suspend fun receiveFromCore(event: JSONObject, options: JSONObject) {
         val savedPreset = options.optString("preset")
         when (event.optString("kind")) {
+            "storage_migration" -> {
+                val progress = StorageMigration(event.optInt("completed"), event.optInt("total"), event.optInt("failed"))
+                mutableState.update { if (it.ready) it else it.copy(storageMigration = progress) }
+            }
             "ready" -> {
                 val showOnboarding = !options.optBoolean(
                     "onboarding_complete",
@@ -43,7 +47,7 @@ internal class WorkspaceEvents(
                 }
                 // Core resolves the saved preset (including a deleted or invalid preference)
                 // before publishing ready. Only a draft needs the setup interview.
-                if (event.optJSONObject("config").presetSetupPending()) {
+                if (event.optJSONObject("config").presetSetupPending() && !event.optBoolean("upgrade_required")) {
                     command("home") {
                         put("preset", initial)
                         put("restore", true)
@@ -84,8 +88,10 @@ internal class WorkspaceEvents(
         mutableState.update {
             it.copy(
                 ready = true,
+                storageMigration = null,
                 showOnboarding = showOnboarding,
                 preset = initial,
+                presetUpgradeRequired = event.optBoolean("upgrade_required"),
                 presetSetupPending = config.presetSetupPending(),
                 presetName = event.optString("preset_name", initial),
                 appearance = config.presetAppearance(),
@@ -108,7 +114,8 @@ internal class WorkspaceEvents(
             "preset_removed" -> library.removePreset(event.optString("id"), event.optString("fallback", mutableState.value.preset))
             "home" -> {
                 val preset = event.getString("preset")
-                presetEditor.showHome(preset, event.getJSONObject("config"))
+                mutableState.update { it.copy(openingChat = it.openingChat?.takeUnless { pending -> pending.preset == preset }) }
+                presetEditor.showHome(event)
                 presetEditor.restorePresetEditor(preset)
             }
             "plugin_action" -> actions.trySend(event.getString("url"))
@@ -123,13 +130,20 @@ internal class WorkspaceEvents(
             "plugins" ->
                 mutableState.update {
                     it.copy(
+                        legacyPluginsDisabled = event.optBoolean("upgrade_required"),
                         installedPlugins = event.getJSONArray("items").objects().map(::decodePlugin)
                     )
                 }
             "plugin_error" ->
-                if (event.optString("plugin") != "base")
+                if (event.optBoolean("upgrade_required"))
+                    mutableState.update { it.copy(legacyPluginsDisabled = true) }
+                else if (event.optString("plugin") != "base")
                     report(IllegalStateException(event.optString("message")))
             "loaded" -> receiveLoaded(event, loadedBlocks)
+            "chat_avatar_changed" -> {
+                mutableState.update { it.withChatAvatar(event) }
+                library.invalidate(event.getString("preset"), presetsChanged = false)
+            }
             "title" ->
                 mutableState.update {
                     if (it.chatId == event.optString("id"))
@@ -138,8 +152,10 @@ internal class WorkspaceEvents(
                 }
             "preset_config" ->
                 mutableState.update {
+                    if (event.optString("preset", it.preset) != it.preset) return@update it
                     val config = event.getJSONObject("config")
                     it.copy(
+                        presetUpgradeRequired = event.optBoolean("upgrade_required"),
                         presetName = config.optString("name", it.presetName),
                         presetSetupPending = config.presetSetupPending(),
                         appearance = config.presetAppearance(),
@@ -172,6 +188,7 @@ internal class WorkspaceEvents(
                                     speaker = event.optString("speaker").takeUnless { event.isNull("speaker") }.orEmpty(),
                                     sentAtMs = event.optLong("sent_at_ms"),
                                     version = event.optString("version"),
+                                    retryBranches = event.retryBranches(),
                                     attachments = event.messageAttachments(),
                                     system = event.optString("kind") == "system",
                                     quotes = event.quoteAttachments(),
@@ -197,16 +214,22 @@ internal class WorkspaceEvents(
         val chat = event.getJSONObject("chat")
         val preset = event.getString("preset")
         val changedPreset = preset != mutableState.value.preset
+        if (changedPreset || chat.optString("id") != mutableState.value.chatId) presetEditor.invalidateOpening()
         val config = event.optJSONObject("config")
         library.selectPreset(preset)
         mutableState.update {
             it.copy(
                 preset = preset,
+                presetUpgradeRequired = event.optBoolean("upgrade_required"),
                 presetSetupPending = config.presetSetupPending(),
                 presetName = config?.optString("name", preset) ?: preset,
                 appearance = config.presetAppearance(),
                 chatName = chat.optString("name"),
+                chatAvatar = event.chatAvatarUrl(),
                 chatId = chat.optString("id"),
+                openingChat = it.openingChat?.takeUnless { pending ->
+                    pending.preset == preset && pending.chat == chat.optString("id")
+                },
                 copilot = CopilotState(event.optBoolean("copilot_enabled")),
                 roomQuestion = null,
                 roomQuestionSpeaker = "",
@@ -218,6 +241,7 @@ internal class WorkspaceEvents(
                     if (event.optBoolean("from_home_send")) it.conversationViewKey
                     else chat.optString("id"),
                 blocks = loadedBlocks.orEmpty(),
+                olderTranscripts = event.optJSONObject("history").transcriptCursors(),
                 ensembleBlocks = emptyList(),
                 ensembleChatId = "",
                 ensemblePrivateParticipant = "",
@@ -238,9 +262,11 @@ internal class WorkspaceEvents(
                 chatGreeting = config.hasChatGreeting(),
                 copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
                 branchDraft = event.optJSONObject("draft")?.branchDraft(),
+                presetEditor = if (changedPreset) PresetEditorPhase.Closed else it.presetEditor,
                 presetBranchDraft = it.presetBranchDraft.takeUnless { changedPreset },
                 replyError = null,
                 recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
+                presetUpgradePaused = !changedPreset && it.presetUpgradePaused,
                 agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
             )
         }
@@ -252,6 +278,11 @@ internal class WorkspaceEvents(
         val conversation = event.optString("conversation")
         val sourcePreset = event.optString("preset")
         val room = event.optString("chat")
+        if (conversation.isNotBlank() && event.optString("private_participant").isBlank()) {
+            event.optJSONObject("item")?.let(::bubbleMessage)?.let { message ->
+                mutableState.update { it.withBubbleMessage(sourcePreset, room, conversation, message) }
+            }
+        }
         fun ChatState.showsMessage() = chatId == room && (sourcePreset.isEmpty() || preset == sourcePreset) &&
             (conversation.isEmpty() || conversation == ensembleChatId)
         if (!mutableState.value.showsMessage()) return

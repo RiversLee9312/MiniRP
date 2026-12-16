@@ -15,6 +15,21 @@ namespace MiniRP.Core.Tests;
 public sealed class RoomMembershipFlowTests
 {
     [TestMethod]
+    public void QuickReplyDoesNotActivateAnotherWebTabRoomOrScene()
+    {
+        var input = new JsonObject
+        {
+            ["op"] = "message", ["_web_client"] = "other", ["chat"] = WorkspaceIds.New(),
+            ["conversation"] = WorkspaceIds.New(), ["preset"] = WorkspaceIds.New(), ["quick_reply"] = true
+        };
+        var quick = new EngineCommand(input);
+        Assert.IsFalse(quick.ClaimsWebClient);
+        Assert.AreEqual(EngineCommand.Lane.Workspace, quick.DispatchLane(false));
+        input.Remove("quick_reply");
+        Assert.IsTrue(new EngineCommand(input).ClaimsWebClient);
+    }
+
+    [TestMethod]
     [DataRow("user")]
     [DataRow("system")]
     public async Task PrivateGroupChatsUseTheSameDeliveryAndOnlyTheirMembersSeeTheConversation(string role)
@@ -47,6 +62,8 @@ public sealed class RoomMembershipFlowTests
         var first = await OpenDirect();
         var direct = first.GetString("conversation");
         AssertCanonicalUuid(direct);
+        Assert.IsFalse(loaded.GetArray("ensemble_chats").Single(scene => scene.GetString("id") == direct)
+            .GetBoolean("bubble_eligible"));
         Assert.AreEqual("ada", first.GetString("private_participant"));
         Assert.AreEqual("Secure channel", loaded.GetArray("ensemble_groups")
             .Single(group => group.GetString("id") == EnsembleConversation.PrivateGroup).GetString("name"));
@@ -61,6 +78,15 @@ public sealed class RoomMembershipFlowTests
             ["op"] = "message", ["preset"] = preset, ["chat"] = room, ["conversation"] = direct, ["text"] = text, ["role"] = role,
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = file, ["name"] = "diagnostic.txt", ["mime"] = "text/plain" })
         });
+        engine.Dispatch(new() { ["op"] = "set_room_paused", ["preset"] = preset, ["chat"] = room, ["paused"] = true });
+        await Until(engine, "room_pause", scripts, match: item => item.GetBoolean("paused"));
+        Send("Blocked attachment");
+        StringAssert.Contains((await Until(engine, "error", scripts)).GetString("message"), "Resume the room");
+        engine.Dispatch(new() { ["op"] = "system_message", ["preset"] = preset, ["chat"] = room,
+            ["conversation"] = direct, ["text"] = "Blocked system message" });
+        StringAssert.Contains((await Until(engine, "error", scripts)).GetString("message"), "Resume the room");
+        engine.Dispatch(new() { ["op"] = "set_room_paused", ["preset"] = preset, ["chat"] = room, ["paused"] = false });
+        await Until(engine, "room_pause", scripts, match: item => !item.GetBoolean("paused"));
         const string privateMessage = "Fixture private question.";
         Send(privateMessage);
         var request = await NextModel(engine, scripts);
@@ -72,12 +98,12 @@ public sealed class RoomMembershipFlowTests
         StringAssert.Contains(body, "Message delivered from a chat you belong to.");
         StringAssert.Contains(body, "Send notes on the crew's encrypted radios.");
         StringAssert.Contains(body, "navigator");
-        ReplyTool(engine, request, "chat_send", new() { ["chat"] = otherChat, ["text"] = "Invalid forwarding" });
+        ReplyTool(engine, request, "chatSend", new() { ["chat"] = otherChat, ["text"] = "Invalid forwarding" });
         var wrongTarget = await NextModel(engine, scripts);
         StringAssert.Contains(wrongTarget.GetString("body"), "not a member of the chat");
-        ReplyTool(engine, wrongTarget, "chat_send", new() { ["chat"] = direct, ["text"] = "Fixture private answer." });
+        ReplyTool(engine, wrongTarget, "chatSend", new() { ["chat"] = direct, ["text"] = "Fixture private answer." });
         var sent = await NextModel(engine, scripts);
-        ReplyTool(engine, sent, "send_message", new() { ["to"] = "navigator", ["text"] = "Check your gauges." });
+        ReplyTool(engine, sent, "sendMessage", new() { ["to"] = "navigator", ["text"] = "Check your gauges." });
         var events = new List<JsonObject>();
         Reply(engine, await NextModel(engine, scripts, events.Add), "Done.");
         var personal = events.SingleOrDefault(item => item.GetString("kind") == "player_agent_message") ??
@@ -100,7 +126,7 @@ public sealed class RoomMembershipFlowTests
             Assert.AreEqual(ada, next.GetString("body").Contains("Fixture private answer.", StringComparison.Ordinal));
             Reply(engine, next, "");
         }
-        var roomDocument = JsonValues.ParseObject(AtomicFile.Read(Path.Combine(root, "conversations", preset, room + ".json")));
+        var roomDocument = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"));
         Assert.HasCount(4, roomDocument.GetObject("ensemble").GetArray("chats"));
         Assert.IsFalse(roomDocument.GetObject("ensemble").ContainsKey("private_chats"));
         Assert.IsFalse(roomDocument.GetArray("messages").Any(item => item.GetString("content") == privateMessage));
@@ -136,10 +162,12 @@ public sealed class RoomMembershipFlowTests
         var delivered = new List<JsonObject>();
         var skill = new AgentSkill.Turn([room.CharacterSkill("ada", "", (_, _) => { }, (_, _, _) => new(),
             presenceChanged: delivered.Add)]);
-        Task<JsonNode?> Use(string name, string chatId) => skill.Invoke(name, new() { ["chat"] = chatId, ["text"] = "Report." }, default);
+        Task<JsonNode?> Use(string name, string chatId) => name is "chat_history" or "chat_participation"
+            ? DataView(skill, name, new() { ["chat"] = chatId }, default)
+            : skill.Invoke(name, new() { ["chat"] = chatId, [name == "chatSend" ? "text" : "note"] = "Report." }, default);
 
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => room.Post(bridge, "", "user", "Outside."));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Use("chat_send", bridge));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Use("chatSend", bridge));
         Assert.AreEqual("Radio report.", room.Post(radio, "", "user", "Radio report.").GetString("content"));
         Assert.IsTrue(room.ChangePresence(room.PlayerId, bridge, true, "I enter the bridge.", delivered.Add).GetBoolean("changed"));
         Assert.AreEqual("Bridge report.", room.Post(bridge, "", "user", "Bridge report.").GetString("content"));
@@ -154,8 +182,8 @@ public sealed class RoomMembershipFlowTests
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => room.Post(bridge, "", "user", "Moved away."));
         room.Post(second, "", "user", "Still here in the other group.");
 
-        await Use("chat_join", bridge);
-        await Use("chat_join", lab);
+        await Use("chatJoin", bridge);
+        await Use("chatJoin", lab);
         var state = (await Use("chat_participation", ""))!.AsArray();
         Assert.IsFalse(state.Single(item => item.GetString("id") == bridge).GetBoolean("joined"));
         Assert.IsTrue(state.Single(item => item.GetString("id") == lab).GetBoolean("joined"));
@@ -167,7 +195,18 @@ public sealed class RoomMembershipFlowTests
         reopened.Select(preset, workspace.ChatId);
         var restored = new EnsembleConversation(reopened);
         Assert.IsTrue(restored.List().Single(item => item.GetString("id") == lab).GetBoolean("player_joined"));
+        for (var i = 0; i < 7; i++) restored.Post(lab, "ada", "assistant", i + new string('x', 357) + "🌐end");
+        JsonNode? Overview(string id) => restored.PlayerOverview().Single(item => item.GetString("id") == id);
+        Assert.IsFalse(Overview(bridge).GetBoolean("bubble_eligible"));
+        Assert.IsNull(Overview(bridge)!["recent_messages"]);
+        Assert.IsTrue(Overview(lab).GetBoolean("bubble_eligible"));
+        var preview = Overview(lab).GetArray("recent_messages");
+        Assert.AreEqual(5, preview.Count);
+        Assert.AreEqual("2" + new string('x', 357) + "…", preview[0].GetString("content"));
+        Assert.IsFalse(preview.Any(item => item!["_deliver_to"] != null));
+        Assert.IsFalse(restored.List().Any(item => item!["recent_messages"] != null));
         Assert.IsTrue(restored.ChangePresence(restored.PlayerId, lab, false, "Leaving.", delivered.Add).GetBoolean("changed"));
+        Assert.IsNull(Overview(lab)!["recent_messages"]);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => restored.Post(lab, "", "user", "Outside again."));
     }
 
@@ -186,7 +225,7 @@ public sealed class RoomMembershipFlowTests
             """, """
             globalThis.handlers = {
               advance(_, api) {
-                return api.harness.send({ room: api.environment.room, agent: "env", text: "Close the lab and open a workshop." });
+                return api.Sessions.send({ room: api.environment.room, agent: "env", text: "Close the lab and open a workshop." });
               }
             };
             """.Replace("harness.send", "harness." + delivery, StringComparison.Ordinal));
@@ -211,7 +250,7 @@ public sealed class RoomMembershipFlowTests
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "scene-manager" });
         var world = await NextWorld();
         StringAssert.Contains(world.GetString("body"), "Close the lab and open a workshop.");
-        Assert.IsTrue(Offers(world, "delete_ensemble_chat"));
+        Assert.IsTrue(HasSkill(world, "EnsembleManagement"));
         ReplyTool(engine, world, "delete_ensemble_chat", new() { ["chat"] = scene });
         var events = new List<JsonObject>();
         world = await NextWorld(events.Add);
@@ -226,7 +265,7 @@ public sealed class RoomMembershipFlowTests
         Reply(engine, await NextWorld(), "The workshop is ready.");
         await Until(engine, "completed", scripts);
 
-        var document = JsonValues.ParseObject(AtomicFile.Read(Path.Combine(root, "conversations", preset, room + ".json")))
+        var document = RoomLibrary.Read(Path.Combine(root, "conversations", preset, room + ".json"))
             .GetObject("ensemble");
         var archived = document.GetArray("archived_chats").Single();
         Assert.AreEqual(scene, archived.GetString("id"));
@@ -261,7 +300,7 @@ public sealed class RoomMembershipFlowTests
             blocks.AddNode(new JsonObject { ["id"] = "message-" + index, ["role"] = "assistant", ["content"] = "Saved " + index });
         blocks.AddNode(new JsonObject { ["id"] = "trace", ["tool"] = "my_chats", ["content"] = "Internal tool result" });
         var skill = group.WorldSkill((_, _) => { }, _ => { });
-        await new AgentSkill.Turn([skill]).Invoke("delete_ensemble_chat", new() { ["chat"] = scene }, CancellationToken.None);
+        await DataView(new AgentSkill.Turn([skill]), "delete_ensemble_chat", new() { ["chat"] = scene }, CancellationToken.None);
 
         await using var engine = new Engine(root);
         using var scripts = new PluginScripts();
@@ -318,7 +357,7 @@ public sealed class RoomMembershipFlowTests
         Assert.AreEqual(33, room.List().Count(chat => chat.GetString("private_participant").Length == 0));
 
         var skill = room.WorldSkill((_, _) => { }, _ => { });
-        var result = await new AgentSkill.Turn([skill]).Invoke("create_ensemble_chat",
+        var result = await DataView(new AgentSkill.Turn([skill]), "create_ensemble_chat",
             new() { ["name"] = "Another scene", ["members"] = new JsonArray("bryn") }, CancellationToken.None);
         Assert.IsTrue(result.GetBoolean("updated"));
         Assert.AreEqual(34, room.List().Count(chat => chat.GetString("private_participant").Length == 0));

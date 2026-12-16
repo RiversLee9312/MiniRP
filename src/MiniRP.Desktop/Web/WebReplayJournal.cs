@@ -25,7 +25,7 @@ internal sealed class WebReplayJournal(Action requestCheckpoint)
         {
             case "home" or "loaded":
             case "preset_opened" when item.GetBoolean("selected") || item.GetBoolean("created"):
-                journal.RemoveAll(entry => entry.GetString("kind") is not ("ready" or "presets" or "plugins" or "busy"));
+                journal.RemoveAll(entry => entry.GetString("kind") is not ("storage_migration" or "ready" or "presets" or "plugins" or "busy"));
                 break;
             case "preset_opened":
                 journal.RemoveAll(entry => entry.GetString("kind") == "preset_opened" || IsTrace(entry) &&
@@ -35,12 +35,20 @@ internal sealed class WebReplayJournal(Action requestCheckpoint)
                 journal.RemoveAll(entry => entry.GetString("kind") is "ensemble_chat_loaded" or "ensemble_message" ||
                     IsTrace(entry) && entry.GetString("conversation").Length > 0);
                 break;
+            case "chat_avatar_changed":
+                journal.RemoveAll(entry => entry.GetString("kind") == kind &&
+                    entry.GetString("preset") == item.GetString("preset") && entry.GetString("chat") == item.GetString("chat") &&
+                    entry.GetString("conversation") == item.GetString("conversation"));
+                break;
             case "ensemble_activity":
                 journal.RemoveAll(entry => entry.GetString("kind") == kind &&
                     entry.GetString("preset") == item.GetString("preset") && entry.GetString("chat") == item.GetString("chat") &&
                     entry.GetString("conversation") == item.GetString("conversation") && entry.GetString("participant") == item.GetString("participant"));
                 break;
-            case "ready" or "presets" or "chats" or "plugins" or "plugin_settings" or "preset_config" or
+            case "ready":
+                journal.RemoveAll(entry => entry.GetString("kind") is "ready" or "storage_migration");
+                break;
+            case "storage_migration" or "presets" or "chats" or "plugins" or "plugin_settings" or "preset_config" or
                 "ensemble_chats" or "world_changed" or "title" or "busy" or "copilot_state" or "room_pause":
                 journal.RemoveAll(entry => entry.GetString("kind") == kind);
                 break;

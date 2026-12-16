@@ -21,6 +21,9 @@ internal fun TranscriptRow(
     loadThumbnail: (suspend (AttachmentThumbnail) -> ByteArray)?,
     onBranch: ((String) -> Unit)?,
     onBranchReply: ((String) -> Unit)?,
+    onSwitchBranch: SwitchBranch?,
+    onReplay: ((String) -> Unit)?,
+    onDetails: ((TraceBlock) -> Unit)?,
     markRevealed: (String) -> Unit,
     activityHeader: @Composable (TimelineItem.ActivityHeader) -> Unit,
     activityStep: @Composable (TimelineItem.ActivityStep) -> Unit,
@@ -44,9 +47,18 @@ internal fun TranscriptRow(
             item.block.id,
             item.block.version.isNotBlank(),
             if (item.block.system) onBranch else onBranchReply,
+            onReplay = onReplay,
+            branches = item.block.retryBranches, onSwitchBranch = onSwitchBranch,
+            retryId = item.block.replyEnd?.retryBlock.orEmpty(),
+            onDetails = onDetails?.let { show -> { show(item.block) } },
         )
         is TimelineItem.Message -> if (item.block.user) {
-            UserMessage(item.block, onBranch, loadThumbnail) { markRevealed(item.block.id) }
+            Column {
+                UserMessage(item.block, onBranch, loadThumbnail, onReplay = onReplay) { markRevealed(item.block.id) }
+                item.block.retryBranches?.let { branches ->
+                    RetryBranchPicker(item.block.id, branches, onSwitchBranch, Modifier.align(androidx.compose.ui.Alignment.End))
+                }
+            }
         } else if (item.block.revealMs > 0 || item.block.revealedFrom > 0) {
             // Keep the paced Markdown renderer until the prepared paragraphs take over.
             val visible = if (item.block.revealMs == 0) item.block.content else
@@ -66,7 +78,7 @@ internal fun TranscriptRow(
                 }
             }
         } else {
-            Text(item.block.content, style = chatMarkdownTypography().paragraph)
+            Text(item.block.content, style = MaterialTheme.typography.bodyLarge)
         }
         is TimelineItem.Paragraph -> ReplyParagraph(item, displayAssets, formulas)
     }

@@ -25,7 +25,7 @@ const portablePatterns = {
     }
 }
 const deps = new Set(["regenerate-unicode-properties"])
-for (const [name, entry] of [["psychoscript", "entry.mjs"], ["plugin-compiler", "compiler.mjs"]]) {
+for (const [name, entry] of [["psychoscript", "entry.mjs"], ["plugin-compiler", "compiler.mjs"], ["binary", "binary.mjs"]]) {
     const result = await build({
         absWorkingDir: process.cwd(), plugins: [portablePatterns],
         entryPoints: [entry], bundle: true, minify: true, legalComments: "none",

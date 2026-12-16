@@ -11,6 +11,12 @@ namespace MiniRP.Core.Tests;
 
 internal static class ExtensionTestFixtures
 {
+    internal static AgentSkill.Turn ActivatedTurn(IEnumerable<AgentSkill> skills, string[] urls)
+    {
+        var catalog = skills.ToArray();
+        return new(catalog, urls.Select(url => catalog.Single(skill => skill.Name == url).BindingId));
+    }
+
     internal static string NewRoot() => Path.Combine(Path.GetTempPath(), "minirp-extensions-" + Guid.NewGuid().ToString("N"));
 
     internal static string WriteEnsemblePreset(string root)
@@ -90,7 +96,7 @@ internal static class ExtensionTestFixtures
         File.AppendAllText(Path.Combine(folder, "index.js"), $$$"""
 
             globalThis.services = {fixture: {
-                {{{method}}}: (input, api, caller) => globalThis.handlers.{{{handler}}}({name:"actions.call", ...caller, arguments:input}, api)
+                {{{method}}}: (input, api) => globalThis.handlers.{{{handler}}}({name:"actions.call", arguments:input}, api)
             }};
             """);
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
@@ -154,12 +160,17 @@ internal static class ExtensionTestFixtures
         .Any(item => item.GetObject("function").GetString("name") == tool) ||
         CodeCatalog(body).Any(entry => entry.Value is JsonArray tools && tools.Any(name => JsonValues.GetText(name) == tool));
 
+    internal static bool HasSkillInBody(JsonObject body, string name) => CodeCatalog(body).ContainsKey(name);
+    internal static bool HasSkill(JsonObject request, string name) =>
+        request.GetString("body").TrimStart() is { Length: > 0 } body && body[0] == '{' &&
+        HasSkillInBody(JsonValues.ParseObject(body), name);
+
     internal static void CompletePreparation(Engine engine, JsonObject request)
     {
-        Assert.IsTrue(Offers(request, "room_progress"));
+        Assert.IsTrue(Offers(request, "roomProgress"));
         var maximum = Regex.Match(request.GetString("body"), @"Report (percent|progress) = (\d+)");
         Assert.IsTrue(maximum.Success, "The preparation request must describe its progress range.");
-        ReplyTool(engine, request, "room_progress", new() { [maximum.Groups[1].Value] = int.Parse(maximum.Groups[2].Value) });
+        ReplyTool(engine, request, "roomProgress", new() { [maximum.Groups[1].Value] = int.Parse(maximum.Groups[2].Value) });
     }
 
     internal static void Reply(Engine engine, JsonObject request, string text)
@@ -170,7 +181,7 @@ internal static class ExtensionTestFixtures
 
     internal static string CopilotResponseId(JsonObject request)
     {
-        var matches = Regex.Matches(request.GetString("body"), "Current response_id: ([0-9a-f-]{36})");
+        var matches = Regex.Matches(request.GetString("body"), "Current responseId: ([0-9a-f-]{36})");
         Assert.IsTrue(matches.Count > 0, "Copilot did not receive the active response ID.");
         return matches[^1].Groups[1].Value;
     }
@@ -185,20 +196,106 @@ internal static class ExtensionTestFixtures
             ["data"] = "data: " + JsonValues.Serialize(frame) + "\n\n" });
     }
 
+    internal static void ReplyRipgrep(Engine engine, JsonObject request, string operation, JsonObject args) =>
+        ReplyTool(engine, request, CodeMode.Name, new() { ["code"] =
+            "return await api.Ripgrep." + operation + "(" + JsonValues.Serialize(args) + ");" });
+
+    // Exercise the public Library API while preserving concise test scenario names.
+    internal static async Task<JsonNode?> DataView(AgentSkill.Turn turn, string operation, JsonObject args, CancellationToken ct)
+    {
+        var scope = operation == "chat_history" ? (JsonObject)args.DeepClone() : new JsonObject();
+        scope.Remove("text");
+        if (operation == "chat_history") scope["history"] = true;
+        var resource = await turn.TryGetDataLibrary("chats", scope, ct) ?? throw new UnauthorizedAccessException();
+        using var db = resource.Open();
+        db.Begin(["chats"], "readonly");
+        var doc = db.Get("chats", "root")!.AsObject();
+        db.Commit();
+        if (operation == "chat_history") return doc["history"]?.DeepClone();
+        if (operation == "chat_participation") return doc["participation"]?.DeepClone();
+        if (operation == "my_chats") return doc["chats"]?.DeepClone();
+        var chats = doc.GetObject("directory").GetArray("chats");
+        if (operation == "delete_ensemble_chat")
+        {
+            var found = chats.Single(item => item.GetString("id") == args.GetString("chat")); chats.Remove(found);
+        }
+        else if (operation == "set_chat_members")
+            chats.Single(item => item.GetString("id") == args.GetString("chat"))!["members"] = args.GetArray("members").DeepClone();
+        else if (operation == "create_ensemble_chat")
+        {
+            var item = new JsonObject { ["name"] = args.GetString("name"), ["members"] = args.GetArray("members").DeepClone() };
+            if (args.GetString("group").Length > 0) item["group"] = args.GetString("group");
+            chats.AddNode(item);
+        }
+        else throw new ArgumentException("Unknown data fixture operation.");
+        db.Begin(["chats"], "readwrite"); db.Put("chats", "root", doc); db.Commit();
+        await resource.PublishProjection!(db, false, ct);
+        return new JsonObject { ["updated"] = true };
+    }
+
+    internal static string? DataCall(string name, JsonObject args)
+    {
+        var data = JsonValues.Serialize(args);
+        var world = name is "inspect_world" or "set_phase" or "set_date" or "set_room_title" or "set_chat_search_guidance";
+        var chats = name is "my_chats" or "chat_history" or "chat_participation" or "inspect_chats" or "create_ensemble_chat" or "set_chat_members" or "delete_ensemble_chat";
+        if (!world && !chats) return null;
+        var body = name switch
+        {
+            "inspect_world" => "return doc;",
+            "set_phase" => "doc.phase = input.phase;",
+            "set_date" => "doc.sim_date = input.date;",
+            "set_room_title" => "doc.title = input.title; doc.replace_manual = !!input.replace_manual;",
+            "set_chat_search_guidance" => "doc.chat_search_guidance = input.guidance;",
+            "my_chats" => "return doc.chats;",
+            "chat_history" => "return doc.history;",
+            "chat_participation" => "return doc.participation;",
+            "inspect_chats" => "return doc.directory;",
+            "create_ensemble_chat" => "doc.directory.chats.push({name:input.name,...(input.group ? {group:input.group} : {}),members:input.members});",
+            "set_chat_members" => "doc.directory.chats.find(c=>c.id===input.chat).members=input.members;",
+            "delete_ensemble_chat" => "doc.directory.chats=doc.directory.chats.filter(c=>c.id!==input.chat);",
+            _ => throw new ArgumentException("Unsupported fixture call.")
+        };
+        var writable = name is not ("inspect_world" or "my_chats" or "chat_history" or "chat_participation" or "inspect_chats");
+        var scopeArgs = (JsonObject)args.DeepClone(); scopeArgs["history"] = true;
+        var scope = name == "chat_history" ? JsonValues.Serialize(scopeArgs) : "{}";
+        var store = world ? "world" : "chats";
+        var read = writable ? "readwrite" : "readonly";
+        var suffix = writable ? "await tx.store.put(doc,'root'); await tx.done; return {committed:true,updated:true};" : "";
+        // Read-only calls must finish the transaction before returning their value.
+        if (!writable) body = body.Replace("return doc", "await tx.done; return doc", StringComparison.Ordinal);
+        return $$$"""
+            const input = {{{data}}};
+            const url = await api.Storage.getLibrary("{{{store}}}", {{{scope}}});
+            const db = await api.Library.openDB(url);
+            try {
+                const tx = db.transaction("{{{store}}}", "{{{read}}}");
+                const doc = await tx.store.get("root");
+                {{{body}}}
+                {{{suffix}}}
+            } finally { await db.close(); }
+            """;
+    }
+
     internal static JsonObject CodeCall(string name, JsonObject args, JsonObject? body = null, string? id = null)
     {
+        // Native recovery must bypass the VM, including in fixtures.
+        var wrap = name is not (CodeMode.Name or CodeMode.Reset);
         if (name == AgentSkill.Turn.Activate)
         {
             if (args.GetString("name") is { Length: > 0 } legacy) args = new() { ["names"] = new JsonArray(legacy) };
         }
-        else if (name != CodeMode.Name)
+        else if (wrap && DataCall(name, args) is { } dataCode)
+        {
+            name = CodeMode.Name; args = new() { ["code"] = dataCode };
+        }
+        else if (wrap)
         {
             var nameJson = JsonValues.Serialize(JsonValue.Create(name));
             var owner = body is null ? null : CodeCatalog(body).Where(entry => entry.Value is JsonArray tools &&
                 tools.Any(tool => JsonValues.GetText(tool) == name)).Select(entry => entry.Key).SingleOrDefault();
             var code = owner is null ?
-                $"const owner = Object.keys(skills).find(id => Object.hasOwn(skills[id], {nameJson})); return await skills[owner][{nameJson}]({JsonValues.Serialize(args)});" :
-                $"return await skills[{JsonValues.Serialize(JsonValue.Create(owner))}][{nameJson}]({JsonValues.Serialize(args)});";
+                $"for (const {{name:id,callable}} of await api.Skills.listActive()) {{ if (!callable) continue; const service = await api.Skills.open(id); if (Object.hasOwn(service, {nameJson})) return await service[{nameJson}]({JsonValues.Serialize(args)}); }} throw new Error('tool_unavailable');" :
+                $"return await (await api.Skills.open({JsonValues.Serialize(JsonValue.Create(owner))}))[{nameJson}]({JsonValues.Serialize(args)});";
             name = CodeMode.Name;
             args = new() { ["code"] = code };
         }
@@ -265,7 +362,7 @@ internal static class ExtensionTestFixtures
 
     internal static bool IsBackgroundEnvRequest(JsonObject request)
     {
-        if (!Offers(request, "inspect_world")) return false;
+        if (!HasSkill(request, "world-state")) return false;
         var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         return messages.Reverse().Where(message => message.GetString("role") is "user" or "system")
             .Select(message => message.GetString("content")).FirstOrDefault(text => text.Length > 0 &&
@@ -289,7 +386,7 @@ internal static class ExtensionTestFixtures
         if (name == "plugin_isolate_close") scripts.Close(item.GetString("isolate"));
         if (name == "http_request")
         {
-            if (Offers(item, "room_progress"))
+            if (Offers(item, "roomProgress"))
                 CompletePreparation(engine, item);
             else Reply(engine, item, """["One","Two","Three","Four","Five","Six"]""");
         }

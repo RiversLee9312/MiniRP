@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Chagua wakala anayekubalika na uandike hadi herufi 16,000.</string>
     <string name="core_error_empty_message">Andika maandishi au ongeza viambatisho vinavyokubalika.</string>
     <string name="core_error_copilot_unavailable">Copilot haipatikani.</string>
+    <string name="core_error_room_paused">Endelea na chumba kabla ya kutuma ujumbe mwingine.</string>
     <string name="core_error_interaction_unavailable">Jibu shirikishi halipatikani tena.</string>
     <string name="core_error_interaction_size">Data ya jibu shirikishi ni kubwa mno.</string>
     <string name="core_error_preset_setup">Maliza kuweka mpangilio wa awali ukitumia PresetAgent kabla ya kuanza mazungumzo.</string>

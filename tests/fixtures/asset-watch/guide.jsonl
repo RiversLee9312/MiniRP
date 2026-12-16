@@ -1,0 +1,13 @@
+{"format":"minirp.library/1","version":2}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["title"],"value":"Asset watch fixture"}
+{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
+{"path":["locales"],"value":{}}
+{"store":"methods","options":{},"indexes":{}}
+{"key":"grant","value":{}}
+{"path":["parameters"],"value":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
+{"path":["returns"],"value":{"type":"string"}}
+{"path":["signature"],"value":"grant(): Promise<string>"}
+{"path":["description"],"value":"Grant access to the watch fixture."}
+{"path":["name"],"value":"grant"}

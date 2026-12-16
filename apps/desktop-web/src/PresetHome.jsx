@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useWallpaperContrast } from "./HomeWallpaper.jsx";
 import { Icon } from "./ui.jsx";
 
-export function PresetHome({ name, startLabel, createPreset, openPreset, startConversation, busy, wallpaper, dark, t }) {
+export function PresetHome({ upgrade, required, name, startLabel, createPreset, openPreset, upgradePreset, startConversation, busy, wallpaper, dark, t }) {
   const heading = useRef(null);
   const hasHeading = Boolean(name);
   const caption = t("welcome_to_preset");
@@ -15,6 +15,10 @@ export function PresetHome({ name, startLabel, createPreset, openPreset, startCo
           <h1 id="preset-home-title"><button type="button" className="text-button home-preset-name" title={t("edit_preset")}
             dir="auto" disabled={busy} onClick={openPreset}>{name}</button></h1>
         </div>
+        {required && <p>{t("preset_upgrade_detail")}</p>}
+        {upgrade && <button type="button" className={required ? "filled" : "text-button"} onClick={upgradePreset} disabled={busy}>
+          {t("preset_upgrade")}
+        </button>}
         {startLabel && <button type="button" className="filled" disabled={busy} onClick={startConversation}>{startLabel}</button>}
       </> : <>
         <h1 id="preset-home-title" className="preset-home-caption">{t("no_presets_yet")}</h1>

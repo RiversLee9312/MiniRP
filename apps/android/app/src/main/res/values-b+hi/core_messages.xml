@@ -9,6 +9,7 @@
     <string name="core_error_prompt">कोई समर्थित एजेंट चुनें और ज़्यादा से ज़्यादा 16,000 वर्ण लिखें।</string>
     <string name="core_error_empty_message">कुछ लिखें या समर्थित अटैचमेंट जोड़ें।</string>
     <string name="core_error_copilot_unavailable">Copilot उपलब्ध नहीं है।</string>
+    <string name="core_error_room_paused">दूसरा संदेश भेजने से पहले रूम फिर से चालू करें।</string>
     <string name="core_error_interaction_unavailable">यह इंटरैक्टिव जवाब अब उपलब्ध नहीं है।</string>
     <string name="core_error_interaction_size">इंटरैक्टिव जवाब का डेटा बहुत बड़ा है।</string>
     <string name="core_error_preset_setup">चैट शुरू करने से पहले PresetAgent की मदद से प्रीसेट का सेटअप पूरा करें।</string>

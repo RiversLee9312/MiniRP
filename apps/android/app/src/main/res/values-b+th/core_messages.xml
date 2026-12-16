@@ -9,6 +9,7 @@
     <string name="core_error_prompt">เลือกเอเจนต์ที่รองรับและป้อนข้อความไม่เกิน 16,000 อักขระ</string>
     <string name="core_error_empty_message">ป้อนข้อความหรือเพิ่มไฟล์แนบที่รองรับ</string>
     <string name="core_error_copilot_unavailable">Copilot ไม่พร้อมใช้งาน</string>
+    <string name="core_error_room_paused">เปิดห้องให้ทำงานต่อก่อนส่งข้อความอีกครั้ง</string>
     <string name="core_error_interaction_unavailable">การตอบกลับแบบโต้ตอบนี้ใช้ไม่ได้แล้ว</string>
     <string name="core_error_interaction_size">ข้อมูลของการตอบกลับแบบโต้ตอบมีขนาดใหญ่เกินไป</string>
     <string name="core_error_preset_setup">ตั้งค่าพรีเซ็ตด้วย PresetAgent ให้เสร็จก่อนเริ่มแชท</string>

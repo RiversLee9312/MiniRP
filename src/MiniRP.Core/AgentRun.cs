@@ -4,10 +4,12 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 /// <summary>One foreground-owned execution of a session. The journal survives its service worker.</summary>
-internal sealed class AgentRun
+internal sealed class AgentRun : ICommunications
 {
     internal const string Prefix = "_context/execution/";
     internal const string Calls = Prefix + "calls/";
+    internal const string Batch = Prefix + "batch";
+    internal const string UncertainOutcome = "The tool did not report an outcome. Check its effects before repeating it.";
     internal const string Active = Prefix + "active";
     internal const string Input = Prefix + "input";
     internal const string Measurements = Prefix + "measurements/";
@@ -15,13 +17,13 @@ internal sealed class AgentRun
     private const int NotificationResultBudget = 1024;
     internal const string ExternalPrefix = Prefix + "subscriptions/";
     internal const string HookPrefix = "minirp://hooks/minirp.app/";
-    internal static readonly TimeSpan ToolResponseWindow = TimeSpan.FromSeconds(5);
     private readonly AgentSession session;
     private readonly MemoryDb db;
     private readonly object gate = new();
     private readonly Dictionary<string, CancellationTokenSource> executing = new(StringComparer.Ordinal);
     public string Id { get; }
     public string SessionId { get; }
+    internal HarnessExecution Execution { get; }
     internal AgentSkill.Turn? CurrentSkills { get; set; }
     private string batch = "";
     private readonly long started = Stopwatch.GetTimestamp();
@@ -29,13 +31,24 @@ internal sealed class AgentRun
     private int toolBatchCount;
     private long? firstTextMs;
 
-    internal AgentRun(AgentSession session, string? requestedId, JsonObject? input = null, string? delivery = null)
+    internal AgentRun(AgentSession session, string? requestedId,
+        Func<(JsonObject? Input, string? Delivery)>? selectInput = null)
     {
         this.session = session;
         db = session.Db;
-        SessionId = db.Get(Prefix + "session") ?? JsonValues.NewId();
-        Id = requestedId ?? JsonValues.NewId();
+        SessionId = db.Get(Prefix + "session") ?? WorkspaceIds.New();
+        Execution = HarnessExecution.Agent(SessionId, session.Name) with
+        {
+            Group = session.CreatorGroup(), Upstream = HarnessExecution.Current ?? HarnessExecution.Host()
+        };
+        Id = requestedId ?? Execution.Id;
         if (db.Get(Active) is { } prior) Recover(prior, "interrupted");
+        // A paused fork retains the batch but deliberately has no active parent
+        // worker. Restore its deliveries without finishing calls or firing hooks.
+        else session.RecoverToolBatch(Calls);
+        // Recover may acknowledge an input or complete a tool batch. Only select
+        // the next delivery after those durable acknowledgements are visible.
+        var (input, delivery) = selectInput?.Invoke() ?? default;
         if (input is not null) input[AgentSession.RunInputId] = Id;
         var staged = input is null ? null : new JsonObject { ["message"] = input.DeepClone(), ["delivery"] = delivery };
         db.WriteInternal((Prefix + "session", SessionId), (Active, Id), (Prefix + "runs/" + Id, Record(Id, "running")),
@@ -58,6 +71,10 @@ internal sealed class AgentRun
     private string Record(string id, string status)
     {
         var record = new JsonObject { ["id"] = id, ["session"] = SessionId, ["status"] = status };
+        if (id == Id) record["execution"] = Execution.Id;
+        else if (db.Get(Prefix + "runs/" + id) is { } prior &&
+            JsonValues.ParseObject(prior)["execution"] is JsonValue execution)
+            record["execution"] = execution.DeepClone();
         if (id == Id && status != "running")
         {
             record["elapsed_ms"] = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -68,8 +85,13 @@ internal sealed class AgentRun
         return record.ToJsonString();
     }
 
+    internal JsonObject? LastMeasurement { get; private set; }
+
     internal void RecordModelRequest(string block, JsonObject measurement)
     {
+        measurement["id"] = block;
+        measurement["finished_at_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        LastMeasurement = measurement;
         if (measurement["dispatch_wait_ms"] is not null) requestCount++;
         db.WriteInternal((Measurements + Id + "/" + block, measurement.ToJsonString()));
     }
@@ -80,7 +102,7 @@ internal sealed class AgentRun
     {
         toolBatchCount++;
         batch = WorkspaceIds.New();
-        db.WriteInternal((Prefix + "batch", new JsonObject { ["id"] = batch, ["history"] = history.DeepClone(),
+        db.WriteInternal((Batch, new JsonObject { ["id"] = batch, ["history"] = history.DeepClone(),
             ["summary"] = summary, ["instructions"] = instructions.DeepClone(),
             ["deliveries"] = new JsonArray(deliveries.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }.ToJsonString()));
     }
@@ -92,7 +114,7 @@ internal sealed class AgentRun
             Recover(Id, status);
             return;
         }
-        db.WriteInternal((Prefix + "batch", null), (Input, null), (Active, null), (Prefix + "runs/" + Id, Record(Id, status)));
+        db.WriteInternal((Batch, null), (Input, null), (Active, null), (Prefix + "runs/" + Id, Record(Id, status)));
     }
 
     internal JsonObject Start(string callId, string name, CancellationTokenSource cancellation, string? interaction = null,
@@ -125,7 +147,7 @@ internal sealed class AgentRun
         if (completed) session.Inbox?.SignalInput();
     }
 
-    internal void Finish(JsonObject record, string status, string result, bool plain = false, (string, string?)? checkpoint = null)
+    internal void Finish(JsonObject record, string status, string result, bool plain = false)
     {
         bool notify;
         lock (gate)
@@ -135,9 +157,7 @@ internal sealed class AgentRun
             record["status"] = status;
             record["result"] = result;
             record["plain"] = plain;
-            if (checkpoint is not null) record["staged"] = true;
             var changes = new List<(string, string?)> { (Calls + id, record.ToJsonString()) };
-            if (checkpoint is { } staged) changes.Add(staged);
             notify = db.Get(WatchPrefix + url) is not null && db.Get("_inbox/tool-" + id) is null;
             if (notify)
                 changes.Add((SessionNotifications.NotificationPrefix + "tool-" + id, Notification(record).ToJsonString()));
@@ -150,7 +170,7 @@ internal sealed class AgentRun
     internal static string PreviewResult(string result) => ContextBudget.Text(result) <= NotificationResultBudget
         ? result
         : CompactionPlan.FitText(result, NotificationResultBudget,
-            "\n[Result shortened. Read the full result with communications.outbox_status inside exec.]\n");
+            "\n[Result shortened. Read the full result with api.Communications.outboxStatus inside exec.]\n");
 
     private static JsonObject Notification(JsonObject record)
     {
@@ -197,58 +217,75 @@ internal sealed class AgentRun
         if (call.GetString("status") != "running") AgentSession.StoreSteer(db, "tool-" + id, Notification(call));
     }
 
-    internal AgentSkill Communications() => new("communications", "Manage your session's inbox and tool calls.",
-        new JsonArray(Tools.Define("inbox_status", "Inspect pending notifications and watched Hook URLs."),
-            Tools.Define("outbox_status", "List in-flight tool calls, or read a call by its ID.", new() { ["id"] = Tools.String() }),
-            Tools.Define("watch", "Subscribe to a Hook URL. A completed tool's result is replayed once.", new() { ["hook"] = Tools.String() }, "hook"),
-            Tools.Define("unwatch", "Remove a subscription.", new() { ["hook"] = Tools.String() }, "hook"),
-            Tools.Define("cancel_call", "Request cancellation of an in-flight tool by its Outbox ID.", new() { ["id"] = Tools.String() }, "id")),
-        Control, Required: true);
+    internal AgentSkill Communications() => CommunicationsSkill.Bind(this, session.Template.Role, required: true);
 
-    private Task<JsonNode?> Control(string name, JsonObject args, CancellationToken token)
+    public Task<InboxSnapshot> InboxStatus(CommunicationEmpty input, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var id = args.GetString("id");
-            var url = args.GetString("hook");
-            JsonNode result;
-            switch (name)
+            var pending = session.PendingSteers().Select(item =>
+                new PendingNotification(item.Id, item.Input.GetString("_notification_type"))).ToArray();
+            var watches = db.Query("SELECT key FROM entries WHERE key GLOB ? OR key GLOB ?",
+                WatchPrefix + "*", ExternalPrefix + "*").Select(row =>
             {
-                case "inbox_status":
-                    result = new JsonObject { ["session"] = SessionId, ["run"] = Id,
-                        ["pending"] = new JsonArray(session.PendingSteers().Select(item => (JsonNode?)new JsonObject
-                            { ["id"] = item.Id, ["type"] = item.Input.GetString("_notification_type") }).ToArray()),
-                        ["watches"] = new JsonArray(db.Query("SELECT key FROM entries WHERE key GLOB ?", WatchPrefix + "*")
-                            .Select(row => row["key"][WatchPrefix.Length..]).Concat(db.Query("SELECT key FROM entries WHERE key GLOB ?", ExternalPrefix + "*")
-                            .Select(row => row["key"][ExternalPrefix.Length..])).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) };
-                    break;
-                case "outbox_status":
-                    result = id.Length == 0 ? new JsonArray(executing.Keys.Select(key => (JsonNode?)JsonValues.ParseObject(db.Get(Calls + key)!)).ToArray()) :
-                        JsonValues.ParseObject(db.Get(Calls + id) ?? throw new ArgumentException("Unknown call ID."));
-                    break;
-                case "cancel_call":
-                    if (executing.TryGetValue(id, out var cancellation)) _ = cancellation.CancelAsync();
-                    result = new JsonObject { ["requested"] = cancellation is not null };
-                    break;
-                default:
-                    var owned = url.StartsWith(HookPrefix + "tool-", StringComparison.Ordinal) &&
-                        db.Get(Calls + url[(HookPrefix.Length + 5)..]) is not null ||
-                        url.StartsWith(HookPrefix + "run-", StringComparison.Ordinal) &&
-                        db.Get(Prefix + "children/" + url[(HookPrefix.Length + 4)..]) is not null;
-                    if (!owned)
-                    {
-                        var bus = session.HookBus ?? throw new UnauthorizedAccessException("Choose a Hook available to this session.");
-                        result = bus.SubscribeAgent(session, session.HookPreset(), url, name == "watch");
-                        break;
-                    }
-                    var watch = name == "watch";
-                    db.WriteInternal((WatchPrefix + url, watch ? "1" : null));
-                    if (watch) Replay(url);
-                    result = new JsonObject { ["hook"] = url, ["watching"] = watch };
-                    break;
+                var key = row["key"];
+                return key.StartsWith(WatchPrefix, StringComparison.Ordinal)
+                    ? key[WatchPrefix.Length..] : key[ExternalPrefix.Length..];
+            }).ToArray();
+            return Task.FromResult(new InboxSnapshot(SessionId, Id, pending, watches));
+        }
+    }
+
+    public Task<OutboxCall[]> OutboxStatus(OutboxQuery input, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            OutboxCall Read(string id)
+            {
+                token.ThrowIfCancellationRequested();
+                var row = JsonValues.ParseObject(db.Get(Calls + id) ?? throw new ArgumentException("Unknown call ID."));
+                return new(row.GetString("id"), row.GetString("run"), row.GetString("batch"),
+                    row.GetString("tool_call_id"), row.GetString("name"), row.GetString("hook"), row.GetString("status"),
+                    row["result"]?.GetValue<string>(), row["plain"]?.GetValue<bool>(), row["deferred"]?.GetValue<bool>(),
+                    row["interaction"]?.GetValue<string>(), row["parent_tool_call_id"]?.GetValue<string>());
             }
-            return Task.FromResult<JsonNode?>(result);
+            return Task.FromResult<OutboxCall[]>(string.IsNullOrEmpty(input.Id)
+                ? executing.Keys.Select(Read).ToArray() : [Read(input.Id)]);
+        }
+    }
+
+    public Task<CancelReceipt> CancelCall(CommunicationId input, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            if (executing.TryGetValue(input.Id, out var cancellation)) _ = cancellation.CancelAsync();
+            return Task.FromResult(new CancelReceipt(cancellation is not null));
+        }
+    }
+
+    public Task<HookReceipt> Watch(HookRequest input, CancellationToken token) => SetWatch(input.Hook, true, token);
+    public Task<HookReceipt> Unwatch(HookRequest input, CancellationToken token) => SetWatch(input.Hook, false, token);
+
+    private Task<HookReceipt> SetWatch(string url, bool watch, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var owned = url.StartsWith(HookPrefix + "tool-", StringComparison.Ordinal) &&
+                    db.Get(Calls + url[(HookPrefix.Length + 5)..]) is not null ||
+                url.StartsWith(HookPrefix + "run-", StringComparison.Ordinal) &&
+                    db.Get(Prefix + "children/" + url[(HookPrefix.Length + 4)..]) is not null;
+            if (!owned)
+            {
+                var bus = session.HookBus ?? throw new UnauthorizedAccessException("Choose a Hook available to this session.");
+                return Task.FromResult(bus.SubscribeAgent(session, session.HookPreset(), url, watch));
+            }
+            db.WriteInternal((WatchPrefix + url, watch ? "1" : null));
+            if (watch) Replay(url);
+            return Task.FromResult(new HookReceipt(url, watch));
         }
     }
 }

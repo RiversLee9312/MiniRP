@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Pilih agen yang didukung dan masukkan maksimal 16.000 karakter.</string>
     <string name="core_error_empty_message">Masukkan teks atau tambahkan lampiran yang didukung.</string>
     <string name="core_error_copilot_unavailable">Copilot tidak tersedia.</string>
+    <string name="core_error_room_paused">Lanjutkan sesi di ruang ini sebelum mengirim pesan lain.</string>
     <string name="core_error_interaction_unavailable">Balasan interaktif tidak lagi tersedia.</string>
     <string name="core_error_interaction_size">Data balasan interaktif terlalu besar.</string>
     <string name="core_error_preset_setup">Selesaikan penyiapan preset dengan PresetAgent sebelum memulai percakapan.</string>

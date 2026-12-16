@@ -30,6 +30,7 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         if (checkLibrary && !CanUseLibraryAsset(package, asset.Id, role))
             throw new UnauthorizedAccessException("The library restricts read access for this Agent.");
         if (JsonValues.Serialize(options).Length > 8192) throw new InvalidDataException("Asset options exceed 8 KiB.");
+        var library = asset.Type == "file" && asset.Path.EndsWith(".library", StringComparison.OrdinalIgnoreCase);
         var hasWritableStorage = asset.Writable && WorkspaceIds.IsValid(preset);
         var writable = hasWritableStorage && (!checkLibrary || CanUseLibraryAsset(package, asset.Id, role, write: true));
         if (hasWritableStorage)
@@ -37,14 +38,14 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             var path = WritableAssetPath(package, preset, asset.Id);
             if (File.Exists(path))
                 return new(asset.MimeType, new FileInfo(path).Length,
-                    token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: writable, ChangeEvent: asset.ChangeEvent);
+                    token => ReadWritableAsset(package, preset, path, token), package.Generation, Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
         }
         if (asset.Type == "file")
         {
             if (package.BuiltIn)
-                return new(asset.MimeType, null, token => ReadResource(package.Resources![asset.Path], token), Writable: writable, ChangeEvent: asset.ChangeEvent);
+                return new(asset.MimeType, null, token => ReadResource(package.Resources![asset.Path], token), Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
             return new(asset.MimeType, null, token => ReadScopedArchive(package, preset, asset.Path, token), package.Generation,
-                Writable: writable, ChangeEvent: asset.ChangeEvent);
+                Writable: writable, ChangeEvent: asset.ChangeEvent, LibraryFile: library);
         }
         var next = (JsonObject)environment.DeepClone();
         var depth = next.GetInt32("_asset_depth");
@@ -65,13 +66,15 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         requireScope(owner, preset);
         var asset = owner.Assets?.GetValueOrDefault(id) ?? throw new FileNotFoundException("Asset is unavailable.");
         if (caller is not null && !CanReadAsset(owner, asset, caller))
-            throw new UnauthorizedAccessException("The asset is private to its package or signer.");
+            throw new UnauthorizedAccessException("This asset is restricted to its owner or trusted group.");
         return (owner, asset);
     }
 
     public static bool CanReadAsset(PluginPackage owner, PluginAsset asset, PluginPackage caller) =>
         asset.Accessibility == "public" ||
-        caller.Signer == owner.Signer && (caller.PackageName == owner.PackageName || asset.Accessibility == "protected" && caller.Signed);
+        ReferenceEquals(owner, caller) ||
+        (caller.Signed || caller.BuiltIn) && (owner.Signed || owner.BuiltIn) &&
+        PrincipalAccess.Plugin(owner).Allows(asset.Accessibility, PrincipalAccess.Plugin(caller));
 
     public JsonObject OpenHostAsset(string url, JsonObject environment, JsonObject? attachment)
     {
@@ -255,29 +258,76 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
     }
 
     internal Task<JsonObject> EditAgentAsset(string url, string publisher, string signer, JsonObject environment,
-        string method, JsonObject args, CancellationToken ct)
+        string method, JsonObject args, CancellationToken ct, Action? checkGrant = null)
     {
         var (package, preset, id) = ResolveAssetWrite(url, publisher, signer, environment);
-        return WriteAsset(url, package, preset, id, environment, async (output, token) =>
+        if (method != "ripgrep") throw new ArgumentException("Unknown Asset edit operation.");
+        var dryRun = args.GetBoolean("dryRun");
+        return WriteAsset(url, package, preset, id, environment, async (staging, token) =>
         {
-            var asset = OpenAsset(url, package, new(), environment);
-            await using var input = new AssetStream(asset, token);
-            return await ApplyAssetEdit(method, input, output, args, token);
-        }, ct);
+            checkGrant?.Invoke();
+            var asset = OpenAsset(url, package, new(), environment, agentRead: true);
+            if (!asset.IsLibrary)
+            {
+                await using var input = new AssetStream(asset, token);
+                return await WriteStream(staging, (output, ct) => ApplyAssetEdit(method, input, output, args, ct), token);
+            }
+
+            // Keep the signed package and the current overlay immutable. Stream into
+            // the same staging file that will be published under the writer lock.
+            await WriteStream(staging, async (output, ct) =>
+            {
+                await foreach (var chunk in asset.Chunks(ct))
+                {
+                    if (output.Length + chunk.Length > MessageAttachments.MaxAssetBytes)
+                        throw new IOException("The Asset is too large.");
+                    await output.WriteAsync(chunk, ct);
+                }
+                return 0;
+            }, token);
+            token.ThrowIfCancellationRequested();
+            // Validate the existing schema before allowing a writable open to
+            // initialize an empty or unrelated database.
+            using (var validation = new LibraryDb(staging, false)) { }
+            using var library = new LibraryDb(staging, true);
+            void Check(bool _)
+            {
+                requireScope(package, preset);
+                checkGrant?.Invoke();
+            }
+            return StorageSession.RipgrepLibrary(library, args, true, Check, null, token).GetInt32("changes");
+        }, ct, dryRun, checkGrant);
     }
 
-    internal static Task<int> ApplyAssetEdit(string method, Stream input, Stream output, JsonObject args, CancellationToken ct) =>
-        method == "binPatch" ? PatchBytes(input, output, args, ct) : EditText(input, output, args, ct);
+    internal static async Task<int> ApplyAssetEdit(string method, Stream input, Stream output, JsonObject args, CancellationToken ct)
+    {
+        if (method == "ripgrep")
+        {
+            using var data = new MemoryStream();
+            var buffer = new byte[65536];
+            for (int count; (count = await input.ReadAsync(buffer, ct)) > 0;)
+            {
+                if (data.Length + count > MessageAttachments.MaxAssetBytes) throw new IOException("The Asset is too large.");
+                await data.WriteAsync(buffer.AsMemory(0, count), ct);
+            }
+            var (result, updated) = StorageSession.RipgrepImage(data.ToArray(), args, true, ct);
+            if (updated is null) throw new InvalidOperationException("A dry run cannot publish an Asset.");
+            await output.WriteAsync(updated, ct);
+            return result.GetInt32("changes");
+        }
+        throw new ArgumentException("Unknown Asset edit operation.");
+    }
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareAssetWrite(
         string url, string publisher, string signer, JsonObject environment)
     {
         var (package, preset, id) = ResolveAssetWrite(url, publisher, signer, environment);
-        return (input, ct) => WriteAsset(url, package, preset, id, environment, async (output, token) =>
-        {
-            await input.CopyToAsync(output, token);
-            return 1;
-        }, ct);
+        return (input, ct) => WriteAsset(url, package, preset, id, environment, (staging, token) =>
+            WriteStream(staging, async (output, token) =>
+            {
+                await input.CopyToAsync(output, token);
+                return 1;
+            }, token), ct);
     }
 
     private (PluginPackage Package, string Preset, string Id) ResolveAssetWrite(
@@ -295,8 +345,16 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         return (package, preset, id);
     }
 
+    private static async Task<int> WriteStream(string staging, Func<Stream, CancellationToken, Task<int>> write, CancellationToken ct)
+    {
+        await using var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+        var changes = await write(output, ct);
+        await output.FlushAsync(ct);
+        return changes;
+    }
+
     private async Task<JsonObject> WriteAsset(string url, PluginPackage package, string preset, string id, JsonObject environment,
-        Func<Stream, CancellationToken, Task<int>> write, CancellationToken ct)
+        Func<string, CancellationToken, Task<int>> write, CancellationToken ct, bool dryRun = false, Action? checkGrant = null)
     {
         var path = WritableAssetPath(package, preset, id);
         var writer = assetWriters[StringComparer.Ordinal.GetHashCode(path) & (assetWriters.Length - 1)];
@@ -308,23 +366,21 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             var staging = path + "." + JsonValues.NewId() + ".tmp";
             try
             {
-                int changes;
-                long length;
-                await using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
-                {
-                    changes = await write(output, ct);
-                    length = output.Length;
-                    if (length > MessageAttachments.MaxAssetBytes) throw new IOException("The edited Asset is too large.");
-                    await output.FlushAsync(ct);
-                }
+                var changes = await write(staging, ct);
+                var length = new FileInfo(staging).Length;
+                if (length > MessageAttachments.MaxAssetBytes) throw new IOException("The edited Asset is too large.");
                 ct.ThrowIfCancellationRequested();
+                checkGrant?.Invoke();
                 whileCurrent(package, preset, () =>
                 {
+                    ct.ThrowIfCancellationRequested();
+                    if (dryRun) return true;
                     File.Move(staging, path, overwrite: true);
                     if (package.Assets?.GetValueOrDefault(id) is { Listenable: true } asset)
                         assetChanged(package, asset, environment, "write", length);
                     return true;
                 });
+                if (dryRun) return new() { ["changes"] = changes };
                 return new() { ["url"] = url, ["changes"] = changes, ["size"] = length };
             }
             finally { File.Delete(staging); }
@@ -332,66 +388,4 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         finally { writer.Release(); }
     }
 
-    private static async Task<int> PatchBytes(Stream input, Stream output, JsonObject args, CancellationToken ct)
-    {
-        var offset = args.GetInt32("offset", -1);
-        if (offset < 0) throw new ArgumentException("Provide a nonnegative byte offset.");
-        byte[] Hex(string key)
-        {
-            if (args[key] is not JsonValue scalar || !scalar.TryGetValue<string>(out var text) || text.Length > 48000)
-                throw new ArgumentException("Provide old_hex and new_hex as HEX strings up to 48,000 characters.");
-            return text.Length == 0 ? [] : AssetGrep.ParseHex(text);
-        }
-        var expected = Hex("old_hex");
-        var replacement = Hex("new_hex");
-        if (expected.AsSpan().SequenceEqual(replacement)) throw new ArgumentException("The patch makes no changes.");
-        var buffer = new byte[65536];
-        while (offset > 0)
-        {
-            var count = await input.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, offset)), ct);
-            if (count == 0) throw new ArgumentException("The byte offset is outside this Asset.");
-            await output.WriteAsync(buffer.AsMemory(0, count), ct);
-            offset -= count;
-        }
-        var current = new byte[expected.Length];
-        await input.ReadExactlyAsync(current, ct);
-        if (!current.AsSpan().SequenceEqual(expected)) throw new InvalidOperationException("The bytes at offset do not match old_hex.");
-        await output.WriteAsync(replacement, ct);
-        await input.CopyToAsync(output, ct);
-        return 1;
-    }
-
-    private static async Task<int> EditText(Stream input, Stream output, JsonObject args, CancellationToken ct)
-    {
-        if (args["old_string"] is not JsonValue before || !before.TryGetValue<string>(out var old) || old.Length == 0 ||
-            args["new_string"] is not JsonValue after || !after.TryGetValue<string>(out var replacement) || old == replacement)
-            throw new ArgumentException("Provide different old_string and new_string values.");
-        const int max = 8 * 1024 * 1024;
-        using var source = new MemoryStream();
-        var buffer = new byte[65536];
-        while (await input.ReadAsync(buffer.AsMemory(), ct) is > 0 and var count)
-        {
-            if (source.Length + count > max) throw new IOException("Use bin_patch for Assets larger than 8 MiB.");
-            source.Write(buffer, 0, count);
-        }
-        var bytes = source.GetBuffer().AsSpan(0, (int)source.Length);
-        var (encoding, bom) = AssetText.Resolve(bytes, args);
-        var text = encoding.GetString(bytes[bom..]);
-        var changes = 0;
-        for (var next = 0; ; changes++)
-        {
-            var index = text.IndexOf(old, next, StringComparison.Ordinal);
-            if (index < 0) break;
-            next = index + old.Length;
-            if ((long)text.Length + (changes + 1) * (long)(replacement.Length - old.Length) > max)
-                throw new IOException("The text edit would exceed 8 MiB.");
-        }
-        if (changes == 0 || changes > 1 && !args.GetBoolean("replace_all"))
-            throw new InvalidOperationException(changes == 0 ? "old_string was not found." : "old_string is ambiguous. Add context or use replace_all.");
-        var edited = encoding.GetBytes(text.Replace(old, replacement, StringComparison.Ordinal));
-        if (edited.Length + bom > max) throw new IOException("The text edit would exceed 8 MiB.");
-        await output.WriteAsync(source.GetBuffer().AsMemory(0, bom), ct);
-        await output.WriteAsync(edited, ct);
-        return changes;
-    }
 }

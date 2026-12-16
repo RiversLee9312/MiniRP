@@ -68,7 +68,7 @@ internal fun ModelSettingsSheet(
         ) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Symbol("smart_toy") },
+                leadingContent = { Symbol("model_training") },
                 overlineContent = { Text(provider.name) },
                 supportingContent = if (model.choice.id == model.choice.name) null else ({
                     SelectionContainer { Text(model.choice.id) }

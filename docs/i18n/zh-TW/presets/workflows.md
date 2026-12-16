@@ -21,9 +21,9 @@
 在預設對話裡告訴 PresetAgent 日期應該怎樣變化。例如「跟隨現實日期」，或「從 2032 年 2 月 29 日開始，每次結束一幕由外掛推進一天」。PresetAgent 用 `date_mode` 儲存日期來源及新 Room 的起始日期。
 
 - **真實日期**隨裝置本地日曆更新，是新預設的預設值。
-- **由外掛推進**時，每個 Room 儲存自己的日期。外掛透過 Harness 讀寫日期。關閉並重開 Room、分支、匯出存檔和再匯入都會保留對應的時間線。舊預設的模擬日期會沿用。
+- **由外掛推進**時，每個 Room 儲存自己的日期。外掛透過 `sessions` Library 的 `worldDate` 檢視讀寫日期。關閉並重開 Room、分支、匯出存檔和再匯入都會保留對應的時間線。舊預設的模擬日期會沿用。
 
-需要手動改日期時，向 EnvAgent 指定日期。它透過 `world-state` Skill 的 `set_date` 工具設定目前 Room，格式為 `YYYY-MM-DD`。真實日期模式下，這次手動覆蓋持續到下一個本地日期。委派搜尋時，EnvAgent 和 SearchAgent 持有世界日期，ChatAgent 的 `{date}` 仍指現實日期。需要告訴角色世界日期時，可由外掛 Skill 或 EnvAgent 通知。
+需要手動改日期時，向 EnvAgent 指定日期。它透過 `world` Library 的 `sim_date` 欄位設定目前 Room，格式為 `YYYY-MM-DD`。真實日期模式下，這次手動覆蓋持續到下一個本地日期。委派搜尋時，EnvAgent 和 SearchAgent 持有世界日期，ChatAgent 的 `{date}` 仍指現實日期。需要告訴角色世界日期時，可由外掛 Skill 或 EnvAgent 通知。
 
 <a id="topic-4"></a>
 

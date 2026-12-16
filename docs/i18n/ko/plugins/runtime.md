@@ -40,7 +40,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 매니페스트
 
-`manifest.library`는 ZIP 루트에 있는 UTF-8 읽기 전용 파일이며 패키지 서명에 포함됩니다. 전체 예시는 [예제 매니페스트](../../../../examples/stream-assets/plugin/manifest.library)를 참고하세요.
+`manifest.library`는 ZIP 루트에 있는 UTF-8 읽기 전용 파일이며 패키지 서명에 포함됩니다. 전체 예시는 [예제 매니페스트](../../../../examples/stream-assets/plugin/manifest.jsonl)를 참고하세요.
 
 | 필드 | 타입 및 의미 |
 | --- | --- |
@@ -72,7 +72,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 플러그인 관리에서 프리셋 범위를 설정합니다. 서드파티 플러그인은 기본적으로 모든 프리셋에 적용되며 선택한 프리셋만 허용하거나 제외할 수 있습니다. 선택한 프리셋만 허용하면 프리셋 컨텍스트가 없는 이벤트도 건너뜁니다. 제외 모드에서는 컨텍스트가 없는 이벤트를 받습니다. 내장 플러그인은 항상 전역입니다. 설정은 호스트가 저장하며 서명 패키지와 그 `manifest.library`는 읽기 전용입니다.
 
-범위는 이벤트, 스킬, 첨부, 설정 및 URL로 호출하는 Hook과 Asset에 적용됩니다. Harness API에서 프리셋을 지정하면 대상 프리셋도 확인합니다. `harness.listPresets()`는 범위에 맞춰 페이징합니다. 프리셋을 삭제해도 범위가 자동으로 넓어지지 않습니다.
+범위는 이벤트, 스킬, 첨부, 설정 및 URL로 호출하는 Hook과 Asset에 적용됩니다. Harness API에서 프리셋을 지정하면 대상 프리셋도 확인합니다. `api.Storage.getLibrary("sessions", {view: "presets"})`는 범위에 맞춰 페이징합니다. 프리셋을 삭제해도 범위가 자동으로 넓어지지 않습니다.
 
 <a id="topic-5"></a>
 
@@ -88,7 +88,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 }
 ```
 
-호스트는 군상극 방을 열 때 현재 프리셋에 적용되는 활성 플러그인의 매니페스트를 읽습니다. 방에 있는 인물만 포함하고 여러 플러그인에 선언된 동일 인물의 상한을 더합니다. 인물은 `room_progress({progress})`로 이번 턴 자신의 진행도만 보고하며 값은 그대로이거나 증가해야 합니다. 최댓값을 보고하면 준비가 끝납니다. 최댓값을 선언하지 않은 인물은 `room_progress({percent})`로 최대 100까지 보고합니다. 진행 상황을 언제 보고할지는 각 인물이 결정합니다. 프리셋에 도입 지침이 있으면 도입을 끝낸 뒤 최댓값을 보고합니다. 방 진행도는 보고값의 합을 인물별 최댓값의 합으로 나눈 값입니다. 예제에서 Ada가 3, Bryn이 5를 보고하면 방 진행도는 `(3 + 5) / 17`입니다.
+호스트는 군상극 방을 열 때 현재 프리셋에 적용되는 활성 플러그인의 매니페스트를 읽습니다. 방에 있는 인물만 포함하고 여러 플러그인에 선언된 동일 인물의 상한을 더합니다. 인물은 `api.RoomLoading.roomProgress({progress})`로 이번 턴 자신의 진행도만 보고하며 값은 그대로이거나 증가해야 합니다. 최댓값을 보고하면 준비가 끝납니다. 최댓값을 선언하지 않은 인물은 `api.RoomLoading.roomProgress({percent})`로 최대 100까지 보고합니다. 진행 상황을 언제 보고할지는 각 인물이 결정합니다. 프리셋에 도입 지침이 있으면 도입을 끝낸 뒤 최댓값을 보고합니다. 방 진행도는 보고값의 합을 인물별 최댓값의 합으로 나눈 값입니다. 예제에서 Ada가 3, Bryn이 5를 보고하면 방 진행도는 `(3 + 5) / 17`입니다.
 
 유효한 선언이 있어도 선언되지 않은 인물은 준비 완료를 확인합니다. 모든 인물의 준비와 도입이 끝나면 방이 열립니다. 일치하는 선언이 없으면 인물과 도입을 각각 같은 비중으로 계산합니다.
 
@@ -96,7 +96,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 현지화
 
-매니페스트에 원문을 남기고 번역을 `i18n.locales`에 둡니다. 각 항목은 대소문자를 구분하는 RFC 6901 JSON Pointer를 사용하며 배열은 0부터 시작합니다. 경로 구간의 슬래시는 `~1`, 물결표는 `~0`로 표기합니다. 아래는 [방 당번 상태 예제](../../../../examples/room-status/plugin/manifest.library)의 일부입니다.
+매니페스트에 원문을 남기고 번역을 `i18n.locales`에 둡니다. 각 항목은 대소문자를 구분하는 RFC 6901 JSON Pointer를 사용하며 배열은 0부터 시작합니다. 경로 구간의 슬래시는 `~1`, 물결표는 `~0`로 표기합니다. 아래는 [방 당번 상태 예제](../../../../examples/room-status/plugin/manifest.jsonl)의 일부입니다.
 
 ```json
 {

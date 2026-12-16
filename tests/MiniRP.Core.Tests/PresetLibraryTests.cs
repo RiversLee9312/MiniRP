@@ -6,6 +6,48 @@ namespace MiniRP.Core.Tests;
 public sealed class PresetLibraryTests
 {
     [TestMethod]
+    public async Task DamagedPreferredPresetAndInvalidAssignmentDoNotBlockUpgradeOrStartup()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var root = directory.FullName;
+            var world = new Workspace(root, seedDefaultPreset: false);
+            var broken = WorkspaceIds.New();
+            var duplicate = WorkspaceIds.New();
+            var valid = WorkspaceIds.New();
+            var library = PresetLibrary.Location(root, broken);
+            File.WriteAllBytes(library, new byte[4096]);
+            string Legacy(string id) => Path.ChangeExtension(PresetLibrary.Location(root, id), ".json");
+            File.WriteAllText(Legacy(duplicate), """{"name":"x","name":"y"}""");
+            var url = "minirp://assets/minirp.preset/agent-" + valid.Replace("-", "") + "-preset";
+            var doc = new JsonObject
+            {
+                ["id"] = valid, ["name"] = "Legacy",
+                ["agentTemplates"] = new JsonObject { ["preset"] = url },
+                ["agentTemplateAssets"] = new JsonObject { [url] = new JsonObject { ["role"] = "preset" } }
+            };
+            File.WriteAllText(Legacy(valid), doc.ToJsonString());
+            await using var engine = new Engine(root, false, TimeProvider.System, broken);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            JsonObject? ready;
+            while ((ready = engine.Poll().OfType<JsonObject>().SingleOrDefault(item => item.GetString("kind") == "ready")) is null)
+                await Task.Delay(10, timeout.Token);
+            Assert.AreEqual(valid, ready.GetString("preset"));
+            Assert.IsTrue(ready.GetBoolean("upgrade_required"));
+            Assert.HasCount(1, world.Presets());
+            world.UsePreset(valid);
+            foreach (var role in new[] { "preset", "plugin" })
+                Assert.AreEqual(AgentTemplate.BaseUrl(role),
+                    (await AgentTemplate.Assigned(role, world, world.Config, null, default)).Url);
+            Assert.AreEqual(url, world.Config.GetObject("agentTemplates").GetString("preset"));
+            Assert.IsFalse(File.Exists(PresetLibrary.Location(root, duplicate)));
+            Assert.AreEqual(4096L, new FileInfo(library).Length);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
     public void PreferredPresetLoadsBeforeFallbackWithoutMigratingUnrelatedData()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -55,6 +97,38 @@ public sealed class PresetLibraryTests
             Assert.IsFalse(File.Exists(path));
             Assert.IsFalse(File.Exists(legacy));
             Assert.HasCount(0, restored.Presets());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
+    public void DamagedLegacyPresetsRemainRetryableAndNeverReplaceAnUpgradedLibrary()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var root = directory.FullName;
+            _ = new Workspace(root, seedDefaultPreset: false);
+            var id = WorkspaceIds.New();
+            var location = PresetLibrary.Location(root, id);
+            var legacy = Path.ChangeExtension(location, ".json");
+            var value = new JsonObject { ["id"] = id, ["name"] = "旧预设 🌍", ["unknown"] = new JsonArray(1, 2, 3) };
+            var document = value.ToJsonString();
+            var random = new Random(1499);
+            var malformed = Enumerable.Range(0, 32).Select(_ => document[..random.Next(document.Length)])
+                .Concat(["null", "[]", """{"id":"../other"}""", """{"id":42}""", new string('[', 128)]);
+            foreach (var invalid in malformed)
+            {
+                AtomicFile.Write(legacy, invalid);
+                try { PresetLibrary.Read(root, id); Assert.Fail("Invalid preset was published."); }
+                catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException) { }
+                Assert.IsFalse(File.Exists(location));
+                Assert.AreEqual(invalid, AtomicFile.Read(legacy));
+            }
+            AtomicFile.Write(legacy, document);
+            Assert.IsTrue(JsonNode.DeepEquals(value, PresetLibrary.Read(root, id)));
+            AtomicFile.Write(legacy, "{");
+            Assert.IsTrue(JsonNode.DeepEquals(value, PresetLibrary.Read(root, id)));
         }
         finally { directory.Delete(true); }
     }

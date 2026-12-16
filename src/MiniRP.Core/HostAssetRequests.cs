@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 internal sealed class HostAssetRequests(PluginRuntime plugins, DisplayAssetRegistry displayAssets,
-    Func<Workspace> currentWorkspace, Func<string, JsonObject> environment, Action<JsonObject> emit, CancellationToken stopping)
+    Func<Workspace> currentWorkspace, Func<string, JsonObject> environment, Action<JsonObject> emit, CancellationToken stopping,
+    Func<JsonObject, Task<JsonObject>> openChatAvatar)
 {
     public async Task Read(JsonObject command)
     {
@@ -12,6 +13,9 @@ internal sealed class HostAssetRequests(PluginRuntime plugins, DisplayAssetRegis
         {
             switch (command.GetString("op"))
             {
+                case "chat_avatar_open":
+                    response["result"] = await openChatAvatar(command);
+                    break;
                 case "preset_avatar_open":
                     response["result"] = PresetAvatars.Open(currentWorkspace(), plugins, command.GetString("preset"),
                         command.GetString("participant"), command.GetString("url"));

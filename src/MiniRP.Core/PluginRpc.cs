@@ -13,6 +13,9 @@ internal static class PluginRpc
         return (package, PluginPackage.Identifier(service));
     }
 
+    private static bool PublicName(string name) => name.Length > 0 && char.IsAsciiLetterLower(name[0]) &&
+        name.All(char.IsAsciiLetterOrDigit) && name is not ("then" or "constructor" or "prototype");
+
     internal static void Validate(JsonObject manifest)
     {
         var actions = manifest.GetObject("actions");
@@ -41,7 +44,7 @@ internal static class PluginRpc
                 PluginPackage.Identifier(PluginSkillExports.EventId(name));
                 if (source is not JsonObject hook || hook.Any(field => field.Key is not ("signature" or "description" or "data")) ||
                     hook.GetString("signature").Length is 0 or > 4096 ||
-                    name is "then" or "constructor" or "prototype" or "__proto__")
+                    !PublicName(name) || name == "hooks" || methods.ContainsKey(name))
                     throw new InvalidDataException("Expected a readonly Hook event source.");
                 if (hook.ContainsKey("data"))
                 {
@@ -51,9 +54,9 @@ internal static class PluginRpc
             foreach (var (name, method) in methods)
             {
                 PluginPackage.Handler(name);
-                if (name is "hooks" or "then" or "constructor" or "prototype" or "__proto__" ||
+                if (!PublicName(name) || name == "hooks" || name.Length > 48 ||
                     method.GetString("signature").Length is 0 or > 4096 ||
-                    method.GetObject("parameters").GetString("type") != "object")
+                    method.GetObject("parameters").GetString("type") != "object" || method.GetObject("parameters").ContainsKey("format"))
                     throw new InvalidDataException("Invalid RPC method.");
                 Schema(method.GetObject("parameters"), 0);
                 Schema(method.GetObject("returns"), 0);
@@ -64,15 +67,20 @@ internal static class PluginRpc
 
     internal static void ValidateAccess(JsonObject access)
     {
-        if (access.Count == 0 || access.Any(item => item.Key is not ("agents" or "plugins") ||
-            item.Value is not JsonArray { Count: > 0 }))
+        if ((!access.ContainsKey("agents") && !access.ContainsKey("plugins")) ||
+            access.Any(item => item.Key switch
+            {
+                "agents" or "plugins" => item.Value is not JsonArray { Count: > 0 },
+                "visibility" => JsonValues.GetText(item.Value) is not ("private" or "protected" or "public"),
+                _ => true
+            }))
             throw new InvalidDataException("Each Skill requires an explicit caller policy.");
         foreach (var role in access.GetArray("agents"))
             if (!AgentTemplate.Roles.Contains(JsonValues.GetText(role)))
                 throw new InvalidDataException("Unsupported Agent role.");
         foreach (var plugin in access.GetArray("plugins"))
         {
-            if (plugin is JsonValue && JsonValues.GetText(plugin) is "*" or "same-signer") continue;
+            if (plugin is JsonValue && JsonValues.GetText(plugin) is "*" or "same-signer" or "private" or "protected" or "public") continue;
             if (plugin is not JsonObject { Count: 2 }) throw new InvalidDataException("Expected a signed plugin identity.");
             PluginPackage.PackageIdentifier(plugin.GetString("packageName"));
             var signer = plugin.GetString("signer");
@@ -81,16 +89,61 @@ internal static class PluginRpc
         }
     }
 
-    private static void Schema(JsonObject schema, int depth)
+    internal static void Schema(JsonObject schema, int depth)
     {
         if (depth > 12) throw new InvalidDataException("RPC schema is too deep.");
-        switch (schema.GetString("type"))
+        var type = schema.GetString("type");
+        if (schema.ContainsKey("oneOf"))
         {
-            case "string" or "number" or "boolean" or "null": return;
+            if (type != "object" || schema.Count != 2 || schema["oneOf"] is not JsonArray { Count: >= 2 and <= 32 } alternatives)
+                throw new InvalidDataException("Expected 2 to 32 RPC object variants.");
+            var variants = alternatives.Select(item => item is JsonObject branch && branch.GetString("type") == "object" &&
+                !branch.ContainsKey("oneOf") && !branch.ContainsKey("format") ? branch : throw new InvalidDataException("Expected a closed RPC object.")).ToArray();
+            foreach (var variant in variants) Schema(variant, depth + 1);
+            var tagged = variants[0].GetArray("required").Select(item => JsonValues.GetText(item)).Any(field =>
+            {
+                var values = new List<JsonNode>();
+                foreach (var variant in variants)
+                {
+                    if (!variant.GetArray("required").Any(key => JsonValues.GetText(key) == field) ||
+                        variant.GetObject("properties").GetObject(field)["const"] is not { } tag ||
+                        values.Any(value => JsonNode.DeepEquals(value, tag))) return false;
+                    values.Add(tag);
+                }
+                return true;
+            });
+            if (!tagged && !variants.All(branch => branch.GetArray("required").Any(field =>
+                variants.All(peer => peer == branch || !peer.GetObject("properties").ContainsKey(JsonValues.GetText(field))))))
+                throw new InvalidDataException("RPC variants require distinct literal tags or mutually exclusive required fields.");
+            return;
+        }
+        if (schema.ContainsKey("const") && (type is not ("string" or "number" or "boolean") ||
+            !ToolArguments.Matches(schema["const"], type))) throw new InvalidDataException("Invalid RPC literal.");
+        if (schema.GetString("format") is "blob" or "bytes" or "buffer")
+        {
+            if (type != "object" || schema.Count != 2) throw new InvalidDataException("Invalid RPC binary format.");
+            return;
+        }
+        if (schema.ContainsKey("format") && (type != "string" ||
+            schema.GetString("format") is not ("asset-url" or "container-url" or "path-url")))
+            throw new InvalidDataException("Invalid RPC format.");
+        var size = type switch
+        {
+            "array" => 2,
+            "object" => 4,
+            _ => 1 + (schema.ContainsKey("format") ? 1 : 0) + (schema.ContainsKey("const") ? 1 : 0)
+        };
+        if (schema.Count != size) throw new InvalidDataException("Unexpected RPC schema fields.");
+        switch (type)
+        {
+            case "string" or "number" or "integer" or "boolean" or "null": return;
             case "array": Schema(schema.GetObject("items"), depth + 1); return;
             case "object":
-                if (schema["properties"] is not JsonObject fields || schema["required"] is not JsonArray required ||
-                    schema.GetBoolean("additionalProperties", true) || required.Any(n => !fields.ContainsKey(JsonValues.GetText(n))))
+                if (schema["properties"] is not JsonObject fields || fields.Any(f => !PublicName(f.Key)) ||
+                    schema["required"] is not JsonArray required ||
+                    schema.GetBoolean("additionalProperties", true) ||
+                    required.Any(n => n?.GetValueKind() != System.Text.Json.JsonValueKind.String || !fields.ContainsKey(JsonValues.GetText(n))) ||
+                    required.Select(n => JsonValues.GetText(n)).Distinct(StringComparer.Ordinal).Count() != required.Count)
                     throw new InvalidDataException("Invalid RPC fields.");
                 foreach (var (_, child) in fields)
                     Schema(child as JsonObject ?? throw new InvalidDataException("Invalid RPC field."), depth + 1);
@@ -99,12 +152,33 @@ internal static class PluginRpc
         }
     }
 
-    internal static bool AllowsAgent(JsonObject access, string role) =>
-        access.GetArray("agents").Any(item => JsonValues.GetText(item) == role);
+    internal static bool AllowsAgent(JsonObject access, string role, PluginPackage? owner = null,
+        PrincipalGroup? creator = null)
+    {
+        if (!access.GetArray("agents").Any(item => JsonValues.GetText(item) == role)) return false;
+        if (!access.ContainsKey("visibility")) return true;
+        return access.GetString("visibility") switch
+        {
+            "public" => true,
+            "protected" => owner is not null && (owner.Signed || owner.BuiltIn) &&
+                creator is { } group && group != PrincipalGroup.Host && group == PrincipalGroup.Plugin(owner),
+            _ => false
+        };
+    }
 
     internal static bool AllowsPlugin(JsonObject access, PluginPackage caller, PluginPackage target) =>
-        caller.Signed && target.Signed && access.GetArray("plugins").Any(entry => entry is JsonValue
-            ? JsonValues.GetText(entry) switch { "*" => true, "same-signer" => caller.Signer == target.Signer, _ => false }
+        caller.Signed && target.Signed &&
+        (!access.ContainsKey("visibility") || PrincipalAccess.Plugin(target).Allows(access.GetString("visibility"), PrincipalAccess.Plugin(caller))) &&
+        access.GetArray("plugins").Any(entry => entry is JsonValue
+            ? JsonValues.GetText(entry) switch
+            {
+                "*" => true,
+                "private" or "protected" or "public" => PrincipalAccess.Plugin(target)
+                    .Allows(JsonValues.GetText(entry), PrincipalAccess.Plugin(caller)),
+                "same-signer" => caller.Signer == target.Signer &&
+                    (caller.GroupId == target.GroupId || !caller.Manifest.ContainsKey("groupId") && !target.Manifest.ContainsKey("groupId")),
+                _ => false
+            }
             : entry.GetString("packageName") == caller.PackageName &&
                 entry.GetString("signer").Equals(caller.Signer, StringComparison.OrdinalIgnoreCase));
 }
@@ -123,23 +197,45 @@ internal sealed partial class PluginRuntime
         return result;
     }
 
+    // Only the trusted Agent projection can supply these turn-local capabilities.
+    private sealed record AgentProjection(string Id, JsonArray Methods,
+        Func<AssetContent, string, CancellationToken, Task<JsonObject>>? Present,
+        AgentAssets.ResearchScope? Research);
+
     private async Task<JsonNode?> CallService(PluginPackage target, string service, string method, JsonObject input,
-        JsonObject environment, Invocation? caller, string? agent, CancellationToken ct, AgentWorkspace? workspace, AgentAssets? assets = null)
+        JsonObject environment, Invocation? caller, string? agent, CancellationToken ct, AgentWorkspace? workspace, AgentAssets? assets = null,
+        AgentProjection? projection = null)
     {
+        ct.ThrowIfCancellationRequested();
         var preset = environment.GetString("preset");
         RequireScope(target, preset);
         var declaration = target.Manifest.GetObject("actions").GetObject("services").GetObject(service);
         var skill = PluginSkillExports.Service(target, service) ?? throw new UnauthorizedAccessException("Action unavailable.");
         var access = skill.GetObject("access");
-        var permitted = caller is null ? agent is not null && PluginRpc.AllowsAgent(access, agent)
+        var permitted = caller is null ? agent is not null && PluginRpc.AllowsAgent(access, agent, target, HarnessExecution.AgentGroup)
             : PluginRpc.AllowsPlugin(access, caller.Package, target);
-        if (!permitted || declaration.GetObject("methods")[method] is not JsonObject contract)
+        if (!permitted || declaration.GetObject("methods")[method] is not JsonObject endpoint ||
+            target.BuiltIn != (projection is not null) || projection is not null &&
+            (caller is not null || !projection.Methods.Any(item => item.GetObject("function").GetString("name") == method)))
             throw new UnauthorizedAccessException("Action unavailable.");
         var chain = caller?.RpcChain ?? (caller is null ? [] : new[] { caller.Package.StorageKey });
         if (chain.Length >= 16 || chain.Contains(target.StorageKey)) throw new InvalidOperationException("Recursive Action call.");
+        var upstream = caller?.Execution ?? HarnessExecution.Current ??
+            HarnessExecution.Agent(JsonValues.Serialize(new JsonArray(preset, environment.GetString("room"), environment.GetString("chat"), agent)), agent!);
+        if (projection is not null && endpoint.GetString("hostAction") is { Length: > 0 } operation)
+        {
+            var native = new Invocation(target, operation, new(), environment, SkillSource: service, Upstream: upstream);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var lease = TrackInvocation(native, cancellation);
+            using var scope = native.Execution.Enter(cancellation.Token);
+            return await InvokeHarnessAction(target, service, operation, native.Environment, input, cancellation.Token);
+        }
+        var contract = projection is null ? endpoint : BaseGuides.Value[service].Methods[method];
         ToolArguments.Validate(input, contract.GetObject("parameters"));
-        var evt = new JsonObject { ["name"] = "actions.call", ["method"] = method,
-            ["sender"] = caller?.Package.PackageName, ["agent"] = agent, ["arguments"] = input.DeepClone() };
+        var evt = projection is null
+            ? new JsonObject { ["name"] = "actions.call", ["method"] = method }
+            : new JsonObject { ["name"] = "skill.tool", ["skill"] = projection.Id, ["tool"] = method };
+        evt["arguments"] = input.DeepClone();
         var supplied = assets?.SuppliedUrls(input);
         var receives = agent is not null && skill.GetArray("assetResults").Any(item => JsonValues.GetText(item) == method);
         var captured = new HashSet<string>(StringComparer.Ordinal);
@@ -155,10 +251,23 @@ internal sealed partial class PluginRuntime
             return result;
         }
 
-        var result = await Invoke(new(target, method, evt, (JsonObject)environment.DeepClone(),
-            Workspace: workspace, RpcService: service, RpcChain: [.. chain, target.StorageKey],
-            Output: assets?.Output, ReceiveAssets: receives ? Receive : null, OpenSuppliedAsset: (url, options) =>
-                supplied?.Contains(url) == true ? assets!.Open(url, options) : null), ct);
+        AssetContent? OpenSupplied(string url, JsonObject options)
+        {
+            var content = supplied?.Contains(url) == true ? assets!.Open(url, options) :
+                projection?.Present is not null ? assets?.Development?.OpenPublicAsset(url, options) : null;
+            if (content is null || projection?.Present is null || !input.ContainsKey("mime") ||
+                !contract.GetObject("parameters").GetObject("properties").ContainsKey("mime")) return content;
+            // A type override affects only this invocation's authorized handle.
+            return content with { MimeType = MessageAttachments.Mime(input) };
+        }
+
+        var handler = projection is null ? method : target.Bind(endpoint.GetString("handler"));
+        var result = await Invoke(new(target, handler, evt, (JsonObject)environment.DeepClone(),
+            Upstream: upstream, SkillSource: projection is null ? null : service,
+            PresentAsset: projection?.Present, Research: projection?.Research,
+            Workspace: workspace, AssetOwner: caller?.Package, RpcService: projection is null ? service : null,
+            RpcChain: [.. chain, target.StorageKey], Output: assets?.Output, ReceiveAssets: receives ? Receive : null,
+            OpenSuppliedAsset: OpenSupplied), ct);
         RequireScope(target, preset);
         ToolArguments.ValidateResult(result, contract.GetObject("returns"));
         return result;

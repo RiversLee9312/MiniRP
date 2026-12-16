@@ -10,6 +10,8 @@
 
 ## Actions & Hooks
 
+公開結果には camelCase を使います。`api.Text.read` の `nextOffset` が `null` になるまで、その値を次の開始位置に指定します。`api.Pdf.renderPage` は元の寸法を `sourceWidth` と `sourceHeight` で返します。`api.Actions.publishOutput` は長い出力に対して `assetUrl` を返します。Code Mode の `api.Skills.inspect` は `displayName` を返します。
+
 プラグイン専用の場合も、ドキュメント付きの Skill を通じて TypeScript サービスを公開します。Stub は Promise を返すメソッドと、イベントの発生源となる読み取り専用の Hook を持ちます。ローカルハンドラーは非公開です。ホストは呼び出し時と配信時に権限を確認します。
 
 イベントを発行できるのは所有者だけです。購読側は `actions.subscriptions` で URL を自分のハンドラーに対応付けます。通知には名前付きの Asset URL を 16 件まで含められます。結果とエラーはメソッドの Promise で受け取ります。
@@ -21,20 +23,22 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: AsyncIterable<number>
 }
-const reports = api.actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
 const latest = await reports.ready.current()
-const state = api.hooks.stateFlow(reports.ready)
-const events = api.hooks.sharedFlow(reports.ready)
+const state = api.Hooks.stateFlow(reports.ready)
+const events = api.Hooks.sharedFlow(reports.ready)
 ```
 
 [Skills](skills-settings.md) · [API](README.md) · [SDK](../../../../sdk/javascript/index.d.ts)
+
+送信元または受信側がプリセットへのアクセス権を失うと、そのプリセットの配信待ちイベントは取り消されます。権限を戻しても過去のイベントは再送されません。エージェントは対象のプラグインの Hook を再購読してください。他の許可済みプリセットの購読は続きます。
 
 <a id="topic-3"></a>
 
 ### 長いツール出力
 
-ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`exec` の最終結果がモデルの予算を超えると、プレビューを返します。Asset にアクセスできるセッションには、`assets` で検索できる完全な結果の URL も返します。JSON の結果は返す前に 8 MiB 以下に絞り込んでください。
+ページ本文やログをタイトル、終了コード、出典 URL と一緒に返せます。Code Mode スクリプトは結果全体を受け取り、返す前に絞り込みや結合ができます。`exec` の最終結果がモデルの予算を超えると、プレビューを返します。Asset にアクセスできるセッションには、`api.Ripgrep.search` で検索できる完全な結果の URL も返します。JSON の結果は返す前に 8 MiB 以下に絞り込んでください。
 
 ```js
 return {
@@ -43,17 +47,19 @@ return {
 };
 ```
 
-バックグラウンド操作は許可済みの出力 Asset URL と `db_key` を先に返せます。`running`、`failed`、`success` で状態を示し、出力を書き終えてから更新します。エージェントは `db_watch` でキーを購読し、`db_read` で現在の状態を読みます。プラグイン独自の進捗は Skill の `stateEntries` に項目を宣言すると監視可能な会話 DB の投影が得られます。
+バックグラウンド操作は許可済みの出力 Asset URL と `db_key` を先に返せます。`running`、`failed`、`success` で状態を示し、出力を書き終えてから更新します。エージェントは `api.Hooks.watch({key})` でキーを購読し、`api.Library.openDB(info.stateLibrary)` で現在の状態を読みます。プラグイン独自の進捗は Skill の `stateEntries` に項目を宣言すると監視可能な会話 DB の投影が得られます。
 
 <a id="topic-4"></a>
 
 ## Assets
 
+`api.Ripgrep.search` と `api.Ripgrep.replace` では、テキストの `string`、バイト列の `blob`、許可された AssetURL の `asset`、ファイルまたはディレクトリの PathURL の `path` から 1 つだけ指定します。`before` と `after` は一致範囲全体の前後の行数です。`edits` には結果の `path`、`version`、終端を含まない範囲をそのまま使います。位置の単位は UTF-16 コード単位またはバイトです。`.library` では `store`、`key`、`pointer` も保持し、許可されたレコードだけを編集してください。`dryRun: true` で確認できます。変更はファイルごとに確定します。
+
 Asset URL は `minirp://assets/<packageName>/<id>` です。マニフェストの各項目に `id`、`type`、`mimeType` と任意の `accessibility` を指定します。
 
 - `type: "file"` には ZIP 内の `path` を指定します。ホストは検証済みのエントリを読み、URL をファイルパスとして解釈しません。パスは ASCII 英数字、ピリオド、ハイフン、アンダースコア、区切りの `/` のみで、各セグメントは空にできません。
 - `type: "dynamic"` は自パッケージの Actions `handler` URL です。ハンドラーが受け取る `asset.requested` には `url`、`request`（読み取り引数）、`sender`（呼び出し元パッケージまたはホストの `null`）、添付プレビュー時の `attachment` が入ります。`Uint8Array`、`ReadableStream<Uint8Array>`、またはそれらの Promise を返します。
-- 既定の `private` は所有プラグインとホストのみがアクセスできます。`protected` は同一の X.509 証明書で署名したパッケージにも許可し、`public` は他のプラグインも読み取れます。同じパッケージ名、証明書サブジェクト、公開鍵では同じ証明書フィンガープリントの検証を代替できません。
+- 既定の `private` は所有プラグインとホストのみです。`protected` には有効な `groupId` と検証済み X.509 証明書フィンガープリントの両方の一致が必要です。`public` は他のプラグインの読み取りを許可します。パッケージ名、証明書主体、公開鍵の一致は指紋検証の代わりになりません。
 
 <a id="topic-5"></a>
 
@@ -81,7 +87,7 @@ Asset 宣言で `listenable: true` を設定し、`changeEvent` を自パッケ�
 }
 ```
 
-書き込み可能な Asset の新しい版を正常にコミットすると、ホストが `asset.changed` を配信します。動的 Asset の所有者はデータ更新後に `await api.assets.notifyChanged(api.assets.url("summary"))` を呼べます。手動通知は宣言済みの動的 Asset に限り、このイベントソースのイベントはホストが生成します。
+書き込み可能な Asset の新しい版を正常にコミットすると、ホストが `asset.changed` を配信します。動的 Asset の所有者はデータ更新後に `await api.Assets.notifyChanged(api.Assets.url("summary"))` を呼べます。手動通知は宣言済みの動的 Asset に限り、このイベントソースのイベントはホストが生成します。
 
 Action は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取ります。書き込みの理由は `write` で、新しい内容の `size` を伴います。動的通知の理由は `invalidate` です。イベントに含まれる URL は該当プリセットの最新内容に解決されます。変更時のプリセットと言語で、そのプリセットの読み取り権限を持つ購読者だけに配信します。有界キューが満杯ならその購読者への通知をスキップします。`notifyChanged` は受理された購読者数を返します。
 
@@ -100,20 +106,20 @@ Action は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取�
 ```js
 globalThis.handlers = {
     summary(_event, api) {
-        return api.text.encode("Ready");
+        return api.Text.encode("Ready");
     },
 };
 ```
 
-公開後、担当の PluginAgent が `assets` を有効化し、`grep` で `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。プロジェクトの自己検査から利用できるのは、このプロジェクトがインストールした公開リソースだけです。
+公開後、担当の PluginAgent が `assets` を有効化し、`api.Ripgrep.search` で `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。プロジェクトの自己検査から利用できるのは、このプロジェクトがインストールした公開リソースだけです。
 
 | API | 引数と結果 |
 | --- | --- |
-| `assets.url(id)` | 自パッケージのリソース URL を同期生成します。ID の構文が不正なら例外を送出します。 |
-| `assets.open(url, options?)` | `{mimeType, length, body}` を返します。長さが不明なら `null`、`body` は WHATWG 読み取り可能バイトストリームです。既定 reader、BYOB reader、非同期反復、キャンセルに対応し、消費・解放・キャンセルは呼び出し側が行います。 |
-| `assets.read(url, options?)` | `{mimeType, bytes:Uint8Array}` を返します。小さいリソース向けで最大 8 MiB です。それ以上は `open` を使います。 |
+| `api.Assets.url(id)` | 自パッケージのリソース URL を同期生成します。ID の構文が不正なら例外を送出します。 |
+| `api.Assets.open(url, options?)` | `{mimeType, length, body}` を返します。長さが不明なら `null`、`body` は WHATWG 読み取り可能バイトストリームです。既定 reader、BYOB reader、非同期反復、キャンセルに対応し、消費・解放・キャンセルは呼び出し側が行います。 |
+| `api.Assets.read(url, options?)` | `{mimeType, bytes:Uint8Array}` を返します。小さいリソース向けで最大 8 MiB です。それ以上は `open` を使います。 |
 
-エージェントは許可済み Asset URL をスキルのツールに渡せます。この場合 `assets.open` と `assets.read` は今回の引数で渡したワークスペースの添付や他のツールのリソースも開けます。ホストは開く際に元の権限を再確認します。詳細は[スキルの文書](skills-settings.md)にあります。
+エージェントは許可済み Asset URL をスキルのツールに渡せます。この場合 `api.Assets.open` と `api.Assets.read` は今回の引数で渡したワークスペースの添付や他のツールのリソースも開けます。ホストは開く際に元の権限を再確認します。詳細は[スキルの文書](skills-settings.md)にあります。
 
 許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` と `@OpenUrl` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
 
@@ -153,11 +159,11 @@ globalThis.handlers = {
 
 ## リソースの表示と変換
 
-- `api.assets.describe(url)` は許可されたリソースの MIME 型、出所、名前、既知のサイズを返します。
-- `await api.text.encode(text, {encoding?})` は `Uint8Array` を、`await api.text.decode(bytes, {encoding?})` は文字列を返します。`.trim()` などの文字列メソッドを使う前に Promise を待ちます。UTF-8、UTF-16LE、UTF-16BE に対応し、1 回 64 KiB までです。不正な文字列はエラーになります。`await api.text.read(url, {encoding?, offset?, length?})` は添付ハンドラーによる抽出テキストを優先してページ読み取りし、ファイルは BOM でエンコーディングを選べます。
-- `api.media.ffmpeg(command)` · `api.media.ffprobe(command)` · `api.network.curl(command)` — Linux ワークスペースを起動せずにホストで FFmpeg と ffprobe を実行します。引数には許可された Asset URL を使い、入出力を宣言します。
-- `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}` → `{exit_code, stderr, asset_url, written_assets, bytes, output?}`
-- `api.pdf.metadata(url)` はページ数などを調べます。`api.pdf.renderPage(url, {page?})` は 1 起点のページ番号で単一ページを PNG に描画し、`api.pdf.createPage(imageUrl)` は一枚の画像から単一ページ PDF を生成します。
+- `api.Assets.describe(url)` は許可されたリソースの MIME 型、出所、名前、既知のサイズを返します。
+- `await api.Text.encode(text, {encoding?})` は `Uint8Array` を、`await api.Text.decode(bytes, {encoding?})` は文字列を返します。`.trim()` などの文字列メソッドを使う前に Promise を待ちます。UTF-8、UTF-16LE、UTF-16BE に対応し、1 回 64 KiB までです。不正な文字列はエラーになります。`await api.Text.read(url, {encoding?, offset?, length?})` は添付ハンドラーによる抽出テキストを優先してページ読み取りし、ファイルは BOM でエンコーディングを選べます。
+- `api.FFmpeg.run(command)` · `api.FFprobe.run(command)` · `api.Curl.run(command)` — Linux ワークスペースを起動せずにホストで FFmpeg と ffprobe を実行します。引数には許可された Asset URL を使い、入出力を宣言します。
+- `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}` → `{exitCode, stderr?, assetUrl?, writtenAssets, bytes, output?, timedOut?}`
+- `api.Pdf.metadata(url)` はページ数などを調べます。`api.Pdf.renderPage(url, {page?})` は 1 起点のページ番号で単一ページを PNG に描画し、`api.Pdf.createPage(imageUrl)` は一枚の画像から単一ページ PDF を生成します。
 
 言語境界を越す生バイトは一回 64 KiB までで、TypedArray のビュー範囲を保持します。動的生成は 128 MiB、`options` のシリアライズサイズは 8 KiB、1 呼び出しのストリームは 16 本、Asset ネストは 8 段までです。開いたハンドルは未読でも 5 分後に閉じて枠を返します。所有プラグインの更新・削除時はアプリが開いた古いハンドルを取り消します。
 <a id="topic-9"></a>
@@ -166,10 +172,10 @@ globalThis.handlers = {
 
 | API | 権限 | 引数と結果 |
 | --- | --- | --- |
-| `network.curl` | `http` | リクエストごとに宣言済みの HTTP(S) オリジンを 1 つ指定します。自動リダイレクト、プロキシ、ローカルパスは使えません。認証情報は Secrets で扱います。 |
-| `picker.media` | `picker` | `{type?}`。型は `image`、`video`、`both`。Android はシステムの Photo Picker を使用します。 |
-| `picker.file` | `picker` | `{mimeTypes?}`。特定 MIME 型またはワイルドカードを指定できます。Android はシステムの文書選択、デスクトップ対話モードはファイル選択を使います。 |
-| `attachments.open` | 現在の呼び出しのファイル権限 | `{id}` → `assets.open` と同じストリーム構造。ユーザー選択または添付処理イベントで許可されたファイルだけを開けます。MIME は Picker や添付イベントが与えた型に従います。 |
+| `api.Curl.run` | `http` | リクエストごとに宣言済みの HTTP(S) オリジンを 1 つ指定します。自動リダイレクト、プロキシ、ローカルパスは使えません。認証情報は Secrets で扱います。 |
+| `api.Picker.media` | `picker` | `{type?}`。型は `image`、`video`、`both`。Android はシステムの Photo Picker を使用します。 |
+| `api.Picker.file` | `picker` | `{mimeTypes?}`。特定 MIME 型またはワイルドカードを指定できます。Android はシステムの文書選択、デスクトップ対話モードはファイル選択を使います。 |
+| `api.Attachments.open` | 現在の呼び出しのファイル権限 | `{id}` → `api.Assets.open` と同じストリーム構造。ユーザー選択または添付処理イベントで許可されたファイルだけを開けます。MIME は Picker や添付イベントが与えた型に従います。 |
 
 Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` が空になります。ファイル ID はホストの参照であり、権限を受け取った呼び出し内のみで開けます。
 
@@ -177,6 +183,8 @@ Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` 
 
 ## 知識ライブラリ
 
-署名済みプラグインは `libraries` でライブラリを宣言し、`asset` と `entries` で公開 Asset を参照します。`access.read` と `access.write` に Agent の役割を指定します。`"*"` は全役割、空の配列は許可なしです。読み取りを省略すると全役割が閲覧でき、書き込みを省略すると読み取り専用になります。編集には読み取り権限と、対象プリセットで有効なプラグイン、および `"writable": true` が必要です。`query` は編集の可否を返します。`read_library_entry` で読み、`write_library_entry` で更新します。長文は `assets` の `grep` で読めます。`cache_library_research` は検索結果とページを元の範囲で保存します。世界の事実は Room や分岐に保存され、EnvAgent は事実とプリセットの知識を編集できます。
+署名済みプラグインは公開 Library とエントリを宣言できます。`access.read` と `access.write` は Agent の役割を許可し、`"*"` は全役割、空配列は全拒否です。読み取りを省略すると読み取り可能、書き込みを省略すると読み取り専用です。書き込みには対象プリセットでの有効化と Asset の `"writable": true` も必要です。`api.Storage.getLibrary("catalog")` で許可された項目を探せます。
 
-追加の指示は `send_message` の `to` に子の ID を指定して送ります。チャットへの投稿には `chat_send` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。
+Research cache は検索セッションの Room またはプリセットの範囲を維持します。`api.Storage.getLibrary("research")` で開き、検索結果を `queries`、ページを `pages` に保存します。
+
+追加の指示は `api.Communications.sendMessage` の `to` に子の ID を指定して送ります。チャットへの投稿には `api.Communications.chatSend` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。

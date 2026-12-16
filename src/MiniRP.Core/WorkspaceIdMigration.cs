@@ -347,7 +347,7 @@ internal sealed class WorkspaceIdMigration(string root)
     {
         if (!File.Exists(path)) return null;
         VerifyPath(path);
-        try { return JsonNode.Parse(File.ReadAllText(path)); }
+        try { return StrictJson.Parse(File.ReadAllText(path)); }
         catch (JsonException) { return null; }
     }
 

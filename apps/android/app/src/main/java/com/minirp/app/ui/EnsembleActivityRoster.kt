@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -33,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.minirp.app.R
 
 @Composable
@@ -89,13 +87,7 @@ private fun ActivityRosterDialog(
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false,
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        val view = LocalView.current
-        SideEffect {
-            (view.parent as? DialogWindowProvider)?.window?.let { window ->
-                window.setDimAmount(0f)
-                window.setWindowAnimations(0)
-            }
-        }
+        EdgeToEdgeDialogWindow()
         LaunchedEffect(target != null) { if (target != null) motion.show() }
         WindowNavigation { motion.HandleBack(enabled = true) { onDismiss() } }
         val colors = MaterialTheme.colorScheme
@@ -103,7 +95,7 @@ private fun ActivityRosterDialog(
             Box(Modifier.matchParentSize().graphicsLayer {
                 alpha = .32f * surfaceFade(motion.progress, 0f, .75f)
             }.background(colors.scrim).pointerInput(Unit) { detectTapGestures { close() } })
-            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+            Box(Modifier.fillMaxSize().windowInsetsPadding(appSafeInsets).padding(horizontal = 24.dp, vertical = 16.dp),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().onGloballyPositioned { coordinates ->
                     val screen = coordinates.positionOnScreen()

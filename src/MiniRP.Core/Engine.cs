@@ -31,7 +31,7 @@ public sealed partial class Engine : IAsyncDisposable
                 ? provider with { DescribeImages = false, DescribeAudio = false } : null;
     }
 
-    private readonly Task<WorkspaceCatalog> catalog;
+    private Task<WorkspaceCatalog> catalog;
     private readonly string attachmentRoot;
     private readonly bool seedDefaultPreset;
     private Routing routing = new(Provider.From(new()), new(), new());
@@ -94,8 +94,10 @@ public sealed partial class Engine : IAsyncDisposable
         {
             EmbeddingProvider = () => Volatile.Read(ref routing).Optional("embedding")
         };
+        Workspace.UpgradePlugins = plugins;
         displayAssets = new(plugins);
-        hostAssets = new(plugins, displayAssets, () => Workspace, PluginEnvironment, Emit, lifetime.Token);
+        hostAssets = new(plugins, displayAssets, () => Workspace, PluginEnvironment, Emit, lifetime.Token,
+            async command => ChatAvatars.Open(await catalog, Workspace, ensemble, plugins, command));
         pluginCommands = new(plugins, () => Workspace.PresetId, PluginEnvironment, change => RefreshCards(change), Emit);
         pluginEvents = new(plugins, () => Workspace.PresetId, PluginEnvironment);
         transcriptProjection = new(() => Workspace, () => activeEnsembleChat,
@@ -125,17 +127,69 @@ public sealed partial class Engine : IAsyncDisposable
             }, SubagentCompleted,
             lifetime.Token);
         Model = new(Port, () => Volatile.Read(ref routing).Default);
-        worker = Task.Run(() => commands.Run(ProcessCommand));
         Dispatch(new() { ["op"] = "plugins_start" });
-        Dispatch(new() { ["op"] = "_maintain_storage" });
-        Emit(new()
+        commands.RequestMaintenance();
+        worker = Task.Run(async () =>
         {
-            ["kind"] = "ready",
-            ["preset"] = initialPreset.Id,
-            ["preset_name"] = initialPreset.Name,
-            ["config"] = Workspace.Config.DeepClone(),
-            ["catalog"] = Provider.Catalog()
+            try
+            {
+                var invalidRooms = await MigrateStorage(lifetime.Token);
+                lifetime.Token.ThrowIfCancellationRequested();
+                Emit(new()
+                {
+                    ["kind"] = "ready",
+                    ["invalid_rooms"] = invalidRooms,
+                    ["preset"] = initialPreset.Id,
+                    ["preset_name"] = initialPreset.Name,
+                    ["upgrade_required"] = Workspace.UpgradeRequired,
+                    ["config"] = Workspace.Config.DeepClone(),
+                    ["catalog"] = Provider.Catalog()
+                });
+                await commands.Run(ProcessCommand, MaintainStorage);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         });
+    }
+
+    private TaskCompletionSource? retryMigration;
+
+    private async Task<int> MigrateStorage(CancellationToken token)
+    {
+        while (true)
+        {
+            var total = 0;
+            void Report(int completed, int count, int failed)
+            {
+                total = count;
+                Emit(new() { ["kind"] = "storage_migration", ["completed"] = completed,
+                    ["total"] = total, ["failed"] = failed });
+            }
+            int failures;
+            int invalidRooms = 0;
+            try
+            {
+                failures = await ConversationStorage.MigrateAsync(Workspace.Root,
+                    (completed, count) => Report(completed, count, 0), token,
+                    () => Interlocked.Increment(ref invalidRooms));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failures = 1;
+            }
+            try { readyCatalog = await catalog; }
+            catch (Exception) when (catalog.IsFaulted) { failures++; }
+            if (failures == 0)
+            {
+                if (total > 0) Report(total, total, 0);
+                return invalidRooms;
+            }
+            var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref retryMigration, retry);
+            Report(total, total, failures);
+            try { await retry.Task.WaitAsync(token); }
+            finally { Volatile.Write(ref retryMigration, null); }
+            if (catalog.IsFaulted) catalog = Task.Run(() => new WorkspaceCatalog(Workspace));
+        }
     }
 
     public JsonArray Poll()
@@ -169,6 +223,7 @@ public sealed partial class Engine : IAsyncDisposable
                 item["chat"] ??= Workspace.ChatId;
             }
         }
+        item.Remove("_request_block");
         var visibleEvent = ToolTraceEvent(item, Workspace.PresetId);
         if (WebHistory && webPresentation.HasLocales && !item.ContainsKey("web_client"))
         {
@@ -235,10 +290,10 @@ public sealed partial class Engine : IAsyncDisposable
         else RequireActiveChat(command);
     }
 
-    private void EmitConfig()
+    private async Task EmitConfig()
     {
-        Emit(new() { ["kind"] = "preset_config", ["config"] = Workspace.Config.DeepClone() });
-        SyncCopilot();
+        Emit(new() { ["kind"] = "preset_config", ["upgrade_required"] = Workspace.UpgradeRequired, ["config"] = Workspace.Config.DeepClone() });
+        await SyncCopilot();
     }
 
     private void EmitWorldChanged(string request, string agent = "") => Emit(new()
@@ -253,7 +308,7 @@ public sealed partial class Engine : IAsyncDisposable
         lifetime.Cancel();
         commands.Close();
         await worker;
-        CloseRoomAgents();
+        await CloseRoomAgents();
         await Task.WhenAll(containers.Shutdown(), presetContainers.Shutdown());
         await subagents.Drain();
         await modelHelp.Drain();

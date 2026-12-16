@@ -1,5 +1,17 @@
 # Plugins und Skills
 
+## Ripgrep: Suchen und Bearbeiten
+
+Suchmuster und `find` müssen 1 bis 1.048.576 Einheiten enthalten: UTF-16-Codeeinheiten für Text oder Bytes für Binärdaten.
+
+Verwende `await api.Ripgrep.search(options)` und `await api.Ripgrep.replace(options)` mit genau einer Quelle aus `string`, `blob`, `asset` und `path`. Textpositionen zählen UTF-16-Codeeinheiten, binäre Positionen Bytes. Der MIME-Typ eines Blob bleibt erhalten; der Host prüft Rechte für Asset und PathURL.
+
+Suche bei großen Dateien nach einem Literal und übergib `start`, `end` und `version` des Treffers an die Ersetzung. ContainerFS verarbeitet reine Bereichsänderungen als Stream und prüft vor der Freigabe die Quellversion. Reguläre Ausdrücke und Ersetzungen mit `find` laden normale Dateien bis 128 MiB in den Speicher. Verwende für `.library` Datensatzschlüssel und JSON Pointer. Beschädigte Bibliotheken lassen sich nicht als Text bearbeiten.
+
+Die Suche akzeptiert `pattern`, `regex`, `caseSensitive`, `before`, `after`, `limit`, `offset` und `mode`. Treffer enthalten `start`, `end` und Gruppen; `mode: "files"` liefert eine seitenweise `files`-Liste und `fileCount`.
+
+Jede Bearbeitung bezieht sich auf die ursprüngliche Eingabe: `{start,end,replace?,expect?}` ersetzt ein halboffenes Intervall; gleiche Positionen fügen ein, ein fehlender Ersatz löscht. `{find,replace?,all?}` verlangt standardmäßig genau einen Treffer. Reguläre Ausdrücke verwenden `{find,regex:true,replace,all?}` und unterstützen `$1`, `$<name>`, `$&` und `$$`. Ungültige oder überlappende Änderungen scheitern bei der Vorprüfung; `dryRun` veröffentlicht nichts. Ein Verzeichnis wird vorab vollständig geprüft und anschließend dateiweise atomar gespeichert. Gleichzeitige Änderungen oder Unterbrechungen können frühere Dateien bereits gespeichert haben; der Fehler nennt die betroffene PathURL.
+
 ## Mit einem Aufruf beginnen
 
 Plugins werden in TypeScript entwickelt und beim Veröffentlichen in JavaScript kompiliert. Agents rufen ihre aktivierten Skills im Code Mode mit PsychoScript auf. Beide Aufrufer nutzen denselben Dienstvertrag.
@@ -24,7 +36,7 @@ Bearbeite den Datensatz `root` im Speicher `manifest` der Datei `manifest.librar
     "description": "Berichte speichern und aktualisieren.",
     "important": "Keine Zugangsdaten in Berichten hinterlegen.",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@ Jeder öffentliche Dienst gehört zu genau einem Skill. Ein Dienst, der nur Erei
 
 ## Von einer älteren Version migrieren
 
-Die Veröffentlichung weist die alten Felder `skills[].exports`, `skills[].tools`, `agents` und `instructions` zurück. Überführe Fachoperationen in TypeScript-Dienstmethoden und Rollen in `access.agents`. Beschreibe Abläufe und Parameter in der Dokumentations-Library. Rufe Methoden direkt beim Namen auf, etwa `skills["room-status-status"].report({line:"Übergabe abgeschlossen"})`. Methodennamen werden innerhalb des aktuellen Skills aufgelöst.
+Die Veröffentlichung weist die alten Felder `skills[].exports`, `skills[].tools`, `agents` und `instructions` zurück. Überführe Fachoperationen in TypeScript-Dienstmethoden und Rollen in `access.agents`. Beschreibe Abläufe und Parameter in der Dokumentations-Library. Rufe Methoden direkt beim Namen auf, etwa `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Übergabe abgeschlossen"})`. Methodennamen werden innerhalb des aktuellen Skills aufgelöst.
 
-Behalte beim Aktualisieren eines installierten, signierten Pakets seine Kurz-ID, den Paketnamen und das Signaturzertifikat bei. Alte Pakete bleiben bis zum Update deaktiviert. Danach migriert der erste Aufruf von `storage.plugin(scope)` für einen Bereich, der die alte `db`-API verwendete, dessen Daten. Öffne `data.library` über `containerFS` und lies oder aktualisiere mit `library` den Speicher `entries` unter den ursprünglichen Schlüsseln. Migrierte Datensätze enthalten `content`, `revision` und `updatedAt`. Der Host prüft die Migration vor der Umstellung und behält die alte Datenbank zur Wiederherstellung. Der aktuelle Aufrufkontext bestimmt `session`, `chat`, `room` und `preset`. Eine vorhandene `state.library` bleibt separat nutzbar.
+Behalte beim Aktualisieren eines installierten, signierten Pakets seine Kurz-ID, den Paketnamen und das Signaturzertifikat bei. Alte Pakete bleiben bis zum Update deaktiviert. Danach migriert der erste Aufruf von `api.Storage.getContainer("plugin", scope)` für einen Bereich, der die alte `db`-API verwendete, dessen Daten. Öffne `data.library` über `api.ContainerFS` und lies oder aktualisiere mit `api.Library` den Speicher `entries` unter den ursprünglichen Schlüsseln. Migrierte Datensätze enthalten `content`, `revision` und `updatedAt`. Der Host prüft die Migration vor der Umstellung und behält die alte Datenbank zur Wiederherstellung. Der aktuelle Aufrufkontext bestimmt `session`, `chat`, `room` und `preset`. Eine vorhandene `state.library` bleibt separat nutzbar.
 
 Für autorisierte Ausgaben listet `assetResults` die Methoden, die einen AssetURL oder ein Array von AssetURLs zurückgeben. Der Host prüft die tatsächlich zurückgegebenen Ressourcen. Eingaberessourcen sind nur für den aktuellen Aufruf freigegeben. Um eine noch geöffnete Datei aus dem Plugin-Speicher zurückzugeben, benötigt das Handle sowohl `read` als auch `ownership`. Vor Aufrufende kopiert der Host den Inhalt in einen schreibgeschützten Snapshot, den der aktuelle Agent sieben Tage lang lesen kann. Temporäre Ausgaben von Media oder Network lassen sich auf dieselbe Weise zurückgeben. Dateien aus dem Arbeitscontainer und vom Host verwaltete Dateien lassen sich so nicht weitergeben.
 
@@ -44,13 +56,18 @@ Für die Kartenanzeige verwendet `display` Methodennamen als Schlüssel und legt
 
 ## Zugriff festlegen
 
-- `access.plugins` akzeptiert `"same-signer"`, ein bestimmtes Paar `{packageName, signer}` oder das ausdrücklich angegebene `"*"`. Der Signaturfingerabdruck ist ein SHA-256-Wert aus 64 Hexadezimalziffern.
+- `access.plugins` akzeptiert `private`, `protected`, `public` und ein bestimmtes `{packageName, signer}`. signer ist der 64-stellige hexadezimale SHA-256-Fingerabdruck des Zertifikats. Das frühere `*` bedeutet öffentlich. `same-signer` nutzt den alten Zertifikatsabgleich nur, wenn keine Seite eine Gruppe angibt; sonst ist zusätzlich dieselbe Gruppe nötig.
+- `access.visibility` ergänzt eine Beschränkung: `private` gilt nur für den Besitzer, `protected` verlangt dieselbe Vertrauensgruppe und `public` weiterhin Rollen- oder Plugin-Berechtigung, Preset-Bereich und Ressourcenrechte.
+- Die `groupId` eines Plugins verwendet umgekehrte Domain-Schreibweise und entspricht standardmäßig dem Paketnamen. Der Host prüft Zertifikatsfingerabdrücke und lehnt dieselbe Gruppe mit anderer Signatur ab. Ein Preset kann eine gleich formatierte Gruppe angeben; das Vertrauen gilt nur in diesem Preset. Standardmäßig isoliert die UUID; Kopieren oder ein gleicher Name verleiht keine Gruppenrechte. `base` ist reserviert.
+- Servicemethoden erhalten `(input, api)`. `api.Harness.selfUUID` und `callerUUID` unterscheiden das aktuelle Subjekt und den direkten Aufrufer, `execution` und `callerExecution` ihre Ausführungen. Mit `await api.Harness.getCaller()` oder `await api.Harness.getExecution(id)` lässt sich die aktuelle oder direkt vorgelagerte Ausführung abfragen. Verschachtelte Aufrufe erben keine weiter vorgelagerten Rechte. UUIDs sind keine Zugangsdaten.
 - `access.agents` listet die Agent-Rollen auf. Ohne das Feld sehen Agents den Skill nicht. Ein Agent muss eine aufgeführte Rolle haben und den Skill aktivieren, um ihn zu verwenden.
 - Beide Gruppen lassen sich kombinieren. Die Laufzeit prüft auch Signatur, Installationsstatus und Vorlagenbereich. Beim Weitergeben eines AssetURLs gelten weiterhin die Zugriffsregeln der Ressource.
 
 ## Einen Skill im Plugin finden und verwenden
 
 Der Dienst deklariert Actions als Methoden mit Promise-Rückgabe und Streams als schreibgeschützte Felder. Importiere `AsyncIterable` ausdrücklich aus dem SDK. Es umfasst nur `current()` und `next()`. Die Flow-Adapter des SDK setzen das standardisierte asynchrone Iterationsprotokoll um.
+
+Der Host durchsucht Textliterale als Stream mit Groß-/Kleinschreibung, Kontext und Seitennavigation; sehr lange Kontextzeilen bleiben im Speicher. Regex-Suche und Ersetzung unterliegen weiterhin der Größenbegrenzung pro Ressource. Reguläre Ausdrücke verwenden JavaScript-ähnliche Syntax; Randfälle können zwischen Host und lokaler Laufzeit abweichen.
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ Das veröffentlichende Plugin implementiert `report` unter `globalThis.services.
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Übergabe abgeschlossen" })
 ```
 
-Das empfangende Plugin erhält denselben Stub über `api.actions.stub<Reports>(service)` oder `await api.skills.open<Reports>(skill.url)`. Nutze `async` und `await`, um Ergebnisse und Fehler von Actions zu behandeln.
+Das empfangende Plugin erhält denselben Stub über `api.Actions.stub<Reports>(service)` oder `await api.Skills.open<Reports>(skill.url)`. Nutze `async` und `await`, um Ergebnisse und Fehler von Actions zu behandeln.
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "Übergabe abgeschlossen" })
@@ -86,7 +103,7 @@ const after = await update
 ## Einen Stream lesen
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "Übergabe abgeschlossen") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` empfängt neue Werte ab der ersten Anforderung des nächsten Elements. Duplikate bleiben erhalten, der aktuelle Zustand wird nicht wiederholt. Jeder Iterator puffert bis zu 64 Werte und verwirft bei Überlauf den ältesten.
 - Beende das Lesen mit `break` oder mit `return()` des Iterators. Der Host gibt verbleibende Leser am Ende eines Plugin-Aufrufs oder eines einzelnen `exec` frei. Ein Hot Stream endet nicht von allein.
 
-Agents verwenden nach Aktivierung des Skills denselben Stub und dieselben Felder. Verwende im Code Mode `hooks.stateFlow` und `hooks.sharedFlow`. Melde Benachrichtigungen über mehrere Runden hinweg ausdrücklich über den Skill communications an und ab. Benachrichtigungen und aktueller Zustand werden getrennt verwaltet.
+Agents verwenden nach Aktivierung des Skills denselben Stub und dieselben Felder. Verwende im Code Mode `api.Hooks.stateFlow` und `api.Hooks.sharedFlow`. Melde Benachrichtigungen über mehrere Runden hinweg ausdrücklich über den Skill `api.Hooks` an und ab. Benachrichtigungen und aktueller Zustand werden getrennt verwaltet.
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// Zum Abbestellen aufrufen await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// Zum Abbestellen aufrufen await api.Hooks.unwatch(reports.ready)
 ```
+
+## Varianten für Argumente und Rückgabewerte unterscheiden
+
+Verwende 2 bis 32 Objektvarianten in einer Methodensignatur. Gib jeder Variante ein eigenes Pflichtfeld oder nutze ein gemeinsames Pflichtfeld mit einem anderen Literal für jede Variante.
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+Plugins und Code Mode verwenden denselben Vertrag. Fehlende Pflichtfelder, gemischte Varianten und zusätzliche Felder sind unzulässig. URLs kennzeichnen den Ressourcentyp und vergeben keine Zugriffsrechte. Übergib Binärdaten direkt als Blob, Uint8Array oder ArrayBuffer.
 
 ## Statische Abonnements
 
@@ -126,15 +157,18 @@ Auch Host-Lebenszyklusereignisse werden unter `actions.subscriptions` einer Acti
 Die Dokumentations-Library benötigt im Speicher `documentation` einen nicht leeren Beschreibungstext im Datensatz `root`, etwa `{"body":"Nach einer Aktualisierung informiert ready die Abonnenten."}`. Nutze die Library auch für Anwendungshinweise, Grenzen und Beispiele. Bei der Veröffentlichung schreibt der Host die TypeScript-Schnittstelle, JSDoc und Hook-Referenzen in den Speicher `methods` der signierten Kopie und behält die übrigen Speicher des Autors bei. Reserviere `methods` für den Compiler. RPC-Einträge werden über den Methodennamen und Hooks über Schlüssel wie `event:ready` abgefragt.
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-Der Agent ruft zunächst `activate_skill` auf. Im nächsten `exec` findet er die Dokumentations-URL mit `await inspect_skill(id)`. Nutze `skills.library.transaction` für die benötigten Datensätze. Nur die Meta-Skills skill-management und codemode stellen dem Modell Werkzeuge bereit.
+Der Agent ruft zunächst `activateSkill` auf. Im nächsten `exec` findet er die Dokumentations-URL mit `await api.Skills.inspect(id)`. Nutze `api.Library.openDB` für die benötigten Datensätze. Nur die Meta-Skills skill-management und codemode stellen dem Modell Werkzeuge bereit.
 
 Siehe auch das [Verzeichnis eingebauter Skills](host-skills.md), [Dateien und Libraries](library.md) und [Paketierung und Signaturprüfung](packaging.md).
 

@@ -13,16 +13,21 @@ internal sealed partial class StorageSession
             throw new IOException("File in use.");
         return async (contents, token) =>
         {
-            var pending = opened.File.Path + "." + WorkspaceIds.New() + ".tmp";
-            try
-            {
-                await using (var upload = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
-                    await contents.CopyToAsync(upload, token);
-                await Replace(opened, pending, token);
-                return new JsonObject { ["url"] = url };
-            }
-            finally { File.Delete(pending); }
+            await WriteVersion(opened, contents.CopyToAsync, token);
+            return new JsonObject { ["url"] = url };
         };
+    }
+
+    private async Task WriteVersion(OpenFile opened, Func<Stream, CancellationToken, Task> write, CancellationToken ct)
+    {
+        var pending = opened.File.Path + "." + WorkspaceIds.New() + ".tmp";
+        try
+        {
+            await using (var upload = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                await write(upload, ct);
+            await Replace(opened, pending, ct);
+        }
+        finally { File.Delete(pending); }
     }
 
     // A local handle expires when RunScript returns. Copy only an explicitly

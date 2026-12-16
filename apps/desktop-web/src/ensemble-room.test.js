@@ -5,6 +5,10 @@ import { applyEvents, initial, prependHistory } from "./workspace.js";
 const scope = { preset: "preset", chat: "room" };
 const scene = "kitchen";
 const privateChat = "private-alice";
+test("opening a single chat without ensemble metadata clears the previous room", () => {
+  const next = applyEvents(initial, [room(), { kind: "loaded", preset: scope.preset, config: {}, chat: { id: "single", blocks: [] } }]);
+  assert.equal(next.ensemble, null);
+});
 const speech = (id, content = id) => ({ id, role: "assistant", agent: "chat", content });
 const room = (privateInStory = true) => ({
   kind: "loaded", preset: scope.preset, config: { chat_mode: "ensemble" },

@@ -10,6 +10,8 @@
 
 ## Actions & Hooks
 
+公開結果欄位採用 camelCase。使用 `api.Text.read` 傳回的 `nextOffset` 讀取下一頁，直到值為 `null`。`api.Pdf.renderPage` 以 `sourceWidth` 和 `sourceHeight` 表示原始尺寸。`api.Actions.publishOutput` 傳回長輸出的 `assetUrl`。Code Mode 的 `api.Skills.inspect` 會傳回 `displayName`。
+
 所有 TypeScript 服務都透過有文件的 Skill 公開，包括僅供外掛使用的服務。Stub 同時包含傳回 Promise 的方法和唯讀的 Hook 事件來源。本機處理函式保持私有。宿主會在每次呼叫及傳送事件時檢查權限。
 
 只有擁有者能發布事件。訂閱者在 `actions.subscriptions` 將 URL 對應至自己的處理函式。每則通知可附上最多 16 個具名的 Asset URL。方法的 Promise 負責傳回結果與錯誤。
@@ -21,20 +23,22 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: AsyncIterable<number>
 }
-const reports = api.actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
 const latest = await reports.ready.current()
-const state = api.hooks.stateFlow(reports.ready)
-const events = api.hooks.sharedFlow(reports.ready)
+const state = api.Hooks.stateFlow(reports.ready)
+const events = api.Hooks.sharedFlow(reports.ready)
 ```
 
 [Skills](skills-settings.md) · [API](README.md) · [SDK](../../../../sdk/javascript/index.d.ts)
+
+若發布者或接收者失去預設存取權，宿主會取消該預設中尚未送達的排隊事件。恢復權限不會補發舊事件。重新授權後，Agent 必須重新訂閱受影響的外掛 Hook。其他預設的訂閱不受影響。
 
 <a id="topic-3"></a>
 
 ### 長工具輸出
 
-可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 腳本會收到完整結果，可先篩選或合併。`exec` 的最終結果超出模型預算時會回傳預覽。工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `assets` 查詢的 URL。超過 8 MiB 的 JSON 結果需要先篩選。
+可將網頁本文或紀錄和標題、結束碼、來源 URL 一同回傳。Code Mode 腳本會收到完整結果，可先篩選或合併。`exec` 的最終結果超出模型預算時會回傳預覽。工作階段可存取 Asset 時，宿主也會儲存完整結果並回傳可用 `api.Ripgrep.search` 查詢的 URL。超過 8 MiB 的 JSON 結果需要先篩選。
 
 ```js
 return {
@@ -43,17 +47,19 @@ return {
 };
 ```
 
-背景操作可以先返回已授權的輸出 Asset URL 和一個 `db_key`。透過 `running`、`failed`、`success` 表達操作狀態，完成寫入輸出後再更新狀態。智能體可以用 `db_watch` 訂閱該鍵，並用 `db_read` 讀取目前狀態。外掛需要給智能體暴露自己的進度時，可在 Skill 的 `stateEntries` 宣告進度項，使其獲得可觀察的工作階段 DB 投影。
+背景操作可以先返回已授權的輸出 Asset URL 和一個 `db_key`。透過 `running`、`failed`、`success` 表達操作狀態，完成寫入輸出後再更新狀態。智能體可以用 `api.Hooks.watch({key})` 訂閱該鍵，並用 `api.Library.openDB(info.stateLibrary)` 讀取目前狀態。外掛需要給智能體暴露自己的進度時，可在 Skill 的 `stateEntries` 宣告進度項，使其獲得可觀察的工作階段 DB 投影。
 
 <a id="topic-4"></a>
 
 ## Assets
 
+`api.Ripgrep.search` 和 `api.Ripgrep.replace` 只接受一個來源。文字用 `string`，位元組用 `blob`，已授權的 AssetURL 用 `asset`，檔案或目錄的 PathURL 用 `path`。`before` 和 `after` 計算整段比對結果前後的行數。請將結果中的 `path`、`version` 和左閉右開範圍帶入 `edits`。位置以 UTF-16 碼元或位元組計算。編輯 `.library` 時另須保留 `store`、`key` 和 `pointer`，只可修改已授權的記錄。可用 `dryRun: true` 預覽。每個檔案分別提交。
+
 Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`、`type`、`mimeType` 和可選的 `accessibility`。
 
 - `type: "file"` 填寫 ZIP 內 `path`。宿主按已驗籤的條目讀取，不將 URL 當成檔案路徑。路徑只用 ASCII 字母、數字、點、連字元、下劃線和目錄分隔符 `/`，每一段均有內容。
 - `type: "dynamic"` 填寫本包 Actions `handler` URL。處理器收到 `asset.requested`，欄位為 `url`、`request`（讀取參數）、`sender`（呼叫包名或宿主的 `null`），以及附件預覽請求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相應 Promise。
-- `private` 為預設，僅資源所有者外掛和宿主可存取。 `protected` 另允許使用同一 X.509 憑證籤名的包存取。 `public` 可被其他外掛讀取。相同包名、憑證主題或相同公鑰都不能代替同一憑證指紋驗證。
+- `private` 為預設，僅所有者外掛與宿主可存取。`protected` 要求有效 `groupId` 相同且經驗證的 X.509 憑證指紋相同。`public` 允許其他外掛讀取。相同套件名稱、憑證主體或公鑰不能取代指紋驗證。
 
 <a id="topic-5"></a>
 
@@ -81,7 +87,7 @@ Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`�
 }
 ```
 
-宿主在可寫 Asset 的新版本提交成功後投遞 `asset.changed`。動態 Asset 的所有者可以在更新資料後呼叫 `await api.assets.notifyChanged(api.assets.url("summary"))`。只有宣告的動態 Asset 可手動通知。該事件源由宿主生成事件。
+宿主在可寫 Asset 的新版本提交成功後投遞 `asset.changed`。動態 Asset 的所有者可以在更新資料後呼叫 `await api.Assets.notifyChanged(api.Assets.url("summary"))`。只有宣告的動態 Asset 可手動通知。該事件源由宿主生成事件。
 
 Action 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入的原因是 `write`，並帶新內容的 `size`。動態通知的原因是 `invalidate`。事件攜帶資源 URL，讀取時會取得對應預設的目前內容。宿主使用變更發生時的預設和語言投遞，只允許該預設中獲准讀取 Asset 的訂閱方接收。通知使用有界事件佇列，佇列滿時跳過該訂閱方。`notifyChanged` 返回成功入隊的訂閱方數量。
 
@@ -100,20 +106,20 @@ Action 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入
 ```js
 globalThis.handlers = {
     summary(_event, api) {
-        return api.text.encode("Ready");
+        return api.Text.encode("Ready");
     },
 };
 ```
 
-釋出後，負責該專案的 PluginAgent 啟用 `assets`，用 `grep` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。專案自檢入口只開放本專案已安裝的公開資源。
+釋出後，負責該專案的 PluginAgent 啟用 `assets`，用 `api.Ripgrep.search` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。專案自檢入口只開放本專案已安裝的公開資源。
 
 | API | 參數與結果 |
 | --- | --- |
-| `assets.url(id)` | 同步生成本包資源的 URL。ID 語法無效時拋錯。 |
-| `assets.open(url, options?)` | 返回 `{mimeType, length, body}`。長度未知為 `null`，`body` 為 WHATWG 可讀位元組流。支援預設 reader、BYOB reader、非同步迭代和取消。呼叫方負責消費、釋放或取消。 |
-| `assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。適合小資源，最多讀 8 MiB。更大資源用 `open`。 |
+| `api.Assets.url(id)` | 同步生成本包資源的 URL。ID 語法無效時拋錯。 |
+| `api.Assets.open(url, options?)` | 返回 `{mimeType, length, body}`。長度未知為 `null`，`body` 為 WHATWG 可讀位元組流。支援預設 reader、BYOB reader、非同步迭代和取消。呼叫方負責消費、釋放或取消。 |
+| `api.Assets.read(url, options?)` | 返回 `{mimeType, bytes:Uint8Array}`。適合小資源，最多讀 8 MiB。更大資源用 `open`。 |
 
-智能體可把已獲授權的 Asset URL 傳給技能工具。對於這種呼叫，`assets.open` 和 `assets.read` 可開啟本次參數中傳入的資源，包括工作區附件和來自其他工具的資源。宿主在開啟時複查原始授權。智能體工具傳遞方式見 [技能文件](skills-settings.md)。
+智能體可把已獲授權的 Asset URL 傳給技能工具。對於這種呼叫，`api.Assets.open` 和 `api.Assets.read` 可開啟本次參數中傳入的資源，包括工作區附件和來自其他工具的資源。宿主在開啟時複查原始授權。智能體工具傳遞方式見 [技能文件](skills-settings.md)。
 
 智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 和 `@OpenUrl` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
 
@@ -153,11 +159,11 @@ globalThis.handlers = {
 
 ## 檢視和轉換資源
 
-- `api.assets.describe(url)` 返回已授權資源的 MIME 型別、來源、名稱和已知大小。
-- `await api.text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.text.decode(bytes, {encoding?})` 回傳字串。使用 `.trim()` 等字串方法前先等待 Promise。支援 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字元序列會報錯。`await api.text.read(url, {encoding?, offset?, length?})` 分頁讀取文字，優先使用附件處理器提取的文字，檔案讀取可按位元組順序標記選擇編碼。
-- `api.media.ffmpeg(command)` · `api.media.ffprobe(command)` · `api.network.curl(command)` — 直接在主機上執行 FFmpeg 和 ffprobe，無需啟動 Linux 工作區。請在參數中使用已授權的 Asset URL 並宣告所有輸入和輸出。
-- `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}` → `{exit_code, stderr, asset_url, written_assets, bytes, output?}`
-- `api.pdf.metadata(url)` 查詢頁數等文件資訊。`api.pdf.renderPage(url, {page?})` 將單頁渲染為 PNG，頁號從 1 開始。`api.pdf.createPage(imageUrl)` 從一張圖片生成單頁 PDF。
+- `api.Assets.describe(url)` 返回已授權資源的 MIME 型別、來源、名稱和已知大小。
+- `await api.Text.encode(text, {encoding?})` 返回 `Uint8Array`，`await api.Text.decode(bytes, {encoding?})` 回傳字串。使用 `.trim()` 等字串方法前先等待 Promise。支援 UTF-8、UTF-16LE、UTF-16BE，每次最多 64 KiB，非法字元序列會報錯。`await api.Text.read(url, {encoding?, offset?, length?})` 分頁讀取文字，優先使用附件處理器提取的文字，檔案讀取可按位元組順序標記選擇編碼。
+- `api.FFmpeg.run(command)` · `api.FFprobe.run(command)` · `api.Curl.run(command)` — 直接在主機上執行 FFmpeg 和 ffprobe，無需啟動 Linux 工作區。請在參數中使用已授權的 Asset URL 並宣告所有輸入和輸出。
+- `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}` → `{exitCode, stderr?, assetUrl?, writtenAssets, bytes, output?, timedOut?}`
+- `api.Pdf.metadata(url)` 查詢頁數等文件資訊。`api.Pdf.renderPage(url, {page?})` 將單頁渲染為 PNG，頁號從 1 開始。`api.Pdf.createPage(imageUrl)` 從一張圖片生成單頁 PDF。
 
 宿主跨語言傳輸時，每次最多傳 64 KiB 原始位元組，保留 TypedArray 的檢視範圍。動態生成最多 128 MiB，`options` 序列化大小最多 8 KiB，每個呼叫最多開啟 16 條流，Asset 巢狀最多 8 層。控制代碼開啟 5 分鐘後會自動關閉並釋放名額，包括一直沒有讀取的控制代碼。資源所屬外掛更新或解除安裝時，宿主會撤銷由應用開啟的舊控制代碼。
 <a id="topic-9"></a>
@@ -166,10 +172,10 @@ globalThis.handlers = {
 
 | API | 權限 | 參數與結果 |
 | --- | --- | --- |
-| `network.curl` | `http` | 每次請求僅允許一個已宣告的 HTTP(S) 來源。禁止自動重新導向、代理和本機路徑。憑證請使用 Secrets。 |
-| `picker.media` | `picker` | `{type?}`，型別 `image`、`video` 或 `both`。Android 使用系統 Photo Picker。 |
-| `picker.file` | `picker` | `{mimeTypes?}`，支援具體 MIME 或通配型別。Android 使用系統文件選擇器，桌面互動模式使用檔案選擇器。 |
-| `attachments.open` | 目前呼叫的檔案授權 | `{id}` → 和 `assets.open` 相同的流結構。使用者選擇或附件處理事件授權的檔案才能開啟。附件流的 MIME 中繼資料以 picker 或附件事件給出的型別為準。 |
+| `api.Curl.run` | `http` | 每次請求僅允許一個已宣告的 HTTP(S) 來源。禁止自動重新導向、代理和本機路徑。憑證請使用 Secrets。 |
+| `api.Picker.media` | `picker` | `{type?}`，型別 `image`、`video` 或 `both`。Android 使用系統 Photo Picker。 |
+| `api.Picker.file` | `picker` | `{mimeTypes?}`，支援具體 MIME 或通配型別。Android 使用系統文件選擇器，桌面互動模式使用檔案選擇器。 |
+| `api.Attachments.open` | 目前呼叫的檔案授權 | `{id}` → 和 `api.Assets.open` 相同的流結構。使用者選擇或附件處理事件授權的檔案才能開啟。附件流的 MIME 中繼資料以 picker 或附件事件給出的型別為準。 |
 
 Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。檔案 ID 是宿主引用，只能在拿到相應授權的呼叫裡開啟。
 
@@ -177,6 +183,8 @@ Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。�
 
 ## 知識庫
 
-簽名外掛可用 `libraries` 宣告知識庫，`asset` 與 `entries` 引用公開 Asset。用 `access.read` 和 `access.write` 設定 Agent 角色。 `"*"` 允許所有角色，空清單拒絕所有角色。省略讀取清單即開放讀取，省略寫入清單即唯讀。編輯還需有讀取權限、外掛已啟用並涵蓋目前預設，且 Asset 宣告 `"writable": true`。 `query` 顯示條目是否可編輯，`read_library_entry` 和 `write_library_entry` 可讀寫正文。長文可在 `assets` 用 `grep` 讀取。 `cache_library_research` 在原作用域儲存網頁及搜尋結果。世界事實由 Room 或分支保存，EnvAgent 可更新世界事實與預設知識。
+簽名外掛可宣告公開 Library 與條目。`access.read` 和 `access.write` 按 Agent 角色授權；`"*"` 代表所有角色，空清單拒絕所有角色。省略讀取權限即允許讀取，省略寫入權限即唯讀。寫入還要求外掛在目前預設中啟用，且 Asset 宣告 `"writable": true`。使用 `api.Storage.getLibrary("catalog")` 尋找已授權條目。
 
-以子代理 ID 作為 `to`，透過 `send_message` 傳送後續指示。透過 `chat_send` 發布聊天訊息。兩者的 `attachments` 皆接受已授權的 Asset URL 陣列，並授予收件者讀取權。
+Research cache 沿用搜尋工作階段原有的 Room 或預設範圍。透過 `api.Storage.getLibrary("research")` 開啟 Library，將搜尋結果存入 `queries`，網頁存入 `pages`。
+
+以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。透過 `api.Communications.chatSend` 發布聊天訊息。兩者的 `attachments` 皆接受已授權的 Asset URL 陣列，並授予收件者讀取權。

@@ -21,9 +21,9 @@ En Android, al configurar una apertura aparece «Nueva conversación» en el ini
 En la conversación del escenario, indique a PresetAgent cómo debe avanzar la fecha. Por ejemplo: «Sigue la fecha real» o «Empieza el 29 de febrero de 2032 y haz que el complemento avance un día al terminar cada escena». PresetAgent usa `date_mode` para guardar el origen de la fecha y la fecha inicial de los Room nuevos.
 
 - **Fecha real.** Sigue el calendario local del dispositivo. Es la opción predeterminada para escenarios nuevos.
-- **Fecha gestionada por un complemento.** Cada Room conserva su propia fecha, que el complemento lee y escribe mediante Harness. Cerrar y reabrir el Room, crear ramas, exportar e importar de nuevo la partida conserva la cronología correspondiente. Los escenarios antiguos mantienen su fecha simulada.
+- **Fecha gestionada por un complemento.** Cada Room conserva su propia fecha, que el complemento lee y escribe mediante la vista `worldDate` de la Library `sessions`. Cerrar y reabrir el Room, crear ramas, exportar e importar de nuevo la partida conserva la cronología correspondiente. Los escenarios antiguos mantienen su fecha simulada.
 
-Para cambiar la fecha manualmente, indíquesela a EnvAgent. Este ajusta el Room actual mediante la Skill `world-state` y su herramienta `set_date`, con el formato `YYYY-MM-DD`. En modo de fecha real, el ajuste dura hasta el siguiente cambio de fecha local. Al delegar la búsqueda, EnvAgent y SearchAgent conocen la fecha del mundo y `{date}` de ChatAgent sigue indicando la fecha real. Una Skill de un complemento o EnvAgent puede comunicar al personaje la fecha del mundo cuando sea necesario.
+Para cambiar la fecha manualmente, indíquesela a EnvAgent. Este ajusta el Room actual mediante el campo `sim_date` de la Library `world`, con el formato `YYYY-MM-DD`. En modo de fecha real, el ajuste dura hasta el siguiente cambio de fecha local. Al delegar la búsqueda, EnvAgent y SearchAgent conocen la fecha del mundo y `{date}` de ChatAgent sigue indicando la fecha real. Una Skill de un complemento o EnvAgent puede comunicar al personaje la fecha del mundo cuando sea necesario.
 
 <a id="topic-4"></a>
 

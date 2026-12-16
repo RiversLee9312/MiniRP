@@ -1,0 +1,6 @@
+{"format":"minirp.library/1","version":2}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["name"],"value":"library"}
+{"path":["description"],"value":"Open an authorized Library by URL. For a manual topic use const db = await api.Library.openDB(await api.Storage.getLibrary(\"manual\")); try { return (await db.get(\"topics\", key)).text } finally { await db.close() }."}
+{"store":"methods","options":{},"indexes":{}}

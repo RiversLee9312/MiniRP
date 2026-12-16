@@ -96,12 +96,9 @@ class PacedTypographyTest {
         transcript(TraceBlock("narrator", user = true, system = true, speaker = "Narrator", content = text), "The fog", text)
     }
 
-    @Test fun compactUpdate() = status(false)
-    @Test fun fullUpdate() = status(true)
-
-    private fun status(full: Boolean) {
+    @Test fun copilotUpdate() {
         val text = "Checking the route to the coast."
-        val update = mutableStateOf(CopilotUpdate("progress", text, full, 60_000, SystemClock.elapsedRealtime() - 30_000))
+        val update = mutableStateOf(CopilotUpdate("progress", text, 60_000, SystemClock.elapsedRealtime() - 30_000))
         compose.setContent {
             MiniRPTheme {
                 CopilotChoices(CopilotState(update = update.value), answer = { _, _ -> false })

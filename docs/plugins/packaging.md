@@ -4,6 +4,8 @@
 
 草稿和签名包都使用单个 SQLite 文件 `manifest.library`，其中 `manifest` 对象仓库的 `root` 键保存清单对象。文档中的 JSON 示例展示该对象的字段。发布时重新生成只读清单，原始草稿保留 TypeScript 入口。安装时先核验整个 ZIP 的签名，再打开清单。旧版第三方插件无法加载，请让预设 Agent 协助迁移源码并重新发布。
 
+仓库示例使用可审阅的 `manifest.jsonl`、`guide.jsonl` 等开发源。构建步骤把示例编译到 `artifacts/libraries/examples/<示例名>/plugin`，下方 `pack` 命令会自动选择该目录。自有项目应先将开发源编译到独立打包目录，再对包含 `manifest.library` 的目录执行 `pack`。应用内草稿直接通过 Library 编辑，避免把 JSONL 当成运行时清单。
+
 SDK 的通用 Library 导入命令可以将已有文档转成新库。把旧 JSON 放在插件目录外，目标文件必须尚不存在。
 
     dotnet run --project sdk/MiniRP.Plugin.Tool -- library import manifest source.json plugin/manifest.library
@@ -13,7 +15,7 @@ SDK 的通用 Library 导入命令可以将已有文档转成新库。把旧 JSO
 
 插件源文件可以使用 TypeScript。命令行 `pack` 需要 Node.js 来运行随 SDK 提供的编译器。应用内草稿使用同一份编译器，由宿主在调试和发布前运行。两种方式都只把生成的 JavaScript 写入签名包，保留原始草稿。编译检查语法，不执行插件，也不做静态类型检查。完整示例见[TypeScript 开发与发布](getting-started.md#typescript-开发与发布)。
 
-下面的命令在项目根目录执行。为开发签名使用本地证书，正式发布可使用自己的 PKCS#12 证书。在需要让多个插件共享 `protected` Asset 时，用同一张证书签这些包。保持证书与私钥备份，更新已经安装的包时需要同一张证书。
+下面的命令在项目根目录执行。为开发签名使用本地证书，正式发布可使用自己的 PKCS#12 证书。在需要让多个插件共享 `protected` Asset 时，在清单中设置相同的 groupId，再用同一张证书签这些包。保持证书与私钥备份，更新已经安装的包时需要同一张证书。
 
 1. 在当前终端设置 `MINIRP_SIGNING_PASSWORD`，签名工具从环境变量读取密码。把密钥存放在包目录以外。仓库的 `.gitignore` 会屏蔽 `.keys/` 和 `.pfx`。
 2. 准备目录并生成私钥证书。以下为 PowerShell 示例。
@@ -45,31 +47,46 @@ SDK 的通用 Library 导入命令可以将已有文档转成新库。把旧 JSO
 
 ## 调试与发布
 
-PluginAgent 激活 `plugin-dev` 后，用 `plugin_debug({})` 签名、校验并加载草稿。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[第一次接手草稿](getting-started.md#pluginagent-第一次接手草稿)。
+PluginAgent 先检查 `await api.Skills.listActive()` 是否包含 `name === "plugin-dev"`。如需激活，单独调用 `activateSkill` 并传入 `{"names":["plugin-dev"]}`，在下一次模型请求中执行以下代码。先关闭所有草稿句柄，避免调试时与编辑操作争用文件。
 
-普通草稿调试提供 `preset` 和本次调用的 `session`。它可以访问隔离的设置、数据库和本项目的资源、Actions。涉及 `chat` 或 `room` 状态的卡片，可在一次 `plugin_card_preview` 调用里用 `handler` 写入初始数据再渲染。需要真实网络、文件选择器、模型、Harness 或另一个插件配合的部分，留到安装后从对应入口验证。
+```js
+const dev = await api.Skills.open("plugin-dev")
+return await dev.pluginDebug({})
+```
+
+该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用服务验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[第一次接手草稿](getting-started.md#pluginagent-第一次接手草稿)。
+
+普通草稿调试提供 `preset` 和本次调用的 `session`。它可以访问隔离的设置、数据库和本项目的资源、Actions。涉及 `chat` 或 `room` 状态的卡片，可在一次 `api.OpenUI.preview` 调用里用 `handler` 写入初始数据再渲染。需要真实网络、文件选择器、模型、Harness 或另一个插件配合的部分，留到安装后从对应入口验证。
+
+截图成功时，`api.OpenUI.preview` 可以返回 PNG 的 `assetUrl`。用 `api.Assets.open` 读取，并在使用后关闭。
 
 数据库作用域不可用时，回执会列出请求的作用域和当前事件提供的作用域。需要 `chat` 或 `room` 的 Action 应从具备该上下文的入口验证。测试卡片时可通过卡片预览初始化隔离的聊天数据。
 
 ### 验证已部署的插件
 
-1. 委派要求部署时，调用 `plugin_publish`。有可独立执行的测试时，传入在草稿中验证过的 `handler`、`event` 和 `expected_result_json`。宿主用隔离数据测试签名草稿，通过后才安装。省略 `handler` 时，宿主验证脚本能加载。更新保留已有设置，尤其要确认当前预设可以使用这个插件。
+1. 委派要求部署时，调用 `pluginPublish`。有可独立执行的测试时，传入在草稿中验证过的 `handler`、`event` 和 `expectedResultJson`。宿主用隔离数据测试签名草稿，通过后才安装。省略 `handler` 时，宿主验证脚本能加载。更新保留已有设置，尤其要确认当前预设可以使用这个插件。
 
-   第一次用 `plugin_debug` 省略预期结果，核对实际返回是否满足业务要求。如果回执为 `{"ok":true,"result":{"count":2}}`，发布时传 `"expected_result_json":"{\"count\":2}"`。宿主解析这段 JSON，再精确比较字段、类型和数组顺序。已有调用也可以用 `expected_result` 直接传 JSON 值，一次只传其中一个字段。
+   第一次用 `pluginDebug` 省略预期结果，核对实际返回是否满足业务要求。如果回执为 `{"ok":true,"result":{"count":2}}`，发布时传 `"expectedResultJson":"{\"count\":2}"`。宿主解析这段 JSON，再精确比较字段、类型和数组顺序。已有调用也可以用 `expectedResult` 直接传 JSON 值，一次只传其中一个字段。
 2. 选一个用户实际会用的入口和一组测试数据。例如技能声明给 ChatAgent 时，在目标预设的测试聊天里让角色报告「已交班」再显示状态卡，看工具轨迹及卡片文字。声明给 PresetAgent 的技能，可由 PresetAgent 激活后调用一次。带 `plugin.command` 的插件可在 Android 或桌面 WebUI 的插件详情中点按「运行」。设置、附件或宿主事件则分别打开设置、选择测试附件、触发相应事件。
 3. 检查用户关心的结果。要保存状态就再读一遍，要通知另一个智能体就观察接收方的消息或实际状态变化。记录触发入口、输入、期望值和实测值。`queued` 或 `accepted` 回执只说明请求已排队。
 
-发布返回插件的 `id`、`packageName`、`enabled`、`scope` 和 `verification`。安装后宿主会用新隔离数据复跑同一项检查，在 `verification` 中报告实际测试的 `generation` 和结果。`verification.ok:false` 表示插件已安装，但安装后的检查失败。用 `plugin_verify` 提交同样的参数，可对当前安装版本复测。它读取已安装的代码，也遵守草稿调试的隔离限制。
+发布返回插件的 `id`、`packageName`、`enabled`、`scope` 和 `verification`。安装后宿主会用新隔离数据复跑同一项检查，在 `verification` 中报告实际测试的 `generation` 和结果。`verification.ok:false` 表示插件已安装，但安装后的检查失败。用 `pluginVerify` 提交同样的参数，可对当前安装版本复测。它读取已安装的代码，也遵守草稿调试的隔离限制。
 
-结果不匹配时，回执会标明失败的阶段，并列出预期和实际 JSON 的类型及内容摘要。核对字段、类型和数组顺序。如果显示预期为字符串、实际为对象或数组，检查是否把序列化文本传给了 `expected_result`。要查看超长结果的完整内容，用同一组参数调用 `plugin_debug` 或 `plugin_verify`，省略预期结果字段。
+结果不匹配时，回执会标明失败的阶段，并列出预期和实际 JSON 的类型及内容摘要。核对字段、类型和数组顺序。如果显示预期为字符串、实际为对象或数组，检查是否把序列化文本传给了 `expectedResult`。要查看超长结果的完整内容，用同一组参数调用 `pluginDebug` 或 `pluginVerify`，省略预期结果字段。
 
 PluginAgent 的会话提供内置插件技能。把部署结果和真实入口的测试步骤交给 PresetAgent。PresetAgent 可以直接验证自己能用的入口。若入口属于其他角色或需要点按客户端，就说明应在哪个对话或界面操作、预期会看到什么。报告中把等待实测的行为标为待验证。若实测出现偏差，将实际返回值或界面现象交回原 PluginAgent，使它能在同一项目修复并复测。
 
 ### 手动排查
 
-先用打包工具抓清单和签名错误，再分别验证安装、Hook、资源读取和取消。给大资源优先使用 `assets.open`，逐块处理并在退出时取消 reader。通过 `api.library` 保存跨调用或进程的状态，通过模块变量保存可重建的缓存。测试两个插件共享资源时，要分别覆盖同证书、不同证书和私有 Asset。
+先用打包工具抓清单和签名错误，再分别验证安装、Hook、资源读取和取消。给大资源优先使用 `api.Assets.open`，逐块处理并在退出时取消 reader。通过 `api.Library` 保存跨调用或进程的状态，通过模块变量保存可重建的缓存。测试两个插件共享资源时，分别验证同组同证书访问、同组异证书拒绝安装、异组同证书拒绝 protected 访问，以及其他主体拒绝 private 访问。
 
 插件失败由宿主上报 `plugin_error`，错误包含插件短 ID 和失败消息。回调中应显式处理来自宿主 API 的 Promise 拒绝。同一个插件的 Hook 可以与本插件的资源生成交错执行，更新共享状态时要考虑 `await` 间的顺序。升级和复现版本问题时记录 SDK API 版本、包名、证书指纹和相关 Hook URL。
+
+## 升级旧插件
+
+先检查原项目的源码、包名、签名和预设作用域。让原 PluginAgent 在草稿中修复并运行最小调试用例。旧包保持禁用，不能通过执行旧入口来迁移自身。旧清单损坏或与新清单冲突时，用 ContainerFS 查看、备份并修复，解决冲突前构建会失败。缺少源码或签名时明确报告缺项，保留原包，不要换签或扩大授权来绕过校验。
+
+引入破坏性变更时，按插件和预设分别迁移。验证新版可读、旧数据可恢复、安装后入口可用，再恢复依赖它的功能。测试应包含损坏包与正常包并存、更新过程中退出和同一升级重复执行。
 
 <!-- doc-languages -->
 **简体中文** · [繁體中文](../i18n/zh-TW/plugins/packaging.md) · [English](../i18n/en/plugins/packaging.md) · [日本語](../i18n/ja/plugins/packaging.md) · [한국어](../i18n/ko/plugins/packaging.md) · [Español](../i18n/es/plugins/packaging.md) · [Français](../i18n/fr/plugins/packaging.md) · [Deutsch](../i18n/de/plugins/packaging.md)

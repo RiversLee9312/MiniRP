@@ -12,11 +12,19 @@ internal sealed class AssetStream : Stream
 
     internal async Task<StreamReader> OpenText(System.Text.Json.Nodes.JsonObject args, CancellationToken ct)
     {
-        var sample = new byte[args.ContainsKey("encoding") ? 4 : AssetText.SampleSize + 1];
+        return (await OpenReader(args, false, false, ct)).Reader;
+    }
+
+    internal async Task<(StreamReader Reader, ReadOnlyMemory<byte> Preamble)> OpenReader(
+        System.Text.Json.Nodes.JsonObject args, bool binary, bool editing, CancellationToken ct)
+    {
+        var sample = new byte[binary || args.ContainsKey("encoding") ? (editing ? 16 : 4) : AssetText.SampleSize + 1];
         var count = await ReadAsync(sample.AsMemory(), ct);
-        var (encoding, skip) = AssetText.Resolve(sample.AsSpan(0, count), args);
+        if (editing && sample.AsSpan(0, count).StartsWith("SQLite format 3\0"u8))
+            throw new UnauthorizedAccessException("Use store, key and JSON Pointer to edit a library.");
+        var (encoding, skip) = binary ? (System.Text.Encoding.Latin1, 0) : AssetText.Resolve(sample.AsSpan(0, count), args);
         replay = sample.AsMemory(skip, count - skip);
-        return new StreamReader(this, encoding, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        return (new StreamReader(this, encoding, detectEncodingFromByteOrderMarks: false, leaveOpen: true), sample.AsMemory(0, skip));
     }
 
     public AssetStream(PluginRuntime.AssetContent asset, CancellationToken ct, long? limit = MessageAttachments.MaxAssetBytes)

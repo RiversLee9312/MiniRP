@@ -11,13 +11,13 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
     private const string MessagePrefix = "_history/messages/";
     private const string ImportMarker = "_history/imported";
     private const string ArchivePrefix = "_archive/history/";
-    internal const string RetrySubmission = "No result submitted. Complete with a submission tool or fail_request.";
+    internal const string RetrySubmission = "No result submitted. Complete with a submission tool or failRequest.";
 
     internal static bool IsVisible(JsonNode? message) =>
         !SessionInstructions.IsFrame(message) && !message.GetBoolean("_harness_asset") &&
         !message.GetBoolean("_harness_hidden") && (message.GetString("role") switch
         {
-            "user" => message.GetString("content") is not (RetrySubmission or "Continue the active task using the preserved context and DB tools."),
+            "user" => message.GetString("content") is not (RetrySubmission or "No result submitted. Complete with a submission tool or fail_request." or "Continue the active task using the preserved context and DB tools."),
             "assistant" or "system" => true,
             _ => false
         });
@@ -49,7 +49,7 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
         var after = "";
         do
         {
-            var page = db.Call("db_list", new() { ["prefix"] = prefix, ["after"] = after });
+            var page = db.ListEntries(new() { ["prefix"] = prefix, ["after"] = after });
             foreach (var entry in page.GetArray("entries"))
             {
                 try
@@ -91,47 +91,6 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
         }
     }
 
-    public JsonObject Search(JsonObject args)
-    {
-        var page = db.Call("db_search", new()
-        {
-            ["query"] = args.GetString("query").Trim(),
-            ["prefix"] = MessagePrefix,
-            ["scope"] = "content",
-            ["limit"] = Math.Clamp(args.GetInt32("limit", 12), 1, 30),
-            ["offset"] = Math.Max(0, args.GetInt32("offset")),
-            ["newest_first"] = true
-        });
-        var matches = new JsonArray();
-        foreach (var match in page.GetArray("matches"))
-        {
-            var id = match.GetString("key")[MessagePrefix.Length..];
-            matches.AddNode(new JsonObject { ["id"] = id, ["role"] = RoleOf(id), ["snippet"] = match.GetString("snippet") });
-        }
-        return new() { ["matches"] = matches, ["next_offset"] = JsonValues.Clone(page["next_offset"]) };
-    }
-
-    public JsonObject Recall(JsonObject args)
-    {
-        var id = args.GetString("id");
-        var role = RoleOf(id);
-        if (role is not ("user" or "assistant" or "system") || id.Length > 128)
-        {
-            throw new ArgumentException("Use an id returned by library.query with source=history in this session.");
-        }
-        var entry = db.Call("db_read", new()
-        {
-            ["key"] = MessagePrefix + id,
-            ["start"] = args.GetInt32("start"),
-            ["length"] = Math.Clamp(args.GetInt32("length", 6000), 1, 12000)
-        });
-        entry.Remove("key");
-        entry.Remove("revision");
-        entry["id"] = id;
-        entry["role"] = role;
-        return entry;
-    }
-
     private string OriginalRequest(string content)
     {
         var separator = agent switch
@@ -148,5 +107,4 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
         return split >= 0 ? content[(split + separator.Length)..] : "";
     }
 
-    private static string RoleOf(string id) => id[(id.LastIndexOf('/') + 1)..];
 }

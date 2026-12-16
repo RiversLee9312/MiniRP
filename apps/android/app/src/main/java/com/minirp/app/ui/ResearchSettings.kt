@@ -91,7 +91,7 @@ private fun ResearchServicePicker(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        ListItem(
+        SettingsRow(
             content = { Text(stringResource(title)) },
             leadingContent = { Symbol(icon) },
             supportingContent = { Text(active.displayName) },

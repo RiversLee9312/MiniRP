@@ -26,7 +26,7 @@
 .copilot-activity { min-inline-size: 0; text-align: center; color: var(--variant); font-size: .8rem; }
 .copilot-activity > span { display: inline-flex; gap: .375rem; justify-content: center; align-items: center; }
 .copilot-activity > span[data-busy="true"]::after { content: ""; inline-size: .75rem; flex: none; }
-.copilot-update, .copilot-changing-text, .copilot-activity > span, .main[data-copilot-camera="true"] :is(.transcript-shell, .copilot-selecting) {
+.copilot-changing-text, .copilot-activity > span, .main[data-copilot-camera="true"] :is(.transcript-shell, .copilot-selecting) {
   animation: ensemble-footer-arrive 200ms cubic-bezier(.2,.8,.2,1) both;
 }
 .copilot-choice {
@@ -65,7 +65,7 @@
   to { opacity: 1; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .copilot-window, .copilot-window-working, .copilot-update, .copilot-changing-text, .copilot-activity > span,
+  .copilot-window, .copilot-window-working, .copilot-changing-text, .copilot-activity > span,
   .main[data-copilot-camera="true"] :is(.transcript-shell, .copilot-selecting),
   .ensemble-footer-state, .ensemble-leave { animation: none; }
   .copilot-question-reveal { transition: none; }
@@ -85,15 +85,21 @@ button.room-thinking-bubble:hover { background: var(--surface-highest); }
 .room-activity-person :is(strong,small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-activity-person small { margin-block-start: 3px; color: var(--variant); }
 .agent-session-opening {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   display: grid;
   align-content: center;
   gap: 10px;
-  flex: 1;
   inline-size: min(70%, 300px);
-  margin-inline: auto;
+  block-size: fit-content;
+  margin: auto;
+  border-radius: var(--radius-pane);
+  padding: 20px;
+  background: var(--surface);
   color: var(--variant);
   font-size: var(--label);
-  animation: panel-in 150ms 120ms both;
+  animation: panel-in 150ms both;
 }
 .agent-session-opening > span {
   inline-size: 82%;
@@ -104,3 +110,8 @@ button.room-thinking-bubble:hover { background: var(--surface-highest); }
 .agent-session-opening > span:nth-child(2) { inline-size: 56%; }
 .agent-session-opening p { margin: 4px 0 0; }
 @media (prefers-reduced-motion: reduce) { .agent-session-opening { animation: none; } }
+.chat-body:has(+ .agent-session-opening) { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-body { transition: opacity var(--effect); }
+  .chat-body:has(+ .agent-session-opening) { transition: opacity 140ms ease-in; }
+}

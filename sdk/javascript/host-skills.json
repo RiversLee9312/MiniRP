@@ -1,109 +1,206 @@
 {
+  "Harness": {
+    "name": "Harness",
+    "description": "Inspect this execution and its immediate caller.",
+    "permissions": [],
+    "visibility": "public",
+    "methods": {
+      "selfUUID": {
+        "name": "selfUUID",
+        "signature": "readonly selfUUID: string;",
+        "description": "Stable identifier of the current principal."
+      },
+      "callerUUID": {
+        "name": "callerUUID",
+        "signature": "readonly callerUUID: string;",
+        "description": "Stable identifier of the immediate caller."
+      },
+      "execution": {
+        "name": "execution",
+        "signature": "readonly execution: string;",
+        "description": "Unique identifier for this execution."
+      },
+      "callerExecution": {
+        "name": "callerExecution",
+        "signature": "readonly callerExecution: string;",
+        "description": "Unique identifier for the direct upstream execution."
+      },
+      "getCaller": {
+        "name": "getCaller",
+        "signature": "getCaller(): Promise<ExecutionInfo>;",
+        "description": "Describe the direct caller without inheriting its permissions."
+      },
+      "getExecution": {
+        "name": "getExecution",
+        "signature": "getExecution(id?: string): Promise<ExecutionInfo>;",
+        "description": "Describe the current or direct upstream execution."
+      }
+    },
+    "types": {
+      "ExecutionInfo": "export interface ExecutionInfo {\n    readonly uuid: string;\n    readonly execution: string;\n    readonly kind: \"host\" | \"plugin\" | \"agent\";\n    readonly name: string;\n}"
+    }
+  },
+  "Ripgrep": {
+    "name": "Ripgrep",
+    "description": "Search and edit text, bytes and authorized files or Library records.",
+    "permissions": [],
+    "visibility": "public",
+    "methods": {
+      "search": {
+        "name": "search",
+        "signature": "search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean; before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number; mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{ matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;",
+        "description": "Search one source with optional pagination and context."
+      },
+      "replace": {
+        "name": "replace",
+        "signature": "replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\nreplace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;\nreplace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) & {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>): Promise<{value?:string | RipgrepBytes;changes:number}>;",
+        "description": "Apply validated edits against original offsets. File commits are atomic per file."
+      }
+    },
+    "types": {
+      "RipgrepSource": "export type RipgrepSource = {string:string;blob?:never;asset?:never;path?:never} |\n    {blob:RipgrepBytes;string?:never;asset?:never;path?:never} |\n    {asset:AssetURL;string?:never;blob?:never;path?:never} |\n    {path:PathURL;string?:never;blob?:never;asset?:never};",
+      "RipgrepBytes": "export type RipgrepBytes = Blob | Uint8Array | ArrayBuffer;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "PathURL": "export type PathURL = `minirp://files/${string}`;",
+      "RipgrepMatch": "export interface RipgrepMatch {\n    start:number; end:number; line:number; column:number; match:string | Uint8Array;\n    groups?: Array<string | Uint8Array | null>; namedGroups?:Record<string,string | Uint8Array | null>;\n    before?:Array<string | Uint8Array>; after?:Array<string | Uint8Array>;\n    path?:PathURL; store?:string; key?:LibraryKey; pointer?:string; version?:string;\n}",
+      "LibraryKey": "export type LibraryKey = string | number | readonly LibraryKey[];",
+      "RipgrepReplaceOptions": "export interface RipgrepReplaceOptions<T> { edits:readonly RipgrepEdit<T>[]; dryRun?:boolean;\n    stores?:string[]; pointers?:string[]; version?:string; encoding?:string }",
+      "RipgrepEdit": "export type RipgrepEdit<T> = (RipgrepRangeEdit<T> | {find:T; regex:true; replace?:T; all?:boolean; caseSensitive?:boolean}) &\n    {path?:PathURL;store?:string;key?:LibraryKey;pointer?:string;version?:string};",
+      "RipgrepRangeEdit": "export type RipgrepRangeEdit<T> =\n    | { find: T; replace?: T; all?: boolean; start?: never; end?: never; expect?: never }\n    | { start: number; end: number; replace?: T; expect?: T; find?: never; all?: never };"
+    }
+  },
   "skills": {
-    "name": "skills",
+    "name": "Skills",
     "description": "Discover and open Skills available to the calling plugin.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "list": {
         "name": "list",
         "signature": "list(): Promise<AvailableSkill[]>;",
         "description": "List Skills visible in this preset, with their documentation Asset URLs."
       },
+      "inspect": {
+        "name": "inspect",
+        "signature": "inspect(url: SkillURL): Promise<AvailableSkill>;",
+        "description": "Return the public description of one authorized Skill by its stable URL."
+      },
       "open": {
         "name": "open",
-        "signature": "open<K extends keyof Omit<MiniRPApi,\"environment\">>(url: `minirp://skills/minirp.api/${K}`): Promise<MiniRPApi[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
+        "signature": "open<K extends keyof HostSkillMap>(url: `minirp://skills/minirp.api/${K}`): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
         "description": "Resolve a visible Skill to its bound API. The host checks access again on each call."
       }
     },
     "types": {
       "AvailableSkill": "export interface AvailableSkill extends SkillInfo { url: SkillURL }",
-      "SkillInfo": "export interface SkillInfo {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetUrl;\n    service?: ActionURL;\n}",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "SkillInfo": "export interface SkillInfo {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
       "SkillURL": "export type SkillURL = `minirp://skills/${string}/${string}`;",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: P) => Promise<R> : never };",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}"
+      "HostSkillMap": "type HostSkillMap = {\n    [K in Exclude<keyof MiniRPApi, \"environment\"> as K extends \"Sessions\" ? \"harness\" :\n        K extends \"Harness\" | \"Ripgrep\" ? K :\n        K extends \"FFmpeg\" | \"FFprobe\" ? Lowercase<K> : Uncapitalize<K>]: MiniRPApi[K]\n};",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
+      "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}",
+      "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
     }
   },
   "storage": {
-    "name": "storage",
+    "name": "Storage",
     "description": "Locate private and session storage containers.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
-      "plugin": {
-        "name": "plugin",
-        "signature": "plugin(scope?: Scope): Promise<ContainerURL>;",
+      "getContainer": {
+        "name": "getContainer",
+        "signature": "getContainer(kind: \"plugin\", scope?: Scope): Promise<ContainerURL>;\ngetContainer(kind: \"workspace\"): Promise<ContainerURL>;",
         "description": "Locate this signed plugin’s private files or the state Library in the selected scope."
       },
-      "workspace": {
-        "name": "workspace",
-        "signature": "workspace(): Promise<ContainerURL>;",
-        "description": "Locate the current Agent’s Linux workspace. Requires workspace.execute and an active workspace."
+      "getLibrary": {
+        "name": "getLibrary",
+        "signature": "getLibrary(kind: \"state\", scope: Scope): Promise<AssetURL>;\ngetLibrary(kind: \"sessions\", scope: Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;",
+        "description": "Open the declared state Library for this scope. Close the handle through ContainerFS."
       }
     },
     "types": {
       "Scope": "export type Scope = \"session\" | \"room\" | \"chat\" | \"preset\";",
-      "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;"
+      "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "Page": "export type Page = { offset?: number; limit?: number };",
+      "ReadTarget": "export type ReadTarget = RoomTarget & { chat?: UUID };",
+      "RoomTarget": "export type RoomTarget = { preset?: UUID; room?: UUID };",
+      "UUID": "export type UUID = `${string}-${string}-${string}-${string}-${string}`;",
+      "SessionAgent": "export type SessionAgent = ConversationAgent | \"search\" | \"fetch\" | \"temporary\";",
+      "ConversationAgent": "export type ConversationAgent = \"chat\" | \"env\" | \"preset\";"
     }
   },
   "workspace": {
-    "name": "workspace",
+    "name": "Workspace",
     "description": "Run commands in the active Linux workspace.",
     "permissions": [
       "workspace.execute"
     ],
+    "visibility": "public",
     "methods": {
       "shell": {
         "name": "shell",
-        "signature": "shell(container: ContainerURL, command: string, options?: {seconds?: number; memoryMiB?: number}): Promise<JsonObject>;",
-        "description": "Run a command in the active Linux container. Private plugin storage is not an executable workspace."
+        "signature": "shell(input: ShellInput): Promise<ShellResult>;",
+        "description": "Requires workspace.execute and an active Linux workspace selected by the host."
       }
     },
     "types": {
-      "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;",
-      "JsonObject": "export type JsonObject = { [name: string]: Json };",
-      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return the running job immediately. */\n    async?: boolean;\n}",
+      "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
     }
   },
   "containerFS": {
-    "name": "containerFS",
+    "name": "ContainerFS",
     "description": "Manage files and open scoped Asset handles.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "getFile": {
         "name": "getFile",
-        "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<FileURL>;",
+        "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
         "description": "Resolve a file relative to the container root. Set create to create a missing file."
       },
       "getDirectory": {
         "name": "getDirectory",
-        "signature": "getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<FileURL>;",
+        "signature": "getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
         "description": "Resolve or create a directory relative to the container root."
       },
       "entries": {
         "name": "entries",
-        "signature": "entries(root: ContainerURL, path?: string): Promise<{url: FileURL; name: string; kind: \"file\" | \"directory\"}[]>;",
+        "signature": "entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]>;",
         "description": "List immediate children of the selected directory."
       },
       "stat": {
         "name": "stat",
-        "signature": "stat(file: FileURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;",
+        "signature": "stat(file: PathURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;",
         "description": "Inspect a file or directory without opening its contents."
       },
       "move": {
         "name": "move",
-        "signature": "move(file: FileURL, path: string): Promise<void>;",
+        "signature": "move(file: PathURL, path: string): Promise<void>;",
         "description": "Move an entry to another relative path in this container."
+      },
+      "rename": {
+        "name": "rename",
+        "signature": "rename(file: PathURL, newName: string): Promise<void>;",
+        "description": "Rename an entry within its current parent directory."
       },
       "remove": {
         "name": "remove",
-        "signature": "remove(file: FileURL): Promise<void>;",
+        "signature": "remove(file: PathURL): Promise<void>;",
         "description": "Remove an entry from its container."
       },
       "open": {
         "name": "open",
-        "signature": "open(file: FileURL, access?: readonly AssetRight[]): Promise<AssetURL>;",
+        "signature": "open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;",
         "description": "Open a file as a scoped Asset handle. Use Assets for bytes or Library for transactions."
       },
       "close": {
@@ -114,51 +211,52 @@
     },
     "types": {
       "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;",
-      "FileURL": "export type FileURL = `minirp://files/${string}`;",
+      "PathURL": "export type PathURL = `minirp://files/${string}`;",
       "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
-      "AssetURL": "export type AssetURL = AssetUrl;",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
     }
   },
   "library": {
-    "name": "library",
+    "name": "Library",
     "description": "Open a SQLite Library and use its transactional object stores.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "embed": {
         "name": "embed",
         "signature": "embed(text: string): Promise<number[]>;",
-        "description": "Requires model permission. Send text to the user-selected embedding provider and return its vector."
+        "description": "Requires model permission. Send text to the user-selected embedding provider and return its vector.",
+        "permission": "model"
       },
-      "open": {
-        "name": "open",
-        "signature": "open(url: AssetURL, options?: {version?: number; upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;",
+      "openDB": {
+        "name": "openDB",
+        "signature": "openDB(url: AssetURL, version?: number, options?: {upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;",
         "description": "Open one SQLite file. Increase version to change stores and indexes in an atomic upgrade."
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = AssetUrl;",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
       "LibraryUpgrade": "export interface LibraryUpgrade extends LibraryTransaction {\n    createObjectStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStore<T>>;\n    deleteObjectStore(name: string): Promise<void>;\n}",
-      "LibraryTransaction": "export interface LibraryTransaction {\n    objectStore<T = unknown>(name: string): LibraryStore<T>;\n}",
+      "LibraryTransaction": "export interface LibraryTransaction {\n    readonly store: LibraryStore<unknown> | undefined;\n    readonly done: Promise<void>;\n    abort(): void;\n    objectStore<T = unknown>(name: string): LibraryStore<T>;\n}",
       "LibraryStore": "export interface LibraryStore<T> extends LibraryIndex<T> {\n    add(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(key: LibraryKey): Promise<void>;\n    clear(): Promise<void>;\n    index(name: string): LibraryIndex<T>;\n    createIndex(name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;\n    deleteIndex(name: string): Promise<void>;\n}",
-      "LibraryIndex": "export interface LibraryIndex<T> {\n    get(key: LibraryKey): Promise<T | undefined>;\n    getKey(key: LibraryKey): Promise<LibraryKey | undefined>;\n    count(query?: LibraryRange): Promise<number>;\n    getAll(query?: LibraryRange, count?: number): Promise<T[]>;\n    openCursor(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;\n    nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;\n}",
+      "LibraryIndex": "export interface LibraryIndex<T> {\n    get(key: LibraryKey): Promise<T | undefined>;\n    getKey(key: LibraryKey): Promise<LibraryKey | undefined>;\n    count(query?: LibraryRange): Promise<number>;\n    getAll(query?: LibraryRange, count?: number): Promise<T[]>;\n    openCursor(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    iterate(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;\n    nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;\n}",
       "LibraryKey": "export type LibraryKey = string | number | readonly LibraryKey[];",
-      "LibraryRange": "export type LibraryRange = LibraryKey | {lower?: LibraryKey; upper?: LibraryKey; lowerOpen?: boolean; upperOpen?: boolean};",
+      "LibraryRange": "export type LibraryRange = LibraryKey | {only?: LibraryKey; lower?: LibraryKey; upper?: LibraryKey; lowerOpen?: boolean; upperOpen?: boolean};",
       "LibraryRow": "export interface LibraryRow<T> { key: LibraryKey; primaryKey: LibraryKey; value: T }",
-      "Library": "export interface Library {\n    readonly version: number;\n    readonly objectStoreNames: string[];\n    transaction<T>(stores: string | string[], mode: \"readonly\" | \"readwrite\", run: (tx: LibraryTransaction) => Promise<T>): Promise<T>;\n    close(): Promise<void>;\n}"
+      "Library": "export interface Library {\n    /** Latest validation issue on a saved working document. Committed edits remain available for repair. */\n    readonly diagnostic?: string;\n    get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;\n    getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;\n    getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;\n    count(store: string, query?: LibraryRange): Promise<number>;\n    add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(store: string, key: LibraryKey): Promise<void>;\n    clear(store: string): Promise<void>;\n    readonly version: number;\n    readonly objectStoreNames: string[];\n    transaction(stores: string | string[], mode?: \"readonly\" | \"readwrite\"): LibraryTransaction;\n    close(): Promise<void>;\n}"
     }
   },
   "assets": {
-    "name": "assets",
+    "name": "Assets",
     "description": "Stream granted resources and manage explicit access rights.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "url": {
         "name": "url",
-        "signature": "url(id: string): AssetUrl;",
+        "signature": "url(id: string): AssetURL;",
         "description": "Resolve an Asset declared in this package by its manifest id."
       },
       "write": {
@@ -178,44 +276,44 @@
       },
       "open": {
         "name": "open",
-        "signature": "open(url: AssetUrl, options?: JsonObject): Promise<AssetBody>;",
+        "signature": "open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
         "description": "Open authorized Assets, including URLs supplied as Agent RPC arguments for this invocation."
       },
       "read": {
         "name": "read",
-        "signature": "read(url: AssetUrl, options?: JsonObject): Promise<AssetBytes>;",
+        "signature": "read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;",
         "description": "Read an Asset into memory. Use open for large resources."
       },
       "describe": {
         "name": "describe",
-        "signature": "describe(url: AssetUrl): Promise<AssetMetadata>;",
+        "signature": "describe(url: AssetURL): Promise<AssetMetadata>;",
         "description": "Inspect content type, size and available change notifications."
       },
       "notifyChanged": {
         "name": "notifyChanged",
-        "signature": "notifyChanged(url: AssetUrl): Promise<Accepted & { subscribers: number }>;",
+        "signature": "notifyChanged(url: AssetURL): Promise<Accepted & { subscribers: number }>;",
         "description": "Notifies subscribers of a change to a listenable dynamic Asset owned by this plugin."
       }
     },
     "types": {
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "AssetURL": "export type AssetURL = AssetUrl;",
       "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}",
       "AssetBytes": "export interface AssetBytes { readonly mimeType: string; readonly bytes: Uint8Array }",
-      "AssetMetadata": "export interface AssetMetadata {\n    readonly url: AssetUrl;\n    readonly package: string;\n    readonly id: string;\n    readonly source: \"workspace_file\" | \"plugin\" | \"agent_file\";\n    readonly mime: string;\n    readonly length: number | null;\n    readonly name: string | null;\n    readonly writable: boolean;\n    readonly listenable: boolean;\n    readonly changeEvent?: EventUrl;\n}",
+      "AssetMetadata": "export interface AssetMetadata {\n    readonly url: AssetURL;\n    readonly package: string;\n    readonly id: string;\n    readonly source: \"workspace_file\" | \"plugin\" | \"agent_file\";\n    readonly mime: string;\n    readonly length: number | null;\n    readonly name: string | null;\n    readonly writable: boolean;\n    readonly listenable: boolean;\n    readonly changeEvent?: EventUrl;\n}",
       "EventUrl": "export type EventUrl = HookUrl;",
       "HookUrl": "export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;",
       "Accepted": "export interface Accepted { accepted: true }"
     }
   },
   "text": {
-    "name": "text",
+    "name": "Text",
     "description": "Encode, decode and read text.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "encode": {
         "name": "encode",
@@ -229,97 +327,113 @@
       },
       "read": {
         "name": "read",
-        "signature": "read(url: AssetUrl, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;",
+        "signature": "read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;",
         "description": "Read text regardless of MIME. Detect the encoding unless explicitly supplied."
       }
     },
     "types": {
       "TextEncoding": "export type TextEncoding = \"utf-8\" | \"utf-16le\" | \"utf-16be\" | \"utf-32le\" | \"utf-32be\" | \"ascii\"\n    | \"gb18030\" | \"gbk\" | \"big5\" | \"shift-jis\" | \"euc-jp\" | \"euc-kr\" | \"iso-8859-1\" | \"windows-1252\" | \"windows-1251\";",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "TextPage": "export type TextPage = { text: string; offset: number; next_offset: number | null };"
+      "TextPage": "export type TextPage = { text: string; offset: number; nextOffset: number | null };"
     }
   },
-  "media": {
-    "name": "media",
-    "description": "Process and inspect media using host FFmpeg and ffprobe.",
+  "ffmpeg": {
+    "name": "FFmpeg",
+    "description": "Convert, trim and combine media with host FFmpeg.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
-      "ffmpeg": {
-        "name": "ffmpeg",
-        "signature": "ffmpeg(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Run host FFmpeg without Linux. List input and output Asset URLs in read_assets and write_assets."
-      },
-      "ffprobe": {
-        "name": "ffprobe",
-        "signature": "ffprobe(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Inspect a media Asset using host ffprobe. Include its URL in read_assets."
+      "run": {
+        "name": "run",
+        "signature": "run(command: NativeCommand): Promise<CommandResult>;",
+        "description": "Run host FFmpeg. List authorized inputs in readAssets and destinations in writeAssets."
       }
     },
     "types": {
-      "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    read_assets?: AssetURL[];\n    write_assets?: AssetURL[];\n    stdin_asset?: AssetURL;\n    asset_url?: AssetURL;\n    seconds?: number;\n}",
-      "AssetURL": "export type AssetURL = AssetUrl;",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "CommandResult": "export interface CommandResult {\n    exit_code: number;\n    stderr: string;\n    asset_url: AssetURL | null;\n    written_assets: AssetURL[];\n    bytes: number;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
+      "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
     }
   },
-  "network": {
-    "name": "network",
+  "ffprobe": {
+    "name": "FFprobe",
+    "description": "Inspect media streams, codecs and duration with host ffprobe.",
+    "permissions": [],
+    "visibility": "public",
+    "methods": {
+      "run": {
+        "name": "run",
+        "signature": "run(command: NativeCommand): Promise<CommandResult>;",
+        "description": "Inspect media with host ffprobe. Include the input URL in readAssets."
+      }
+    },
+    "types": {
+      "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
+    }
+  },
+  "curl": {
+    "name": "Curl",
     "description": "Transfer data using host cURL and declared HTTP origins.",
     "permissions": [
       "http"
     ],
+    "visibility": "public",
     "methods": {
-      "curl": {
-        "name": "curl",
-        "signature": "curl(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Run host cURL for a declared HTTP origin. Use Secrets for authenticated requests."
+      "run": {
+        "name": "run",
+        "signature": "run(command: NativeCommand): Promise<CommandResult>;",
+        "description": "Requires http and one declared origin. Use Secrets for authenticated requests."
       }
     },
     "types": {
-      "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    read_assets?: AssetURL[];\n    write_assets?: AssetURL[];\n    stdin_asset?: AssetURL;\n    asset_url?: AssetURL;\n    seconds?: number;\n}",
-      "AssetURL": "export type AssetURL = AssetUrl;",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "CommandResult": "export interface CommandResult {\n    exit_code: number;\n    stderr: string;\n    asset_url: AssetURL | null;\n    written_assets: AssetURL[];\n    bytes: number;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
+      "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
     }
   },
   "pdf": {
-    "name": "pdf",
+    "name": "Pdf",
     "description": "Inspect, render and create PDF pages.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "metadata": {
         "name": "metadata",
-        "signature": "metadata(url: AssetUrl): Promise<JsonObject>;",
+        "signature": "metadata(url: AssetURL): Promise<JsonObject>;",
         "description": "Read PDF document metadata from an authorized Asset."
       },
       "renderPage": {
         "name": "renderPage",
-        "signature": "renderPage(url: AssetUrl, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;",
+        "signature": "renderPage(url: AssetURL, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;",
         "description": "Render one page at the requested viewport."
       },
       "createPage": {
         "name": "createPage",
-        "signature": "createPage(url: AssetUrl): Promise<AssetBody>;",
+        "signature": "createPage(url: AssetURL): Promise<AssetBody>;",
         "description": "Create a single-page PDF from an image Asset."
       }
     },
     "types": {
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ImageViewport": "export type ImageViewport = { x: number; y: number; width: number; height: number };",
-      "RenderedImage": "export interface RenderedImage extends AssetBody {\n    readonly width: number;\n    readonly height: number;\n    readonly source_width: number;\n    readonly source_height: number;\n}",
+      "RenderedImage": "export interface RenderedImage extends AssetBody {\n    readonly width: number;\n    readonly height: number;\n    readonly sourceWidth: number;\n    readonly sourceHeight: number;\n}",
       "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
     }
   },
   "hooks": {
-    "name": "hooks",
+    "name": "Hooks",
     "description": "Emit local state and consume authorized service streams.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "source": {
         "name": "source",
@@ -531,9 +645,10 @@
     ]
   },
   "actions": {
-    "name": "actions",
+    "name": "Actions",
     "description": "Create RPC stubs for exported Skill services and publish results.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "stub": {
         "name": "stub",
@@ -542,7 +657,7 @@
       },
       "publishOutput": {
         "name": "publishOutput",
-        "signature": "publishOutput(args: { text: string; name?: string; mime?: string }): Promise< { output: string } | { asset_url: AssetUrl; size: number; instruction: string } >;",
+        "signature": "publishOutput(args: { text: string; name?: string; mime?: string }): Promise< { output: string } | { assetUrl: AssetURL; size: number; instruction: string } >;",
         "description": "Return short text inline or store large output as an Asset for the Agent."
       }
     },
@@ -550,16 +665,19 @@
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: P) => Promise<R> : never };",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
       "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}",
-      "AssetUrl": "export type AssetUrl = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
     }
   },
   "attachments": {
-    "name": "attachments",
+    "name": "Attachments",
     "description": "Read attachments supplied to this invocation.",
     "permissions": [],
+    "visibility": "public",
     "methods": {
       "open": {
         "name": "open",
@@ -572,11 +690,12 @@
     }
   },
   "picker": {
-    "name": "picker",
+    "name": "Picker",
     "description": "Ask the user to choose files or media.",
     "permissions": [
       "picker"
     ],
+    "visibility": "public",
     "methods": {
       "media": {
         "name": "media",
@@ -594,11 +713,12 @@
     }
   },
   "secrets": {
-    "name": "secrets",
+    "name": "Secrets",
     "description": "Use credentials without receiving their plaintext.",
     "permissions": [
       "secrets"
     ],
+    "visibility": "public",
     "methods": {
       "status": {
         "name": "status",
@@ -631,145 +751,726 @@
         "description": "Revoke authorization and clear stored credentials."
       }
     },
-    "types": {}
+    "types": {},
+    "requiredPermissions": [
+      "http"
+    ]
   },
   "harness": {
-    "name": "harness",
+    "name": "Sessions",
     "description": "Interact with the current session under its declared permissions.",
     "permissions": [
       "harness.read",
       "harness.write",
       "model"
     ],
+    "visibility": "public",
     "methods": {
       "getSessionInfo": {
         "name": "getSessionInfo",
         "signature": "getSessionInfo(): Promise<{ model: string; provider: string; contextWindow: number; usedTokens: number; remainingTokens: number; } | null>;",
-        "description": "Read the model context budget for this invocation."
-      },
-      "listPresets": {
-        "name": "listPresets",
-        "signature": "listPresets(args?: Page): Promise<Array<{ id: UUID; name: string }>>;",
-        "description": "List accessible presets within the configured plugin scope."
-      },
-      "listChats": {
-        "name": "listChats",
-        "signature": "listChats(args?: Page & RoomTarget): Promise<Array<{ id: UUID; name: string; members?: string[] }>>;",
-        "description": "List chats in a room, with optional paging."
-      },
-      "readChat": {
-        "name": "readChat",
-        "signature": "readChat(args?: Page & ReadTarget): Promise<{ id: UUID; room: UUID; preset: UUID; name: string; messages: Message[] }>;",
-        "description": "Read a page of messages and metadata for a chat."
-      },
-      "listRooms": {
-        "name": "listRooms",
-        "signature": "listRooms(args?: Page & { preset?: UUID }): Promise<Array<{ id: UUID; name: string }>>;",
-        "description": "List rooms for the selected preset."
-      },
-      "readRoom": {
-        "name": "readRoom",
-        "signature": "readRoom(args?: Page & RoomTarget): Promise<{ id: UUID; preset: UUID; name: string; chats: Array<{ id: UUID; name: string; members: string[] }> }>;",
-        "description": "Inspect a room and the membership of its chats."
-      },
-      "getWorldDate": {
-        "name": "getWorldDate",
-        "signature": "getWorldDate(args?: RoomTarget): Promise<{ mode: \"real\" | \"plugin\"; date: string }>;",
-        "description": "Read the current world clock and its source."
-      },
-      "setWorldDate": {
-        "name": "setWorldDate",
-        "signature": "setWorldDate(args: RoomTarget & { date: string }): Promise<Queued>;",
-        "description": "Queue a world clock update for the selected room."
-      },
-      "readSession": {
-        "name": "readSession",
-        "signature": "readSession(args?: Page & ReadTarget & { agent?: SessionAgent; id?: string; participant?: string }): Promise<Message[]>;",
-        "description": "Read messages from the selected Agent session."
+        "description": "Read the model context budget for this invocation.",
+        "permission": "harness.read"
       },
       "createChat": {
         "name": "createChat",
         "signature": "createChat(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a chat in the selected preset."
+        "description": "Queue creation of a chat in the selected preset.",
+        "permission": "harness.write"
       },
       "createRoom": {
         "name": "createRoom",
         "signature": "createRoom(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a room in the selected preset."
+        "description": "Queue creation of a room in the selected preset.",
+        "permission": "harness.write"
       },
       "createPreset": {
         "name": "createPreset",
         "signature": "createPreset(args?: { name?: string }): Promise<Queued>;",
-        "description": "Queue creation of a named preset."
+        "description": "Queue creation of a named preset.",
+        "permission": "harness.write"
       },
       "send": {
         "name": "send",
         "signature": "send(args: ChatTarget & { text?: string; stage?: boolean; role?: \"user\" | \"system\"; attachments?: Array<SelectedFile & { type?: string }>; }): Promise<Queued>;",
-        "description": "Submit a message to the selected chat and Agent."
+        "description": "Submit a message to the selected chat and Agent.",
+        "permission": "harness.write"
       },
       "steer": {
         "name": "steer",
         "signature": "steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;",
-        "description": "Steer an active room through its durable inbox. Preset sessions must already be generating."
+        "description": "Steer an active room through its durable inbox. Preset sessions must already be generating.",
+        "permission": "harness.write"
       },
       "insertSystemMessage": {
         "name": "insertSystemMessage",
         "signature": "insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;",
-        "description": "Insert a system message into a conversation."
-      },
-      "renameChat": {
-        "name": "renameChat",
-        "signature": "renameChat(args: ReadTarget & { name: string }): Promise<Queued>;",
-        "description": "Queue a title change for a chat."
-      },
-      "renameRoom": {
-        "name": "renameRoom",
-        "signature": "renameRoom(args: RoomTarget & { name: string }): Promise<Queued>;",
-        "description": "Queue a title change for a room."
+        "description": "Insert a system message into a conversation.",
+        "permission": "harness.write"
       },
       "generateTitle": {
         "name": "generateTitle",
         "signature": "generateTitle(args?: ReadTarget): Promise<Queued>;",
-        "description": "Ask the title model to name a chat."
+        "description": "Ask the title model to name a chat.",
+        "permission": "harness.write"
       },
       "branchChat": {
         "name": "branchChat",
         "signature": "branchChat(args: ReadTarget & { block: string }): Promise<Queued>;",
-        "description": "Branch from the selected conversation block."
+        "description": "Branch from the selected conversation block.",
+        "permission": "harness.write"
       },
       "createTemporarySession": {
         "name": "createTemporarySession",
         "signature": "createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;",
-        "description": "Create a temporary model session. Close it when finished."
+        "description": "Create a temporary model session. Close it when finished.",
+        "permission": "harness.write"
       },
       "runTemporary": {
         "name": "runTemporary",
         "signature": "runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;",
-        "description": "Run a turn in a temporary model session."
+        "description": "Run a turn in a temporary model session.",
+        "permission": "harness.write"
       },
       "closeTemporary": {
         "name": "closeTemporary",
         "signature": "closeTemporary(args: { id: string }): Promise<{ closed: true }>;",
-        "description": "Release the selected temporary session."
+        "description": "Release the selected temporary session.",
+        "permission": "harness.write"
       },
       "generate": {
         "name": "generate",
         "signature": "generate(args: { text: string; system?: string }): Promise<{ text: string }>;",
-        "description": "Generate a one-off response with the configured model."
+        "description": "Generate a one-off response with the configured model.",
+        "permission": "model"
       }
     },
     "types": {
-      "Page": "export type Page = { offset?: number; limit?: number };",
       "UUID": "export type UUID = `${string}-${string}-${string}-${string}-${string}`;",
-      "RoomTarget": "export type RoomTarget = { preset?: UUID; room?: UUID };",
-      "ReadTarget": "export type ReadTarget = RoomTarget & { chat?: UUID };",
-      "Message": "export interface Message {\n    role: \"user\" | \"assistant\" | \"system\";\n    agent: string;\n    text: string;\n    participant?: string | null;\n    speaker?: string | null;\n}",
       "Queued": "export interface Queued { queued: true; request: string }",
-      "SessionAgent": "export type SessionAgent = ConversationAgent | \"search\" | \"fetch\" | \"temporary\";",
-      "ConversationAgent": "export type ConversationAgent = \"chat\" | \"env\" | \"preset\";",
       "ChatTarget": "export type ChatTarget = ReadTarget & { agent?: ConversationAgent };",
+      "ReadTarget": "export type ReadTarget = RoomTarget & { chat?: UUID };",
+      "RoomTarget": "export type RoomTarget = { preset?: UUID; room?: UUID };",
+      "ConversationAgent": "export type ConversationAgent = \"chat\" | \"env\" | \"preset\";",
       "SelectedFile": "export interface SelectedFile {\n    id: string;\n    name: string;\n    mime: string;\n}",
       "Accepted": "export interface Accepted { accepted: true }"
+    }
+  },
+  "development": {
+    "name": "Development",
+    "description": "Manage the active plugin development project.",
+    "permissions": [],
+    "agentSkill": "plugin-dev",
+    "visibility": "protected",
+    "methods": {
+      "pluginDebug": {
+        "name": "pluginDebug",
+        "signature": "pluginDebug(input: PluginCheck): Promise<Json>;",
+        "description": "Run checks on the current project without publishing.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "handler": {
+              "type": "string"
+            },
+            "event": {
+              "type": "object"
+            },
+            "expectedResultJson": {
+              "type": "string"
+            },
+            "expectedResult": {}
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "pluginPublish": {
+        "name": "pluginPublish",
+        "signature": "pluginPublish(input: PluginCheck): Promise<Json>;",
+        "description": "Sign and publish the verified project.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "handler": {
+              "type": "string"
+            },
+            "event": {
+              "type": "object"
+            },
+            "expectedResultJson": {
+              "type": "string"
+            },
+            "expectedResult": {}
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "pluginVerify": {
+        "name": "pluginVerify",
+        "signature": "pluginVerify(input: PluginCheck): Promise<Json>;",
+        "description": "Verify the installed deployment.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "handler": {
+              "type": "string"
+            },
+            "event": {
+              "type": "object"
+            },
+            "expectedResultJson": {
+              "type": "string"
+            },
+            "expectedResult": {}
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "pluginUninstall": {
+        "name": "pluginUninstall",
+        "signature": "pluginUninstall(): Promise<Json>;",
+        "description": "Remove the current deployment.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "openUiPreview": {
+        "name": "openUiPreview",
+        "signature": "openUiPreview(input: { id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number; dark?: boolean; screenshot?: boolean; viewport?: { x: number; y: number; width: number; height: number }; steps?: { control: string; value?: string }[]; }): Promise<Json>;",
+        "description": "Render a project card using the active preview context.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "handler": {
+              "type": "string"
+            },
+            "event": {
+              "type": "object"
+            },
+            "ensemble": {
+              "type": "boolean"
+            },
+            "width": {
+              "type": "number"
+            },
+            "dark": {
+              "type": "boolean"
+            },
+            "screenshot": {
+              "type": "boolean"
+            },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "control": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "control"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      }
+    },
+    "types": {
+      "PluginCheck": "type PluginCheck = { handler?: string; event?: JsonObject; expectedResultJson?: string; expectedResult?: Json };",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+    }
+  },
+  "subagents": {
+    "name": "Subagents",
+    "description": "Manage workers for the active editor.",
+    "permissions": [],
+    "agentSkill": "subagents",
+    "visibility": "protected",
+    "methods": {
+      "subagentSpawn": {
+        "name": "subagentSpawn",
+        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<Json>;",
+        "description": "Create a worker from an authorized template.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "template": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "template",
+            "name",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "subagentList": {
+        "name": "subagentList",
+        "signature": "subagentList(): Promise<Json>;",
+        "description": "List the editor's workers.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "subagentArchive": {
+        "name": "subagentArchive",
+        "signature": "subagentArchive(input: { id: string }): Promise<Json>;",
+        "description": "Archive a worker.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "subagentResume": {
+        "name": "subagentResume",
+        "signature": "subagentResume(input: { id: string }): Promise<Json>;",
+        "description": "Resume a worker.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      }
+    },
+    "types": {
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+    }
+  },
+  "research": {
+    "name": "Research",
+    "description": "Use the current search and fetch context.",
+    "permissions": [],
+    "agentSkill": "search-full",
+    "visibility": "protected",
+    "methods": {
+      "request": {
+        "name": "request",
+        "signature": "request(input: | { operation: \"fetch\"; input: { url: string } } | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } } ): Promise<JsonObject>;",
+        "description": "Request search results or a page.",
+        "parameters": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "const": "fetch"
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation",
+                "input"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "const": "search"
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "number"
+                    },
+                    "browserFallback": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "query",
+                    "count",
+                    "browserFallback"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation",
+                "input"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "returns": {
+          "type": "object"
+        }
+      },
+      "local": {
+        "name": "local",
+        "signature": "local(input: { url: string }): Promise<JsonObject>;",
+        "description": "Fetch with the local browser.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object"
+        }
+      },
+      "normalize": {
+        "name": "normalize",
+        "signature": "normalize(input: { url: string; document: JsonObject }): Promise<JsonObject>;",
+        "description": "Normalize a page.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "document": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "url",
+            "document"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object"
+        }
+      },
+      "backend": {
+        "name": "backend",
+        "signature": "backend(): Promise<string>;",
+        "description": "Read the selected backend.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "register": {
+        "name": "register",
+        "signature": "register(input: { document: JsonObject; page: boolean }): Promise<JsonObject>;",
+        "description": "Register a document.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "document": {
+              "type": "object"
+            },
+            "page": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "document",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object"
+        }
+      },
+      "registerAll": {
+        "name": "registerAll",
+        "signature": "registerAll(input: { documents: JsonObject[] }): Promise<JsonObject[]>;",
+        "description": "Register search results.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "documents"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "cached": {
+        "name": "cached",
+        "signature": "cached(input: { url: string } | { query: string }): Promise<JsonObject | null>;",
+        "description": "Look up a cached document.",
+        "parameters": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "returns": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "retain": {
+        "name": "retain",
+        "signature": "retain(input: { key: string; page: boolean; urls: string[] }): Promise<JsonObject>;",
+        "description": "Keep selected results.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "page": {
+              "type": "boolean"
+            },
+            "urls": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "key",
+            "page",
+            "urls"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object"
+        }
+      }
+    },
+    "types": {
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+    }
+  },
+  "assetView": {
+    "name": "AssetView",
+    "description": "Present an authorized resource to an Agent.",
+    "permissions": [],
+    "agentSkill": "assets",
+    "visibility": "protected",
+    "methods": {
+      "present": {
+        "name": "present",
+        "signature": "present(input: { url: AssetURL; resource?: AssetBody }): Promise<JsonObject>;",
+        "description": "Present an authorized resource to the current Agent.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "asset-url"
+            },
+            "resource": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object"
+        }
+      }
+    },
+    "types": {
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+    }
+  },
+  "image": {
+    "name": "Image",
+    "description": "Inspect images and render previews.",
+    "permissions": [],
+    "visibility": "protected",
+    "methods": {
+      "metadata": {
+        "name": "metadata",
+        "signature": "metadata(url: AssetURL): Promise<Json>;",
+        "description": "Inspect an image."
+      },
+      "preview": {
+        "name": "preview",
+        "signature": "preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
+        "description": "Render an image preview."
+      }
+    },
+    "types": {
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
+    }
+  },
+  "viewer": {
+    "name": "Viewer",
+    "description": "Inspect video and decode media samples.",
+    "permissions": [],
+    "visibility": "protected",
+    "methods": {
+      "videoMetadata": {
+        "name": "videoMetadata",
+        "signature": "videoMetadata(url: AssetURL): Promise<Json>;",
+        "description": "Inspect a video."
+      },
+      "decodeFrame": {
+        "name": "decodeFrame",
+        "signature": "decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
+        "description": "Extract a video frame."
+      },
+      "decodeAudio": {
+        "name": "decodeAudio",
+        "signature": "decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
+        "description": "Decode an audio sample."
+      }
+    },
+    "types": {
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
     }
   }
 }

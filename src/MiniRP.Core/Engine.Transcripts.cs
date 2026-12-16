@@ -54,7 +54,7 @@ public sealed partial class Engine
         {
             RequireActiveChat(command);
             header["room"] = Workspace.ChatId;
-            header["title"] = Workspace.Chat.GetString("name");
+            header["title"] = Workspace.RoomInfo.GetString("name");
             if (role == "chat" && ensemble is { } room)
             {
                 var conversation = command.GetString("conversation");

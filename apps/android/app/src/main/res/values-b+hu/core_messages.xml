@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Válasszon támogatott ügynököt, és írjon be legfeljebb 16 000 karaktert.</string>
     <string name="core_error_empty_message">Írjon be szöveget, vagy adjon hozzá támogatott mellékleteket.</string>
     <string name="core_error_copilot_unavailable">A Copilot nem érhető el.</string>
+    <string name="core_error_room_paused">Új üzenet küldése előtt folytasd a szoba működését.</string>
     <string name="core_error_interaction_unavailable">Az interaktív válasz már nem érhető el.</string>
     <string name="core_error_interaction_size">Az interaktív válasz adatai túl nagyok.</string>
     <string name="core_error_preset_setup">A beszélgetés megkezdése előtt fejezd be az előbeállítás beállítását a PresetAgent segítségével.</string>

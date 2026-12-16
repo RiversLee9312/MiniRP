@@ -11,8 +11,8 @@ function readManifest(path) {
   try { return JSON.parse(db.prepare("SELECT value FROM records WHERE store='manifest'").get().value); }
   finally { db.close(); }
 }
-const manifest = readManifest("../src/MiniRP.Core/BasePlugin/manifest.library");
-const example = readManifest("../examples/room-status/plugin/manifest.library");
+const manifest = readManifest("../artifacts/libraries/src/MiniRP.Core/BasePlugin/manifest.library");
+const example = readManifest("../artifacts/libraries/examples/room-status/plugin/manifest.library");
 const asset = "minirp://assets/minirp.attachments/fixture";
 const fixtures = {
   "trace-search-query": [{ query: "lunar soil", limit: 3 }, "lunar soil"],

@@ -18,6 +18,10 @@ test("each language loads the complete Web-specific dictionary", () => {
     const overlay = JSON.parse(readFileSync(new URL(`./locales/${locale}.json`, import.meta.url), "utf8"));
     for (const [key, value] of Object.entries(overlay)) assert.equal(bundle[key], value, `${locale} ${key}`);
     assert.ok(bundle.core_error_no_run, locale);
+    for (const key of Object.keys(english).filter(key => key.startsWith("details_") || key.endsWith("_details"))) {
+      assert.ok(bundle[key]?.trim(), locale + " " + key);
+      assert.equal(bundle[key].includes("%"), false, locale + " " + key);
+    }
     if (locale !== "en") {
       assert.notEqual(bundle.workspace_import_failed, english.workspace_import_failed, locale);
       assert.notEqual(bundle.core_error_no_run, english.core_error_no_run, locale);

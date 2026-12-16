@@ -10,6 +10,8 @@
 
 ## Actions & Hooks
 
+Public results use camelCase. Pass `nextOffset` from `api.Text.read` as the next offset until it is `null`. `api.Pdf.renderPage` returns the original dimensions in `sourceWidth` and `sourceHeight`. `api.Actions.publishOutput` returns `assetUrl` for long output. In Code Mode, `api.Skills.inspect` returns `displayName`.
+
 A documented Skill exports a TypeScript service, including services for plugins alone. Its Stub contains Promise methods and readonly Hook event sources. Local handlers stay private. The host checks access for each call and event delivery.
 
 Only the owner may publish a Hook. Subscribers map its URL to their own handler in `actions.subscriptions`. A notification may carry up to 16 named Asset URLs. Use a method’s Promise for results and errors.
@@ -21,20 +23,22 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: AsyncIterable<number>
 }
-const reports = api.actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
 const latest = await reports.ready.current()
-const state = api.hooks.stateFlow(reports.ready)
-const events = api.hooks.sharedFlow(reports.ready)
+const state = api.Hooks.stateFlow(reports.ready)
+const events = api.Hooks.sharedFlow(reports.ready)
 ```
 
 [Skills](skills-settings.md) · [API](README.md) · [SDK](../../../../sdk/javascript/index.d.ts)
+
+If the publisher or recipient loses access to a preset, the host cancels undelivered events queued for that preset. Restoring access does not replay them. Agents must subscribe again to affected plugin Hooks. Subscriptions in other authorized presets remain active.
 
 <a id="topic-3"></a>
 
 ### Long tool output
 
-Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. A final `exec` result that exceeds the model’s budget returns a preview. Sessions with Asset access also receive an Asset URL for the full result, searchable with `assets`. Reduce JSON results larger than 8 MiB before returning them.
+Return page bodies or logs alongside titles, exit codes, or source URLs. Code Mode receives the full result and can filter or combine it. A final `exec` result that exceeds the model’s budget returns a preview. Sessions with Asset access also receive an Asset URL for the full result, searchable with `api.Ripgrep.search`. Reduce JSON results larger than 8 MiB before returning them.
 
 ```js
 return {
@@ -43,17 +47,19 @@ return {
 };
 ```
 
-A background operation can first return an authorized output Asset URL and a `db_key`. Express status with `running`, `failed` and `success` and update it after writing the output. The agent can subscribe to that key via `db_watch` and read current status with `db_read`. To expose plugin progress to agents, declare a progress item under the Skill’s `stateEntries` to give it an observable session DB projection.
+A background operation can first return an authorized output Asset URL and a `db_key`. Express status with `running`, `failed` and `success` and update it after writing the output. The agent can subscribe to that key via `api.Hooks.watch({key})` and read current status with `api.Library.openDB(info.stateLibrary)`. To expose plugin progress to agents, declare a progress item under the Skill’s `stateEntries` to give it an observable session DB projection.
 
 <a id="topic-4"></a>
 
 ## Assets
 
+Choose exactly one source for `api.Ripgrep.search` and `api.Ripgrep.replace`. Use `string` for text, `blob` for bytes, `asset` for an authorized AssetURL or `path` for a file or directory PathURL. `before` and `after` count lines outside the entire match. Reuse the returned `path`, `version` and half-open range in `edits`. Offsets count UTF-16 units or bytes. For a `.library`, also keep `store`, `key` and `pointer`. Only edit authorized records. Preview with `dryRun: true`. Each file commits separately.
+
 An Asset URL has the form `minirp://assets/<packageName>/<id>`. Each manifest entry specifies `id`, `type`, `mimeType` and optional `accessibility`.
 
 - For `type: "file"`, specify `path` in the ZIP. The host reads the verified entry rather than interpreting the URL as a filesystem path. Paths allow ASCII letters, digits, periods, hyphens, underscores and the directory separator `/`. Every segment must be nonempty.
 - For `type: "dynamic"`, specify an Actions `handler` URL in this package. The handler receives `asset.requested` with `url`, `request` (read arguments), `sender` (calling package name or the host’s `null`), and `attachment` for attachment preview requests. Return `Uint8Array`, `ReadableStream<Uint8Array>` or a corresponding Promise.
-- `private` is the default, accessible only to the owning plugin and host. `protected` also permits packages signed with the same X.509 certificate. `public` permits reads by other plugins. Matching package names, certificate subjects or public keys cannot substitute for matching certificate fingerprints.
+- `private` is the default and permits only the owning plugin and host. `protected` requires both the same effective `groupId` and the same verified X.509 certificate fingerprint. `public` permits other plugins to read. Matching package names, certificate subjects, or public keys cannot replace the fingerprint check.
 
 <a id="topic-5"></a>
 
@@ -81,7 +87,7 @@ Set `listenable: true` in the Asset declaration and point `changeEvent` to an Ev
 }
 ```
 
-The host delivers `asset.changed` after a new version of a writable Asset has been committed. The owner of a dynamic Asset can call `await api.assets.notifyChanged(api.assets.url("summary"))` after updating the data. Only declared dynamic Assets support manual notification. The host generates events for this source.
+The host delivers `asset.changed` after a new version of a writable Asset has been committed. The owner of a dynamic Asset can call `await api.Assets.notifyChanged(api.Assets.url("summary"))` after updating the data. Only declared dynamic Assets support manual notification. The host generates events for this source.
 
 The Action receives `url`, `source`, `sender`, `assets.asset` and `reason`. A write has reason `write` and includes the new content’s `size`. Dynamic notifications use reason `invalidate`. The event carries a resource URL. Opening it reads the current content for the corresponding preset. Delivery uses the preset and language at the time of the change and reaches only subscribers authorized to read the Asset in that preset. A full event queue skips that subscriber. `notifyChanged` returns the number successfully queued.
 
@@ -100,20 +106,20 @@ Register the handler in the entry point. The host passes `api` as the handler’
 ```js
 globalThis.handlers = {
     summary(_event, api) {
-        return api.text.encode("Ready");
+        return api.Text.encode("Ready");
     },
 };
 ```
 
-After publishing, the project’s PluginAgent activates `assets`, opens `minirp://assets/com.example.notes/summary` using `grep` and checks for `Ready`. This executes the installed resource handler in the current preset. The project self-test entry point exposes only that project’s installed public resources.
+After publishing, the project’s PluginAgent activates `assets`, opens `minirp://assets/com.example.notes/summary` using `api.Ripgrep.search` and checks for `Ready`. This executes the installed resource handler in the current preset. The project self-test entry point exposes only that project’s installed public resources.
 
 | API | Arguments and result |
 | --- | --- |
-| `assets.url(id)` | Generate a URL synchronously for a resource in this package. Throws on invalid ID syntax. |
-| `assets.open(url, options?)` | Returns `{mimeType, length, body}`. An unknown length is `null`. `body` is a WHATWG readable byte stream supporting default and BYOB readers, async iteration and cancellation. The caller must consume, release or cancel it. |
-| `assets.read(url, options?)` | Returns `{mimeType, bytes:Uint8Array}`. For small resources, reads up to 8 MiB. Use `open` for larger resources. |
+| `api.Assets.url(id)` | Generate a URL synchronously for a resource in this package. Throws on invalid ID syntax. |
+| `api.Assets.open(url, options?)` | Returns `{mimeType, length, body}`. An unknown length is `null`. `body` is a WHATWG readable byte stream supporting default and BYOB readers, async iteration and cancellation. The caller must consume, release or cancel it. |
+| `api.Assets.read(url, options?)` | Returns `{mimeType, bytes:Uint8Array}`. For small resources, reads up to 8 MiB. Use `open` for larger resources. |
 
-An agent can pass an authorized Asset URL to a Skill tool. In this call, `assets.open` and `assets.read` can open resources passed in the arguments, including workspace attachments and resources from other tools. The host rechecks the original authorization on open. See [Skills](skills-settings.md) for agent tool handoffs.
+An agent can pass an authorized Asset URL to a Skill tool. In this call, `api.Assets.open` and `api.Assets.read` can open resources passed in the arguments, including workspace attachments and resources from other tools. The host rechecks the original authorization on open. See [Skills](skills-settings.md) for agent tool handoffs.
 
 Agents can link to authorized Assets in Markdown replies. Following a link opens the system save dialog. OpenUI’s `Link` and `@OpenUrl` support the same downloads. `Image` loads raster images such as PNG, JPEG, GIF, WebP and AVIF. Read access is limited to the corresponding reply or card. Files created by the session and shared file versions are exported with the Room or save.
 
@@ -153,11 +159,11 @@ Add `backgroundVariants` to the main background Asset and use `square`, `landsca
 
 ## Inspect and convert resources
 
-- `api.assets.describe(url)` returns an authorized resource’s MIME type, origin, name and known size.
-- `await api.text.encode(text, {encoding?})` returns `Uint8Array` and `await api.text.decode(bytes, {encoding?})` returns a string. Await the Promise before calling string methods such as `.trim()`. UTF-8, UTF-16LE and UTF-16BE are supported, up to 64 KiB per call. Invalid sequences report an error. `await api.text.read(url, {encoding?, offset?, length?})` pages through text, preferring text extracted by the attachment handler. File reads can select encoding from the byte order mark.
-- `api.media.ffmpeg(command)` · `api.media.ffprobe(command)` · `api.network.curl(command)` — Run FFmpeg and ffprobe on the host without a Linux workspace. Use authorized Asset URLs in the arguments and declare each input and output.
-- `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}` → `{exit_code, stderr, asset_url, written_assets, bytes, output?}`
-- `api.pdf.metadata(url)` reports page count and other document metadata. `api.pdf.renderPage(url, {page?})` renders one page as PNG, numbered from 1. `api.pdf.createPage(imageUrl)` turns an image into a single-page PDF.
+- `api.Assets.describe(url)` returns an authorized resource’s MIME type, origin, name and known size.
+- `await api.Text.encode(text, {encoding?})` returns `Uint8Array` and `await api.Text.decode(bytes, {encoding?})` returns a string. Await the Promise before calling string methods such as `.trim()`. UTF-8, UTF-16LE and UTF-16BE are supported, up to 64 KiB per call. Invalid sequences report an error. `await api.Text.read(url, {encoding?, offset?, length?})` pages through text, preferring text extracted by the attachment handler. File reads can select encoding from the byte order mark.
+- `api.FFmpeg.run(command)` · `api.FFprobe.run(command)` · `api.Curl.run(command)` — Run FFmpeg and ffprobe on the host without a Linux workspace. Use authorized Asset URLs in the arguments and declare each input and output.
+- `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}` → `{exitCode, stderr?, assetUrl?, writtenAssets, bytes, output?, timedOut?}`
+- `api.Pdf.metadata(url)` reports page count and other document metadata. `api.Pdf.renderPage(url, {page?})` renders one page as PNG, numbered from 1. `api.Pdf.createPage(imageUrl)` turns an image into a single-page PDF.
 
 Transfers across the language boundary carry up to 64 KiB of raw bytes per call and preserve the TypedArray view range. Dynamic output is limited to 128 MiB, serialized `options` to 8 KiB, open streams to 16 per call and Asset nesting to eight levels. Handles close automatically five minutes after opening, even if never read, freeing their slots. Updating or uninstalling the owning plugin revokes old handles opened by the app.
 <a id="topic-9"></a>
@@ -166,10 +172,10 @@ Transfers across the language boundary carry up to 64 KiB of raw bytes per call 
 
 | API | Permission | Arguments and result |
 | --- | --- | --- |
-| `network.curl` | `http` | One declared HTTP(S) origin per request. No automatic redirects, proxy or local paths. Use Secrets for credentials. |
-| `picker.media` | `picker` | `{type?}`, type `image`, `video` or `both`. Android uses the system Photo Picker. |
-| `picker.file` | `picker` | `{mimeTypes?}` supports specific MIME types and wildcards. Android uses the system document picker and interactive desktop sessions use a file picker. |
-| `attachments.open` | File access granted for the current call | `{id}` → the same stream structure as `assets.open`. Only files authorized by user selection or an attachment event can be opened. Stream MIME metadata comes from the picker or attachment event. |
+| `api.Curl.run` | `http` | One declared HTTP(S) origin per request. No automatic redirects, proxy or local paths. Use Secrets for credentials. |
+| `api.Picker.media` | `picker` | `{type?}`, type `image`, `video` or `both`. Android uses the system Photo Picker. |
+| `api.Picker.file` | `picker` | `{mimeTypes?}` supports specific MIME types and wildcards. Android uses the system document picker and interactive desktop sessions use a file picker. |
+| `api.Attachments.open` | File access granted for the current call | `{id}` → the same stream structure as `api.Assets.open`. Only files authorized by user selection or an attachment event can be opened. Stream MIME metadata comes from the picker or attachment event. |
 
 Pickers return `{files:[{id,name,mime}]}`. When the user cancels, `files` is empty. File IDs are host references and can only be opened in a call that has received the corresponding authorization.
 
@@ -177,6 +183,8 @@ Attachment types declare `{id,name,mimeTypes,handler,thumbnail?}`. The handler g
 
 ## Knowledge libraries
 
-Signed plugins declare libraries in `libraries`. Use a public index Asset for `asset` and public Assets for `entries`. A library can specify Agent roles in `access.read` and `access.write`. `"*"` grants all roles and an empty list grants none. Omitted read access allows all roles and omitted write access makes the library read-only. Edits also require read access, an enabled plugin in scope, and `"writable": true` on the Asset. `query` reports whether a result is writable. `read_library_entry` and `write_library_entry` read and replace entries. Read long content by Asset URL with `grep` in `assets`. Use `cache_library_research` to retain fetched pages and search results in their existing scope. World facts stay with their Room or branch. EnvAgent can edit them and the preset knowledge base.
+Signed plugins can declare public Libraries and entries. `access.read` and `access.write` authorize Agent roles; `"*"` means all roles and an empty list denies all. Omitted read access allows reading; omitted write access is read-only. Writes also require the plugin to be enabled for the current preset and the Asset to declare `"writable": true`. Discover authorized entries with `api.Storage.getLibrary("catalog")`.
 
-Send follow-up instructions with `send_message` using the subagent ID as `to`. Publish chat messages with `chat_send`. Both tools accept an `attachments` array of authorized Asset URLs and grant recipients read access.
+The research cache retains the search session’s Room or preset scope. Open `api.Storage.getLibrary("research")`; store search results in `queries` and pages in `pages`.
+
+Send follow-up instructions with `api.Communications.sendMessage` using the subagent ID as `to`. Publish chat messages with `api.Communications.chatSend`. Both tools accept an `attachments` array of authorized Asset URLs and grant recipients read access.

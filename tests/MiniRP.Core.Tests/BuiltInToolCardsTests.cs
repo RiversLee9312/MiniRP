@@ -14,10 +14,20 @@ public sealed class BuiltInToolCardsTests
         var tools = Directory.EnumerateFiles(source, "*.cs", SearchOption.TopDirectoryOnly)
             .SelectMany(path => Regex.Matches(File.ReadAllText(path), "\\bDefine\\(\"([A-Za-z_]+)\""))
             .Select(match => match.Groups[1].Value)
-            .Concat(["activate_skill", "plugin_state_read", "plugin_card_show"])
+            .Concat(NativeSkillDirectory.Entries.SelectMany(entry => entry.Actions))
+            .Concat(["getContainer", "getFile", "getDirectory", "entries", "stat", "move", "rename", "open", "close", "remove"])
+            .Concat(["activateSkill", "preview"])
             .ToHashSet(StringComparer.Ordinal);
         // These labels remain readable on previously recorded traces only.
-        tools.UnionWith(["append_item", "assign_agent_template", "configure_chat_appearance", "configure_copilot", "configure_date", "configure_env_chat", "configure_experience", "edit_agent_template", "inspect_preset", "list_agent_templates", "list_chat_backgrounds", "read_agent_template", "remove_item", "set_character_avatar", "set_value"]);
+        tools.UnionWith(["db_list", "db_read", "db_write", "db_patch", "db_delete", "history_recall"]);
+        tools.UnionWith(["add_fact", "remove_fact", "replace_fact", "my_chats", "chat_history", "chat_participation", "delete_ensemble_chat", "set_chat_members", "set_chat_search_guidance", "set_room_title",
+            "set_date", "inspect_chats", "set_phase", "inspect_world", "create_ensemble_chat"]);
+        tools.UnionWith(["catalog", "plugin_state_read", "plugin_card_show", "transaction", "append_item", "assign_agent_template", "configure_chat_appearance", "configure_copilot", "configure_date", "configure_env_chat", "configure_experience", "edit_agent_template", "inspect_preset", "list_agent_templates", "list_chat_backgrounds", "read_agent_template", "remove_item", "set_character_avatar", "set_value"]);
+        tools.UnionWith(["query", "read_library_entry", "write_library_entry", "delete_library_entry",
+            "read_manual", "cache_library_research", "add_result", "select_results", "create_page", "set_page",
+            "import_asset", "export_asset", "watch_asset", "unwatch_asset", "db_watch", "create_asset", "list_assets",
+            "rename_asset", "delete_asset", "finish_preset_setup"]);
+        tools.UnionWith(["inbox_status", "outbox_status", "cancel_call", "embed", "curl", "ffmpeg", "ffprobe"]);
         var catalog = AgentLanguage.ReadLabels("AgentToolNames");
         CollectionAssert.AreEquivalent(tools.ToArray(), catalog.Select(tool => tool.Key).ToArray());
         foreach (var name in tools)

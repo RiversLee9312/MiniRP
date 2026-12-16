@@ -14,11 +14,11 @@ Si le joueur dit « La vanne du pont risque de fermer », ChatAgent peut continu
 
 Commencez par l’[exemple d’état du terminal](../../../../examples/room-status/plugin/). Il conserve un état de service dans la salle et illustre le parcours suivant.
 
-1. ChatAgent ou EnvAgent active la compétence `room-status-status`. Elle fournit trois outils pour lire l’état, afficher la carte et signaler un changement.
+1. ChatAgent ou EnvAgent active `minirp://skills/example.minichat.roomstatus/status` pour lire l’état autorisé, afficher une carte et enregistrer les changements avec `report`.
 2. L’agent appelle `report` avec une brève description du nouvel état. Le gestionnaire JavaScript lit la révision courante, valide l’entrée et appelle `db.transaction`.
-3. Une fois la sauvegarde effectuée, l’hôte programme `state.changed`. Le gestionnaire compare l’ancienne et la nouvelle valeur de l’événement, puis demande à EnvAgent via `harness.send` s’il faut faire évoluer le monde. L’API accuse réception de la mise en file.
-4. EnvAgent décide du changement selon les règles du monde. En conversation ordinaire, activez `room-status-notifications` de l’extension et appelez `notify_status` ; l’extension envoie un message système à ChatAgent avec `harness.insertSystemMessage`. Pour une distribution, utilisez `chat_send` dans `ensemble-chats` pour avertir un chat et `send_message` dans `ensemble-chats` pour écrire à un Agent du même Room. L’exemple utilise la portée Room, de sorte que différents Chat d’un même Room lisent le même état du terminal.
-5. L’agent appelle `plugin_room-status_status-card` et Android affiche une carte OpenUI. Quand l’état change, la carte ouverte est actualisée. Si on rouvre une conversation ancienne, la carte lit également l’état actuel depuis l’extension.
+3. Une fois la sauvegarde effectuée, l’hôte programme `state.changed`. Le gestionnaire compare l’ancienne et la nouvelle valeur de l’événement, puis demande à EnvAgent via `api.Sessions.send` s’il faut faire évoluer le monde. L’API accuse réception de la mise en file.
+4. EnvAgent décide du changement selon les règles du monde. En conversation ordinaire, activez `minirp://skills/example.minichat.roomstatus/notifications` de l’extension et appelez `notifyStatus` ; l’extension envoie un message système à ChatAgent avec `api.Sessions.insertSystemMessage`. Pour une distribution, utilisez `api.Communications.chatSend` dans `Communications` pour avertir un chat et `api.Communications.sendMessage` dans `Communications` pour écrire à un Agent du même Room. L’exemple utilise la portée Room, de sorte que différents Chat d’un même Room lisent le même état du terminal.
+5. L’agent appelle `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})` et Android affiche une carte OpenUI. Quand l’état change, la carte ouverte est actualisée. Si on rouvre une conversation ancienne, la carte lit également l’état actuel depuis l’extension.
 
 Déployez la trace de `report` pour voir le signalement et la valeur réellement enregistrée. Deux cartes en lecture seule les affichent. Les arguments et le résultat bruts restent copiables. Ces cartes reçoivent les données de cet appel ; voir [présentation des traces d’outils](skills-settings.md#topic-3).
 
@@ -47,7 +47,21 @@ Chaque entrée de `cards` déclare `id`, `title`, `program` et éventuellement `
 
 Utilisez les composants pris en charge par le moteur de rendu. Les formulaires et boutons peuvent renvoyer le choix à l’agent avec l’action de poursuite de conversation d’OpenUI ; l’agent appelle ensuite les outils métier de l’extension. Le moteur gère l’état temporaire du formulaire ; l’extension confirme et persiste son état durable.
 
-Énumérez dans `skills[].stateEntries` et `skills[].cards` les déclarations accessibles à la compétence. L’hôte génère respectivement `plugin_<id>_<skill>-state({key})` et `plugin_<id>_<skill>-card({id})`. L’outil de lecture renvoie aussi `db_key`. Déclarez les opérations métier séparément dans `skills[].service` et associez-les à leurs propres Actions URL.
+`skills[].stateEntries` et `skills[].cards` limitent les données et cartes accessibles. Après activation, utilisez `api.Skills.inspect` dans Code Mode pour obtenir `stateLibrary` en lecture seule et `cards`. Chaque entrée de `state` contient `value`, `revision`, `scope`, `description` et la clé de notification `db_key`. Modifiez l’état avec les méthodes exportées par `skills[].service`.
+
+```ts
+const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
+const db = await api.Library.openDB(info.stateLibrary)
+try {
+  const tx = db.transaction("state")
+  const station = await tx.objectStore("state").get("station")
+  await tx.done
+  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
+  return station.value
+} finally {
+  await db.close()
+}
+```
 
 <a id="topic-4"></a>
 
@@ -55,12 +69,12 @@ Utilisez les composants pris en charge par le moteur de rendu. Les formulaires e
 
 Une fois `plugin-dev` activée, PluginAgent peut effectuer seul sur Android le cycle suivant.
 
-1. Consultez les signatures de composants avec `plugin_card_catalog`. Le catalogue est généré depuis la bibliothèque du moteur Android et se parcourt par pages avec `next_offset`.
-2. Écrivez la carte dans le `manifest.library` du brouillon et prévisualisez la déclaration avec `plugin_card_preview({id})`. L’aperçu signe et charge le brouillon et renvoie le diagnostic OpenUI, les textes, les dimensions, les débordements horizontaux et les contrôles. Précisez `width` et `dark` pour tester différentes mises en page et les thèmes clair et sombre.
+1. Ouvrez la Library en lecture seule de `(await api.Skills.inspect("OpenUI")).catalog`. Lisez `root` dans le magasin `catalog`, vérifiez `available` et cherchez les signatures des composants du moteur de rendu Android dans `text`.
+2. Écrivez la carte dans le `manifest.library` du brouillon et prévisualisez la déclaration avec `api.OpenUI.preview({id})`. L’aperçu signe et charge le brouillon et renvoie le diagnostic OpenUI, les textes, les dimensions, les débordements horizontaux et les contrôles. Précisez `width` et `dark` pour tester différentes mises en page et les thèmes clair et sombre.
 3. Ajoutez `handler` et `event` pour exécuter d’abord l’Action du brouillon et remplir l’état lié avec des données de test. Une conversation ordinaire utilise le même identifiant virtuel pour Chat et Room ; `ensemble: true` utilise deux identifiants distincts. Chaque aperçu part d’un stockage temporaire indépendant.
 4. Relevez le libellé des contrôles dans l’aperçu et rejouez jusqu’à six étapes avec `steps`. Sans `value`, l’étape clique sur le contrôle ; pour les entrées natives modifiables directement, passez `value`. Vérifiez résultats, rendu et état après chaque étape. Une soumission de formulaire ou une ouverture de lien est enregistrée avec ses arguments pour examiner les données envoyées.
 5. Les modèles acceptant les images peuvent passer `screenshot: true`. Après l’interaction, l’hôte capture la carte et joint le PNG à la requête suivante. Pour une carte longue, il capture le premier écran et le résultat contient `cropped`.
-6. Obtenez l’Asset URL des sources avec `plugin-dev`, corrigez-les avec `assets` et répétez les mêmes aperçus. Si le mandat prévoit un déploiement, joignez un test d’Action exécutable seul à `plugin_publish`. Dans une conversation du scénario cible, affichez la carte avec la Skill correspondante et observez une interaction réelle. Voir [vérifier l’extension déployée](packaging.md#topic-6) pour les rôles et points d’entrée.
+6. Obtenez l’Asset URL des sources avec `plugin-dev`, corrigez-les avec `assets` et répétez les mêmes aperçus. Si le mandat prévoit un déploiement, joignez un test d’Action exécutable seul à `pluginPublish`. Dans une conversation du scénario cible, affichez la carte avec la Skill correspondante et observez une interaction réelle. Voir [vérifier l’extension déployée](packaging.md#topic-6) pour les rôles et points d’entrée.
 
 L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il fournit des résultats structurés hors ligne ; les images distantes et les fonds de carte nécessiteront le réseau en utilisation réelle. La WebUI de bureau ouvre l’aperçu interactif dans le navigateur.
 
@@ -68,10 +82,10 @@ L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il f
 
 ## Lire, modifier, suivre
 
-- `await api.storage.plugin(scope)` → `state.library` → `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` → `{key,value,revision}`
-- [`db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))`](state.md)
+- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
+- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
 - Le `onChange` facultatif utilise une Hook URL du paquet. L’événement contient `name:"state.changed"`, `key`, `scope`, `revision`, `value` et `previous`. Il est émis après la persistance. Rendez l’action idempotente et dédupliquez les effets externes selon les révisions déjà traitées ou un identifiant métier.
-- L’agent lit avec `db_read` la projection en lecture seule correspondant à `db_key`. `db_watch({key,enabled:true})` permet de s’abonner, `enabled:false` de se désabonner. Une modification est annoncée par message système avant la prochaine requête au modèle ; l’agent peut relire la dernière valeur. Plusieurs changements successifs peuvent être regroupés dans la dernière révision. L’agent peut aussi suivre des entrées ordinaires qu’il a créées dans sa base.
+- Lire l’état dans la Library en lecture seule du Skill autorisé. Utiliser les actions du plugin pour les modifications. Suivre les révisions. Les changements arrivent avant la prochaine requête au modèle et peuvent être regroupés dans la dernière révision. `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
 - L’agent demande l’écriture via les outils métier de l’extension. Celle-ci valide les conditions et enregistre dans son propre stockage. La projection en base de session sert à lire et à s’abonner ; l’état de l’extension fait autorité.
 
 <a id="topic-6"></a>
@@ -85,15 +99,15 @@ L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il f
 | `chat` | Données propres à une conversation. | Journal d’enquête réservé au Chat de la passerelle. |
 | `preset` | Configuration ou documentation commune à un scénario. | Liste des cartes disponibles. |
 
-Dans une distribution, `api.environment.room` identifie le Room, `chat` le Chat courant dans ce Room, et `participant` le personnage actuel. La liste des salles peut avoir `room` sans `chat`. Les personnages parlent dans leurs Chat avec `chat_send` ; EnvAgent gère les membres avec `set_chat_members`.
+Dans une distribution, `api.environment.room` identifie le Room, `chat` le Chat courant dans ce Room, et `participant` le personnage actuel. La liste des salles peut avoir `room` sans `chat`. Les personnages parlent dans leurs Chat avec `api.Communications.chatSend` ; EnvAgent gère les membres avec la Library `chats`.
 
-Un personnage conserve la même session dans le Room ; le Chat courant change selon l’interaction. Identifiez événements et portées par les identifiants de Room, de Chat et de personnage. L’extension écrit les faits structurés partagés par révision. Écrivez l’état avant d’avertir les Chat autorisés. Placez les données locales dans la portée Chat. Les champs accessibles au personnage sont projetés par sa Skill ; `db_watch` permet de recevoir les révisions avant la prochaine requête au modèle. Voir [conception des personnages et de l’état](../presets/modes.md#topic-3).
+Un personnage conserve la même session dans le Room ; le Chat courant change selon l’interaction. Identifiez événements et portées par les identifiants de Room, de Chat et de personnage. L’extension écrit les faits structurés partagés par révision. Écrivez l’état avant d’avertir les Chat autorisés. Placez les données locales dans la portée Chat. Les champs accessibles au personnage sont projetés par sa Skill ; `api.Hooks.watch({key})` permet de recevoir les révisions avant la prochaine requête au modèle. Voir [conception des personnages et de l’état](../presets/modes.md#topic-3).
 
 <a id="topic-7"></a>
 
 ## Concevoir une intégration maintenable
 
-Nommez les événements selon leur sens métier, par exemple « relève confirmée » ou « indice vérifié ». Faites valider les données et permissions par l’outil déclencheur. Laissez dans la couche environnement les règles connues du seul EnvAgent. Dites au personnage quelles conséquences il doit connaître et leur provenance. Utilisez `api.hooks.source<T>(service).ready.emit(value)` et des Assets signés pour échanger événements et contenu entre extensions. Associez les boutons aux opérations métier existantes pour que choix, présentation et appels d’agents suivent les mêmes règles.
+Nommez les événements selon leur sens métier, par exemple « relève confirmée » ou « indice vérifié ». Faites valider les données et permissions par l’outil déclencheur. Laissez dans la couche environnement les règles connues du seul EnvAgent. Dites au personnage quelles conséquences il doit connaître et leur provenance. Utilisez `api.Hooks.source<T>(service).ready.emit(value)` et des Assets signés pour échanger événements et contenu entre extensions. Associez les boutons aux opérations métier existantes pour que choix, présentation et appels d’agents suivent les mêmes règles.
 
 Testez au minimum une mise à jour normale, une entrée répétée, des écritures simultanées, l’absence de Room, une même clé d’état dans deux Chat du même Room, le retrait de la portée de l’extension et la réouverture d’un ancien chat. Vérifiez l’état réel et le résultat visible ; un accusé de mise en file ne prouve pas l’exécution. Pour une distribution, testez deux Chat dans un même Room et un personnage appartenant à un seul des deux.
 

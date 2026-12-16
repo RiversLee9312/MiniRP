@@ -1,5 +1,17 @@
 # Plugins and Skills
 
+## Ripgrep: search and edit
+
+Search patterns and `find` must contain 1 to 1,048,576 units: UTF-16 code units for text or bytes for binary.
+
+Use `await api.Ripgrep.search(options)` and `await api.Ripgrep.replace(options)` with exactly one of `string`, `blob`, `asset`, or `path`. String offsets use UTF-16 code units; binary offsets use bytes. Blob results preserve MIME. Asset and PathURL access is authorized by the host.
+
+For large ordinary files, search for a literal and pass the returned `start`, `end` and `version` to replace. ContainerFS streams range-only edits and checks the source version before publishing. Regex searches and `find` replacements buffer ordinary files up to 128 MiB. Use record keys and JSON Pointers for `.library` files. Corrupt libraries cannot be edited as text.
+
+Search accepts `pattern`, `regex`, `caseSensitive`, `before`, `after`, `limit`, `offset`, and `mode`. Matches include `start`, `end`, and captures. `mode: "files"` returns a paged `files` list and `fileCount`.
+
+Each edit targets the original input: `{start,end,replace?,expect?}` replaces a half-open range; equal offsets insert and omitted replacement deletes. `{find,replace?,all?}` requires exactly one match by default. Regex edits use `{find,regex:true,replace,all?}` and support `$1`, `$<name>`, `$&`, and `$$`. Invalid, overlapping, or conflicting edits fail validation. `dryRun` validates without publishing. Directory edits preflight all targets and then commit each file atomically; concurrent changes or interruption may leave earlier files committed. Errors identify the failed PathURL.
+
 ## Start with one call
 
 Write plugins in TypeScript and compile them to JavaScript for publication. In Code Mode, agents use PsychoScript to invoke activated Skills. Both callers use the same service contract.
@@ -24,7 +36,7 @@ Edit the `root` record in the `manifest` store of `manifest.library`. The fragme
     "description": "Save and refresh reports.",
     "important": "Keep credentials out of reports.",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@ Each public service belongs to one Skill. A service that provides only events ne
 
 ## Migrate from an older version
 
-The publisher rejects the old `skills[].exports`, `skills[].tools`, `agents` and `instructions` fields. Convert business operations to TypeScript service methods, move roles to `access.agents`, and put procedures and parameter descriptions in the documentation Library. Call methods directly by name, for example `skills["room-status-status"].report({line:"Handover complete"})`. Method names resolve within the current Skill.
+The publisher rejects the old `skills[].exports`, `skills[].tools`, `agents` and `instructions` fields. Convert business operations to TypeScript service methods, move roles to `access.agents`, and put procedures and parameter descriptions in the documentation Library. Call methods directly by name, for example `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Handover complete"})`. Method names resolve within the current Skill.
 
-When upgrading an installed signed package, keep its short ID, package name, and signing certificate. Old packages stay disabled until upgraded. After upgrading, the first `storage.plugin(scope)` call for a scope that used the old `db` API migrates that scope's data. Open `data.library` through `containerFS` and read or update the `entries` store through `library` with the original keys. Migrated records contain `content`, `revision` and `updatedAt`. The host verifies the migration before switching and keeps the old database for rollback. The current invocation determines the `session`, `chat`, `room` and `preset` scopes. You can still open an existing `state.library` separately.
+When upgrading an installed signed package, keep its short ID, package name, and signing certificate. Old packages stay disabled until upgraded. After upgrading, the first `api.Storage.getContainer("plugin", scope)` call for a scope that used the old `db` API migrates that scope's data. Open `data.library` through `api.ContainerFS` and read or update the `entries` store through `api.Library` with the original keys. Migrated records contain `content`, `revision` and `updatedAt`. The host verifies the migration before switching and keeps the old database for rollback. The current invocation determines the `session`, `chat`, `room` and `preset` scopes. You can still open an existing `state.library` separately.
 
 For authorized output, list the methods returning an AssetURL or an array of AssetURLs in `assetResults`. The host checks the actual returned resources and exposes input resources only for the current call. To return an open plugin storage file, its handle must have both `read` and `ownership`. Before the call ends, the host copies the contents to a read-only snapshot that the current agent can read for seven days. Temporary Media and Network outputs can also be returned this way. Workspace and host-managed files cannot be delegated this way.
 
@@ -44,13 +56,18 @@ For cards, use method names as keys in `display` to configure localized titles a
 
 ## Choose who can access the Skill
 
-- `access.plugins` supports `"same-signer"`, a specific `{packageName, signer}` and an explicit `"*"`. The signing fingerprint is a 64-digit hexadecimal SHA-256 value.
+- `access.plugins` accepts `private`, `protected`, `public`, and explicit `{packageName, signer}`. The signer is a 64-digit hexadecimal SHA-256 certificate fingerprint. Legacy `*` means public. `same-signer` uses certificate matching only when neither side specifies a group; otherwise both must also belong to the same group.
+- `access.visibility` adds a further restriction: `private` is self only, `protected` requires the same trusted group, and `public` still requires role or plugin authorization, preset scope, and resource rights.
+- A plugin `groupId` uses reverse-domain notation and defaults to its package name. The host verifies certificate fingerprints and rejects the same group with a different signer. A preset may declare a group in the same format, trusted only within that preset; by default its UUID isolates it. Copying a preset or matching a plugin name does not grant its group rights. `base` is reserved.
+- Service methods receive `(input, api)`. `api.Harness.selfUUID` and `callerUUID` identify the current subject and immediate caller; `execution` and `callerExecution` identify their executions. Use `await api.Harness.getCaller()` or `await api.Harness.getExecution(id)` for the current or immediate upstream execution. Nested calls do not inherit earlier callers’ permissions. UUIDs are not credentials.
 - `access.agents` lists agent roles. Without this field, agents cannot see the Skill. An agent must match a listed role and activate the Skill to use it.
 - You can combine both groups. The runtime also checks signature, installation status and preset scope. Passing an AssetURL still requires permission to access the Asset itself.
 
 ## Discover and use a Skill in a plugin
 
 The service declares Actions as methods that return Promises and streams as readonly fields. Explicitly import `AsyncIterable` from the SDK. It has only `current()` and `next()`. The SDK's Flow adapters implement the standard async iteration protocol.
+
+Host searches stream text literals with case, context and pagination options; very long context lines still require memory. Regex searches and replacements remain subject to the per-resource size limit. Regex uses JavaScript-style syntax; some edge expressions can differ between the host and local runtime.
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ The publishing plugin implements `report` on `globalThis.services.reports`. The 
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Handover complete" })
 ```
 
-The consuming plugin gets the same Stub through `api.actions.stub<Reports>(service)` or `await api.skills.open<Reports>(skill.url)`. Use `async` and `await` to handle Action results and errors.
+The consuming plugin gets the same Stub through `api.Actions.stub<Reports>(service)` or `await api.Skills.open<Reports>(skill.url)`. Use `async` and `await` to handle Action results and errors.
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "Handover complete" })
@@ -86,7 +103,7 @@ const after = await update
 ## Choose a consumption model
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "Handover complete") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` starts receiving new values when its next item is first requested. It retains duplicates and does not replay current state. Each iterator buffers its own 64 values and drops the oldest on overflow.
 - End consumption with `break` or the iterator's `return()`. The host releases remaining readers when a plugin call or a single `exec` ends. A hot stream does not end on its own.
 
-Agents use the same Stub and fields after activating the Skill. In Code Mode, use `hooks.stateFlow` or `hooks.sharedFlow`. To receive notifications across turns, explicitly subscribe and unsubscribe through the communications Skill. Notifications and current state are kept separately.
+Agents use the same Stub and fields after activating the Skill. In Code Mode, use `api.Hooks.stateFlow` or `api.Hooks.sharedFlow`. To receive notifications across turns, explicitly subscribe and unsubscribe through the `api.Hooks` Skill. Notifications and current state are kept separately.
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// To unsubscribe, call await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// To unsubscribe, call await api.Hooks.unwatch(reports.ready)
 ```
+
+## Distinguish input and result variants
+
+Use 2 to 32 object variants in one method signature. Give each variant an exclusive required field, or use a shared required field with a different literal value in each variant.
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+Plugins and Code Mode share the same contract. Missing required fields, mixed variants and extra fields are rejected. URLs identify resource types without granting access. Pass binary data directly as Blob, Uint8Array or ArrayBuffer.
 
 ## Static subscriptions
 
@@ -126,15 +157,18 @@ Host lifecycle events also map through `actions.subscriptions` to an Action in t
 The documentation Library must provide a nonempty text description in the `root` record of the `documentation` store, such as `{"body":"The ready event notifies subscribers after a refresh."}`. Include usage, constraints and examples in this Library. At publication, the host writes the TypeScript interface, JSDoc and Hook references to the `methods` store of the signed copy and preserves the author's other stores. Reserve `methods` for the compiler. Look up RPC entries by method name and Hooks by keys such as `event:ready`.
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-The agent first calls `activate_skill`, then uses `await inspect_skill(id)` in its next `exec` to get the documentation URL. Use `skills.library.transaction` to read the required records. Only the skill-management and codemode meta-Skills provide model tools.
+The agent first calls `activateSkill`, then uses `await api.Skills.inspect(id)` in its next `exec` to get the documentation URL. Use `api.Library.openDB` to read the required records. Only the skill-management and codemode meta-Skills provide model tools.
 
 See the [built-in Skill index](host-skills.md), [Files and Libraries](library.md), and [Packaging and signature verification](packaging.md).
 

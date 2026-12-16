@@ -1,6 +1,7 @@
 """Validate localized MiniRP documentation with Python 3."""
 from pathlib import Path
 from functools import lru_cache
+import json
 import re
 import sys
 import unicodedata
@@ -52,7 +53,33 @@ def anchors(page):
     return found
 
 
+def check_skill_index(body, label, catalog, problems):
+    expected = {(skill["name"], key, key, key) for key, skill in catalog.items()
+                if skill["visibility"] == "public"}
+    rows = re.findall(
+        r"^\| `api\.(\w+)` \| `(\w+)` \|[^\n]*?\[`(\w+)\.library`\]\(minirp://assets/minirp\.api/(\w+)\)",
+        body, re.M)
+    if len(set(rows)) != len(rows):
+        problems.append(f"{label}: duplicate host Skill")
+    for row in sorted(expected - set(rows)):
+        problems.append(f"{label}: missing SDK symbol or incorrect URL for {row[0]}")
+    for row in sorted(set(rows) - expected):
+        problems.append(f"{label}: unexpected host Skill binding {row}")
+
+
+def check_session_permissions(body, label, catalog, problems):
+    expected = {(name, method["permission"]) for name, method in catalog["harness"]["methods"].items()}
+    rows = re.findall(r"^\| `api\.Sessions\.(\w+)(?:\(\))?` \| `([^`]+)`", body, re.M)
+    if len(set(rows)) != len(rows):
+        problems.append(f"{label}: duplicate Sessions permission")
+    for name, permission in sorted(expected - set(rows)):
+        problems.append(f"{label}: missing Sessions.{name} permission {permission}")
+    for name, permission in sorted(set(rows) - expected):
+        problems.append(f"{label}: unexpected Sessions.{name} permission {permission}")
+
+
 def check():
+    catalog = json.loads((ROOT / "sdk/javascript/host-skills.json").read_text(encoding="utf-8"))
     sources = [ROOT / "README.md"]
     sources.extend(p for p in sorted(DOCS.rglob("*.md"))
                    if "i18n" not in p.relative_to(DOCS).parts)
@@ -68,6 +95,10 @@ def check():
                 problems.append(f"{label}: missing page")
                 continue
             body = page.read_text(encoding="utf-8")
+            if source == DOCS / "plugins/host-skills.md":
+                check_skill_index(body, label, catalog, problems)
+            elif source == DOCS / "plugins/harness.md":
+                check_session_permissions(body, label, catalog, problems)
             if source.parent == ROOT:
                 expected = [url.replace("docs/screenshots/", f"docs/screenshots/{language}/")
                             if language != "zh-CN" else url for url in examples]

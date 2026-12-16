@@ -10,6 +10,7 @@ internal sealed class ChatCompletionStream(string protocol, Action<string, strin
     private readonly SortedDictionary<int, JsonObject> calls = new();
     private readonly SortedDictionary<int, JsonObject> thinkingBlocks = new();
     private readonly JsonArray geminiParts = new();
+    public string? FinishReason { get; private set; }
     public ModelUsage Usage { get; private set; }
 
     public void Read(JsonObject data)
@@ -29,9 +30,10 @@ internal sealed class ChatCompletionStream(string protocol, Action<string, strin
 
     private void ReadAnthropic(JsonObject data)
     {
-        if (incompleteCheckpoint is not null && data.GetObject("delta").GetString("stop_reason", data.GetString("stop_reason")) is
-            "max_tokens" or "model_context_window_exceeded" or "refusal")
-            throw incompleteCheckpoint();
+        var reason = data.GetObject("delta").GetString("stop_reason", data.GetString("stop_reason"));
+        if (reason.Length > 0) FinishReason = reason;
+        if (reason is "max_tokens" or "model_context_window_exceeded" or "refusal")
+            throw Incomplete(reason);
         var index = data.GetInt32("index");
         ReadAnthropicStart(index, data.GetObject("content_block"));
         ReadAnthropicDelta(index, data.GetObject("delta"));
@@ -91,8 +93,11 @@ internal sealed class ChatCompletionStream(string protocol, Action<string, strin
     {
         foreach (var candidate in data.GetArray("candidates"))
         {
-            if (incompleteCheckpoint is not null && candidate.GetString("finishReason") is { Length: > 0 } reason && reason != "STOP")
-                throw incompleteCheckpoint();
+            var reason = candidate.GetString("finishReason");
+            if (reason.Length > 0) FinishReason = reason;
+            if (reason.Length > 0 && reason != "STOP" &&
+                (incompleteCheckpoint != null || reason is "MAX_TOKENS" or "SAFETY" or "RECITATION"))
+                throw Incomplete(reason);
             foreach (var part in candidate.GetObject("content").GetArray("parts"))
             {
                 geminiParts.AddNode(JsonValues.Clone(part));
@@ -111,11 +116,16 @@ internal sealed class ChatCompletionStream(string protocol, Action<string, strin
         }
     }
 
+    private IOException Incomplete(string reason) =>
+        incompleteCheckpoint?.Invoke() ?? new IOException($"Model response incomplete (finish_reason={reason}).");
+
     private void ReadChat(JsonObject data)
     {
         var choice = protocol == "ollama" ? data : data.GetArray("choices").FirstOrDefault() as JsonObject ?? new();
-        if (incompleteCheckpoint is not null && choice.GetString("finish_reason", choice.GetString("done_reason")) is "length" or "content_filter")
-            throw incompleteCheckpoint();
+        var reason = choice.GetString("finish_reason", choice.GetString("done_reason"));
+        if (reason.Length > 0) FinishReason = reason;
+        if (reason is "length" or "content_filter")
+            throw Incomplete(reason);
         var d = choice["delta"] as JsonObject ?? choice["message"] as JsonObject ?? new();
         var refusal = d.GetString("refusal");
         if (incompleteCheckpoint is not null && refusal.Length > 0) throw incompleteCheckpoint();

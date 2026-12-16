@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef } from "react";
-import { send } from "./api.js";
 
 function historyRoute() {
   const value = window.history.state?.minirp;
@@ -8,7 +7,7 @@ function historyRoute() {
   return { preset, chat, conversation };
 }
 
-export function useWorkspaceHistory({ preset, chat, conversation, connected, ready, locale, setRole, onError }) {
+export function useWorkspaceHistory({ preset, chat, conversation, connected, ready, navigate, opening, onError }) {
   const navigationTarget = useRef(historyRoute());
   const restoringNavigation = useRef(false);
   const navigationView = { preset, chat, conversation };
@@ -17,24 +16,19 @@ export function useWorkspaceHistory({ preset, chat, conversation, connected, rea
   const restoreNavigation = useCallback(async (target) => {
     navigationTarget.current = target;
     restoringNavigation.current = true;
-    setRole("chat");
     try {
-      if (target.chat) {
-        await send("select_chat", { preset: target.preset, id: target.chat, locale, restore: true });
-        if (target.conversation) await send("select_ensemble_chat", {
-          preset: target.preset, chat: target.chat, conversation: target.conversation, locale,
-        });
-      } else await send("home", { preset: target.preset, locale });
+      await navigate(target, { restore: true });
     } catch (error) {
+      if (navigationTarget.current !== target) return;
       navigationTarget.current = null;
       onError(error.message);
     }
-  }, [locale, onError]);
+  }, [navigate, onError]);
   useEffect(() => {
-    if (!connected || !ready) return;
+    if (!connected || !ready || opening) return;
     const target = navigationTarget.current;
     if (target) {
-      if (JSON.stringify(target) === navigationKey) navigationTarget.current = null;
+      if (JSON.stringify(target) === navigationKey || (restoringNavigation.current && target.chat)) navigationTarget.current = null;
       else {
         if (!restoringNavigation.current) restoreNavigation(target);
         return;
@@ -42,16 +36,16 @@ export function useWorkspaceHistory({ preset, chat, conversation, connected, rea
     }
     const first = !lastNavigationKey.current || restoringNavigation.current;
     restoringNavigation.current = false;
-    if (lastNavigationKey.current === navigationKey) return;
+    if (!first && lastNavigationKey.current === navigationKey) return;
     lastNavigationKey.current = navigationKey;
     window.history[first ? "replaceState" : "pushState"]({ minirp: navigationView }, "");
-  }, [connected, ready, navigationKey, restoreNavigation]);
+  }, [connected, ready, navigationKey, restoreNavigation, opening]);
   useEffect(() => {
     const back = () => {
       const target = historyRoute();
-      if (target && JSON.stringify(target) !== lastNavigationKey.current) restoreNavigation(target);
+      if (target && (opening || JSON.stringify(target) !== lastNavigationKey.current)) restoreNavigation(target);
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [restoreNavigation]);
+  }, [restoreNavigation, opening]);
 }

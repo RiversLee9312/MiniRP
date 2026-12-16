@@ -109,7 +109,13 @@ internal fun transcriptTimeline(
     val activity = mutableListOf<TraceBlock>()
     var previousStamp: TraceBlock? = null
     val zone = java.time.ZoneId.systemDefault()
-    val replyTimes = blocks.filter { it.replyEnd != null && it.sentAtMs > 0 }.associateBy { it.replyEnd!!.firstBlock }
+    val replyTimes = mutableMapOf<String, TraceBlock>()
+    val retryFooters = mutableSetOf<String>()
+    for (block in blocks) {
+        val end = block.replyEnd ?: continue
+        if (block.sentAtMs > 0) replyTimes[end.firstBlock] = block
+        if (block.retryBranches != null && end.retryBlock.isNotEmpty()) retryFooters += end.retryBlock
+    }
     fun flush() {
         if (activity.isEmpty()) return
         val id = "activity:${activity.first().id}"
@@ -131,7 +137,10 @@ internal fun transcriptTimeline(
         }
         activity.clear()
     }
-    blocks.forEach { block ->
+    blocks.forEach { source ->
+        // Keep navigation on the input only while no matching footer is available.
+        val block = if (source.user && source.retryBranches != null && source.id in retryFooters)
+            source.copy(retryBranches = null) else source
         val stamp = block.takeIf { it.sentAtMs > 0 && it.replyEnd == null } ?: replyTimes[block.id]
         if (stamp != null) {
             val previous = previousStamp

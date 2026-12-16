@@ -27,7 +27,7 @@ public sealed class RoomPacingFlowTests
         var input = new JsonObject { ["question"] = prompt + "\n\n" + list, ["options"] = options };
         foreach (var scene in new[] { "", WorkspaceIds.New() })
         {
-            var created = world.Pacing.CreateQuestion(input, scene);
+            var created = world.Pacing.CreateQuestion(RoomDecisionsSkill.MethodAskQuestion.ReadInput(input), scene);
             Assert.AreEqual(prompt, created.GetString("question"));
             created["question"] = input.GetString("question");
             created["reveal_ms"] = 5000;
@@ -66,8 +66,8 @@ public sealed class RoomPacingFlowTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         world.Chat["_room_question"] = new JsonObject { ["id"] = "question" };
         var model = pacing.WaitForRoom(timeout.Token);
-        var readAsset = pacing.Execute("view_asset", () => Task.FromResult("asset read"), timeout.Token);
-        var send = pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token);
+        var readAsset = pacing.Execute(RoomPacing.Effect.None, () => Task.FromResult("asset read"), timeout.Token);
+        var send = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token);
         var copilotStarted = false;
         var copilot = pacing.WaitForRoom(timeout.Token, copilotResponse: true, onReleased: () => copilotStarted = true);
         Assert.IsTrue(pacing.WaitForRoom(timeout.Token, environment: true).IsCompletedSuccessfully);
@@ -101,14 +101,18 @@ public sealed class RoomPacingFlowTests
         {
             pacing.SetPlayerPaused(true);
             Assert.IsTrue(await updates.Reader.ReadAsync(deadline.Token));
+            var paused = Assert.ThrowsExactly<InterfaceError>(pacing.RequirePlayerInput);
+            var failure = new EngineCommand(new() { ["op"] = "message" }).Failure(paused);
+            Assert.AreEqual("core_error_room_paused", failure.GetString("message_key"));
             Assert.IsTrue(pacing.WaitForRoom(deadline.Token, environment: true).IsCompletedSuccessfully);
-            Assert.AreEqual("continued", await pacing.Execute("view_asset", () => Task.FromResult("continued"), deadline.Token, environment: true));
-            Assert.AreEqual("announced", await pacing.Execute("chat_send", () => Task.FromResult("announced"), deadline.Token, environment: true));
+            Assert.AreEqual("continued", await pacing.Execute(RoomPacing.Effect.None, () => Task.FromResult("continued"), deadline.Token, environment: true));
+            Assert.AreEqual("announced", await pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("announced"), deadline.Token, environment: true));
             lock (world.RoomGate)
             {
                 world.Chat["_copilot"] = new JsonObject { ["status_read_until_ms"] = DateTimeOffset.UtcNow.AddMilliseconds(300).ToUnixTimeMilliseconds() };
                 pacing.Changed();
                 pacing.SetPlayerPaused(false);
+                pacing.RequirePlayerInput();
                 Assert.IsFalse(updates.Reader.TryRead(out _));
             }
             Assert.IsFalse(await updates.Reader.ReadAsync(deadline.Token));
@@ -129,16 +133,16 @@ public sealed class RoomPacingFlowTests
         Assert.AreEqual(4000, pacing.Reveal(watched, "Check this trail", "live-post"));
         var firstFrame = pacing.AnimateMessage(new() { ["id"] = "live-post" });
         Assert.AreEqual(4000, firstFrame.GetInt32("reveal_ms"));
-        var send = pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token);
-        var announce = pacing.Execute("chat_send", () => Task.FromResult("announced"), timeout.Token);
+        var send = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token);
+        var announce = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("announced"), timeout.Token);
         Assert.IsFalse(send.IsCompleted);
         Assert.IsFalse(announce.IsCompleted);
         Assert.IsTrue(pacing.WaitForRoom(timeout.Token).IsCompletedSuccessfully);
-        Assert.AreEqual("asset read", await pacing.Execute("view_asset", () => Task.FromResult("asset read"), timeout.Token));
-        Assert.AreEqual("private message", await pacing.Execute("send_message", () => Task.FromResult("private message"), timeout.Token));
+        Assert.AreEqual("asset read", await pacing.Execute(RoomPacing.Effect.None, () => Task.FromResult("asset read"), timeout.Token));
+        Assert.AreEqual("private message", await pacing.Execute(RoomPacing.Effect.Story, () => Task.FromResult("private message"), timeout.Token));
 
         using var cancelledSender = new CancellationTokenSource();
-        var cancelled = pacing.Execute<string>("chat_send", () => throw new AssertFailedException("The cancelled post ran."), cancelledSender.Token);
+        var cancelled = pacing.Execute<string>(RoomPacing.Effect.Post, () => throw new AssertFailedException("The cancelled post ran."), cancelledSender.Token);
         cancelledSender.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
 
@@ -149,17 +153,17 @@ public sealed class RoomPacingFlowTests
         var reloaded = pacing.AnimateMessage(new() { ["id"] = "live-post" });
         Assert.AreEqual(4000, reloaded.GetInt32("reveal_ms"));
         Assert.IsGreaterThanOrEqualTo(firstFrame.GetInt32("reveal_elapsed_ms"), reloaded.GetInt32("reveal_elapsed_ms"));
-        var afterReload = pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token);
+        var afterReload = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token);
         Assert.IsFalse(afterReload.IsCompleted);
         pacing.Watch("garden");
         Assert.AreEqual("sent", await afterReload);
         pacing.Reveal(watched, "Off-screen messages do not pause the room.");
         pacing.Reveal("garden", "The player's message.", "player-post", pacePosts: false);
         Assert.IsGreaterThan(0, pacing.AnimateMessage(new() { ["id"] = "player-post" }).GetInt32("reveal_ms"));
-        Assert.IsTrue(pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token).IsCompletedSuccessfully);
+        Assert.IsTrue(pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token).IsCompletedSuccessfully);
         pacing.ReadingSpeed = 20;
         Assert.AreEqual(200, pacing.Reveal("garden", "Look"));
-        var afterReveal = pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token);
+        var afterReveal = pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token);
         Assert.IsFalse(afterReveal.IsCompleted);
         Assert.AreEqual("sent", await afterReveal);
     }

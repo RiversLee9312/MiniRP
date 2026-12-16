@@ -3,6 +3,58 @@
   inset-block: clamp(16px, 8dvh, 72px) auto;
   max-block-size: 86dvh;
 }
+/* Size the layout against the available space in text units so enlarged system
+   fonts and narrower dialogs get the same wrapping treatment. */
+.settings-modal, .model-dialog, body:has(.settings-modal[open]) .modal:not(.settings-modal) {
+  container: settings / inline-size;
+}
+@container settings (inline-size < 21rem) {
+  .dialog-header {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-block: 8px;
+    max-block-size: 45dvh;
+    overflow-y: auto;
+  }
+  .dialog-header > h2 {
+    order: 1;
+    flex: 1 0 100% !important;
+    font-size: 1.125rem;
+    line-height: 1.2;
+    text-wrap: balance;
+    hyphens: auto;
+    padding: 2px 0;
+  }
+  .dialog-header > .dialog-actions, .dialog-header > .icon-button:last-child {
+    margin-inline-start: auto;
+  }
+  .dialog-header > .dialog-actions + .icon-button { margin-inline-start: 0; }
+  .dialog-content .settings-row {
+    padding-inline: 12px;
+    gap: 8px;
+    hyphens: auto;
+  }
+  .settings-page .settings-row > .symbol:first-child:not(:only-child, .directional) { display: none; }
+  .settings-page .model-mode { flex-direction: column; }
+  .settings-page .model-mode > button {
+    flex: none;
+    overflow-wrap: anywhere;
+    border-radius: var(--radius-medium);
+  }
+  .settings-page .model-assignment-value { white-space: normal; overflow-wrap: anywhere; }
+  .settings-page .model-catalog-row { flex-wrap: wrap; justify-content: end; }
+  .settings-page .model-catalog-row > .settings-row { flex-basis: 100%; }
+  .settings-page .settings-save { flex-wrap: wrap; gap: 8px; }
+  .dialog-content .settings-form .settings-control > :is(select, .select-trigger) { inline-size: 100%; }
+  .settings-page :is(select selectedcontent, .select-trigger) > .select-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+  .model-dialog .settings-toggle { flex-wrap: wrap; }
+  .model-dialog .settings-toggle > .setting-label { flex-basis: 100%; }
+  .model-dialog .settings-toggle > .setting-switch { margin-inline-start: auto; }
+}
 .settings-page { display: grid; gap: 15px; min-inline-size: 0; }
 .model-help.modal { inline-size: min(calc(100% - 24px), 600px); block-size: min(560px, 85dvh); }
 .model-help > .dialog-content { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
@@ -30,8 +82,8 @@
   color: var(--on-surface);
   font-weight: 600;
 }
-.model-mode > button:first-child { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
-.model-mode > button:last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
+.model-mode > button:where(:first-child) { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
+.model-mode > button:where(:last-child) { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
 .model-mode > button[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .model-mode > button:not(:disabled):active { border-radius: var(--radius-small); }
 .settings-save { display: flex; justify-content: flex-end; padding-block-start: 6px; }
@@ -61,6 +113,8 @@
 }
 .connection-status { margin: 8px var(--body-inset); color: var(--error); }
 .settings-fields { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
+.settings-form .credential-input { flex-wrap: nowrap; min-inline-size: 0; }
+.settings-form .credential-input > input { min-inline-size: 0; }
 .settings-caption { color: var(--variant); padding-inline: 6px; }
 .setting-error { color: var(--error); overflow-wrap: anywhere; }
 .model-context-field { display: grid; gap: 6px; min-inline-size: 0; }
@@ -126,7 +180,15 @@
 .setting-label { display: grid; gap: 3px; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 .setting-label small { color: var(--variant); font-size: var(--label); font-weight: 400; }
 .dialog-content label:is(.settings-control, .settings-toggle) { display: flex; font-size: .96rem; font-weight: 500; }
-.settings-control > :is(select, .select-trigger) { inline-size: min(52%, 18rem); min-block-size: 44px; background: var(--surface-low); }
+.dialog-content label.settings-control { flex-wrap: wrap; }
+.settings-control > .setting-label { flex: 1 1 6rem; }
+.settings-control > :is(select, .select-trigger) {
+  flex: 1 1 8rem;
+  inline-size: min(52%, 18rem);
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  background: var(--surface-low);
+}
 .setting-field-label { display: flex; align-items: center; gap: 8px; }
 .settings-toggle { cursor: pointer; }
 .setting-switch { display: inline-flex; position: relative; flex: none; inline-size: 46px; block-size: 28px; }
@@ -334,6 +396,8 @@
   box-shadow: none;
 }
 
+.storage-startup { display: grid; place-items: center; min-block-size: 100%; padding: clamp(16px, 5vw, 36px); }
+.storage-startup .room-loading { inline-size: min(100%, 26rem); min-inline-size: 0; overflow-wrap: anywhere; }
 .room-loading-modal { background: var(--surface-lowest); inline-size: min(calc(100vw - 32px), 495px); }
 .room-loading-modal .dialog-content { padding: clamp(20px, 5vw, 36px); }
 .room-loading { display: grid; justify-items: center; gap: 14px; text-align: center; }

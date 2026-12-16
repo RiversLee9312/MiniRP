@@ -1,0 +1,122 @@
+{"format":"minirp.library/1","version":2}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["context"],"value":"assets"}
+{"path":["name"],"value":"assets"}
+{"path":["description"],"value":"Inspect, edit, and watch authorized Assets, and manage files in a persistent session."}
+{"path":["instructions"],"value":"Use await api.Ripgrep.search({asset:url, pattern}) or {path:file, pattern} to locate text. For a unique match use await api.Ripgrep.replace({asset:url, edits:[{find, replace}]}) with the authorized writable URL. Use the returned version for conflict checks. For .library files edit logical records only. For copying bytes, use const input = await api.Assets.open(source); try { await api.Assets.write(target, input.body) } finally { await input.close() }. Storage returns URLs. Open Library URLs with await api.Library.openDB(url) after activating library, never as byte streams. Close each URL opened via api.ContainerFS.open with await api.ContainerFS.close(url) in finally. For Linux files activate Workspace and use api.Storage.getContainer(\"workspace\"). Keep handles in this session. Use api.Hooks.watch(url) and api.Hooks.unwatch(url) for listenable Assets. A viewer's mime override applies only to that call."}
+{"store":"methods","options":{},"indexes":{}}
+{"key":"viewAudio","value":{}}
+{"path":["name"],"value":"viewAudio"}
+{"path":["description"],"value":"Send the complete audio file to an audio-capable model."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewImage","value":{}}
+{"path":["name"],"value":"viewImage"}
+{"path":["description"],"value":"View an image, with a longest side up to 4096 pixels. Crop a viewport using original image pixels."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","url"],"value":{"type":"string","description":"An Asset URL from this session."}}
+{"path":["parameters","properties","viewport"],"value":{}}
+{"path":["parameters","properties","viewport","type"],"value":"object"}
+{"path":["parameters","properties","viewport","description"],"value":"Crop x, y, width, height from the source before resizing. Origin is top left."}
+{"path":["parameters","properties","viewport","properties"],"value":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}}
+{"path":["parameters","properties","viewport","required"],"value":["x","y","width","height"]}
+{"path":["parameters","properties","mime"],"value":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewImageMetadata","value":{}}
+{"path":["name"],"value":"viewImageMetadata"}
+{"path":["description"],"value":"Inspect image dimensions and available format metadata."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"metadata":{"type":"object"}},"required":["url","package","id","source","length","mime","name","writable","listenable","metadata"]}}
+{"key":"viewPdfMetadata","value":{}}
+{"path":["name"],"value":"viewPdfMetadata"}
+{"path":["description"],"value":"Inspect the PDF document and its page count."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"metadata":{"type":"object"}},"required":["url","package","id","source","length","mime","name","writable","listenable","metadata"]}}
+{"key":"viewPdfPage","value":{}}
+{"path":["name"],"value":"viewPdfPage"}
+{"path":["description"],"value":"Render a PDF page or part of it, with a longest side up to 4096 pixels. Page numbers start at 1. Viewport coordinates are in PDF points."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"page\"?: number, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","url"],"value":{"type":"string","description":"An Asset URL from this session."}}
+{"path":["parameters","properties","page"],"value":{"type":"integer","minimum":1}}
+{"path":["parameters","properties","viewport"],"value":{}}
+{"path":["parameters","properties","viewport","type"],"value":"object"}
+{"path":["parameters","properties","viewport","description"],"value":"Crop x, y, width, height from the source before resizing. Origin is top left."}
+{"path":["parameters","properties","viewport","properties"],"value":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}}
+{"path":["parameters","properties","viewport","required"],"value":["x","y","width","height"]}
+{"path":["parameters","properties","mime"],"value":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewUrlMetadata","value":{}}
+{"path":["name"],"value":"viewUrlMetadata"}
+{"path":["description"],"value":"Inspect an authorised Asset URL, MIME type, origin, and known size."}
+{"path":["signature"],"value":"(args: { \"url\": string }) => Promise<AssetMetadata>"}
+{"path":["parameters"],"value":{"type":"object","properties":{"url":{"type":"string","description":"An Asset URL from this session."}},"required":["url"]}}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"}},"required":["url","package","id","source","length","mime","name","writable","listenable"]}}
+{"key":"viewVideo","value":{}}
+{"path":["name"],"value":"viewVideo"}
+{"path":["description"],"value":"Send the complete video to a video-capable model."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewVideoAudioClip","value":{}}
+{"path":["name"],"value":"viewVideoAudioClip"}
+{"path":["description"],"value":"Listen to up to 30 seconds from the video's audio track."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"startMs\"?: number, \"durationMs\"?: number, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","url"],"value":{"type":"string","description":"An Asset URL from this session."}}
+{"path":["parameters","properties","startMs"],"value":{"type":"integer","minimum":0}}
+{"path":["parameters","properties","durationMs"],"value":{"type":"integer","minimum":100,"maximum":30000}}
+{"path":["parameters","properties","mime"],"value":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewVideoFrame","value":{}}
+{"path":["name"],"value":"viewVideoFrame"}
+{"path":["description"],"value":"View a video frame at startMs, with a longest side up to 4096 pixels. Crop using pixels of the displayed frame."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"startMs\"?: number, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","url"],"value":{"type":"string","description":"An Asset URL from this session."}}
+{"path":["parameters","properties","startMs"],"value":{"type":"integer","minimum":0}}
+{"path":["parameters","properties","viewport"],"value":{}}
+{"path":["parameters","properties","viewport","type"],"value":"object"}
+{"path":["parameters","properties","viewport","description"],"value":"Crop x, y, width, height from the source before resizing. Origin is top left."}
+{"path":["parameters","properties","viewport","properties"],"value":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}}
+{"path":["parameters","properties","viewport","required"],"value":["x","y","width","height"]}
+{"path":["parameters","properties","mime"],"value":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"mode":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"sourceWidth":{"type":"integer"},"sourceHeight":{"type":"integer"}},"required":["url","package","id","source","length","mime","name","writable","listenable","mode"]}}
+{"key":"viewVideoMetadata","value":{}}
+{"path":["name"],"value":"viewVideoMetadata"}
+{"path":["description"],"value":"Inspect video dimensions, duration, and audio-track presence."}
+{"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
+{"path":["parameters","required"],"value":["url"]}
+{"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"},"metadata":{"type":"object"}},"required":["url","package","id","source","length","mime","name","writable","listenable","metadata"]}}

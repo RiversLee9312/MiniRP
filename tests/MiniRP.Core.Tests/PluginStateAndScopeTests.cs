@@ -15,13 +15,126 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginStateAndScopeTests
 {
     [TestMethod]
+    public async Task EditorActionsUseTheirDeclaredRouteWithoutStartingAPluginScript()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var executions = new List<HarnessExecution>();
+            var scripts = 0;
+            await using var runtime = new PluginRuntime(root.FullName, new HostPort(_ => scripts++),
+                _ => { }, (_, _, operation, input, _) =>
+                {
+                    Assert.AreEqual(PluginRuntime.HostRoute.SubagentsSubagentList, operation);
+                    Assert.AreEqual("subagentList", input.GetString("action"));
+                    executions.Add(HarnessExecution.Current!);
+                    return Task.FromResult<JsonNode?>(new JsonArray());
+                });
+            runtime.Load();
+            var environment = new JsonObject { ["agent"] = "preset", ["preset"] = WorkspaceIds.New() };
+            var skills = runtime.Skills("preset", environment).ToArray();
+            Assert.AreEqual(SkillResult.Native, skills.Single(s => s.Name == "subagents").Behavior("pluginPublish").Result);
+            var turn = new AgentSkill.Turn(skills, ["subagents"]);
+            var input = new JsonObject();
+            for (var i = 0; i < 2; ++i) await turn.Invoke("subagentList", input, default);
+            Assert.IsEmpty(input);
+            Assert.AreEqual(2, executions.Count);
+            Assert.AreEqual(executions[0].Subject, executions[1].Subject);
+            Assert.AreNotEqual(executions[0].Id, executions[1].Id);
+            Assert.IsNull(HarnessExecution.Current);
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() =>
+                turn.Invoke("subagentList", new() { ["action"] = "pluginPublish" }, default));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("subagentSpawn", new(), default));
+            Assert.AreEqual(2, executions.Count);
+            Assert.AreEqual(0, scripts);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task OpenUiRequiresAnActiveDraftAndReadsThePlatformCatalogThroughLibrary()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            HostPort? port = null;
+            var pages = new List<int>();
+            port = new(request =>
+            {
+                if (request.GetString("kind") != "open_ui_catalog") return;
+                var offset = request.GetInt32("offset");
+                pages.Add(offset);
+                var result = offset == 0
+                    ? new JsonObject { ["available"] = true, ["text"] = "Button", ["next_offset"] = 6 }
+                    : new JsonObject { ["available"] = true, ["text"] = "(label: string)" };
+                port!.Reply(new() { ["id"] = request.GetString("id"), ["result"] = result, ["done"] = true });
+            });
+            int renders = 0;
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (package, ctx, op, request, token) =>
+            {
+                Assert.IsTrue(package.BuiltIn);
+                Assert.AreEqual("plugin", ctx.GetString("agent"));
+                Assert.AreEqual(PluginRuntime.HostRoute.DevelopmentOpenUiPreview, op);
+                Assert.AreEqual("openUiPreview", request.GetString("action"));
+                Assert.AreEqual("demo", request.GetString("id"));
+                ++renders;
+                var result = new JsonObject { ["available"] = true, ["rendered"] = true };
+                if (ctx.GetString(PluginRuntime.CardPreviewOutput) is { Length: > 0 } id)
+                {
+                    var directory = Directory.CreateDirectory(Path.Combine(root.FullName, "attachments"));
+                    File.WriteAllBytes(Path.Combine(directory.FullName, id), Convert.FromBase64String(
+                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+                    result["screenshot"] = new JsonObject { ["captured"] = true };
+                }
+                return Task.FromResult<JsonNode?>(result);
+            });
+            runtime.Load();
+            var preset = WorkspaceIds.New();
+            var environment = new JsonObject { ["agent"] = "plugin", ["preset"] = preset, ["session"] = WorkspaceIds.New() };
+            using var db = new MemoryDb(":memory:");
+            var assets = new AgentAssets(runtime, db, Path.Combine(root.FullName, "attachments"), () => environment);
+            using var draft = assets.BindProject(root.FullName, "fixture", preset, "Fixture");
+            var plugins = runtime.Skills("plugin", environment, assets: assets).ToArray();
+            var development = plugins.Single(s => s.Name == BuiltInSkillIds.PluginDev);
+            Assert.AreEqual(SkillResult.Verification, development.Behavior("pluginPublish").Result);
+            Assert.AreEqual(SkillResult.Native, development.Behavior("pluginVerify").Result);
+            var turn = new AgentSkill.Turn(plugins, [BuiltInSkillIds.PluginDev]);
+            var inactive = new AgentSkill.Turn(plugins);
+            var info = turn.CodeSkills().GetObject("OpenUI");
+            Assert.IsFalse(inactive.CodeSkills().ContainsKey("OpenUI"));
+            var url = info.GetString("catalog");
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => inactive.LibraryReference(url));
+            var resource = turn.LibraryReference(url);
+            Assert.IsNotNull(resource);
+            var bytes = await LibraryDb.ReadBytes(resource, 1_000_000, default);
+            var catalog = LibraryDb.ReadDocument("catalog", bytes);
+            Assert.AreEqual("Button(label: string)", catalog.GetString("text"));
+            CollectionAssert.AreEqual(new[] { 0, 6 }, pages);
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("preview", new(), default, "OpenUI"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => inactive.Invoke("preview", new() { ["id"] = "demo" }, default, "OpenUI"));
+            Assert.AreEqual(0, renders);
+            var reply = await turn.Invoke("preview", new() { ["id"] = "demo", ["screenshot"] = true }, default, "OpenUI");
+            Assert.IsTrue(reply.GetBoolean("rendered"));
+            Assert.IsFalse(reply.GetObject("screenshot").GetBoolean("captured", true));
+            Assert.AreEqual(1, renders);
+            var provider = new Provider("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture");
+            JsonObject? attachment = null;
+            var visual = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: assets, provider: provider,
+                attach: file => attachment = file), [BuiltInSkillIds.PluginDev]);
+            var captured = await visual.Invoke("preview", new() { ["id"] = "demo", ["screenshot"] = true }, default, "OpenUI");
+            Assert.IsNotNull(attachment);
+            Assert.AreEqual(MessageAttachments.AssetUrl(attachment), captured.GetString("assetUrl"));
+            Assert.IsFalse(captured!.AsObject().ContainsKey("asset_url"));
+            Assert.AreEqual(2, renders);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task PluginWorkflowOwnsStateNotifiesWatchersAndRefreshesItsCard()
     {
         var root = NewRoot();
-        var source = new DirectoryInfo(AppContext.BaseDirectory);
-        while (source is not null && !File.Exists(Path.Combine(source.FullName, "MiniRP.slnx"))) source = source.Parent;
-        Assert.IsNotNull(source);
-        var example = Path.Combine(source.FullName, "examples", "room-status", "plugin");
+        var example = Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "examples", "room-status", "plugin");
         Directory.CreateDirectory(root);
         using var signer = Certificate();
         var archive = Path.Combine(root, "room-status.plugin");
@@ -49,12 +162,34 @@ public sealed class PluginStateAndScopeTests
         async Task Tool(string name, JsonObject args) =>
             ReplyTool(engine, await NextModel(engine, scripts), name, args);
         const string key = "_state/room-status/station";
-        await Tool("activate_skill", new() { ["name"] = "room-status-status" });
-        await Tool("plugin_room-status_status-card", new() { ["id"] = "station" });
-        await Tool("db_watch", new() { ["key"] = key });
-        await Tool("db_write", new() { ["key"] = key, ["content"] = """{"line":"Forged"}""" });
+        await Tool("activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/status" });
+        await Tool(CodeMode.Name, new() { ["code"] = """
+            const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
+            const db = await api.Library.openDB(info.stateLibrary);
+            try {
+                const tx = db.transaction("state");
+                const state = await tx.objectStore("state").get("station");
+                await tx.done;
+                if (state.db_key !== "_state/room-status/station") throw new Error("Invalid notification key");
+            } finally { await db.close(); }
+            return await api.OpenUI.show({skill:info.name,id:"station"});
+            """ });
+        var shown = await NextModel(engine, scripts);
+        var cardReceipt = JsonValues.ParseObject(shown.GetString("body")).GetArray("messages")
+            .Last(message => message.GetString("role") == "tool").GetString("content");
+        Assert.IsTrue(JsonValues.ParseObject(cardReceipt).GetBoolean("shown"), cardReceipt);
+        ReplyTool(engine, shown, CodeMode.Name, new() { ["code"] = "return await api.Hooks.watch({key:" + JsonValues.Serialize(JsonValue.Create(key)) + "});" });
+        await Tool(CodeMode.Name, new() { ["code"] = """
+            const info=await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
+            const db=await api.Library.openDB(info.stateLibrary);
+            try {
+                const t=db.transaction("state","readwrite");
+                await t.store.put({line:"Forged"},"station");
+                await t.done;
+            } finally { await db.close(); }
+            """ });
         var denied = await NextModel(engine, scripts);
-        StringAssert.Contains(denied.GetString("body"), "Plugin state is read-only");
+        StringAssert.Contains(denied.GetString("body"), "read-only");
         ReplyTool(engine, denied, "report", new() { ["line"] = "Gate closed." });
         var traceEvents = new List<JsonObject>();
         var notified = await NextModel(engine, scripts, item =>
@@ -70,9 +205,18 @@ public sealed class PluginStateAndScopeTests
         var history = JsonValues.ParseObject(notified.GetString("body")).GetArray("messages");
         Assert.IsTrue(history.Any(message => message.GetString("role") == "system" &&
             message.GetString("content").Contains($"Watched DB entry {key} changed to revision 1", StringComparison.Ordinal)));
-        ReplyTool(engine, notified, "db_read", new() { ["key"] = key });
+        ReplyTool(engine, notified, CodeMode.Name, new() { ["code"] = """
+            const info=await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
+            const db=await api.Library.openDB(info.stateLibrary);
+            try {
+                const t=db.transaction("state");
+                const value=await t.store.get("station");
+                await t.done;
+                return value;
+            } finally { await db.close(); }
+            """ });
         var read = await NextModel(engine, scripts);
-        StringAssert.Contains(read.GetString("body"), "Gate closed.");
+        StringAssert.Contains(JsonValues.ParseObject(read.GetString("body")).GetArray("messages").Last(x=>x.GetString("role")=="tool").GetString("content"), "Gate closed.");
         Reply(engine, read, "Report saved.");
         var cardUpdated = false;
         var env = await NextModel(engine, scripts, item =>
@@ -84,8 +228,8 @@ public sealed class PluginStateAndScopeTests
         StringAssert.Contains(env.GetString("body"), "You are EnvAgent");
         StringAssert.Contains(env.GetString("body"), "A station report changed");
         Assert.IsFalse(Offers(env, "notify_chat"));
-        ReplyTool(engine, env, "activate_skill", new() { ["name"] = "room-status-notifications" });
-        ReplyTool(engine, await NextModel(engine, scripts), "notify_status",
+        ReplyTool(engine, env, "activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/notifications" });
+        ReplyTool(engine, await NextModel(engine, scripts), "notifyStatus",
             new() { ["text"] = "Gate closure has been confirmed." });
         var confirmation = await NextModel(engine, scripts);
         var receipt = JsonValues.ParseObject(JsonValues.ParseObject(confirmation.GetString("body")).GetArray("messages").Last(message => message.GetString("role") == "tool")
@@ -171,8 +315,8 @@ public sealed class PluginStateAndScopeTests
                 const room = await fixtureRecord(api, {scope:"room",key:"value"});
                 const chat = await fixtureRecord(api, {scope:"chat",key:"value"});
                 if (event.writeChat) await fixtureRecord(api, {scope:"chat",key:"value",content:"chat-value"});
-                const parent = await api.harness.readRoom();
-                const child = await api.harness.readChat();
+                const parent = await sessionView(api, "room");
+                const child = await sessionView(api, "chat");
                 await fixtureRecord(api, {scope:"preset",key:event.report,content:JSON.stringify({
                   room:api.environment.room,chat:api.environment.chat, r:room.content,c:chat.content,
                   children:parent.chats.map(item=>item.id), child:child.id
@@ -256,12 +400,16 @@ public sealed class PluginStateAndScopeTests
             {"id":"calendar","packageName":"test.calendar","name":"Calendar","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read","harness.write"],"actions":{"handlers":{"advance":"advance"}},
              "hooks":{"plugin.command":"minirp://actions/test.calendar/hooks/advance"}}
-            """, """
+            """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
               async advance(_, api) {
-                const { mode, date } = await api.harness.getWorldDate();
+                const { mode, date } = await sessionView(api, "worldDate");
+                let rejected = false;
+                try { await sessionView(api, "worldDate", {}, { mode: "real" }); }
+                catch { rejected = true; }
+                if (!rejected) throw new Error("A plugin changed a protected field.");
                 if (mode !== "plugin" || date !== "2032-02-29") throw new Error("Unexpected date " + date);
-                return api.harness.setWorldDate({ date: "2032-03-01" });
+                return sessionView(api, "worldDate", {}, { date: "2032-03-01" });
               }
             };
             """);
@@ -312,14 +460,42 @@ public sealed class PluginStateAndScopeTests
             runtime.Load();
             var installed = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
             Assert.IsTrue(runtime.Settings(preset).Any(item => item.GetString("plugin") == installed.Id));
-            var turn = new AgentSkill.Turn(runtime.Skills("chat", environment), ["switchable-check"]);
+            var queue = new WorkspaceCommandQueue(default);
+            var other = WorkspaceIds.New();
+            JsonObject Mutation(string target) => new() { ["_plugin"] = installed.Id, ["preset"] = target };
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.QueueMutation(installed, preset, Mutation(other), queue));
+            runtime.SetScope(installed.Id, PluginScope.Global);
+            var retained = Mutation(preset);
+            var lostOrigin = Mutation(preset);
+            var lostTarget = Mutation(other);
+            runtime.QueueMutation(installed, preset, retained, queue);
+            runtime.QueueMutation(installed, other, lostOrigin, queue);
+            runtime.QueueMutation(installed, preset, lostTarget, queue);
+            runtime.SetScope(installed.Id, PluginScope.Include(preset));
+            runtime.SetScope(installed.Id, PluginScope.Global);
+            var fresh = Mutation(other);
+            runtime.QueueMutation(installed, preset, fresh, queue);
+            queue.Close();
+            var processed = 0;
+            await queue.Run((request, _) =>
+            {
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.RequireMutation((JsonObject)request.DeepClone()));
+                if (request == retained || request == fresh) runtime.RequireMutation(request);
+                else Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.RequireMutation(request));
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.RequireMutation(request));
+                processed++;
+                return Task.CompletedTask;
+            });
+            Assert.AreEqual(4, processed);
+            runtime.SetScope(installed.Id, PluginScope.Include(preset));
+            var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", environment), ["minirp://skills/test.switchable/check"]);
             Assert.IsTrue(turn.Offers("ping"));
             var handle = runtime.OpenHostAsset(url, environment, null).GetString("handle");
 
             runtime.SetEnabled(installed.Id, false, environment);
             CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(installed.Id)));
             Assert.IsFalse(runtime.Settings(preset).Any(item => item.GetString("plugin") == installed.Id));
-            Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "switchable-check"));
+            Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "minirp://skills/test.switchable/check"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.OpenHostAsset(url, environment, null));
             await Assert.ThrowsExactlyAsync<IOException>(() => runtime.PullHostAsset(handle, default));
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => turn.Invoke("ping", new(), default));
@@ -335,6 +511,6 @@ public sealed class PluginStateAndScopeTests
         Assert.AreEqual(preset, JsonValues.GetText(Descriptor().GetObject("scope").GetArray("presets").Single()));
         reloaded.RequireScope("switchable", preset);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => reloaded.RequireScope("switchable", WorkspaceIds.New()));
-        Assert.HasCount(1, reloaded.Skills("chat", environment).Where(skill => skill.Name == "switchable-check"));
+        Assert.HasCount(1, reloaded.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.switchable/check"));
     }
 }

@@ -10,6 +10,7 @@ internal sealed class AgentRunService : SynchronizationContext
 
     private AgentRunService()
     {
+        using var detached = ExecutionContext.SuppressFlow();
         new Thread(() =>
         {
             SetSynchronizationContext(this);

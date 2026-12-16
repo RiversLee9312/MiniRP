@@ -11,7 +11,24 @@ internal sealed partial class LibraryDb : IDisposable
     private const string TermsSchema = "CREATE TABLE terms(store TEXT NOT NULL,name TEXT NOT NULL,term TEXT NOT NULL,key TEXT NOT NULL,original TEXT NOT NULL,PRIMARY KEY(store,name,term,key))";
     private const string TermsByRecord = "CREATE INDEX terms_record ON terms(store,key)";
     private readonly MemoryDb db;
-    private readonly bool writable;
+    private bool writable;
+    private AgentSessionLibrary? session;
+    private string? temporaryPath;
+
+    internal static LibraryDb Session(AgentSessionLibrary source, bool history)
+    {
+        var library = new LibraryDb(":memory:", true);
+        try
+        {
+            library.Begin([], "versionchange", 1);
+            library.CreateStore(history ? "messages" : "notes", new());
+            if (!history) library.CreateStore("jobs", new());
+            library.Commit();
+            library.session = source;
+            return library;
+        }
+        catch { library.Dispose(); throw; }
+    }
     private HashSet<string>? scope;
     private bool writing;
     internal bool IsWriting => scope is not null && writing;
@@ -51,6 +68,58 @@ internal sealed partial class LibraryDb : IDisposable
     }
 
     internal static LibraryDb ReadImage(byte[] bytes) => new(MemoryDb.FromImage(bytes), false);
+    internal static LibraryDb EditImage(byte[] bytes) => new(MemoryDb.FromImage(bytes, writable: true), true);
+    internal byte[] Image() => db.Image();
+    internal long SizeBytes => long.Parse(db.Query("PRAGMA page_size").Single()["page_size"]) *
+        long.Parse(db.Query("PRAGMA page_count").Single()["page_count"]);
+
+    internal static LibraryDb Projection(string store, bool writable, Action<LibraryDb> populate)
+    {
+        var db = new LibraryDb(":memory:", true);
+        try
+        {
+            db.LimitProjectionSize();
+            db.Begin([], "versionchange", 1);
+            db.CreateStore(store, new());
+            populate(db);
+            db.Commit();
+            if (!writable) db.SealReadOnly();
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    internal void SealReadOnly()
+    {
+        db.Execute("PRAGMA query_only=ON");
+        writable = false;
+    }
+
+    // Limit transient projections without serializing them to measure their size.
+    internal void LimitProjectionSize()
+    {
+        var pageSize = int.Parse(db.Query("PRAGMA page_size").Single()["page_size"]);
+        db.Execute($"PRAGMA max_page_count={MessageAttachments.MaxAssetBytes / pageSize}");
+    }
+
+    // Published overlays can be atomically replaced while the reader is open.
+    // Keep one immutable file per reader and let normal orphan GC reclaim a crash.
+    internal static async Task<LibraryDb> ReadSnapshot(string directory, PluginRuntime.AssetContent source, CancellationToken ct)
+    {
+        var path = await AssetCodecs.Stage(directory, source, AgentAssetStorage.FilePrefix, MessageAttachments.MaxAssetBytes, ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            using (var input = File.OpenRead(path))
+            {
+                var header = new byte[Math.Min(input.Length, 100)];
+                input.ReadExactly(header);
+                MemoryDb.RequireHeader(header);
+            }
+            return new LibraryDb(path, false) { temporaryPath = path };
+        }
+        catch { File.Delete(path); throw; }
+    }
 
     internal static async Task<byte[]> ReadBytes(PluginRuntime.AssetContent asset, int limit, CancellationToken ct)
     {
@@ -64,12 +133,15 @@ internal sealed partial class LibraryDb : IDisposable
         return bytes.ToArray();
     }
 
-    internal static byte[] Document(string store, JsonObject document)
+    internal static byte[] Document(string store, JsonObject document) =>
+        Documents(store, [("root", document)]);
+
+    internal static byte[] Documents(string store, IEnumerable<(string Key, JsonObject Value)> records)
     {
         using var library = new LibraryDb(":memory:", true);
         library.Begin([], "versionchange", 1);
         library.CreateStore(store, new());
-        library.Put(store, "root", document);
+        foreach (var (key, value) in records) library.Put(store, key, value);
         library.Commit();
         return library.db.Image();
     }
@@ -110,11 +182,21 @@ internal sealed partial class LibraryDb : IDisposable
         db.Execute(writing ? "BEGIN IMMEDIATE" : "BEGIN");
         target = version;
         scope = names;
+        try { session?.Begin(writing, upgrading); }
+        catch { Abort(); throw; }
     }
 
     internal void Commit()
     {
         if (scope is null) throw new InvalidOperationException("No active transaction.");
+        if (session is not null)
+        {
+            // Only the changed public notes go back to the owner. The sort and
+            // search indexes are private to this transaction.
+            try { session.Commit(); }
+            finally { Abort(); }
+            return;
+        }
         if (upgrading) db.Execute($"PRAGMA user_version={target}");
         db.Execute("COMMIT");
         scope = null;
@@ -123,8 +205,8 @@ internal sealed partial class LibraryDb : IDisposable
     internal void Abort()
     {
         if (scope is null) return;
-        db.Execute("ROLLBACK");
-        scope = null;
+        try { db.Execute("ROLLBACK"); }
+        finally { scope = null; session?.Dispose(); }
     }
 
     private bool HasStore(string store) => db.Query("SELECT 1 FROM stores WHERE name=?", store).Count != 0;
@@ -163,6 +245,13 @@ internal sealed partial class LibraryDb : IDisposable
         return record;
     }
 
+    // A logical edit must still address the scanned row, including array-valued inline keys.
+    internal static void RequireInlineKey(JsonNode? value, string keyPath, JsonNode primaryKey)
+    {
+        if (!JsonNode.DeepEquals(Field(value, keyPath), primaryKey))
+            throw new UnauthorizedAccessException("Cannot edit an inline primary key.");
+    }
+
     private static string Key(JsonNode? key)
     {
         if (key is JsonArray array) return "A" + string.Concat(array.Select(item => Key(item) + "!"));
@@ -180,6 +269,7 @@ internal sealed partial class LibraryDb : IDisposable
     internal JsonNode? Get(string store, JsonNode key)
     {
         Require(store);
+        if (session is not null) return session.Read(store, key);
         var row = db.Query("SELECT value FROM records WHERE store=? AND key=?", store, Key(key)).SingleOrDefault();
         return row is null ? null : JsonNode.Parse(row["value"]);
     }
@@ -212,23 +302,34 @@ internal sealed partial class LibraryDb : IDisposable
             if (key!.GetValueKind() == JsonValueKind.Number && long.TryParse(key.ToString(), out var n) && n >= generated)
                 db.Execute("UPDATE stores SET next_key=? WHERE name=?", checked(n + 1), store);
         }
+        session?.Track(store, key, value, add, deleting: false);
         var ordered = Key(key);
         var encoded = JsonValues.Serialize(value);
-        if (!add) Delete(store, key!);
+        if (!add) RemoveRecord(store, ordered);
         db.Execute("INSERT INTO records(store,key,original,value) VALUES(?,?,?,?)", store, ordered, JsonValues.Serialize(key), encoded);
-        var body = new StringBuilder();
-        Text(value, body);
-        if (body.Length > 0)
-            db.Execute("INSERT INTO fulltext(rowid,body) SELECT id,? FROM records WHERE store=? AND key=?", Fold(body.ToString()), store, ordered);
+        if (!options.GetBoolean("skipFullText")) IndexText(store, ordered, value);
         foreach (var index in db.Query("SELECT name,options FROM indexes WHERE store=?", store))
             Index(store, ordered, value, index["name"], JsonValues.ParseObject(index["options"]));
         return key!.DeepClone();
     }
 
+    private void IndexText(string store, string ordered, JsonNode? value)
+    {
+        var body = new StringBuilder();
+        Text(value, body);
+        if (body.Length > 0)
+            db.Execute("INSERT INTO fulltext(rowid,body) SELECT id,? FROM records WHERE store=? AND key=?", Fold(body.ToString()), store, ordered);
+    }
+
     internal void Delete(string store, JsonNode key)
     {
         Require(store, true);
-        var encoded = Key(key);
+        session?.Track(store, key, null, add: false, deleting: true);
+        RemoveRecord(store, Key(key));
+    }
+
+    private void RemoveRecord(string store, string encoded)
+    {
         db.Execute("DELETE FROM fulltext WHERE rowid IN (SELECT id FROM records WHERE store=? AND key=?)", store, encoded);
         db.Execute("DELETE FROM terms WHERE store=? AND key=?", store, encoded);
         db.Execute("DELETE FROM records WHERE store=? AND key=?", store, encoded);
@@ -255,6 +356,17 @@ internal sealed partial class LibraryDb : IDisposable
     public void Dispose()
     {
         try { Abort(); }
-        finally { db.Dispose(); }
+        finally
+        {
+            try { db.Dispose(); }
+            finally
+            {
+                if (temporaryPath is { } path)
+                {
+                    temporaryPath = null;
+                    File.Delete(path);
+                }
+            }
+        }
     }
 }

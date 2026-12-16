@@ -17,19 +17,23 @@ public sealed partial class Engine
     private void AuthorizePluginCommand(EngineCommand command)
     {
         var input = command.Input;
-        if (input.GetString("_plugin") is not { Length: > 0 } pluginId) return;
-        plugins.RequireGeneration(pluginId, input.GetString("_plugin_generation"), input.GetString("preset"));
+        if (!input.ContainsKey("_plugin")) return;
+        plugins.RequireMutation(input);
         if (input.GetString("action") is not ("createChat" or "createRoom" or "createPreset")) RequirePreset(input);
-        if (command.Name == "system_message") RequireChat(input);
+        RequireChat(input);
+        if (input.ContainsKey("_library_expected")) VerifySessionLibraryMutation(input);
         if (input["_character_origin"] is JsonObject actor)
             RequirePluginMembership(actor, input.GetString("chat"), input.GetString("conversation"), input);
     }
 
     private async Task PrepareMessageConversation(EngineCommand command, CancellationToken token)
     {
+        if (command.Input.GetBoolean("quick_reply") &&
+            (command.Name != "message" || command.Agent != "chat" || ensemble is null || Workspace.CopilotEnabled))
+            throw new InvalidOperationException("Quick reply requires a live player-controlled room.");
         if (chat is not null || command.Name is not ("message" or "system_message") || command.Agent != "chat") return;
         var target = command.Input.GetString("preset", Workspace.PresetId);
-        if (Workspace.PresetSetupPending(target))
+        if (Workspace.PresetSetupPending(target) || Workspace.NeedsUpgrade(target))
             throw new InvalidOperationException("Finish setting up the preset with PresetAgent before starting a chat.");
         await SelectConversation(target, null, token, fromHomeSend: command.Name == "message");
     }
@@ -48,13 +52,21 @@ public sealed partial class Engine
                 RequireActiveChat(input);
                 QueueTitleRequest();
                 break;
+            case "set_chat_avatar":
+                RequireActiveChat(input);
+                var room = Workspace;
+                var change = await ChatAvatars.Set(room, ensemble, input, token);
+                await Index(room);
+                Emit(change);
+                if (change.GetString("conversation").Length > 0) EnsembleChatsChanged();
+                break;
             case "rename":
                 RequireActiveChat(input);
                 roomAgentMail?.CancelTitle();
                 await UpdateRoomTitle(Workspace, input.GetString("name"), "manual", replaceManual: true, token);
                 break;
-            case "save_prompt": UpdateAgentPrompt(input); break;
-            case "save_search_mode": UpdateSearchMode(input); break;
+            case "save_prompt": await UpdateAgentPrompt(input); break;
+            case "save_search_mode": await UpdateSearchMode(input); break;
             case "reset_world":
                 RequireActiveChat(input);
                 Workspace.Commit(Workspace.InitialWorld());
@@ -64,7 +76,7 @@ public sealed partial class Engine
         }
     }
 
-    private void UpdateAgentPrompt(JsonObject input)
+    private async Task UpdateAgentPrompt(JsonObject input)
     {
         RequireChat(input);
         EnsurePresetSelected();
@@ -78,10 +90,10 @@ public sealed partial class Engine
         if (settings.Parent is null) config[key] = settings;
         settings["system_prompt"] = text;
         Workspace.CommitConfig(config);
-        EmitConfig();
+        await EmitConfig();
     }
 
-    private void UpdateSearchMode(JsonObject input)
+    private async Task UpdateSearchMode(JsonObject input)
     {
         RequireChat(input);
         RequirePreset(input);
@@ -91,7 +103,7 @@ public sealed partial class Engine
         Workspace.CommitConfig(updated);
         if (sessions.TryGetValue("chat", out var session))
             session.ConfigureWorldMode(Workspace.AgenticSearch);
-        EmitConfig();
+        await EmitConfig();
     }
 
     private void SetPluginWorldDate(JsonObject input)
@@ -183,13 +195,13 @@ public sealed partial class Engine
                 return true;
             case "select_chat":
                 var selectedPreset = command.GetString("preset");
-                if (RedirectToPresetSetup(selectedPreset, command)) return true;
+                if (await RedirectToPresetSetup(selectedPreset, command)) return true;
                 await SelectConversation(selectedPreset, command.GetString("id"), token);
                 if (!command.GetBoolean("restore")) await GreetChat(token);
                 return true;
             case "start_chat":
                 var startingPreset = command.GetString("preset", Workspace.PresetId);
-                if (!RedirectToPresetSetup(startingPreset, command)) await StartChat(startingPreset, token);
+                if (!await RedirectToPresetSetup(startingPreset, command)) await StartChat(startingPreset, token);
                 return true;
             case "greet_chat":
                 if (Workspace.ChatId.Length > 0 && command.GetString("chat") == Workspace.ChatId &&
@@ -203,7 +215,6 @@ public sealed partial class Engine
                 RequireChat(command);
                 RequirePreset(command);
                 OpenPresetEditor(command.GetString("request"));
-                QueuePresetInterview(command);
                 QueuePresetNotifications(Workspace.PresetId);
                 return true;
             case "_preset_interview":
@@ -229,7 +240,7 @@ public sealed partial class Engine
         Emit(new() { ["kind"] = "library_changed" });
         if (open)
         {
-            ShowHome(preset, notify: false);
+            await ShowHome(preset, notify: false);
             OpenPresetEditor(command.GetString("request"), created: true);
             QueuePresetInterview(command);
         }
@@ -241,6 +252,12 @@ public sealed partial class Engine
         if (command.GetString("preset") != Workspace.PresetId || !Workspace.SetupPending) return;
         EnsurePresetSession();
         // A partial trace may survive a crash before the session commits a model reply.
+        if (InteractiveRun.Read(sessions["preset"]) is { } paused)
+        {
+            if (paused.Plan.GetBoolean("hidden") && paused.Plan.GetBoolean("editor_turn"))
+                await RunMessage("preset", "", false, new(), token, resume: paused);
+            return;
+        }
         if (sessions["preset"].HasAssistantReply ||
             turnRouting.For("preset").Model.Length == 0 || turnRouting.For("preset").Url.Length == 0) return;
         var bootstrap = await plugins.InvokeBaseHook("preset.created",
@@ -258,10 +275,7 @@ public sealed partial class Engine
         RequireAgent(command, resumeRole);
         if (!sessions.TryGetValue(resumeRole, out var resumeSession) || InteractiveRun.Read(resumeSession) is not { } resume)
             throw new InvalidOperationException("There is no interrupted run to resume.");
-        var plan = resume.Plan;
-        await RunMessage(resumeRole, plan.GetString("text"), plan.GetBoolean("advance"), plan.GetArray("attachments"),
-            token, plan.GetString("role"), command.GetString("request"), plan["open_ui_action"] as JsonObject,
-            editorTurn: plan.GetBoolean("editor_turn"), resume: resume);
+        await RunMessage(resumeRole, "", false, new(), token, request: command.GetString("request"), resume: resume);
     }
 
     private async Task SendConversationMessage(JsonObject command, CancellationToken token)
@@ -286,7 +300,8 @@ public sealed partial class Engine
         }
         await RunMessage(messageAgent, command.GetString("text"), command.GetBoolean("stage"),
             command.GetArray("attachments"), token, command.GetString("role", "user"), command.GetString("request"),
-            command["open_ui_action"] as JsonObject, command.GetBoolean("editor_turn"));
+            command["open_ui_action"] as JsonObject, command.GetBoolean("editor_turn"),
+            upgrade: messageAgent == "preset" && command.GetBoolean("preset_upgrade") && Workspace.UpgradeRequired);
     }
 
     private void SendSystemMessage(JsonObject command)
@@ -330,14 +345,14 @@ public sealed partial class Engine
         {
             var member = group.Agent(command.GetString("participant")).GetString("id");
             if (LoadedCharacterSession(member, memoryAgent) is { } memberSession)
-                memory = memberSession.Db.Call(tool, arguments);
+                memory = memberSession.Db.InspectNote(tool, arguments);
             else
             {
                 using var database = new MemoryDb(group.Database(member, memoryAgent));
-                memory = database.Call(tool, arguments);
+                memory = database.InspectNote(tool, arguments);
             }
         }
-        else memory = sessions[memoryAgent].Db.Call(tool, arguments);
+        else memory = sessions[memoryAgent].Db.InspectNote(tool, arguments);
         Emit(new()
         {
             ["kind"] = "memory",

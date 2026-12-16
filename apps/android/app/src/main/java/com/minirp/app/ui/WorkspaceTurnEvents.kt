@@ -9,7 +9,16 @@ internal class WorkspaceTurnEvents(
     private val defaultError: () -> String,
 ) {
     fun receive(event: JSONObject): Boolean {
-        when (event.optString("kind")) {
+        val kind = event.optString("kind")
+        if (kind == "error" || kind == "cancelled") {
+            val request = event.optString("request")
+            state.update { current ->
+                if (current.openingChat?.request == request)
+                    current.copy(openingChat = null)
+                else current
+            }
+        }
+        when (kind) {
             "generating" -> {
                 val role = AgentRole.entries.find { it.id == event.optString("agent") } ?: return true
                 state.update {
@@ -23,7 +32,16 @@ internal class WorkspaceTurnEvents(
                     if (it.preset != event.optString("preset") ||
                         (role != AgentRole.Preset && it.chatId != event.optString("chat"))) return@update it
                     val recovery = if (event.optBoolean("available")) it.recoverableRuns + role else it.recoverableRuns - role
-                    it.copy(recoverableRuns = recovery)
+                    val failure = event.optJSONObject("failure")
+                    val restored = failure?.let { saved ->
+                        ReplyError(role, saved.optString("message"), details = saved.optString("android_error_detail").takeIf(String::isNotBlank))
+                    }
+                    it.copy(
+                        recoverableRuns = recovery,
+                        presetUpgradePaused = if (role == AgentRole.Preset)
+                            role in recovery && event.optBoolean("preset_upgrade") else it.presetUpgradePaused,
+                        replyError = restored ?: it.replyError,
+                    )
                 }
             }
             "busy" ->

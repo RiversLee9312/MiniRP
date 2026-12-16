@@ -26,11 +26,12 @@ El texto de la habilidad solo incluye un resumen, avisos importantes y la URL de
 Tras la activación, consulta la referencia en la siguiente llamada a exec.
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ Por ejemplo, la herramienta `report` declara `"presentation": {"arguments":"repo
 - Componentes de traza: `Badge`, `Card`, `Chart`, `Col`, `Divider`, `Row`, `Table`, `Text`, `Title` y `ToolFacts`. La página de solo lectura deshabilita acciones y la política de seguridad bloquea red, imágenes, Assets y Workers. Las expresiones puras pueden calcular valores visibles. Pase los argumentos y resultados como datos y mantenga fijo el programa OpenUI firmado.
 - El modelo recibe las definiciones y valores originales de las herramientas. La traza conserva el texto original de argumentos y resultado para copiarlo. Si no se declaró presentación, la tarjeta no está disponible o no se renderiza, la herramienta falla o se superan los límites, el anfitrión muestra el texto o JSON original.
 
-Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos, resultado y copia de los datos originales. Provoque un error o use una tarjeta imposible de renderizar; el texto original debe seguir legible y copiable. Compruebe campos largos en una ventana estrecha o teléfono. Manifiesto completo en el [ejemplo de estado de la terminal](../../../../examples/room-status/plugin/manifest.library).
+Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos, resultado y copia de los datos originales. Provoque un error o use una tarjeta imposible de renderizar; el texto original debe seguir legible y copiable. Compruebe campos largos en una ventana estrecha o teléfono. Manifiesto completo en el [ejemplo de estado de la terminal](../../../../examples/room-status/plugin/manifest.jsonl).
 
 `ToolFacts(rows, status, note, more, less)` se usa en trazas de solo lectura. Proporcione hasta 18 campos de forma `{label, value, mono?}`. Los títulos y valores son cadenas de texto simple; `mono` muestra el valor en fuente monoespaciada. El texto se puede seleccionar y los campos largos se expanden por separado. `status` y `note` se ocultan si están vacíos; `more` y `less` dan las etiquetas de expandir y contraer. Use el `$labels` de la tarjeta para traducir estos textos.
 
@@ -68,7 +69,7 @@ Pruebe la herramienta desde un chat real. Expanda la traza, compruebe argumentos
 
 ## Ajustes
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ Configura el ID, la URL HTTPS de confianza y el método HTTP en los detalles del
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Los ajustes de búsqueda y recuperación web de Base usan el mismo almacenamiento con el nombre del servicio como identificador. Windows usa DPAPI del usuario actual, Android usa Android Keystore y Linux cifra con una clave del directorio de configuración privado del usuario.
 

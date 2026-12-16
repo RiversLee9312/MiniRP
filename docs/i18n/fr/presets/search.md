@@ -20,7 +20,7 @@ Activez l’option pour préserver le point de vue du personnage, dévoiler le m
 
 ### Répartir les instructions
 
-- `chat_agent.system_prompt` décrit le comportement du personnage ou du meneur, sa façon de parler, les décisions qui lui reviennent et ses limites vis-à-vis du joueur.
-- `search_agent.system_prompt` définit le périmètre des éléments de preuve, leur fiabilité et leur présentation. Précisez les sources accessibles en mode personnage unique, les points de vue et limites de chaque Chat pour une distribution, ou les différences entre règles, variantes et documents de scène pour le jeu sur table.
+- `templates/chat.library → template → root → instructions` décrit le comportement du personnage ou du meneur, sa façon de parler, les décisions qui lui reviennent et ses limites vis-à-vis du joueur.
+- `templates/search.library → template → root → instructions` définit le périmètre des éléments de preuve, leur fiabilité et leur présentation. Précisez les sources accessibles en mode personnage unique, les points de vue et limites de chaque Chat pour une distribution, ou les différences entre règles, variantes et documents de scène pour le jeu sur table.
 - `world.summary`, `world.rules`, `canon` et les stratégies de phase consignent les paramètres du monde. Si la recherche est déléguée, rédigez les instructions personnalisées du personnage de son point de vue. Placez les informations de coulisses dans la configuration du monde et de la recherche.
 - Définissez d’abord l’expérience souhaitée, puis les personnages initiaux, les conversations et l’ouverture. PresetAgent peut en faire un bref récapitulatif final et attendre votre confirmation avant de terminer la création.

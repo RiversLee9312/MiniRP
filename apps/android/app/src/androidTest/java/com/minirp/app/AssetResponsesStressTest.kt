@@ -189,7 +189,7 @@ class AssetResponsesStressTest {
                 check(!result.has("diagnostic") && !result.has("error")) { "${call.name} failed in $stage: $result" }
                 call.verify(result)
             }
-            if (pending.any { it.second.name == "view_image" }) {
+            if (pending.any { it.second.name == "viewImage" }) {
                 val media = input.mapNotNull { it.optJSONArray("content") }.flatMap { it.objects() }
                 val delivered = media.count { it.optString("type") == "input_image" && it.optString("image_url").startsWith("data:image/") }
                 check(delivered >= lastSampleCount + 4) { "Missing media sample after batch $batch ($delivered after $lastSampleCount)." }
@@ -203,11 +203,11 @@ class AssetResponsesStressTest {
             val calls = when (stage) {
                 "activate-assets" -> {
                     stage = "activate-container"
-                    listOf(Call("activate_skill", json("names" to JSONArray(listOf("assets")))))
+                    listOf(Call("activateSkill", json("names" to JSONArray(listOf("assets")))))
                 }
                 "activate-container" -> {
                     stage = "batches"
-                    listOf(Call("activate_skill", json("name" to "container")))
+                    listOf(Call("activateSkill", json("name" to "Workspace")))
                 }
                 "batches" -> when {
                     batch == 20 -> {
@@ -217,10 +217,10 @@ class AssetResponsesStressTest {
                     }
                     batch == 4 && jobKey.isEmpty() -> listOf(
                         Call("shell", json("command" to "curl -fsS --max-time 105 http://10.0.2.2:$port/guest-gate",
-                            "seconds" to 120, "memory_mib" to 512, "async" to true)) {
+                            "seconds" to 120, "memoryMiB" to 512, "async" to true)) {
                             assertEquals("running", it.getString("status"))
-                            jobKey = it.getString("db_key")
-                            output = it.getString("asset_url")
+                            jobKey = it.getString("dbKey")
+                            output = it.getString("assetUrl")
                             check(guestArrived.await(45, TimeUnit.SECONDS)) { "The qemu guest did not reach the test gate." }
                         }
                     )
@@ -249,8 +249,8 @@ class AssetResponsesStressTest {
                         assertEquals(job.toString(), "success", job.getString("status"))
                         assertEquals(output, job.getString("asset_url"))
                         stage = "batches"
-                        listOf(Call("grep", json("url" to output, "pattern" to "container-output-verified", "literal" to true)) {
-                            assertEquals("container-output-verified", it.getJSONArray("lines").getJSONObject(0).getString("text"))
+                        listOf(Call("exec", CodeModeFixture.search(output, "container-output-verified")) {
+                            assertEquals("container-output-verified", it.getJSONArray("matches").getJSONObject(0).getString("match"))
                         })
                     }
                 }
@@ -258,7 +258,9 @@ class AssetResponsesStressTest {
             }
             val ordinal = ++round
             pending = calls.mapIndexed { index, call ->
-                check(call.name in offered) { "${call.name} was no longer offered during $stage." }
+                check(CodeModeFixture.function(call.name, call.args).getString("name") in offered) {
+                    "${call.name} was no longer offered during $stage."
+                }
                 "call_${ordinal}_$index" to call
             }
             return responsesFixture(ordinal.toString(), "fixture", pending.map { (id, call) ->
@@ -268,7 +270,7 @@ class AssetResponsesStressTest {
         }
 
         private fun jobStatus(verify: (JSONObject) -> Unit) =
-            Call("db_read", json("key" to jobKey)) { verify(JSONObject(it.getString("content"))) }
+            Call("exec", CodeModeFixture.readJob(jobKey)) { verify(it) }
 
         private fun readers(concurrent: Boolean): List<Call> {
             fun read(name: String, args: JSONObject, verify: (JSONObject) -> Unit) = Call(name, args) {
@@ -281,31 +283,31 @@ class AssetResponsesStressTest {
             }
             fun url(fixture: Fixture) = json("url" to fixture.url)
             return listOf(
-                read("view_url_metadata", url(text)) { assertEquals("text/plain", it.getString("mime")) },
-                read("grep", url(text).put("pattern", "^needle-asset-qa$").put("limit", 1)) {
-                    assertEquals("needle-asset-qa", it.getJSONArray("lines").getJSONObject(0).getString("text"))
+                read("viewUrlMetadata", url(text)) { assertEquals("text/plain", it.getString("mime")) },
+                read("exec", CodeModeFixture.search(text.url, "needle-asset-qa")) {
+                    assertEquals("needle-asset-qa", it.getJSONArray("matches").getJSONObject(0).getString("match"))
                 },
-                read("raw_grep", url(text).put("pattern", "66 69 72 73 74").put("literal", true)) {
-                    assertEquals(0, it.getJSONArray("lines").getJSONObject(0).getInt("match_offset"))
+                read("exec", CodeModeFixture.searchBytes(text.url, listOf(102, 105, 114, 115, 116))) {
+                    assertEquals(0, it.getJSONArray("matches").getJSONObject(0).getInt("start"))
                 },
-                read("view_image_metadata", url(image)) { assertEquals(32, it.getJSONObject("metadata").getInt("width")) },
-                read("view_image", url(image).put("viewport", json("x" to 3, "y" to 4, "width" to 8, "height" to 6))) {
+                read("viewImageMetadata", url(image)) { assertEquals(32, it.getJSONObject("metadata").getInt("width")) },
+                read("viewImage", url(image).put("viewport", json("x" to 3, "y" to 4, "width" to 8, "height" to 6))) {
                     assertEquals(8, it.getInt("width"))
                     check(it.getString("sample_url").startsWith("minirp://assets/"))
                 },
-                read("view_pdf_metadata", url(pdf)) { assertEquals(1, it.getJSONObject("metadata").getInt("page_count")) },
-                read("view_pdf_page", url(pdf).put("page", 1)) { check(it.getString("sample_url").startsWith("minirp://assets/")) },
-                read("view_url_metadata", url(pdf)) { assertEquals("application/pdf", it.getString("mime")) },
-                read("view_video_metadata", url(video)) {
+                read("viewPdfMetadata", url(pdf)) { assertEquals(1, it.getJSONObject("metadata").getInt("page_count")) },
+                read("viewPdfPage", url(pdf).put("page", 1)) { check(it.getString("sample_url").startsWith("minirp://assets/")) },
+                read("viewUrlMetadata", url(pdf)) { assertEquals("application/pdf", it.getString("mime")) },
+                read("viewVideoMetadata", url(video)) {
                     val metadata = it.getJSONObject("metadata")
                     assertEquals(32, metadata.getInt("width"))
                     assertEquals(1000, metadata.getInt("duration_ms"))
                 },
-                read("view_video_frame", url(video).put("start_ms", 100)) {
+                read("viewVideoFrame", url(video).put("startMs", 100)) {
                     assertEquals(32, it.getInt("source_width"))
                     check(it.getString("sample_url").startsWith("minirp://assets/"))
                 },
-                read("view_video_frame", url(fragmented).put("start_ms", 100)) {
+                read("viewVideoFrame", url(fragmented).put("startMs", 100)) {
                     assertEquals(32, it.getInt("source_width"))
                     check(it.getString("sample_url").startsWith("minirp://assets/"))
                 }

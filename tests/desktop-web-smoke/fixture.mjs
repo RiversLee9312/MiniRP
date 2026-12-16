@@ -1,4 +1,4 @@
-import { catalog, codeCall } from "../code-mode-fixture.mjs";
+import { catalog, codeCall, libraryScript, execCall } from "../code-mode-fixture.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
@@ -62,6 +62,7 @@ const quotedModelRequest = Promise.withResolvers();
 const readiness = { Ada: Promise.withResolvers(), Bryn: Promise.withResolvers() };
 const readinessCalls = [];
 const openings = [];
+const ensembleSpeech = [];
 const labOpening = Promise.withResolvers();
 const labOpeningStarted = Promise.withResolvers();
 const bridgeAnswerStarted = Promise.withResolvers();
@@ -79,8 +80,8 @@ async function expectSignal(signal, message) {
   })]);
 }
 function assertSessionControls(request) {
-  assert.deepEqual(request.tools.map(tool => tool.function.name).sort(), ["activate_skill", "exec"]);
-  assert.deepEqual(catalog(request).communications.sort(), ["cancel_call", "inbox_status", "outbox_status", "unwatch", "watch"]);
+  assert.deepEqual(request.tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
+  assert.deepEqual(catalog(request).Communications.sort(), ["cancelCall", "inboxStatus", "outboxStatus", "unwatch", "watch"]);
 }
 
 export { catalog };
@@ -88,7 +89,8 @@ export { catalog };
 function businessTool(call) {
   if (call?.function.name !== "exec") return call?.function.name;
   const { code } = JSON.parse(call.function.arguments);
-  return /^return await skills\["[^"]+"\]\["([^"]+)"\]/.exec(code)?.[1];
+  return /^return await \(await api\.Skills\.open\("[^"]+"\)\)\["([^"]+)"\]/.exec(code)?.[1]
+    ?? /^fixture_(.+)_\d+$/.exec(call.id)?.[1];
 }
 
 const service = createServer(async (request, response) => {
@@ -131,9 +133,15 @@ const service = createServer(async (request, response) => {
   const prompts = JSON.stringify(completion.messages);
   const active = catalog(completion);
   const tools = Object.values(active).flat();
+  const script = (name, code) => {
+    const id = 'fixture_' + name + '_' + completion.messages.length;
+    chunk(execCall(code, id), "tool_calls");
+    response.end("data: [DONE]\n\n");
+  };
+  const library = (name, store, operation, write = true) => script(name, libraryScript(store, operation, write));
   const call = (name, args) => {
     const id = `fixture_${name}_${completion.messages.length}`;
-    const delta = name === "activate_skill"
+    const delta = name === "activateSkill"
       ? { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify({ names: [args.name] }) } }] }
       : codeCall(active, name, args, id);
     chunk(delta, "tool_calls");
@@ -150,7 +158,7 @@ const service = createServer(async (request, response) => {
     response.end("data: [DONE]\n\n");
     return;
   }
-  if (tools.includes("set_room_title") && prompts.includes("The user chose Generate title.")) {
+  if (prompts.includes("The user chose Generate title.")) {
     if (nextTitle !== null) {
       const title = nextTitle;
       nextTitle = null;
@@ -159,7 +167,7 @@ const service = createServer(async (request, response) => {
         assert.match(prompts, /Hello from the desktop test\./);
         titleRequests.push(completion);
       }
-      return call("set_room_title", { title, replace_manual: true });
+      return library("setTitle", "world", `doc.title = ${JSON.stringify(title)}; doc.replace_manual = true;`);
     }
     if (finishTitle) {
       finishTitle = false;
@@ -168,56 +176,80 @@ const service = createServer(async (request, response) => {
       return;
     }
   }
-  if (tools.includes("finish_preset_setup")) {
+  // The setup prompt remains in prior messages. Resolve a pending edit from the
+  // current turn, including its hidden resume instruction, before routing setup.
+  const pendingEdit = completion.messages.findLastIndex(item =>
+    item.role === "user" && item.content === "Hold this preset edit.");
+  if (pendingEdit >= 0 && completion.messages.slice(pendingEdit + 1).every(item =>
+    item.role !== "assistant" && (item.role !== "user" || String(item.content).includes("Continue the interrupted task")))) {
+    await presetEdit.promise;
+    chunk({ content: "The preset edit is complete." }, "stop");
+    response.end("data: [DONE]\n\n");
+    return;
+  }
+  if (prompts.includes("Draft setup.")) {
     if (!JSON.stringify(user?.content || "").includes("Confirm this fixture preset.")) {
       await presetInterview.promise;
       chunk({ content: "Choose the experience for this preset." }, "stop");
     } else {
-      const used = (name) => completion.messages.some((message) => message.tool_calls?.some((tool) => businessTool(tool) === name));
-      if (!completion.messages.some(message => message.tool_call_id?.startsWith("fixture_preset_"))) {
+      const used = name => completion.messages.some(message => message.tool_call_id?.startsWith("fixture_" + name + "_"));
+      const marker = "The fixture bell rings at low tide.";
+      if (!used("knowledgeWrite")) return script("knowledgeWrite", `
+        const db = await api.Library.openDB(await api.Storage.getLibrary("knowledge"));
+        try {
+          const tx = db.transaction("entries", "readwrite");
+          await tx.store.put({ category:"Locations", title:"Harbor handbook",
+            body:"A dated sighting on the harbor pier.\\n".repeat(150) + "${marker}" }, "10aa1111-1111-4111-8111-111111111111");
+          await tx.done;
+          return true;
+        } finally { await db.close(); }
+      `);
+      if (!used("knowledgeRead")) return script("knowledgeRead", `
+        const url = await api.Storage.getLibrary("knowledge");
+        const db = await api.Library.openDB(url);
+        try {
+          const tx = db.transaction("entries");
+          const entry = await tx.store.get("10aa1111-1111-4111-8111-111111111111");
+          await tx.done;
+          if (entry.category !== "Locations" || !entry.body.includes("${marker}")) throw Error("Missing entry");
+        } finally { await db.close(); }
+        return (await api.Ripgrep.search({asset:url, pattern:"${marker}"})).total;
+      `);
+      assert.equal(completion.messages.find(message => message.tool_call_id?.startsWith("fixture_knowledgeRead_")).content, "1");
+      if (!used("preset")) {
         const code = `
-          const fs = skills.containerFS;
-          const container = await skills["preset-editing"].getContainer({});
-          const file = await fs.getFile({container, path:"preset.library"});
-          const url = await fs.open({file});
+          const fs = api.ContainerFS;
+          const container = await api.Storage.getContainer("preset");
+          const file = await fs.getFile(container, "preset.library");
+          const stat = await fs.stat(file);
+          if (stat.kind !== "file" || stat.path !== "preset.library") throw Error("Unexpected preset file");
+          const url = await fs.open(file, ["read","write"]);
           const store = "preset";
-          const doc = (await skills.library.transaction({url,store,operations:[{op:"get",key:"root"}]})).results[0];
+          const db = await api.Library.openDB(url);
+          const read = db.transaction(store); const doc = await read.store.get("root"); await read.done;
           doc.chat_mode = "character";
           doc.agentic_search = true;
           doc.date_mode = "plugin";
           doc.sim_date = "2025-09-01";
           doc.name = "Fixture preset";
-          await skills.library.transaction({url,store,mode:"readwrite",operations:[{op:"put",key:"root",value:doc}]});
-          return await fs.close({url});
+          try {
+            await db.put(store, doc, "root");
+            if (db.diagnostic) throw Error(db.diagnostic);
+            const confirmed = await db.get(store, "root");
+            confirmed.setup_status = "complete";
+            await db.put(store, confirmed, "root");
+            if (db.diagnostic) throw Error(db.diagnostic);
+            return (await db.get(store, "root")).setup_status;
+          } finally { await db.close(); await fs.close(url); }
         `;
         chunk({ tool_calls: [{ index: 0, id: "fixture_preset_update", type: "function",
           function: {name:"exec", arguments:JSON.stringify({code})} }] }, "tool_calls");
         response.end("data: [DONE]\n\n");
         return;
       }
-      if (!tools.includes("write_library_entry")) return call("activate_skill", { name: "library" });
-      const harborMarker = "The fixture bell rings at low tide.";
-      if (!used("write_library_entry")) return call("write_library_entry", { category: "Locations", title: "Harbor handbook",
-        body: "A dated sighting on the harbor pier.\n".repeat(150) + harborMarker });
-      const entry = prompts.match(/minirp:\/\/assets\/minirp\.knowledge\/[a-z0-9-]+\.[a-z0-9-]+/)?.[0];
-      assert.ok(entry);
-      if (!used("read_library_entry")) return call("read_library_entry", { asset_url: entry });
-      const read = JSON.parse(completion.messages.find(message => message.role === "tool" && message.tool_call_id?.startsWith("fixture_read_library_entry_")).content);
-      assert.equal(read.asset_url, entry);
-      assert.equal(read.category, "Locations");
-      assert.ok(read.text_in_asset && !("text" in read));
-      if (!tools.includes("grep")) return call("activate_skill", { name: "assets" });
-      if (!used("grep")) return call("grep", { url: entry, pattern: harborMarker, literal: true });
-      assert.ok(completion.messages.some(message => message.role === "tool" && message.tool_call_id?.startsWith("fixture_grep_") && message.content.includes(harborMarker)));
-      if (!used("finish_preset_setup")) return call("finish_preset_setup", {});
+      assert.equal(completion.messages.find(message => message.tool_call_id === "fixture_preset_update").content, "complete");
       chunk({ content: "The fixture preset is ready." }, "stop");
     }
-    response.end("data: [DONE]\n\n");
-    return;
-  }
-  if (JSON.stringify(user?.content || "").includes("Hold this preset edit.")) {
-    await presetEdit.promise;
-    chunk({ content: "The preset edit is complete." }, "stop");
     response.end("data: [DONE]\n\n");
     return;
   }
@@ -240,44 +272,43 @@ const service = createServer(async (request, response) => {
   if (JSON.stringify(user?.content || "").includes("The dock crew has finished unloading.")) {
     if (!prompts.includes("Decide whether to advance the story using the current request, conversation, established facts, and stage policy"))
       modelFailures.push("EnvAgent was not given the story advancement decision.");
-    if (!tools.includes("set_phase")) modelFailures.push("EnvAgent was not given the world phase tool.");
-    if (completion.messages.at(-1)?.role !== "tool") call("set_phase", { phase: "The dock is ready for the next watch." });
+    if (completion.messages.at(-1)?.role !== "tool") library("setPhase", "world", 'doc.phase = "The dock is ready for the next watch.";');
     else {
       chunk({ content: "The next watch has begun." }, "stop");
       response.end("data: [DONE]\n\n");
     }
     return;
   }
-  if (tools.includes("room_progress")) {
+  if (tools.includes("roomProgress")) {
     const name = prompts.includes("Your character is Ada") ? "Ada" : "Bryn";
     const last = completion.messages.at(-1);
     const previous = businessTool(completion.messages.at(-2)?.tool_calls?.[0]);
     if (tools.includes("room_ready")) modelFailures.push("Room preparation offered a separate readiness tool.");
     if (last?.role !== "tool") {
       readinessCalls.push(name + " progress");
-      return call("room_progress", { percent: name === "Ada" ? 40 : 60 });
+      return call("roomProgress", { percent: name === "Ada" ? 40 : 60 });
     }
-    if (previous === "room_progress") {
+    if (previous === "roomProgress") {
       await readiness[name].promise;
       openings.push(name);
-      return call("my_chats", {});
+      return library("listChats", "chats", "", false);
     }
-    if (previous === "my_chats") {
+    if (previous === "listChats") {
       const chosen = JSON.parse(last.content).find(chat => chat.name === (name === "Ada" ? "Bridge" : "Lab"));
       if (chosen.name === "Lab") {
         labSceneId = chosen.id;
         labOpeningStarted.resolve();
         await labOpening.promise;
       } else bridgeSceneId = chosen.id;
-      return call("chat_send", { chat: chosen.id, text: name + " opened the " + chosen.name.toLowerCase() + "." });
+      return call("chatSend", { chat: chosen.id, text: name + " opened the " + chosen.name.toLowerCase() + "." });
     }
     readinessCalls.push(name + " ready");
-    return call("room_progress", { percent: 100 });
+    return call("roomProgress", { percent: 100 });
   }
-  if (tools.includes("delete_ensemble_chat") && prompts.includes("Archive the bridge and open a workshop.")) {
+  if (prompts.includes("Archive the bridge and open a workshop.")) {
     const previous = businessTool(completion.messages.at(-2)?.tool_calls?.[0]);
-    if (completion.messages.at(-1)?.role !== "tool") return call("delete_ensemble_chat", { chat: bridgeSceneId });
-    if (previous === "delete_ensemble_chat") return call("create_ensemble_chat", { name: "Workshop", members: ["ada"] });
+    if (completion.messages.at(-1)?.role !== "tool") return library("archiveChat", "chats", `doc.directory.chats = doc.directory.chats.filter(chat => chat.id !== ${JSON.stringify(bridgeSceneId)});`);
+    if (previous === "archiveChat") return library("addChat", "chats", 'doc.directory.chats.push({name:"Workshop", members:["ada"]});');
     chunk({ content: "The bridge was archived and the workshop opened." }, "stop");
     response.end("data: [DONE]\n\n");
     return;
@@ -302,15 +333,17 @@ const service = createServer(async (request, response) => {
           !prompts.includes("Ada reported from the bridge.")) {
         bridgeAnswerStarted.resolve();
         await bridgeAnswer.promise;
-        return call("chat_send", { chat: id, text: "Ada reported from the bridge." });
+        ensembleSpeech.push("bridge report");
+        return call("chatSend", { chat: id, text: "Ada reported from the bridge." });
       }
       if (scene === "Bridge" && name === "Bryn" && prompts.includes("Ada reported from the bridge.") &&
           !prompts.includes("Bryn carried the report to the lab.")) {
-        return call("chat_send", { chat: labSceneId, text: "Bryn carried the report to the lab." });
+        ensembleSpeech.push("lab relay");
+        return call("chatSend", { chat: labSceneId, text: "Bryn carried the report to the lab." });
       }
     }
     const sent = completion.messages.at(-2)?.tool_calls?.some((tool) =>
-      businessTool(tool) === "chat_send" && tool.function.arguments.includes("Bryn carried the report to the lab."));
+      businessTool(tool) === "chatSend" && tool.function.arguments.includes("Bryn carried the report to the lab."));
     if (sent && completion.messages.at(-1)?.role === "tool") labAnswered.resolve();
     chunk({ content: "Private fixture response." }, "stop");
     response.end("data: [DONE]\n\n");
@@ -324,7 +357,7 @@ const service = createServer(async (request, response) => {
     quotedModelRequest.resolve(user.content);
     if (completion.messages.at(-1)?.role !== "tool") {
       chunk({ tool_calls: [{ index: 0, id: "fixture_activate", type: "function",
-        function: { name: "activate_skill", arguments: '{"names":["interactive-ui"]}' } }] }, "tool_calls");
+        function: { name: "activateSkill", arguments: '{"names":["interactive-ui"]}' } }] }, "tool_calls");
     } else {
       const rows = Array.from({ length: 24 }, (_, i) => `Text("Row ${i}")`).join(", ");
       chunk({ content: [
@@ -339,6 +372,8 @@ const service = createServer(async (request, response) => {
   setTimeout(() => {
     chunk({ content: "from the local test model." });
     chunk({}, "stop");
+    response.write("data: " + JSON.stringify({ choices: [], usage: { prompt_tokens: 2048, completion_tokens: 128,
+      prompt_tokens_details: { cached_tokens: 512 }, completion_tokens_details: { reasoning_tokens: 32 } } }) + "\n\n");
     response.end("data: [DONE]\n\n");
   }, 200);
 });
@@ -381,6 +416,7 @@ export {
   expectSignal,
   readinessCalls,
   openings,
+  ensembleSpeech,
   labOpening,
   labOpeningStarted,
   bridgeAnswerStarted,

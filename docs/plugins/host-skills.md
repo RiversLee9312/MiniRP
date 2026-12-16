@@ -1,61 +1,76 @@
 # 内置 Skill 索引
 
-`api.skills.list()` 列出当前插件能发现的 Skill，包含说明和文档 Library 引用。内置 Skill 的 URL 为 `minirp://skills/minirp.api/<名称>`。SDK 保留同名属性作为快捷入口。两个入口使用相同的实现和授权。
+## Agent 在 Code Mode 中发现 Skill
+
+1. 在 `exec` 里使用 `return (await api.Skills.list()).map(({name,active}) => ({name,active}))` 查询当前可用项。只查已激活项时使用 `return (await api.Skills.listActive()).map(s => s.name)`。
+2. 对尚未激活的 Skill，单独调用模型工具 `activateSkill`，例如 `{"names":["library"]}`。原样使用返回的 `name`，包括大小写和完整 URL。已有权限才可使用相应资源。
+3. 下一次 `exec` 里用 `await api.Skills.inspect(name)` 查说明。调用服务时用 `const client = await api.Skills.open(name)`，按实际签名传参。Library 数据操作直接用 `api.Library.openDB`。
+
+## 插件在处理器中发现 Skill
+
+用 `await api.Skills.list()` 查看当前插件能使用的 Skill 和文档。插件使用 `url` 打开 Skill，宿主在调用时重新核对授权。下表用于插件 SDK，Agent 可用的方法以当前会话为准。表中列出 SDK 属性及区分大小写的 URL 后缀。将后缀接在 `minirp://skills/minirp.api/` 后即可调用 `api.Skills.open()`。
 
 ```ts
-const media = await api.skills.open("minirp://skills/minirp.api/media")
-const result = await media.ffprobe({args:["-v","error","-show_format","-of","json",url], read_assets:[url]})
+const probe = await api.Skills.open("minirp://skills/minirp.api/ffprobe")
+const result = await probe.run({args:["-v","error","-show_format","-of","json",url], readAssets:[url]})
 ```
 
 ## 按用途查找
 
-| Skill | 基本用途 | 清单权限 | 文档 Library |
-| --- | --- | --- | --- |
-| `skills` | 发现与打开 Skill | 按资源授权 | [`skills.library`](minirp://assets/minirp.api/skills) |
-| `storage` | 查找存储容器 | 按资源授权 | [`storage.library`](minirp://assets/minirp.api/storage) |
-| `workspace` | 执行 Linux 工作区命令 | workspace.execute | [`workspace.library`](minirp://assets/minirp.api/workspace) |
-| `containerFS` | 管理文件及句柄 | 按资源授权 | [`containerFS.library`](minirp://assets/minirp.api/containerFS) |
-| `library` | 打开数据库和执行事务 | 按资源授权 | [`library.library`](minirp://assets/minirp.api/library) |
-| `assets` | 读写和授权资源 | 按资源授权 | [`assets.library`](minirp://assets/minirp.api/assets) |
-| `text` | 文本编码与解码 | 按资源授权 | [`text.library`](minirp://assets/minirp.api/text) |
-| `media` | 使用宿主 FFmpeg 处理媒体 | 按资源授权 | [`media.library`](minirp://assets/minirp.api/media) |
-| `network` | 使用宿主 cURL 传输数据 | http | [`network.library`](minirp://assets/minirp.api/network) |
-| `pdf` | 读取与生成 PDF | 按资源授权 | [`pdf.library`](minirp://assets/minirp.api/pdf) |
-| `hooks` | 发射状态、消费热流、订阅宿主生命周期事件 | 按资源授权 | [`hooks.library`](minirp://assets/minirp.api/hooks) |
-| `actions` | 使用 RPC Stub | 按资源授权 | [`actions.library`](minirp://assets/minirp.api/actions) |
-| `attachments` | 读取本次调用附带的附件 | 按资源授权 | [`attachments.library`](minirp://assets/minirp.api/attachments) |
-| `picker` | 选择文件或媒体 | picker | [`picker.library`](minirp://assets/minirp.api/picker) |
-| `secrets` | 保管、授权和使用凭据 | secrets 和 http | [`secrets.library`](minirp://assets/minirp.api/secrets) |
-| `harness` | 访问授权的会话操作 | 按方法检查 harness.read、harness.write 或 model | [`harness.library`](minirp://assets/minirp.api/harness) |
+| SDK | URL | 基本用途 | 清单权限 | 文档 Library |
+| --- | --- | --- | --- | --- |
+| `api.Harness` | `Harness` | 查询当前主体、直接调用方及执行身份 | 按资源授权 | [`Harness.library`](minirp://assets/minirp.api/Harness) |
+| `api.Ripgrep` | `Ripgrep` | 搜索和局部替换文本、二进制及授权资源 | 按资源授权 | [`Ripgrep.library`](minirp://assets/minirp.api/Ripgrep) |
+| `api.Skills` | `skills` | 发现与打开 Skill | 按资源授权 | [`skills.library`](minirp://assets/minirp.api/skills) |
+| `api.Storage` | `storage` | 查找存储容器 | 按资源授权 | [`storage.library`](minirp://assets/minirp.api/storage) |
+| `api.Workspace` | `workspace` | 执行 Linux 工作区命令 | workspace.execute | [`workspace.library`](minirp://assets/minirp.api/workspace) |
+| `api.ContainerFS` | `containerFS` | 管理文件及句柄 | 按资源授权 | [`containerFS.library`](minirp://assets/minirp.api/containerFS) |
+| `api.Library` | `library` | 打开数据库和执行事务 | 按资源授权 | [`library.library`](minirp://assets/minirp.api/library) |
+| `api.Assets` | `assets` | 读写和授权资源 | 按资源授权 | [`assets.library`](minirp://assets/minirp.api/assets) |
+| `api.Text` | `text` | 文本编码与解码 | 按资源授权 | [`text.library`](minirp://assets/minirp.api/text) |
+| `api.FFmpeg` | `ffmpeg` | 使用宿主 FFmpeg 处理媒体 | 按资源授权 | [`ffmpeg.library`](minirp://assets/minirp.api/ffmpeg) |
+| `api.FFprobe` | `ffprobe` | 读取媒体流、编码和时长 | 按资源授权 | [`ffprobe.library`](minirp://assets/minirp.api/ffprobe) |
+| `api.Curl` | `curl` | 使用宿主 cURL 传输数据 | http | [`curl.library`](minirp://assets/minirp.api/curl) |
+| `api.Pdf` | `pdf` | 读取与生成 PDF | 按资源授权 | [`pdf.library`](minirp://assets/minirp.api/pdf) |
+| `api.Hooks` | `hooks` | 发射状态、消费热流、订阅宿主生命周期事件 | 按资源授权 | [`hooks.library`](minirp://assets/minirp.api/hooks) |
+| `api.Actions` | `actions` | 使用 RPC Stub | 按资源授权 | [`actions.library`](minirp://assets/minirp.api/actions) |
+| `api.Attachments` | `attachments` | 读取本次调用附带的附件 | 按资源授权 | [`attachments.library`](minirp://assets/minirp.api/attachments) |
+| `api.Picker` | `picker` | 选择文件或媒体 | picker | [`picker.library`](minirp://assets/minirp.api/picker) |
+| `api.Secrets` | `secrets` | 保管、授权和使用凭据 | secrets 和 http | [`secrets.library`](minirp://assets/minirp.api/secrets) |
+| `api.Sessions` | `harness` | 访问授权的会话操作 | 按方法检查 harness.read、harness.write 或 model | [`harness.library`](minirp://assets/minirp.api/harness) |
 
 ## 读取方法签名
 
 `methods` 仓库按方法名提供用途和完整签名。签名中引用的 SDK 类型在同一库的 `documentation` 仓库中，读取 `root` 记录的 `types` 字段即可。例如，`types.NativeCommand` 列出了 FFmpeg 命令可以使用的字段。
 
 ```ts
-const info = (await api.skills.list()).find(s => s.url === "minirp://skills/minirp.api/media")
+const info = (await api.Skills.list()).find(s => s.url === "minirp://skills/minirp.api/ffprobe")
 if (info) {
-    const doc = await api.library.open(info.documentation)
+    const doc = await api.Library.openDB(info.documentation)
     try {
-        return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("ffprobe"))
+        const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("run")
+        await tx.done
+        return result
     } finally {
         await doc.close()
     }
 }
 ```
 
-宿主事件由内置 `hooks` Skill 导出。通过 `api.skills.list()` 找到它的文档 Library，在文档的 `methods` 仓库读取 `event:chat-loaded` 等记录。使用 `actions.subscriptions` 将宿主或插件事件 URL 映射到本包声明的类型化 Action。旧的 `hooks` 字段只保留宿主事件的本地回调。
+宿主事件由内置 `hooks` Skill 导出。通过 `api.Skills.list()` 找到它的文档 Library，在文档的 `methods` 仓库读取 `event:chat-loaded` 等记录。使用 `actions.subscriptions` 将宿主或插件事件 URL 映射到本包声明的类型化 Action。旧的 `hooks` 字段只保留宿主事件的本地回调。
 
-Agent 从 `read_manual` 的 `api` 主题查看索引后，可在 Code Mode 中直接读取文档记录。
+Agent 在 Code Mode 中激活 `library` 后，可从 `await api.Library.openDB(await api.Storage.getLibrary("manual"))` 返回的数据库读取 `await db.get("topics", "api")` 的 `text` 字段。已知文档 AssetURL 时可直接查单个方法。
 
 ```js
-return await skills.library.transaction({
-    url: "minirp://assets/minirp.api/media", store: "methods",
-    operations: [{op: "get", key: "ffprobe"}]
-})
+const db = await api.Library.openDB("minirp://assets/minirp.api/ffprobe")
+try { return await db.get("methods", "run") }
+finally { await db.close() }
 ```
 
 FFmpeg 和 cURL 直接运行在宿主上，无需 Linux 工作区。FFmpeg 能根据设备和格式使用硬件加速。访问网络需在清单中声明允许的来源。
+
+带有 `@agentSkill` 的受保护宿主服务仅在对应的内置 Skill 调用期间可见。宿主在列出服务、打开文档和执行方法时都会检查调用来源。开发和子代理操作使用宿主已验证的动作及参数，处理函数不能改选其他动作。
 
 <!-- doc-languages -->
 **简体中文** · [繁體中文](../i18n/zh-TW/plugins/host-skills.md) · [English](../i18n/en/plugins/host-skills.md) · [日本語](../i18n/ja/plugins/host-skills.md) · [한국어](../i18n/ko/plugins/host-skills.md) · [Español](../i18n/es/plugins/host-skills.md) · [Français](../i18n/fr/plugins/host-skills.md) · [Deutsch](../i18n/de/plugins/host-skills.md)

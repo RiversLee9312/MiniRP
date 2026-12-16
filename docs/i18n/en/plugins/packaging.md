@@ -10,7 +10,7 @@
 
 ## Create a certificate, package and verify
 
-Run these commands from the project root. Use a local certificate for development. For a release you can use your own PKCS#12 certificate. Sign packages with the same certificate to share `protected` Assets among plugins. Back up the certificate and private key: updating an installed package requires the same certificate.
+Run these commands from the project root. Use a local certificate for development or your own PKCS#12 certificate for release. To share `protected` Assets, set the same groupId in the manifests and sign the packages with the same certificate. Back up the certificate and private key; an installed package must be updated with the same certificate.
 
 1. Set `MINIRP_SIGNING_PASSWORD` in the current terminal. The signing tool reads the password from this environment variable. Keep the key outside the package directory. The repository’s `.gitignore` excludes `.keys/` and `.pfx`.
 2. Prepare the directories and generate a certificate with a private key. The following example uses PowerShell.
@@ -46,9 +46,11 @@ Before signing a preset-owned plugin, write `presetId` into `manifest.library` w
 
 ## Debug and publish
 
-After activating `plugin-dev`, PluginAgent uses `plugin_debug({})` to sign, validate and load a draft. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the result of the direct handler invocation. To test a service API, call its Stub from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [working on a draft for the first time](getting-started.md#topic-2).
+After activating `plugin-dev`, PluginAgent uses `await (await api.Skills.open("plugin-dev")).pluginDebug({})` to sign, validate and load a draft. To test an internal handler, pass the Hook URL declared in the draft as `handler` and supply the fields the handler reads in `event`. The default event name is `actions.invoke`. The returned `result` is the result of the direct handler invocation. To test a service API, call its Stub from an authorized plugin or activate the Skill from a matching agent role and call it in Code Mode. See [working on a draft for the first time](getting-started.md#topic-2).
 
-Ordinary draft debugging provides `preset` and the current call’s `session`. It can access isolated settings and databases, plus this project’s resources and Actions. For cards involving `chat` or `room` state, initialize data with `handler` in one `plugin_card_preview` call and render the card there. Verify real networking, file pickers, models, Harness or coordination with other plugins after installation at the relevant entry point.
+Ordinary draft debugging provides `preset` and the current call’s `session`. It can access isolated settings and databases, plus this project’s resources and Actions. For cards involving `chat` or `room` state, initialize data with `handler` in one `api.OpenUI.preview` call and render the card there. Verify real networking, file pickers, models, Harness or coordination with other plugins after installation at the relevant entry point.
+
+On a successful capture, `api.OpenUI.preview` can return the PNG’s `assetUrl`. Read it with `api.Assets.open` and close it when done.
 
 If a database scope is unavailable, the receipt lists the requested scope and those supplied by the event. Verify Actions requiring `chat` or `room` from an entry point that supplies that context. For card tests, the card preview can initialize isolated chat data.
 
@@ -56,15 +58,15 @@ If a database scope is unavailable, the receipt lists the requested scope and th
 
 ### Verify a deployed plugin
 
-1. When the delegation requests deployment, invoke `plugin_publish`. For an independently runnable test, pass the `handler`, `event` and `expected_result_json` already verified on the draft. The host tests the signed draft with isolated data and installs it only after success. If `handler` is omitted, it checks that the script loads. Updates preserve existing settings. In particular, check availability in the current preset.
+1. When the delegation requests deployment, invoke `pluginPublish`. For an independently runnable test, pass the `handler`, `event` and `expectedResultJson` already verified on the draft. The host tests the signed draft with isolated data and installs it only after success. If `handler` is omitted, it checks that the script loads. Updates preserve existing settings. In particular, check availability in the current preset.
 
-The first time you use `plugin_debug`, omit the expected result and check the actual return value against the requirement. If the receipt is `{"ok":true,"result":{"count":2}}`, pass `"expected_result_json":"{\"count\":2}"` when publishing. The host parses the JSON and compares fields, types and array order exactly. Existing calls can pass a JSON value directly through `expected_result`. Provide only one of the two fields.
+The first time you use `pluginDebug`, omit the expected result and check the actual return value against the requirement. If the receipt is `{"ok":true,"result":{"count":2}}`, pass `"expectedResultJson":"{\"count\":2}"` when publishing. The host parses the JSON and compares fields, types and array order exactly. Existing calls can pass a JSON value directly through `expectedResult`. Provide only one of the two fields.
 2. Pick a real user entry point and a test dataset. If a Skill is declared for ChatAgent, ask the character in a test chat under the target preset to report “handover complete” and show the state card. Inspect the trace and card text. PresetAgent can activate and invoke its own Skills. For plugins with `plugin.command`, choose Run in the plugin details on Android or in the desktop WebUI. For settings, attachments or host events, open settings, select a test attachment or trigger the event respectively.
 3. Check the outcome the user cares about. Read saved state back. For a notification to another agent, check the recipient’s message or actual state change. Record the entry point, input, expected value and observed value. A `queued` or `accepted` receipt only indicates queuing.
 
-Publishing returns the plugin’s `id`, `packageName`, `enabled`, `scope` and `verification`. After installation, the host repeats the check with fresh isolated data. `verification` reports the `generation` actually tested and its result. `verification.ok:false` means installation succeeded but the post-install check failed. Call `plugin_verify` with the same arguments to retest the installed version. It reads the installed code under the same isolation constraints as draft debugging.
+Publishing returns the plugin’s `id`, `packageName`, `enabled`, `scope` and `verification`. After installation, the host repeats the check with fresh isolated data. `verification` reports the `generation` actually tested and its result. `verification.ok:false` means installation succeeded but the post-install check failed. Call `pluginVerify` with the same arguments to retest the installed version. It reads the installed code under the same isolation constraints as draft debugging.
 
-On mismatch the receipt identifies the failing stage and summarizes the expected and actual JSON types and contents. Check fields, types and array order. If a string was expected but an object or array returned, check whether serialized text was passed to `expected_result`. To inspect a very long result in full, call `plugin_debug` or `plugin_verify` with the same arguments but omit the expected result field.
+On mismatch the receipt identifies the failing stage and summarizes the expected and actual JSON types and contents. Check fields, types and array order. If a string was expected but an object or array returned, check whether serialized text was passed to `expectedResult`. To inspect a very long result in full, call `pluginDebug` or `pluginVerify` with the same arguments but omit the expected result field.
 
 PluginAgent sessions provide built-in plugin skills. Give PresetAgent the deployment result and steps for testing the real entry point. PresetAgent can verify its own entry points directly. If another role owns the entry or a client click is required, specify the conversation or screen, the action and the expected result. Mark pending observations as unverified. If results differ, return the actual value or UI behavior to the original PluginAgent so it can fix and retest the same project.
 
@@ -72,6 +74,6 @@ PluginAgent sessions provide built-in plugin skills. Give PresetAgent the deploy
 
 ### Manual troubleshooting
 
-Use the packager first to catch manifest and signature errors. Then test installation, Hooks, resource reads and cancellation separately. Prefer `assets.open` for large resources, consume chunks incrementally and cancel the reader on exit. Persist state across calls or processes through `api.library` and keep rebuildable caches in module variables. For resource sharing between two plugins, test matching certificates, different certificates and private Assets.
+Use the packager first to catch manifest and signature errors. Then test installation, Hooks, resource reads and cancellation separately. Prefer `api.Assets.open` for large resources, consume chunks incrementally and cancel the reader on exit. Persist state across calls or processes through `api.Library` and keep rebuildable caches in module variables. For resource sharing between two plugins, test matching certificates, different certificates and private Assets.
 
 On plugin failure the host reports `plugin_error` with the plugin short ID and error message. Handle rejected host API Promises explicitly in callbacks. A Hook and resource generation in the same plugin can interleave. Consider ordering across `await` when updating shared state. For upgrades and reproduction, record the SDK API version, package name, certificate fingerprint and relevant Hook URLs.

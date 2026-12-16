@@ -36,7 +36,12 @@ public sealed partial class Engine
             RefreshCards(locale: locale, client: client);
             return true;
         }
-        if (pluginCommands.TryHandle(command)) return true;
+        var notifyCompatibility = command.GetString("op") == "plugins_start" && !Workspace.UpgradeRequired;
+        if (pluginCommands.TryHandle(command))
+        {
+            if (notifyCompatibility && Workspace.UpgradeRequired) await EmitConfig();
+            return true;
+        }
         var request = command.GetString("request");
         switch (command.GetString("op"))
         {
@@ -55,38 +60,37 @@ public sealed partial class Engine
                     await containers.Flush(command.GetString("preset"), command.GetString("room"), token);
                 if (command.GetString("type") == "save")
                     await presetContainers.Flush(command.GetString("preset"), "", token);
-                await new WorkspaceTransfer(Workspace, plugins).Export(command.GetString("type"),
+                Action<int>? progress = command.GetBoolean("progress") ? percent =>
+                    Emit(new() { ["kind"] = "archive_progress", ["request"] = request, ["percent"] = percent }) : null;
+                await new WorkspaceTransfer(Workspace, plugins, progress, await catalog).Export(command.GetString("type"),
                     command.GetString("preset"), command.GetString("room"), command.GetString("id"), command.GetString("path"), token);
                 Emit(new() { ["kind"] = "archive_exported", ["request"] = request });
                 return true;
             case "archive_import":
-                var (imported, room, changed) = await new WorkspaceTransfer(Workspace, plugins)
+                var (imported, room, changed) = await new WorkspaceTransfer(Workspace, plugins, catalog: await catalog)
                     .ImportWithResult(command.GetString("type"), command.GetString("path"), token);
                 var index = await catalog;
                 var importedPreset = new Workspace(Workspace.Root, seedDefaultPreset: false);
                 importedPreset.UsePreset(imported);
                 index.Preset(imported, importedPreset.Config.GetString("name", imported));
                 foreach (var item in importedPreset.ChatEntries(imported))
-                    index.Chat(imported, item.GetString("id"), item.GetString("name"), item.GetString("updated_at"));
+                    index.Chat(imported, item.GetString("id"), item.GetString("name"), item.GetString("updated_at"), item["avatar"] as JsonObject);
                 if (changed)
                 {
                     if (room.Length > 0) await SelectConversation(imported, room, token);
-                    else OpenPresetHome(imported, command);
+                    else await OpenPresetHome(imported, command);
                 }
                 Emit(new() { ["kind"] = "library_changed", ["preset"] = imported, ["presets_changed"] = true });
-                Emit(new() { ["kind"] = "plugins", ["items"] = plugins.List() });
+                pluginCommands.EmitPluginList();
                 Emit(new() { ["kind"] = "archive_imported", ["request"] = request, ["preset"] = imported,
                     ["changed"] = changed });
-                return true;
-            case "_plugin_workspace":
-                PluginWorkspace(command);
                 return true;
             case "home":
                 var preset = command.GetString("preset");
                 if (!command.GetBoolean("restore") || Workspace.PresetEntries().Any(item => item.GetString("id") == preset))
-                    OpenPresetHome(preset, command);
+                    await OpenPresetHome(preset, command);
                 else if (Workspace.SetupPending)
-                    OpenPresetHome(Workspace.PresetId, command);
+                    await OpenPresetHome(Workspace.PresetId, command);
                 return true;
             case "delete_chat":
             case "delete_preset":
@@ -97,13 +101,12 @@ public sealed partial class Engine
         return false;
     }
 
-    private void OpenPresetHome(string preset, JsonObject command)
+    private async Task OpenPresetHome(string preset, JsonObject command)
     {
-        ShowHome(preset, notify: false);
-        if (Workspace.SetupPending)
+        await ShowHome(preset, notify: false);
+        if (Workspace.SetupPending && !Workspace.UpgradeRequired)
         {
             OpenPresetEditor("", selected: true);
-            QueuePresetInterview(command);
         }
         else EmitHome();
     }
@@ -111,14 +114,14 @@ public sealed partial class Engine
     private void EmitHome()
     {
         transcriptProjection.Reset();
-        Emit(new() { ["kind"] = "home", ["preset"] = Workspace.PresetId, ["config"] = Workspace.Config.DeepClone() });
+        Emit(new() { ["kind"] = "home", ["preset"] = Workspace.PresetId, ["upgrade_required"] = Workspace.UpgradeRequired, ["config"] = Workspace.Config.DeepClone() });
     }
 
-    private void ShowHome(string preset, bool notify = true)
+    private async Task ShowHome(string preset, bool notify = true)
     {
-        CloseRoomAgents();
+        await CloseRoomAgents();
         containers.Select(null);
-        var next = new Workspace(Workspace.Root, seedDefaultPreset: false);
+        var next = new Workspace(Workspace.Root, seedDefaultPreset: false) { UpgradePlugins = plugins };
         if (preset.Length == 0 && seedDefaultPreset) preset = next.InitialPreset().Id;
         if (preset.Length > 0) next.UsePreset(preset);
         foreach (var session in sessions.Values) session.Dispose();
@@ -143,7 +146,7 @@ public sealed partial class Engine
         var index = await catalog;
         if (command.GetString("op") == "delete_chat")
         {
-            if (Workspace.PresetId == preset && Workspace.ChatId == id) OpenPresetHome(preset, command);
+            if (Workspace.PresetId == preset && Workspace.ChatId == id) await OpenPresetHome(preset, command);
             Workspace.Trash(preset, id);
             index.RemoveChat(preset, id);
         }
@@ -159,13 +162,13 @@ public sealed partial class Engine
             await subagents.StopPreset(preset);
             await presetContainers.ClosePreset(preset, lifetime.Token);
             presetTraces.Remove(preset);
-            if (Workspace.PresetId == preset) OpenPresetHome(next ?? "", command);
+            if (Workspace.PresetId == preset) await OpenPresetHome(next ?? "", command);
             Workspace.Trash(preset, null);
             index.RemovePreset(preset);
             Emit(new() { ["kind"] = "preset_removed", ["id"] = preset, ["fallback"] = next ?? "" });
         }
         Emit(new() { ["kind"] = "library_changed", ["preset"] = preset, ["presets_changed"] = preset == id && command.GetString("op") == "delete_preset" });
-        Dispatch(new() { ["op"] = "_maintain_storage" });
+        commands.RequestMaintenance();
     }
 
     private static (string Protocol, string Url, string Model, string Key) PresetConnection(Provider provider) =>
@@ -185,7 +188,7 @@ public sealed partial class Engine
     {
         var preset = Workspace.PresetId;
         if (preset.Length == 0 || requestedPreset.Length > 0 && requestedPreset != preset) return;
-        if (agentSessions.ForegroundToken().IsCancellationRequested) return;
+        if (Workspace.UpgradeRequired || agentSessions.ForegroundToken().IsCancellationRequested) return;
         var provider = turnRouting.For("preset");
         if (provider.Model.Length == 0 || provider.Url.Length == 0) return;
         var database = SessionFiles.PresetDatabase(SessionFiles.PresetDirectory(Workspace.Root, preset));
@@ -196,7 +199,8 @@ public sealed partial class Engine
 
         EnsurePresetSession();
         var session = sessions["preset"];
-        if (InteractiveRun.IsPending(session)) return;
+        var recovery = InteractiveRun.Read(session);
+        if (recovery is not null && (!recovery.Plan.GetBoolean("hidden") || recovery.Plan.GetBoolean("editor_turn") || recovery.Plan.GetBoolean("user_continued"))) return;
         session.ReadAgentHooks();
         if (!session.PendingSteers().Any()) return;
         Emit(new() { ["kind"] = "busy", ["value"] = true });
@@ -204,7 +208,7 @@ public sealed partial class Engine
         {
             await RunMessage("preset",
                 "Process the notifications in your inbox. Continue the user's outstanding request when appropriate.",
-                false, new(), token, inputRole: "system", hiddenInput: true);
+                false, new(), token, inputRole: "system", hiddenInput: true, resume: recovery);
         }
         finally
         {

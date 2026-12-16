@@ -15,21 +15,37 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginAssetPresentationTests
 {
     [TestMethod]
+    public void PublicCodecMetadataAdaptsOnlyTheHostEnvelope()
+    {
+        var metadata = PluginRuntime.PublicResult(new JsonObject
+        {
+            ["source_width"] = 640, ["source_height"] = 480, ["page_count"] = 7, ["duration_ms"] = 1600,
+            ["custom_data"] = new JsonObject { ["source_width"] = 2 }
+        });
+        Assert.AreEqual(640, metadata.GetInt32("sourceWidth"));
+        Assert.AreEqual(480, metadata.GetInt32("sourceHeight"));
+        Assert.AreEqual(7, metadata.GetInt32("pageCount"));
+        Assert.AreEqual(1600, metadata.GetInt32("durationMs"));
+        Assert.AreEqual(2, metadata.GetObject("custom_data").GetInt32("source_width"));
+        Assert.IsFalse(metadata.ContainsKey("source_width") || metadata.ContainsKey("source_height"));
+    }
+
+    [TestMethod]
     public async Task LongSkillActionOutputStaysInV8UntilExecReturnsIt()
     {
         var root = NewRoot();
         using var signer = Certificate();
         var archive = PackService(root, "report", signer,
-            "write(): Promise<{inlineCorrect:boolean,legacyAsset:boolean,output:string}>", "write", """
+            "write(): Promise<{inlineCorrect:boolean,publishedAsset:boolean,output:string}>", "write", """
             {"id":"report","packageName":"test.longreport","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"write":"write"}},
              "skills":[{"name":"reports","description":"Generate reports.","access":{"agents":["chat"]}}]}
             """, """
             globalThis.handlers = { async write(_, api) {
               const boundary = "😀".repeat(8192);
-              const inline = await api.actions.publishOutput({text: boundary});
-              const published = await api.actions.publishOutput({text: boundary + "\nlegacy line", name: "report.txt"});
-              return { inlineCorrect: inline.output === boundary, legacyAsset: typeof published.asset_url === "string",
+              const inline = await api.Actions.publishOutput({text: boundary});
+              const published = await api.Actions.publishOutput({text: boundary + "\nlegacy line", name: "report.txt"});
+              return { inlineCorrect: inline.output === boundary, publishedAsset: typeof published.assetUrl === "string" && !("asset_url" in published),
                 output: boundary + "\nfinal report line" };
             } };
             """);
@@ -39,12 +55,12 @@ public sealed class PluginAssetPresentationTests
         await Until(engine, "plugin", scripts);
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Generate a report." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "report-reports" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.longreport/reports" });
         ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
         {
             ["code"] = """
-                const result = await skills["report-reports"].write();
-                return { inlineCorrect: result.inlineCorrect, legacyAsset: result.legacyAsset, complete: result.output?.endsWith("\nfinal report line"),
+                const result = await (await api.Skills.open('minirp://skills/test.longreport/reports')).write();
+                return { inlineCorrect: result.inlineCorrect, publishedAsset: result.publishedAsset, complete: result.output?.endsWith("\nfinal report line"),
                     wrapped: Object.hasOwn(result, "asset_url") };
                 """
         });
@@ -53,23 +69,23 @@ public sealed class PluginAssetPresentationTests
             .GetArray("messages").Last(message => message.GetString("role") == "tool").GetString("content"));
         var projected = Result(next);
         Assert.IsTrue(projected.GetBoolean("inlineCorrect"), projected.ToJsonString());
-        Assert.IsTrue(projected.GetBoolean("legacyAsset"), projected.ToJsonString());
+        Assert.IsTrue(projected.GetBoolean("publishedAsset"), projected.ToJsonString());
         Assert.IsTrue(projected.GetBoolean("complete"), projected.ToJsonString());
         Assert.IsFalse(projected.GetBoolean("wrapped"));
         Assert.IsFalse(projected.ContainsKey("asset_url"));
         ReplyTool(engine, next, "exec", new()
         {
-            ["code"] = """return (await skills["report-reports"].write()).output;"""
+            ["code"] = """return (await (await api.Skills.open('minirp://skills/test.longreport/reports')).write()).output;"""
         });
         next = await NextModel(engine, scripts);
         var published = Result(next);
         Assert.IsFalse(published.ContainsKey("output"));
         var url = published.GetString("asset_url");
         Assert.IsTrue(AgentAssetStorage.IsUrl(url));
-        ReplyTool(engine, next, "activate_skill", new() { ["name"] = "view_asset" });
-        ReplyTool(engine, await NextModel(engine, scripts), "grep", new() { ["url"] = url, ["pattern"] = "final report line" });
+        ReplyTool(engine, next, "activateSkill", new() { ["name"] = "assets" });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "search", new() { ["asset"] = url, ["pattern"] = "final report line" });
         next = await NextModel(engine, scripts);
-        Assert.AreEqual(1, Result(next).GetInt32("match_count"), Result(next).ToJsonString());
+        Assert.AreEqual(1, Result(next).GetInt32("total"), Result(next).ToJsonString());
         ReplyTool(engine, next, "exec", new() { ["code"] = "return { output: '界'.repeat(1048576) };" });
         next = await NextModel(engine, scripts);
         Assert.IsTrue(AgentAssetStorage.IsUrl(Result(next).GetString("asset_url")), "A full shell-sized object must reach the Asset formatter.");
@@ -85,8 +101,54 @@ public sealed class PluginAssetPresentationTests
         using var scripts = new PluginScripts();
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Make a downloadable file." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "asset_storage" });
-        ReplyTool(engine, await NextModel(engine, scripts), "create_asset", new() { ["name"] = "report.txt", ["text"] = "original" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "assets" });
+        ReplyTool(engine, await NextModel(engine, scripts), "exec", new() { ["code"] = """
+            const root=await api.Storage.getContainer("session");
+            const rootPath=await api.ContainerFS.getDirectory(root,"");
+            if(!rootPath.startsWith("minirp://files/") || (await api.ContainerFS.stat(rootPath)).kind!=="directory")
+                throw new Error("Invalid session root");
+            const file=await api.ContainerFS.getFile(root,"report.txt",{create:true,mime:"text/plain"});
+            const url=await api.ContainerFS.open(file,["read","write"]);
+            await api.Assets.write(url,new Blob(["original"]));
+            await api.ContainerFS.close(url);
+            const found=await api.Ripgrep.search({path:rootPath,pattern:"original"});
+            if(found.total!==1 || found.matches[0].path!==file) throw new Error("Session search failed");
+            const readOnly=await api.ContainerFS.open(file,["read"]);
+            let denied=false;
+            try { await api.Assets.write(readOnly,new Blob(["forged"])); } catch { denied=true; }
+            if(!denied) throw new Error("Read-only upload allowed");
+            await api.ContainerFS.close(readOnly);
+            await api.ContainerFS.open(file,["read","write"]);
+            const tmp=await api.ContainerFS.getFile(root,"temporary",{create:true});
+            const destination=await api.ContainerFS.open(tmp,["read","write"]);
+            const input=await api.Assets.open(url);
+            try { await api.Assets.write(destination,input.body); } finally { await input.close(); }
+            const copy=await api.Assets.open(destination);
+            let copied="";
+            for await (const chunk of copy.body) copied+=await api.Text.decode(chunk);
+            if(copied!=="original") throw new Error("Stream did not copy");
+            const bytes=new Uint8Array(131075);
+            bytes[65537]=97;
+            bytes[131074]=122;
+            await api.Assets.write(destination,bytes);
+            const large=await api.Assets.open(destination);
+            let total=0;
+            for await(const chunk of large.body) {
+                for (let i=0;i<chunk.length;i++)
+                    if (chunk[i]!==bytes[total+i]) throw new Error("Corrupt stream");
+                total+=chunk.length;
+            }
+            if(total!==bytes.length) throw new Error("Truncated stream");
+            await api.ContainerFS.close(destination);
+            await api.ContainerFS.rename(tmp,"renamed");
+            await api.ContainerFS.remove(tmp);
+            let aborted=false;
+            try { await api.Assets.write(url,[new Uint8Array([1]),"bad"]); }
+            catch { aborted=true; }
+            if (!aborted) throw new Error("Invalid chunk accepted");
+            await api.ContainerFS.close(url);
+            return {url};
+            """ });
         var next = await NextModel(engine, scripts);
         var created = JsonValues.ParseObject(JsonValues.ParseObject(next.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool").GetString("content"));
@@ -116,12 +178,17 @@ public sealed class PluginAssetPresentationTests
         await CheckDownload();
 
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Update that file and remove it from the working set." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "edit_asset" });
-        ReplyTool(engine, await NextModel(engine, scripts), "text_edit", new()
-            { ["url"] = url, ["old_string"] = "original", ["new_string"] = "revised" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "assets" });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "replace", new()
+            { ["asset"] = url, ["edits"] = new JsonArray(new JsonObject { ["find"] = "original", ["replace"] = "revised" }) });
         var edited = await NextModel(engine, scripts);
         StringAssert.Contains(edited.GetString("body"), "changes");
-        ReplyTool(engine, edited, "delete_asset", new() { ["url"] = url });
+        ReplyTool(engine, edited, "exec", new() { ["code"] = """
+            const root=await api.Storage.getContainer("session");
+            const files=await api.ContainerFS.entries(root);
+            await api.ContainerFS.remove(files.find(x=>x.name==="report.txt").url);
+            return true;
+            """ });
         Reply(engine, await NextModel(engine, scripts), "Removed from my files.");
         await Until(engine, "completed", scripts);
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = room });
@@ -152,7 +219,7 @@ public sealed class PluginAssetPresentationTests
                 """, """
                 globalThis.handlers = {
                   async convert(event, api) {
-                    const source = await api.attachments.open({id:event.attachment.id});
+                    const source = await api.Attachments.open({id:event.attachment.id});
                     const { value } = await source.body.getReader().read();
                     return {text:"Parsed " + String.fromCharCode(...value)};
                   },
@@ -171,9 +238,9 @@ public sealed class PluginAssetPresentationTests
         Assert.IsFalse(request.GetString("body").Contains("Parsed ABC", StringComparison.Ordinal));
         Assert.IsFalse(request.GetString("body").Contains("data:application/pdf;base64", StringComparison.Ordinal));
         Assert.IsFalse(request.GetString("body").Contains("thumbnail_url", StringComparison.Ordinal));
-        ReplyTool(engine, request, "activate_skill", new() { ["name"] = "view_asset" });
-        ReplyTool(engine, await NextModel(engine, scripts), "grep",
-            new() { ["url"] = "minirp://assets/minirp.attachments/abc", ["pattern"] = "^Parsed" });
+        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "assets" });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "search",
+            new() { ["asset"] = "minirp://assets/minirp.attachments/abc", ["pattern"] = "Parsed ABC" });
         var converted = await NextModel(engine, scripts);
         StringAssert.Contains(converted.GetString("body"), "Parsed ABC");
         var attachment = engine.Workspace.Chat.GetArray("blocks").First().GetArray("attachments").First();
@@ -199,14 +266,15 @@ public sealed class PluginAssetPresentationTests
         var first = await Until(engine, "http_request");
         StringAssert.Contains(first.GetString("body"), "interactive-ui");
         using var scripts = new PluginScripts();
-        var tool = CodeCall("activate_skill", new() { ["names"] = new JsonArray("interactive-ui") });
+        var tool = CodeCall("activateSkill", new() { ["names"] = new JsonArray("interactive-ui") });
         ReplyDelta(first, new() { ["tool_calls"] = new JsonArray(tool) }, done: true);
         var second = await NextModel(engine, scripts);
         Assert.IsFalse(second.GetString("body").Contains("OpenUI test catalog", StringComparison.Ordinal));
         ReplyDelta(second, new() { ["tool_calls"] = new JsonArray(CodeCall("exec", new() { ["code"] = """
-            const {documentation: url} = await inspect_skill("interactive-ui");
-            const {results} = await skills.library.transaction({url,store:"documentation",operations:[{op:"get",key:"root"}]});
-            return results[0].instructions;
+            const {documentation: url} = await api.Skills.inspect("interactive-ui");
+            const db = await api.Library.openDB(url); const tx = db.transaction("documentation");
+            const doc = await tx.store.get("root"); await tx.done; await db.close();
+            return doc.instructions;
             """ })) }, done: true);
         second = await NextModel(engine, scripts);
         StringAssert.Contains(second.GetString("body"), "OpenUI test catalog");

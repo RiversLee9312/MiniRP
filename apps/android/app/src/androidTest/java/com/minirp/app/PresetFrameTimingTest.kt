@@ -6,10 +6,16 @@ import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.FrameMetrics
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.allViews
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -21,9 +27,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.minirp.app.data.Preferences
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
+import com.minirp.app.ui.MiniRPTheme
+import com.minirp.app.ui.ChatState
+import com.minirp.app.ui.EnsembleChat
+import com.minirp.app.ui.BubbleMessage
+import com.minirp.app.ui.WorkspaceBubbles
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,11 +52,18 @@ class PresetFrameTimingTest {
     @Test fun profileLongChat() = profileWindow(longChat = true)
     @Test fun profileRealWindow() = profileWindow(longChat = false)
 
-    private fun profileWindow(longChat: Boolean) {
-        val flag = if (longChat) "profileLongChat" else "profilePresetMotion"
+    @Test fun profileBubbles() = profileWindow(longChat = false, bubbles = true)
+
+    private fun profileWindow(longChat: Boolean, bubbles: Boolean = false) {
+        val flag = when {
+            bubbles -> "profileBubbles"
+            longChat -> "profileLongChat"
+            else -> "profilePresetMotion"
+        }
         assumeTrue(android.os.Build.VERSION.SDK_INT >= 31 &&
             InstrumentationRegistry.getArguments().getString(flag) == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val coldLibrary = longChat && InstrumentationRegistry.getArguments().getString("coldLibrary") == "true"
         val captureMotion = !longChat && InstrumentationRegistry.getArguments().getString("capturePresetMotion") == "true"
         val scrollPreset = !longChat && InstrumentationRegistry.getArguments().getString("profilePresetScroll") == "true"
         var recording: ParcelFileDescriptor? = null
@@ -111,7 +130,13 @@ class PresetFrameTimingTest {
             val stall = sample.sortedBy { it.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }
                 .zipWithNext { previous, current -> current.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) -
                     previous.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) }.filter { it < 250_000_000 }.maxOrNull() ?: 0
+            val overruns = sample.map {
+                it.getMetric(FrameMetrics.TOTAL_DURATION) - it.getMetric(FrameMetrics.DEADLINE)
+            }.sorted()
             val summary = "$label reachedMs=$latency frames=${sample.size} late=$late " +
+                "overrunP95Ms=${ms(overruns[((overruns.size - 1) * .95).toInt()])} " +
+                "animationMs=${p95(FrameMetrics.ANIMATION_DURATION)} syncMs=${p95(FrameMetrics.SYNC_DURATION)} " +
+                "commandMs=${p95(FrameMetrics.COMMAND_ISSUE_DURATION)} " +
                 "p95Ms=${p95(FrameMetrics.TOTAL_DURATION)} measureMs=${p95(FrameMetrics.LAYOUT_MEASURE_DURATION)} " +
                 "drawMs=${p95(FrameMetrics.DRAW_DURATION)} gpuMs=${p95(FrameMetrics.GPU_DURATION)} gapMs=${ms(stall)}"
             android.util.Log.i("MiniRPMotion", summary)
@@ -126,24 +151,109 @@ class PresetFrameTimingTest {
                         initializer { ChatViewModel(app, context, preferences) }
                     })[ChatViewModel::class.java]
                     activity.window.addOnFrameMetricsAvailableListener(listener, Handler(handler.looper))
-                    activity.setContent { MiniRP(model) }
+                    if (bubbles) {
+                        val scenes = listOf("Bridge", "Radio", "Lab").mapIndexed { i, title ->
+                            EnsembleChat(title, title, listOf("Ada"), bubbleEligible = true,
+                                recentMessages = List(i + 1) { n -> BubbleMessage("$title-$n", "Ada", "$title message $n", false) })
+                        }
+                        val fixture = ChatState(ready = true, preset = preset, chatId = "preview", ensembleChats = scenes)
+                        activity.setContent {
+                            MiniRPTheme { WorkspaceBubbles(model, fixture, visible = true, showing = "Bridge") {} }
+                        }
+                    } else if (!coldLibrary) activity.setContent { MiniRP(model) }
                 }
                 until { model.state.value.ready }
-                if (longChat) {
+                if (coldLibrary) {
+                    // Migrate without composing any transcript or warming the rich text renderer.
+                    scenario.onActivity { model.chooseChat(preset, chat) }
+                    until { model.state.value.chatId == chat && !model.state.value.busy }
+                    scenario.onActivity { model.chooseChat(preset) }
+                    until { model.state.value.chatId.isEmpty() }
+                    scenario.onActivity { activity -> activity.setContent { MiniRP(model) } }
+                }
+                if (bubbles) {
+                    val app = instrumentation.targetContext
+                    val dock = app.getString(R.string.chat_bubbles)
+                    val close = app.getString(R.string.close)
+                    fun find(label: String): AccessibilityNodeInfo? {
+                        fun visit(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                            if (node.isVisibleToUser && (node.contentDescription?.toString() == label ||
+                                    node.text?.toString() == label)) return node
+                            for (i in 0 until node.childCount) {
+                                node.getChild(i)?.let { child -> visit(child)?.let { return it } }
+                            }
+                            return null
+                        }
+                        return instrumentation.uiAutomation.rootInActiveWindow
+                            ?.takeIf { it.packageName == app.packageName }?.let(::visit)
+                    }
+                    fun click(label: String) {
+                        var node = checkNotNull(find(label)) { "Missing bubble control: $label" }
+                        while (!node.isClickable) node = checkNotNull(node.parent)
+                        assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    }
+                    until { find(dock) != null }
+                    repeat(4) { index ->
+                        measure("bubble-open-$index", { click(dock) }, { find("Radio message 1") != null })
+                        measure("bubble-switch-$index", { click("Lab") }, { find("Lab message 2") != null })
+                        measure("bubble-close-$index", { click(close) }, { find(dock) != null })
+                    }
+                } else if (longChat) {
                     instrumentation.waitForIdleSync()
                     instrumentation.uiAutomation.waitForIdle(180, 5000)
-                    val start = SystemClock.elapsedRealtime()
-                    fun atLast(node: AccessibilityNodeInfo): Boolean =
-                        node.isVisibleToUser && node.text?.contains("End of answer 1500.") == true ||
-                            (0 until node.childCount).any { node.getChild(it)?.let(::atLast) == true }
-                    var loaded = false
-                    measure("long-chat", { scenario.onActivity { model.chooseChat(preset, chat) } }, {
-                        if (!loaded && model.state.value.chatId == chat) {
-                            loaded = true
-                            android.util.Log.i("MiniRPMotion", "long-chat loaded=" + (SystemClock.elapsedRealtime() - start))
+                    // First access includes the one-time legacy JSON conversion. Open it
+                    // again from home to measure a genuine Library read without a live room.
+                    for (label in listOf(if (coldLibrary) "cold-library" else "legacy-import", "long-chat")) {
+                        if (label == "long-chat") {
+                            scenario.onActivity { model.chooseChat(preset) }
+                            until { model.state.value.chatId.isEmpty() }
+                            instrumentation.waitForIdleSync()
+                            instrumentation.uiAutomation.waitForIdle(180, 5000)
                         }
-                        loaded && instrumentation.uiAutomation.rootInActiveWindow?.let(::atLast) == true
-                    })
+                        val committed = AtomicLong()
+                        val lastText = "End of answer 1500."
+                        fun containsLast(node: SemanticsNode): Boolean =
+                            (node.config.getOrNull(SemanticsProperties.Text)?.any { lastText in it.text } == true &&
+                                !node.boundsInWindow.isEmpty) || node.children.any(::containsLast)
+                        fun atLast(node: AccessibilityNodeInfo): Boolean =
+                            node.isVisibleToUser && node.text?.contains(lastText) == true ||
+                                (0 until node.childCount).any { node.getChild(it)?.let(::atLast) == true }
+                        var loaded = false
+                        val start = SystemClock.elapsedRealtime()
+                        measure(label, { scenario.onActivity { activity ->
+                            // UiAutomation may serve a previous accessibility tree long after
+                            // drawing finishes. Independently observe the submitted content frame.
+                            val decor = activity.window.decorView
+                            val root = decor.allViews.filterIsInstance<ViewRootForTest>().first()
+                            decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                                override fun onPreDraw(): Boolean {
+                                    if (model.state.value.chatId == chat && containsLast(root.semanticsOwner.rootSemanticsNode)) {
+                                        decor.viewTreeObserver.removeOnPreDrawListener(this)
+                                        decor.viewTreeObserver.registerFrameCommitCallback {
+                                            committed.set(SystemClock.elapsedRealtime() - start)
+                                        }
+                                    }
+                                    return true
+                                }
+                            })
+                            model.chooseChat(preset, chat)
+                        } }, {
+                            if (!loaded && model.state.value.chatId == chat) {
+                                loaded = true
+                                val first = model.state.value
+                                val size = first.blocks.count { !it.id.startsWith("copy:") }
+                                assertTrue("Expected only the last page: $size", size in 60..80)
+                                assertTrue(first.olderTranscripts.containsKey(com.minirp.app.ui.AgentRole.Chat))
+                                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                                    putString("stream", "\nFirst page: $size blocks in ${SystemClock.elapsedRealtime() - start} ms\n")
+                                })
+                            }
+                            loaded && committed.get() > 0 && instrumentation.uiAutomation.rootInActiveWindow?.let(::atLast) == true
+                        })
+                        instrumentation.sendStatus(0, android.os.Bundle().apply {
+                            putString("stream", "\n$label contentFrameMs=${committed.get()}\n")
+                        })
+                    }
                     val viewport = instrumentation.targetContext.resources.displayMetrics
                     val x = viewport.widthPixels / 2
                     val from = viewport.heightPixels / 3
@@ -155,6 +265,17 @@ class PresetFrameTimingTest {
                             }
                         }
                     }, { true })
+                    val role = com.minirp.app.ui.AgentRole.Chat
+                    val previous = model.state.value
+                    val before = previous.olderTranscripts.getValue(role)
+                    kotlinx.coroutines.runBlocking {
+                        model.loadOlderTranscript(role, before)
+                        model.loadOlderTranscript(role, before)
+                    }
+                    val paged = model.state.value
+                    assertTrue(paged.olderTranscripts[role] != before)
+                    assertTrue(paged.blocks.count { !it.id.startsWith("copy:") } in 120..160)
+                    assertTrue(paged.blocks.takeLast(previous.blocks.size) == previous.blocks)
 
                 } else {
                     scenario.onActivity { model.chooseChat(preset) }
@@ -171,18 +292,25 @@ class PresetFrameTimingTest {
                     }
                     repeat(if (scrollPreset) 1 else 5) { index ->
                         fun title(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-                            if (node.isVisibleToUser && (node.text?.toString() == name || node.isHeading && node.isClickable)) return node
+                            if (node.isVisibleToUser && node.isEnabled && node.text?.toString() == name) return node
                             for (i in 0 until node.childCount) {
                                 node.getChild(i)?.let { child -> title(child)?.let { return it } }
                             }
                             return null
                         }
                         var button: AccessibilityNodeInfo? = null
+                        var previousBounds: android.graphics.Rect? = null
                         until {
                             button = instrumentation.uiAutomation.rootInActiveWindow
                                 ?.let(::title)
                             while (button != null && button?.isClickable == false) button = button?.parent
-                            button != null
+                            // A previous Activity or a moving title can still be in the
+                            // accessibility tree during the transition back to home.
+                            val current = button?.takeIf { it.isEnabled && it.isVisibleToUser }
+                                ?.let { android.graphics.Rect().also(it::getBoundsInScreen) }
+                            val stable = current != null && !current.isEmpty && previousBounds == current
+                            previousBounds = current
+                            stable && model.state.value.canEnterPresetEditor
                         }
                         if (index == 0 && captureMotion) {
                             // Start recording only after the isolated preset and title are on screen.

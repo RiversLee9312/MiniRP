@@ -174,17 +174,6 @@ internal sealed partial class EnsembleConversation
     internal JsonArray PlayerChats() => ListChats(ActiveChats.Where(chat => chat.GetString("group") != PrivateGroup &&
         chat.GetObject("members").ContainsKey(PlayerId)));
 
-    internal static JsonObject ParticipationTool() =>
-        Tools.Define("chat_participation", "List your eligible chats, their groups, and where you are currently present.");
-
-    internal static JsonObject JoinTool() =>
-        Tools.Define("chat_join", "Join a single-threaded chat. This moves you from your prior chat in that group. Optionally describe the action in a note.",
-            new() { ["chat"] = Tools.String(), ["note"] = Tools.String() }, "chat");
-
-    internal static JsonObject LeaveTool() =>
-        Tools.Define("chat_leave", "Leave a single-threaded chat you are in. Optionally describe the action in a note.",
-            new() { ["chat"] = Tools.String(), ["note"] = Tools.String() }, "chat");
-
     private void RequireParticipation(JsonObject chat, string participant)
     {
         if (!chat.GetObject("members").ContainsKey(participant))

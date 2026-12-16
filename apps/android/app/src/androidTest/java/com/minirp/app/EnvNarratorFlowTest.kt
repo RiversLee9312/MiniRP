@@ -65,12 +65,12 @@ class EnvNarratorFlowTest {
                     val hasReceipt = (0 until input.length()).any { input.getJSONObject(it).optString("call_id") == "call_announce" &&
                         input.getJSONObject(it).optString("type") == "function_call_output" }
                     when {
-                        "inspect_world" !in names -> responsesFixture("no_reply", "fixture")
+                        "world-state" !in CodeModeFixture.activeSkills(body) -> responsesFixture("no_reply", "fixture")
                         hasReceipt -> responsesFixture("announced", "fixture", text = "Announced.")
                         else -> {
-                            assertTrue("chat_send" in names)
+                            assertTrue("chatSend" in names)
                             val args = JSONObject().put("chat", room).put("text", announcement)
-                            responsesFixture("post", "fixture", listOf(CodeModeFixture.responseCall("call_announce", "chat_send", args)))
+                            responsesFixture("post", "fixture", listOf(CodeModeFixture.responseCall("call_announce", "chatSend", args)))
                         }
                     }
                 } catch (error: Throwable) {

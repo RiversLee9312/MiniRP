@@ -105,7 +105,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         var buffer = new byte[65536];
         for (int count; (count = await stream.ReadAsync(buffer, ct)) != 0;)
             digest.BlockUpdate(buffer, 0, count);
-        if (Finish(digest) != expected) throw new InvalidDataException("Research Asset checksum mismatch.");
+        if (Convert.ToHexStringLower(ContentHash.Finish(digest)) != expected) throw new InvalidDataException("Research Asset checksum mismatch.");
     }
 
     public void Migrate()
@@ -124,6 +124,21 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
                 for (var i = 0; i < results.Count; i++)
                     if (results[i] is JsonObject item && item.GetString("url").Length > 0)
                         results[i] = Retain(item, page: false);
+    }
+
+    internal LibraryDb ReadOnlyLibrary(Action<string> grant, CancellationToken ct)
+    {
+        var snapshot = shared?.Read() ?? state;
+        var source = new ResearchAssets(workspace, snapshot);
+        var projection = SearchTurn.ResearchProjection(snapshot, url =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = SearchTurn.PreviewDocument(source.DocumentAt(url), 512);
+            grant(url);
+            return result;
+        }, ct);
+        try { projection.SealReadOnly(); return projection; }
+        catch { projection.Dispose(); throw; }
     }
 
     public JsonObject DocumentAt(string url)
@@ -158,6 +173,14 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     private static string Mime(bool page) => page ? "text/markdown" : "application/json";
     private static string Name(bool page, JsonObject metadata) => page ? metadata.GetString("title") : "search-result.json";
+
+    internal string CopyFrom(ResearchAssets source, string url, bool page, CancellationToken ct, bool dryRun)
+    {
+        var document = source.Read(url);
+        if (document.Page != page) throw new ArgumentException("The research Asset has a different document type.");
+        if (!dryRun) Store(url, document, ct);
+        return url;
+    }
 
     public string Retain(JsonObject document, bool page)
     {
@@ -261,17 +284,5 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         ["snippet"] = document.GetString("snippet")
     };
 
-    internal static string Hash(byte[] bytes)
-    {
-        var digest = new Sha256Digest();
-        digest.BlockUpdate(bytes, 0, bytes.Length);
-        return Finish(digest);
-    }
-
-    internal static string Finish(Sha256Digest digest)
-    {
-        var hash = new byte[digest.GetDigestSize()];
-        digest.DoFinal(hash, 0);
-        return Convert.ToHexStringLower(hash);
-    }
+    internal static string Hash(byte[] bytes) => ContentHash.Hex(bytes);
 }

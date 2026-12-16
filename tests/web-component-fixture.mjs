@@ -14,7 +14,8 @@ export async function withWebFixture(fixture, test) {
   try {
     await server.listen();
     browser = await chromium.launch(process.env.MINIRP_TEST_BROWSER ? { channel: process.env.MINIRP_TEST_BROWSER } : {});
-    const page = await browser.newPage({ reducedMotion: "no-preference" });
+    const context = await browser.newContext({ reducedMotion: "no-preference" });
+    const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => console.error(error.message));
     await page.goto(server.resolvedUrls.local[0]);

@@ -1,0 +1,196 @@
+.bubble-trigger {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  inline-size: 56px;
+  block-size: 56px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  box-shadow: var(--shadow-2);
+  cursor: grab;
+  touch-action: none;
+  transition: border-radius var(--spring-fast), box-shadow var(--effect), background-color var(--effect);
+}
+.bubble-trigger[data-right="true"] { right: 16px; }
+.bubble-trigger[data-right="false"] { left: 16px; }
+.bubble-trigger[data-bottom="false"] { top: 16px; }
+.bubble-trigger[data-bottom="true"] { bottom: min(calc(16px + var(--composer-height, 0px)), max(0px, 100% - 64px)); }
+.copilot-window[data-bottom="true"]:not([hidden]) ~ .bubble-trigger[data-bottom="true"] {
+  bottom: min(calc(28px + var(--composer-height, 0px) + var(--copilot-window-height, 0px)), max(0px, 100% - 64px));
+}
+.copilot-window[data-bottom="false"]:not([hidden]) ~ .bubble-trigger[data-bottom="false"] {
+  top: min(calc(28px + var(--copilot-window-height, 0px)), max(0px, 100% - 64px));
+}
+.bubble-trigger .symbol { font-size: 26px; }
+.bubble-trigger:hover { background: color-mix(in srgb, var(--on-primary-container) 8%, var(--primary-container)); }
+.bubble-trigger:is(:active, [aria-expanded="true"]) { border-radius: 18px; box-shadow: var(--shadow-1); }
+.bubble-trigger[data-dragging="true"] { cursor: grabbing; box-shadow: var(--shadow-3); }
+.bubble-dot {
+  flex: none;
+  display: inline-block;
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  background: var(--error);
+}
+.bubble-trigger .bubble-dot, .bubble-jump .bubble-dot {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  inline-size: 15px;
+  block-size: 15px;
+  border: 2px solid var(--surface);
+  animation: bubble-arrive var(--spring);
+}
+
+.bubble-panel {
+  position: fixed;
+  visibility: hidden;
+  inset: auto;
+  margin: 0;
+  flex-direction: column;
+  inline-size: min(24rem, var(--view-width, 100vw) - 24px);
+  max-block-size: min(34rem, var(--view-height, 100dvh) - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-extra);
+  background: var(--surface-high);
+  color: var(--on-surface);
+  box-shadow: var(--shadow-3);
+}
+@supports (transition-behavior: allow-discrete) {
+  .bubble-panel:not(:popover-open) {
+    opacity: 0;
+    transform: scale(.92);
+    pointer-events: none;
+    transition: opacity var(--effect-fast), transform var(--effect-fast),
+      display 130ms allow-discrete, overlay 130ms allow-discrete, visibility 130ms allow-discrete;
+  }
+}
+.bubble-panel:popover-open {
+  display: flex;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity var(--effect), transform var(--spring);
+}
+@starting-style {
+  .bubble-panel:popover-open { opacity: 0; transform: scale(.85); }
+}
+.bubble-panel:focus-visible { outline-offset: -2px; }
+@keyframes bubble-arrive {
+  from { transform: scale(.85); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.bubble-panel > header, .bubble-panel > form, .bubble-scenes { flex: none; display: flex; align-items: center; gap: 4px; }
+.bubble-panel > header { padding-inline-start: 12px; }
+.bubble-panel > header h2 {
+  flex: 1;
+  text-align: match-parent;
+  font-size: var(--title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bubble-panel .icon-button { inline-size: 48px; block-size: 48px; }
+.bubble-scenes {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 5px;
+  margin-block: -5px 0;
+}
+.bubble-scenes .chip {
+  flex: none;
+  min-block-size: 48px;
+  max-inline-size: 80%;
+  border: 1px solid transparent;
+  background: var(--surface-low);
+  border-radius: var(--radius-small);
+  transition: background-color var(--effect-fast), color var(--effect-fast), border-radius var(--spring-fast);
+}
+.bubble-scenes .chip:first-child { border-start-start-radius: 24px; border-end-start-radius: 24px; }
+.bubble-scenes .chip:last-child { border-start-end-radius: 24px; border-end-end-radius: 24px; }
+.bubble-scenes .chip[aria-pressed="true"] {
+  border-radius: 24px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.bubble-scenes bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bubble-panel .bubble-jump {
+  position: relative;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  transition: inline-size var(--effect), margin-inline-end var(--effect), opacity var(--effect-fast),
+    scale var(--spring-fast), visibility var(--effect);
+}
+.bubble-panel .bubble-jump[inert] {
+  inline-size: 0;
+  margin-inline-end: -4px;
+  opacity: 0;
+  scale: .75;
+  visibility: hidden;
+}
+.bubble-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-block-size: 4rem;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius-large);
+  font-size: var(--label);
+}
+.bubble-messages > p { margin: auto; }
+.bubble-message {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  max-inline-size: 94%;
+  align-self: flex-start;
+}
+.bubble-message .room-thinking-avatar { flex: none; inline-size: 30px; block-size: 30px; font-size: var(--label); }
+.bubble-message > div {
+  padding: 8px 12px;
+  border-radius: var(--radius-large);
+  border-start-start-radius: 5px;
+  background: var(--surface-container);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bubble-message strong { display: block; color: var(--primary); font-size: var(--label-small); }
+.bubble-message[data-own="true"] { align-self: flex-end; }
+.bubble-message[data-own="true"] > div {
+  border-radius: var(--radius-large);
+  border-start-end-radius: 5px;
+  color: var(--on-primary-container);
+  background: var(--primary-container);
+}
+.bubble-message[data-own="true"] strong { color: inherit; }
+.bubble-panel > form { gap: 8px; }
+.bubble-panel input {
+  flex: 1;
+  block-size: 48px;
+  min-inline-size: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  padding-inline: 16px;
+  background: var(--surface-lowest);
+  color: var(--on-surface);
+}
+.bubble-panel input::placeholder { color: var(--variant); }
+.bubble-panel input:focus-visible { outline-offset: -2px; }
+.bubble-panel .filled:disabled { background: var(--surface-highest); color: var(--variant); }
+.bubble-status { text-align: center; color: var(--variant); font-size: var(--label); margin: 0 8px 4px; }
+@media (forced-colors: active) {
+  .bubble-trigger, .bubble-panel, .bubble-panel input, .bubble-message > div { border: 1px solid ButtonText; }
+  .bubble-dot { background: Highlight; forced-color-adjust: none; }
+  .bubble-scenes .chip[aria-pressed="true"] { border-color: Highlight; }
+}

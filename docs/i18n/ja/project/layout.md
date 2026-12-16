@@ -26,3 +26,5 @@
 Android では ViewModel が UI 状態を保持し、Compose がライフサイクルに合わせて購読する。メッセージと Markdown ブロックの安定キーで一覧を位置付け、ドロワーは Paging 3 で SQLite から分割取得する。Navigation Compose は型付きルートを使い、戻るジェスチャーは AndroidX と Material 3 が扱う。
 
 [.gitignore](../../../../.gitignore) はローカルデータ、添付、プラグインパッケージ、証明書、ビルド成果物を除外する。SDK とサンプルのソース、依存ロックファイルとビルド設定は版管理する。
+
+ルームの保存形式、旧 JSON の変換、バックアップ先は[ワークスペースの移行](workspace-identifiers.md)を参照してください。Android と WebUI で過去のメッセージを自動取得する仕組みは[実行経路](runtime.md)で説明しています。

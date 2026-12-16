@@ -12,17 +12,20 @@
 
 Suppose PresetAgent asks you to let a character report duty status. Start with an observable check: a call with “ Handover complete ” should return “Handover complete”. Look up the contract, edit the source and test that call. If unsure about a field, read the relevant passage and try one input.
 
-1. **Look up the contract.** Activate `library`. On the next request, use `exec` to call `skills.library.read_manual`. For example, use `{"topic":"schema","query":"stateEntries","length":1000}` for manifest fields and `{"topic":"state","query":"state.library","length":1000}` for state updates. Pass the returned `next_offset` as the next `offset`. To continue reading retain `topic` and omit `query`. `found:false` means the text was not found. Try another field name or topic.
+1. **Inspect the contract.** Activate `library`, then use `api.Storage.getLibrary("manual")` in the next `exec`. Read the required records from the `topics` store, such as `schema`, `state`, or `development`.
 2. **Open the assigned source.** `plugin-dev` + `assets` + `library`
 
    ```js
-   const container = await skills["plugin-dev"].getContainer({})
-   const fs = skills.containerFS
-   const { files } = await fs.entries({container})
-   const file = await fs.getFile({container, path:"manifest.library"})
-   const url = await fs.open({file})
-   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
-   await fs.close({url})
+   const container = await api.Storage.getContainer("pluginDraft")
+   const fs = api.ContainerFS
+   const files = await fs.entries(container)
+   const file = await fs.getFile(container, "manifest.library")
+   const url = await fs.open(file, ["read", "write"])
+   const db = await api.Library.openDB(url)
+   const tx = db.transaction("manifest")
+   const manifest = await tx.store.get("root")
+   await tx.done; await db.close()
+   await fs.close(url)
    return {files,manifest}
    ```
 
@@ -43,21 +46,22 @@ Suppose PresetAgent asks you to let a character report duty status. Start with a
    globalThis.services = {reports}
    ```
 
-4. **Write the guide.** Create `guide.library` with `containerFS.getFile({container,path:"guide.library",create:true})`. Open the file and pass its AssetURL to the transaction below. Create the store only for a new file. For an existing guide, use `readwrite` with `put`. Close the handle when finished.
+4. **Write the guide.** Create `guide.library` with `api.ContainerFS.getFile(container,"guide.library",{create:true})`. Open the file and pass its AssetURL to the transaction below. Create the store only for a new file. For an existing guide, use `readwrite` with `put`. Close the handle when finished.
 
    ```js
-   await skills.library.transaction({
-       url, store:"documentation", mode:"versionchange", version:1,
-       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
-           body:"Use report to submit one status line. For example, {line:' Handover complete '} returns {line:'Handover complete'}."
-       }}]
-   })
+   const db = await api.Library.openDB(url, 1, {async upgrade(db) { await db.createObjectStore("documentation") }})
+   const tx = db.transaction("documentation", "readwrite")
+   await tx.store.put({
+       body:"Use report to submit one status line. For example, {line:' Handover complete '} returns {line:'Handover complete'}."
+   }, "root")
+   await tx.done; await db.close()
    ```
 
-5. **Declare the export and access rules.** Merge these fields into `manifest/root` without changing the identity or entry point. Replace `example.duty` with the draft’s `packageName`. The example allows plugins with the same signing certificate. To allow ChatAgent, add `"agents":["chat"]` to `access`.
+5. **Declare the export and access rules.** Merge these fields into `manifest/root` without changing identity or entry point. Replace `example.duty` with the draft package name. This example permits plugins in the same trusted group: callers must declare the same `groupId` in their signed manifests and use the same signing certificate. To allow ChatAgent, add `"agents":["chat"]` to `access`.
 
    ```json
    {
+     "groupId": "example.duty",
      "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
@@ -65,18 +69,18 @@ Suppose PresetAgent asks you to let a character report duty status. Start with a
        "name":"duty", "description":"Report duty status.",
        "service":"minirp://actions/example.duty/reports",
        "documentation":"minirp://assets/example.duty/guide",
-       "access":{"plugins":["same-signer"]}
+       "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **Verify the installed flow.** Close project handles with `skills.containerFS.close({container,path:"."})`. Run `plugin_debug({})` to check compilation, manifest, documentation and entry point loading. After publishing, open `api.skills.open<Reports>("minirp://skills/example.duty/duty")` from an authorized plugin. Call `report` on the returned Stub with valid and blank input. Check from a plugin signed with a different certificate that the Skill cannot be discovered or called. See [packaging and deployment](packaging.md).
+6. **Verify the installed flow.** Close project handles with `api.ContainerFS.close(url)`. Run `await (await api.Skills.open("plugin-dev")).pluginDebug({})` to check compilation, manifest, documentation and entry point loading. After publishing, open `api.Skills.open<Reports>("minirp://skills/example.duty/duty")` from an authorized plugin. Call `report` on the returned Stub with valid and blank input. Check from a plugin signed with a different certificate that the Skill cannot be discovered or called. See [packaging and deployment](packaging.md).
 
 <a id="topic-3"></a>
 
 ## Find the bundled reference by task
 
-Open `skills` in `read_manual` for [exports and access rules](foundations.md) and the [built-in Skill index](host-skills.md). Use `schema` for the manifest schema, `sdk-types` for TypeScript declarations and `sdk` for the bundled helpers. Method signatures and types are in each Skill’s documentation Library.
+Open `skills` in `api.Storage.getLibrary("manual")` for [exports and access rules](foundations.md) and the [built-in Skill index](host-skills.md). Use `schema` for the manifest schema, `sdk-types` for TypeScript declarations and `sdk` for the bundled helpers. Method signatures and types are in each Skill’s documentation Library.
 
 <a id="topic-5"></a>
 
@@ -103,14 +107,14 @@ In an `index.mts` entry, import `format.ts` as `import {format} from "./format.j
 
 ## Delegate plugin development in a preset
 
-In a preset conversation, PresetAgent uses `subagent_spawn` from `subagents`. The required `template` is an Asset URL for a SQLite Library template. Built-in agents use the same template records. The role determines available access. Changing the name or instructions cannot widen it. Copilot uses the `copilot` role. In `agentTemplates`, declare public Assets from the package with MIME type `application/vnd.sqlite3`. Each template provides `role`, `name` and `instructions` in the `template` store’s `root` record. The built-in PluginAgent template is `minirp://assets/minirp.base/agent-plugin`.
+In a preset conversation, PresetAgent uses `subagentSpawn` from `subagents`. The required `template` is an Asset URL for a SQLite Library template. Built-in agents use the same template records. The role determines available access. Changing the name or instructions cannot widen it. Copilot uses the `copilot` role. In `agentTemplates`, declare public Assets from the package with MIME type `application/vnd.sqlite3`. Each template provides `role`, `name` and `instructions` in the `template` store’s `root` record. The built-in PluginAgent template is `minirp://assets/minirp.base/agent-plugin`.
 
-PresetAgent calls `skills["preset-editing"].getContainer({})` to obtain the preset container. Read `catalog/root` in `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. When editing `template/root` in `templates/<role>.library`, the host saves a copy in the current preset. Both agents use `read_manual` from `library`. The completed run sends a report to the parent Inbox.
+PresetAgent calls `api.Storage.getContainer("preset")` to obtain the preset container. Read `catalog/root` in `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. When editing `template/root` in `templates/<role>.library`, the host saves a copy in the current preset. Both agents use `api.Storage.getLibrary("manual")` from `library`. The completed run sends a report to the parent Inbox.
 
-Send follow-up instructions with `send_message` and the subagent ID as `to`. Use `chat_send` to publish a chat message. Both accept authorized Asset URLs as `attachments` and give recipients read access.
+Send follow-up instructions with `api.Communications.sendMessage` and the subagent ID as `to`. Use `api.Communications.chatSend` to publish a chat message. Both accept authorized Asset URLs as `attachments` and give recipients read access.
 
-To add a file, use `create_asset`, then call `skills.containerFS.getFile({container,path,create:true,source})` for a FileURL. Open it with `open({file})` to get an AssetURL and close it after use with `close({url})`. `remove({file})` removes the draft file and keeps the source Asset.
+To add a file, use `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`, then call `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` for a PathURL. Open it with `api.ContainerFS.open(file,["read","write"])` to get an AssetURL and close it after use with `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` removes the draft file and keeps the source Asset.
 
-PresetAgent and PluginAgent in the same preset can pass Asset URLs and share `/workspace`. PresetAgent can read received draft Assets and suggest changes based on actual use. The original PluginAgent edits and retests the source in that project. PluginAgent can save downloads with `curl` or use the `search` Skill’s `search` and `open_url` with the configured search and fetching services and local browser fallback.
+PresetAgent and PluginAgent in the same preset can pass Asset URLs and share `/workspace`. PresetAgent can read received draft Assets and suggest changes based on actual use. The original PluginAgent edits and retests the source in that project. PluginAgent can save downloads with `curl` or use the `search` Skill’s `search` and `openUrl` with the configured search and fetching services and local browser fallback.
 
-The first install is scoped to the current preset. Updates keep the configured scope. `plugin_uninstall` removes the installed copy and keeps the draft editable.
+The first install is scoped to the current preset. Updates keep the configured scope. `pluginUninstall` removes the installed copy and keeps the draft editable.

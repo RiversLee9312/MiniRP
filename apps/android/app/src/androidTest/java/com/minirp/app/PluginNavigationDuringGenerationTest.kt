@@ -66,6 +66,7 @@ class PluginNavigationDuringGenerationTest {
         fun toolCall(index: Int, name: String, arguments: String = "{}") =
             CodeModeFixture.call("setup-$index", name, JSONObject(arguments)).put("index", index)
         val server = MockWebServer()
+        var setupStep = 0
         server.dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -76,19 +77,17 @@ class PluginNavigationDuringGenerationTest {
                         release.await(30, TimeUnit.SECONDS)
                     }
                     val messages = JSONObject(body).getJSONArray("messages")
-                    val lastRole = messages.getJSONObject(messages.length() - 1).getString("role")
                     val delta =
                         when {
                             chat -> JSONObject().put("content", "Chat reply after navigating")
-                            body.contains(setupChoice) && lastRole != "tool" ->
-                                JSONObject().put(
-                                    "tool_calls",
-                                    JSONArray()
-                                        .put(toolCall(0, "exec", JSONObject().put("code", CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = false;")).toString()))
-                                        .put(toolCall(1, "finish_preset_setup")),
-                                )
-                            body.contains(setupChoice) -> JSONObject().put("content", "Preset ready.")
-                            "finish_preset_setup" in CodeModeFixture.activeTools(JSONObject(body)) -> {
+                            body.contains(setupChoice) -> when (setupStep++) {
+                                0 -> JSONObject().put("tool_calls", JSONArray().put(toolCall(0, "exec",
+                                    JSONObject().put("code", CodeModeFixture.editPreset("doc.chat_mode = 'character'; doc.agentic_search = false;")).toString())))
+                                1 -> JSONObject().put("tool_calls", JSONArray().put(toolCall(1, "exec",
+                                    JSONObject().put("code", CodeModeFixture.editPreset("doc.setup_status = 'complete';")).toString())))
+                                else -> JSONObject().put("content", "Preset ready.")
+                            }
+                            "preset-editing" in CodeModeFixture.activeSkills(JSONObject(body)) -> {
                                 interviewPrompt.set(messages.getJSONObject(messages.length() - 1).getString("content"))
                                 JSONObject().put("content", firstQuestion)
                             }

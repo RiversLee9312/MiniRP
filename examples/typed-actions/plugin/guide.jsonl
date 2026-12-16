@@ -1,0 +1,5 @@
+{"format":"minirp.library/1","version":1}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["title"],"value":"Reports"}
+{"path":["body"],"value":"Call report({line}) to save a line of text. The return value contains the trimmed line."}

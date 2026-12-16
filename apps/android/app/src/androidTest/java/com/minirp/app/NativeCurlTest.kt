@@ -50,7 +50,7 @@ class NativeCurlTest {
                     return try {
                         val model = JSONObject(checkNotNull(request.body).utf8())
                         fun call(name: String, args: JSONObject) = CodeModeFixture.delta("curl-${round.get()}", name, args)
-                        fun activate(name: String) = call("activate_skill", JSONObject().put("name", name))
+                        fun activate(name: String) = call("activateSkill", JSONObject().put("name", name))
                         fun result(): JSONObject {
                             val messages = model.getJSONArray("messages")
                             val last = (0 until messages.length()).map(messages::getJSONObject).last { it.optString("role") == "tool" }
@@ -58,34 +58,32 @@ class NativeCurlTest {
                         }
                         val delta = if ((model.optJSONArray("tools")?.length() ?: 0) == 0) JSONObject().put("content", "Native curl")
                         else when (round.getAndIncrement()) {
-                            0 -> activate("asset_storage")
-                            1 -> call("create_asset", JSONObject().put("name", "curl-result.txt"))
+                            0 -> activate("assets")
+                            1 -> call("exec", JSONObject().put("code", CodeModeFixture.createFile("curl-result.txt")))
                             2 -> {
                                 destination = result().getString("url")
-                                activate("curl")
+                                activate("Curl")
                             }
-                            3 -> call("curl", JSONObject().put("args", JSONArray(listOf("-fsS", server.url("/artifact").toString(), "-o", destination)))
-                                .put("write_assets", JSONArray(listOf(destination))))
+                            3 -> call("Curl", JSONObject().put("args", JSONArray(listOf("-fsS", server.url("/artifact").toString(), "-o", destination)))
+                                .put("writeAssets", JSONArray(listOf(destination))))
                             4 -> {
-                                assertEquals(result().toString(), 0, result().getInt("exit_code"))
-                                assertEquals(destination, result().getJSONArray("written_assets").getString(0))
-                                call("curl", JSONObject().put("args", JSONArray(listOf("-fsS", "file:///$destination")))
-                                    .put("read_assets", JSONArray(listOf(destination))))
+                                assertEquals(result().toString(), 0, result().getInt("exitCode"))
+                                assertEquals(destination, result().getJSONArray("writtenAssets").getString(0))
+                                call("Curl", JSONObject().put("args", JSONArray(listOf("-fsS", "file:///$destination")))
+                                    .put("readAssets", JSONArray(listOf(destination))))
                             }
                             5 -> {
-                                assertEquals(result().toString(), 0, result().getInt("exit_code"))
-                                received = result().getString("asset_url")
-                                activate("view_asset")
+                                assertEquals(result().toString(), 0, result().getInt("exitCode"))
+                                received = result().getString("assetUrl")
+                                call("exec", CodeModeFixture.searchBytes(received, "Portable curl".encodeToByteArray().map { it.toInt() and 255 }))
                             }
-                            6 -> call("raw_grep", JSONObject().put("url", received)
-                                .put("pattern", "50 6F 72 74 61 62 6C 65 20 63 75 72 6C").put("literal", true))
+                            6 -> {
+                                assertEquals(result().toString(), 1, result().optInt("total", -1))
+                                call("Curl", JSONObject().put("args", JSONArray(listOf("-fsS", "file://${marker.absolutePath}"))))
+                            }
                             7 -> {
-                                assertEquals(1, result().getInt("match_count"))
-                                call("curl", JSONObject().put("args", JSONArray(listOf("-fsS", "file://${marker.absolutePath}"))))
-                            }
-                            8 -> {
-                                assertEquals(result().toString(), 37, result().getInt("exit_code"))
-                                assertTrue(result().isNull("asset_url"))
+                                assertEquals(result().toString(), 37, result().getInt("exitCode"))
+                                assertTrue(result().isNull("assetUrl"))
                                 JSONObject().put("content", "Assets verified")
                             }
                             else -> error("Unexpected model request.")

@@ -20,7 +20,7 @@ Active la opción para preservar el punto de vista del personaje, revelar gradua
 
 ### Repartir las instrucciones
 
-- `chat_agent.system_prompt` describe el comportamiento del personaje o del director, su forma de hablar, qué decisiones le corresponden y sus límites frente al jugador.
-- `search_agent.system_prompt` define el alcance de las pruebas, su fiabilidad y su presentación. En personaje único, precise las fuentes accesibles; en elenco, los puntos de vista y límites de cada Chat; en juego de mesa, la diferencia entre reglas, variantes y documentos de escena.
+- `templates/chat.library → template → root → instructions` describe el comportamiento del personaje o del director, su forma de hablar, qué decisiones le corresponden y sus límites frente al jugador.
+- `templates/search.library → template → root → instructions` define el alcance de las pruebas, su fiabilidad y su presentación. En personaje único, precise las fuentes accesibles; en elenco, los puntos de vista y límites de cada Chat; en juego de mesa, la diferencia entre reglas, variantes y documentos de escena.
 - `world.summary`, `world.rules`, `canon` y las estrategias de fase registran la ambientación. Con la búsqueda delegada, redacte las instrucciones personalizadas del personaje desde su perspectiva. Guarde la información entre bastidores en los ajustes del mundo y de la búsqueda.
 - Defina primero la experiencia y luego los personajes iniciales, los chats y la apertura. PresetAgent puede ofrecer un resumen final y esperar su confirmación antes de terminar la creación.

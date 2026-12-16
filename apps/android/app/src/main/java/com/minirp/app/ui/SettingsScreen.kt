@@ -14,7 +14,6 @@ import android.provider.Settings
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -42,6 +41,35 @@ import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 
 @Composable
+internal fun largeSettingsText() = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f
+
+@Composable
+internal fun SettingsRow(
+    content: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = ListItemDefaults.colors(),
+    enabled: Boolean = true,
+) {
+    // Keep the complete row clickable. Give long explanations the full width below the control.
+    if (!largeSettingsText() || trailingContent == null) {
+        ListItem(content = content, modifier = modifier, leadingContent = leadingContent,
+            supportingContent = supportingContent, trailingContent = trailingContent, colors = colors, enabled = enabled)
+        return
+    }
+    ListItem(modifier = modifier, colors = colors, enabled = enabled, supportingContent = supportingContent,
+        content = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { content() }
+                trailingContent?.invoke()
+            }
+        })
+}
+
+@Composable
 internal fun DeclaredSettingsScreen(
     items: List<PluginSetting>,
     state: ChatState,
@@ -55,7 +83,7 @@ internal fun DeclaredSettingsScreen(
         LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
             items(items, key = { it.listKey }, contentType = { it.type }) { setting ->
                 Column {
-                    ListItem(
+                    SettingsRow(
                         content = { Text(SettingTitle(setting)) },
                         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) {
                             onPage(AppRoute.PluginPage(setting.plugin, setting.key))
@@ -80,8 +108,8 @@ internal fun LazyListScope.declaredSettingsRows(
     onLink: (PluginSetting) -> Unit,
     nested: Boolean = false,
 ) {
-    for (setting in items) {
-        if (setting.plugin == "base" && setting.binding == "theme") continue
+    val visible = items.filterNot { it.plugin == "base" && it.binding == "theme" }
+    for ((index, setting) in visible.withIndex()) {
         if (setting.type == "group") {
             item(setting.listKey, contentType = setting.type) {
                 if (!nested) HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -98,7 +126,7 @@ internal fun LazyListScope.declaredSettingsRows(
             declaredSettingsRows(setting.children, state, model, onPage, onLink, nested = true)
         } else {
             item(setting.listKey, contentType = setting.type) {
-                SettingItem(setting, state, model, onPage, onLink)
+                SettingItem(setting, state, model, onPage, onLink, index, visible.size)
             }
             if (setting.plugin == "base" && setting.binding == "professional_mode") {
                 item("reading-speed") { ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed) }
@@ -114,6 +142,8 @@ private fun SettingItem(
     model: ChatViewModel,
     open: (AppRoute.PluginPage) -> Unit,
     onLink: (PluginSetting) -> Unit,
+    index: Int,
+    count: Int,
 ) {
     val title = SettingTitle(setting)
     val leading: (@Composable () -> Unit)? =
@@ -165,19 +195,19 @@ private fun SettingItem(
         }
         "page",
         "link" ->
-            ListItem(
-                content = { Text(title) },
-                leadingContent = leading,
+            SegmentedListItem(
+                onClick = {
+                    if (setting.type == "page") open(AppRoute.PluginPage(setting.plugin, setting.key))
+                    else onLink(setting)
+                },
+                modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shapes = ListItemDefaults.segmentedShapes(index, count),
+                leadingContent = if (largeSettingsText()) null else leading,
                 trailingContent = { Symbol("chevron_right") },
-                modifier =
-                    Modifier.clickable {
-                        if (setting.type == "page")
-                            open(AppRoute.PluginPage(setting.plugin, setting.key))
-                        else onLink(setting)
-                    },
-            )
+            ) { Text(title) }
         "boolean" ->
-            ListItem(
+            SettingsRow(
                 content = { Text(title) },
                 leadingContent = leading,
                 trailingContent = { Switch(value == true, onCheckedChange = null) },
@@ -188,7 +218,7 @@ private fun SettingItem(
             val active = setting.options.firstOrNull { it.value == value }
             val selected = if (active == null) "" else SettingTitle(active)
             Box {
-                ListItem(
+                SettingsRow(
                     content = { Text(title) },
                     leadingContent = leading,
                     supportingContent = { if (selected.isNotEmpty()) Text(selected) },
@@ -211,7 +241,7 @@ private fun SettingItem(
         "text" -> {
             var editing by rememberSaveable { mutableStateOf(false) }
             val saved = value as? String ?: ""
-            ListItem(
+            SettingsRow(
                 content = { Text(title) },
                 leadingContent = leading,
                 supportingContent = {
@@ -368,7 +398,7 @@ internal fun LegacyLanguageSheet(close: () -> Unit) {
         val tags = remember(resources) { listOf("") + appLanguageTags(resources) }
         LazyColumn {
             items(tags) { tag ->
-                ListItem(
+                SettingsRow(
                     content = {
                         Text(
                             if (tag.isEmpty()) stringResource(R.string.system_default)

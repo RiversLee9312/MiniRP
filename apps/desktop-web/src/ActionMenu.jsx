@@ -95,10 +95,12 @@ export function ActionMenu({ label, groups, disabled, buttonRef }) {
     <div id={id} className="action-menu" role="menu" aria-label={label} ref={menu} popover="auto"
       onToggle={(event) => setOpen(event.currentTarget.matches(":popover-open"))} onKeyDown={navigate}>
       {groups.filter((group) => group.length).map((group) => <div className="action-menu-group" role="group" key={group[0].label}>
-        {group.map(({ label, icon, select, next, danger, disabled, count }) => <button key={label}
-          type="button" role="menuitem" tabIndex="-1" className={"action-menu-item" + (danger ? " destructive" : "")}
+        {group.map(({ label, icon, select, next, danger, disabled, count, dialog }) => <button key={label}
+          type="button" role="menuitem" tabIndex="-1" aria-haspopup={dialog ? "dialog" : undefined}
+          className={"action-menu-item" + (danger ? " destructive" : "")}
           disabled={disabled} onClick={() => {
             menu.current.hidePopover();
+            if (dialog) trigger.current.focus({ preventScroll: true });
             select();
           }}>
           {icon === "arrow_back" ? <span className="directional"><Icon name={icon} /></span> : <Icon name={icon} />}

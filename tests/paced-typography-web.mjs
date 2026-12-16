@@ -24,7 +24,7 @@ const fixture = `
       {messages.map(([id, role, speaker, content]) =>
         <MessageBlock key={id} block={{ id, role, speaker, content, ...timing }}
           scope={{ conversation: speaker ? "scene" : "" }} t={t} />)}
-      {["compact", "full"].map(style => <CopilotPanel key={style} t={t} info={{
+      {["compact", "full", "temporary", "detailed"].map(style => <CopilotPanel key={style} t={t} info={{
         status_id: style, status_style: style, status: "Checking the route to the coast.",
         status_reveal_ms: timing.reveal_ms, statusStarted: timing.reveal_started
       }} />)}
@@ -33,7 +33,7 @@ const fixture = `
   window.renderSample(true);
 `;
 await withWebFixture(fixture, async page => {
-  const selector = ".message p, .message h2, .copilot-update p, .copilot-full-reply";
+  const selector = ".message p, .message h2, .copilot-full-reply";
   const measure = () => page.locator(selector).evaluateAll(elements => elements.map(element => {
     const { fontSize, lineHeight, fontWeight } = getComputedStyle(element);
     return { style: [fontSize, lineHeight, fontWeight], text: element.textContent };
@@ -44,8 +44,9 @@ await withWebFixture(fixture, async page => {
   await page.evaluate(() => window.renderSample(false));
   await page.locator('main[data-paced="false"]').waitFor();
   const complete = await measure();
-  assert.equal(partial.length, 8);
-  assert.equal(complete.length, 8);
+  assert.equal(partial.length, 10);
+  assert.equal(complete.length, 10);
+  assert.deepEqual(complete.at(-1), complete.at(-2));
   partial.forEach(({ style, text }, i) => {
     assert.ok(text.length > 0 && text.length < complete[i].text.length, "Expected a partial message at " + i);
     assert.deepEqual(style, complete[i].style, "Typography changed at " + i);

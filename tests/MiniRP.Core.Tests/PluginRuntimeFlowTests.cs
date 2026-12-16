@@ -15,14 +15,57 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginRuntimeFlowTests
 {
     [TestMethod]
+    public void AndroidWatchManifestMatchesPublishedTypeScriptContract()
+    {
+        var root = NewRoot(); Directory.CreateDirectory(root);
+        using var signer = Certificate();
+        var archivePath = Path.Combine(root, "watch.plugin");
+        PluginArchive.Pack(Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "tests", "fixtures", "asset-watch"), archivePath, signer);
+        using var archive = ZipFile.OpenRead(archivePath);
+        var guidePath = Path.Combine(root, "guide.library");
+        LibrarySource.Compile(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "asset-watch-android", "guide.jsonl"), guidePath);
+        var publishedGuide = Path.Combine(root, "published-guide.library");
+        archive.GetEntry("guide.library")!.ExtractToFile(publishedGuide);
+        var exportedGuide = Path.Combine(root, "published-guide.jsonl");
+        LibrarySource.Export(publishedGuide, exportedGuide);
+        Assert.AreEqual(File.ReadAllText(exportedGuide), File.ReadAllText(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "asset-watch-android", "guide.jsonl")),
+            "Android fixture documentation must match the published contract.");
+        using var publishedStream = archive.GetEntry("manifest.library")!.Open();
+        var published = PluginPackage.ReadManifest(publishedStream, archive.GetEntry("manifest.library")!.Length);
+        var manifestPath = Path.Combine(root, "android-manifest.library");
+        LibrarySource.Compile(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "asset-watch-android", "manifest.jsonl"), manifestPath);
+        using var fixtureStream = File.OpenRead(manifestPath);
+        var fixture = PluginPackage.ReadManifest(fixtureStream, fixtureStream.Length);
+        PluginActions.Validate(fixture);
+        Assert.IsTrue(JsonNode.DeepEquals(published, fixture), "Android fixture must match the TypeScript compiler's published manifest.");
+        var androidArchive = Path.Combine(root, "android.plugin");
+        using (var zip = ZipFile.Open(androidArchive, ZipArchiveMode.Create))
+        {
+            zip.CreateEntryFromFile(manifestPath, "manifest.library");
+            var assets = Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "tests", "fixtures", "asset-watch");
+            zip.CreateEntryFromFile(Path.Combine(assets, "index.js"), "index.js");
+            zip.CreateEntryFromFile(guidePath, "guide.library");
+        }
+        byte[] payload;
+        using (var zip = ZipFile.OpenRead(androidArchive)) (payload, _) = PluginSignature.Payload(zip);
+        using (var zip = ZipFile.Open(androidArchive, ZipArchiveMode.Update))
+        {
+            using var signature = zip.CreateEntry(PluginSignature.EntryName).Open();
+            signature.Write(PluginSignature.Sign(payload, signer));
+        }
+        Assert.AreEqual("test.asset_watch", PluginArchive.Verify(androidArchive).PackageName);
+    }
+
+    [TestMethod]
     public void BundledAgentManualOmitsRepositoryLanguageLinks()
     {
+        using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
+        library.Begin(["topics"], "readonly");
         foreach (var topic in new[] { "development", "api", "preset" })
         {
-            var page = PluginDevelopmentDocs.Read(new() { ["topic"] = topic, ["query"] = "## " });
-            Assert.IsFalse(string.IsNullOrWhiteSpace(page["text"]?.GetValue<string>()));
-            var navigation = PluginDevelopmentDocs.Read(new() { ["topic"] = topic, ["query"] = "<!-- doc-languages -->" });
-            Assert.AreEqual(false, navigation["found"]?.GetValue<bool>());
+            var page = library.Get("topics", topic);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(page.GetString("text")));
+            Assert.IsFalse(page.GetString("text").Contains("<!-- doc-languages -->", StringComparison.Ordinal));
         }
     }
 
@@ -33,7 +76,7 @@ public sealed class PluginRuntimeFlowTests
         Directory.CreateDirectory(root);
         using var signer = Certificate();
         var archive = Path.Combine(root, "web-crypto.plugin");
-        PluginArchive.Pack(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "web-crypto"), archive, signer);
+        PluginArchive.Pack(Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "tests", "fixtures", "web-crypto"), archive, signer);
         await using var engine = new Engine(root);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
@@ -46,6 +89,38 @@ public sealed class PluginRuntimeFlowTests
         Assert.AreEqual("web-crypto-ok", System.Text.Encoding.UTF8.GetString(engine.Port.TakeBinary(chunk.GetString("transfer"))!));
         engine.Dispatch(new() { ["op"] = "asset_close", ["handle"] = asset });
         await Until(engine, "asset_result", scripts);
+    }
+
+    [TestMethod]
+    public async Task BundledAssetWatchFixtureDeliversCanonicalHook()
+    {
+        var root = NewRoot(); Directory.CreateDirectory(root);
+        using var signer = Certificate();
+        var archive = Path.Combine(root, "asset-watch.plugin");
+        PluginArchive.Pack(Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "tests", "fixtures", "asset-watch"), archive, signer);
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
+        engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
+        await Until(engine, "plugin", scripts);
+        async Task<JsonObject> Read(string name)
+        {
+            engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = "minirp://assets/test.asset_watch/" + name });
+            var handle = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
+            engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = handle });
+            var chunk = (await Until(engine, "asset_result", scripts)).GetObject("result");
+            var text = System.Text.Encoding.UTF8.GetString(engine.Port.TakeBinary(chunk.GetString("transfer"))!);
+            engine.Dispatch(new() { ["op"] = "asset_close", ["handle"] = handle });
+            await Until(engine, "asset_result", scripts);
+            return JsonValues.ParseObject(text);
+        }
+        var update = await Read("update");
+        Assert.IsTrue(update.GetBoolean("listenable")); Assert.IsTrue(update.GetBoolean("reserved"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        JsonObject receipt;
+        while ((receipt = (await Read("receipt")).GetObject("received")).Count == 0)
+            await Task.Delay(20, timeout.Token);
+        Assert.AreEqual("minirp://hooks/test.asset_watch/current-changed", receipt.GetString("source"));
+        Assert.AreEqual("after", receipt.GetString("text"));
     }
 
     [TestMethod]
@@ -122,8 +197,8 @@ public sealed class PluginRuntimeFlowTests
         var presetRequest = await NextModel(engine, scripts);
         StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "application language (ja-JP)");
         StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "subagents: サブエージェント");
-        ReplyTool(engine, presetRequest, "activate_skill", new() { ["name"] = "subagents" });
-        ReplyTool(engine, await NextModel(engine, scripts), "subagent_spawn",
+        ReplyTool(engine, presetRequest, "activateSkill", new() { ["name"] = "subagents" });
+        ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn",
             new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -244,11 +319,11 @@ public sealed class PluginRuntimeFlowTests
             globalThis.handlers = {
                 async read(_, api) {
                     let rejectsTarget = false;
-                    try { await api.harness.getSessionInfo({agent: "chat"}); } catch { rejectsTarget = true; }
-                    return {info: await api.harness.getSessionInfo(), rejectsTarget};
+                    try { await api.Sessions.getSessionInfo({agent: "chat"}); } catch { rejectsTarget = true; }
+                    return {info: await api.Sessions.getSessionInfo(), rejectsTarget};
                 },
                 async check(_, api) {
-                    const info = await api.harness.getSessionInfo();
+                    const info = await api.Sessions.getSessionInfo();
                     await fixtureRecord(api, {scope: "preset", key: "unbound", content: JSON.stringify(info)});
                 }
             };
@@ -265,7 +340,7 @@ public sealed class PluginRuntimeFlowTests
         var preset = engine.Workspace.PresetId;
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "session-info" });
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the session budget." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "session-info-measure" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.sessioninfo/measure" });
         ReplyTool(engine, await NextModel(engine, scripts), "read", new(), promptTokens: 18800);
         var last = await NextModel(engine, scripts);
         var result = JsonValues.ParseObject(JsonValues.ParseObject(last.GetString("body")).GetArray("messages")
@@ -376,7 +451,7 @@ public sealed class PluginRuntimeFlowTests
              "permissions":["http"],"network":["https://fixture.invalid"],"actions":{"handlers":{"run":"run"}},
              "hooks":{"plugin.command":"minirp://actions/test.slow/hooks/run"}}
             """, """
-            globalThis.handlers = { async run(_, api) { await api.network.curl({args:["https://fixture.invalid/wait"]}); } };
+            globalThis.handlers = { async run(_, api) { await api.Curl.run({args:["https://fixture.invalid/wait"]}); } };
             """);
         var fast = Pack(root, "fast", signer, """
             {"id":"fast","packageName":"test.fast","name":"Fast","apiVersion":2,"entry":"index.js",
@@ -410,7 +485,9 @@ public sealed class PluginRuntimeFlowTests
     public async Task BundledPluginSdkMatchesTheLocalSdkFiles()
     {
         var sdk = Path.Combine(TestWorkspace.Root, "sdk", "javascript");
-        var guide = PluginDevelopmentDocs.Read(new() { ["topic"] = "sdk" });
+        using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
+        library.Begin(["topics"], "readonly");
+        var guide = library.Get("topics", "sdk");
         foreach (var (topic, file, mime) in new[]
         {
             ("sdk-types", "index.d.ts", "text/typescript"),

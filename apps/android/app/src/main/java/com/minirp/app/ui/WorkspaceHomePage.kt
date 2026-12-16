@@ -41,7 +41,6 @@ internal fun WorkspaceHomePage(
     archives: ArchivePicker,
     agentPage: @Composable (AgentRole, NavBackStackEntry, Boolean) -> Unit,
     openPanel: (String) -> Unit,
-    rename: () -> Unit,
     share: () -> Unit,
     showSubagents: () -> Unit,
     showCopilotLog: (Boolean) -> Unit,
@@ -49,6 +48,7 @@ internal fun WorkspaceHomePage(
     onActivityHeight: (Int) -> Unit,
     openDebug: ((String) -> Unit)?,
     onClosePreset: () -> Boolean,
+    reviewUpgrade: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -56,6 +56,9 @@ internal fun WorkspaceHomePage(
     val roomLifecycle by entry.lifecycle.currentStateAsState()
     var archiveOpen by rememberSaveable(state.chatId) { mutableStateOf(false) }
     val archiveScroll = key(state.chatId) { rememberLazyListState() }
+    val details = rememberDetailsActions(state.professionalMode, state.preset to state.chatId) { block, _ ->
+        model.conversationDetails(if (state.ensembleChats == null) "chat" else "room", block)
+    }
     val presetMotion = homePreset.takeIf { state.preset.isNotBlank() && state.chatId.isBlank() }
     val homeCovered by remember(presetMotion) {
         derivedStateOf { presetMotion?.progress == 1f }
@@ -63,16 +66,17 @@ internal fun WorkspaceHomePage(
     val home: @Composable () -> Unit = {
         PageScaffold(
             drawBehindNavigation = true,
-            toolbarOnBackground = background != null,
+            toolbarOnBackground = background != null && !state.presetUpgradeRequired,
             topBar = {
                 ChatToolbar(
                     state,
+                    details = details,
+                    chatSettings = chatSettingsAction(model, state),
                     onMenu = { scope.launch { drawer.open() } },
                     onSettings = {
                         focus.clearFocus()
                         navigation.pushPage(AppRoute.Settings, entry)
                     },
-                    onRename = rename,
                     onPanel = {
                         if (navigation.currentBackStackEntry == entry) {
                             when (it) {
@@ -82,12 +86,9 @@ internal fun WorkspaceHomePage(
                             }
                         }
                     },
-                    onExportTranscript = {
-                        archives.exportTranscript(state.chatName, TranscriptTarget(state.preset, AgentRole.Chat, state.chatId))
-                    }.takeIf { state.chatId.isNotBlank() && state.ensembleChats == null },
-                    onShareRoom = share.takeIf { state.ensembleChats != null },
+                    onShareRoom = share.takeIf { state.chatId.isNotBlank() },
                     onPresetHintSeen = chatHint.takeIf { isChat },
-                    onBackground = background != null,
+                    onBackground = background != null && !state.presetUpgradeRequired,
                     onArchive = ({ archiveOpen = true }).takeIf { state.ensembleChats != null },
                     onSubagents = showSubagents.takeIf {
                         state.chatId.isNotBlank() && state.ensembleChats == null
@@ -104,13 +105,21 @@ internal fun WorkspaceHomePage(
             },
             snackbarHost = snackbar,
         ) {
-            ChatPageContent(
-                state, model, screens, background, assetDownloader, avatarImages, environmentQuestion,
-                homeHint, modelPicker, pickModel,
-                openScene = { navigation.pushPage(AppRoute.EnsembleChat(state.chatId, it), entry) },
-                openDebug = openDebug,
-                onActivityHeight = onActivityHeight,
-            )
+            if (state.presetUpgradeRequired) PresetUpgradeHome(
+                state,
+                review = reviewUpgrade,
+                editor = { model.openPresetEditor() },
+                choose = { scope.launch { drawer.open() } },
+            ) else ChatOpeningTransition(state.openingChat != null && state.roomLoading == null) {
+                ChatPageContent(
+                    state, model, screens, background, assetDownloader, avatarImages, environmentQuestion,
+                    homeHint, modelPicker, pickModel,
+                    openScene = { navigation.pushPage(AppRoute.EnsembleChat(state.chatId, it), entry) },
+                    openDebug = openDebug,
+                    onReplyDetails = details?.reply,
+                    onActivityHeight = onActivityHeight,
+                )
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {

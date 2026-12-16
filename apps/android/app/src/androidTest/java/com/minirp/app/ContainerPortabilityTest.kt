@@ -74,13 +74,13 @@ class ContainerPortabilityTest {
                             while (answer.optString("status") == "completed" && answer.has("result")) {
                                 answer = JSONObject(answer.getString("result"))
                             }
-                            delta.put("content", if (answer.optInt("exit_code", -1) == 0) answer.getString("output") else answer.toString())
+                            delta.put("content", if (answer.optInt("exitCode", -1) == 0) answer.getString("output") else answer.toString())
                         } else {
                             val shell = "shell" in CodeModeFixture.activeTools(body)
                             val seconds = if (prompt == "python-imports") 60 else 10
                             val arguments = if (shell) JSONObject().put("command", command).put("seconds", seconds)
-                                else JSONObject().put("name", "container")
-                            val name = if (shell) "shell" else "activate_skill"
+                                else JSONObject().put("name", "Workspace")
+                            val name = if (shell) "shell" else "activateSkill"
                             delta.put("tool_calls", JSONArray().put(CodeModeFixture.call("container-${callId.incrementAndGet()}", name, arguments)))
                         }
                     }
@@ -180,7 +180,7 @@ class ContainerPortabilityTest {
                         }
                         1, 3, 5 -> {
                             val reply = result()
-                            assertEquals(reply.toString(), 0, reply.optInt("exit_code", -1))
+                            assertEquals(reply.toString(), 0, reply.optInt("exitCode", -1))
                             assertEquals(listOf("x86_64\noriginal-branch\nnetwork-ok", "original-branch", "changed")[(step - 1) / 2],
                                 reply.getString("output"))
                             JSONObject().put("content", "VM $step")
@@ -195,34 +195,33 @@ class ContainerPortabilityTest {
                         8 -> {
                             val begun = result()
                             assertEquals("running", begun.getString("status"))
-                            jobKey = begun.getString("db_key")
-                            jobUrl = begun.getString("asset_url")
-                            call("db_watch", JSONObject().put("key", jobKey))
+                            jobKey = begun.getString("dbKey")
+                            jobUrl = begun.getString("assetUrl")
+                            call("exec", JSONObject().put("code", "return await api.Hooks.watch({key:${JSONObject.quote(jobKey)}});"))
                         }
                         9 -> {
                             assertTrue(result().getBoolean("watching"))
-                            call("db_read", JSONObject().put("key", jobKey))
+                            call("exec", CodeModeFixture.readJob(jobKey))
                         }
                         else -> {
                             val latest = result()
                             when {
-                                latest.has("lines") -> {
-                                    assertEquals("timeout marker", latest.getJSONArray("lines").getJSONObject(0).getString("text"))
+                                latest.has("matches") -> {
+                                    assertEquals("timeout marker", latest.getJSONArray("matches").getJSONObject(0).getString("match"))
                                     checkedOutput = true
                                     JSONObject().put("content", "Output recovered")
                                 }
-                                latest.has("skills") -> call("grep", JSONObject().put("url", jobUrl).put("pattern", "timeout marker"))
+                                latest.has("skills") -> call("exec", CodeModeFixture.search(jobUrl, "timeout marker"))
                                 else -> {
-                                    check(latest.has("content")) { latest.toString() }
-                                    val status = JSONObject(latest.getString("content"))
+                                    val status = latest
                                     if (status.getString("status") == "running") {
                                         Thread.sleep(350)
-                                        call("db_read", JSONObject().put("key", jobKey))
+                                        call("exec", CodeModeFixture.readJob(jobKey))
                                     } else {
                                         assertEquals("failed", status.getString("status"))
                                         assertEquals(jobUrl, status.getString("asset_url"))
                                         assertTrue(status.getString("error").contains("timed out"))
-                                        call("activate_skill", JSONObject().put("name", "view_asset"))
+                                        call("activateSkill", JSONObject().put("name", "assets"))
                                     }
                                 }
                             }

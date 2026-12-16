@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Виберіть підтримуваного агента й введіть щонайбільше 16 000 символів.</string>
     <string name="core_error_empty_message">Введіть текст або додайте підтримувані вкладення.</string>
     <string name="core_error_copilot_unavailable">Copilot недоступний.</string>
+    <string name="core_error_room_paused">Відновіть роботу кімнати, перш ніж надсилати ще одне повідомлення.</string>
     <string name="core_error_interaction_unavailable">Інтерактивна відповідь більше недоступна.</string>
     <string name="core_error_interaction_size">Дані інтерактивної відповіді завеликі.</string>
     <string name="core_error_preset_setup">Перш ніж почати розмову, завершіть налаштування пресета за допомогою PresetAgent.</string>

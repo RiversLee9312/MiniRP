@@ -7,6 +7,10 @@ internal sealed class WorkspaceCommandQueue(CancellationToken stopping)
 {
     private readonly Channel<JsonObject> pending = Channel.CreateUnbounded<JsonObject>(new() { SingleReader = true });
     private Operation? active;
+    private Operation? idle;
+    private readonly JsonObject maintenance = new();
+
+    internal void RequestMaintenance() => Enqueue(maintenance);
 
     public Operation? Active => Volatile.Read(ref active);
 
@@ -15,17 +19,44 @@ internal sealed class WorkspaceCommandQueue(CancellationToken stopping)
         if (!TryEnqueue(command)) throw new ObjectDisposedException(nameof(Engine));
     }
 
-    public bool TryEnqueue(JsonObject command) => pending.Writer.TryWrite(command);
-
-    public async Task Run(Func<JsonObject, Operation, Task> execute)
+    public bool TryEnqueue(JsonObject command)
     {
+        if (!pending.Writer.TryWrite(command)) return false;
+        if (!ReferenceEquals(command, maintenance)) Volatile.Read(ref idle)?.RequestCancellation();
+        return true;
+    }
+
+    public async Task Run(Func<JsonObject, Operation, Task> execute, Func<CancellationToken, Task>? maintain = null)
+    {
+        var requested = false;
         await foreach (var command in pending.Reader.ReadAllAsync())
         {
             if (stopping.IsCancellationRequested) break;
+            if (ReferenceEquals(command, maintenance)) requested = true;
+            else
+            {
+                using var operation = new Operation(stopping);
+                try { await execute(command, operation); }
+                finally { FinishExecution(); }
+            }
 
-            using var operation = new Operation(stopping);
-            try { await execute(command, operation); }
-            finally { FinishExecution(); }
+            // Keep GC serialized with mutations. Publish the interruptible operation before
+            // checking the channel so a writer arriving during handoff cannot be missed.
+            if (!requested || maintain is null || pending.Reader.TryPeek(out _)) continue;
+            using var pass = new Operation(stopping);
+            Volatile.Write(ref idle, pass);
+            try
+            {
+                if (pending.Reader.TryPeek(out _) || pending.Reader.Completion.IsCompleted) continue;
+                await Task.Delay(TimeSpan.FromSeconds(1), pass.Token);
+                await maintain(pass.Token);
+                requested = false;
+            }
+            catch (OperationCanceledException) when (pass.Token.IsCancellationRequested)
+            {
+                // The next idle period resumes from published manifests. No user turn was cancelled.
+            }
+            finally { Volatile.Write(ref idle, null); }
         }
     }
 
@@ -38,6 +69,7 @@ internal sealed class WorkspaceCommandQueue(CancellationToken stopping)
     {
         Active?.RequestCancellation();
         pending.Writer.TryComplete();
+        Volatile.Read(ref idle)?.RequestCancellation();
     }
 
     internal sealed class Operation(CancellationToken stopping) : IDisposable

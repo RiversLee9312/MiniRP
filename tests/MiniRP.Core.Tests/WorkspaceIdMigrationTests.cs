@@ -83,11 +83,22 @@ public sealed class WorkspaceIdMigrationTests
         WriteDb(Path.Combine(plugin, "room", "room-one.sqlite"), "paper", "room");
         WriteDb(Path.Combine(plugin, "session", "chat-room-one-ada.sqlite"), "paper", "agent");
 
+        JsonObject ReadMigrated(string id)
+        {
+            var path = Path.Combine(root, "conversations", preset, id);
+            var backup = ReadObject(Path.Combine(path, "migration", "room-v1.json"));
+            var result = RoomLibrary.Read(path + ".library");
+            Assert.IsTrue(JsonNode.DeepEquals(backup["ensemble"], result["ensemble"]));
+            return result;
+        }
         await using (var engine = new Engine(root, seedDefaultPreset: false))
         {
             Assert.AreEqual(preset, engine.Workspace.PresetId);
-            var room = ReadObject(Path.Combine(root, "conversations", preset, one + ".json"));
-            var branch = ReadObject(Path.Combine(root, "conversations", preset, two + ".json"));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!engine.Poll().OfType<JsonObject>().Any(item => item.GetString("kind") == "ready"))
+                await Task.Delay(10, timeout.Token);
+            var room = ReadMigrated(one);
+            var branch = ReadMigrated(two);
             Assert.AreEqual(one, room.GetString("id"));
             Assert.AreEqual(one, branch.GetString("parent_chat"));
             Assert.AreEqual(firstChat, room.GetObject("ensemble").GetArray("chats")[0].GetString("id"));
@@ -99,7 +110,7 @@ public sealed class WorkspaceIdMigrationTests
             Assert.AreEqual(firstChat, card.GetString("chat"));
             Assert.AreEqual(preset, card.GetString("preset"));
             Assert.AreEqual("chat-" + one + "-ada", card.GetString("session"));
-            Assert.AreEqual(originalTime, File.GetLastWriteTimeUtc(Path.Combine(root, "conversations", preset, one + ".json")));
+            Assert.AreEqual(originalTime, File.GetLastWriteTimeUtc(Path.Combine(root, "conversations", preset, one + ".library")));
             Assert.AreEqual("reference", ReadDb(Path.Combine(root, "preset_sessions", preset, "agent.sqlite"), "shared"));
             var watches = JsonValues.ParseObject(ReadDb(Path.Combine(root, "conversations", preset, one, "ensemble", "ada", "chat.sqlite"),
                 "_context/db-watches")!);
@@ -116,7 +127,7 @@ public sealed class WorkspaceIdMigrationTests
         // Re-opening a workspace must not reassign IDs or migrate a completed layout again.
         await using var reopened = new Engine(root, seedDefaultPreset: false);
         Assert.AreEqual(preset, reopened.Workspace.PresetId);
-        Assert.AreEqual(firstChat, ReadObject(Path.Combine(root, "conversations", preset, one + ".json"))
+        Assert.AreEqual(firstChat, ReadMigrated(one)
             .GetObject("ensemble").GetArray("chats")[0].GetString("id"));
         Assert.IsFalse(File.Exists(Path.Combine(legacy, "room-one.json")));
     }

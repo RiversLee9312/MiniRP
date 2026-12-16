@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -23,7 +24,7 @@ import kotlinx.coroutines.launch
 internal fun AppModalSheet(
     onDismiss: () -> Unit,
     dismissOnBack: Boolean = true,
-    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets.union(appSafeInsets) },
     content: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
     val state = rememberBottomSheetState(

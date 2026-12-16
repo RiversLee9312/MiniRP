@@ -2,20 +2,22 @@
 
 ## Library
 
+下例是插件代码，假设已创建 `settings.library` 和 `settings` 仓库。首次创建请使用 [Library 的版本升级示例](library.md#创建和修改)。读取单条记录可直接调用 `db.get`。
+
 ```ts
-const volume = await api.storage.plugin()
-const file = await api.containerFS.getFile(volume, "settings.library")
-const asset = await api.containerFS.open(file, ["read"])
+const volume = await api.Storage.getContainer("plugin")
+const file = await api.ContainerFS.getFile(volume, "settings.library")
+const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.library.open(asset)
+    const db = await api.Library.openDB(asset)
     try {
-        const flag = await db.transaction("settings", "readonly",
-            tx => tx.objectStore("settings").get("flag"))
+        const flag = await db.get("settings", "flag")
+        return flag
     } finally { await db.close() }
-} finally { await api.containerFS.close(asset) }
+} finally { await api.ContainerFS.close(asset) }
 ```
 
-用同一包身份和签名证书更新后，`storage.plugin(scope)` 首次访问作用域时自动迁移旧 `db` API 的数据。通过 `containerFS` 打开 `data.library`。`entries` 仓库保留原键，记录包含 `content`、`revision` 和 `updatedAt`。新 Library 可编辑。宿主验证迁移结果，并保留旧数据库供回退。
+用同一包身份和签名证书更新后，`api.Storage.getContainer("plugin", scope)` 首次访问作用域时自动迁移旧 `db` API 的数据。通过 `api.ContainerFS` 打开 `data.library`。`entries` 仓库保留原键，记录包含 `content`、`revision` 和 `updatedAt`。新 Library 可编辑。宿主验证迁移结果，并保留旧数据库供回退。
 
 ## 结构化状态与卡片
 
@@ -23,29 +25,30 @@ try {
 
 | API | 参数与结果 |
 | --- | --- |
-| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
-| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
+| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
+| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 保存新值后，向本包 Hook 发送 `{name:"state.changed",key,scope,value,previous,revision}`。写入相同值沿用原修订。 |
-| `skills[].stateEntries` | 允许指定角色读取本插件的声明条目。生成的读取工具返回 `db_key` 供 `db_read`、`db_watch` 使用。由插件业务工具处理修改。 |
+| `skills[].stateEntries` | 通过授权 Skill 的只读 Library 读取状态，用插件业务操作修改。 `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
 | `skills[].cards` | 允许指定角色引用本插件声明的卡片。卡片绑定的状态通过当前作用域读取。 |
 
-声明了 `onChange` 的条目会在写入 SQLite 前为通知预留队列位置。队列满时，`db.transaction` 返回错误，值和修订号保留。调用方可稍后用当前修订号重试。
+声明了 `onChange` 的条目会在写入 SQLite 前为通知预留队列位置。队列满时，`tx.done` 返回错误，值和修订号保留。调用方可稍后用当前修订号重试。
+
+下例要求清单已在 `room` 作用域声明 `station`。插件通过 `getLibrary("state", scope)` 获得可写句柄，依次关闭数据库与句柄。并发更新发生修订冲突时，重新读取最新值，合并后再写入。
 
 ```js
-const container = await api.storage.plugin("room")
-const file = await api.containerFS.getFile(container, "state.library")
-const url = await api.containerFS.open(file, ["read", "write"])
+const url = await api.Storage.getLibrary("state", "room")
 try {
-    const db = await api.library.open(url)
+    const db = await api.Library.openDB(url)
     try {
-        await db.transaction("state", "readwrite", async tx => {
-            const store = tx.objectStore("state")
-            const {revision} = await store.get("station")
-            await store.put({revision, value: {line: "Ready"}}, "station")
-        })
+        const tx = db.transaction("state", "readwrite")
+        const {revision} = await tx.store.get("station")
+        await tx.store.put({revision, value: {line: "Ready"}}, "station")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(url) }
+} finally { await api.ContainerFS.close(url) }
 ```
+
+Agent 读取已激活 Skill 的状态时，先取得 `const info = await api.Skills.inspect(skillId)`，确认存在 `info.stateLibrary`，再用 `api.Library.openDB` 打开。用 `const row = await db.get("state", "station")` 读取，订阅时传 `await api.Hooks.watch({key:row.db_key})`。收到变更后重新打开视图并读取，结束观察后调用 `api.Hooks.unwatch`。状态视图只读，修改操作走导出该状态的业务 Skill。
 
 完整字段、示例程序、订阅行为及事件防重见 [插件联动指南](automation.md)。
 

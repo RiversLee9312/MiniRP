@@ -104,12 +104,12 @@ class PluginAgentResourcesDeviceTest {
                     val result = history.latestToolResult()
                     val prompt = history.first().getString("content")
                     val names = CodeModeFixture.activeTools(body)
-                    val publicSearch = setOf("search", "open_url")
-                    val fullSearch = setOf("real_search", "real_fetch", "virtual_search", "cache_search_results", "cache_page")
+                    val publicSearch = setOf("search", "openUrl")
+                    val fullSearch = setOf("realSearch", "realFetch")
                     assertTrue(names.containsAll(publicSearch))
                     if (prompt.startsWith("You are BrowserAgent")) {
-                        assertTrue(names.containsAll(fullSearch + setOf("capture_page", "finish_fetch", "fail_request")))
-                        assertTrue("finish_search" !in names)
+                        assertTrue(names.containsAll(fullSearch + setOf("capturePage", "finishFetch", "failRequest")))
+                        assertTrue("finishSearch" !in names)
                     } else {
                         assertTrue(names.intersect(fullSearch).isEmpty())
                     }
@@ -137,11 +137,18 @@ class PluginAgentResourcesDeviceTest {
                 if (output.optString("status") == "pending") return pollShell(output.getString("id"))
             }
             return when (parentRound.getAndIncrement()) {
-                0 -> tools("activate_skill", "name" to "asset_storage")
-                1 -> tools("create_asset", "name" to "parent.txt", "text" to "Parent Asset bytes")
+                0 -> tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+                1 -> tools("exec", "code" to """
+                    const root = await api.Storage.getContainer("workspace");
+                    const file = await api.ContainerFS.getFile(root, "parent.txt", {create:true,mime:"text/plain"});
+                    const url = await api.ContainerFS.open(file, ["read", "write"]);
+                    try { await api.Assets.write(url, new Blob(["Parent Asset bytes"])); }
+                    finally { await api.ContainerFS.close(url); }
+                    return {path:"parent.txt"};
+                """.trimIndent())
                 2 -> {
-                    parentAsset = JSONObject(result).getString("url")
-                    tools("activate_skill", "name" to "container")
+                    parentAsset = JSONObject(result).getString("path")
+                    tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
                 }
                 3 -> shellProbe("printf 'Parent guest file' > parent-guest.txt && printf '%09000d' 0 && printf tail")
                 4 -> {
@@ -159,24 +166,24 @@ class PluginAgentResourcesDeviceTest {
                     assertEquals(result, 1_048_583, output.getInt("bytes"))
                     assertTrue(result, output.getBoolean("truncated"))
                     assertFalse(result, output.getBoolean("wrapped"))
-                    tools("activate_skill", "name" to "subagents")
+                    tools("activateSkill", "name" to "subagents")
                 }
-                6 -> tools("subagent_spawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
+                6 -> tools("subagentSpawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
                 7 -> obj("content" to "Waiting for the worker report.")
                 8 -> {
                     val report = history.last { it.optString("content").startsWith("Agent run completed.") }
                     val worker = JSONObject(report.getString("content").substringAfter('\n'))
                     assertEquals(result, "finished", worker.getString("status"))
                     assertTrue(result, worker.getString("result").contains("$curlAsset $pageAsset"))
-                    tools("activate_skill", "name" to "view_asset")
+                    tools("activateSkill", "name" to "assets")
                 }
-                9 -> tools("raw_grep", "url" to curlAsset, "pattern" to "43 75 72 6C 20 64 6F 77 6E 6C 6F 61 64", "literal" to true)
+                9 -> tools("exec", "code" to CodeModeFixture.searchBytes(curlAsset, "Curl download".encodeToByteArray().map { it.toInt() and 255 }).getString("code"))
                 10 -> {
-                    assertEquals(result, 1, JSONObject(result).getInt("match_count"))
-                    tools("grep", "url" to pageAsset, "pattern" to "Shared browser page")
+                    assertEquals(result, 1, JSONObject(result).getInt("total"))
+                    tools("exec", "code" to CodeModeFixture.search(pageAsset, "Shared browser page").getString("code"))
                 }
                 11 -> {
-                    assertTrue(result, JSONObject(result).getInt("match_count") > 0)
+                    assertTrue(result, JSONObject(result).getInt("total") > 0)
                     tools("shell", "command" to "cat worker-guest.txt")
                 }
                 12 -> {
@@ -188,12 +195,12 @@ class PluginAgentResourcesDeviceTest {
         }
 
         private fun shellProbe(command: String) =
-            projectShellResult("const result = await skills.container.shell({command: ${JSONObject.quote(command)}});")
+            projectShellResult("const result = await api.Workspace.shell({command: ${JSONObject.quote(command)}});")
 
         private fun pollShell(id: String): JSONObject {
             Thread.sleep(250)
             return projectShellResult("""
-                const job = await skills.communications.outbox_status({id: ${JSONObject.quote(id)}});
+                const job = await api.Communications.outboxStatus({id: ${JSONObject.quote(id)}});
                 if (job.status === "running") return {status: "pending", id: job.id};
                 if (job.status !== "completed") throw Error(job.result);
                 const result = JSON.parse(job.result);
@@ -203,56 +210,65 @@ class PluginAgentResourcesDeviceTest {
         private fun projectShellResult(load: String) = tools("exec", "code" to """
             $load
             if (result.status === "pending") return {status: "pending", id: result.id};
-            return {exit_code: result.exit_code, length: result.output?.length, complete: result.output?.endsWith("tail"),
-                wrapped: Object.hasOwn(result, "asset_url"), truncated: result.output_truncated, bytes: result.output_bytes,
+            return {exit_code: result.exitCode, length: result.output?.length, complete: result.output?.endsWith("tail"),
+                wrapped: Object.hasOwn(result, "assetUrl"), truncated: result.outputTruncated, bytes: result.outputBytes,
                 fields: Object.keys(result)};
         """.trimIndent())
 
         private fun worker(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
             0 -> {
                 assertTrue(history.any { it.optString("content").contains(parentAsset) })
-                tools("activate_skill", "name" to "container")
+                tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
             }
-            1 -> tools("export_asset", "url" to parentAsset, "path" to "parent-asset.txt")
+            1 -> tools("exec", "code" to """
+                const root = await api.Storage.getContainer("workspace");
+                const source = await api.ContainerFS.open(await api.ContainerFS.getFile(root, ${JSONObject.quote(parentAsset)}), ["read"]);
+                const target = await api.ContainerFS.open(await api.ContainerFS.getFile(root, "parent-asset.txt", {create:true}), ["write"]);
+                try {
+                    const input = await api.Assets.open(source);
+                    try { await api.Assets.write(target, input.body); } finally { await input.close(); }
+                } finally { await api.ContainerFS.close(target); await api.ContainerFS.close(source); }
+                return {copied:true};
+            """.trimIndent())
             2 -> tools("shell", "command" to "cat parent-guest.txt parent-asset.txt && printf 'Worker guest file' > worker-guest.txt")
             3 -> {
                 assertEquals("Parent guest fileParent Asset bytes", JSONObject(result).getString("output"))
-                tools("activate_skill", "name" to "curl")
+                tools("activateSkill", "name" to "Curl")
             }
-            4 -> tools("curl", "args" to JSONArray().put("-fsS").put(server.url("/artifact").toString()))
+            4 -> tools("Curl", "args" to JSONArray().put("-fsS").put(server.url("/artifact").toString()))
             5 -> {
                 val curl = JSONObject(result)
-                assertEquals(result, 0, curl.getInt("exit_code"))
-                curlAsset = curl.getString("asset_url")
+                assertEquals(result, 0, curl.getInt("exitCode"))
+                curlAsset = curl.getString("assetUrl")
                 tools("search", "query" to "shared search fixture")
             }
             6 -> {
                 val hit = JSONObject(result).getJSONArray("results").getJSONObject(0)
                 assertEquals("Shared search result", hit.getString("snippet"))
-                tools("open_url", "url" to hit.getString("url"), "backend" to "local")
+                tools("openUrl", "url" to hit.getString("url"), "backend" to "local")
             }
             7 -> {
                 val page = JSONObject(result)
                 assertTrue(result, page.getString("content").contains("Shared browser page"))
-                pageAsset = page.getString("asset_url")
+                pageAsset = page.getString("assetUrl")
                 obj("content" to "Results: $curlAsset $pageAsset")
             }
             else -> error("Unexpected worker request")
         }
 
         private fun browser(result: String) = when (browserRound.getAndIncrement()) {
-            0 -> tools("real_fetch", "url" to server.url("/page").toString(), "backend" to "local")
+            0 -> tools("realFetch", "url" to server.url("/page").toString(), "backend" to "local")
             1 -> {
                 assertTrue(result, result.contains("Use the browser skill"))
-                tools("browser_navigate", "url" to server.url("/page").toString())
+                tools("browserNavigate", "url" to server.url("/page").toString())
             }
             2 -> {
                 assertTrue(result, JSONObject(result).optString("snapshot").contains("Shared browser page"))
-                tools("capture_page")
+                tools("capturePage")
             }
             3 -> {
                 assertTrue(result, JSONObject(result).getString("preview").contains("Browser fixture paragraph"))
-                tools("finish_fetch", "complete" to true)
+                tools("finishFetch", "complete" to true)
             }
             else -> error("Unexpected browser request after $result")
         }

@@ -1,5 +1,17 @@
 # 外掛與 Skill
 
+## Ripgrep：搜尋與編輯
+
+搜尋模式與 `find` 的長度為 1 至 1,048,576 個單位：文字以 UTF-16 程式碼單位計算，二進位以位元組計算。
+
+使用 `await api.Ripgrep.search(options)` 和 `await api.Ripgrep.replace(options)`，且只能指定 `string`、`blob`、`asset` 或 `path` 其中一個來源。文字偏移按 UTF-16 代碼單元，二進位偏移按位元組計算。Blob 結果保留 MIME；Asset 與 PathURL 由宿主檢查授權。
+
+處理大型一般檔案時，先搜尋字面值，再將傳回的 `start`、`end` 和 `version` 交給取代操作。ContainerFS 串流處理純範圍編輯，確認原檔案版本後才發佈。正規表示式搜尋與 `find` 取代仍需載入記憶體，一般檔案輸入上限為 128 MiB。編輯 `.library` 請使用記錄鍵和 JSON Pointer，損毀的資料庫無法當成文字編輯。
+
+搜尋接受 `pattern`、`regex`、`caseSensitive`、`before`、`after`、`limit`、`offset` 和 `mode`。匹配包含 `start`、`end` 與擷取組；`mode: "files"` 回傳分頁的 `files` 和 `fileCount`。
+
+每項編輯針對原始輸入：`{start,end,replace?,expect?}` 替換半開區間，起訖相等為插入，省略替換值為刪除。`{find,replace?,all?}` 預設要求恰好一次匹配；正規表示式編輯使用 `{find,regex:true,replace,all?}` 並支援 `$1`、`$<name>`、`$&` 和 `$$`。無效或衝突的編輯使預檢失敗；`dryRun` 不發布。目錄編輯先預檢全部目標，再逐檔原子提交；並發變更或中斷可能留下已提交檔案，錯誤會指出失敗的 PathURL。
+
 ## 從一次呼叫開始
 
 以 TypeScript 開發外掛，發布時編譯為 JavaScript。Agent 在 Code Mode 中透過 PsychoScript 呼叫已啟用的 Skill。兩種呼叫端共用同一份服務契約。
@@ -24,7 +36,7 @@
     "description": "儲存並重新整理報告。",
     "important": "請勿將憑證寫入報告。",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +46,9 @@
 
 ## 從舊版遷移
 
-舊的 `skills[].exports`、`skills[].tools`、`agents` 與 `instructions` 無法發布。請將業務操作改為 TypeScript 服務方法，把角色移至 `access.agents`，並把操作步驟和參數說明寫入文件 Library。可直接依名稱呼叫方法，例如 `skills["room-status-status"].report({line:"已交班"})`。方法名稱只在目前的 Skill 中解析。
+舊的 `skills[].exports`、`skills[].tools`、`agents` 與 `instructions` 無法發布。請將業務操作改為 TypeScript 服務方法，把角色移至 `access.agents`，並把操作步驟和參數說明寫入文件 Library。可直接依名稱呼叫方法，例如 `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"已交班"})`。方法名稱只在目前的 Skill 中解析。
 
-升級已安裝的簽署套件時，請保留原有的短 ID、套件名稱及簽署憑證。舊套件在升級前會維持停用。升級後，`storage.plugin(scope)` 首次存取曾使用舊 `db` API 的作用域時，會遷移該作用域的資料。透過 `containerFS` 開啟 `data.library`，在 `library` 的 `entries` 倉庫中使用原有的鍵讀取及更新。遷移記錄包含 `content`、`revision` 及 `updatedAt`。宿主驗證結果後才切換，並保留舊資料庫供還原。`session`、`chat`、`room` 與 `preset` 由目前的呼叫情境決定。現有的 `state.library` 仍可同時開啟。
+升級已安裝的簽署套件時，請保留原有的短 ID、套件名稱及簽署憑證。舊套件在升級前會維持停用。升級後，`api.Storage.getContainer("plugin", scope)` 首次存取曾使用舊 `db` API 的作用域時，會遷移該作用域的資料。透過 `api.ContainerFS` 開啟 `data.library`，在 `api.Library` 的 `entries` 倉庫中使用原有的鍵讀取及更新。遷移記錄包含 `content`、`revision` 及 `updatedAt`。宿主驗證結果後才切換，並保留舊資料庫供還原。`session`、`chat`、`room` 與 `preset` 由目前的呼叫情境決定。現有的 `state.library` 仍可同時開啟。
 
 傳回授權資源時，在 `assetResults` 中列出會傳回 AssetURL 或 AssetURL 陣列的方法名稱。宿主驗證實際傳回的資源，傳入的資源只在目前呼叫期間開放。傳回仍開啟的外掛儲存檔案時，控制代碼必須同時具有 `read` 和 `ownership`。宿主在呼叫結束前將檔案內容複製成唯讀快照，目前的 Agent 可在七天內讀取。Media 或 Network 產生的暫存輸出也可以這種方式傳回。工作容器與宿主管理的檔案無法透過這種方式轉授。
 
@@ -44,13 +56,18 @@
 
 ## 選擇可存取者
 
-- `access.plugins` 支援 `"same-signer"`、指定的 `{packageName, signer}` 以及明確的 `"*"`。簽署指紋是 64 位十六進位的 SHA-256 值。
+- `access.plugins` 支援 `private`、`protected`、`public` 和指定的 `{packageName, signer}`。簽署者是 64 位十六進位 SHA-256 憑證指紋。舊版 `*` 表示公開；`same-signer` 僅在雙方均未指定群組時沿用憑證比對，否則還須同組。
+- `access.visibility` 再加一層限制：`private` 僅限自身，`protected` 需要相同可信群組，`public` 仍須符合角色或外掛授權、預設範圍及資源權限。
+- 外掛 `groupId` 使用反向網域格式，預設為套件名稱。宿主驗證憑證指紋並拒絕異簽同組。預設也可宣告同格式群組，信任僅限該預設；預設以 UUID 隔離。複製預設或與外掛同名不會取得原群組權限。`base` 為保留值。
+- 服務方法接收 `(input, api)`。`api.Harness.selfUUID` 和 `callerUUID` 區分目前主體與直接呼叫方；`execution` 和 `callerExecution` 區分執行。用 `await api.Harness.getCaller()` 或 `await api.Harness.getExecution(id)` 查詢本次或直接上游。巢狀呼叫不繼承更上游權限；UUID 不是憑證。
 - `access.agents` 列出 Agent 角色。省略時，Agent 看不到此 Skill。只有角色相符且已啟用 Skill 的 Agent 才能使用。
 - 兩組可搭配使用。執行環境也會檢查簽署、安裝狀態及預設作用域。傳遞 AssetURL 時仍須符合該資源的存取規則。
 
 ## 在外掛中探索及使用 Skill
 
 服務將 Action 宣告為傳回 Promise 的方法，將資料流宣告為唯讀欄位。請從 SDK 明確匯入 `AsyncIterable`，它只有 `current()` 和 `next()`。SDK 的 Flow 轉接器實作標準非同步迭代協定。
+
+宿主以串流搜尋文字字面值，支援大小寫、上下文和分頁；極長的上下文行仍需保留在記憶體中。正規表示式搜尋和取代仍受單次資源大小限制。正規表示式採用 JavaScript 風格語法；宿主與本機執行環境在部分邊界表示式上仍可能不同。
 
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
@@ -67,14 +84,14 @@ interface Reports {
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "已交班" })
 ```
 
-消費端外掛透過 `api.actions.stub<Reports>(service)` 或 `await api.skills.open<Reports>(skill.url)` 取得相同的 Stub。請使用 `async` 和 `await` 處理 Action 的結果和錯誤。
+消費端外掛透過 `api.Actions.stub<Reports>(service)` 或 `await api.Skills.open<Reports>(skill.url)` 取得相同的 Stub。請使用 `async` 和 `await` 處理 Action 的結果和錯誤。
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "已交班" })
@@ -86,7 +103,7 @@ const after = await update
 ## 選擇消費方式
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "已交班") break
 }
 ```
@@ -95,14 +112,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` 從第一次要求下一個項目時開始接收新值，保留重複值且不重播目前狀態。每個迭代器獨立緩衝 64 個值，溢位時捨棄最早的值。
 - 用 `break` 或迭代器的 `return()` 結束消費。一次外掛呼叫或單次 `exec` 結束時，宿主會釋放剩餘的讀取端。熱流不會自行結束。
 
-Agent 啟用 Skill 後使用相同的 Stub 和欄位。在 Code Mode 中使用 `hooks.stateFlow` 和 `hooks.sharedFlow`。若要跨回合接收通知，透過 communications Skill 明確訂閱或取消訂閱。通知記錄和目前的狀態分開管理。
+Agent 啟用 Skill 後使用相同的 Stub 和欄位。在 Code Mode 中使用 `api.Hooks.stateFlow` 和 `api.Hooks.sharedFlow`。若要跨回合接收通知，透過 `api.Hooks` Skill 明確訂閱或取消訂閱。通知記錄和目前的狀態分開管理。
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// 若要取消訂閱，呼叫 await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// 若要取消訂閱，呼叫 await api.Hooks.unwatch(reports.ready)
 ```
+
+## 區分參數與回傳值的變體
+
+在同一個方法簽章中使用 2 至 32 個物件變體。各變體須有專屬的必填欄位，或共用一個必填欄位並為它指定不同的常值。
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+外掛與 Code Mode 使用相同契約。缺少必填欄位、混用變體或加入額外欄位都會遭拒。URL 僅標示資源類型，不授予權限。二進位內容直接傳入 Blob、Uint8Array 或 ArrayBuffer。
 
 ## 靜態訂閱
 
@@ -126,15 +157,18 @@ await hooks.watch(reports.ready)
 文件 Library 必須在 `documentation` 倉庫的 `root` 記錄中提供非空的文字說明，例如 `{"body":"重新整理後，ready 事件會通知訂閱者。"}`。請在這個 Library 中提供用法、限制及範例。發布時，宿主將 TypeScript 介面、JSDoc 和 Hook 參照寫入簽署副本的 `methods` 倉庫，保留作者建立的其他倉庫。請將 `methods` 留給編譯器。RPC 依方法名稱查詢，Hook 依 `event:ready` 等鍵查詢。
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-Agent 先呼叫 `activate_skill`，再於下一次 `exec` 用 `await inspect_skill(id)` 取得文件 URL。使用 `skills.library.transaction` 讀取所需的記錄。只有 skill-management 與 codemode 這兩個中介 Skill 提供模型工具。
+Agent 先呼叫 `activateSkill`，再於下一次 `exec` 用 `await api.Skills.inspect(id)` 取得文件 URL。使用 `api.Library.openDB` 讀取所需的記錄。只有 skill-management 與 codemode 這兩個中介 Skill 提供模型工具。
 
 參閱[內建 Skill 索引](host-skills.md)、[檔案與 Library](library.md)及[打包與驗簽](packaging.md)。
 

@@ -11,16 +11,86 @@ public sealed class Workspace
     public string PresetId { get; private set; } = "";
     public string ChatId { get; private set; } = "";
     public JsonObject Config { get; private set; } = new();
+    internal PluginRuntime? UpgradePlugins { get; set; }
+    internal bool UpgradeRequired => PresetId.Length > 0 && NeedsUpgrade(PresetId);
+
+    internal bool NeedsUpgrade(string id)
+    {
+        if (id.Length == 0) return false;
+        var location = PresetLibrary.Location(Root, id);
+        var legacyJson = File.Exists(Path.ChangeExtension(location, ".json"));
+        var receipt = UpgradeReceipt(id);
+        if (File.Exists(receipt))
+        {
+            if (AtomicFile.Read(receipt) != "1") return true;
+            // A verified JSON migration does not guarantee that its plugins
+            // are still installed or authorized on a later launch.
+            legacyJson = false;
+        }
+        if (!legacyJson && UpgradePlugins?.HasLoadedCatalog != true) return false;
+        var config = id == PresetId ? Config : ReadPreset(id);
+        // JSON backups identify presets that still require the older format check.
+        if (legacyJson && (config.ContainsKey("setup_status") || config.GetObject("appearance").ContainsKey("background_url") ||
+            config.ContainsKey("agentTemplateAssets") || config.GetObject("agentTemplates").Any(item =>
+                JsonValues.GetText(item.Value) != AgentTemplate.BaseUrl(item.Key)) ||
+            AgentTemplate.Roles.Any(role => config.GetObject(role + "_agent").ContainsKey("system_prompt"))))
+            return true;
+
+        // 1.5.0 already wrote preset Libraries. Gate those presets only when
+        // their actual dependencies cannot run under the live contract.
+        if (UpgradePlugins is not { HasLoadedCatalog: true } plugins || !plugins.PresetDependenciesNeedUpgrade(id, config)) return false;
+        AtomicFile.Write(receipt, "0");
+        return true;
+    }
+
+    private string UpgradeReceipt(string id) => Path.Combine(SessionFiles.PresetDirectory(Root, id), "verified-library-v1");
+
+    internal async Task VerifyUpgrade(PluginRuntime plugins, CancellationToken ct)
+    {
+        foreach (var role in AgentTemplate.Roles)
+        {
+            var url = Config.GetObject("agentTemplates").GetString(role, AgentTemplate.BaseUrl(role));
+            if ((await AgentTemplate.Resolve(url, this, Config, plugins, ct)).Role != role)
+                throw new InvalidDataException("Repair the assigned agent template before completing the upgrade.");
+        }
+        if (plugins.HasLegacyProject(PresetId, Config, Root))
+            throw new InvalidDataException("Finish upgrading the preset’s disabled plugin project before starting a chat.");
+        var background = Config.GetObject("appearance").GetString("background_url");
+        if (background.Length > 0) plugins.RequirePresetBackground(background, PresetId);
+        ct.ThrowIfCancellationRequested();
+        AtomicFile.Write(UpgradeReceipt(PresetId), "1");
+    }
     internal bool SetupPending => Config.GetString("setup_status") == "draft";
     public JsonObject State { get; private set; } = new();
     internal object RoomGate { get; } = new();
     internal RunTraceJournal? TraceJournal { get; private set; }
     private RoomPacing? pacing;
     internal RoomPacing Pacing => LazyInitializer.EnsureInitialized(ref pacing, () => new(this));
-    public JsonObject Chat { get; private set; } = new();
+    internal JsonObject RoomInfo { get; private set; } = new();
+    private RoomBlockList? storedBlocks;
+    private Func<JsonArray>? readMessages;
+    internal IList<JsonNode?> StoredBlocks => storedBlocks is null ? RoomInfo.GetArray("blocks") : storedBlocks;
+    internal bool HistoryDeferred => readMessages is not null;
+    public JsonObject Chat
+    {
+        get
+        {
+            if (readMessages is not null) lock (RoomGate)
+            {
+                if (readMessages is { } read)
+                {
+                    var messages = read();
+                    RoomInfo["blocks"] = storedBlocks!.Materialize();
+                    RoomInfo["messages"] = messages;
+                    readMessages = null;
+                }
+            }
+            return RoomInfo;
+        }
+    }
     public bool AgenticSearch => Config.GetBoolean("agentic_search", true);
     internal bool CopilotEnabled => Config.GetObject("copilot").GetBoolean("enabled");
-    public string Mode => Chat.GetString("mode", Config.GetString("chat_mode", "character"));
+    public string Mode => RoomInfo.GetString("mode", Config.GetString("chat_mode", "character"));
     internal string EnvironmentChatIdentity =>
         Config.GetObject("env_agent")["chat_identity"] is JsonValue value && value.TryGetValue<string>(out var identity) &&
         identity.Trim() is { Length: > 0 and <= 120 } name && !name.Any(char.IsControl) ? name : "";
@@ -66,9 +136,10 @@ public sealed class Workspace
             {
                 config = ReadPreset(id);
             }
-            catch (System.Text.Json.JsonException) { }
-            catch (InvalidDataException) { }
-            catch (FileNotFoundException) { }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error))
+            {
+                // One damaged preset must not block startup or access to the other editors.
+            }
             if (config is not null)
             {
                 yield return new JsonObject { ["id"] = id, ["name"] = config.GetString("name", id) };
@@ -86,7 +157,7 @@ public sealed class Workspace
             yield break;
         }
 
-        foreach (var file in Directory.EnumerateFiles(path, "*.json"))
+        foreach (var file in RoomLibrary.Files(path))
         {
             ct.ThrowIfCancellationRequested();
             var id = Path.GetFileNameWithoutExtension(file);
@@ -94,69 +165,99 @@ public sealed class Workspace
             JsonObject? chat = null;
             try
             {
-                chat = JsonValues.ParseObject(AtomicFile.Read(file));
+                chat = RoomLibrary.Project(file, (room, messages) =>
+                {
+                    ConversationTitle.ClearLegacyTitle(room);
+                    return query is null || MatchesChat(room, messages, query) ? room : null;
+                }, ct);
             }
-            catch (System.Text.Json.JsonException) { }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error)) { }
             if (chat is not null)
             {
-                ConversationTitle.ClearLegacyTitle(chat);
-                if (query is not null && !MatchesChat(chat, query)) continue;
                 yield return new JsonObject { ["id"] = id, ["name"] = ConversationTitle.Display(chat),
+                    ["avatar"] = ChatAvatars.Entry(chat),
                     ["ensemble"] = chat.GetString("mode") == "ensemble" || chat["ensemble"] is JsonObject,
                     ["untitled_branch"] = chat.GetString("name").Length == 0 && chat.GetString("parent_chat").Length > 0,
                     ["updated_at"] = chat.GetString("updated_at", File.GetLastWriteTimeUtc(file).ToString("O")) };
             }
         }
     }
-    private static bool MatchesChat(JsonObject chat, string query)
+    private static bool MatchesChat(JsonObject chat, IEnumerable<JsonNode?> messages, string query)
     {
         bool Contains(string value) => value.Contains(query, StringComparison.OrdinalIgnoreCase);
         bool MatchesMessage(JsonNode? item) => Contains(item.GetString("content")) || Contains(item.GetString("reply"));
-        if (Contains(ConversationTitle.Display(chat)) || chat.GetArray("messages").Any(MatchesMessage)) return true;
+        if (Contains(ConversationTitle.Display(chat)) || messages.Any(MatchesMessage)) return true;
         var room = chat.GetObject("ensemble");
         return new[] { "chats", "private_chats", "archived_chats" }.SelectMany(room.GetArray)
             .Any(scene => Contains(scene.GetString("name")) || scene.GetArray("messages").Any(MatchesMessage));
+    }
+
+    // Storage-only conversion. Trace recovery belongs to the selected room, never to startup.
+    internal static void MigrateRoom(string root, string preset, string room, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var directory = Path.Combine(root, "conversations", WorkspaceIds.Require(preset), WorkspaceIds.Require(room));
+        var file = directory + ".json";
+        var target = directory + ".library";
+        if (File.Exists(target) || !File.Exists(file)) return;
+
+        var modified = File.GetLastWriteTimeUtc(file);
+        var source = AtomicFile.Read(file);
+        token.ThrowIfCancellationRequested();
+        var document = StrictJson.Parse(source) as JsonObject
+            ?? throw new InvalidDataException("Expected a room document.");
+        // Python transcripts can contain a stale non-array block cache. Rebuild it
+        // only when there is a real legacy history and no malformed message store.
+        if (document["chat"] is not JsonObject legacy || legacy["history"] is not JsonArray || document["messages"] is not (null or JsonArray))
+            RoomLibrary.ValidateHistory(document);
+        var backups = Path.Combine(directory, "migration");
+        if (document["chat"] is JsonObject && document["blocks"] is not JsonArray)
+        {
+            var original = Path.Combine(backups, "python-v1.json");
+            if (!File.Exists(original)) AtomicFile.Write(original, source);
+            LegacyImporter.ImportChat(document);
+            if (document["world"] is not JsonObject)
+                document["world"] = LegacyImporter.World(root, preset) ?? InitialWorld(PresetLibrary.Read(root, preset));
+            document["preset"] = preset;
+        }
+        document["messages"] ??= new JsonArray();
+        document["blocks"] ??= new JsonArray();
+        token.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(backups);
+        RoomLibrary.Write(file, document);
+        File.SetLastWriteTimeUtc(target, modified);
+        var backup = Path.Combine(backups, "room-v1.json");
+        if (!File.Exists(backup)) File.Move(file, backup);
     }
 
     public void Select(string preset, string? chat)
     {
         UsePreset(preset);
         ChatId = string.IsNullOrEmpty(chat) ? WorkspaceIds.New() : WorkspaceIds.Require(chat);
-        var file = Path.Combine(Root, "conversations", preset, ChatId + ".json");
-        if (!string.IsNullOrEmpty(chat) && !File.Exists(file))
-        {
+        storedBlocks = null;
+        readMessages = null;
+        MigrateRoom(Root, preset, ChatId, CancellationToken.None);
+        if (File.Exists(ChatRoot + ".library"))
+            (RoomInfo, storedBlocks, readMessages) = RoomLibrary.Open(ChatRoot + ".json");
+        else if (!string.IsNullOrEmpty(chat))
             throw new FileNotFoundException("The requested conversation no longer exists.");
-        }
-        var source = File.Exists(file) ? AtomicFile.Read(file) : null;
-        Chat = source is not null ? JsonValues.ParseObject(source) : new JsonObject { ["id"] = ChatId, ["name"] = "", ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
-        var legacy = Chat["chat"] is JsonObject && Chat["blocks"] is not JsonArray;
-        if (legacy)
-        {
-            var backup = Path.Combine(ChatRoot, "migration", "python-v1.json");
-            if (!File.Exists(backup)) AtomicFile.Write(backup, source!);
-            LegacyImporter.ImportChat(Chat);
-        }
-        if (Chat["messages"] is not JsonArray) Chat["messages"] = new JsonArray();
-        if (Chat["blocks"] is not JsonArray) Chat["blocks"] = new JsonArray();
-        TraceJournal = new(Path.Combine(ChatRoot, RunTraceJournal.FileName), Root);
-        TraceJournal.Restore(Chat);
-        State = Chat["world"] as JsonObject is { } world ? (JsonObject)world.DeepClone()
-            : (legacy ? LegacyImporter.World(Root, preset) : null)
-            ?? InitialWorld();
+        else RoomInfo = new JsonObject { ["id"] = ChatId, ["name"] = "", ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
+
+        var journal = Path.Combine(ChatRoot, RunTraceJournal.FileName);
+        TraceJournal = new(journal, Root);
+        if (File.Exists(journal)) TraceJournal.Restore(Chat);
+        State = RoomInfo["world"] as JsonObject is { } world ? (JsonObject)world.DeepClone() : InitialWorld();
         Directory.CreateDirectory(ChatRoot);
-        if (legacy) Save();
     }
 
     public void UsePreset(string preset)
     {
         var config = ReadPreset(preset);
-        PresetId = preset;
         var legacy = !config.ContainsKey("agentTemplates") || AgentTemplate.Roles.Any(role => config[role + "_agent"] is JsonObject settings && settings.ContainsKey("system_prompt"));
         AgentTemplate.Migrate(config);
-        Config = config;
         if (legacy) PresetLibrary.Write(Root, preset, config);
+        PresetId = preset;
+        Config = config;
     }
 
     internal bool PresetSetupPending(string preset) => preset.Length > 0 &&
@@ -186,6 +287,7 @@ public sealed class Workspace
         }
         else
         {
+            MoveFile(Path.Combine(parent, chat + ".library"), chat + ".library");
             MoveFile(Path.Combine(parent, chat + ".json"), chat + ".json");
             MoveDirectory(Path.Combine(parent, chat), "session");
         }
@@ -198,7 +300,7 @@ public sealed class Workspace
             Chat["world"] = State.DeepClone();
             Chat["preset"] = PresetId;
             Chat["updated_at"] = DateTimeOffset.UtcNow.ToString("O");
-            AtomicFile.Write(Path.Combine(Root, "conversations", PresetId, ChatId + ".json"), JsonValues.Serialize(Chat));
+            RoomLibrary.Write(ChatRoot + ".json", Chat);
             TraceJournal?.SnapshotWritten(Chat);
         }
     }
@@ -228,10 +330,12 @@ public sealed class Workspace
         PresetLibrary.Write(Root, id, config);
         return id;
     }
-    internal JsonObject InitialWorld() => new()
+    internal JsonObject InitialWorld() => InitialWorld(Config);
+
+    private static JsonObject InitialWorld(JsonObject config) => new()
     {
-        ["sim_date"] = JsonValues.Clone(Config["sim_date"]), ["phase"] = Config.GetString("phase"),
-        ["canon"] = JsonValues.Clone(Config["canon"]) ?? new JsonArray(), ["search_cache"] = new JsonObject(),
+        ["sim_date"] = JsonValues.Clone(config["sim_date"]), ["phase"] = config.GetString("phase"),
+        ["canon"] = JsonValues.Clone(config["canon"]) ?? new JsonArray(), ["search_cache"] = new JsonObject(),
         ["pages"] = new JsonObject()
     };
 

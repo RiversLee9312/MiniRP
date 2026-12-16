@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Välj en agent som stöds och ange högst 16 000 tecken.</string>
     <string name="core_error_empty_message">Skriv text eller lägg till bilagor som stöds.</string>
     <string name="core_error_copilot_unavailable">Copilot är inte tillgänglig.</string>
+    <string name="core_error_room_paused">Återuppta rummet innan du skickar ett nytt meddelande.</string>
     <string name="core_error_interaction_unavailable">Det interaktiva svaret är inte längre tillgängligt.</string>
     <string name="core_error_interaction_size">Data i det interaktiva svaret är för stora.</string>
     <string name="core_error_preset_setup">Konfigurera förinställningen med PresetAgent innan du startar en chatt.</string>

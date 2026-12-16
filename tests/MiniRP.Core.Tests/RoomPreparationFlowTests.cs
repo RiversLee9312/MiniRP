@@ -47,7 +47,7 @@ public sealed class RoomPreparationFlowTests
         var bryn = openings.Single(request => request != ada);
         var savedRoom = events.Last(item => item.GetString("kind") == "room_loading").GetString("room");
         var path = Path.Combine(root, "conversations", preset, savedRoom + ".json");
-        var children = JsonValues.ParseObject(File.ReadAllText(path)).GetObject("ensemble").GetArray("chats");
+        var children = RoomLibrary.Read(path).GetObject("ensemble").GetArray("chats");
         var bridge = children.Single(entry => entry.GetString("name") == "Bridge").GetString("id");
         var lab = children.Single(entry => entry.GetString("name") == "Lab").GetString("id");
         foreach (var request in openings)
@@ -57,13 +57,13 @@ public sealed class RoomPreparationFlowTests
                 message.GetString("content").Contains("private station welcome", StringComparison.Ordinal)));
             StringAssert.Contains(request.GetString("body"), "This is your room opening.");
             StringAssert.Contains(request.GetString("body"), "Report full progress only after you finish the opening.");
-            Assert.IsTrue(Offers(request, "my_chats"));
-            Assert.IsTrue(Offers(request, "room_progress"));
+            Assert.IsTrue(HasSkill(request, "EnsembleChats"));
+            Assert.IsTrue(Offers(request, "roomProgress"));
         }
-        ReplyTool(engine, ada, "room_progress", new() { ["percent"] = 30 });
+        ReplyTool(engine, ada, "roomProgress", new() { ["percent"] = 30 });
         ada = await NextModel(engine, scripts, events.Add);
         Assert.AreEqual(0.15d, events.Last(item => item.GetString("kind") == "room_loading")["progress"]!.GetValue<double>());
-        ReplyTool(engine, ada, "chat_send", new() { ["chat"] = bridge, ["text"] = "Welcome from Ada." });
+        ReplyTool(engine, ada, "chatSend", new() { ["chat"] = bridge, ["text"] = "Welcome from Ada." });
         var adaFinal = await NextModel(engine, scripts, events.Add);
         ReplyTool(engine, bryn, "my_chats", new());
         var labOpening = await NextModel(engine, scripts, events.Add);
@@ -76,7 +76,7 @@ public sealed class RoomPreparationFlowTests
         var partial = await Until(engine, "room_loading", scripts, events.Add);
         Assert.AreEqual(1, partial.GetInt32("ready"));
         Assert.AreEqual(0.5d, partial["progress"]!.GetValue<double>());
-        ReplyTool(engine, labOpening, "chat_send", new() { ["chat"] = lab, ["text"] = "Welcome from Bryn." });
+        ReplyTool(engine, labOpening, "chatSend", new() { ["chat"] = lab, ["text"] = "Welcome from Bryn." });
         CompletePreparation(engine, await NextModel(engine, scripts, events.Add));
         var room = await Until(engine, "loaded", scripts, events.Add);
         var roomId = room.GetObject("chat").GetString("id");
@@ -86,7 +86,7 @@ public sealed class RoomPreparationFlowTests
         Assert.AreEqual(1d, finalLoading["progress"]!.GetValue<double>());
         JsonObject savedEnsemble;
         lock (engine.Workspace.RoomGate)
-            savedEnsemble = JsonValues.ParseObject(File.ReadAllText(path)).GetObject("ensemble");
+            savedEnsemble = RoomLibrary.Read(path).GetObject("ensemble");
         CollectionAssert.AreEquivalent(new[] { "ada", "bryn" }, savedEnsemble.GetArray("opened_characters")
             .Select(item => JsonValues.GetText(item)).ToArray());
         var seenOpening = events.FirstOrDefault(item => item.GetString("kind") == "http_request" &&
@@ -110,7 +110,7 @@ public sealed class RoomPreparationFlowTests
             var loaded = await Until(reopened, "ensemble_chat_loaded", reopenedScripts, reopening.Add);
             Assert.AreEqual(visible, loaded.GetArray("blocks").Single(block => block.GetString("role") == "assistant").GetString("content"));
         }
-        Assert.IsFalse(reopening.Any(item => item.GetString("kind") == "http_request" && Offers(item, "room_progress")));
+        Assert.IsFalse(reopening.Any(item => item.GetString("kind") == "http_request" && Offers(item, "roomProgress")));
         reopened.Dispatch(new() { ["op"] = "select_ensemble_chat", ["chat"] = roomId, ["conversation"] = lab });
         await Until(reopened, "ensemble_chat_loaded", reopenedScripts, reopening.Add);
         if (reopening.LastOrDefault(item => item.GetString("kind") == "generating" && item.GetString("agent") == "env")
@@ -199,11 +199,11 @@ public sealed class RoomPreparationFlowTests
         StringAssert.Contains(adaPrompt, "Your character is Ada");
         StringAssert.Contains(adaPrompt, "Your chats: Bridge");
         Assert.IsFalse(adaPrompt.Contains("Lab", StringComparison.Ordinal));
-        Assert.IsTrue(Offers(ada, "room_progress"));
+        Assert.IsTrue(Offers(ada, "roomProgress"));
         Assert.IsFalse(Offers(ada, "room_ready"));
-        Assert.IsFalse(Offers(ada, "chat_send"));
+        Assert.IsFalse(Offers(ada, "chatSend"));
 
-        ReplyTool(engine, ada, "room_progress", new() { ["percent"] = 60 });
+        ReplyTool(engine, ada, "roomProgress", new() { ["percent"] = 60 });
         var followUp = await NextModel(engine, scripts, events.Add);
         var progress = events.Last(item => item.GetString("kind") == "room_loading");
         Assert.AreEqual(0.3, progress["progress"]!.GetValue<double>());
@@ -233,8 +233,8 @@ public sealed class RoomPreparationFlowTests
         var chat = loaded.GetArray("ensemble_chats").Single(item => item.GetString("name") == "Lab").GetString("id");
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = chat, ["text"] = "Status?" });
         var regular = await NextModel(engine, scripts);
-        Assert.IsFalse(Offers(regular, "room_ready") || Offers(regular, "room_progress"));
-        Assert.IsTrue(Offers(regular, "chat_send"));
+        Assert.IsFalse(Offers(regular, "room_ready") || Offers(regular, "roomProgress"));
+        Assert.IsTrue(Offers(regular, "chatSend"));
         Assert.IsFalse(regular.GetString("body").Contains("I am ready.", StringComparison.Ordinal));
         Reply(engine, regular, "Ready for work.");
     }
@@ -278,11 +278,11 @@ public sealed class RoomPreparationFlowTests
         async Task<(JsonObject Request, JsonObject Range)> InspectRange(JsonObject request, string field)
         {
             var catalog = CodeCatalog(JsonValues.ParseObject(request.GetString("body")));
-            var skill = catalog.Single(entry => ((JsonArray)entry.Value!).Any(tool => JsonValues.GetText(tool) == "room_progress")).Key;
+            var skill = catalog.Single(entry => ((JsonArray)entry.Value!).Any(tool => JsonValues.GetText(tool) == "roomProgress")).Key;
             ReplyTool(engine, request, CodeMode.Name, new()
             {
-                ["code"] = $"const info = await inspect_skill({JsonValues.Serialize(JsonValue.Create(skill))}); " +
-                    "return (await skills.library.transaction({url:info.documentation,store:'methods',operations:[{op:'get',key:'room_progress'}]})).results[0].parameters.properties;"
+                ["code"] = $"const info = await api.Skills.inspect({JsonValues.Serialize(JsonValue.Create(skill))}); " +
+                    "const db = await api.Library.openDB(info.documentation); const tx = db.transaction('methods'); const method = await tx.store.get('roomProgress'); await tx.done; await db.close(); return method.parameters.properties;"
             });
             var followUp = await NextModel(engine, scripts, Observe);
             var result = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages")
@@ -300,14 +300,14 @@ public sealed class RoomPreparationFlowTests
         Assert.AreEqual(brynMaximum, brynRange.Range.GetInt32("maximum"));
         Assert.IsTrue(loading.Last().GetBoolean("declared_progress"));
 
-        ReplyTool(engine, ada, "room_progress", new() { ["progress"] = 8 });
+        ReplyTool(engine, ada, "roomProgress", new() { ["progress"] = 8 });
         var denied = await NextModel(engine, scripts, Observe);
         StringAssert.Contains(denied.GetString("body"), "whole number from 0 to 7");
         Assert.AreEqual(0d, loading.Last()["progress"]!.GetValue<double>());
-        ReplyTool(engine, denied, "room_progress", new() { ["progress"] = 3 });
+        ReplyTool(engine, denied, "roomProgress", new() { ["progress"] = 3 });
         var adaReady = await NextModel(engine, scripts, Observe);
         Assert.AreEqual(3d / total, loading.Last()["progress"]!.GetValue<double>(), 1e-10);
-        ReplyTool(engine, bryn, "room_progress", new() { [brynField] = 5 });
+        ReplyTool(engine, bryn, "roomProgress", new() { [brynField] = 5 });
         var brynReady = await NextModel(engine, scripts, Observe);
         Assert.AreEqual(8d / total, loading.Last()["progress"]!.GetValue<double>(), 1e-10);
         CompletePreparation(engine, adaReady);
@@ -332,13 +332,14 @@ public sealed class RoomPreparationFlowTests
             foreach (var after in new[] { false, true })
             {
                 var fork = ConversationVersions.Fork(world, (after ? reply : input).GetString("id"), [],
-                    afterReply: after, seedDraft: !after, sceneBlocks: room.Blocks(scene));
+                    afterReply: after, seedDraft: !after, sceneBlocks: room.Blocks(scene), scene: scene);
                 var copy = new Workspace(root, seedDefaultPreset: false);
                 copy.Select(preset, fork.Id);
                 var history = new EnsembleConversation(copy).Blocks(scene);
                 Assert.AreEqual(after, history.Any(block => block.GetString("id") == reply.GetString("id")));
                 Assert.IsFalse(history.Any(block => block.GetString("content") == "A later message"));
                 Assert.AreEqual(after ? "" : "A branching point", copy.Chat.GetObject("draft").GetString("text"));
+                Assert.AreEqual(after ? "" : scene, copy.Chat.GetObject("draft").GetString("conversation"));
                 if (after)
                 {
                     var again = ConversationVersions.Fork(copy, reply.GetString("id"), [],

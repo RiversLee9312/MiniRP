@@ -53,6 +53,9 @@ internal fun EnsembleScenePage(
     val privateParticipant = info?.privateParticipant.orEmpty()
     val privateChat = privateParticipant.isNotBlank()
     val sceneId = conversation
+    val details = rememberDetailsActions(state.professionalMode && sceneId.isNotBlank(), room to sceneId) { block, _ ->
+        model.conversationDetails("ensemble", block, sceneId)
+    }
     val editingBranch = state.branchDraft?.conversation?.let { it.isNotBlank() && it == sceneId } == true
     val observing = state.copilot.enabled && !editingBranch
     val selectionLoaded = !state.ensembleCamera && state.chatId == room && state.ensembleChatId == sceneId &&
@@ -95,6 +98,8 @@ internal fun EnsembleScenePage(
                 onMenu = {},
                 onBack = back,
                 conversationTitle = info?.name.orEmpty(),
+                chatSettings = info?.let { chatSettingsAction(model, state, it) },
+                details = details,
                 onTrace = ({ open(AppRoute.EnsembleTrace(room, privateParticipant)) }).takeIf { privateChat },
                 pauseAction = pauseAction,
                 onLeave = ({
@@ -107,7 +112,6 @@ internal fun EnsembleScenePage(
                     focus.clearFocus()
                     open(AppRoute.Settings)
                 },
-                onRename = {},
                 onPanel = {
                     if (navigation.currentBackStackEntry == entry) {
                         when (it) {
@@ -136,7 +140,10 @@ internal fun EnsembleScenePage(
                     modelPicker = modelPicker,
                     loadThumbnail = { model.thumbnail(AgentRole.Chat, it) },
                     onBranch = { model.branch(it, conversation = sceneId) },
+                    onSwitchBranch = { id, target -> model.branch(id, target = target, conversation = sceneId) },
+                    onReplay = { model.branch(it, replay = true, conversation = sceneId) },
                     onBranchReply = { model.branch(it, afterReply = true, conversation = sceneId) },
+                    onReplyDetails = details?.reply,
                     displayAssets = remember(model, assetDownloader, state.preset, room, sceneId) {
                         DisplayAssets(model, assetDownloader, state.preset, room, sceneId)
                     },

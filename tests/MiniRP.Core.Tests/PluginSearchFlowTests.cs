@@ -15,7 +15,7 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginSearchFlowTests
 {
     [TestMethod]
-    public async Task EnvAgentCachesSearchResultsAlongsideStagedFacts()
+    public async Task EnvAgentCachesSearchResultsAlongsideCommittedFacts()
     {
         await using var engine = new Engine(NewRoot());
         using var scripts = new PluginScripts();
@@ -27,8 +27,8 @@ public sealed class PluginSearchFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Research harbor signals and record a fact." });
         var model = await NextModel(engine, scripts);
         Assert.IsTrue(Offers(model, "search"));
-        Assert.IsTrue(Offers(model, "open_url"));
-        Assert.IsFalse(Offers(model, "real_search"));
+        Assert.IsTrue(Offers(model, "openUrl"));
+        Assert.IsFalse(Offers(model, "realSearch"));
         Assert.IsFalse(Offers(model, "cache_search_results"));
         ReplyTool(engine, model, "search", new() { ["query"] = "harbor signals" });
         var search = await NextModel(engine, scripts);
@@ -37,14 +37,10 @@ public sealed class PluginSearchFlowTests
             ["data"] = """{"results":[{"url":"https://example.com/signal","title":"Harbor signals","snippet":"Blue lanterns mark safe passage."}]}""" });
         var result = await NextModel(engine, scripts);
         StringAssert.Contains(result.GetString("body"), "Blue lanterns mark safe passage.");
-        ReplyTool(engine, result, "write_library_entry", new()
-        {
-            ["library"] = RoomFacts.Library, ["title"] = "Harbor signals",
-            ["body"] = "Blue lanterns mark safe passage."
-        });
+        ReplyTool(engine, result, "exec", new() { ["code"] = "const u=await api.Storage.getLibrary('facts');const d=await api.Library.openDB(u);const t=d.transaction('facts','readwrite');await t.store.put({title:'Harbor signals',category:'World facts',body:'Blue lanterns mark safe passage.'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44');await t.done;await d.close();return 'saved';" });
         var staged = await NextModel(engine, scripts);
-        StringAssert.Contains(staged.GetString("body"), RoomFacts.Library + ".");
-        Assert.IsEmpty(engine.Workspace.State.GetArray("canon"));
+        StringAssert.Contains(staged.GetString("body"), "saved");
+        Assert.AreEqual("Blue lanterns mark safe passage.", new RoomFacts(engine.Workspace.State).Entries().Single().Body);
         Reply(engine, staged, "Recorded the harbor signal.");
         await Until(engine, "completed", scripts);
         var state = engine.Workspace.State;
@@ -75,31 +71,31 @@ public sealed class PluginSearchFlowTests
         });
 
         var chat = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(chat, "search") && Offers(chat, "open_url"));
+        Assert.IsTrue(Offers(chat, "search") && Offers(chat, "openUrl"));
         ReplyTool(engine, chat, "search", new() { ["query"] = query });
         var research = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(research, "real_search"));
-        ReplyTool(engine, research, "real_search", new() { ["query"] = query });
+        Assert.IsTrue(Offers(research, "realSearch"));
+        ReplyTool(engine, research, "realSearch", new() { ["query"] = query });
         var search = await NextModel(engine, scripts);
         Assert.AreEqual("http://research.fixture.invalid/v1/tools/search", search.GetString("url"));
         Respond(search, new() { ["results"] = new JsonArray(new JsonObject
             { ["url"] = url, ["title"] = "Fixture", ["snippet"] = "An excerpt." }) });
         research = await NextModel(engine, scripts);
         var candidate = Result(research).GetArray("results").Single();
-        ReplyTool(engine, research, "submit_search_results", new() { ["refs"] = new JsonArray(candidate.GetString("ref")) });
+        ReplyTool(engine, research, "submitSearchResults", new() { ["refs"] = new JsonArray(candidate.GetString("ref")) });
         chat = await NextModel(engine, scripts);
         var result = Result(chat).GetArray("results").Single();
         Assert.AreEqual(url, result.GetString("url"));
-        ReplyTool(engine, chat, "open_url", new() { ["url"] = result.GetString("url") });
+        ReplyTool(engine, chat, "openUrl", new() { ["url"] = result.GetString("url") });
         research = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(research, "real_fetch"));
-        ReplyTool(engine, research, "real_fetch", new() { ["url"] = url });
+        Assert.IsTrue(Offers(research, "realFetch"));
+        ReplyTool(engine, research, "realFetch", new() { ["url"] = url });
         var fetch = await NextModel(engine, scripts);
         Assert.AreEqual("http://research.fixture.invalid/v1/tools/fetch", fetch.GetString("url"));
         Assert.AreEqual(url, JsonValues.ParseObject(fetch.GetString("body")).GetString("url"));
         Respond(fetch, new() { ["title"] = "Fixture", ["content"] = "# Verified conclusion" });
         research = await NextModel(engine, scripts);
-        ReplyTool(engine, research, "submit_page", new() { ["ref"] = Result(research).GetString("ref") });
+        ReplyTool(engine, research, "submitPage", new() { ["ref"] = Result(research).GetString("ref") });
         chat = await NextModel(engine, scripts);
         StringAssert.Contains(Result(chat).GetString("content"), "Verified conclusion");
         Reply(engine, chat, "The source was retrieved.");
@@ -124,11 +120,11 @@ public sealed class PluginSearchFlowTests
         }, ["settings"] = new JsonObject { ["search_key"] = "test", ["fetch_backend"] = "api" } });
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Open the source." });
         var first = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(first, "open_url"));
+        Assert.IsTrue(Offers(first, "openUrl"));
         Assert.IsTrue(Offers(first, "search"));
-        Assert.IsFalse(Offers(first, "real_fetch"));
-        ReplyTool(engine, first, "open_url", new() { ["url"] = url });
-        ReplyTool(engine, await NextModel(engine, scripts), "real_fetch", new() { ["url"] = url });
+        Assert.IsFalse(Offers(first, "realFetch"));
+        ReplyTool(engine, first, "openUrl", new() { ["url"] = url });
+        ReplyTool(engine, await NextModel(engine, scripts), "realFetch", new() { ["url"] = url });
         var fetch = await NextModel(engine, scripts);
         StringAssert.EndsWith(fetch.GetString("url"), "/v1/tools/fetch");
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = fetch.GetString("id"), ["done"] = true,
@@ -141,36 +137,35 @@ public sealed class PluginSearchFlowTests
         Assert.IsFalse(preview.ContainsKey("error"), JsonValues.Serialize(preview));
         var content = preview.GetString("content");
         var reference = preview.GetString("ref");
-        var asset = preview.GetString("asset_url");
+        Assert.IsFalse(preview.AsObject().ContainsKey("asset_url"));
+        var asset = preview.GetString("assetUrl");
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
         StringAssert.Contains(content, "# Article");
         StringAssert.Contains(content, "[Next](https://fixture.invalid/docs/next)");
-        ReplyTool(engine, search, "activate_skill", new() { ["name"] = "edit_asset" });
+        ReplyTool(engine, search, "activateSkill", new() { ["name"] = "assets" });
         var updated = longPage ? raw.Replace("</main>", string.Concat(Enumerable.Repeat("<p>" + new string('A', 90) + "</p>", 95)) +
             "<p>Final paragraph marker</p></main>", StringComparison.Ordinal) : raw;
-        ReplyTool(engine, await NextModel(engine, scripts), "text_edit", new()
-        {
-            ["url"] = asset, ["old_string"] = content, ["new_string"] = updated
-        });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "replace", new() { ["asset"] = asset,
+            ["edits"] = new JsonArray(new JsonObject { ["find"] = content, ["replace"] = updated }) });
         var submit = await NextModel(engine, scripts);
         Assert.AreEqual(1, ToolResult(submit).GetInt32("changes"), JsonValues.Serialize(ToolResult(submit)));
-        ReplyTool(engine, submit, "submit_page", new() { ["ref"] = reference });
+        ReplyTool(engine, submit, "submitPage", new() { ["ref"] = reference });
         var chat = await NextModel(engine, scripts);
         var result = ToolResult(chat);
         Assert.AreEqual("Page title", result.GetString("title"));
         Assert.AreEqual(url, result.GetString("url"));
         Assert.IsFalse(content.Contains("junk", StringComparison.Ordinal));
         Assert.IsFalse(content.Contains("<html>", StringComparison.Ordinal));
-        Assert.AreEqual(asset, result.GetString("asset_url"));
+        Assert.AreEqual(asset, result.GetString("assetUrl"));
         if (longPage) StringAssert.Contains(result.GetString("content"), "Final paragraph marker");
         else Assert.AreEqual(content, result.GetString("content"));
-        ReplyTool(engine, chat, "activate_skill", new() { ["name"] = "view_asset" });
-        ReplyTool(engine, await NextModel(engine, scripts), "grep", new()
+        ReplyTool(engine, chat, "activateSkill", new() { ["name"] = "assets" });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "search", new()
         {
-            ["url"] = result.GetString("asset_url"), ["pattern"] = longPage ? "Final paragraph marker" : "Important"
+            ["asset"] = result.GetString("assetUrl"), ["pattern"] = longPage ? "Final paragraph marker" : "Important"
         });
         var read = await NextModel(engine, scripts);
-        Assert.AreNotEqual(0, ToolResult(read).GetArray("lines").Count);
+        Assert.AreNotEqual(0, ToolResult(read).GetArray("matches").Count);
         Reply(engine, read, "Article read.");
         await Until(engine, "completed", scripts);
     }
@@ -204,46 +199,47 @@ public sealed class PluginSearchFlowTests
         var directory = Path.Combine(root, "attachments");
         var envAssets = new AgentAssets(runtime, envDb, directory, () => config, () => world, role: "env");
         var searchAssets = new AgentAssets(runtime, searchDb, directory, () => config, () => world, role: "search");
-        var env = new AgentSkill.Turn([new AgentLibrary(runtime, envAssets, () => config, "env").Skill()]);
-        var search = new AgentSkill.Turn([new AgentLibrary(runtime, searchAssets, () => config, "search").Skill()], ["library"]);
+        var env = new AgentSkill.Turn([new WorldStateSkill(world, null).Create()]);
+        using var facts = new AgentLibraryBridge(async (_, ct) => await env.TryGetDataLibrary("facts", new(), ct) ?? throw new UnauthorizedAccessException());
+        const string factsUrl = "fixture-facts";
+        Task<JsonNode?> Fact(string operation, JsonObject? args = null)
+        {
+            args ??= new(); args["url"] = factsUrl; return facts.Call(operation, args, default);
+        }
+        await Fact("open");
+        await Fact("begin", new() { ["stores"] = new JsonArray("facts"), ["mode"] = "readwrite" });
+        var rows = (await Fact("scan", new() { ["store"] = "facts", ["options"] = new JsonObject() }))!.AsArray();
+        Assert.HasCount(2, rows);
+        var first = rows[0]!.GetString("primaryKey");
+        var second = rows[1]!.GetString("primaryKey");
+        Assert.AreNotEqual(first, second);
+        var revised = rows[0]!.GetObject("value").DeepClone().AsObject();
+        revised["body"] = "The eastern bridge reopened.";
+        await Fact("put", new() { ["store"] = "facts", ["key"] = first, ["value"] = revised });
+        await Fact("commit");
+        Assert.AreEqual("The eastern bridge reopened.", new RoomFacts(world.State).Entries().First(e => e.Url.EndsWith(first)).Body);
+        Assert.AreEqual("The eastern bridge is closed.", new RoomFacts(world.State).Entries().First(e => e.Url.EndsWith(second)).Body);
 
-        var facts = await env.Invoke("query", new() { ["library"] = RoomFacts.Library }, default);
-        var ids = facts.GetArray("items").Select(item => item.GetString("asset_url")).ToArray();
-        Assert.HasCount(2, ids.Distinct().ToArray());
-        await Apply(env, ids[0], "The eastern bridge reopened.");
-        var revised = await env.Invoke("read_library_entry", new() { ["asset_url"] = ids[0] }, default);
-        Assert.AreEqual("The eastern bridge reopened.", revised.GetString("text"));
-        Assert.AreEqual("The eastern bridge is closed.",
-            (await env.Invoke("read_library_entry", new() { ["asset_url"] = ids[1] }, default)).GetString("text"));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Apply(search, ids[0], "Unauthorized"));
-        var knowledge = await env.Invoke("write_library_entry",
-            new() { ["category"] = "Places", ["title"] = "Almanac", ["body"] = "Reference material." }, default);
-
-        var cached = await search.Invoke("query", new() { ["library"] = ResearchAssets.Library, ["query"] = "February" }, default);
-        var asset = cached.GetArray("items").Single().GetString("asset_url");
-        Assert.IsTrue(ResearchAssets.IsUrl(asset));
-        var result = await search.Invoke("query", new() { ["library"] = ResearchAssets.Library, ["query"] = "harbor records" }, default);
-        Assert.AreEqual("Search results", result.GetArray("items").Single().GetString("category"));
-        var longPage = new string('x', 4100) + "\nThe harbor freezes in March.";
-        await Apply(search, asset, longPage);
-        var read = await search.Invoke("read_library_entry", new() { ["asset_url"] = asset }, default);
-        Assert.IsTrue(read.GetBoolean("text_in_asset"));
+        var resource = await searchAssets.LibraryResource(searchAssets.ResearchLibrary(), default);
+        Assert.IsEmpty(resource.Image);
+        using var research = resource.Open();
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => research.Begin(["pages"], "readwrite"));
+        research.Begin(["pages", "queries"], "readonly");
+        var page = research.Get("pages", pageUrl)!;
+        StringAssert.Contains(page.GetString("content"), "February");
+        Assert.HasCount(1, research.Get("queries", "harbor records")!.AsArray());
+        var asset = page.GetString("asset_url");
+        research.Commit();
+        Assert.IsNull(resource.PublishProjection);
+        Assert.IsFalse(resource.DirectWrite);
         using (var contents = new StreamReader(new AssetStream(searchAssets.Open(asset, new()), default)))
-            Assert.AreEqual(longPage, await contents.ReadToEndAsync());
+            StringAssert.Contains(await contents.ReadToEndAsync(), "February");
 
-        world.Select(preset, originalRoom);
-        Assert.AreEqual("The eastern bridge reopened.",
-            (await env.Invoke("read_library_entry", new() { ["asset_url"] = ids[0] }, default)).GetString("text"));
-        Assert.IsTrue((await search.Invoke("read_library_entry", new() { ["asset_url"] = asset }, default)).GetBoolean("text_in_asset"));
-        world.Select(preset, null);
-        config["room"] = world.ChatId;
-        var anotherRoom = await env.Invoke("query", new() { ["library"] = RoomFacts.Library }, default);
-        Assert.IsEmpty(anotherRoom.GetArray("items"));
+        var knowledge = envAssets.Knowledge!.Write(new() { ["category"] = "Places", ["title"] = "Almanac", ["body"] = "Reference material." });
+        world.Select(preset, null); config["room"] = world.ChatId;
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Authorize!(false));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => searchAssets.Open(asset, new()));
-        Assert.AreEqual("Reference material.", (await search.Invoke("read_library_entry",
-            new() { ["asset_url"] = knowledge.GetString("asset_url") }, default)).GetString("text"));
+        Assert.AreEqual("Reference material.", searchAssets.Knowledge!.Read(new() { ["asset_url"] = knowledge.GetString("asset_url") }).GetString("text"));
 
-        static Task<JsonNode?> Apply(AgentSkill.Turn agent, string url, string body) =>
-            agent.Invoke("write_library_entry", new() { ["asset_url"] = url, ["title"] = "Revised", ["body"] = body }, default);
     }
 }

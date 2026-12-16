@@ -2,41 +2,56 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal static class ResearchResult
+internal sealed record SourceQuery(string Query);
+internal sealed record SourceLocation(string Url);
+internal sealed record SearchHit(string? Title, string? Url, string? Snippet, string? Date, AssetURL? AssetUrl);
+internal sealed record SourceResults(SearchHit[] Results);
+internal sealed record SourcePage(string? Title, string Url, string Content, string? Date, AssetURL? AssetUrl);
+
+[Skill("Search", "Find and read online sources when useful.", SkillAccess.Private, "chat", "copilot")]
+internal interface ISearch
 {
-    public static JsonObject PublicPage(JsonNode response, string url)
+    [Action("Find relevant online sources for a query.")]
+    Task<SourceResults> Search(SourceQuery input, CancellationToken token);
+
+    [Action("Read a web page as Markdown.")]
+    Task<SourcePage> OpenUrl(SourceLocation input, CancellationToken token);
+}
+
+// Return only the fields visible to the caller. SearchAgent refs and internal
+// metadata stay in the originating session.
+internal sealed class DelegatedSearch(SearchAgent search, AgentSession session) : ISearch
+{
+    private AssetURL? Grant(JsonObject document)
     {
-        var page = response is JsonObject document && !document.ContainsKey("error")
-            ? (JsonObject)document.DeepClone() : Public(response);
-        if (page.ContainsKey("error")) return page;
-        WebPageMarkdown.Normalize(page, url);
-        if (string.IsNullOrWhiteSpace(page.GetString("content"))) return JsonValues.Error("The page has no readable Markdown content.");
-        return Document(page, page: true);
+        var url = document.GetString("asset_url");
+        if (url.Length == 0) return null;
+        session.Assets?.GrantResearch(url);
+        return new(url);
     }
 
-    public static JsonObject Public(JsonNode response)
+    private static string? Field(JsonObject document, string field) =>
+        document[field] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    public async Task<SourceResults> Search(SourceQuery input, CancellationToken token)
     {
+        var response = await search.Run("search", input.Query, token, session);
+        if (response is not JsonObject result || result.ContainsKey("error") || result["results"] is not JsonArray hits)
+            throw new InvalidDataException("Research returned no usable results.");
+        return new(hits.OfType<JsonObject>().Select(hit => new SearchHit(Field(hit, "title"), Field(hit, "url"),
+            Field(hit, "snippet"), Field(hit, "date"), Grant(hit))).ToArray());
+    }
+
+    public async Task<SourcePage> OpenUrl(SourceLocation input, CancellationToken token)
+    {
+        var response = await search.Run("page", input.Url, token, session);
         if (response is not JsonObject result || result.ContainsKey("error"))
-        {
-            return JsonValues.Error("Research returned no usable results.");
-        }
-        if (result["results"] is JsonArray results)
-        {
-            return new() { ["results"] = new JsonArray(results.OfType<JsonObject>().Select(item => Document(item, page: false)).ToArray()) };
-        }
-        return Document(result, page: true);
-    }
-
-    private static JsonObject Document(JsonObject input, bool page)
-    {
-        var document = new JsonObject();
-        foreach (var key in page ? new[] { "title", "url", "content", "date", "asset_url" } : ["title", "url", "snippet", "date", "asset_url"])
-        {
-            if (input[key] is JsonValue text && text.TryGetValue<string>(out var value))
-            {
-                document[key] = value;
-            }
-        }
-        return document;
+            throw new InvalidDataException("Research returned no usable results.");
+        var page = result.DeepClone().AsObject();
+        WebPageMarkdown.Normalize(page, input.Url);
+        if (string.IsNullOrWhiteSpace(page.GetString("content")))
+            throw new InvalidDataException("The page has no readable Markdown content.");
+        return new(Field(page, "title"), page.GetString("url", input.Url), page.GetString("content"),
+            Field(page, "date"), Grant(page));
     }
 }

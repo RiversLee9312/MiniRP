@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -12,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,7 +34,6 @@ internal fun ChatToolbar(
     state: ChatState,
     onMenu: () -> Unit,
     onSettings: () -> Unit,
-    onRename: () -> Unit,
     onPanel: (String) -> Unit,
     onBack: (() -> Unit)? = null,
     conversationTitle: String? = null,
@@ -52,6 +51,8 @@ internal fun ChatToolbar(
     onCopilotHistory: (() -> Unit)? = null,
     onCopilotTrace: (() -> Unit)? = null,
     pauseAction: (@Composable () -> Unit)? = null,
+    details: DetailsActions? = null,
+    chatSettings: ToolbarAction? = null,
 ) {
     val hasChat = state.chatId.isNotEmpty()
     TopAppBar(
@@ -68,9 +69,9 @@ internal fun ChatToolbar(
                         },
                     modifier =
                         Modifier.clickable(
-                            enabled = !state.busy && conversationTitle == null,
-                            onClickLabel = stringResource(R.string.rename),
-                            onClick = onRename,
+                            enabled = chatSettings?.enabled == true,
+                            onClickLabel = stringResource(R.string.chat_settings),
+                            onClick = { chatSettings?.select?.invoke() },
                         ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -88,7 +89,7 @@ internal fun ChatToolbar(
                 if (onCopilotHistory != null) add(ToolbarAction(R.string.copilot_history, "schedule", onCopilotHistory, primary = true))
                 if (onCopilotTrace != null) add(ToolbarAction(R.string.copilot_trace, "visibility", onCopilotTrace))
                 if (pauseAction != null) add(ToolbarAction(R.string.room_pause, "pause", {}, primary = true, button = pauseAction))
-                if (onSubagents != null) add(ToolbarAction(R.string.subagents, "smart_toy", onSubagents, count = subagents,
+                if (onSubagents != null) add(ToolbarAction(R.string.subagents, "account_tree", onSubagents, count = subagents,
                     button = { SubagentAction(subagents, onClick = onSubagents) }))
                 if (onTrace != null) add(ToolbarAction(R.string.ensemble_member_trace, "visibility", onTrace, primary = true))
                 if (onLeave != null) add(ToolbarAction(R.string.ensemble_leave_chat, "logout", onLeave, primary = true, enabled = leaveEnabled,
@@ -100,9 +101,11 @@ internal fun ChatToolbar(
                 add(ToolbarAction(R.string.settings, "settings", onSettings, primary = none(ToolbarAction::primary)))
             }
             val overflow = if (!hasChat) emptyList() else buildList {
+                if (details != null) add(details.toolbar)
+                if (chatSettings != null) add(chatSettings)
                 if (onShareRoom != null) add(ToolbarAction(R.string.share_room, "share", onShareRoom, enabled = !state.archiveBusy && !state.preparing))
-                add(ToolbarAction(R.string.world, "language", { onPanel("env") }))
-                add(ToolbarAction(R.string.preset, "smart_toy", { onPanel("preset") }))
+                add(ToolbarAction(R.string.world, "public", { onPanel("env") }))
+                add(ToolbarAction(R.string.preset, "auto_stories", { onPanel("preset") }))
                 if (onExportTranscript != null) add(ToolbarAction(R.string.export_transcript, "share", onExportTranscript,
                     enabled = state.canExportTranscript))
                 if (onPresenceNote != null) add(ToolbarAction(R.string.ensemble_presence_note, "edit", onPresenceNote))
@@ -138,8 +141,8 @@ internal fun PageScaffold(
     sharedFooter: MutableIntState? = null,
     content: @Composable () -> Unit,
 ) {
-    val insets = ScaffoldDefaults.contentWindowInsets
-    val bottomInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+    val insets = appSafeInsets
+    val bottomInsets = appSafeInsets.only(WindowInsetsSides.Bottom)
     val ownFooter = remember { mutableIntStateOf(0) }
     val footer = sharedFooter ?: ownFooter
     Scaffold(
@@ -164,51 +167,6 @@ internal fun PageScaffold(
             ) { content() }
         }
     }
-}
-
-@Composable
-internal fun TitleDialog(
-    state: ChatState,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-    onGenerate: () -> Unit,
-) {
-    var title by rememberSaveable(state.chatId) { mutableStateOf(state.chatName) }
-    val caption = if (state.ensembleChats == null) R.string.chat_name else R.string.rename
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(caption)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    title,
-                    { title = it.take(140) },
-                    Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(caption)) },
-                )
-                TextButton(
-                    onClick = onGenerate,
-                    enabled =
-                        state.assigned(AgentRole.World) != null &&
-                            (state.ensembleChats != null || state.blocks.any { it.user && it.role == AgentRole.Chat }),
-                ) {
-                    Text(stringResource(R.string.generate_title))
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(title) },
-                enabled = title.isNotBlank() && title.trim() != state.chatName,
-            ) {
-                Text(stringResource(R.string.save))
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -236,7 +194,7 @@ internal fun FullSheetFrame(
     AppModalSheet(
         onDismiss = onDismiss,
         dismissOnBack = dismissOnBack,
-        contentWindowInsets = { WindowInsets.safeDrawing },
+        contentWindowInsets = { appSafeInsets },
     ) { close ->
         Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
             CompositionLocalProvider(
@@ -254,7 +212,7 @@ internal fun SheetHeading(
     onBack: (() -> Unit)?,
     actions: @Composable () -> Unit,
     close: () -> Unit,
-    titleMaxLines: Int = 1,
+    titleMaxLines: Int = 2,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = if (onBack == null) 12.dp else 4.dp, end = 8.dp),
@@ -265,11 +223,13 @@ internal fun SheetHeading(
                 Symbol("arrow_back", stringResource(R.string.back))
             }
         }
+        val large = largeSettingsText()
+        val typography = MaterialTheme.typography
         Text(
             title,
             Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = titleMaxLines,
+            style = (if (large) typography.titleMedium else typography.headlineSmall).copy(hyphens = Hyphens.Auto),
+            maxLines = if (large) maxOf(3, titleMaxLines) else titleMaxLines,
             overflow = TextOverflow.Ellipsis,
         )
         actions()

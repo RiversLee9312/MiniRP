@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyDetails } from "./conversation-details.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -6,6 +7,7 @@ import {
   readiness,
   readinessCalls,
   openings,
+  ensembleSpeech,
   labOpening,
   labOpeningStarted,
   bridgeAnswerStarted,
@@ -130,6 +132,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   const roomToolbar = page.locator(".toolbar-actions");
   const roomMore = roomToolbar.getByRole("button", { name: "More options", exact: true });
   assert.equal(await roomToolbar.locator(":scope > button:visible").count(), 2);
+  await verifyDetails(page, "room");
   await roomMore.click();
   await page.getByRole("menuitem", { name: "Share room", exact: true }).click();
   const shareRoom = page.getByRole("dialog", { name: "Share room", exact: true });
@@ -142,8 +145,44 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   assert.equal(roomTranscript[0].scope, "room");
   assert.equal(roomTranscript.find(row => row.content === "Ada opened the bridge.").chat_title, "Bridge");
   assert.equal(roomTranscript.find(row => row.content === "Bryn opened the lab.").chat_title, "Lab");
+  const bubbles = page.getByRole("button", { name: /^Chat bubbles/ });
+  const previews = page.getByRole("dialog", { name: "Chat bubbles" });
+  await bubbles.click();
+  const motion = await previews.evaluate(element => {
+    const transitions = element.getAnimations().filter(item => ["opacity", "transform"].includes(item.transitionProperty));
+    if (transitions.length !== 2) return null;
+    for (const item of transitions) item.pause();
+    const duration = Math.max(...transitions.map(item => item.effect.getTiming().duration));
+    const frames = [0, .25, .5, .75, 1].map(fraction => {
+      for (const item of transitions) item.currentTime = duration * fraction;
+      const box = element.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+        width: box.width, opacity: Number(getComputedStyle(element).opacity) };
+    });
+    for (const item of transitions) item.finish();
+    return frames;
+  });
+  assert.ok(motion, "The bubble must animate in the packaged host");
+  assert.ok(motion[0].width < motion.at(-1).width && motion.some(frame => frame.opacity > 0 && frame.opacity < 1));
+  assert.ok(motion.every(frame => frame.left >= 0 && frame.top >= 0 &&
+    frame.right <= page.viewportSize().width + 1 && frame.bottom <= page.viewportSize().height + 1));
+  await previews.getByRole("button", { name: "Bridge", exact: true }).waitFor();
+  await previews.getByRole("button", { name: "Lab", exact: true }).click();
+  await previews.getByText("Bryn opened the lab.", { exact: true }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-bubble-host.png"), animations: "disabled" });
+  await previews.getByRole("textbox", { name: "Quick reply" }).fill("A draft for the lab.");
+  await page.keyboard.press("Escape");
+  await previews.waitFor({ state: "hidden" });
   await bridge.click();
   await page.locator(".transcript").getByText("Ada opened the bridge.", { exact: true }).waitFor();
+  await verifyDetails(page, "ensemble", { reply: true });
+  await verifyDetails(page, "ensemble");
+  await bubbles.click();
+  await previews.getByRole("heading", { name: "Lab", exact: true }).waitFor();
+  assert.equal(await previews.getByRole("button", { name: "Bridge", exact: true }).count(), 0);
+  assert.equal(await previews.getByRole("textbox", { name: "Quick reply" }).inputValue(), "A draft for the lab.");
+  await previews.getByRole("button", { name: "Close", exact: true }).click();
   await roomMore.click();
   assert.equal(await page.getByRole("menuitem", { name: "Share room", exact: true }).count(), 0);
   assert.equal(await page.getByRole("menuitem", { name: "Export transcript", exact: true }).count(), 0);
@@ -180,7 +219,27 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await message.waitFor({ state: "hidden" });
   const privateMessages = page.locator(".ensemble-footer .room-thinking-bubble");
   await privateMessages.waitFor();
+  // Keep the character's fixture response gated while the real settings UI
+  // refreshes and saves a catalog change, then release it during the save.
+  await page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settingsDialog.getByRole("button", { name: "Models and providers", exact: true }).click();
+  const modelsGroup = page.getByRole("dialog", { name: "Models and providers", exact: true });
+  await modelsGroup.getByRole("button", { name: "Models", exact: true }).click();
+  const modelSettings = page.getByRole("dialog", { name: "Models", exact: true });
+  const catalog = modelSettings.getByRole("region", { name: "Available models", exact: true });
+  await catalog.getByRole("button", { name: "Refresh models", exact: true }).click();
+  const modelToggle = catalog.getByRole("switch", { name: "fixture-audio", exact: true });
+  await modelToggle.waitFor();
+  await modelToggle.click();
+  const saveModels = modelSettings.getByRole("button", { name: "Save", exact: true });
+  await saveModels.waitFor({ state: "visible" });
   bridgeAnswer.resolve();
+  await saveModels.click();
+  await modelsGroup.waitFor();
+  await modelsGroup.getByRole("button", { name: "Back", exact: true }).click();
+  await settingsDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expectSignal(labAnswered, "Bryn did not relay the bridge report while the overview was open.");
   const bounds = await lab.boundingBox();
   const resting = await lab.evaluate((button) => parseFloat(getComputedStyle(button).borderTopLeftRadius));
@@ -215,6 +274,82 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   assert.equal(await page.locator(".transcript").getByText("Bryn carried the report to the lab.", { exact: true }).count(), 0);
   assert.equal(openings.length, 2);
   await message.fill("Hold this room worker.");
+  await bubbles.click();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-bubble-host-before-reply.png"), animations: "disabled" });
+  await previews.getByText("Bryn carried the report to the lab.", { exact: true }).waitFor();
+  const quickReply = previews.getByRole("textbox", { name: "Quick reply" });
+  await quickReply.fill("Lab, received.");
+  const [detailsResponse] = await Promise.all([
+    page.waitForResponse(value => new URL(value.url()).pathname === "/api/conversation/details"),
+    previews.getByRole("button", { name: "Conversation details", exact: true }).click(),
+  ]);
+  const detailsScope = new URL(detailsResponse.url()).searchParams;
+  assert.equal(detailsScope.get("agent"), "ensemble");
+  assert.ok(detailsScope.get("conversation"));
+  assert.ok(detailsResponse.ok());
+  await page.getByRole("dialog", { name: "Conversation details", exact: true }).locator(".usage-report").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Conversation details", exact: true }).waitFor({ state: "hidden" });
+  assert.equal(await bubbles.evaluate(element => element === document.activeElement), true,
+    "Closing bubble details must restore focus to the bubble trigger");
+  if (!await page.locator(".bubble-panel").evaluate(element => element.matches(":popover-open"))) await bubbles.click();
+  assert.equal(await quickReply.inputValue(), "Lab, received.");
+  await previews.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Pause room", exact: true }).click();
+  await page.getByRole("button", { name: "Resume room", exact: true }).waitFor();
+  await bubbles.click();
+  await previews.getByText("Room paused", { exact: true }).waitFor();
+  if (process.env.MINIRP_VISUAL_CAPTURE)
+    await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-bubble-host-paused.png"), animations: "disabled" });
+  assert.equal(await quickReply.inputValue(), "Lab, received.");
+  assert.equal(await previews.getByRole("button", { name: "Send", exact: true }).isDisabled(), true);
+  await previews.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Resume room", exact: true }).click();
+  await page.getByRole("button", { name: "Pause room", exact: true }).waitFor();
+  await bubbles.click();
+  assert.equal(await quickReply.inputValue(), "Lab, received.");
+  const [sent] = await Promise.all([page.waitForResponse(response => response.url().endsWith("/api/command") &&
+    response.request().postDataJSON()?.quick_reply === true), quickReply.press("Enter")]);
+  assert.ok(sent.ok(), await sent.text());
+  await previews.getByText("Lab, received.", { exact: true }).waitFor();
+  await previews.getByRole("button", { name: "Close", exact: true }).click();
+  assert.equal(await message.inputValue(), "Hold this room worker.");
+  assert.equal(await page.locator(".transcript").getByText("Lab, received.", { exact: true }).count(), 0);
+  assert.deepEqual(ensembleSpeech, ["bridge report", "lab relay"]);
+  // A hidden tab and a reload must not replay either completed speech.
+  // Chromium tracks focus emulation per CDP session. Disable the override
+  // on Playwright's own session, since a second one cannot release it.
+  const chromiumSession = page._connection.toImpl(page).delegate._mainFrameSession._client;
+  const foregroundReport = visible => page.waitForResponse(response => {
+    if (!response.url().endsWith("/api/command")) return false;
+    const command = response.request().postDataJSON();
+    return command?.op === "agent_foreground" && command.visible === visible;
+  });
+  const cover = await page.context().newPage();
+  try {
+    await page.bringToFront();
+    await chromiumSession.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    const [hidden] = await Promise.all([foregroundReport(false), cover.bringToFront()]);
+    assert.ok(hidden.ok());
+    assert.equal(await page.evaluate(() => document.hidden), true);
+    assert.deepEqual(ensembleSpeech, ["bridge report", "lab relay"]);
+    const [visible] = await Promise.all([foregroundReport(true), page.bringToFront()]);
+    assert.ok(visible.ok());
+    assert.equal(await page.evaluate(() => document.visibilityState), "visible");
+    await page.reload();
+    await page.locator(".transcript").getByText("Ada reported from the bridge.", { exact: true }).waitFor();
+    assert.deepEqual(ensembleSpeech, ["bridge report", "lab relay"]);
+  } finally {
+    await chromiumSession.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await cover.close();
+  }
+  await bubbles.click();
+  await previews.getByText("Bryn carried the report to the lab.", { exact: true }).waitFor();
+  await previews.getByText("Lab, received.", { exact: true }).waitFor();
+  assert.equal(await previews.getByText("Private fixture response.", { exact: true }).count(), 0);
+  await previews.getByRole("button", { name: "Close", exact: true }).click();
+  await message.fill("Hold this room worker.");
   await message.press("Enter");
   await expectSignal(roomWorkerStarted, "Ada did not start waiting for room departure.");
   assert.ok((await send("message", { agent: "env", text: "Archive the bridge and open a workshop." })).ok());
@@ -231,6 +366,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await archivedBridge.click();
   const archivedHistory = page.getByRole("dialog", { name: "Bridge", exact: true });
   await archivedHistory.getByText("Ada reported from the bridge.", { exact: true }).waitFor();
+  await verifyDetails(page, "archive", { container: archivedHistory });
   assert.equal(await archivedHistory.locator(".composer").count(), 0);
   assert.equal(await archivedHistory.getByRole("button", { name: /restore/i }).count(), 0);
   await archivedHistory.getByRole("button", { name: "Back", exact: true }).click();
@@ -286,6 +422,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
 
   await page.getByRole("button", { name: "Activity trace", exact: true }).click();
   const memberTrace = page.getByRole("dialog", { name: "Activity trace", exact: true });
+  await verifyDetails(page, "member", { container: memberTrace });
   for (const title of ["1 action", "Fixture tool"]) {
     const summary = memberTrace.locator(".trace > summary").filter({ hasText: title });
     if (await summary.evaluate((header) => !header.parentElement.open)) await summary.press("Enter");
@@ -310,7 +447,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   }
   assert.equal(await memberTrace.getByText("Search trace details.").count(), 0);
   const memberSubagents = memberTrace.getByRole("button", { name: "Subagents", exact: true });
-  assert.equal(await memberSubagents.locator(".symbol").textContent(), "smart_toy");
+  assert.equal(await memberSubagents.locator(".symbol").textContent(), "account_tree");
   assert.equal(await memberSubagents.locator(".subagent-count").textContent(), "1");
   await memberSubagents.click();
   const topDialog = () => page.locator("dialog:modal").last();
@@ -318,6 +455,10 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await topDialog().getByRole("button", { name: "Search", exact: true }).click();
   const searchTrace = page.getByRole("dialog", { name: "Search", exact: true });
   await searchTrace.getByText("Search trace details.").waitFor();
+  await verifyDetails(page, "search", { container: searchTrace, check: (_dialog, _data, params) => {
+    assert.equal(params.get("owner"), "member");
+    assert.equal(params.get("participant"), "ada");
+  } });
   assert.equal(await searchTrace.getByText("Browser trace details.").count(), 0);
   const searchChildren = searchTrace.getByRole("button", { name: "Subagents", exact: true });
   assert.equal(await searchChildren.locator(".subagent-count").textContent(), "1");
@@ -325,6 +466,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await topDialog().getByRole("button", { name: "Browser subagent", exact: true }).click();
   const browserTrace = page.getByRole("dialog", { name: "Browser subagent", exact: true });
   await browserTrace.getByText("Browser trace details.").waitFor();
+  await verifyDetails(page, "search/browser", { container: browserTrace });
   assert.equal(await browserTrace.getByText("Search trace details.").count(), 0);
   assert.equal(await browserTrace.locator(".subagent-count").count(), 0);
   await browserTrace.getByRole("button", { name: "Back", exact: true }).click();

@@ -16,7 +16,7 @@
 
 ## 組み込みの Skill
 
-[組み込み Skill 一覧](host-skills.md)では用途、権限、ドキュメント Library を確認できます。アプリ内では `read_manual` の `skills` トピックを使います。
+[組み込み Skill 一覧](host-skills.md)では用途、権限、ドキュメント Library を確認できます。アプリ内では `api.Storage.getLibrary("manual")` の `skills` トピックを使います。
 
 <a id="topic-2"></a>
 
@@ -30,3 +30,7 @@
 - [スキルと設定](skills-settings.md)ではエージェントのツール、Asset の戻り値、設定の宣言を扱います。
 
 [SDK の型](../../../../sdk/javascript/index.d.ts) · [マニフェストのスキーマ](../../../../sdk/javascript/manifest.schema.json) · [プリセットの設計](../presets/README.md)
+
+- [Code Mode の実行ガイド](codemode.md)
+
+- [同梱の MiniRP プラグイン SDK](sdk.md)

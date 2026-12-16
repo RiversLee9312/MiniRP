@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 
@@ -26,7 +25,7 @@ internal fun AssignmentSheet(
     onUseUtility: (() -> Unit)? = null,
     tierOverride: AgentModelTier? = null,
 ) {
-    AppModalSheet(onDismiss, contentWindowInsets = { WindowInsets.safeDrawing }) { close ->
+    AppModalSheet(onDismiss, contentWindowInsets = { appSafeInsets }) { close ->
         var query by rememberSaveable { mutableStateOf("") }
         val kind = role.descriptionKind
         val useTiers = role != AgentRole.Embedding && state.modelAssignmentMode == AgentModelMode.Tiers
@@ -92,7 +91,7 @@ internal fun AssignmentSheet(
                 }
                 if (filtered.isEmpty()) item(key = "empty", contentType = "message") {
                     Spacer(Modifier.height(10.dp))
-                    ModelMessage(stringResource(R.string.no_models), if (query.isBlank()) "smart_toy" else "search")
+                    ModelMessage(stringResource(R.string.no_models), if (query.isBlank()) "model_training" else "search")
                 }
             }
             if (choices.isEmpty() && onManage != null) {
@@ -120,5 +119,5 @@ private fun ModelAssignmentOption(
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         leadingContent = { RadioButton(selected, onClick = null) },
         supportingContent = detail?.let { name -> { SecondaryLabel(name) } },
-    ) { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    ) { Text(label) }
 }

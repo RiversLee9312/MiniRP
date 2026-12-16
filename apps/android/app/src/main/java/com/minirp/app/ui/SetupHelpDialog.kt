@@ -8,6 +8,8 @@ import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
@@ -89,7 +92,7 @@ internal fun SetupHelpDialog(initialTopic: SetupHelpTopic = SetupHelpTopic.Provi
     val copy = stringResource(R.string.setup_copy_prompt)
     var copied by remember(topic) { mutableStateOf(false) }
 
-    AppModalSheet(onDismiss = close, contentWindowInsets = { WindowInsets.safeDrawing }) { dismiss ->
+    AppModalSheet(onDismiss = close, contentWindowInsets = { appSafeInsets }) { dismiss ->
         Column(
             Modifier.align(Alignment.CenterHorizontally).widthIn(max = 600.dp).fillMaxWidth().heightIn(max = 600.dp),
         ) {
@@ -102,19 +105,44 @@ internal fun SetupHelpDialog(initialTopic: SetupHelpTopic = SetupHelpTopic.Provi
             ) {
                 Text(stringResource(R.string.setup_help_detail, assistants), style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SetupHelpTopic.entries.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = topic == option,
-                            onClick = { topic = option },
-                            shape = SegmentedButtonDefaults.itemShape(index, SetupHelpTopic.entries.size),
-                            icon = {},
-                        ) {
-                            Text(stringResource(when (option) {
-                                SetupHelpTopic.Provider -> R.string.providers
-                                SetupHelpTopic.Models -> R.string.models
-                                SetupHelpTopic.Web -> R.string.setup_help_web
-                            }), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val labels = SetupHelpTopic.entries.map { option ->
+                    stringResource(when (option) {
+                        SetupHelpTopic.Provider -> R.string.providers
+                        SetupHelpTopic.Models -> R.string.models
+                        SetupHelpTopic.Web -> R.string.setup_help_web
+                    })
+                }
+                val measurer = rememberTextMeasurer()
+                val style = MaterialTheme.typography.labelLarge
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val available = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth / labels.size - 24.dp).roundToPx() }
+                    if (labels.all { measurer.measure(it, style, softWrap = false).size.width <= available }) {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            SetupHelpTopic.entries.forEachIndexed { index, option ->
+                                SegmentedButton(
+                                    selected = topic == option,
+                                    onClick = { topic = option },
+                                    shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                                    icon = {},
+                                ) { Text(labels[index], style = style) }
+                            }
+                        }
+                    } else {
+                        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(Modifier.selectableGroup()) {
+                                SetupHelpTopic.entries.forEachIndexed { index, option ->
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            .selectable(topic == option, role = Role.RadioButton) { topic = option }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        RadioButton(selected = topic == option, onClick = null)
+                                        Text(labels[index], style = style)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

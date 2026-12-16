@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyDetails } from "./conversation-details.mjs";
 import {
   longProvider,
   verifyTravel,
@@ -38,8 +39,18 @@ export async function verifyPresetEditor(page, settings) {
   const stop = page.getByRole("button", { name: "Stop", exact: true });
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
-  assert.equal(await presetBack.isEnabled(), false);
+  await presetBack.click();
+  await page.locator("#preset-list-title:focus").waitFor();
   assert.equal(await page.locator("#preset-select").count(), 0);
+  assert(await stop.isVisible());
+  await page.setViewportSize({ width: 400, height: 730 });
+  await presetBack.click();
+  await page.locator(".sidebar.visible #preset-list-title").waitFor();
+  await page.locator(".sidebar.visible .room-select:enabled").first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".sidebar").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1200, height: 800 });
+  assert(await stop.isVisible());
   // A separate visible window keeps the Run foreground-owned across navigation.
   async function reloadWithVisibleOwner() {
     const owner = await page.context().newPage();
@@ -53,29 +64,35 @@ export async function verifyPresetEditor(page, settings) {
   await reloadWithVisibleOwner();
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
-  assert.equal(await presetBack.isEnabled(), false);
+  assert(await presetBack.isEnabled());
   presetInterview.resolve();
   await page.locator(".transcript").getByText("Choose the experience for this preset.", { exact: true }).waitFor();
   await stop.waitFor({ state: "hidden" });
-  assert.equal(await presetBack.isEnabled(), false);
+  await message.fill("Unsent draft");
+  await presetBack.click();
+  await page.locator("#preset-list-title:focus").waitFor();
+  assert.equal(await message.inputValue(), "Unsent draft");
   await page.locator("#library").getByRole("heading", { name: "Choose preset", exact: true }).waitFor();
   await page.locator("#library").getByRole("searchbox", { name: "Search chats", exact: true }).waitFor({ state: "hidden" });
   await message.fill("Confirm this fixture preset.");
   await message.press("Enter");
   await page.locator(".transcript").getByText("The fixture preset is ready.", { exact: true }).waitFor();
-  const transactions = page.locator(".trace-step").filter({ has: page.getByText("Library transaction", { exact: true }) });
-  assert.equal(await transactions.count(), 2);
-  const write = transactions.last();
-  const group = page.locator(".trace-group").filter({ has: write });
-  if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
-  if (await write.getAttribute("open") === null) await write.locator(":scope > summary").click();
-  for (const [label, values] of [["Arguments", ["preset", "readwrite"]], ["Result", ["root"]]]) {
-    const panel = write.getByLabel(label);
+  assert.equal(await page.getByRole("button", { name: "Reply details" }).count(), 0);
+  assert.equal((await page.request.get("/api/conversation/details?agent=preset")).status(), 403);
+  await page.locator(".toolbar-actions").getByRole("button", { name: "More options" }).click();
+  assert.equal(await page.getByRole("menuitem", { name: "Conversation details" }).count(), 0);
+  await page.keyboard.press("Escape");
+  for (const [title, label] of [["Get draft file", "Arguments"], ["Inspect file or folder", "Result"]]) {
+    const step = page.locator(".trace-step").filter({ has: page.getByText(title, { exact: true }) });
+    assert.equal(await step.count(), 1);
+    const group = page.locator(".trace-group").filter({ has: step });
+    if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+    if (await step.getAttribute("open") === null) await step.locator(":scope > summary").click();
+    const panel = step.getByLabel(label);
     await panel.scrollIntoViewIfNeeded();
     const card = panel.frameLocator('iframe[src="/openui/tool.html"]');
-    for (const value of values) await card.getByText(value, { exact: true }).waitFor();
+    await card.getByText("preset.library", { exact: true }).waitFor();
   }
-  await page.locator(".trace").getByText("Finish preset setup", { exact: true }).waitFor();
   const composerModels = page.locator(".composer .composer-models");
   assert.equal(await composerModels.count(), 0);
   await page.locator(".toolbar-actions").getByRole("button", { name: "Settings", exact: true }).click();
@@ -86,6 +103,8 @@ export async function verifyPresetEditor(page, settings) {
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === "/api/preferences" && response.ok()),
     professionalMode.check()]);
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await verifyDetails(page, "preset", { reply: true });
+  await verifyDetails(page, "preset");
   const presetModel = composerModels.getByRole("button", { name: /^Preset · / });
   const pluginModel = composerModels.getByRole("button", { name: /^Plugin subagent · / });
   assert.equal(await presetModel.locator(".composer-model-label > small").textContent(), "Select model");
@@ -118,8 +137,9 @@ export async function verifyPresetEditor(page, settings) {
   await message.press("Enter");
   await stop.waitFor();
   assert.equal(await presetStatus.count(), 0);
-  assert.equal(await presetBack.isEnabled(), false);
-  assert.equal(await page.locator("#preset-select").isEnabled(), false);
+  // A completed preset can return directly home even during an edit.
+  assert.equal(await presetBack.isEnabled(), true);
+  await page.locator("#preset-select:enabled").waitFor();
   presetEdit.resolve();
   await page.locator(".transcript").getByText("The preset edit is complete.", { exact: true }).waitFor();
   await presetBack.click();

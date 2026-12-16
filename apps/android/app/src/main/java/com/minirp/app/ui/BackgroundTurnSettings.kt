@@ -9,7 +9,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
@@ -28,6 +29,7 @@ import com.minirp.app.core.TurnProtection
 internal fun BackgroundTurnsSettingsScreen(
     enabled: Boolean,
     onChange: ((Boolean) -> Unit)?,
+    bubbles: ChatBubbleController? = null,
 ) {
     val context = LocalContext.current
     var notificationsEnabled by remember { mutableStateOf(true) }
@@ -37,7 +39,7 @@ internal fun BackgroundTurnsSettingsScreen(
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
         item("background-turns") {
-            ListItem(
+            SettingsRow(
                 content = { Text(stringResource(R.string.background_turns)) },
                 leadingContent = { Symbol("schedule") },
                 supportingContent = { Text(stringResource(R.string.background_turns_description)) },
@@ -49,6 +51,10 @@ internal fun BackgroundTurnsSettingsScreen(
                     onValueChange = { onChange?.invoke(it) },
                 ),
             )
+        }
+        if (bubbles != null) {
+            item("immersive") { ImmersiveSettings(bubbles) }
+            item("overlay") { OverlaySettings(bubbles) }
         }
         if (enabled) item("background-system-settings") { BackgroundTurnSystemSettings() }
         if (!notificationsEnabled) item("background-notifications") {
@@ -104,12 +110,12 @@ private fun BackgroundTurnSystemSettings() {
 
 @Composable
 private fun BackgroundTurnSettingLink(title: Int, description: Int, icon: String, onClick: () -> Unit) {
-    ListItem(
+    SettingsRow(
         content = { Text(stringResource(title)) },
         leadingContent = { Symbol(icon) },
         supportingContent = { Text(stringResource(description)) },
         trailingContent = { Symbol("chevron_right") },
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
     )
 }
 
@@ -119,14 +125,15 @@ private fun Context.notificationSettings(action: String = Settings.ACTION_APP_NO
 private fun Context.appDetails() =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
-private fun Context.openTurnSettings(intent: Intent, fallback: Intent = appDetails()) {
-    try {
-        startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
+private fun Context.openTurnSettings(vararg routes: Intent) {
+    for (intent in routes.toList() + appDetails() + Intent(Settings.ACTION_SETTINGS)) {
         try {
-            startActivity(fallback)
+            startActivity(intent)
+            return
         } catch (_: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
+            // Some OEMs omit the dedicated system settings activity.
+        } catch (_: SecurityException) {
+            // Others expose it only to privileged callers.
         }
     }
 }
@@ -151,4 +158,73 @@ internal fun BackgroundTurnsPrompt(prompt: TurnProtection.Prompt, onChoice: (Boo
             Button(onClick = { onChoice(true) }) { Text(stringResource(R.string.background_turns_enable)) }
         },
     )
+}
+
+@Composable
+private fun ImmersiveSettings(controller: ChatBubbleController) {
+    val context = LocalContext.current
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val enabled by controller.immersive.collectAsState()
+    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    var blocked by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context, enabled) {
+        allowed = manager.areNotificationsEnabled()
+        blocked = manager.getNotificationChannel(BUBBLE_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+        onPauseOrDispose { }
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = it
+        controller.enable(it)
+        if (!it) context.openTurnSettings(context.notificationSettings())
+    }
+    SettingsRow(
+        content = { Text(stringResource(R.string.immersive_notifications)) },
+        leadingContent = { Symbol("notifications_active") },
+        supportingContent = { Text(stringResource(R.string.immersive_notifications_description)) },
+        trailingContent = { Switch(enabled && allowed, onCheckedChange = null) },
+        modifier = Modifier.toggleable(enabled && allowed, role = Role.Switch) { value ->
+            when {
+                !value || manager.areNotificationsEnabled() -> controller.enable(value)
+                Build.VERSION.SDK_INT >= 33 -> request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else -> context.openTurnSettings(context.notificationSettings())
+            }
+        },
+    )
+    if (enabled && allowed && blocked) {
+        BackgroundTurnSettingLink(R.string.background_turn_notifications, R.string.immersive_notifications, "notifications") {
+            context.openTurnSettings(
+                context.notificationSettings(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, BUBBLE_CHANNEL),
+                context.notificationSettings(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlaySettings(controller: ChatBubbleController) {
+    val context = LocalContext.current
+    val enabled by controller.overlayEnabled.collectAsState()
+    var granted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    LifecycleResumeEffect(context) {
+        granted = Settings.canDrawOverlays(context)
+        onPauseOrDispose { }
+    }
+    OverlaySettingsRows(enabled, granted, controller::enableOverlay) {
+        context.openTurnSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
+    }
+}
+
+@Composable
+internal fun OverlaySettingsRows(enabled: Boolean, granted: Boolean, toggle: (Boolean) -> Unit, request: () -> Unit) {
+    SettingsRow(
+        content = { Text(stringResource(R.string.chat_overlay)) },
+        leadingContent = { Symbol("forum") },
+        supportingContent = { Text(stringResource(R.string.chat_overlay_description)) },
+        trailingContent = { Switch(enabled, onCheckedChange = null) },
+        modifier = Modifier.toggleable(enabled, role = Role.Switch, onValueChange = toggle),
+    )
+    if (enabled && !granted) {
+        BackgroundTurnSettingLink(R.string.bubble_overlay_permission, R.string.bubble_overlay_description, "open_in_full", request)
+    }
 }

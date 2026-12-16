@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Vælg en understøttet agent, og skriv højst 16.000 tegn.</string>
     <string name="core_error_empty_message">Skriv tekst, eller tilføj understøttede vedhæftede filer.</string>
     <string name="core_error_copilot_unavailable">Copilot er ikke tilgængelig.</string>
+    <string name="core_error_room_paused">Genoptag rummet, før du sender en ny besked.</string>
     <string name="core_error_interaction_unavailable">Det interaktive svar er ikke længere tilgængeligt.</string>
     <string name="core_error_interaction_size">Dataene i det interaktive svar fylder for meget.</string>
     <string name="core_error_preset_setup">Færdiggør opsætningen af dit preset med PresetAgent, før du starter en chat.</string>

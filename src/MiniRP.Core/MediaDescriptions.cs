@@ -69,7 +69,7 @@ internal sealed class MediaDescriptions(HostPort port, string directory, Provide
             else if (!isImage && MessageAttachments.Supports(model, "audio/wav"))
             {
                 excerpt = true;
-                (_, converted) = await codecs.Media("audio_clip", asset, new() { ["duration_ms"] = 30000 }, ct);
+                (_, converted) = await codecs.Media("audio_clip", asset, new() { ["durationMs"] = 30000 }, ct);
             }
             else throw new InvalidOperationException("The description model does not accept this attachment format.");
             if (converted is null) throw new IOException("The attachment could not be converted.");

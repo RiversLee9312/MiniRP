@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { send } from "./api.js";
+import { applyAccent } from "./theme.js";
 import { Icon, Modal } from "./ui.jsx";
 import { advanceRoomProgress, retargetRoomProgress } from "./roomMotion.js";
 
@@ -61,16 +63,52 @@ function LoadingProgress({ progress, reducedMotion, status }) {
   </div>;
 }
 
-export function RoomLoading({ loading, title, stop, t }) {
-  const [index, setIndex] = useState(0);
+function useReducedMotion() {
   const [reducedMotion, setReducedMotion] = useState(motionPreference.matches);
-  const { messages, progress } = loading;
-  const status = t(loading.creating ? "creating_room" : "opening_room");
   useEffect(() => {
     const change = (event) => setReducedMotion(event.matches);
     motionPreference.addEventListener("change", change);
     return () => motionPreference.removeEventListener("change", change);
   }, []);
+  return reducedMotion;
+}
+
+export function StorageMigration({ migration, connected, t, dark, locale }) {
+  const reducedMotion = useReducedMotion();
+  const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState("");
+  useLayoutEffect(() => { applyAccent("", dark); }, [dark]);
+  const failed = migration?.failed > 0;
+  const progress = migration?.total > 0 ? migration.completed / migration.total : null;
+  const status = failed ? t("storage_migration_failed") : migration ? t("storage_migration_title") : t("running");
+  async function retry() {
+    setRetrying(true);
+    setError("");
+    try { await send("retry_storage_migration"); }
+    catch (error) { setError(error.message); }
+    finally { setRetrying(false); }
+  }
+  return <main className="storage-startup" data-migration={Boolean(migration)}>
+    <section className="room-loading">
+      <span className="loading-emblem" aria-hidden="true"><Icon name="auto_awesome" /></span>
+      <div className="loading-heading">
+        <h1 aria-live="polite">{status}</h1>
+        {!failed && progress !== null && <span>{new Intl.NumberFormat(locale, { style: "percent" }).format(progress)}</span>}
+      </div>
+      {!failed && progress !== null && <LoadingProgress {...{ progress, reducedMotion, status }} />}
+      {failed && <button className="filled" type="button" disabled={!connected || retrying} onClick={retry}>
+        <Icon name="refresh" />{t("retry")}
+      </button>}
+      {migration && !connected ? <p role="status">{t("reconnect_host")}</p> : failed && error && <p role="alert">{error}</p>}
+    </section>
+  </main>;
+}
+
+export function RoomLoading({ loading, title, stop, t }) {
+  const [index, setIndex] = useState(0);
+  const reducedMotion = useReducedMotion();
+  const { messages, progress } = loading;
+  const status = t(loading.creating ? "creating_room" : "opening_room");
   useEffect(() => {
     if (messages.length < 2) return;
     const timer = setInterval(() => setIndex((current) => (current + 1) % messages.length), 3000);

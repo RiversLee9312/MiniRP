@@ -22,8 +22,8 @@ internal sealed class EngineCommand(JsonObject input)
         "system_message" when input.GetArray("attachments").Count > 0 => Lane.Generation,
         "configure" or "models" or "model_effort_levels" or
             "model_help_send" or "model_help_stop" or "model_help_close" => Lane.Model,
-        "library_page" or "search_chats" or "transcript_page" or "preset_activity" or "ensemble_archive" or
-            "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or
+        "library_page" or "search_chats" or "transcript_page" or "conversation_details" or "preset_activity" or "ensemble_archive" or
+            "asset_open" or "display_asset_open" or "preset_background_open" or "preset_avatar_open" or "chat_avatar_open" or
             "asset_pull" or "asset_close" => Lane.Read,
         "plugin_page" when canReadBuiltInSettings && input.GetString("id") == "base" && !input.ContainsKey("_plugin") => Lane.Read,
         _ => Lane.Workspace
@@ -42,11 +42,13 @@ internal sealed class EngineCommand(JsonObject input)
 
     internal bool SavesPresetTrace => Name is ("message" or "resume_run" or "_preset_interview") && Agent == "preset";
 
-    internal bool ClaimsWebClient => WebClient is not null && Name is
+    // Quick replies target an explicit scene without changing the active tab, room or scene.
+    internal bool ClaimsWebClient => WebClient is not null &&
+        !(Name == "message" && Input.GetBoolean("quick_reply")) && Name is
         ("home" or "select_chat" or "start_chat" or "create_preset" or "open_preset" or "branch" or "archive_import" or
          "message" or "system_message" or "resume_run" or "select_ensemble_chat" or "open_ensemble_dm" or
          "show_copilot" or "copilot_input" or "copilot_history" or "answer_room_question" or "set_room_paused" or
-         "retry_room_network" or "retry_copilot_readiness" or "rename" or "rename_ensemble_chat" or "generate_title" or
+         "retry_room_network" or "retry_copilot_readiness" or "rename" or "set_chat_avatar" or "rename_ensemble_chat" or "generate_title" or
          "save_prompt" or "save_search_mode" or "reset_world" or "set_ensemble_presence" or "resume_preset_interview");
 
     internal bool ActivatesWebScope => Name is not ("home" or "select_chat" or "start_chat" or "create_preset" or "archive_import");

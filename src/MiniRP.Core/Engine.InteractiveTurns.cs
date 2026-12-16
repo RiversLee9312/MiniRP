@@ -12,22 +12,23 @@ public sealed partial class Engine
                     AgentLanguage.Normalize(PluginEnvironment("preset").GetString("locale")) ?? AgentLanguage.Default });
     }
 
-    private bool RedirectToPresetSetup(string preset, JsonObject command)
+    private async Task<bool> RedirectToPresetSetup(string preset, JsonObject command)
     {
-        if (!Workspace.PresetSetupPending(preset)) return false;
-        OpenPresetHome(preset, command);
+        if (!Workspace.PresetSetupPending(preset) && !Workspace.NeedsUpgrade(preset)) return false;
+        await OpenPresetHome(preset, command);
         return true;
     }
 
     private async Task RunMessage(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
         string inputRole = "user", string request = "", JsonObject? openUiAction = null, bool editorTurn = false,
         bool hiddenInput = false, bool allowSilence = false, RoomAgentMail? backgroundMail = null,
-        InteractiveRun? resume = null)
+        InteractiveRun? resume = null, bool upgrade = false, Action<string>? onReplayInput = null)
     {
         var gate = (backgroundMail ?? Volatile.Read(ref roomAgentMail))?.Turn(role);
         if (gate is not null) await gate.WaitAsync(token);
         try
         {
+            ReconcilePausedInput(role);
             if (backgroundMail is not null)
             {
                 var session = sessions[role];
@@ -35,8 +36,41 @@ public sealed partial class Engine
                 session.ReadAgentHooks();
                 if (!AgentSession.HasPendingSteers(session.Db)) return;
             }
-            await RunMessageCore(role, input, advanceRequested, attachments, token, inputRole, request, openUiAction,
-                editorTurn, hiddenInput, allowSilence, backgroundMail, resume);
+            else if (resume is null && !hiddenInput && InteractiveRun.Read(sessions[role]) is { } paused)
+            {
+                if (paused.ReadFinal() is null)
+                {
+                    var prepared = PrepareModelInput(role, input, inputRole, attachments, openUiAction, null);
+                    var files = await PrepareAttachments(attachments, PluginEnvironment(role), token);
+                    token.ThrowIfCancellationRequested();
+                    var id = JsonValues.NewId();
+                    RecordInput(role, input, inputRole, files, inputRole == "user", openUiAction,
+                        consumeDraft: inputRole == "user" && !upgrade, blockId: id, paused: true, onReplayInput: onReplayInput,
+                        beforePublish: (block, message) =>
+                        {
+                            if (upgrade || paused.Plan.GetBoolean("hidden")) paused.Plan["user_continued"] = true;
+                            if (upgrade) paused.Plan["preset_upgrade"] = true;
+                            paused.Plan["accepted_input"] = new JsonObject
+                            {
+                                ["block"] = block.DeepClone(), ["message"] = message.DeepClone(),
+                                ["consume_draft"] = inputRole == "user" && !upgrade,
+                                ["delivery"] = new JsonObject { ["role"] = inputRole, ["content"] = prepared,
+                                    ["attachments"] = files.DeepClone(), [InteractiveRun.MessageKey] = paused.Id }
+                            };
+                            SessionNotifications.StoreAccepted(sessions[role].Db, "room-" + id,
+                                paused.Plan.GetObject("accepted_input").GetObject("delivery"), paused.Plan.ToJsonString());
+                        });
+                    ReconcilePausedInput(role);
+                    paused.Plan.Remove("accepted_input");
+                    await ContinueInteractiveTurn(role, paused, token, request);
+                    return;
+                }
+                // Finish publishing the previous reply before accepting another message.
+                await ContinueInteractiveTurn(role, paused, token, "");
+            }
+            if (resume != null) await ContinueInteractiveTurn(role, resume, token, request);
+            else await RunMessageCore(role, input, advanceRequested, attachments, token, inputRole, request, openUiAction,
+                editorTurn, hiddenInput, allowSilence, backgroundMail, null, upgrade, onReplayInput);
         }
         finally
         {
@@ -46,17 +80,76 @@ public sealed partial class Engine
         }
     }
 
+    // The plan is saved after the pre-input snapshot and before either the
+    // transcript or Inbox is published. Replaying this intent repairs a crash
+    // at any of those boundaries without recording or delivering twice.
+    private void ReconcilePausedInput(string role)
+    {
+        if (!sessions.TryGetValue(role, out var session) || InteractiveRun.Read(session) is not { } run ||
+            run.Plan["accepted_input"] is not JsonObject accepted) return;
+        var block = accepted.GetObject("block");
+        var message = accepted.GetObject("message");
+        var id = block.GetString("id");
+        if (id.Length == 0 || accepted["delivery"] is not JsonObject delivery)
+            throw new InvalidDataException("Invalid accepted input in the interrupted turn.");
+        AgentSession.StoreSteer(session.Db, "room-" + id, delivery);
+        lock (Workspace.RoomGate)
+        {
+            if (role == "preset")
+            {
+                lock (presetTraceGate)
+                {
+                    var conversation = presetConversation ?? throw new InvalidOperationException("The preset conversation is unavailable.");
+                    if (!conversation.Blocks.Any(item => item.GetString("id") == id))
+                    {
+                        conversation.Blocks.AddNode(block.DeepClone());
+                        conversation.Save();
+                    }
+                    if (accepted.GetBoolean("consume_draft")) conversation.ConsumeDraft();
+                }
+            }
+            else
+            {
+                var blocks = Workspace.Chat.GetArray("blocks");
+                if (!blocks.Any(item => item.GetString("id") == id))
+                {
+                    Workspace.Chat["blocks"] ??= new JsonArray();
+                    Workspace.Chat["messages"] ??= new JsonArray();
+                    Workspace.Chat.GetArray("blocks").AddNode(block.DeepClone());
+                    Workspace.Chat.GetArray("messages").AddNode(message.DeepClone());
+                }
+                if (accepted.GetBoolean("consume_draft") && Workspace.Chat["draft"].GetString("agent", "chat") == role)
+                    Workspace.Chat.Remove("draft");
+                Workspace.Save();
+            }
+        }
+        run.Plan.Remove("accepted_input");
+        run.Begin();
+    }
+
+    private Task ContinueInteractiveTurn(string role, InteractiveRun run, CancellationToken token, string request)
+    {
+        var plan = run.Plan;
+        return RunMessageCore(role, plan.GetString("text"), plan.GetBoolean("advance"), plan.GetArray("attachments"),
+            token, plan.GetString("role"), request, plan["open_ui_action"] as JsonObject, plan.GetBoolean("editor_turn"),
+            plan.GetBoolean("hidden"), false, null, run);
+    }
+
     private async Task RunMessageCore(string role, string input, bool advanceRequested, JsonArray attachments, CancellationToken token,
         string inputRole, string request, JsonObject? openUiAction, bool editorTurn, bool hiddenInput,
-        bool allowSilence, RoomAgentMail? backgroundMail, InteractiveRun? resume)
+        bool allowSilence, RoomAgentMail? backgroundMail, InteractiveRun? resume, bool upgrade = false, Action<string>? onReplayInput = null)
     {
         var modelInput = PrepareModelInput(role, input, inputRole, attachments, openUiAction, resume);
         if (resume is null) attachments = await PrepareAttachments(attachments, PluginEnvironment(role), token);
         var session = sessions[role];
         if (role == "chat") session.ConfigureWorldMode(Workspace.AgenticSearch);
         var interaction = resume;
-        if (interaction is null && !hiddenInput && backgroundMail is null)
+        if (interaction is null && (!hiddenInput || role == "preset") && backgroundMail is null)
+        {
             interaction = InteractiveRun.Create(session, input, modelInput, inputRole, attachments, advanceRequested, editorTurn, openUiAction);
+            if (upgrade) interaction.Plan["preset_upgrade"] = true;
+            if (hiddenInput) interaction.Plan["hidden"] = true;
+        }
         var operation = interaction is null ? null : commands.Active;
         var turn = CreateTurnInbox(role, interaction);
         session.Inbox = turn;
@@ -68,7 +161,7 @@ public sealed partial class Engine
         try
         {
             var delivery = RecordTurnInput(role, input, modelInput, inputRole, attachments, openUiAction, session, interaction, resume is not null,
-                hiddenInput, transcript);
+                hiddenInput, transcript, onReplayInput);
             if (request.Length > 0)
                 Emit(new() { ["kind"] = "message_accepted", ["request"] = request, ["chat"] = Workspace.ChatId });
             var worldBefore = Workspace.State;
@@ -85,7 +178,26 @@ public sealed partial class Engine
             RecordReplyEnd(role, transcript.Start, answer, interaction?.Reply);
             if (interaction is not null) CommitInteractiveTurn(role, interaction, operation);
             Emit(new() { ["kind"] = "completed", ["agent"] = role, ["text"] = answer }, session.SessionInfo);
-            if (role == "preset") await PublishPresetTurn(presetNameBefore);
+            if (role == "preset")
+            {
+                // A failed compatibility check must leave the editor ready for a repair
+                // message, not a saved final that fails verification forever on resume.
+                if (interaction?.Plan.GetBoolean("preset_upgrade") == true && Workspace.UpgradeRequired)
+                {
+                    try { await Workspace.VerifyUpgrade(plugins, token); }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        Emit(new() { ["kind"] = "error", ["message"] = error.Message,
+                            ["message_key"] = "preset_upgrade_detail" });
+                    }
+                }
+                await PublishPresetTurn(presetNameBefore);
+            }
+        }
+        catch (Exception error) when (interaction != null && error is not OperationCanceledException)
+        {
+            interaction.RecordFailure(error);
+            throw;
         }
         catch (Exception error) when (backgroundMail is not null)
         {
@@ -145,21 +257,22 @@ public sealed partial class Engine
             (await catalog).Preset(Workspace.PresetId, name);
             Emit(new() { ["kind"] = "library_changed", ["preset"] = Workspace.PresetId, ["presets_changed"] = true });
         }
-        EmitConfig();
+        await EmitConfig();
     }
 
     private string? RecordTurnInput(string role, string input, string modelInput, string inputRole, JsonArray attachments,
         JsonObject? openUiAction, AgentSession session, InteractiveRun? interaction, bool resuming, bool hiddenInput,
-        TurnTranscript transcript)
+        TurnTranscript transcript, Action<string>? onReplayInput)
     {
         string? delivery = interaction?.Delivery;
+        if (!resuming) interaction?.Begin();
         if (!hiddenInput)
         {
-            if (!resuming) interaction?.Begin();
             var block = interaction?.Id ?? JsonValues.NewId();
             if (!transcript.FindAcceptedInput(block))
             {
-                RecordInput(role, input, inputRole, attachments, inputRole == "user", openUiAction, consumeDraft: inputRole == "user", blockId: block);
+                RecordInput(role, input, inputRole, attachments, inputRole == "user", openUiAction,
+                    consumeDraft: inputRole == "user" && interaction?.Plan.GetBoolean("preset_upgrade") != true, blockId: block, onReplayInput: onReplayInput);
             }
             if (role is "chat" or "env" && interaction is null)
             {

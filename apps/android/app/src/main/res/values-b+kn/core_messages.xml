@@ -9,6 +9,7 @@
     <string name="core_error_prompt">ಬೆಂಬಲಿತ ಏಜೆಂಟ್ ಅನ್ನು ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ಗರಿಷ್ಠ ೧೬,೦೦೦ ಅಕ್ಷರಗಳನ್ನು ನಮೂದಿಸಿ.</string>
     <string name="core_error_empty_message">ಪಠ್ಯವನ್ನು ನಮೂದಿಸಿ ಅಥವಾ ಬೆಂಬಲಿತ ಲಗತ್ತುಗಳನ್ನು ಸೇರಿಸಿ.</string>
     <string name="core_error_copilot_unavailable">Copilot ಲಭ್ಯವಿಲ್ಲ.</string>
+    <string name="core_error_room_paused">ಇನ್ನೊಂದು ಸಂದೇಶ ಕಳುಹಿಸುವ ಮೊದಲು ರೂಮ್ ಅನ್ನು ಪುನರಾರಂಭಿಸಿ.</string>
     <string name="core_error_interaction_unavailable">ಈ ಸಂವಾದಾತ್ಮಕ ಉತ್ತರ ಈಗ ಲಭ್ಯವಿಲ್ಲ.</string>
     <string name="core_error_interaction_size">ಸಂವಾದಾತ್ಮಕ ಉತ್ತರದ ಡೇಟಾ ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ.</string>
     <string name="core_error_preset_setup">ಚಾಟ್ ಪ್ರಾರಂಭಿಸುವ ಮೊದಲು PresetAgent ಬಳಸಿ ಪೂರ್ವಸಂಯೋಜನೆಯ ಸೆಟಪ್ ಪೂರ್ಣಗೊಳಿಸಿ.</string>

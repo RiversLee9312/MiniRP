@@ -6,7 +6,12 @@ namespace MiniRP.Core;
 internal sealed partial class PluginRuntime
 {
     internal sealed record AssetContent(string MimeType, long? Length, Func<CancellationToken, IAsyncEnumerable<byte[]>> Chunks,
-        string Generation = "", string Name = "", string Text = "", bool Writable = false, string ChangeEvent = "");
+        string Generation = "", string Name = "", string Text = "", bool Writable = false, string ChangeEvent = "",
+        bool LibraryFile = false)
+    {
+        internal bool IsLibrary => LibraryFile || Name.EndsWith(".library", StringComparison.OrdinalIgnoreCase) ||
+            MimeType.Equals("application/vnd.sqlite3", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static string AssetUrl(PluginPackage package, string id) => $"{PluginUrls.Scheme}://assets/{package.PackageName}/{id}";
 
@@ -44,7 +49,8 @@ internal sealed partial class PluginRuntime
     internal JsonObject OpenPresetBackground(string url, string preset, string frame) => assets.OpenPresetBackground(url, preset, frame);
 
     internal Task<JsonObject> EditAgentAsset(string url, string publisher, string signer, JsonObject environment,
-        string method, JsonObject args, CancellationToken ct) => assets.EditAgentAsset(url, publisher, signer, environment, method, args, ct);
+        string method, JsonObject args, CancellationToken ct, Action? checkGrant = null) =>
+        assets.EditAgentAsset(url, publisher, signer, environment, method, args, ct, checkGrant);
 
     internal Func<Stream, CancellationToken, Task<JsonObject>> PrepareAssetWrite(
         string url, string publisher, string signer, JsonObject environment) => assets.PrepareAssetWrite(url, publisher, signer, environment);

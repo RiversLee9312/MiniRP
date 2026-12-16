@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 On the first run, grant the isolated test app notification permission on the device. A local model response verifies that the reply finishes after switching to the home screen and that the notification disappears. The test reports whether the system permits promotion, whether the request qualifies and whether promotion occurred. Once notifications are allowed, rerun the same flow under different system settings to compare results.
 
 On the tested ColorOS 17 device, MiniRP’s Settings → Background replies → Live updates opens the app’s notification settings. Enabling the option to show live activities in Fluid Cloud displays an ongoing reply there on the home screen. This option was initially off on the test device. Background replies still finish when it is off.
+
+## Long conversation history
+
+Run `TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader` under the device owner account. Scroll rapidly to the top twice. Verify that each pass requests only the corresponding previous page and that the first visible message keeps the same stable key after insertion. Use `TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` to check that a long local transcript opens at the latest message.
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Build both optimized APKs from `apps/android`. Only the profiling build retains the interfaces used by instrumentation. Install the app and then the test APK with `adb install -r --user 0`. On Android 12 or newer, measure a cold open after migration with 3,000 synthetic messages. Compare first-page arrival, submission of the frame containing the last message (`contentFrameMs`) and accessibility visibility (`reachedMs`) separately.
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

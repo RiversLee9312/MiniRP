@@ -57,7 +57,7 @@ _このプレイでのエージェントの応答とプラグインは、Android
 - **資料を調べる。** 人物は検索エージェントに調査を依頼できます。ツールトレースを展開すると検索先や読んだページが分かります。
 - **世界を変える。** 世界パネルで「港が停電した。次の当番まで進めて」と伝えれば、ルールに従って事実と進行が更新されます。
 - **画面を操作する。** Android とデスクトップ WebUI では返信内の OpenUI で状態の確認、フォーム入力、数値調整ができます。
-- **別の展開を試す。** スナップショットのあるメッセージから分岐し、その時点の世界とエージェント状態を引き継いで遊べます。生成中の返信はいつでも止められます。
+- **別の展開を試す。** スナップショットのあるメッセージから分岐し、その時点の世界とエージェント状態を引き継いで遊べます。生成中の返信はいつでも止められます。Android とデスクトップ WebUI では、再試行すると送信直前の状態から別の返信を生成します。番号の左右の矢印で、モデルを再度呼び出さずにこの端末の再試行結果を切り替えられます。
 
 <a id="topic-5"></a>
 
@@ -186,15 +186,15 @@ Web 検索は DeepSeek、Tavily、Exa、Brave Search、ページ取得は DeepSe
 
 デスクトップ WebUI のリサーチ設定でサービスとキーを指定します。`MINIRP_SEARCH_PROVIDER` と `MINIRP_FETCH_PROVIDER` でもサービスを選べます。キーは `MINIRP_SEARCH_API_KEY`（DeepSeek）、`MINIRP_TAVILY_API_KEY`、`MINIRP_EXA_API_KEY`、`MINIRP_BRAVE_SEARCH_API_KEY` を使います。
 
-検索・取得のキーは任意です。`real_search` は選択先が未設定、失敗、結果なしなら [Mwmbl のキー不要検索 API](https://developer.mwmbl.org/) を試します。結果がなければ BrowserAgent がローカルブラウザーで、中国本土なら百度、Bing、他地域は Google、DuckDuckGo、Bing の順に試します。各経路とも同じ結果形式を使います。既定のページ取得は API が利用できない場合にローカルブラウザーの Fetch を使います。
+検索・取得のキーは任意です。`realSearch` は選択先が未設定、失敗、結果なしなら [Mwmbl のキー不要検索 API](https://developer.mwmbl.org/) を試します。結果がなければ BrowserAgent がローカルブラウザーで、中国本土なら百度、Bing、他地域は Google、DuckDuckGo、Bing の順に試します。各経路とも同じ結果形式を使います。既定のページ取得は API が利用できない場合にローカルブラウザーの Fetch を使います。
 
 <a id="topic-11"></a>
 
 ## Web のワークフロー
 
-プリセットの `agentic_search` は既定で有効です。有効な場合 ChatAgent の `search` スキルは `search` と `open_url` で SearchAgent に委任します。EnvAgent、PresetAgent、PluginAgent にも二つだけを提供し、各スコープの検索・取得キャッシュを直接使います。無効なら ChatAgent が `search-full` で調査し、EnvAgent は世界に関する検索の指示を補えます。
+プリセットの `agentic_search` は既定で有効です。有効な場合 ChatAgent の `Search` スキルは `search` と `openUrl` で SearchAgent に委任します。EnvAgent、PresetAgent、PluginAgent にも二つだけを提供し、各スコープの検索・取得キャッシュを直接使います。無効なら ChatAgent が `search-full` で調査し、EnvAgent は世界に関する検索の指示を補えます。
 
-`real_fetch(url, backend)` は共通のツールインターフェースを使います。
+`realFetch({ url, backend })` は共通のツールインターフェースを使います。
 
 - `api` は選択したページ取得 API のみ呼びます。
 - `local` は一時 BrowserAgent を明示使用します。途切れた疑いのあるページの再取得にも使えます。
@@ -203,13 +203,13 @@ Web 検索は DeepSeek、Tavily、Exa、Brave Search、ページ取得は DeepSe
 
 API に信頼できる完全性フィールドがなければ `unknown` と記録します。ローカル収集には本文文字数の上限を設けず、原文を全量保管し、編集稿を `page/markdown` に保存します。長い内容は DB からページ単位で読みます。要約は別フィールドです。アクセス不能な埋め込みフレームには印を付け、全文取得済みと誤認しないようにします。
 
-`search-full` は `search` と `open_url` に加え、`real_search`、`real_fetch`、`virtual_search`、`cache_search_results`、`cache_page` を提供します。候補には当該ターンの `ref` と `asset_url` が付きます。`assets` で完全な Markdown や検索項目の JSON を読み、書き込み可能リソースを編集します。キャッシュは分岐やセーブから復元します。SearchAgent は `search-workflow` で結果を編集、選択して提出します。
+セッションの調査キャッシュは `api.Library.openDB(await api.Storage.getLibrary("research"))` で取得し、候補を読んで編集が許可された項目を更新できます。SearchAgent は `SearchWorkflow` で選択結果を提出します。分岐やセーブにはキャッシュのバージョンが保存されます。
 
-BrowserAgent は `browser` で現在のページを操作・収集し、取得タスクは `browser-fetch-workflow` で本文を、結果ページのタスクは `browser-search-workflow` で結果を提出します。`search-full` で設定済み API やキャッシュにもアクセスできます。ローカルページの操作は現在のブラウザータスクが行います。
+BrowserAgent は `Browser` で現在のページを操作・収集し、取得タスクは `BrowserFetchWorkflow` で本文を、結果ページのタスクは `BrowserSearchWorkflow` で結果を提出します。`search-full` で設定済み API やキャッシュにもアクセスできます。ローカルページの操作は現在のブラウザータスクが行います。
 
-エージェントは `assets` でセッションのファイルを作成・管理し、Markdown の返信にダウンロードリンクを含められます。Android の OpenUI カードも Asset 画像とダウンロードリンクに対応します。
+エージェントは `api.ContainerFS` / `api.Assets` でセッションのファイルを作成・管理し、Markdown の返信にダウンロードリンクを含められます。Android の OpenUI カードも Asset 画像とダウンロードリンクに対応します。
 
-ブラウザーツールはスナップショットの要素参照で操作対象を特定します。`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait` を使い、`capture_page` / `finish_fetch` で提出します。デスクトップは公式 Playwright MCP と C# MCP SDK、Android は WebView で同じインターフェースを実装します。ページの JavaScript は固定された収集コードだけが実行し、モデルはホスト上でコードを実行するツールを持ちません。
+ブラウザーツールはスナップショットの要素参照で操作対象を特定します。`browserNavigate`、`browserSnapshot`、`browserClick`、`browserType`、`browserPressKey`、`browserScroll`、`browserWait` を使い、`capturePage` / `finishFetch` で提出します。デスクトップは公式 Playwright MCP と C# MCP SDK、Android は WebView で同じインターフェースを実装します。ページの JavaScript は固定された収集コードだけが実行し、モデルはホスト上でコードを実行するツールを持ちません。
 
 設計の参考：[Playwright MCP](https://playwright.dev/mcp/introduction)、[スナップショットと参照](https://playwright.dev/mcp/snapshots)、[agent-browser](https://github.com/vercel-labs/agent-browser)、[browser-use](https://docs.browser-use.com/open-source/tools)、[Microsoft UFO MCP](https://microsoft.github.io/UFO/mcp/overview/)、[OpenAI computer-use ドライバー](https://developers.openai.com/api/docs/guides/tools-computer-use-sdk-drivers)。
 
@@ -219,11 +219,11 @@ BrowserAgent は `browser` で現在のページを操作・収集し、取得�
 
 ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversations/<preset>/<chat>/agents` に個別に保存します。PresetAgent のセッションと DB は `preset_sessions/<preset>` にあり、同じプリセットの全チャットで共有します。一時 BrowserAgent の DB は対象会話の `fetch` ディレクトリに置きます。
 
-ツールは `db_list`、`db_read`、`db_write`、`db_patch`、`db_delete`、`db_search` です。索引は文字列で、書き込み・削除では revision を照合し、編集は完全一致のテキスト置換で行います。検索は FTS5 trigram、短いクエリはテキスト走査で、ベクトルや RAG は使いません。ページ位置は UTF-16 オフセットで数え、Unicode 文字を途中で分割しません。
+現在のエージェントの記憶庫の URL を `api.Storage.getLibrary("memory")` で取得し、`api.Library.openDB(url)` で開いて `notes` にアクセスします。`history` の `messages` は読み取り専用です。レコードは `api.Ripgrep.search` で検索し、書き込み可能なフィールドを `api.Ripgrep.replace` で部分編集します。コミット後の変更は生成を停止しても Code Mode をリセットしても残ります。
 
-すべてのエージェントに、有用な情報を自ら記録し、古いノートを適時更新するよう指示します。`history_search` と `history_recall` で自分の会話の元メッセージを検索し、モデルコンテキストの外からも順に読めます。圧縮では、タスク、事実、参照先、DB キーの要約を更新します。バックグラウンドで作成したチェックポイントを適用すると、対象の履歴全体を要約に置き換え、その後に追加されたメッセージを残します。フォアグラウンドでの圧縮では、未処理の入力を残します。要約を適用する際は、置き換えた履歴と前のチェックポイントをアーカイブします。世界の進捗と検索キャッシュは会話ごとに分離し、分岐で該当版を復元します。
+すべてのエージェントに、有用な情報を自ら記録し、古いノートを適時更新するよう指示します。`api.Library.openDB(await api.Storage.getLibrary("history"))` で自分の会話の元メッセージを検索し、モデルコンテキストの外からも順に読めます。圧縮では、タスク、事実、参照先、DB キーの要約を更新します。バックグラウンドで作成したチェックポイントを適用すると、対象の履歴全体を要約に置き換え、その後に追加されたメッセージを残します。フォアグラウンドでの圧縮では、未処理の入力を残します。要約を適用する際は、置き換えた履歴と前のチェックポイントをアーカイブします。世界の進捗と検索キャッシュは会話ごとに分離し、分岐で該当版を復元します。
 
-すべてのエージェントが同じセッション経路でリクエストを構築し、入力を見積もり、圧縮を適用します。見積もりには実際に送信する指示、メッセージ、添付、ツール定義を含めます。プロバイダーが入力トークン数を返したら、次の要求では有効な基準を再利用し追加分だけを見積もります。圧縮、履歴の書き換え、モデル切り替えで古い基準は無効になります。PresetAgent は `inspect_preset` で現在の設定を読み、スナップショットはプリセットストレージに保持します。
+すべてのエージェントが同じセッション経路でリクエストを構築し、入力を見積もり、圧縮を適用します。見積もりには実際に送信する指示、メッセージ、添付、ツール定義を含めます。プロバイダーが入力トークン数を返したら、次の要求では有効な基準を再利用し追加分だけを見積もります。圧縮、履歴の書き換え、モデル切り替えで古い基準は無効になります。PresetAgent は `api.Storage.getContainer("preset")` → `preset.library` で現在の設定を読み、スナップショットはプリセットストレージに保持します。
 
 非同期圧縮は既定で有効です。使用量がコンテキストウィンドウの 70% に達すると、バックグラウンドでチェックポイントの作成を始めます。80% 以降は、完了したチェックポイントを適用し、その間に増えたメッセージをつなぐことができます。作成中は、既定では使用量が 95% に達するまで応答を続けます。同期・非同期とも現在の会話から分岐し、同じモデルで続行して末尾にチェックポイント生成のシステムメッセージを加えます。モデルウィンドウに入る元のメッセージ接頭部を保持し、ノートとアーカイブを読み取り専用で検索できます。生成したチェックポイントは後続のエージェントに関連する事実と正確な DB キーを示します。接頭部をキャッシュできるかはプロバイダーによります。
 
@@ -235,6 +235,9 @@ ChatAgent、EnvAgent、SearchAgent のセッションと SQLite DB は `conversa
 
 ### エクスポートとインポート
 
+- チャット名の横にあるアイコンを選ぶと、画像を変更したり初期設定に戻したりできます。通常のチャットと群像劇ルーム内の各グループチャットで個別に設定できます。初期設定ではキャラクターと同じく、名前の先頭の一文字が表示されます。
+- Android とデスクトップ WebUI の群像劇ルームでは、参加中のほかのグループチャットをバブルで確認できます。Copilot がオフなら直接返信できます。Android ではフローティング表示をオンにして、MiniRP に他のアプリの上に表示する権限を与えると、バックグラウンドでも同じ操作パネルを使えます。参加中の全グループチャットが表示され、Copilot がオンの場合は Copilot のみが表示されます。新着メッセージの通知は別に設定でき、利用には通知の許可が必要です。
+- プロモードでは、分岐の横の ⓘ で「返信の詳細」、右上から「会話の詳細」を開けます。トークン使用量はモデルへのリクエストの合計です。キャッシュ分は入力、推論分は出力に含まれます。コンテキストウィンドウには直近のリクエストの入力使用量が表示され、推定値にはその旨が示されます。
 - Android では通常・群像劇チャットの「その他」から JSONL のトランスクリプトをエクスポートできます。世界、プリセット、プラグインのサブエージェント画面のダウンロードボタンも利用できます。プラグインのサブエージェントは選択中の実行を出力します。生成中の返信やツールがあれば、完了か停止後に行います。デスクトップでは対象会話またはパネルの入力欄で `/export-transcript 文件名.jsonl` を実行します。
 - JSONL は UTF-8 です。先頭行に種類と出所、その後の各行にメッセージ、思考、ツール呼び出しと結果、カード、サブエージェント状態のいずれかを記録します。添付はファイル名とメディア型のみです。個人的な会話を含み得るため、共有前に内容を確認してください。
 - Android のチャット一覧で Room を長押しすると、その Room をエクスポートできます。群像劇の Room には全チャットが含まれます。

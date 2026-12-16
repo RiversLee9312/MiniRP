@@ -7,7 +7,7 @@ import { filesForChoice } from "./useConversationDraft.js";
 
 export function WorkspaceComposer({
   t, role, scope, draft, changeDraft, chooseFiles, connected, sending, busy, privateChat, ensembleRoom,
-  framedComposer, copilotInput, question, questionPanel, roomQuestion, sendRoomAnswer, sendCopilot, submit,
+  framedComposer, roomPaused, copilotInput, question, questionPanel, roomQuestion, sendRoomAnswer, sendCopilot, submit,
   pluginTypes, attachmentType, setAttachmentType, settings, saveSettings, run, setDialog,
   generating, professionalMode, stop,
 }) {
@@ -23,7 +23,7 @@ export function WorkspaceComposer({
     <Composer t={t} role={role} scope={scope} draft={draft.text} change={(text) => changeDraft({ ...draft, text })}
       attachments={draft.files} addFiles={chooseFiles} removeFile={(id) => changeDraft({ ...draft, files: draft.files.filter((file) => file.id !== id) })}
       generating={connected && !copilotInput && !ensembleRoom && generating} sending={sending}
-      disabled={!connected || sending || (!framedComposer && busy && !generating)}
+      disabled={!connected || sending || (ensembleRoom && roomPaused && !question && !roomQuestion) || (!framedComposer && busy && !generating)}
       delivery={framedComposer ? "user" : privateChat ? "system" : "both"}
       header={framedComposer && <CopilotPanel key={question?.id || "status"} info={questionPanel}
         answer={option => (roomQuestion ? sendRoomAnswer : sendCopilot)("", option, filesForChoice(draft.files, question?.id))} disabled={!connected || sending} t={t} />}

@@ -30,11 +30,24 @@ public sealed partial class MemoryDb : IDisposable
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         }
 
-        var vfs = OperatingSystem.IsWindows() ? "win32-longpath" : null;
-        Check(Open(NativePath(path), out _db, (readOnly ? 0x00000001 : 0x00000002 | 0x00000004) | 0x00010000, vfs));
-        BusyTimeout(_db, 5000);
-        if (readOnly || !initialize) return;
-        if (path != ":memory:")
+        try
+        {
+            var vfs = OperatingSystem.IsWindows() ? "win32-longpath" : null;
+            Check(Open(NativePath(path), out _db, (readOnly ? 0x00000001 : 0x00000002 | 0x00000004) | 0x00010000, vfs));
+            BusyTimeout(_db, 5000);
+            if (!readOnly && initialize) _fts = Initialize();
+        }
+        catch
+        {
+            // A failed constructor never reaches the caller's using statement.
+            Dispose();
+            throw;
+        }
+    }
+
+    private bool Initialize()
+    {
+        if (Path != ":memory:")
         {
             Execute("PRAGMA journal_mode=WAL");
         }
@@ -45,8 +58,7 @@ public sealed partial class MemoryDb : IDisposable
             var hasIndex = Query("SELECT 1 FROM sqlite_master WHERE name='entry_search'").Count != 0;
             if (hasIndex && Query("PRAGMA user_version")[0]["user_version"] == "1")
             {
-                _fts = true;
-                return;
+                return true;
             }
             Execute("BEGIN IMMEDIATE");
             try
@@ -59,14 +71,14 @@ public sealed partial class MemoryDb : IDisposable
                 Execute("COMMIT");
             }
             catch { Execute("ROLLBACK"); throw; }
-            _fts = true;
             if (hasIndex && int.Parse(Query("PRAGMA freelist_count")[0]["freelist_count"]) >= 256)
             {
                 Execute("VACUUM");
                 Execute("PRAGMA wal_checkpoint(TRUNCATE)");
             }
+            return true;
         }
-        catch (InvalidOperationException) { _fts = false; }
+        catch (InvalidOperationException) { return false; }
     }
 
     internal static MemoryDb ReadOnly(string path) => new(path, readOnly: true);
@@ -98,17 +110,31 @@ public sealed partial class MemoryDb : IDisposable
         }
     }
 
-    public List<Dictionary<string, string>> Query(string sql, params object?[] values)
+    public List<Dictionary<string, string>> Query(string sql, params object?[] values) => Query(default, sql, values);
+
+    // Register only while the connection lock is held. Disposal waits for a racing
+    // callback before the next statement can start or the connection can close.
+    private CancellationTokenRegistration InterruptOnCancel(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return token.UnsafeRegister(static state => Interrupt(((MemoryDb)state!)._db), this);
+    }
+
+    internal List<Dictionary<string, string>> Query(CancellationToken ct, string sql, params object?[] values)
     {
         lock (_gate)
         {
+            ct.ThrowIfCancellationRequested();
             var statement = Prepare(sql, values);
             try
             {
+                using var registration = InterruptOnCancel(ct);
+                ct.ThrowIfCancellationRequested();
                 var result = new List<Dictionary<string, string>>();
                 int step;
                 while ((step = Step(statement)) == 100)
                 {
+                    ct.ThrowIfCancellationRequested();
                     var row = new Dictionary<string, string>(StringComparer.Ordinal);
                     for (var i = 0; i < ColumnCount(statement); i++)
                     {
@@ -119,6 +145,7 @@ public sealed partial class MemoryDb : IDisposable
 
                     result.Add(row);
                 }
+                ct.ThrowIfCancellationRequested();
                 if (step != 101)
                 {
                     Check(step);
@@ -134,7 +161,7 @@ public sealed partial class MemoryDb : IDisposable
 
     public void Snapshot(string path) => Execute("VACUUM INTO ?", NativePath(path));
 
-    internal void SnapshotSession(string path)
+    internal void SnapshotSession(string path, bool branchHistory = false, bool paused = false)
     {
         lock (_gate)
         {
@@ -145,6 +172,30 @@ public sealed partial class MemoryDb : IDisposable
                 Execute("CREATE TABLE branch." + EntrySchema);
                 Execute("INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries WHERE key<>? AND key NOT GLOB '_context/execution/*'",
                     ProviderPlans.OpenCodeSessionKey);
+                if (branchHistory)
+                {
+                    // Historical receipts belong to the fork. Live workers, provider handles,
+                    // watches and subscriptions always belong to the originating session.
+                    Execute("""
+                        INSERT INTO branch.entries
+                        SELECT key, CASE
+                            WHEN key GLOB ? AND json_extract(content,'$.status')='running'
+                                THEN json_set(json_remove(content,'$.deferred'),'$.status','interrupted','$.result',?)
+                            WHEN key GLOB ? AND json_extract(content,'$.status')='running'
+                                THEN json_set(content,'$.status','interrupted')
+                            ELSE content END, revision, updated_at
+                        FROM main.entries WHERE key GLOB ? OR key GLOB ? OR key GLOB ? OR (key GLOB ? AND content<>'{}')
+                        """, AgentRun.Calls + "*", AgentRun.UncertainOutcome, AgentRun.Prefix + "runs/*", AgentRun.Calls + "*",
+                        AgentRun.Prefix + "runs/*", AgentRun.Measurements + "*", AgentRun.Prefix + "children/*");
+                    if (paused && Get(InteractiveRun.Pending) is { } pending)
+                    {
+                        var id = JsonValues.ParseObject(pending).GetString("id");
+                        Execute("""
+                            INSERT INTO branch.entries SELECT * FROM main.entries WHERE key IN (?,?,?,?)
+                            """, InteractiveRun.Pending, InteractiveRun.Pending + "/stage/" + id,
+                            InteractiveRun.Pending + "/final/" + id, AgentRun.Batch);
+                    }
+                }
             }
             finally { Execute("DETACH DATABASE branch"); }
         }
@@ -238,15 +289,15 @@ public sealed partial class MemoryDb : IDisposable
         !(key.StartsWith("_context/", StringComparison.Ordinal) || key.StartsWith("_archive/", StringComparison.Ordinal) ||
           key.StartsWith("_history/", StringComparison.Ordinal));
 
-    public JsonObject Call(string name, JsonObject args)
-    {
-        lock (_gate) return MemoryTools.Execute(this, name, args);
-    }
-
     internal bool CanSearchIndex(string prefix, bool notesOnly) =>
         _fts && (notesOnly || prefix.StartsWith(HistoryMessages, StringComparison.Ordinal) || prefix.Length > 0 && prefix[0] != '_');
 
     internal JsonObject DeleteEntry(string key, int? expectedRevision)
+    {
+        lock (_gate) return DeleteLocked(key, expectedRevision);
+    }
+
+    private JsonObject DeleteLocked(string key, int? expectedRevision)
     {
         ValidateKey(key, false);
         Execute("BEGIN IMMEDIATE");
@@ -329,6 +380,7 @@ public sealed partial class MemoryDb : IDisposable
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_close_v2")] private static partial int Close(nint db);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_busy_timeout")] private static partial int BusyTimeout(nint db, int ms);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_prepare_v2", StringMarshalling = StringMarshalling.Utf8)] private static partial int PrepareStatement(nint db, string sql, int length, out nint statement, nint tail);
+    [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_interrupt")] private static partial void Interrupt(nint db);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_step")] private static partial int Step(nint statement);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_finalize")] private static partial int FinalizeStatement(nint statement);
     [LibraryImport("e_sqlite3", EntryPoint = "sqlite3_bind_text", StringMarshalling = StringMarshalling.Utf8)] private static partial int BindText(nint statement, int index, string text, int length, nint destructor);

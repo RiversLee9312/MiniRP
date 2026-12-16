@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Pasirinkite palaikomą agentą ir įveskite iki 16 000 ženklų.</string>
     <string name="core_error_empty_message">Įveskite tekstą arba pridėkite palaikomų priedų.</string>
     <string name="core_error_copilot_unavailable">„Copilot“ nepasiekiamas.</string>
+    <string name="core_error_room_paused">Prieš siųsdami kitą žinutę, atnaujinkite kambario veiklą.</string>
     <string name="core_error_interaction_unavailable">Interaktyvus atsakymas nebepasiekiamas.</string>
     <string name="core_error_interaction_size">Interaktyvaus atsakymo duomenys per dideli.</string>
     <string name="core_error_preset_setup">Prieš pradėdami pokalbį baikite nustatyti išankstinę nuostatą naudodami „PresetAgent“.</string>

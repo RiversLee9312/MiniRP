@@ -22,13 +22,13 @@ internal fun projectCopilotState(current: ChatState, event: JSONObject): ChatSta
     val status = event.optString("status")
     val id = event.optString("status_id")
     val update = if (status.isBlank()) null else current.copilot.update?.takeIf { prior -> prior.id == id && prior.text == status }
-        ?: CopilotUpdate(id, status, event.optString("status_style") == "full", event.optInt("status_reveal_ms"),
+        ?: CopilotUpdate(id, status, event.optInt("status_reveal_ms"),
             now - event.optLong("status_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
     val preview = event.optString("preview")
     val previewId = event.optString("preview_id")
     val previewUpdate = current.copilot.previewUpdate?.takeIf { prior -> prior.id == previewId && prior.text == preview }
         ?: event.optInt("preview_reveal_ms").takeIf { duration -> duration > 0 }?.let { duration ->
-            CopilotUpdate(previewId, preview, false, duration,
+            CopilotUpdate(previewId, preview, duration,
                 now - event.optLong("preview_elapsed_ms").coerceIn(0, (now - 1).coerceAtLeast(0)))
         }
     return current.copy(copilot = CopilotState(
@@ -42,11 +42,26 @@ internal fun projectCopilotState(current: ChatState, event: JSONObject): ChatSta
     ), readinessStalled = event.optBoolean("readiness_stalled"), error = notice ?: current.error)
 }
 
+internal fun ChatState.withChatAvatar(event: JSONObject): ChatState {
+    if (!event.has("avatar")) return this
+    val scene = if (event.isNull("conversation")) "" else event.optString("conversation")
+    return withChatAvatar(BubbleTarget(event.optString("preset"), event.optString("chat"), scene), event.chatAvatarUrl())
+}
+
+internal fun ChatState.withChatAvatar(target: BubbleTarget, avatar: String): ChatState {
+    if (target.preset != preset || target.room != chatId || chatId.isBlank()) return this
+    if (target.scene.isEmpty()) return copy(chatAvatar = avatar)
+    val chats = ensembleChats ?: return this
+    if (chats.none { it.id == target.scene }) return this
+    return copy(ensembleChats = chats.map { if (it.id == target.scene) it.copy(avatar = avatar) else it })
+}
+
 internal fun projectEnsembleChat(current: ChatState, event: JSONObject, loadedBlocks: List<TraceBlock>?): ChatState {
     if (current.chatId != event.optString("chat") || current.preset != event.optString("preset")) return current
     val conversation = event.optString("conversation")
     val selectedActivity = event.optJSONArray("activity")?.objects()?.mapNotNull(::decodeEnsembleActivity)
-    return current.copy(
+    val updated = if (conversation.isEmpty()) current else current.withChatAvatar(event)
+    return updated.copy(
         ensembleChatId = conversation,
         ensembleCamera = event.optBoolean("copilot_camera"),
         ensembleBlocks = loadedBlocks.orEmpty(),
@@ -71,7 +86,10 @@ internal fun projectEnsembleChats(current: ChatState, event: JSONObject): ChatSt
     if (current.chatId != event.optString("chat") || (preset.isNotEmpty() && preset != current.preset)) return current
     return current.copy(
         ensembleChats =
-            event.getJSONArray("items").objects().map(::decodeEnsembleChat),
+            event.getJSONArray("items").objects().map(::decodeEnsembleChat).map { chat ->
+                val previous = current.ensembleChats?.find { it.id == chat.id && it.canPreview }
+                if (chat.canPreview && previous != null) chat.copy(unread = previous.unread) else chat
+            },
         ensembleGroups = event.optJSONArray("groups")?.objects()?.map(::decodeEnsembleGroup) ?: current.ensembleGroups,
         ensembleActivity = current.ensembleActivity.filterNot { active ->
             active.conversation == event.optString("removed")

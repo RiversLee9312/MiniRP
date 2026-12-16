@@ -77,18 +77,18 @@ public sealed class HookFlowTests
                     "handler":"minirp://hooks/test.source/send"}]}
                 """, """
                 globalThis.handlers = { async ping(_, api) {
-                    const output = api.hooks.source("minirp://actions/test.source/fixture");
+                    const output = api.Hooks.source("minirp://actions/test.source/fixture");
                     await output.myHook.emit({line:"from agent"});
                     for (const n of [1, 1, 2, 3]) await output.position.emit(n);
                 }, async send(_, api) {
-                    const output = api.hooks.source("minirp://actions/test.source/fixture");
+                    const output = api.Hooks.source("minirp://actions/test.source/fixture");
                     if (output.myHook.next || output.myHook.current) throw new Error("Source must be write-only");
                     try {
                         await output.myHook.emit({line: 1});
                         throw new Error("invalid event accepted");
                     } catch (e) { if (e.message === "invalid event accepted") throw e; }
                     await output.myHook.emit({line:"received"});
-                    return api.text.encode("sent");
+                    return api.Text.encode("sent");
                 }};
                 """), false);
             var subscriber = runtime.Install(PackService(root.FullName, "sink", signer,
@@ -107,27 +107,27 @@ public sealed class HookFlowTests
                     async note(event) { lines.push("static:" + event.arguments.line); },
                     async start(_, api) {
                         const url = "minirp://actions/test.source/fixture";
-                        const stub = api.actions.stub(url);
-                        try { api.hooks.source(url); throw new Error("writer granted"); }
+                        const stub = api.Actions.stub(url);
+                        try { api.Hooks.source(url); throw new Error("writer granted"); }
                         catch(e) { if (e.message === "writer granted") throw e; }
                         if (stub.onMyHook || stub.myHook.emit || stub.hooks) throw new Error("Unexpected member");
                         const peek = await stub.myHook.current();
-                        return api.text.encode(peek === undefined ? "empty" : peek.line);
+                        return api.Text.encode(peek === undefined ? "empty" : peek.line);
                     },
                     async stop(_, api) {
-                        const stub = api.actions.stub("minirp://actions/test.source/fixture");
+                        const stub = api.Actions.stub("minirp://actions/test.source/fixture");
                         const pending = stub.myHook.next();
-                        const shared = api.hooks.sharedFlow(stub.position)[Symbol.asyncIterator]();
+                        const shared = api.Hooks.sharedFlow(stub.position)[Symbol.asyncIterator]();
                         const first = shared.next();
                         await stub.ping();
                         const numbers = [(await first).value];
                         for (let i = 0; i < 3; i++) numbers.push((await shared.next()).value);
                         await shared.return();
-                        const current = api.hooks.stateFlow(stub.position);
+                        const current = api.Hooks.stateFlow(stub.position);
                         for await (const value of current) { numbers.push(value); break; }
-                        return api.text.encode(JSON.stringify([(await pending).line, ...numbers]));
+                        return api.Text.encode(JSON.stringify([(await pending).line, ...numbers]));
                     },
-                    async status(_, api) { return api.text.encode(lines.join(",")); }
+                    async status(_, api) { return api.Text.encode(lines.join(",")); }
                 };
                 """, dir => File.Move(Path.Combine(dir, "index.js"), Path.Combine(dir, "index.ts"))), false);
             foreach (var id in new[] { "broken", "blocked" })
@@ -139,7 +139,7 @@ public sealed class HookFlowTests
                      "skills":[{"name":"receive","description":"Consume lines.","access":{"plugins":["same-signer"]}}]}
                     """, id == "broken"
                     ? "globalThis.handlers = {async receive(){throw new Error('subscriber failure')}};"
-                    : "globalThis.handlers = {async receive(_, api){await api.harness.generate({text:'hold'})}};"), false);
+                    : "globalThis.handlers = {async receive(_, api){await api.Sessions.generate({text:'hold'})}};"), false);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var preset = WorkspaceIds.New();
             async Task<string> Read(PluginPackage package, string name, string? scope = null)
@@ -164,9 +164,9 @@ public sealed class HookFlowTests
             runtime.SetScope("blocked", PluginScope.Include(WorkspaceIds.New()));
             runtime.SetScope("broken", PluginScope.Include(WorkspaceIds.New()));
             Assert.AreEqual("""["from agent",1,1,2,3,3]""", await Read(subscriber, "stop"));
-            var turn = new AgentSkill.Turn(runtime.Skills("chat", new() { ["preset"] = preset }), ["source-notices"]);
+            var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", new() { ["preset"] = preset }), ["minirp://skills/test.source/notices"]);
             var result = await CodeMode.Run(port, """
-                const client = actions.stub((await inspect_skill("source-notices")).service)
+                const client = api.Actions.stub((await api.Skills.inspect("minirp://skills/test.source/notices")).service)
                 const pending = client.myHook.next()
                 await client.ping()
                 return (await pending).line

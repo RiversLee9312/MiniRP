@@ -1,0 +1,127 @@
+.dialog-actions:empty, .message > .message-actions:empty { display: none; }
+.usage-dialog > .dialog-content { grid-template-columns: minmax(0, 1fr); }
+.usage-report {
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--label);
+  user-select: text;
+}
+.usage-report :is(dl, dd) { margin: 0; }
+.usage-report time { margin-inline: 6px; color: var(--variant); }
+.usage-report :is(h3, dt) { font-size: var(--label); font-weight: 550; }
+.usage-tokens {
+  display: grid;
+  gap: 3px;
+  color: var(--on-primary-container);
+}
+.usage-total, .usage-tokens dl > div {
+  padding: 12px 18px;
+  background: var(--primary-container);
+  border-radius: 5px;
+}
+.usage-total {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  border-start-start-radius: var(--radius-extra);
+  border-start-end-radius: var(--radius-extra);
+}
+.usage-total strong { font-size: var(--headline); line-height: 1.25; font-weight: 675; }
+.usage-tokens dl { display: flex; gap: 3px; }
+.usage-tokens dl > div {
+  min-inline-size: 0;
+  flex: 1;
+  padding-block: 14px;
+  background: var(--surface);
+  color: var(--on-surface);
+}
+.usage-tokens dl > div:first-child { border-end-start-radius: var(--radius-extra); }
+.usage-tokens dl > div:last-child { border-end-end-radius: var(--radius-extra); }
+.usage-tokens dd:first-of-type { color: var(--primary); font-size: var(--title); font-weight: 650; }
+.usage-tokens dt:nth-of-type(2), .usage-tokens dd:nth-of-type(2) { color: var(--variant); font-size: var(--label-small); }
+.usage-tokens dt:nth-of-type(2) { margin-block-start: 6px; }
+.usage-tokens dd:nth-of-type(2) { font-weight: 600; }
+.usage-tokens p { margin: 4px 8px 0; color: var(--variant); }
+.usage-unavailable { color: var(--variant); margin-inline: 6px; }
+.usage-context {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  border-radius: var(--radius-large);
+  color: var(--on-secondary-container);
+  background: var(--secondary-container);
+  padding: 16px;
+}
+.usage-dial {
+  display: grid;
+  place-items: center;
+  inline-size: 5.25rem;
+  font-weight: 675;
+  font-size: 1rem;
+  color: var(--primary);
+}
+.usage-dial > * { grid-area: 1 / 1; }
+.usage-dial bdi { font-size: .875em; }
+.usage-dial svg { inline-size: 100%; transform: rotate(-90deg); }
+.usage-dial:dir(rtl) svg { transform: scaleX(-1) rotate(-90deg); }
+.usage-dial circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+.usage-dial circle:first-child { opacity: .15; }
+.usage-context > div:last-child { flex: 1 1 8rem; }
+.usage-window { font-size: 1rem; text-align: match-parent; }
+.usage-window strong { font-size: var(--title); }
+.usage-context span { font-size: var(--label-small); }
+.usage-estimate {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--variant);
+}
+.usage-rows {
+  padding: 6px 16px;
+  border-radius: var(--radius-large);
+  background: var(--surface);
+}
+.usage-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 8px;
+}
+.usage-rows > div + div { border-block-start: 1px solid var(--outline-variant); }
+.usage-rows dt { color: var(--variant); }
+.usage-rows dd { max-inline-size: 65%; text-align: end; font-weight: 600; }
+.usage-error { text-align: center; }
+.usage-error p { color: var(--error); }
+@media (width < 400px) {
+  .usage-context { padding: 12px; gap: 12px; }
+  .usage-context > div:last-child { flex-basis: 6.5rem; }
+  .usage-dial { inline-size: 4.5rem; font-size: .875rem; }
+  .usage-window { font-size: var(--label); }
+  .usage-window strong { font-size: 1rem; }
+  .usage-total, .usage-tokens dl > div { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal.usage-dialog[open] { transition: transform var(--surface-motion); }
+  .usage-report > * { animation: usage-reveal var(--surface-motion-fast) backwards; }
+  .usage-context { animation-delay: 50ms; }
+  .usage-rows { animation-delay: 90ms; }
+  .usage-arc { animation: usage-fill 650ms cubic-bezier(.2, 0, 0, 1) 100ms backwards; }
+  @keyframes usage-reveal { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes usage-fill { from { stroke-dashoffset: 1; } }
+}
+@media (forced-colors: active) {
+  .usage-total, .usage-tokens dl > div, .usage-context, .usage-rows { border: 1px solid CanvasText; }
+  .usage-dial circle { stroke: CanvasText; }
+}

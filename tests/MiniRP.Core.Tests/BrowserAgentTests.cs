@@ -7,6 +7,34 @@ namespace MiniRP.Core.Tests;
 public sealed class BrowserAgentTests
 {
     [TestMethod]
+    public void BrowserContractsDistinguishMissingFieldsFromMalformedInputAndKeepTraceAliases()
+    {
+        Assert.IsNull(BrowserSkill.MethodBrowserWait.ReadInput(new()).Seconds);
+        Assert.AreEqual(3, BrowserSkill.MethodBrowserWait.ReadInput(new() { ["seconds"] = 3 }).Seconds);
+        Assert.ThrowsExactly<ToolFailure>(() => BrowserSkill.MethodBrowserWait.ReadInput(new() { ["seconds"] = 1.5 }));
+        Assert.ThrowsExactly<ToolFailure>(() => BrowserSkill.MethodBrowserClick.ReadInput(new()));
+        Assert.ThrowsExactly<ToolFailure>(() => BrowserSkill.MethodBrowserType.ReadInput(
+            new() { ["ref"] = "a", ["text"] = "abc", ["submit"] = 1 }));
+        Assert.AreEqual(false, BrowserSkill.MethodBrowserType.ReadInput(
+            new() { ["ref"] = "a", ["text"] = "abc", ["submit"] = false }).Submit);
+        Assert.ThrowsExactly<ToolFailure>(() => BrowserSearchWorkflowSkill.MethodFinishSearch.ReadInput(
+            new() { ["results"] = new JsonArray(new JsonObject { ["url"] = "https://example.com" }) }));
+        Assert.ThrowsExactly<ToolFailure>(() => BrowserFetchWorkflowSkill.MethodFinishFetch.ReadInput(
+            new() { ["content_key"] = "legacy" }));
+        Assert.IsNull(SearchWorkflowSkill.MethodSubmitSearchResults.ReadInput(new()).Refs);
+        Assert.IsEmpty(SearchWorkflowSkill.MethodSubmitSearchResults.ReadInput(new() { ["refs"] = new JsonArray() }).Refs!);
+        Assert.ThrowsExactly<ToolFailure>(() => SearchWorkflowSkill.MethodSubmitSearchResults.ReadInput(
+            new() { ["refs"] = new JsonArray(1) }));
+        foreach (var (legacy, current) in new[] { ("capture_page", "capturePage"), ("finish_search", "finishSearch"),
+            ("submit_page", "submitPage"), ("browser_navigate", "browserNavigate") })
+        {
+            Assert.AreEqual(current, BuiltInSkillIds.Tool(legacy));
+            Assert.IsNotNull(BuiltInToolCards.Title(legacy, "zh-Hans"));
+            Assert.AreEqual(BuiltInToolCards.Title(current, "en"), BuiltInToolCards.Title(legacy, "en"));
+        }
+    }
+
+    [TestMethod]
     public async Task BrowserAgentCanPreciselyEditMarkdownAndReturnFullBody()
     {
         var round = 0;
@@ -35,10 +63,10 @@ public sealed class BrowserAgentTests
             }
             var (name, args) = round++ switch
             {
-                0 => ("browser_navigate", new JsonObject { ["url"] = "https://example.com" }),
-                1 => ("capture_page", new JsonObject()),
-                2 => ("db_patch", new JsonObject { ["key"] = "page/markdown", ["old_string"] = "Navigation\n", ["new_string"] = "" }),
-                _ => ("finish_fetch", new JsonObject { ["content_key"] = "page/markdown", ["summary"] = "Summary", ["complete"] = true })
+                0 => ("browserNavigate", new JsonObject { ["url"] = "https://example.com" }),
+                1 => ("capturePage", new JsonObject()),
+                2 => ("exec", new JsonObject { ["code"] = "const u=await api.Storage.getLibrary('memory'); const d=await api.Library.openDB(u); const t=d.transaction('notes','readwrite'); const x=await t.store.get('page/markdown'); x.content=x.content.replace('Navigation\\n',''); await t.store.put(x,'page/markdown'); await t.done; await d.close();" }),
+                _ => ("finishFetch", new JsonObject { ["contentKey"] = "page/markdown", ["summary"] = "Summary", ["complete"] = true })
             };
             var call = ExtensionTestFixtures.CodeCall(name, args, JsonValues.ParseObject(request.GetString("body")));
             var message = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } }) };

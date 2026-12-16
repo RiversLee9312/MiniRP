@@ -28,6 +28,8 @@ public sealed partial class MemoryDb
             var statement = Prepare(sql, values);
             try
             {
+                using var registration = InterruptOnCancel(ct);
+                ct.ThrowIfCancellationRequested();
                 int step;
                 while ((step = Step(statement)) == 100)
                 {
@@ -38,6 +40,7 @@ public sealed partial class MemoryDb
                     var data = new ReadOnlySpan<byte>((void*)ColumnBlob(statement, 1), ColumnBytes(statement, 1));
                     visit(key, data, binary);
                 }
+                ct.ThrowIfCancellationRequested();
                 if (step != 101) Check(step);
             }
             finally { FinalizeStatement(statement); }

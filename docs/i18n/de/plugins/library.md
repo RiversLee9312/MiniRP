@@ -1,47 +1,50 @@
 # Libraries und Containerdateien
 
-Jede Library ist eine eigene SQLite-Datei. Dokumentation und Vorlagen in signierten Paketen verwenden `application/vnd.sqlite3`. Ein Plugin kann einen lesbaren AssetURL an `api.library.open(url)` übergeben und erhält einen schreibgeschützten Snapshot. Paketvorlagen stehen im Datensatz `root` des Speichers `template`. Rufe nach dem Lesen `await db.close()` auf. Versionsupdates und Schreibtransaktionen erfordern ein beschreibbares Dateihandle.
+Jede Library ist eine eigene SQLite-Datei. Dokumentation und Vorlagen in signierten Paketen verwenden `application/vnd.sqlite3`. Ein Plugin kann einen lesbaren AssetURL an `api.Library.openDB(url)` übergeben und erhält einen schreibgeschützten Snapshot. Paketvorlagen stehen im Datensatz `root` des Speichers `template`. Rufe nach dem Lesen `await db.close()` auf. Versionsupdates und Schreibtransaktionen erfordern ein beschreibbares Dateihandle.
 
-Das Beispiel speichert mit Promises und einem Transaktions-Callback einen Datensatz im privaten Plugin-Verzeichnis. Objektspeicher und Indizes können nur bei einem Versionsupdate über `upgrade` angelegt oder gelöscht werden. Wirft der Transaktions-Callback eine Ausnahme, wird die Transaktion zurückgerollt. Eine normale Rückgabe bestätigt die Transaktion.
+Das Beispiel speichert einen Datensatz im privaten Plugin-Verzeichnis. Objektspeicher und Indizes lassen sich nur bei einem Versionsupgrade über `upgrade` anlegen oder löschen. `db.transaction` gibt die Transaktion synchron zurück; nach den Operationen bestätigt `await tx.done` den automatischen Commit. Mit `tx.abort()` wird ausdrücklich zurückgerollt.
 
 ```ts
 async function remember(api: MiniRPApi) {
-    const root = await api.storage.plugin()
-    const file = await api.containerFS.getFile(root, "notes.library", { create: true })
-    const asset = await api.containerFS.open(file, ["read", "write"])
+    const root = await api.Storage.getContainer("plugin")
+    const file = await api.ContainerFS.getFile(root, "notes.library", { create: true })
+    const asset = await api.ContainerFS.open(file, ["read", "write"])
     try {
-        const db = await api.library.open(asset, {
-            version: 1,
+        const db = await api.Library.openDB(asset, 1, {
             async upgrade(tx) {
                 const store = await tx.createObjectStore("notes", { keyPath: "id" })
                 await store.createIndex("title", "title", { unique: true })
             }
         })
         try {
-            return await db.transaction("notes", "readwrite", async tx => {
-                const notes = tx.objectStore("notes")
-                await notes.put({ id: "today", title: "Nachthimmel", body: "Der erste Stern" })
-                return await notes.search("erste")
-            })
+            const tx = db.transaction("notes", "readwrite")
+            const notes = tx.store
+            await notes.put({ id: "today", title: "Nachthimmel", body: "Der erste Stern" })
+            const results = await notes.search("erste")
+            await tx.done
+            return results
         } finally { await db.close() }
-    } finally { await api.containerFS.close(asset) }
+    } finally { await api.ContainerFS.close(asset) }
 }
 ```
 
-- Ein `ContainerURL` identifiziert einen Speichercontainer, ein `FileURL` eine Datei. Beide gehören dem ursprünglichen Eigentümer. Paketname und Signaturzertifikat identifizieren gemeinsam ein Plugin.
-- `containerFS.open` öffnet standardmäßig nur zum Lesen. Solange ein Schreibhandle offen ist, kann kein weiteres Lese- oder Schreibhandle diese Datei öffnen. Am Ende des Aufrufs gibt der Host verbleibende Handles frei und bricht unbestätigte Transaktionen ab.
-- `assets.open` liefert einen Byte-Stream. `assets.write` akzeptiert Blob, ArrayBuffer, Uint8Array oder einen Byte-Stream und ersetzt die Datei nach Abschluss atomar. Schreibe nicht direkt in die Datei, solange die Datenbank geöffnet ist.
-- Teile eine Ressource mit einem anderen Plugin über den von `assets.grant(asset, packageName, ["read"])` zurückgegebenen URL. Die Freigabe gilt ausschließlich in der Vorlage, in der sie ausgestellt wurde. Bei jedem Zugriff prüft der Host Signaturidentität, Aktivierungsstatus und Vorlagenbereich des ursprünglichen Eigentümers, der vermittelnden Berechtigten und des Empfängers. Zum Weiterdelegieren brauchst du `ownership` und jedes einzelne weitergegebene Recht. Ein Widerruf entzieht auch nachgelagerte Freigaben. Schließe Schreibhandles, bevor du den Empfänger benachrichtigst.
-- `store.openCursor(range, direction)` gibt einen asynchronen Iterator zurück. Indizes unterstützen `unique` und `multiEntry`. FTS5 indiziert Zeichenkettenfelder automatisch. Abfragen unter drei Zeichen verwenden die Kurztextsuche. Gib bei Vektorindizes `dimensions` ausdrücklich an und nutze `index.nearest(vector, limit)` für eine exakte Suche nach Kosinusähnlichkeit.
+- Ein `ContainerURL` identifiziert einen Speichercontainer, ein `PathURL` eine Datei oder ein Verzeichnis. Beide gehören dem ursprünglichen Eigentümer. Paketname und Signaturzertifikat identifizieren gemeinsam ein Plugin.
+- `getDirectory(container, "")` gibt die PathURL des Wurzelverzeichnisses zurück; `stat(path)` prüft Dateien und Verzeichnisse. `rename(path, newName)` benennt im selben Verzeichnis um und folgt den Sperr- und Konfliktregeln von `move`. Wurzelverzeichnisse und verwaltete Dateien sind nicht umbenennbar.
+- `api.ContainerFS.open` öffnet standardmäßig nur zum Lesen. Solange ein Schreibhandle offen ist, kann kein weiteres Lese- oder Schreibhandle diese Datei öffnen. Am Ende des Aufrufs gibt der Host verbleibende Handles frei und bricht unbestätigte Transaktionen ab.
+- `api.Assets.open` liefert einen Byte-Stream. `api.Assets.write` akzeptiert Blob, ArrayBuffer, Uint8Array oder einen Byte-Stream und ersetzt die Datei nach Abschluss atomar. Schreibe nicht direkt in die Datei, solange die Datenbank geöffnet ist.
+- Teile eine Ressource mit einem anderen Plugin über den von `api.Assets.grant(asset, packageName, ["read"])` zurückgegebenen URL. Die Freigabe gilt ausschließlich in der Vorlage, in der sie ausgestellt wurde. Bei jedem Zugriff prüft der Host Signaturidentität, Aktivierungsstatus und Vorlagenbereich des ursprünglichen Eigentümers, der vermittelnden Berechtigten und des Empfängers. Zum Weiterdelegieren brauchst du `ownership` und jedes einzelne weitergegebene Recht. Ein Widerruf entzieht auch nachgelagerte Freigaben. Schließe Schreibhandles, bevor du den Empfänger benachrichtigst.
+- `store.iterate(range, direction)` gibt einen asynchronen Iterator zurück. Indizes unterstützen `unique` und `multiEntry`. FTS5 indiziert Zeichenkettenfelder automatisch. Abfragen unter drei Zeichen verwenden die Kurztextsuche. Gib bei Vektorindizes `dimensions` ausdrücklich an und nutze `index.nearest(vector, limit)` für eine exakte Suche nach Kosinusähnlichkeit.
+- Zum Löschen in einer Lese- und Schreibtransaktion dient `for await (const row of store.iterate()) await store.delete(row.primaryKey)`. Der Indexcursor setzt die Suche anhand von Index- und Primärschlüssel fort. Nach dem Löschen der aktuellen Zeile wird die nächste nicht übersprungen. Verschiebt eine Änderung des Indexschlüssels die Zeile in den noch ungelesenen Bereich, kann sie erneut erscheinen.
 
 ## Text-Embeddings und Vektorindizes
 
-Wähle in den Modelleinstellungen einen eigenen OpenAI-kompatiblen Anbieter und ein eigenes Modell für Text-Embeddings. Die Funktion ist standardmäßig aus, und beide Zuweisungsmodi teilen dieselbe Einstellung. Nur ein ausdrücklicher Aufruf sendet den angegebenen Text an den Anbieter. Plugins benötigen die Berechtigung `model`. Agents verwenden `await skills.library.embed({text})`.
+Wähle in den Modelleinstellungen einen eigenen OpenAI-kompatiblen Anbieter und ein eigenes Modell für Text-Embeddings. Die Funktion ist standardmäßig aus, und beide Zuweisungsmodi teilen dieselbe Einstellung. Nur ein ausdrücklicher Aufruf sendet den angegebenen Text an den Anbieter. Plugins benötigen die Berechtigung `model`. Agents verwenden `await api.Library.embed(text)`.
 
 ```ts
-const vector = await api.library.embed("Gezeiten im Hafen")
-const results = await db.transaction("notes", "readonly", tx =>
-    tx.objectStore("notes").index("similarity").nearest(vector, 5))
+const vector = await api.Library.embed("Gezeiten im Hafen")
+const tx = db.transaction("notes", "readonly")
+const results = await tx.store.index("similarity").nearest(vector, 5)
+await tx.done
 ```
 
 Lege den Index in einer Upgrade-Transaktion mit `store.createIndex("similarity", "vector", {dimensions: vector.length})` an und befülle in jedem Datensatz das Feld `vector`. Warte auf Netzwerkanfragen für Embeddings außerhalb der Transaktion. Erzeuge nach einem Modellwechsel die Vektoren vorhandener Datensätze neu und nutze dasselbe Modell für die Suche.
@@ -50,16 +53,19 @@ Lege den Index in einer Upgrade-Transaktion mit `store.createIndex("similarity",
 
 Ein signiertes Plugin mit `workspace.execute` kann während eines Action-Aufrufs eines Agents mit Arbeitscontainer auf diesen Container zugreifen. Die Berechtigung umfasst das gesamte Linux-Arbeitsverzeichnis und die Ausführung von Befehlen. Gewähre sie nur vertrauenswürdigen Plugins. Vorschauen, gewöhnliche Hintergrundbenachrichtigungen und Sitzungen ohne Arbeitscontainer können keine Befehle ausführen. Auch der ContainerURL eines privaten Plugin-Speichers eignet sich nicht dafür.
 
+Der Host wählt den Arbeitsbereich für den aktuellen Aufruf. Plugins und Agenten übergeben ein Objekt mit `command` sowie optional `seconds`, `memoryMiB` und `async`. Synchrone Ergebnisse enthalten `exitCode` und `output`. Hintergrundaufträge liefern `status`, `dbKey` und `assetUrl`. Nur Dateizugriffe benötigen eine ContainerURL.
+
 ```ts
-const workspace = await api.storage.workspace()
-await api.workspace.shell(workspace, "printf ready > status", { seconds: 10 })
-const file = await api.containerFS.getFile(workspace, "status")
-const asset = await api.containerFS.open(file, ["read", "write"])
+const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })
+if (result.exitCode !== 0) throw new Error(result.error ?? result.output)
+const workspace = await api.Storage.getContainer("workspace")
+const file = await api.ContainerFS.getFile(workspace, "status")
+const asset = await api.ContainerFS.open(file, ["read", "write"])
 try {
-    const {text} = await api.text.read(asset)
-    if (text === "ready") await api.assets.write(asset, await api.text.encode("done"))
+    const {text} = await api.Text.read(asset)
+    if (text === "ready") await api.Assets.write(asset, await api.Text.encode("done"))
 } finally {
-    await api.containerFS.close(asset)
+    await api.ContainerFS.close(asset)
 }
 ```
 

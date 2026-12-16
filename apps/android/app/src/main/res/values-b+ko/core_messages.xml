@@ -9,6 +9,7 @@
     <string name="core_error_prompt">지원되는 에이전트를 선택하고 최대 16,000자까지 입력하세요.</string>
     <string name="core_error_empty_message">텍스트를 입력하거나 지원되는 첨부 파일을 추가하세요.</string>
     <string name="core_error_copilot_unavailable">Copilot을 사용할 수 없습니다.</string>
+    <string name="core_error_room_paused">다른 메시지를 보내기 전에 방을 재개하세요.</string>
     <string name="core_error_interaction_unavailable">이 대화형 답장을 더 이상 사용할 수 없습니다.</string>
     <string name="core_error_interaction_size">대화형 답장의 데이터가 너무 큽니다.</string>
     <string name="core_error_preset_setup">채팅을 시작하기 전에 PresetAgent로 프리셋 설정을 마치세요.</string>

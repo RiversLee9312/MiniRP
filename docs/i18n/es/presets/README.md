@@ -11,3 +11,7 @@ Al elegir «Crear escenario», PresetAgent pregunta a qué le gustaría jugar. P
 - [Modos de conversación y salas](modes.md) compara el personaje único, el elenco y el juego de mesa.
 - [Búsqueda delegada](search.md) explica las dos formas de repartir el trabajo y las instrucciones de búsqueda de cada agente.
 - [Mundo y complementos](workflows.md) combina conversaciones, eventos, reglas y tarjetas de estado para crear una experiencia completa.
+
+- [Crea un escenario con el jugador](preset-creation.md)
+
+- [Escribe diálogos naturales para el juego de rol](roleplay-dialogue.md)

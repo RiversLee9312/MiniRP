@@ -26,3 +26,5 @@ Agenten teilen die Sitzungs- und Werkzeuglaufzeit von HarnessCore. Die UI tausch
 Unter Android hält ein ViewModel den UI-Zustand, den Compose lebenszyklusbewusst beobachtet. Stabile Nachrichten- und Markdown-Blockschlüssel verankern die Liste. Paging 3 lädt den Drawer schrittweise aus SQLite. Navigation Compose nutzt typisierte Routen. AndroidX und Material 3 verarbeiten Zurück-Gesten.
 
 [.gitignore](../../../../.gitignore) schließt lokale Daten, Anhänge, Plugin-Pakete, Zertifikate und Build-Produkte aus. SDK- und Beispielquellen, Abhängigkeitssperren und Build-Konfiguration sind versioniert.
+
+Die [Migration des Arbeitsbereichs](workspace-identifiers.md) beschreibt Raumdateien, die Konvertierung alter JSON-Dateien und Sicherungskopien. Die [Laufzeitpfade](runtime.md) erläutern das automatische Nachladen älterer Nachrichten in Android und WebUI.

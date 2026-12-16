@@ -11,15 +11,15 @@ public sealed partial class AgentSession
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly SemaphoreSlim turns = new(1, 1);
 
-    public Task<JsonObject> Run(string system, string input, AgentSkill skill, CancellationToken ct, Func<bool>? submitted = null, IReadOnlySet<string>? terminalTools = null, JsonArray? attachments = null, string? historyInput = null, Func<string?>? historySubmission = null, string inputRole = "user", string? reference = null, bool privateInput = false, string? inputId = null) =>
-        RunTurn(system, input, [skill], ct, submitted, terminalTools, attachments, historyInput, historySubmission,
+    public Task<JsonObject> Run(string system, string input, AgentSkill skill, CancellationToken ct, Func<bool>? submitted = null, JsonArray? attachments = null, string? historyInput = null, Func<string?>? historySubmission = null, string inputRole = "user", string? reference = null, bool privateInput = false, string? inputId = null) =>
+        RunTurn(system, input, [skill], ct, submitted, attachments, historyInput, historySubmission,
             inputRole, reference, privateInput, inputId: inputId);
 
     internal Task<JsonObject> Run(string system, string input, CancellationToken ct, bool privateInput = false) =>
-        RunTurn(system, input, [], ct, null, null, null, null, null, "user", null, privateInput);
+        RunTurn(system, input, [], ct, privateInput: privateInput);
 
     internal async Task<JsonObject> RunTurn(string system, string input, IReadOnlyList<AgentSkill> taskSkills, CancellationToken ct,
-        Func<bool>? submitted = null, IReadOnlySet<string>? terminalTools = null, JsonArray? attachments = null,
+        Func<bool>? submitted = null, JsonArray? attachments = null,
         string? historyInput = null, Func<string?>? historySubmission = null, string inputRole = "user", string? reference = null, bool privateInput = false,
         bool checkpointBranch = false, Func<bool>? finishAfterTool = null, bool taskSkillsOnly = false, string? inputId = null)
     {
@@ -57,7 +57,32 @@ public sealed partial class AgentSession
                 }
                 var interaction = InteractiveRun.For(this);
                 if (interaction is not null) message[InteractiveRun.MessageKey] = interaction.Id;
-                var run = ActiveRun = new AgentRun(this, RequestedRunId, checkpointBranch ? null : message, inputId);
+                var published = interaction is { Resuming: true } ? interaction.ReadFinal() : null;
+                (JsonObject?, string?) SelectInput()
+                {
+                    if (published is null && interaction is { Resuming: true, InputDelivered: true })
+                    {
+                        // A real queued user message can continue the turn itself. Only take
+                        // the first notification so earlier plugin deliveries stay in order.
+                        var next = PendingSteers().FirstOrDefault();
+                        if (next.Input is { } queued && queued.GetString(InteractiveRun.MessageKey) == interaction.Id &&
+                            queued.GetString("role") == "user" && !queued.GetBoolean("_harness_hidden"))
+                        {
+                            inputId = next.Id;
+                            message = queued;
+                            if (profile.InlineMedia && message.GetArray("attachments").Count > 0)
+                                message["_harness_asset"] = true;
+                        }
+                        else
+                        {
+                            message = new JsonObject { ["role"] = "user", ["_harness_hidden"] = true,
+                                [InteractiveRun.MessageKey] = interaction.Id,
+                                ["content"] = "Continue the interrupted task from the conversation and the recorded tool results." };
+                        }
+                    }
+                    return (checkpointBranch || published != null ? null : message, inputId);
+                }
+                var run = ActiveRun = new AgentRun(this, RequestedRunId, SelectInput);
                 void WakeOnHook(string preset, string url)
                 {
                     if (HookPreset() == preset && Db.Get(AgentRun.ExternalPrefix + url) is not null) Inbox?.SignalInput();
@@ -66,9 +91,9 @@ public sealed partial class AgentSession
                 var status = "failed";
                 try
                 {
+                    using var executionScope = run.Execution.Enter(ct);
                     model.Port.RunStateChanged?.Invoke(run, "running");
-                    var result = interaction is { Resuming: true } && interaction.ReadFinal() is { } final ? final
-                        : await RunTurnCore(system, message, taskSkills, ct, submitted, terminalTools, historyInput,
+                    var result = published ?? await RunTurnCore(system, message, taskSkills, ct, submitted, historyInput,
                             historySubmission, reference, checkpointBranch, finishAfterTool, taskSkillsOnly, inputId, interaction);
                     status = "completed";
                     return result;

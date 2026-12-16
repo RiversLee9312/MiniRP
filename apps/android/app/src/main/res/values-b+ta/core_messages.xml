@@ -9,6 +9,7 @@
     <string name="core_error_prompt">ஆதரிக்கப்படும் முகவரைத் தேர்ந்தெடுத்து, அதிகபட்சம் 16,000 எழுத்துகளை உள்ளிடவும்.</string>
     <string name="core_error_empty_message">உரையை உள்ளிடவும் அல்லது ஆதரிக்கப்படும் இணைப்புகளைச் சேர்க்கவும்.</string>
     <string name="core_error_copilot_unavailable">Copilot கிடைக்கவில்லை.</string>
+    <string name="core_error_room_paused">மற்றொரு செய்தியை அனுப்பும் முன் அறையை மீண்டும் தொடங்கவும்.</string>
     <string name="core_error_interaction_unavailable">ஊடாடும் பதில் இனி கிடைக்காது.</string>
     <string name="core_error_interaction_size">ஊடாடும் பதிலின் தரவு மிகவும் பெரியது.</string>
     <string name="core_error_preset_setup">அரட்டையைத் தொடங்கும் முன் PresetAgent மூலம் முன்னமைவை அமைத்து முடியுங்கள்.</string>

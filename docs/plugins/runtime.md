@@ -5,7 +5,7 @@
 内置的 `base` 插件随 MiniRP 发布，提供应用设置、预设创建引导和开源许可证页。
 
 - 启动时宿主加载已安装包，验证签名，随后向启用的插件投递 `app.ready`。内置插件随应用发布，拥有保留身份。启用的插件在手动安装、更新或由 PluginAgent 部署后收到 `plugin.enabled`，重新启用时也会收到该事件。如果当前预设在允许的范围内，事件会使用它的上下文。限定预设的插件没有匹配上下文时，宿主会使用一个允许的预设。作用域为空时，启用事件可以运行，但无法访问工作区。停用、更新和卸载都会取消旧实例的调用、关闭它的 Asset 句柄并拒绝它仍在排队的 Harness 写入。已提交的数据按包名和证书指纹保留。停用状态由宿主持久化，签名包仍可导出。当前没有卸载 Hook。
-- 每个已加载插件按需创建一个 V8 isolate。入口脚本每次 isolate 初始化执行一次，定义 `globalThis.handlers`。同一 isolate 内可以复用全局缓存和内存状态，升级、卸载、应用退出或 isolate 因异常重建时会丢失它们。
+- 每个已加载插件按需创建一个 V8 isolate。入口脚本每次 isolate 初始化执行一次，用 `globalThis.services` 注册服务，用 `globalThis.handlers` 注册本包处理器。使用方法或处理器收到的 `api`，不要把它存在全局变量里。两个调用可能在等待异步操作时交错，身份、作用域和资源授权都属于当前调用。同一 isolate 内可以复用全局缓存和内存状态，升级、卸载、应用退出或 isolate 因异常重建时会丢失它们。
 - 每个插件有独立且有界的事件队列。普通 Hook 和 Actions 按入队顺序运行。技能工具、附件处理和动态资源由各自的调用方等待，可以在同一 isolate 内和普通 Hook 交错执行。每次调用拥有自己的参数、环境和待完成 Promise。单次 V8 执行仍是单线程，两个调用可在 `await` 边界交错。
 - V8 步骤和宿主 I/O 在后台运行。一个插件等待模型、文件选择或网络时，别的插件照常接收事件。动态资源在首次拉取时执行。打开的 Asset 句柄 5 分钟后过期。单次 V8 步骤和 JS 清理均有 2 秒执行限制。取消宿主 I/O 后，宿主会清理对应调用。同一个 isolate 上的 V8 执行如果被中断、超时或未能完成清理，宿主会关闭它并在下一次调用时重新加载入口脚本。独立 isolate 继续运行。队列容量为 128，宿主流式事件在队列满时可能被丢弃，Actions 有明确的接受回执。
 - JavaScript 基线是 ECMAScript 2022，宿主提供 WHATWG Streams。可以用原生 `Uint8Array`、`ArrayBuffer`、`DataView` 和 Promise。运行环境是内嵌 V8，可用能力以本文所列为准。HTTP、文件选择、模型和持久化通过各自的宿主 API 完成。
@@ -28,7 +28,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 ## 清单
 
-`manifest.library` 位于 ZIP 根目录，UTF-8 编码，只读，由包签名覆盖。完整示例见 [示例清单](../../examples/stream-assets/plugin/manifest.library)。
+`manifest.library` 位于 ZIP 根目录，UTF-8 编码，只读，由包签名覆盖。完整示例见 [示例清单](../../examples/stream-assets/plugin/manifest.jsonl)。
 
 | 字段 | 类型和含义 |
 | --- | --- |
@@ -60,7 +60,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 用户可在插件管理中设置预设作用域。第三方插件默认在所有预设中运行，可仅启用所选预设，也可排除所选预设。仅启用所选预设时，插件也会跳过无预设上下文的事件。排除模式仍接收无预设上下文的事件。内置插件固定为全局。宿主保存此配置，签名包及其 `manifest.library` 保持只读。
 
-作用域适用于事件、技能、附件、设置和通过 URL 调用的 Hook 与 Asset。插件使用 Harness API 显式指定预设时，宿主也检查目标预设。`harness.listPresets()` 按作用域分页。预设删除后，插件的作用域不会自动扩大。
+作用域适用于事件、技能、附件、设置和通过 URL 调用的 Hook 与 Asset。插件使用 Harness API 显式指定预设时，宿主也检查目标预设。`api.Storage.getLibrary("sessions", {view: "presets"})` 按作用域分页。预设删除后，插件的作用域不会自动扩大。
 
 ### 群像准备进度
 
@@ -74,13 +74,13 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 }
 ```
 
-宿主在打开群像房间时读取已启用且对当前预设生效的插件清单。只计入房间已有的角色。同一角色在多个插件中声明的上限相加。角色只能用 `room_progress({progress})` 上报本轮自己的进度，上报值可以持平或增加。角色上报各自的进度上限时即完成准备。插件未声明上限的角色用 `room_progress({percent})` 上报，满进度是 100。角色自行决定何时上报进度。预设有开场指令时，角色须完成开场再报满。房间进度按各角色上报值之和除以各角色上限之和计算。上例中，Ada 报 3、Bryn 报 5，房间进度为 `(3 + 5) / 17`。
+宿主在打开群像房间时读取已启用且对当前预设生效的插件清单。只计入房间已有的角色。同一角色在多个插件中声明的上限相加。角色只能用 `api.RoomLoading.roomProgress({progress})` 上报本轮自己的进度，上报值可以持平或增加。角色上报各自的进度上限时即完成准备。插件未声明上限的角色用 `api.RoomLoading.roomProgress({percent})` 上报，满进度是 100。角色自行决定何时上报进度。预设有开场指令时，角色须完成开场再报满。房间进度按各角色上报值之和除以各角色上限之和计算。上例中，Ada 报 3、Bryn 报 5，房间进度为 `(3 + 5) / 17`。
 
 有有效声明时，未声明的角色仍会确认就绪。房间会等所有角色就绪且开场结束后开放。如果没有匹配的声明，沿用每个角色、每个开场等权的进度计算。
 
 ## 本地化
 
-在清单中保留源文案，将翻译放在 `i18n.locales` 里。每项使用区分大小写的 RFC 6901 JSON Pointer，数组下标从 0 开始。指针的路径片段用 `~1` 表示斜杠，用 `~0` 表示波浪号。以下片段来自 [房间值班状态示例](../../examples/room-status/plugin/manifest.library)。
+在清单中保留源文案，将翻译放在 `i18n.locales` 里。每项使用区分大小写的 RFC 6901 JSON Pointer，数组下标从 0 开始。指针的路径片段用 `~1` 表示斜杠，用 `~0` 表示波浪号。以下片段来自 [房间值班状态示例](../../examples/room-status/plugin/manifest.jsonl)。
 
 ```json
 {
@@ -113,10 +113,10 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 每次回调从 `api.environment.locale` 读取语言。设置和 Action 使用宿主界面语言，智能体调用优先使用本次回合的语言，继而使用最近保存的会话或界面语言，最后使用英语。启动事件和旧宿主的语言可能为空或缺失。可在 isolate 内复用字典，翻译在每次需要文本时执行。
 
-JavaScript SDK 的 `defineI18n` 用于运行时生成的通知、错误和卡片文本。将 SDK 随应用代码打包后调用。`getLocale(api, fallback?)` 读取当前回调的语言，缺失或无效时使用所给语言，省略时用英语。在生成清单时可用 `localePointer("cards", 0, "labels", "status")` 构造翻译路径并处理字符转义。
+JavaScript SDK 的 `defineI18n` 用于运行时生成的通知、错误和卡片文本。在插件项目中把 [SDK 运行时](sdk.md) 复制到 `lib/minirp-sdk.mjs`，从模块入口按相对路径导入。`getLocale(api, fallback?)` 读取当前回调的语言，缺失或无效时使用所给语言，省略时用英语。在生成清单时可用 `localePointer("cards", 0, "labels", "status")` 构造翻译路径并处理字符转义。
 
 ```js
-import { defineI18n, getLocale } from "@minirp/plugin-sdk";
+import { defineI18n, getLocale } from "./lib/minirp-sdk.mjs";
 
 const t = defineI18n({
     defaultLocale: "en",

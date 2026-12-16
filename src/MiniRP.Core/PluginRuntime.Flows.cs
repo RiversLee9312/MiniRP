@@ -51,11 +51,13 @@ internal sealed partial class PluginRuntime
         AgentAssets? assets)
     {
         if (preview || PluginSkillExports.Hook(owner, PluginActions.Parse(url)) is not { } skill ||
-            skill.GetString("service") != serviceUrl || !PluginRpc.AllowsAgent(skill.GetObject("access"), agent))
+            skill.GetString("service") != serviceUrl || !PluginRpc.AllowsAgent(skill.GetObject("access"), agent, owner, HarnessExecution.AgentGroup))
             throw new UnauthorizedAccessException("Flow unavailable.");
         return new(Topic(owner, preset, url), asset =>
         {
             RequireScope(owner, preset);
+            if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent, owner, HarnessExecution.AgentGroup))
+                throw new UnauthorizedAccessException("Flow unavailable.");
             if (asset is not null && assets?.Watch(AssetUrl(owner, asset.Id)) is null)
                 throw new UnauthorizedAccessException("This flow requires a readable Asset.");
         });
@@ -84,7 +86,7 @@ internal sealed partial class PluginRuntime
                 asset is not null && !PluginAssetStore.CanReadAsset(owner, asset, target)) continue;
 
             if (Subscription(target, address.Url) is { } listener &&
-                QueueListener(target, listener, data, environment, address.Package, owner)) count++;
+                QueueListener(target, listener, data, environment, owner)) count++;
         }
         return count;
     }
@@ -94,22 +96,24 @@ internal sealed partial class PluginRuntime
         .FirstOrDefault(pair => PluginActions.Parse(pair.Key).Url == url).Value as JsonObject;
 
     private bool QueueListener(PluginPackage target, JsonObject listener, JsonNode? data, JsonObject environment,
-        string sender, PluginPackage? owner = null, bool installation = false)
+        PluginPackage? owner = null, bool installation = false)
     {
         var service = PluginRpc.Parse(listener.GetString("service")).Service;
         var method = listener.GetString("method");
         var parameters = target.Manifest.GetObject("actions").GetObject("services").GetObject(service)
             .GetObject("methods").GetObject(method).GetObject("parameters");
         var input = data as JsonObject ?? new JsonObject { ["value"] = data?.DeepClone() };
-        if (owner is null)
+        try
         {
-            // Lifecycle events may include fields that a listener doesn't need. Its typed
-            // input is a projection of the fields already allowed by the host.
-            var fields = parameters.GetObject("properties");
-            input = new JsonObject(input.Where(pair => fields.ContainsKey(pair.Key))
-                .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value?.DeepClone())));
+            if (owner is null)
+            {
+                // Lifecycle events can include extra fields. Identify the variant before projecting.
+                var fields = ToolArguments.SelectObject(input, parameters).GetObject("properties");
+                input = new JsonObject(input.Where(pair => fields.ContainsKey(pair.Key))
+                    .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value?.DeepClone())));
+            }
+            ToolArguments.Validate(input, parameters);
         }
-        try { ToolArguments.Validate(input, parameters); }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
             Fault(target.Id, "The Hook payload did not match the listener Action.");
@@ -117,9 +121,11 @@ internal sealed partial class PluginRuntime
         }
         var context = (JsonObject)environment.DeepClone();
         context["_hook_depth"] = context.GetInt32("_hook_depth") + 1;
-        var evt = new JsonObject { ["name"] = "actions.call", ["sender"] = sender, ["arguments"] = input.DeepClone() };
+        var evt = new JsonObject { ["name"] = "actions.call", ["arguments"] = input.DeepClone() };
         // Never wait on another plugin's queue or observe its return value.
-        return isolates.For(target)?.Queue.Writer.TryWrite(new(target, method, evt, context, Installation: installation,
-            AssetOwner: owner, RpcService: service, HookDelivery: true)) == true;
+        return QueueEvent(new(target, method, evt, context, Installation: installation,
+            AssetOwner: owner, RpcService: service, HookDelivery: true,
+            Upstream: owner is not null && HarnessExecution.Current is { Kind: "plugin" } publisher &&
+                publisher.Subject == PrincipalAccess.Plugin(owner).Subject ? publisher : null));
     }
 }

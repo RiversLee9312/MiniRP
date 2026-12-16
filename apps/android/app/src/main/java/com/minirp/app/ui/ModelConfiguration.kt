@@ -81,6 +81,7 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
                 .put("search_provider", current.research.search.id)
                 .put("fetch_provider", current.research.fetch.id)
                 .put("_research_secret_storage", true)
+                .put("_android_transcripts", true)
                 .put("search_region", if (mainlandChina) "CN" else "")
                 .put("android_open_ui", openUiInstructions)
                 .put(

@@ -11,19 +11,20 @@
 ## Library
 
 ```ts
-const volume = await api.storage.plugin()
-const file = await api.containerFS.getFile(volume, "settings.library")
-const asset = await api.containerFS.open(file, ["read"])
+const volume = await api.Storage.getContainer("plugin")
+const file = await api.ContainerFS.getFile(volume, "settings.library")
+const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.library.open(asset)
+    const db = await api.Library.openDB(asset)
     try {
-        const flag = await db.transaction("settings", "readonly",
-            tx => tx.objectStore("settings").get("flag"))
+        const tx = db.transaction("settings", "readonly")
+        const flag = await tx.store.get("flag")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(asset) }
+} finally { await api.ContainerFS.close(asset) }
 ```
 
-After an update using the same package identity and signing certificate, `storage.plugin(scope)` migrates data from the old `db` API on first access. Open `data.library` through `containerFS`. The `entries` store keeps the original keys and each record has `content`, `revision` and `updatedAt`. You can edit the new Library. The host verifies the migration and keeps the old database for rollback.
+After an update using the same package identity and signing certificate, `api.Storage.getContainer("plugin", scope)` migrates data from the old `db` API on first access. Open `data.library` through `api.ContainerFS`. The `entries` store keeps the original keys and each record has `content`, `revision` and `updatedAt`. You can edit the new Library. The host verifies the migration and keeps the old database for rollback.
 
 <a id="topic-3"></a>
 
@@ -33,28 +34,27 @@ After an update using the same package identity and signing certificate, `storag
 
 | API | Arguments and result |
 | --- | --- |
-| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
-| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
+| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
+| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | After saving a new value, send `{name:"state.changed",key,scope,value,previous,revision}` to a Hook in this package. Writing the same value retains the revision. |
-| `skills[].stateEntries` | Allow specified roles to read entries declared by this plugin. The generated read tool returns `db_key` for `db_read` and `db_watch`. The plugin’s domain tools handle changes. |
+| `skills[].stateEntries` | Read state through the authorized Skill’s read-only Library. Use plugin actions for changes. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
 | `skills[].cards` | Allow specified roles to reference cards declared by this plugin. The state bound to a card is read from the current scope. |
 
-For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `db.transaction` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
+For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `tx.done` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
 
 ```js
-const container = await api.storage.plugin("room")
-const file = await api.containerFS.getFile(container, "state.library")
-const url = await api.containerFS.open(file, ["read", "write"])
+const container = await api.Storage.getContainer("plugin", "room")
+const file = await api.ContainerFS.getFile(container, "state.library")
+const url = await api.ContainerFS.open(file, ["read", "write"])
 try {
-    const db = await api.library.open(url)
+    const db = await api.Library.openDB(url)
     try {
-        await db.transaction("state", "readwrite", async tx => {
-            const store = tx.objectStore("state")
-            const {revision} = await store.get("station")
-            await store.put({revision, value: {line: "Ready"}}, "station")
-        })
+        const tx = db.transaction("state", "readwrite")
+        const {revision} = await tx.store.get("station")
+        await tx.store.put({revision, value: {line: "Ready"}}, "station")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(url) }
+} finally { await api.ContainerFS.close(url) }
 ```
 
 See the [plugin integration guide](automation.md) for all fields, example programs, subscription behavior and event deduplication.

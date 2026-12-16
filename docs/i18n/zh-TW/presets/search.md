@@ -20,7 +20,7 @@
 
 ### 配置分工
 
-- `chat_agent.system_prompt` 寫角色或主持人的行為、表達方式、可以做的決定和與玩家的邊界。
-- `search_agent.system_prompt` 寫證據的範圍、可信度和呈現方式。單角色強調它能接觸的來源，群像強調角色視角和聊天邊界，桌遊強調規則、變體和場景資料的區別。
+- `templates/chat.library → template → root → instructions` 寫角色或主持人的行為、表達方式、可以做的決定和與玩家的邊界。
+- `templates/search.library → template → root → instructions` 寫證據的範圍、可信度和呈現方式。單角色強調它能接觸的來源，群像強調角色視角和聊天邊界，桌遊強調規則、變體和場景資料的區別。
 - `world.summary`、`world.rules`、`canon` 和階段策略用來記錄世界設定。開啟智能體搜尋時，給聊天角色的自訂指令要從角色視角寫。把幕後設定放在世界和搜尋配置裡。
 - 對話先確定體驗，再確定初始角色、聊天和開場。PresetAgent 可以在最後簡短複述，等使用者確認後完成建立。

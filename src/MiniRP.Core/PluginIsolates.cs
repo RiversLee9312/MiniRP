@@ -14,7 +14,7 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
     private readonly List<Task> retirements = [];
     private CancellationToken Stopping { get; } = stopping;
 
-    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginRuntime.Resource("MiniRP.Library.js") + "\n" + PluginRuntime.Resource("MiniRP.Flows.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
+    private static readonly Lazy<string> Bootstrap = new(() => PluginRuntime.Resource("MiniRP.WebStreams.js") + "\n" + PluginCompiler.ReadBundle("MiniRP.Binary.br") + "\n" + PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Library.js") + "\n" + PluginRuntime.Resource("MiniRP.Flows.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js") + "\n" + PluginRuntime.Resource("MiniRP.PluginBootstrap.js"));
     private static readonly Lazy<string> WebCrypto = new(() => PluginRuntime.Resource("MiniRP.PluginWebCrypto.js"));
     private static readonly Lazy<string> WebCryptoProvider = new(() => PluginRuntime.Resource("MiniRP.PluginWebCryptoProvider.js"));
 
@@ -58,26 +58,46 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
         }
     }
 
-    private async Task ReadEvents(ChannelReader<Invocation> reader, CancellationToken token)
+    internal sealed class PendingEvent(Invocation invocation, CancellationTokenSource cancellation, IDisposable lease) : IDisposable
+    {
+        internal Invocation Invocation => invocation;
+        internal CancellationToken Token => cancellation.Token;
+
+        public void Dispose()
+        {
+            lease.Dispose();
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task ReadEvents(ChannelReader<PendingEvent> reader, CancellationToken token)
     {
         try
         {
-            await foreach (var invocation in reader.ReadAllAsync(token))
+            await foreach (var item in reader.ReadAllAsync(token))
             {
-                if (invocation.Committed is { } committed && !await committed.WaitAsync(token)) continue;
-                if (!canDispatch(invocation)) continue;
+                using var pending = item;
+                var invocation = pending.Invocation;
                 try
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    if (pending.Token.IsCancellationRequested) continue;
+                    if (invocation.Committed is { } committed && !await committed.WaitAsync(pending.Token)) continue;
+                    if (!canDispatch(invocation)) continue;
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
                     if (invocation.HookDelivery) timeout.CancelAfter(TimeSpan.FromSeconds(10));
                     await invoke(invocation, timeout.Token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (OperationCanceledException) when (pending.Token.IsCancellationRequested) { }
                 catch (OperationCanceledException) { fault(invocation.Package.Id, "Plugin handler was cancelled or timed out."); }
                 catch (Exception error) { fault(invocation.Package.Id, error.Message); }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            while (reader.TryRead(out var pending)) pending.Dispose();
+        }
     }
 
     internal sealed class Isolate
@@ -104,7 +124,7 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
     internal sealed class EventLoop(PluginIsolates owner)
     {
         private readonly CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(owner.Stopping);
-        public readonly Channel<Invocation> Queue = Channel.CreateBounded<Invocation>(new BoundedChannelOptions(128)
+        public readonly Channel<PendingEvent> Queue = Channel.CreateBounded<PendingEvent>(new BoundedChannelOptions(128)
         {
             SingleReader = true,
             FullMode = BoundedChannelFullMode.Wait
@@ -118,6 +138,9 @@ internal sealed class PluginIsolates(object packageGate, CancellationToken stopp
         public void Start()
         {
             Token = source.Token;
+            // A long-lived isolate serves unrelated invocations. Only the queued
+            // invocation may supply caller identity, never the thread that warmed the isolate.
+            using var detached = ExecutionContext.SuppressFlow();
             worker = Task.Run(() => owner.ReadEvents(Queue.Reader, Token));
         }
 

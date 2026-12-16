@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Choisissez un agent pris en charge et saisissez au maximum 16 000 caractères.</string>
     <string name="core_error_empty_message">Saisissez du texte ou ajoutez des pièces jointes prises en charge.</string>
     <string name="core_error_copilot_unavailable">Copilot est indisponible.</string>
+    <string name="core_error_room_paused">Réactivez la salle avant d’envoyer un autre message.</string>
     <string name="core_error_interaction_unavailable">La réponse interactive n’est plus disponible.</string>
     <string name="core_error_interaction_size">Les données de la réponse interactive sont trop volumineuses.</string>
     <string name="core_error_preset_setup">Terminez la configuration du préréglage avec PresetAgent avant de démarrer une discussion.</string>

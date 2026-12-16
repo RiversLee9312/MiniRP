@@ -54,10 +54,7 @@ internal static class PluginSignature
             var certificate = signed.GetCertificates().EnumerateMatches(signer.SignerID).SingleOrDefault() ??
                 throw new InvalidDataException("The signer certificate is missing.");
             if (!signer.Verify(certificate.GetPublicKey())) throw new CryptographicException("The plugin signature is invalid.");
-            var digest = new Sha256Digest();
-            var raw = certificate.GetEncoded();
-            digest.BlockUpdate(raw, 0, raw.Length);
-            return Finish(digest);
+            return Convert.ToHexString(ContentHash.Compute(certificate.GetEncoded()));
         }
         catch (CmsException error) { throw new CryptographicException("The plugin signature is invalid.", error); }
     }
@@ -113,13 +110,6 @@ internal static class PluginSignature
             hash.BlockUpdate(buffer, 0, count);
         }
         if (size != entry.Length) throw new InvalidDataException("A ZIP entry is truncated.");
-        return Finish(hash);
-    }
-
-    private static string Finish(Sha256Digest hash)
-    {
-        var buffer = new byte[hash.GetDigestSize()];
-        hash.DoFinal(buffer, 0);
-        return Convert.ToHexString(buffer);
+        return Convert.ToHexString(ContentHash.Finish(hash));
     }
 }

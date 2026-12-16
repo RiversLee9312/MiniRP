@@ -12,17 +12,20 @@
 
 Supposons que PresetAgent vous demande de faire annoncer son statut de garde à un personnage. Commencez par vérifier qu’un appel avec « Relève terminée » entouré d’espaces renvoie « Relève terminée » sans espaces. Consultez le contrat, modifiez la source et testez cet appel.
 
-1. **Consulter le contrat.** Activez `library`. À la requête suivante, utilisez `exec` pour appeler `skills.library.read_manual`. Cherchez par exemple les champs du manifeste avec `{"topic":"schema","query":"stateEntries","length":1000}` et les mises à jour d’état avec `{"topic":"state","query":"state.library","length":1000}`. Le `next_offset` renvoyé sert de `offset` à la lecture suivante. Conservez `topic` et omettez `query` pour poursuivre. `found:false` signale que le texte est introuvable ; changez de nom de champ ou de rubrique.
+1. **Consultez le contrat.** Activez `library`, puis ouvrez `api.Storage.getLibrary("manual")` dans le prochain `exec`. Lisez les sujets nécessaires dans le magasin `topics`, par exemple `schema`, `state` ou `development`.
 2. **Ouvrez les sources affectées.** `plugin-dev` + `assets` + `library`
 
    ```js
-   const container = await skills["plugin-dev"].getContainer({})
-   const fs = skills.containerFS
-   const { files } = await fs.entries({container})
-   const file = await fs.getFile({container, path:"manifest.library"})
-   const url = await fs.open({file})
-   const {results:[manifest]} = await skills.library.transaction({url, store:"manifest", operations:[{op:"get",key:"root"}]})
-   await fs.close({url})
+   const container = await api.Storage.getContainer("pluginDraft")
+   const fs = api.ContainerFS
+   const files = await fs.entries(container)
+   const file = await fs.getFile(container, "manifest.library")
+   const url = await fs.open(file, ["read", "write"])
+   const db = await api.Library.openDB(url)
+   const tx = db.transaction("manifest")
+   const manifest = await tx.store.get("root")
+   await tx.done; await db.close()
+   await fs.close(url)
    return {files,manifest}
    ```
 
@@ -43,21 +46,22 @@ Supposons que PresetAgent vous demande de faire annoncer son statut de garde à 
    globalThis.services = {reports}
    ```
 
-4. **Écrire le guide.** Créez le fichier avec `containerFS.getFile({container,path:"guide.library",create:true})`, ouvrez-le et passez son AssetURL à la transaction ci-dessous. Créez le magasin uniquement pour un nouveau fichier. Modifiez un guide existant avec `readwrite` et `put`. Fermez ensuite le descripteur.
+4. **Écrire le guide.** Créez le fichier avec `api.ContainerFS.getFile(container,"guide.library",{create:true})`, ouvrez-le et passez son AssetURL à la transaction ci-dessous. Créez le magasin uniquement pour un nouveau fichier. Modifiez un guide existant avec `readwrite` et `put`. Fermez ensuite le descripteur.
 
    ```js
-   await skills.library.transaction({
-       url, store:"documentation", mode:"versionchange", version:1,
-       operations:[{op:"createStore"}, {op:"put", key:"root", value:{
-           body:"Utiliser report pour transmettre un statut. Par exemple, {line:' Relève terminée '} renvoie {line:'Relève terminée'}."
-       }}]
-   })
+   const db = await api.Library.openDB(url, 1, {async upgrade(db) { await db.createObjectStore("documentation") }})
+   const tx = db.transaction("documentation", "readwrite")
+   await tx.store.put({
+       body:"Utiliser report pour transmettre un statut. Par exemple, {line:' Relève terminée '} renvoie {line:'Relève terminée'}."
+   }, "root")
+   await tx.done; await db.close()
    ```
 
-5. **Déclarer l’export et les accès.** Ajoutez ces champs à `manifest/root` sans modifier l’identité ni le point d’entrée. Remplacez `example.duty` par le `packageName` du brouillon. L’exemple autorise les extensions signées avec le même certificat. Pour autoriser ChatAgent, ajoutez `"agents":["chat"]` à `access`.
+5. **Déclarer l’export et les accès.** Ajoutez ces champs à `manifest/root` sans changer l’identité ni le point d’entrée, et remplacez `example.duty` par le nom du paquet du brouillon. L’exemple autorise les plugins du même groupe de confiance : l’appelant doit déclarer le même `groupId` dans son manifeste signé et utiliser le même certificat. Pour ChatAgent, ajoutez `"agents":["chat"]` à `access`.
 
    ```json
    {
+     "groupId": "example.duty",
      "actions": {"services":{"reports":{"source":"index.ts","interface":"Reports"}}},
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
@@ -65,18 +69,18 @@ Supposons que PresetAgent vous demande de faire annoncer son statut de garde à 
        "name":"duty", "description":"Transmettre le statut de garde.",
        "service":"minirp://actions/example.duty/reports",
        "documentation":"minirp://assets/example.duty/guide",
-       "access":{"plugins":["same-signer"]}
+       "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **Vérifier l’extension installée.** Fermez les descripteurs avec `skills.containerFS.close({container,path:"."})`. `plugin_debug({})` vérifie la compilation, le manifeste, la documentation et le chargement du point d’entrée. Après publication, appelez `api.skills.open<Reports>("minirp://skills/example.duty/duty")` depuis une extension autorisée. Appelez `report` sur le Stub avec un texte valide puis des espaces. Vérifiez qu’une extension signée avec un autre certificat ne peut ni découvrir ni appeler ce Skill. Voir [empaquetage et déploiement](packaging.md).
+6. **Vérifier l’extension installée.** Fermez les descripteurs avec `api.ContainerFS.close(url)`. `await (await api.Skills.open("plugin-dev")).pluginDebug({})` vérifie la compilation, le manifeste, la documentation et le chargement du point d’entrée. Après publication, appelez `api.Skills.open<Reports>("minirp://skills/example.duty/duty")` depuis une extension autorisée. Appelez `report` sur le Stub avec un texte valide puis des espaces. Vérifiez qu’une extension signée avec un autre certificat ne peut ni découvrir ni appeler ce Skill. Voir [empaquetage et déploiement](packaging.md).
 
 <a id="topic-3"></a>
 
 ## Consulter le manuel intégré
 
-Le sujet `skills` de `read_manual` présente les [exports et accès](foundations.md) et le [répertoire des Skills intégrés](host-skills.md). `schema` fournit le schéma du manifeste, `sdk-types` les déclarations TypeScript et `sdk` les utilitaires inclus. Les signatures et types figurent dans la Library de chaque Skill.
+Le sujet `skills` de `api.Storage.getLibrary("manual")` présente les [exports et accès](foundations.md) et le [répertoire des Skills intégrés](host-skills.md). `schema` fournit le schéma du manifeste, `sdk-types` les déclarations TypeScript et `sdk` les utilitaires inclus. Les signatures et types figurent dans la Library de chaque Skill.
 
 <a id="topic-5"></a>
 
@@ -103,14 +107,14 @@ Dans `index.mts`, importez `format.ts` avec `import {format} from "./format.js"`
 
 ## Déléguer le développement dans un préréglage
 
-PresetAgent utilise `subagent_spawn` dans `subagents`. Le paramètre `template` est l’Asset URL d’un modèle SQLite Library. Les agents intégrés utilisent les mêmes enregistrements. Le rôle détermine les permissions et le nom ou les instructions ne les élargissent pas. Copilot a le rôle `copilot`. Déclarez dans `agentTemplates` les Assets publics `application/vnd.sqlite3` du paquet. Chaque modèle expose `role`, `name` et `instructions` dans `template/root`. Le modèle de développement intégré est `minirp://assets/minirp.base/agent-plugin`.
+PresetAgent utilise `subagentSpawn` dans `subagents`. Le paramètre `template` est l’Asset URL d’un modèle SQLite Library. Les agents intégrés utilisent les mêmes enregistrements. Le rôle détermine les permissions et le nom ou les instructions ne les élargissent pas. Copilot a le rôle `copilot`. Déclarez dans `agentTemplates` les Assets publics `application/vnd.sqlite3` du paquet. Chaque modèle expose `role`, `name` et `instructions` dans `template/root`. Le modèle de développement intégré est `minirp://assets/minirp.base/agent-plugin`.
 
-PresetAgent utilise `skills["preset-editing"].getContainer({})` pour accéder au conteneur. Lisez `catalog/root` dans `catalog.library` et stockez l’URL choisie dans `agentTemplates[role]` de l’enregistrement `preset/root` de `preset.library`. En modifiant `template/root` dans `templates/<role>.library`, l’hôte enregistre une copie dans le préréglage courant. Les deux agents lisent `read_manual` dans `library`. Le rapport final arrive dans la boîte de réception de l’agent parent.
+PresetAgent utilise `api.Storage.getContainer("preset")` pour accéder au conteneur. Lisez `catalog/root` dans `catalog.library` et stockez l’URL choisie dans `agentTemplates[role]` de l’enregistrement `preset/root` de `preset.library`. En modifiant `template/root` dans `templates/<role>.library`, l’hôte enregistre une copie dans le préréglage courant. Les deux agents lisent `api.Storage.getLibrary("manual")` dans `library`. Le rapport final arrive dans la boîte de réception de l’agent parent.
 
-Envoyez des instructions complémentaires avec `send_message`, en passant l’ID du sous-agent dans `to`. Publiez un message avec `chat_send`. `attachments` accepte les Asset URLs autorisés et accorde la lecture aux destinataires.
+Envoyez des instructions complémentaires avec `api.Communications.sendMessage`, en passant l’ID du sous-agent dans `to`. Publiez un message avec `api.Communications.chatSend`. `attachments` accepte les Asset URLs autorisés et accorde la lecture aux destinataires.
 
-Pour ajouter un fichier, utilisez `create_asset` puis `skills.containerFS.getFile({container,path,create:true,source})` pour obtenir un FileURL. `open({file})` renvoie l’AssetURL. Après utilisation, appelez `close({url})`. `remove({file})` supprime le fichier du brouillon et préserve l’Asset source.
+Pour ajouter un fichier, utilisez `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` puis `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` pour obtenir un PathURL. `api.ContainerFS.open(file,["read","write"])` renvoie l’AssetURL. Après utilisation, appelez `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` supprime le fichier du brouillon et préserve l’Asset source.
 
-PresetAgent et PluginAgent partagent des Asset URLs et `/workspace` dans le même préréglage. PresetAgent peut lire les Assets reçus et proposer des changements. Le PluginAgent d’origine modifie et reteste son projet. `curl` peut enregistrer des téléchargements. `search` et `open_url` du Skill `search` utilisent les services configurés et le navigateur local en secours.
+PresetAgent et PluginAgent partagent des Asset URLs et `/workspace` dans le même préréglage. PresetAgent peut lire les Assets reçus et proposer des changements. Le PluginAgent d’origine modifie et reteste son projet. `curl` peut enregistrer des téléchargements. `search` et `openUrl` du Skill `search` utilisent les services configurés et le navigateur local en secours.
 
-La première installation se limite au préréglage courant. Les mises à jour conservent le périmètre configuré. `plugin_uninstall` retire le paquet installé et laisse le brouillon modifiable.
+La première installation se limite au préréglage courant. Les mises à jour conservent le périmètre configuré. `pluginUninstall` retire le paquet installé et laisse le brouillon modifiable.

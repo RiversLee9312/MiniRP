@@ -13,6 +13,24 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     internal const int MaxScriptBytes = 2 * 1024 * 1024;
     public static readonly string[] Agents = ["chat", "env", "preset", "search", "fetch", "temporary"];
     public string PackageName => Manifest.GetString("packageName", Id);
+    internal string GroupId => BuiltIn ? "base" : Manifest.ContainsKey("groupId")
+        ? ValidateGroup(Manifest, Signed) : PackageName;
+
+    internal static string ValidateGroup(JsonObject manifest, bool signed)
+    {
+        if (!signed) throw new InvalidDataException("A plugin group requires a verified signer.");
+        return PackageIdentifier(manifest.GetString("groupId"));
+    }
+
+    internal void CheckGroup(IEnumerable<PluginPackage> installed)
+    {
+        var group = GroupId;
+        foreach (var peer in installed)
+            if (peer.GroupId == group && (peer.BuiltIn != BuiltIn || !Signed || !peer.Signed ||
+                !Signer.Equals(peer.Signer, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Plugin group belongs to another signer.");
+    }
+
     public string PresetId => Manifest.GetString("presetId");
     public bool Signed => Signer.Length > 0;
     internal string Generation { get; init; } = JsonValues.NewId();
@@ -54,7 +72,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         return LibraryDb.ReadDocument("manifest", bytes);
     }
 
-    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer);
+    internal sealed record ArchiveIdentity(string Id, string PackageName, string Signer, bool Legacy);
 
     // An incompatible archive can reserve its installed identity without loading its code.
     internal static ArchiveIdentity? ReadArchivedIdentity(Stream stream, Func<byte[], byte[], string>? platformVerifier)
@@ -70,7 +88,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             JsonNode.Parse(input) as JsonObject ?? throw new InvalidDataException("Expected a legacy plugin manifest.");
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
-        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer);
+        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer, entry.FullName == "manifest.json");
     }
 
     public static PluginPackage Read(Stream stream, string archivePath = "", bool allowLegacy = false,
@@ -93,6 +111,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         if (manifest.ContainsKey("tools"))
             throw new InvalidDataException("Expose a TypeScript service through a documented Skill.");
         if (signed) PackageIdentifier(manifest.GetString("packageName"));
+        if (manifest.ContainsKey("groupId")) ValidateGroup(manifest, signed);
         if (manifest.ContainsKey("presetId")) WorkspaceIds.Require(manifest.GetString("presetId"));
         var entry = manifest.GetString("entry");
         var isModule = signed && entry.EndsWith(".mjs", StringComparison.Ordinal);
@@ -114,7 +133,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         PluginRuntime.ValidateToolPresentations(manifest, signed);
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
-        ValidateSkills(manifest, id);
+        ValidateSkills(manifest);
         foreach (var (path, methods) in SkillDocumentation.References(manifest))
         {
             var entryFileDocs = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill documentation.");
@@ -166,23 +185,16 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         }
     }
 
-    private static void ValidateSkills(JsonObject manifest, string id)
+    private static void ValidateSkills(JsonObject manifest)
     {
         var skillIds = new HashSet<string>(StringComparer.Ordinal);
-        var packageTools = new HashSet<string>(StringComparer.Ordinal);
         foreach (var skill in manifest.GetArray("skills"))
         {
-            var skillName = Identifier(skill.GetString("name"));
-            if (!skillIds.Add(skillName)) throw new InvalidDataException("Duplicate skill.");
+            var skillName = skill.GetString("name");
+            if (!skillIds.Add(PluginSkillExports.Symbol(skillName))) throw new InvalidDataException("Duplicate skill.");
             if (skill is JsonObject skillObject && skillObject.ContainsKey("title") &&
                 skill.GetString("title").Trim().Length is 0 or > 120)
                 throw new InvalidDataException("Skill titles must be 1 to 120 characters.");
-            foreach (var (field, suffix) in new[] { ("stateEntries", "-state"), ("cards", "-card") })
-            {
-                var generated = skillName + suffix;
-                if (skill.GetArray(field).Count > 0 && (8 + id.Length + generated.Length > 64 || !packageTools.Add(generated)))
-                    throw new InvalidDataException("Generated skill tool name is too long or already in use.");
-            }
             if (skill.GetString("description").Trim().Length is 0 or > 1024)
                 throw new InvalidDataException("Skill needs a description.");
         }

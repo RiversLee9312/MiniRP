@@ -6,7 +6,7 @@ interface Status {
 }
 interface Notifications {
     /** Give the current regular conversation's ChatAgent a verified update as a system message. */
-    notify_status(input: {text: string}): Promise<{queued?: boolean, request?: string, accepted?: boolean}>
+    notifyStatus(input: {text: string}): Promise<{queued?: boolean, request?: string, accepted?: boolean}>
 }
 
 const statusLimit = 180;
@@ -23,27 +23,28 @@ globalThis.services = {
         async report(input: {line: string}, api: MiniRPApi) {
             const line = input.line.trim();
             if (line.length < 1 || line.length > statusLimit) throw new Error(validationMessage(api.environment.locale));
-            const container = await api.storage.plugin("room");
-            const file = await api.containerFS.getFile(container, "state.library");
-            const url = await api.containerFS.open(file, ["read", "write"]);
+            const url = await api.Storage.getLibrary("state", "room");
             try {
-                const db = await api.library.open(url);
+                const db = await api.Library.openDB(url);
                 try {
-                    await db.transaction("state", "readwrite", async tx => {
-                        const store = tx.objectStore<{ revision:number; value:{ line:string } }>("state");
-                        const current = await store.get("station");
-                        await store.put({ revision: current!.revision, value: { line } }, "station");
-                    });
-                    return await db.transaction("state", "readonly", tx => tx.objectStore("state").get("station"));
+                    const tx = db.transaction("state", "readwrite");
+                    const store = tx.objectStore<{ revision:number; value:{ line:string } }>("state");
+                    const current = await store.get("station");
+                    await store.put({ revision: current!.revision, value: { line } }, "station");
+                    await tx.done;
+                    const read = db.transaction("state");
+                    const result = await read.objectStore("state").get("station");
+                    await read.done;
+                    return result;
                 } finally { await db.close(); }
-            } finally { await api.containerFS.close(url); }
+            } finally { await api.ContainerFS.close(url); }
         },
     },
     notifications: {
-        async notify_status({ text }: {text: string}, api: MiniRPApi) {
+        async notifyStatus({ text }: {text: string}, api: MiniRPApi) {
             const { room, chat } = api.environment;
             if (!chat || chat !== room) throw new Error("Choose a regular conversation for this notice.");
-            return api.harness.insertSystemMessage({ chat, agent: "chat", text });
+            return api.Sessions.insertSystemMessage({ chat, agent: "chat", text });
         },
     },
 };
@@ -51,7 +52,7 @@ globalThis.services = {
 globalThis.handlers = {
     async statusChanged(event: {previous:{line:string}, value:{line:string}}, api: MiniRPApi) {
         if (api.environment.agent === "env" || !api.environment.chat) return;
-        await api.harness.send({
+        await api.Sessions.send({
             agent: "env",
             room: api.environment.room ?? undefined,
             chat: api.environment.chat ?? undefined,

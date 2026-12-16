@@ -62,7 +62,7 @@ class NativeMediaToolsTest {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val model = JSONObject(checkNotNull(request.body).utf8())
                     fun tool(name: String, args: JSONObject) = CodeModeFixture.delta("media-${round.get()}", name, args)
-                    fun activate(name: String) = tool("activate_skill", JSONObject().put("name", name))
+                    fun activate(name: String) = tool("activateSkill", JSONObject().put("name", name))
                     fun result(): JSONObject {
                         val messages = model.getJSONArray("messages")
                         val last = (0 until messages.length()).map(messages::getJSONObject).last { it.optString("role") == "tool" }
@@ -70,74 +70,74 @@ class NativeMediaToolsTest {
                     }
                     fun probeArguments(url: String, grant: Boolean) =
                         JSONObject().put("args", JSONArray(listOf("-v", "error", "-show_entries", "stream=sample_rate", "-of", "json", url)))
-                            .put("read_assets", if (grant) JSONArray(listOf(url)) else JSONArray())
-                    fun probe(url: String) = tool("ffprobe", probeArguments(url, grant = true))
+                            .put("readAssets", if (grant) JSONArray(listOf(url)) else JSONArray())
+                    fun probe(url: String) = tool("FFprobe", probeArguments(url, grant = true))
                     fun sampleRate(): String {
                         val reply = result()
-                        assertEquals(reply.toString(), 0, reply.getInt("exit_code"))
-                        assertTrue(reply.getString("asset_url").startsWith("minirp://assets/"))
+                        assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
+                        assertTrue(reply.getString("assetUrl").startsWith("minirp://assets/"))
                         return JSONObject(reply.getString("output")).getJSONArray("streams").getJSONObject(0).getString("sample_rate")
                     }
                     val delta = if ((model.optJSONArray("tools")?.length() ?: 0) == 0) JSONObject().put("content", "Media fixture")
                     else when (round.getAndIncrement()) {
-                        0 -> activate("ffprobe")
+                        0 -> activate("FFprobe")
                         1 -> {
-                            val names = CodeModeFixture.activeTools(model)
-                            assertTrue("ffprobe" in names)
-                            assertFalse("ffmpeg" in names)
+                            val names = CodeModeFixture.activeSkills(model)
+                            assertTrue("FFprobe" in names)
+                            assertFalse("FFmpeg" in names)
                             probe(input)
                         }
                         2 -> {
                             assertEquals("16000", sampleRate())
                             activate("assets")
                         }
-                        3 -> tool("create_asset", JSONObject().put("name", "output.wav").put("mime", "audio/wav"))
+                        3 -> tool("exec", JSONObject().put("code", CodeModeFixture.createFile("output.wav", "audio/wav")))
                         4 -> {
                             destination = result().getString("url")
-                            activate("ffmpeg")
+                            activate("FFmpeg")
                         }
-                        5 -> tool("ffmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
+                        5 -> tool("FFmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
                             "-i", input, "-ar", "8000", "-c:a", "pcm_s16le", "-f", "wav", destination)))
-                            .put("read_assets", JSONArray(listOf(input))).put("write_assets", JSONArray(listOf(destination))))
+                            .put("readAssets", JSONArray(listOf(input))).put("writeAssets", JSONArray(listOf(destination))))
                         6 -> {
                             val reply = result()
-                            assertEquals(reply.toString(), 0, reply.getInt("exit_code"))
-                            assertEquals(destination, reply.getJSONArray("written_assets").getString(0))
+                            assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
+                            assertEquals(destination, reply.getJSONArray("writtenAssets").getString(0))
                             probe(destination)
                         }
                         7 -> {
                             assertEquals("8000", sampleRate())
                             val arguments = probeArguments(file.absolutePath, grant = false)
                             tool("exec", JSONObject().put("code", """
-                                try { return await skills.ffprobe.ffprobe($arguments); }
+                                try { return await (await api.Skills.open('FFprobe')).run($arguments); }
                                 catch (error) { return error.toolResult; }
                             """.trimIndent()))
                         }
                         8 -> {
                             val diagnostic = result().getJSONObject("diagnostic")
-                            assertEquals("ffprobe", diagnostic.getString("tool"))
+                            assertEquals("run", diagnostic.getString("tool"))
                             assertEquals("command_failed", diagnostic.getString("code"))
                             assertTrue(diagnostic.getJSONObject("details").getInt("exit_code") != 0)
-                            tool("create_asset", JSONObject().put("name", "output.mp4").put("mime", "video/mp4"))
+                            tool("exec", JSONObject().put("code", CodeModeFixture.createFile("output.mp4", "video/mp4")))
                         }
                         9 -> {
                             video = result().getString("url")
-                            tool("ffmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
+                            tool("FFmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
                                 "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "16x16", "-framerate", "4",
                                 "-i", frames, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mp4", video)))
-                                .put("read_assets", JSONArray(listOf(frames))).put("write_assets", JSONArray(listOf(video))))
+                                .put("readAssets", JSONArray(listOf(frames))).put("writeAssets", JSONArray(listOf(video))))
                         }
                         10 -> {
                             val reply = result()
-                            assertEquals(reply.toString(), 0, reply.getInt("exit_code"))
-                            assertEquals(video, reply.getJSONArray("written_assets").getString(0))
-                            tool("ffprobe", JSONObject().put("args",
+                            assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
+                            assertEquals(video, reply.getJSONArray("writtenAssets").getString(0))
+                            tool("FFprobe", JSONObject().put("args",
                                 JSONArray(listOf("-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "json", video)))
-                                .put("read_assets", JSONArray(listOf(video))))
+                                .put("readAssets", JSONArray(listOf(video))))
                         }
                         11 -> {
                             val reply = result()
-                            assertEquals(reply.toString(), 0, reply.getInt("exit_code"))
+                            assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
                             val stream = JSONObject(reply.getString("output")).getJSONArray("streams").getJSONObject(0)
                             assertEquals("h264", stream.getString("codec_name"))
                             assertEquals(16, stream.getInt("width"))
@@ -197,12 +197,12 @@ class NativeMediaToolsTest {
             "index.js" to """
                 globalThis.handlers = {
                     async verify(_event, api) {
-                        const { id } = await api.harness.createTemporarySession();
+                        const { id } = await api.Sessions.createTemporarySession();
                         try {
-                            const { text } = await api.harness.runTemporary({ id, text: "Check both media versions." });
+                            const { text } = await api.Sessions.runTemporary({ id, text: "Check both media versions." });
                             return Uint8Array.from(text, character => character.charCodeAt(0));
                         } finally {
-                            await api.harness.closeTemporary({ id });
+                            await api.Sessions.closeTemporary({ id });
                         }
                     },
                 };
@@ -217,31 +217,31 @@ class NativeMediaToolsTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
                     val model = JSONObject(checkNotNull(request.body).utf8())
-                    val names = CodeModeFixture.activeTools(model)
+                    val names = CodeModeFixture.activeSkills(model)
                     fun call(name: String, args: JSONObject) = CodeModeFixture.delta("temporary-media-${round.get()}", name, args)
                     fun version(name: String) = call(name, JSONObject().put("args", JSONArray(listOf("-version"))))
                     fun result(): JSONObject {
                         val messages = model.getJSONArray("messages")
                         val last = (0 until messages.length()).map(messages::getJSONObject).last { it.optString("role") == "tool" }
-                        return JSONObject(last.getString("content")).also { assertEquals(it.toString(), 0, it.getInt("exit_code")) }
+                        return JSONObject(last.getString("content")).also { assertEquals(it.toString(), 0, it.getInt("exitCode")) }
                     }
                     val delta = when (round.getAndIncrement()) {
-                        0 -> call("activate_skill", JSONObject().put("name", "ffprobe"))
+                        0 -> call("activateSkill", JSONObject().put("name", "FFprobe"))
                         1 -> {
-                            assertTrue("ffprobe" in names)
-                            assertFalse("ffmpeg" in names)
-                            version("ffprobe")
+                            assertTrue("FFprobe" in names)
+                            assertFalse("FFmpeg" in names)
+                            version("FFprobe")
                         }
                         2 -> {
                             assertTrue(result().getString("output").contains("--enable-libx264"))
-                            call("activate_skill", JSONObject().put("name", "ffmpeg"))
+                            call("activateSkill", JSONObject().put("name", "FFmpeg"))
                         }
                         3 -> {
-                            assertTrue("ffmpeg" in names)
-                            version("ffmpeg")
+                            assertTrue("FFmpeg" in names)
+                            version("FFmpeg")
                         }
                         4 -> {
-                            assertTrue(result().getString("asset_url").startsWith("minirp://assets/"))
+                            assertTrue(result().getString("assetUrl").startsWith("minirp://assets/"))
                             JSONObject().put("content", "Temporary media verified")
                         }
                         else -> error("Unexpected model request.")

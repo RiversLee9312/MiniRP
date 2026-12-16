@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { ActionMenu } from "./ActionMenu.jsx";
 import { AttachmentList } from "./AttachmentPreview.jsx";
 import { QuoteAttachment } from "./MessageBlock.jsx";
 import { FileChoice, Icon, IconButton } from "./ui.jsx";
@@ -36,9 +37,9 @@ export function Composer({ draft, change, attachments, addFiles, removeFile, sub
       </div>}
       {activity}
       <div className="composer-submit">
-        {delivery === "both" && (draft.trim() || attachments.length > 0) && <button className="text-button" type="button" disabled={disabled} onClick={() => submit(true)}>
-          {t("send_as_system")}
-        </button>}
+        {delivery === "both" && (draft.trim() || attachments.length > 0) && <ActionMenu
+          label={t("more_options")} disabled={disabled}
+          groups={[[{ label: t("send_as_system"), icon: "settings", select: () => submit(true) }]]} />}
         {generating && <IconButton className="stop-action" icon="stop" label={t("stop")} onClick={stop} />}
         <button className="filled send-action" disabled={!canSend} type="submit"><Icon name="arrow_upward" />
           {t(sending ? "sending" : systemOnly ? "send_as_system" : generating ? "steer" : "send")}</button>

@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -15,6 +16,7 @@ import androidx.core.app.ServiceCompat
 import com.minirp.app.MainActivity
 import com.minirp.app.MiniRPApplication
 import com.minirp.app.R
+import java.text.NumberFormat
 
 class TurnForegroundService : Service() {
     private val protection get() = (application as MiniRPApplication).turnProtection
@@ -53,19 +55,14 @@ class TurnForegroundService : Service() {
         }
     }
 
-    private val controller = RunController { protectingTurns || protection.startingService }
+    private val controller = RunController { protection.protectReplies && (protectingTurns || protection.startingService) }
 
     override fun onBind(intent: Intent?): IBinder = controller
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val requested = protection.serviceStarted(this)
         try {
-            val strings = localizedAppContext()
-            notifications.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL, strings.getString(R.string.background_turns), NotificationManager.IMPORTANCE_LOW
-                )
-            )
+            updateChannel()
             // A turn may have ended while Android was creating the service. Satisfy the promotion
             // deadline before stopping the service in that case.
             ServiceCompat.startForeground(
@@ -83,9 +80,24 @@ class TurnForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    internal fun releaseReplies() = controller.stopProtection()
+
+    internal fun refresh() {
+        if (!protectingTurns) return
+        try {
+            notifications.notify(NOTIFICATION, notification(active = true))
+        } catch (error: SecurityException) {
+            Log.d(TAG, "Notification permission unavailable", error)
+        }
+    }
+
     private fun notification(active: Boolean): Notification {
         val strings = localizedAppContext()
-        val status = strings.getString(R.string.background_turn_running)
+        val progress = protection.exportProgress
+        val status = strings.getString(if (progress == null) R.string.background_turn_running else R.string.export_archive)
+        val percent = progress?.takeIf { it >= 0 }?.let {
+            NumberFormat.getPercentInstance(strings.resources.configuration.locales[0]).format(it / 100.0)
+        }
         val openApp = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java)
@@ -95,6 +107,7 @@ class TurnForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(status)
+            .setContentText(percent)
             .setContentIntent(openApp)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
@@ -102,13 +115,30 @@ class TurnForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .apply {
                 if (active) setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                if (progress != null) setProgress(100, progress.coerceAtLeast(0), progress < 0)
                 if (active && Build.VERSION.SDK_INT >= 36) {
-                    setStyle(NotificationCompat.ProgressStyle().setProgressIndeterminate(true))
-                    setShortCriticalText(status)
+                    val style = NotificationCompat.ProgressStyle()
+                    if (progress == null || progress < 0) style.setProgressIndeterminate(true)
+                    else style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(100)).setProgress(progress)
+                    setStyle(style)
+                    setShortCriticalText(percent ?: status)
                     setRequestPromotedOngoing(true)
                 }
             }
             .build()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!protectingTurns) return
+        updateChannel()
+        refresh()
+    }
+
+    private fun updateChannel() {
+        notifications.createNotificationChannel(NotificationChannel(
+            CHANNEL, localizedAppContext().getString(R.string.background_turns), NotificationManager.IMPORTANCE_LOW,
+        ))
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) = finish()

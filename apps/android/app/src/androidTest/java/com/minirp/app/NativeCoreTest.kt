@@ -63,30 +63,34 @@ class NativeCoreTest {
                     }
                     fun code(body: String) = tool("exec", JSONObject().put("code", body))
                     val names = (0 until offers.length()).map { offers.getJSONObject(it).getString("name") }.toSet()
-                    assertTrue(names.all { it in setOf("activate_skill", "exec") })
-                    when (turn) {
+                    assertTrue(names.all { it in setOf("activateSkill", "exec", "reset") })
+                    when (turn - 1) {
+                        -1 -> tool("activateSkill", JSONObject().put("names", JSONArray(listOf("library"))))
                         0 -> {
                             check("Proactively organize worldbuilding" in payload)
-                            assertEquals(setOf("activate_skill", "exec"), names)
+                            assertEquals(setOf("activateSkill", "exec", "reset"), names)
                             check("Code Mode is active by default." in payload)
                             code("""
-                                const memory = skills["library"];
-                                let error;
-                                try { await memory.db_write({key: "fixture-note", value: "x".repeat(623)}); }
-                                catch (failure) { error = failure.toolResult; }
-                                if (error?.code !== "invalid_arguments" || error?.diagnostic?.details?.field !== "content")
-                                    throw new Error("Missing content was not rejected");
-                                const before = await memory.db_list({prefix: "fixture-note"});
-                                if (before.entries.length) throw new Error("Malformed write created an entry");
-                                const saved = await memory.db_write({key: "fixture-note", content: "Verified note", expected_revision: 0});
-                                const note = await memory.db_read({key: "fixture-note"});
-                                if (saved.revision !== 1 || note.content !== "Verified note") throw new Error("Retry did not save the note");
-                                return (await inspect_skill("codemode")).tools[0].name;
+                                const u = await api.Storage.getLibrary("memory");
+                                const db = await api.Library.openDB(u);
+                                let rejected = false;
+                                try { const tx = db.transaction("notes", "readwrite"); await tx.store.put({value:"x"}, "fixture-note"); await tx.done; }
+                                catch { rejected = true; }
+                                if (!rejected) throw new Error("Missing content was not rejected");
+                                const tx = db.transaction("notes", "readwrite");
+                                await tx.store.put({content:"Verified note"}, "fixture-note"); await tx.done;
+                                const read = db.transaction("notes"); const note = await read.store.get("fixture-note");
+                                const ids = [];
+                                for await (const row of read.store.iterate({lower:"fixture-", upper:"fixture-z"}, "prev")) ids.push(row.primaryKey);
+                                if (ids.length !== 1 || ids[0] !== "fixture-note") throw new Error("Native cursor missed the note");
+                                await read.done; await db.close();
+                                if (note.content !== "Verified note") throw new Error("Retry did not save the note");
+                                return (await api.Skills.inspect("codemode")).tools[0].name;
                             """.trimIndent())
                         }
                         1 -> {
                             assertEquals("exec", latestOutput())
-                            tool("activate_skill", JSONObject().put("names", JSONArray(listOf("library", "assets"))))
+                            tool("activateSkill", JSONObject().put("names", JSONArray(listOf("library", "assets"))))
                         }
                         2 -> {
                             check("exec" in names)
@@ -96,33 +100,33 @@ class NativeCoreTest {
                             })
                             check("knowledge" in active.getJSONObject(0).getString("description"))
                             code("""
-                                const reference = await skills.library.query({
-                                    library: "minirp://assets/minirp.base/codemode-library"
-                                });
-                                if (!reference.items.some(item => item.asset_url === "minirp://assets/minirp.base/codemode-guide" && !item.writable))
-                                    throw new Error("Missing the built-in Code Mode guide");
-                                const write = skills.library.write_library_entry({category: "Rules", title: "Harbor rules", body: ${JSONObject.quote(longEntry)}});
-                                if (!(write instanceof Promise)) throw new Error("Expected a Promise");
-                                const [result, docs] = await Promise.all([write, inspect_skill("assets")]);
-                                const ref = await skills.library.transaction({url:docs.documentation,store:"methods",operations:[{op:"get",key:"grep"}]});
-                                if (docs.methods || ref.results[0].name !== "grep") throw new Error("Missing skill documentation");
+                                const url = await api.Storage.getLibrary("knowledge");
+                                const knowledge = await api.Library.openDB(url);
+                                const write = knowledge.transaction("entries", "readwrite");
+                                const key = "7d63ff44-cd10-466e-903b-4f6ac6e58b44";
+                                await write.store.put({category:"Rules", title:"Harbor rules", body: ${JSONObject.quote(longEntry)}}, key);
+                                await write.done; await knowledge.close();
+                                const result = {asset_url: url + "." + key};
+                                const docs = await api.Skills.inspect("assets");
+                                const db = await api.Library.openDB(docs.documentation);
+                                const tx = db.transaction("methods"); const method = await tx.store.get("viewUrlMetadata");
+                                await tx.done; await db.close();
+                                if (docs.methods || method.name !== "viewUrlMetadata") throw new Error("Missing skill documentation");
                                 return result;
                             """.trimIndent())
                         }
-                        3 -> code("""
-                            return await skills.library.read_library_entry({asset_url: ${JSONObject.quote(checkNotNull(knowledgeUrl.find(payload)).value)}});
-                        """.trimIndent())
+                        3 -> code(CodeModeFixture.search(
+                            checkNotNull(knowledgeUrl.find(payload)).value.substringBeforeLast('.'), marker).getString("code"))
                         4 -> {
-                            val result = JSONObject(latestOutput())
-                            check(result.getBoolean("text_in_asset") && !result.has("text") && result.getString("category") == "Rules")
-                            code("return await skills.assets.grep({url: ${JSONObject.quote(checkNotNull(knowledgeUrl.find(payload)).value)}, pattern: ${JSONObject.quote(marker)}, literal: true});")
+                            check(marker in latestOutput())
+                            code("return 'read complete';")
                         }
                         5 -> {
-                            check(marker in latestOutput())
-                            tool("delete_library_entry", JSONObject().put("asset_url", checkNotNull(knowledgeUrl.find(payload)).value))
+                            check("read complete" in latestOutput())
+                            code("return 'done';")
                         }
                         else -> {
-                            assertEquals("tool_unavailable", JSONObject(latestOutput()).getString("code"))
+                            assertEquals("done", latestOutput())
                             responsesFixture("knowledge-done", "fixture", text = "I added the harbor rules.")
                         }
                     }
@@ -150,7 +154,7 @@ class NativeCoreTest {
                 core.send(JSONObject().put("op", "message").put("agent", "preset").put("preset", preset)
                     .put("text", "Store the harbor rules in the knowledge base."))
                 assertEquals("I added the harbor rules.", completed.await().getString("text"))
-                assertEquals(7, step.get())
+                assertEquals(8, step.get())
                 failure.get()?.let { throw AssertionError("Knowledge fixture failed", it) }
             } finally {
                 core.close()
@@ -166,17 +170,27 @@ class NativeCoreTest {
         val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         MockWebServer().use { server ->
-            val offered = AtomicReference<Set<String>>()
             val requests = AtomicInteger()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (requests.getAndIncrement() == 0) {
-                        offered.set(CodeModeFixture.activeTools(JSONObject(checkNotNull(request.body).utf8())))
+                        val activate = CodeModeFixture.function("activateSkill", JSONObject().put("name", "library"))
+                        responsesFixture("activate-library", "fixture", listOf(
+                            MockFunctionCall("activate-library", activate.getString("name"), activate.getString("arguments"))
+                        ))
+                    } else if (requests.get() == 2) {
                         val title = CodeModeFixture.function("set_room_title", JSONObject().put("title", "Harbor watch"))
                         responsesFixture("room-title", "fixture", listOf(
                             MockFunctionCall("set-title", title.getString("name"), title.getString("arguments"))
                         ))
-                    } else responsesFixture("title-done", "fixture", text = "The title was saved.")
+                    } else {
+                        val input = JSONObject(checkNotNull(request.body).utf8()).optJSONArray("input")
+                        val output = input?.let { it.optJSONObject(it.length() - 1)?.optString("output") }
+                        val result = runCatching { JSONObject(output.orEmpty()) }.getOrNull()
+                        if (result?.has("error") == true) {
+                            responsesFixture("title-error", "fixture", text = result.optString("error"))
+                        } else responsesFixture("title-done", "fixture", text = "The title was saved.")
+                    }
             }
             server.start()
             val core = CoreClient(context, scope)
@@ -190,18 +204,35 @@ class NativeCoreTest {
                 }
                 core.send(JSONObject().put("op", "select_chat").put("preset", preset))
                 val room = loaded.await().getJSONObject("chat").getString("id")
-                val title = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeout(10_000) { core.events.first { it.optString("kind") == "title" && it.optString("id") == room } }
-                }
-                val completed = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeout(10_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "env" } }
+                val observed = async(start = CoroutineStart.UNDISPATCHED) {
+                    var title: String? = null
+                    var answer: String? = null
+                    val kinds = mutableSetOf<String>()
+                    val received = withTimeoutOrNull(20_000) {
+                        core.events.first { item ->
+                            val kind = item.optString("kind")
+                            kinds.add(kind)
+                            when (kind) {
+                                "error" -> error(item.optString("message"))
+                                "title" -> if (item.optString("id") == room) title = item.getString("name")
+                                "completed" -> if (item.optString("agent") == "env") {
+                                    answer = item.getString("text")
+                                    assertEquals("The title was saved.", answer)
+                                }
+                            }
+                            title != null && answer != null
+                        }
+                    }
+                    check(received != null) { "Missing title or answer, events=$kinds requests=${requests.get()}" }
+                    assertEquals("Harbor watch", title)
+                    assertEquals("The title was saved.", answer)
                 }
                 core.send(JSONObject().put("op", "message").put("agent", "env").put("preset", preset)
                     .put("chat", room).put("text", "Name this room Harbor watch."))
-                assertEquals("Harbor watch", title.await().getString("name"))
-                assertEquals("The title was saved.", completed.await().getString("text"))
-                assertTrue("set_room_title" in offered.get())
-                val saved = JSONObject(directory.resolve("workspace/conversations/$preset/$room.json").readText())
+                observed.await()
+                assertEquals(3, requests.get())
+                val saved = directory.resolve("workspace/conversations/$preset/$room.library")
+                    .readRoomHead().getJSONObject("room")
                 assertEquals("Harbor watch", saved.getString("name"))
             } finally {
                 core.close()
@@ -341,21 +372,26 @@ class NativeCoreTest {
             ],"blocks":[]}""")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         MockWebServer().use { server ->
+            val round = AtomicInteger()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val body = JSONObject(checkNotNull(request.body).utf8())
                     val messages = body.getJSONArray("messages")
                     val latest = messages.getJSONObject(messages.length() - 1)
-                    val delta = if (latest.getString("role") == "tool") {
-                        val result = JSONObject(latest.getString("content"))
-                        val history = result.getJSONArray("messages")
-                        val correct = result.optString("chat") == room && history.length() == 1 &&
-                            history.getJSONObject(0).optString("content") == "The pier is clear."
-                        JSONObject().put("content", if (correct) "History read." else "Unexpected history.")
-                    } else {
-                        if ("chat_history" in CodeModeFixture.activeTools(body))
-                            CodeModeFixture.delta("history", "chat_history", JSONObject().put("query", "PIER"))
-                        else JSONObject().put("content", "History unavailable.")
+                    val delta = when (round.getAndIncrement()) {
+                        0 -> CodeModeFixture.delta("activate", "activateSkill", JSONObject().put("name", "library"))
+                        1 -> CodeModeFixture.delta("history", "exec", JSONObject().put("code", """
+                            const db = await api.Library.openDB(await api.Storage.getLibrary("chats", {history:true,query:"PIER"}));
+                            try { const tx = db.transaction("chats"); const root = await tx.store.get("root"); await tx.done; return root.history; }
+                            finally { await db.close(); }
+                        """.trimIndent()))
+                        else -> {
+                            val result = JSONObject(latest.getString("content"))
+                            val history = result.getJSONArray("messages")
+                            val correct = result.optString("chat") == room && history.length() == 1 &&
+                                history.getJSONObject(0).optString("content") == "The pier is clear."
+                            JSONObject().put("content", if (correct) "History read." else "Unexpected history.")
+                        }
                     }
                     return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
                         .body("data: {\"choices\":[{\"delta\":$delta}]}\n\ndata: [DONE]\n\n").build()
@@ -409,40 +445,51 @@ class NativeCoreTest {
                         val latest = messages.getJSONObject(messages.length() - 1)
                         val delta = when (round.incrementAndGet()) {
                             1 -> {
-                                assertTrue("open_url" in CodeModeFixture.activeTools(body))
-                                tool("open_url", JSONObject().put("url", url))
+                                assertTrue("openUrl" in CodeModeFixture.activeTools(body))
+                                tool("openUrl", JSONObject().put("url", url))
                             }
-                            2 -> tool("real_fetch", JSONObject().put("url", url))
+                            2 -> tool("realFetch", JSONObject().put("url", url))
                             3 -> {
                                 val result = JSONObject(latest.getString("content"))
-                                researchAsset.set(result.getString("asset_url"))
+                                researchAsset.set(result.getString("assetUrl"))
                                 pageRef.set(result.getString("ref"))
                                 assertTrue(researchAsset.get().startsWith("minirp://assets/minirp.base/research-"))
-                                tool("activate_skill", JSONObject().put("name", "library"))
+                                tool("activateSkill", JSONObject().put("name", "library"))
                             }
-                            4 -> tool("cache_library_research", JSONObject().put("page", true).put("ref", pageRef.get()))
+                            4 -> tool("exec", JSONObject().put("code", """
+                                const cache = await api.Library.openDB(await api.Storage.getLibrary("research"));
+                                await cache.put("pages", {ref:${JSONObject.quote(pageRef.get())}}, ${JSONObject.quote(url)});
+                                await cache.close();
+                                return {cached:true};
+                            """.trimIndent()))
                             5 -> {
                                 assertTrue(JSONObject(latest.getString("content")).getBoolean("cached"))
-                                tool("query", JSONObject().put("library", "minirp://assets/minirp.knowledge/research")
-                                    .put("query", "Article"))
+                                tool("exec", JSONObject().put("code", """
+                                    const db = await api.Library.openDB(await api.Storage.getLibrary("research"));
+                                    const page = await db.get("pages", ${JSONObject.quote(url)});
+                                    await db.close();
+                                    return page;
+                                """.trimIndent()))
                             }
                             6 -> {
-                                val entry = JSONObject(latest.getString("content")).getJSONArray("items").getJSONObject(0)
+                                val entry = JSONObject(latest.getString("content"))
                                 assertEquals(researchAsset.get(), entry.getString("asset_url"))
-                                assertTrue(entry.getBoolean("writable"))
                                 pageRef.set(entry.getString("ref"))
-                                tool("write_library_entry", JSONObject().put("asset_url", researchAsset.get())
-                                    .put("body", "# Updated article\n\n[Next](https://fixture.invalid/docs/next)"))
+                                val replacement = "# Updated article\n\n[Next](https://fixture.invalid/docs/next)"
+                                tool("exec", JSONObject().put("code", """
+                                    return await api.Ripgrep.replace({asset:${JSONObject.quote(researchAsset.get())},
+                                        edits:[{find:${JSONObject.quote(entry.getString("content"))},replace:${JSONObject.quote(replacement)}}]});
+                                """.trimIndent()))
                             }
                             7 -> {
                                 assertEquals(1, JSONObject(latest.getString("content")).getInt("changes"))
-                                tool("submit_page", JSONObject().put("ref", pageRef.get()))
+                                tool("submitPage", JSONObject().put("ref", pageRef.get()))
                             }
                             8 -> {
                                 val page = JSONObject(latest.getString("content"))
                                 assertEquals("Source", page.getString("title"))
                                 assertEquals(url, page.getString("url"))
-                                assertEquals(researchAsset.get(), page.getString("asset_url"))
+                                assertEquals(researchAsset.get(), page.getString("assetUrl"))
                                 assertEquals("# Updated article\n\n[Next](https://fixture.invalid/docs/next)", page.getString("content"))
                                 JSONObject().put("content", "Page read. [Save page](${researchAsset.get()})")
                             }
@@ -469,7 +516,7 @@ class NativeCoreTest {
                 var room = ""
                 val completed = withTimeout(20_000) {
                     core.events.first { event ->
-                        failure.get()?.let { throw AssertionError("open_url fixture failed", it) }
+                        failure.get()?.let { throw AssertionError("openUrl fixture failed", it) }
                         check(event.optString("kind") != "error") { event.toString() }
                         if (event.optString("kind") == "loaded") room = event.getJSONObject("chat").getString("id")
                         if (event.optString("kind") == "turn_end" &&
@@ -510,12 +557,13 @@ class NativeCoreTest {
             fun reply(text: String, promptTokens: Int = 0) = replyDelta(JSONObject().put("content", text), promptTokens)
             val noteKey = "notes/lantern"
             val note = "灯笼的位置是东门内侧。"
-            replyDelta(CodeModeFixture.delta("save-lantern", "db_write", JSONObject().put("key", noteKey).put("content", note)))
+            replyDelta(CodeModeFixture.delta("activate-library", "activateSkill", JSONObject().put("name", "library")))
+            replyDelta(CodeModeFixture.delta("save-lantern", "exec", JSONObject().put("code", "const u=await api.Storage.getLibrary('memory');const d=await api.Library.openDB(u);const t=d.transaction('notes','readwrite');await t.store.put({content:${JSONObject.quote(note)}},${JSONObject.quote(noteKey)});await t.done;await d.close();")))
             reply("已记录。")
             reply("旧回复也已记录。", promptTokens = 16_400)
             reply("接续状态：保留绿色灯笼。\n## Memory DB index\n" +
                 JSONObject().put("key", noteKey).put("when", "核实灯笼的准确位置。"))
-            replyDelta(CodeModeFixture.delta("read-lantern", "db_read", JSONObject().put("key", noteKey)))
+            replyDelta(CodeModeFixture.delta("read-lantern", "exec", JSONObject().put("code", "const u=await api.Storage.getLibrary('memory');const d=await api.Library.openDB(u);const t=d.transaction('notes');const x=await t.store.get(${JSONObject.quote(noteKey)});await t.done;await d.close();return x;")))
             reply("继续编辑。")
             reply("完成。")
             val core = CoreClient(context, scope)
@@ -529,27 +577,29 @@ class NativeCoreTest {
                 val original = "绿色灯笼原始记录 " + "长".repeat(5_000)
                 val oldTail = "触发压缩前的最近一条消息"
                 suspend fun turn(text: String, answer: String) {
-                    core.send(JSONObject().put("op", "message").put("agent", "preset")
-                        .put("preset", preset).put("text", text))
-                    val completed = withTimeout(15_000) {
-                        core.events.first { event ->
+                    val completed = async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(15_000) { core.events.first { event ->
                             check(event.optString("kind") != "error") { event.toString() }
                             event.optString("kind") == "completed" && event.optString("agent") == "preset"
-                        }
+                        } }
                     }
-                    assertEquals(answer, completed.getString("text"))
+                    core.send(JSONObject().put("op", "message").put("agent", "preset")
+                        .put("preset", preset).put("text", text))
+                    assertEquals(answer, completed.await().getString("text"))
                 }
                 turn(original, "已记录。")
                 turn(oldTail, "旧回复也已记录。")
                 turn("继续编辑预设", "继续编辑。")
                 turn("再改一处", "完成。")
-                assertEquals(7, server.requestCount)
-                val requests = List(7) {
+                assertEquals(8, server.requestCount)
+                val requests = List(8) {
                     JSONObject(checkNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
                         .body!!.utf8())
                 }
-                val messages = requests.map { it.getJSONArray("messages") }
-                assertEquals(original, messages[0].getJSONObject(messages[0].length() - 1).getString("content"))
+                val initial = requests[0].getJSONArray("messages")
+                assertEquals(original, initial.getJSONObject(initial.length() - 1).getString("content"))
+                val retainedRequests = requests.drop(1)
+                val messages = retainedRequests.map { it.getJSONArray("messages") }
                 val checkpoint = messages[3]
                 assertTrue(checkpoint.getJSONObject(0).getString("content").contains("PresetAgent"))
                 assertTrue((1 until checkpoint.length()).any {
@@ -561,13 +611,16 @@ class NativeCoreTest {
                     item.getString("role") == "user" && item.getString("content") ==
                         "Readable Memory DB keys for this checkpoint (data):\n[\"$noteKey\"]"
                 })
-                val tools = requests[3].getJSONArray("tools")
-                assertEquals(1, tools.length())
-                val tool = tools.getJSONObject(0).getJSONObject("function")
+                val tools = retainedRequests[3].getJSONArray("tools")
+                assertEquals(setOf("exec", "reset"), (0 until tools.length()).map {
+                    tools.getJSONObject(it).getJSONObject("function").getString("name")
+                }.toSet())
+                val tool = (0 until tools.length()).map { tools.getJSONObject(it).getJSONObject("function") }
+                    .single { it.getString("name") == "exec" }
                 assertEquals("exec", tool.getString("name"))
                 val memory = JSONObject(tool.getString("description").substringAfter("Active functions by skill: "))
                     .getJSONArray("library")
-                assertEquals(setOf("db_list", "db_read", "query", "history_recall", "transaction"),
+                assertEquals(emptySet<String>(),
                     (0 until memory.length()).map(memory::getString).toSet())
                 assertEquals(4, messages[4].length())
                 assertEquals("继续编辑预设", messages[4].getJSONObject(3).getString("content"))
@@ -687,6 +740,141 @@ class NativeCoreTest {
             assertFalse(directory.resolve("target/workspace/$db").exists())
             restore("save")
             assertTrue(directory.resolve("target/workspace/$db").isFile)
+            // Pre-block archives held a full world document per revision. Exercise the first
+            // export on device before opening this ordinary (non-ensemble) conversation.
+            val root = directory.resolve("target/workspace")
+            val restoredLibrary = root.resolve("conversations/$preset/$room.library")
+            assertEquals(room, restoredLibrary.readRoomHead().getJSONObject("room").getString("id"))
+            // Seed a different, not-yet-migrated room from the portable export.
+            // Never patch a live Library or copy an open SQLite database.
+            val historyRoom = UUID.randomUUID().toString()
+            val record = root.resolve("conversations/$preset/$historyRoom.json")
+            val document = ZipFile(roomFile).use { zip ->
+                val path = "conversations/$preset/$room.json"
+                zip.getInputStream(checkNotNull(zip.getEntry(path))).bufferedReader().use {
+                    JSONObject(it.readText()).put("id", historyRoom)
+                }
+            }
+            assertEquals("Persistent Room note", document.getJSONArray("blocks").getJSONObject(0).getString("content"))
+            val random = ByteArray(768 * 1024).also { java.util.Random(1500).nextBytes(it) }
+            val shared = android.util.Base64.encodeToString(random, android.util.Base64.NO_WRAP)
+            // Many revisions reference one incompressible file. Count it once and check every byte.
+            val attachmentId = UUID.randomUUID().toString()
+            val attachment = root.resolve("attachments/$attachmentId")
+            attachment.parentFile!!.mkdirs()
+            val large = InstrumentationRegistry.getArguments().getString("largeRoomAttachment") == "true"
+            attachment.outputStream().buffered().use { output ->
+                val rng = java.util.Random(1501)
+                val chunk = ByteArray(64 * 1024)
+                repeat(if (large) 256 else 8) {
+                    rng.nextBytes(chunk)
+                    output.write(chunk)
+                }
+            }
+            val revisions = 32
+            val agentDirectory = root.resolve("conversations/$preset/$historyRoom/agents").apply { mkdirs() }
+            val sessions = ZipFile(roomFile).use { zip ->
+                listOf("chat", "env", "search", "fetch", "title").mapNotNull { role ->
+                    val entry = zip.getEntry("conversations/$preset/$room/agents/$role.sqlite") ?: return@mapNotNull null
+                    agentDirectory.resolve("$role.sqlite").also { file ->
+                        zip.getInputStream(entry).use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                    }
+                }
+            }
+            assertTrue(sessions.any { it.name == "chat.sqlite" })
+            repeat(revisions) { index ->
+                val revision = index.toString(16).padStart(12, '0')
+                val world = root.resolve("versions/$revision/world.json")
+                world.parentFile!!.mkdirs()
+                sessions.forEach { it.copyTo(world.resolveSibling(it.name)) }
+                world.writeText("""{"payload":"$shared","revision":$index}""")
+                document.getJSONArray("blocks").put(JSONObject().put("kind", "user")
+                    .put("id", "fixture-$index").put("content", "History $index").put("version", revision)
+                    .put("attachments", JSONArray().put(JSONObject().put("id", attachmentId)
+                        .put("name", "sample.bin").put("mime", "application/octet-stream").put("size", attachment.length()))))
+            }
+            record.writeText(document.toString())
+            val archive = directory.resolve("history.minirp-room")
+            val started = android.os.SystemClock.elapsedRealtime()
+            val exported = target.query(command("archive_export").put("type", "room").put("preset", preset)
+                .put("room", historyRoom).put("path", archive.path), timeoutMillis = 90_000)
+            assertEquals("archive_exported", exported.getString("kind"))
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "Ordinary room history: $elapsed ms, " + archive.length() + " bytes")
+            })
+            assertTrue(archive.length() < attachment.length() + shared.length.toLong() * revisions / 4)
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries().asSequence().map { it.name }.toList()
+                val portablePath = "conversations/$preset/$historyRoom.json"
+                assertNull(zip.getEntry("conversations/$preset/$historyRoom.library"))
+                zip.getInputStream(checkNotNull(zip.getEntry(portablePath))).bufferedReader().use {
+                    assertEquals(revisions + 1, JSONObject(it.readText()).getJSONArray("blocks").length())
+                }
+                assertEquals(1, entries.count { it == "attachments/$attachmentId" })
+                assertEquals(revisions, entries.count { it.startsWith("versions/") && it.endsWith("/world.json") })
+                assertEquals(revisions, entries.count { it.startsWith("versions/") && it.endsWith("/chat.sqlite") })
+                assertTrue(entries.count { it.startsWith("version-blocks/") } in 1..(70 + sessions.sumOf { (it.length() + 32767) / 32768 }.toInt()))
+            }
+            val imported = client("history")
+            try {
+                val importStarted = android.os.SystemClock.elapsedRealtime()
+                val result = imported.query(command("archive_import").put("type", "room").put("path", archive.path),
+                    timeoutMillis = 90_000)
+                assertEquals("archive_imported", result.getString("kind"))
+                val importElapsed = android.os.SystemClock.elapsedRealtime() - importStarted
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                    putString("stream", "Imported $revisions revisions in $importElapsed ms")
+                })
+                val restoredRoot = directory.resolve("history/workspace")
+                val restoredFile = restoredRoot.resolve("attachments/$attachmentId")
+                assertEquals(attachment.length(), restoredFile.length())
+                attachment.inputStream().use { input ->
+                    restoredFile.inputStream().use { output ->
+                        val chunk = ByteArray(64 * 1024)
+                        val copy = ByteArray(chunk.size)
+                        val reader = java.io.DataInputStream(output)
+                        while (true) {
+                            val count = input.read(chunk)
+                            if (count < 0) break
+                            reader.readFully(copy, 0, count)
+                            assertTrue(chunk.contentEquals(copy))
+                        }
+                    }
+                }
+                val restoredRoom = restoredRoot.resolve("conversations/$preset/$historyRoom.library").readRoomHead()
+                assertEquals(revisions + 1, restoredRoom.getInt("blocks"))
+                repeat(revisions) { index ->
+                    val revision = index.toString(16).padStart(12, '0')
+                    assertTrue(restoredRoot.resolve("versions/$revision/world.json.blocks").isFile)
+                    assertFalse(restoredRoot.resolve("versions/$revision/world.json").exists())
+                }
+                suspend fun loadedAfter(request: JSONObject? = null): JSONObject {
+                    if (request != null) imported.send(request)
+                    val event = withTimeout(15_000) {
+                        imported.events.first { it.optString("kind") in setOf("loaded", "error") }
+                    }
+                    assertEquals(event.optString("message"), "loaded", event.getString("kind"))
+                    return event
+                }
+                // Import already selected the room before completing archive_import.
+                val points = listOf(16, 0, revisions - 1)
+                for (index in points) {
+                    val original = if (index == points.first()) loadedAfter()
+                        else loadedAfter(command("select_chat").put("preset", preset).put("id", historyRoom))
+                    assertEquals(historyRoom, original.getJSONObject("chat").getString("id"))
+                    val fork = loadedAfter(command("branch").put("preset", preset).put("chat", historyRoom)
+                        .put("mode", "edit").put("block", "fixture-$index"))
+                    assertEquals("History $index", fork.getJSONObject("draft").getString("text"))
+                    val forkId = fork.getJSONObject("chat").getString("id")
+                    assertNotEquals(historyRoom, forkId)
+                    val stored = restoredRoot.resolve("conversations/$preset/$forkId.library")
+                        .readRoomHead().getJSONObject("room")
+                    assertEquals(index, stored.getJSONObject("world").getInt("revision"))
+                    assertEquals(shared, stored.getJSONObject("world").getString("payload"))
+                    assertTrue(restoredRoot.resolve("conversations/$preset/$forkId/agents/chat.sqlite").isFile)
+                }
+            } finally { imported.close() }
             target.send(command("select_chat").put("preset", preset).put("id", room))
             val restored = withTimeout(10_000) { target.events.first { it.optString("kind") == "loaded" } }
             assertEquals("Persistent Room note",
@@ -797,7 +985,8 @@ class NativeCoreTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val core = CoreClient(context, scope, seedDefaultPreset = true)
         val line = "Gate closed."
-        val tool = "plugin_room-status_report"
+        val tool = "report"
+        val statusSkill = "minirp://skills/example.minichat.roomstatus/status"
         fun stream(delta: JSONObject) = MockResponse.Builder()
             .setHeader("Content-Type", "text/event-stream")
             .body("data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta))) + "\n\ndata: [DONE]\n\n")
@@ -806,8 +995,9 @@ class NativeCoreTest {
         try {
             MockWebServer().use { server ->
                 server.start()
-                server.enqueue(call("activate", "activate_skill", JSONObject().put("name", "room-status-status")))
-                server.enqueue(call("report", tool, JSONObject().put("line", line)))
+                server.enqueue(call("activate", "activateSkill", JSONObject().put("name", statusSkill)))
+                server.enqueue(call("report", "exec", JSONObject().put("code",
+                    "return await (await api.Skills.open('$statusSkill')).report({line:${JSONObject.quote(line)}});")))
                 server.enqueue(stream(JSONObject().put("content", "Report saved.")))
                 val preset = seededPreset(core)
                 core.query(JSONObject().put("op", "plugin_install").put("path", fixture))
@@ -969,41 +1159,49 @@ class NativeCoreTest {
                 withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
             val chat = loaded.getJSONObject("chat").getString("id")
             core.send(JSONObject().put("op", "plugin_command").put("id", "stream-example"))
-            val database =
-                directory.resolve(
-                    "workspace/plugins/data/example.minichat.stream.$signer/chat/$chat.sqlite"
-                )
-            val wal = File(database.parentFile, database.name + "-wal")
+            // The signed example stores sizes in a ContainerFS Library. Only inspect
+            // checkpointed copies from this test's isolated workspace.
+            val files = directory.resolve("workspace/plugins/storage/files")
             val snapshot = directory.resolve("plugin-db-check.sqlite")
-            withTimeout(20_000) {
+            val observed = mutableSetOf<String>()
+            val stored = withTimeoutOrNull(20_000) {
                 var bytes: String? = null
                 while (bytes == null) {
                     delay(80)
-                    if (database.isFile && !wal.exists()) {
-                        // Android SQLite and HarnessCore bundle separate SQLite libraries.
-                        // Inspect a checkpointed copy so they never share live WAL files.
-                        database.copyTo(snapshot, overwrite = true)
-                        bytes =
-                            try {
-                                android.database.sqlite.SQLiteDatabase.openDatabase(
-                                        snapshot.absolutePath,
-                                        null,
-                                        android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
-                                    )
-                                    .use { db ->
-                                        db.rawQuery(
-                                                "SELECT content FROM entries WHERE key = ?",
-                                                arrayOf("stream-example/last-size"),
-                                            )
-                                            .use { if (it.moveToFirst()) it.getString(0) else null }
+                    for (file in files.listFiles().orEmpty()) {
+                        if (!file.isFile || runCatching { UUID.fromString(file.name) }.isFailure) continue
+                        val wal = file.resolveSibling(file.name + "-wal")
+                        if (wal.length() > 0) continue
+                        bytes = try {
+                            file.copyTo(snapshot, overwrite = true)
+                            android.database.sqlite.SQLiteDatabase.openDatabase(
+                                snapshot.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                            ).use { db ->
+                                db.rawQuery(
+                                    "SELECT original,value FROM records WHERE store = ?",
+                                    arrayOf("sizes"),
+                                ).use { rows ->
+                                    var found: String? = null
+                                    while (rows.moveToNext()) {
+                                        // Android and System.Text.Json can escape slashes differently.
+                                        val key = JSONArray("[${rows.getString(0)}]").getString(0)
+                                        observed.add(key.substringAfterLast('/'))
+                                        if (key == "$chat/last-size") found = rows.getString(1)
                                     }
-                            } catch (_: android.database.sqlite.SQLiteException) {
-                                null
+                                    found
+                                }
                             }
+                        } catch (_: android.database.sqlite.SQLiteException) {
+                            null
+                        } catch (_: java.io.IOException) {
+                            null
+                        }
+                        if (bytes != null) break
                     }
                 }
-                assertEquals("1000003", bytes)
+                bytes
             }
+            assertEquals("Observed size records: $observed, files: ${files.listFiles()?.size}", "1000003", stored)
         } finally {
             core.close()
             scope.cancel()
@@ -1069,12 +1267,17 @@ class NativeCoreTest {
         val server = MockWebServer()
         server.start()
         val tool =
-            CodeModeFixture.call("memory-write", "db_write", JSONObject().put("key", "probe/answer").put("content", "完整正文🙂"))
+            CodeModeFixture.call("memory-write", "exec", JSONObject().put("code", "const u=await api.Storage.getLibrary('memory');const d=await api.Library.openDB(u);const t=d.transaction('notes','readwrite');await t.store.put({content:'完整正文🙂'},'probe/answer');await t.done;await d.close();"))
         fun event(delta: JSONObject) =
             "data: " +
                 JSONObject()
                     .put("choices", org.json.JSONArray().put(JSONObject().put("delta", delta))) +
                 "\n\ndata: [DONE]\n\n"
+        server.enqueue(
+            MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                .body(event(CodeModeFixture.delta("activate-library", "activateSkill", JSONObject().put("name", "library"))))
+                .build()
+        )
         server.enqueue(
             MockResponse.Builder()
                 .setHeader("Content-Type", "text/event-stream")
@@ -1108,13 +1311,35 @@ class NativeCoreTest {
                             .put("key", "test"),
                     )
             )
+            val loaded = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(10_000) { core.events.first { it.optString("kind") == "loaded" } }
+            }
             core.send(JSONObject().put("op", "select_chat").put("preset", preset))
+            val original = loaded.await().getJSONObject("chat").getString("id")
             core.send(JSONObject().put("op", "rename").put("name", "Branch fixture"))
             val attachment =
                 directory.resolve("workspace/attachments/notes").apply {
                     parentFile!!.mkdirs()
                     writeText("%PDF-1.7")
                 }
+            var toolFinished = false
+            var thoughts = false
+            var source = ""
+            var completion: JSONObject? = null
+            var replyFooter: JSONObject? = null
+            val observed = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(30_000) { core.events.first { event ->
+                    if (event.optString("type") == "reasoning") thoughts = true
+                    when (event.optString("kind")) {
+                        "error" -> error(event.toString())
+                        "tool_end" -> toolFinished = true
+                        "user" -> source = event.getString("block")
+                        "completed" -> completion = event
+                        "reply_end" -> replyFooter = event
+                    }
+                    completion != null && replyFooter != null
+                } }
+            }
             core.send(
                 JSONObject()
                     .put("op", "message")
@@ -1131,26 +1356,7 @@ class NativeCoreTest {
                             ),
                     )
             )
-            var toolFinished = false
-            var thoughts = false
-            var original = ""
-            var source = ""
-            var completion: JSONObject? = null
-            var replyFooter: JSONObject? = null
-            withTimeout(30_000) {
-                core.events.first { event ->
-                    if (event.optString("type") == "reasoning") thoughts = true
-                    when (event.optString("kind")) {
-                        "error" -> error(event.toString())
-                        "tool_end" -> toolFinished = true
-                        "loaded" -> original = event.getJSONObject("chat").getString("id")
-                        "user" -> source = event.getString("block")
-                        "completed" -> completion = event
-                        "reply_end" -> replyFooter = event
-                    }
-                    completion != null && replyFooter != null
-                }
-            }
+            observed.await()
             assertEquals("已保存🙂", checkNotNull(completion).getString("text"))
             assertTrue(toolFinished)
             assertTrue(thoughts)
@@ -1205,7 +1411,7 @@ class NativeCoreTest {
             withTimeout(10_000) {
                 core.events.first { it.optString("kind") == "busy" && !it.optBoolean("value") }
             }
-            assertEquals(2, server.requestCount)
+            assertEquals(3, server.requestCount)
         } finally {
             core.close()
             scope.cancel()

@@ -85,7 +85,7 @@ internal sealed class PluginHostCommands(PluginRuntime plugins, Func<string> cur
 
     public void EmitPluginList(string request = "", string? locale = null, string? client = null)
     {
-        var item = new JsonObject { ["kind"] = "plugins", ["request"] = request, ["items"] = plugins.List(locale ?? Locale) };
+        var item = new JsonObject { ["kind"] = "plugins", ["upgrade_required"] = plugins.HasLegacyPlugins, ["request"] = request, ["items"] = plugins.List(locale ?? Locale) };
         WebPresentation.Address(item, client, locale);
         emit(item);
     }

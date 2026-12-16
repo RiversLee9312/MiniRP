@@ -146,35 +146,35 @@ public sealed class StorageSessionTests
                 {"id":"store","name":"Storage","packageName":"example.store","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"test":"test"}}}
                 """, """
-                globalThis.handlers = { async test(event, {storage, containerFS: fs, assets, library}) {
-                    const root = await storage.plugin();
+                globalThis.handlers = { async test(event, {Storage, ContainerFS: fs, Assets: assets, Library}) {
+                    const root = await Storage.getContainer("plugin");
                     const file = await fs.getFile(root, "notes.library", {create:true});
                     const url = await fs.open(file, event.write ? ["read", "write"] : ["read"]);
-                    const db = await library.open(url, {version:1, async upgrade(tx) {
+                    const db = await Library.openDB(url, 1, { async upgrade(tx) {
                         const notes = await tx.createObjectStore("notes", {keyPath:"id"});
                         await notes.createIndex("title", "title", {unique:true});
                     }});
                     if (event.write) {
-                        await db.transaction("notes","readwrite", async tx => {
-                            await tx.objectStore("notes").put({id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
-                        });
-                        try {
-                            await db.transaction("notes","readwrite", async tx => {
-                                await tx.objectStore("notes").delete("n");
-                                throw new Error("abort");
-                            });
-                        } catch {}
+                        const write = db.transaction("notes","readwrite");
+                        await write.store.put({id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
+                        await write.done;
+                        const aborted = db.transaction("notes","readwrite");
+                        await aborted.store.delete("n");
+                        aborted.abort();
+                        try { await aborted.done; } catch {}
                         await db.close();
                         await fs.close(url);
                         const raw = await fs.open(await fs.getFile(root, "data", {create:true}), ["read","write"]);
                         await assets.write(raw, new Uint8Array([1,2,255]));
                         return (await assets.read(raw)).bytes[2];
                     }
-                    const result = await db.transaction("notes","readonly",async tx => {
-                        const store = tx.objectStore("notes");
+                    const tx = db.transaction("notes","readonly");
+                    const result = await (async () => {
+                        const store = tx.store;
                         const record = await store.index("title").get("星空物語");
                         return {text:await record.data.text(), byte:record.bytes[1], hits:(await store.search("星空物")).length};
-                    });
+                    })();
+                    await tx.done;
                     await db.close();
                     await fs.close(url);
                     return result;

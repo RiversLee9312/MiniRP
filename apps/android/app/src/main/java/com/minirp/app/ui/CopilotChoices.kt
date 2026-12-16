@@ -47,7 +47,7 @@ internal fun CopilotChoices(
     modifier: Modifier = Modifier,
     speaker: String = "",
 ) {
-    val loading = info.question == null && info.replying && !info.responseAcknowledged && info.update?.full != true
+    val loading = info.question == null && info.replying && !info.responseAcknowledged
     AnimatedContent(
         targetState = Triple(info.question, loading, info.update),
         modifier = modifier.fillMaxWidth(),
@@ -69,7 +69,7 @@ internal fun CopilotChoices(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .testTag("copilot-response-placeholder"))
             }
-            update?.full == true -> CopilotExpandedPanel(
+            update != null -> CopilotExpandedPanel(
                 title = stringResource(R.string.copilot_response),
                 summary = update.text, tag = "copilot-status-full", summaryRevealMs = update.revealMs, summaryStartedAt = update.startedAt,
             ) {
@@ -79,11 +79,6 @@ internal fun CopilotChoices(
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            update != null -> ReadAtPace(
-                update.text, update.revealMs, update.startedAt, maxLines = 4,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)
-                    .testTag("copilot-status").semantics { liveRegion = LiveRegionMode.Polite },
-            )
         }
     }
 }
@@ -229,11 +224,11 @@ internal fun CopilotHistoryStatus(update: CopilotUpdate) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         Card(Modifier.widthIn(max = 440.dp).testTag("copilot-history-status"), shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = if (update.full) colors.secondaryContainer else colors.surfaceContainerHigh,
-                contentColor = if (update.full) colors.onSecondaryContainer else colors.onSurface)) {
+            colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (update.full) Text(stringResource(R.string.copilot_response),
+                Text(stringResource(R.string.copilot_response),
                     style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
                 Text(update.text.ifBlank { stringResource(R.string.copilot_status_cleared) },
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)

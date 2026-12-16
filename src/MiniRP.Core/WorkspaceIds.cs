@@ -26,7 +26,12 @@ public static class WorkspaceIds
     {
         if (Guid.TryParseExact(id, "D", out var valid) && valid != Guid.Empty) return valid.ToString("D");
         Workspace.Safe(id);
-        var name = Encoding.UTF8.GetBytes(path + id);
+        return Named(path + id);
+    }
+
+    internal static string Named(string qualifiedName)
+    {
+        var name = Encoding.UTF8.GetBytes(qualifiedName);
         var key = new byte[16 + name.Length];
         LegacyNamespace.TryWriteBytes(key, bigEndian: true, out _);
         name.CopyTo(key, 16);

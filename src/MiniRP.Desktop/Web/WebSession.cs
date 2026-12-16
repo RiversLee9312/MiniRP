@@ -296,7 +296,7 @@ internal sealed class WebSession : IAsyncDisposable
             var preset = savedSelection.GetString("preset", item.GetString("preset"));
             var chat = savedSelection.GetString("chat");
             var scene = savedSelection.GetString("conversation");
-            if (chat.Length > 0 && File.Exists(Path.Combine(Root, "conversations", preset, chat + ".json")))
+            if (chat.Length > 0 && RoomFiles.Exists(Path.Combine(Root, "conversations", preset, chat + ".json")))
             {
                 Send(new() { ["op"] = "select_chat", ["preset"] = preset, ["id"] = chat, ["restore"] = true });
                 if (scene.Length > 0) Send(new() { ["op"] = "select_ensemble_chat",

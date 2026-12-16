@@ -9,6 +9,7 @@
     <string name="core_error_prompt">یک عامل پشتیبانی‌شده انتخاب کنید و حداکثر ۱۶٬۰۰۰ نویسه وارد کنید.</string>
     <string name="core_error_empty_message">متنی بنویسید یا پیوست‌های پشتیبانی‌شده اضافه کنید.</string>
     <string name="core_error_copilot_unavailable">Copilot در دسترس نیست.</string>
+    <string name="core_error_room_paused">پیش از ارسال پیام دیگری، اتاق را از سر بگیرید.</string>
     <string name="core_error_interaction_unavailable">این پاسخ تعاملی دیگر در دسترس نیست.</string>
     <string name="core_error_interaction_size">حجم داده‌های پاسخ تعاملی بیش از حد است.</string>
     <string name="core_error_preset_setup">پیش از آغاز گفت‌وگو، تنظیم قالب را با PresetAgent کامل کنید.</string>

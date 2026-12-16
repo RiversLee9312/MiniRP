@@ -2,13 +2,14 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-/// <summary>A staged search workspace. No network or model dependencies; failed turns never commit it.</summary>
-internal sealed class SearchTurn
+/// <summary>Search candidates are local to a turn. Library commits survive model failure.</summary>
+internal sealed partial class SearchTurn : ISearchWorkflow
 {
     private readonly Workspace workspace;
     private readonly AgentSession session;
     private readonly PresetResearch? shared;
-    private readonly JsonObject initial;
+    private JsonObject initial;
+    private readonly bool persist;
     private static readonly string[] CacheSections = [ResearchAssets.Index, "pages", "search_cache"];
     private readonly Dictionary<string, string> documents = new(StringComparer.Ordinal);
     private List<string> selected = [];
@@ -41,12 +42,13 @@ internal sealed class SearchTurn
     private bool changed;
 
     public SearchTurn(string mode, string target, Workspace workspace, AgentSession session, JsonObject? initialState = null,
-        PresetResearch? shared = null)
+        PresetResearch? shared = null, bool persist = true)
     {
+        this.persist = persist;
         Mode = mode;
         Target = target;
         this.workspace = workspace;
-        initial = initialState ?? workspace.State;
+        initial = (JsonObject)(initialState ?? workspace.State).DeepClone();
         State = (JsonObject)initial.DeepClone();
         this.session = session;
         this.shared = shared;
@@ -86,7 +88,7 @@ internal sealed class SearchTurn
         }
     }
 
-    internal SearchTurn ForBrowser(AgentSession browser) => new("browser", "", workspace, browser, shared?.Read() ?? State);
+    internal SearchTurn ForBrowser(AgentSession browser) => new("browser", "", workspace, browser, shared?.Read() ?? State, persist: false);
 
     internal void RetainBrowser(SearchTurn browser)
     {
@@ -126,7 +128,7 @@ internal sealed class SearchTurn
         return preview;
     }
 
-    private static JsonObject PreviewDocument(JsonObject document, int contentLimit)
+    internal static JsonObject PreviewDocument(JsonObject document, int contentLimit)
     {
         var preview = new JsonObject();
         foreach (var key in new[] { "asset_url", "url", "resolved_url", "title", "snippet", "date", "source", "credibility", "completeness", "content" })
@@ -146,44 +148,13 @@ internal sealed class SearchTurn
                 ["results"] = new JsonArray(results.OfType<JsonObject>().Select(result => (JsonNode?)PreviewDocument(result, 512)).ToArray()) }
             : PreviewDocument(answer, 512);
 
-    public async Task<JsonNode> Execute(string tool, JsonObject arguments, CancellationToken ct) => tool switch
+    public Task<SearchFailure> FailRequest(RequestFailure input, CancellationToken token)
     {
-        "fail_request" => Fail(arguments),
-        "add_result" => AddResult(arguments),
-        "select_results" => SelectResults(arguments),
-        "create_page" => CreatePage(arguments),
-        "set_page" => SetPage(arguments),
-        "submit_search_results" => await SubmitResults(arguments, ct),
-        "submit_page" => await SubmitPage(arguments, ct),
-        _ => throw new ArgumentException("Unknown search tool: " + tool)
-    };
-
-    private JsonObject Fail(JsonObject arguments)
-    {
+        token.ThrowIfCancellationRequested();
         Failed = true;
-        Answer = JsonValues.Error(arguments.GetString("message"));
-        return (JsonObject)Answer.DeepClone();
-    }
-
-    internal JsonObject Recall(JsonObject arguments)
-    {
-        var query = arguments.GetString("query");
-        var url = arguments.GetString("url").TrimEnd('/');
-        var state = shared?.Read() ?? State;
-        var pages = state.GetObject("pages").Select(pair => pair.Value);
-        var results = state.GetObject("search_cache").Select(pair => pair.Value).OfType<JsonArray>().SelectMany(array => array);
-        var matches = pages.Concat(results).Select(node => JsonValues.GetText(node)).Where(Assets.Contains).Reverse().Where(asset =>
-        {
-            var document = Assets.DocumentAt(asset);
-            return (url.Length == 0 || document.GetString("url").TrimEnd('/') == url) &&
-                (query.Length == 0 || JsonValues.Serialize(document).Contains(query, StringComparison.OrdinalIgnoreCase));
-        });
-        var output = new JsonArray();
-        foreach (var document in matches.Take(Math.Clamp(arguments.GetInt32("limit", 30), 1, 200)))
-        {
-            output.AddNode(Register(document, contentLimit: 512));
-        }
-        return new() { ["results"] = output };
+        var failure = JsonValues.Error(input.Message);
+        Answer = failure;
+        return Task.FromResult(new SearchFailure(input.Message, failure.GetString("code")));
     }
 
     internal JsonNode? Cached(JsonObject arguments)
@@ -197,64 +168,6 @@ internal sealed class SearchTurn
         if (state.GetObject("search_cache")[arguments.GetString("query")] is not JsonArray matches) return null;
         return new JsonObject { ["results"] = new JsonArray(matches.Select(node => JsonValues.GetText(node))
             .Where(Assets.Contains).Select(asset => (JsonNode?)Register(asset)).ToArray()) };
-    }
-
-    private JsonObject AddResult(JsonObject arguments)
-    {
-        var document = arguments.GetString("ref").Length > 0 ? (JsonObject)Get(arguments.GetString("ref")).DeepClone() : new();
-        CopyFields(arguments, document);
-        if (document.GetString("title").Length == 0 || document.GetString("url").Length == 0)
-        {
-            throw new ArgumentException("A result needs a title and URL.");
-        }
-        var preview = Register(document, page: false);
-        selected.Add(preview.GetString("ref"));
-        return preview;
-    }
-
-    private JsonObject SelectResults(JsonObject arguments)
-    {
-        var references = arguments.GetArray("refs").Select(node => JsonValues.GetText(node)).ToList();
-        foreach (var reference in references)
-        {
-            Get(reference);
-        }
-        selected = references;
-        return new() { ["selected"] = selected.Count };
-    }
-
-    private static void CopyFields(JsonObject source, JsonObject target)
-    {
-        foreach (var field in source)
-        {
-            if (field.Key is not ("ref" or "asset_url"))
-            {
-                target[field.Key] = JsonValues.Clone(field.Value);
-            }
-        }
-    }
-
-    private JsonObject CreatePage(JsonObject arguments)
-    {
-        var document = (JsonObject)arguments.DeepClone();
-        document.Remove("ref");
-        if (document.GetString("url").Length == 0)
-        {
-            document["url"] = Target;
-        }
-        SearchAgent.ValidateUrl(document.GetString("url"));
-        if (document.GetString("content").Length == 0)
-        {
-            throw new ArgumentException("A page needs content.");
-        }
-        return Register(document, page: true);
-    }
-
-    private JsonObject SetPage(JsonObject arguments)
-    {
-        Get(arguments.GetString("ref"));
-        selectedPage = arguments.GetString("ref");
-        return new() { ["selected"] = selectedPage };
     }
 
     internal JsonObject RetainCache(JsonObject args)
@@ -284,9 +197,8 @@ internal sealed class SearchTurn
         return new() { ["cached"] = true };
     }
 
-    internal JsonArray SelectedUrls(JsonObject arguments)
+    private JsonArray SelectedUrls(IEnumerable<string> references)
     {
-        var references = arguments["refs"] is JsonArray array ? array.Select(node => JsonValues.GetText(node)) : selected;
         var results = new JsonArray();
         foreach (var reference in references)
         {
@@ -295,43 +207,41 @@ internal sealed class SearchTurn
         return results;
     }
 
-    internal JsonObject CacheInput(JsonObject arguments, bool page) => page
-        ? new() { ["url"] = Address(arguments.GetString("ref")) }
-        : new() { ["query"] = arguments.GetString("query", Target), ["urls"] = SelectedUrls(arguments) };
-
-    private async Task<JsonObject> SubmitResults(JsonObject arguments, CancellationToken ct)
+    public Task<SubmissionReceipt> SubmitSearchResults(SearchSelection input, CancellationToken ct)
     {
         if (Mode != "search")
         {
-            throw new ArgumentException("A page request needs submit_page.");
+            throw new ArgumentException("A page request needs submitPage.");
         }
-        var urls = SelectedUrls(arguments);
+        var urls = SelectedUrls(input.Refs ?? (IEnumerable<string>)selected);
         var query = Target;
         if (string.IsNullOrWhiteSpace(query))
         {
             throw new ArgumentException("A search query is required.");
         }
-        await session.Assets!.CacheResearch(new() { ["query"] = query, ["urls"] = urls }, ct);
+        ct.ThrowIfCancellationRequested();
+        RetainCache(new() { ["key"] = query, ["urls"] = urls });
         var results = new JsonArray(urls.Select(value => (JsonNode?)Assets.DocumentAt(JsonValues.GetText(value))).ToArray());
         Answer = new JsonObject { ["query"] = query, ["results"] = results };
-        return new() { ["submitted"] = true };
+        return Task.FromResult(new SubmissionReceipt(true));
     }
 
-    private async Task<JsonObject> SubmitPage(JsonObject arguments, CancellationToken ct)
+    public Task<SubmissionReceipt> SubmitPage(PageSelection input, CancellationToken ct)
     {
         if (Mode != "page")
         {
-            throw new ArgumentException("A search request needs submit_search_results.");
+            throw new ArgumentException("A search request needs submitSearchResults.");
         }
-        var document = Get(arguments.GetString("ref", selectedPage ?? ""));
+        var document = Get(input.Ref ?? selectedPage ?? "");
         var url = Target;
         SearchAgent.ValidateUrl(url);
         if (document.GetString("url").TrimEnd('/') != url.TrimEnd('/') || document.GetString("content").Length == 0)
         {
             throw new ArgumentException("The submitted page must match the requested URL and contain text.");
         }
-        await session.Assets!.CacheResearch(new() { ["url"] = document.GetString("asset_url"), ["key"] = url }, ct);
+        ct.ThrowIfCancellationRequested();
+        RetainCache(new() { ["page"] = true, ["key"] = url, ["urls"] = new JsonArray(document.GetString("asset_url")) });
         Answer = document.DeepClone();
-        return new() { ["submitted"] = true };
+        return Task.FromResult(new SubmissionReceipt(true));
     }
 }

@@ -32,13 +32,13 @@ Copilot 在玩家給定的目標內行動。遇到會改變劇情走向的決定
 
 群像房間需要至少兩個角色和一條 Chat。PresetAgent 為每位人物定義穩定的 `id`、顯示名、個人動機和視角，為每條 Chat 指定成員 ID。應用為新 Room 和其中每條 Chat 分配各自的 UUID。預設按場景安排少量共享 Chat，同一人物可以出現在多個場景。例如深夜食堂可以有廚房和大堂，老闆加入兩處，顧客在大堂交流。
 
-**Room 中每位人物都獨佔一個 ChatAgent。** 房間併發準備所有人物及其可選的 SearchAgent。使用者留在 Room 期間，所有人物持續接收已加入場景的訊息，獨立決定何時行動、發言或等待。使用者切換場景或返回房間概覽時，角色繼續工作。角色透過 `chat_send` 向已加入的 Chat 發言。EnvAgent 管理世界和成員關係，透過 Chat 或私信告知相應人物。
+**Room 中每位人物都獨佔一個 ChatAgent。** 房間併發準備所有人物及其可選的 SearchAgent。使用者留在 Room 期間，所有人物持續接收已加入場景的訊息，獨立決定何時行動、發言或等待。使用者切換場景或返回房間概覽時，角色繼續工作。角色透過 `api.Communications.chatSend` 向已加入的 Chat 發言。EnvAgent 管理世界和成員關係，透過 Chat 或私信告知相應人物。
 
 人物的會話、記憶和技能狀態以 **Room 和人物 ID** 定位。重開 Room 時，各人物從自己的持久化會話繼續。新 Room 從預設的初始定義開始。聊天訊息保留來源及傳送者，並送達有權限的人物。某人可以在後續交流中轉述自己的所見，預設需要定義這種轉述的許可與後果。
 
-新 Room 等所有角色準備完畢並完成開場後開放。人物用 `room_progress` 自行回報進度，完成全部工作（含預設要求的開場）後再報滿。有開場指令時，每位人物完成一次房間級開場，用 `my_chats` 查閱已加入的群聊，再用 `chat_send` 向零個、一個或多個群聊發言。後續訊息標明來源，人物仍可決定在哪裡發言。外掛可在清單中為各角色宣告準備進度上限。 [外掛進度宣告](../plugins/runtime.md#topic-5)
+新 Room 等所有角色準備完畢並完成開場後開放。人物用 `api.RoomLoading.roomProgress` 自行回報進度，完成全部工作（含預設要求的開場）後再報滿。有開場指令時，每位人物完成一次房間級開場，用 `chats` Library 查閱已加入的群聊，再用 `api.Communications.chatSend` 向零個、一個或多個群聊發言。後續訊息標明來源，人物仍可決定在哪裡發言。外掛可在清單中為各角色宣告準備進度上限。 [外掛進度宣告](../plugins/runtime.md#topic-5)
 
-EnvAgent 用 `create_ensemble_chat` 建立群聊，用 `set_chat_members` 調整成員，並用 `delete_ensemble_chat` 把退出劇情的群聊歸檔。歸檔保留聊天記錄和執行軌跡，群聊隨即退出活動列表，並停止由該群聊觸發的待處理回覆。在歸檔發生時，正在瀏覽該群聊的使用者會回到 Room 概覽。 [外掛指導 EnvAgent](../plugins/harness.md#topic-3)
+EnvAgent 透過 `chats` Library 建立群聊、調整成員並封存退出劇情的群聊。歸檔保留聊天記錄和執行軌跡，群聊隨即退出活動列表，並停止由該群聊觸發的待處理回覆。在歸檔發生時，正在瀏覽該群聊的使用者會回到 Room 概覽。 [外掛指導 EnvAgent](../plugins/harness.md#topic-3)
 
 在 WebUI 或 Android 的 Room 概覽開啟「更多」裡的「已歸檔群聊」，可只讀檢視歷史。檢視後返回歸檔列表。
 
@@ -51,9 +51,9 @@ PresetAgent 透過 `preset.library` 的 `ensemble.loading_messages` 寫入 3–6
 PresetAgent 設計群像時，應先列清每項狀態的歸屬、修改者、可見者和同步方式。
 
 - **Room 狀態**記錄可共享的世界事實、任務階段和公共事件。用預設外掛的 `room` 狀態作為權威記錄，由被授權的角色透過外掛業務工具確認並修改。為場景定義新 Room 的初值和推進條件。
-- **Chat 狀態與訊息**用於某個 Chat 內的約定、區域性線索和成員之間的溝通。需要結構化讀取的資料使用外掛的 `chat` 狀態。角色透過 `chat_send` 向已加入的 Chat 傳送訊息，EnvAgent 用 `chat_send` 定向釋出。用穩定的 Chat ID 區分同名頻道。
+- **Chat 狀態與訊息**用於某個 Chat 內的約定、區域性線索和成員之間的溝通。需要結構化讀取的資料使用外掛的 `chat` 狀態。角色透過 `api.Communications.chatSend` 向已加入的 Chat 傳送訊息，EnvAgent 用 `api.Communications.chatSend` 定向釋出。用穩定的 Chat ID 區分同名頻道。
 
-可以在 PresetAgent 為 EnvAgent 設定「GM」「畫外音」或「狀態播報」等發言身分。`env_agent.chat_identity` 將名稱儲存到 `env_agent.chat_identity`。啟用後，EnvAgent 以這個名稱用 `chat_send` 在一般 Chat 或公開群聊發言。清空名稱即可關閉，舊預設預設關閉。適用於桌遊主持、顯示狀態與推進劇情。可在兩位 Agent 各自的提示裡定義角色分工。
+可以在 PresetAgent 為 EnvAgent 設定「GM」「畫外音」或「狀態播報」等發言身分。`env_agent.chat_identity` 將名稱儲存到 `env_agent.chat_identity`。啟用後，EnvAgent 以這個名稱用 `api.Communications.chatSend` 在一般 Chat 或公開群聊發言。清空名稱即可關閉，舊預設預設關閉。適用於桌遊主持、顯示狀態與推進劇情。可在兩位 Agent 各自的提示裡定義角色分工。
 - **人物私有資訊**放在人物會話、私信或明確限定角色的外掛狀態中。單條 Chat 的秘密留在該 Chat 的適用範圍內。Preset scope 適合各 Room 共用的規則和起始範本。
 - **同步流程**先由外掛驗證並提交新修訂，再向應知角色釋出帶來源的 Chat 訊息。接收方可以透過外掛 Skill 讀取、訂閱結構化狀態，並在下一次行動前按目前修訂核對關鍵事實。對會重試的事件定義穩定標識。用修訂編號檢測併發修改，遇到衝突先重新讀取再判斷。
 

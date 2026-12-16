@@ -15,11 +15,42 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginPresentationFlowTests
 {
     [TestMethod]
+    public void StateLibraryChecksAccessOnEachOperationWithoutRebuildingItsSnapshot()
+    {
+        var opens = 0;
+        var allowed = true;
+        var view = new AgentSkill.StateView(() =>
+        {
+            if (!allowed) throw new UnauthorizedAccessException();
+        }, _ =>
+        {
+            opens++;
+            return LibraryDb.Projection("state", false, db => db.Put("state", "key", new JsonObject { ["revision"] = opens }));
+        });
+        var state = view.Resource(default);
+        Assert.AreEqual(0, opens);
+        using var connection = state.Open();
+        connection.Begin(["state"], "readonly");
+        for (var n = 0; n < 100; n++)
+        {
+            state.Authorize!(false);
+            Assert.AreEqual(1, connection.Get("state", "key").GetInt32("revision"));
+        }
+        connection.Commit();
+        Assert.AreEqual(1, opens);
+        allowed = false;
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => state.Authorize!(false));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => state.Open());
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => view.Download());
+        Assert.AreEqual(1, opens);
+    }
+
+    [TestMethod]
     public async Task NativePresetToolTitlesAndCardsFollowTheUiLocaleOnLiveAndLegacyTraces()
     {
         var root = NewRoot();
         string preset;
-        var names = new[] { "db_write", "db_read" };
+        var names = new[] { "getFile", "stat" };
         var titles = new Dictionary<string, string>();
         await using (var engine = new Engine(root))
         using (var scripts = new PluginScripts())
@@ -29,13 +60,18 @@ public sealed class PluginPresentationFlowTests
             engine.Dispatch(new() { ["op"] = "plugin_locale", ["locale"] = "zh-Hans" });
             await Until(engine, "plugin_settings", scripts);
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["locale"] = "en-US",
-                ["preset"] = preset, ["text"] = "Record and recall the station name." });
+                ["preset"] = preset, ["text"] = "Inspect the preset file." });
             var first = await NextModel(engine, scripts);
-            Assert.IsTrue(Offers(first, names[0]) && Offers(first, names[1]));
+            Assert.IsFalse(Offers(first, names[0]) || Offers(first, names[1]));
             var events = new List<JsonObject>();
-            ReplyTool(engine, first, names[0], new() { ["key"] = "station", ["content"] = "Station fixture", ["expected_revision"] = 0 });
-            var second = await NextModel(engine, scripts, events.Add);
-            ReplyTool(engine, second, names[1], new() { ["key"] = "station" });
+            Assert.IsFalse(Offers(first, "db_read") || Offers(first, "db_write"));
+            ReplyTool(engine, first, CodeMode.Name, new() { ["code"] = """
+                const container = await api.Storage.getContainer("preset");
+                const entries=await api.ContainerFS.entries(container);
+                if (!entries.some(item=>item.name==="templates" && item.kind==="directory")) throw new Error("Missing templates");
+                const file = await api.ContainerFS.getFile(container, "preset.library");
+                return await api.ContainerFS.stat(file);
+                """ });
             var third = await NextModel(engine, scripts, events.Add);
             foreach (var name in names)
             {
@@ -54,8 +90,8 @@ public sealed class PluginPresentationFlowTests
             var model = JsonValues.ParseObject(third.GetString("body"));
             Assert.IsFalse(model.GetArray("tools").Any(item => item.GetObject("function").ContainsKey("title")));
             Assert.IsTrue(model.GetArray("messages").Any(item => item.GetString("role") == "tool" &&
-                item.GetString("content").Contains("Station fixture", StringComparison.Ordinal)));
-            Reply(engine, third, "Preset updated.");
+                item.GetString("content").Contains("preset.library", StringComparison.Ordinal)));
+            Reply(engine, third, "Inspected preset file.");
             await Until(engine, "completed", scripts);
             engine.Dispatch(new() { ["op"] = "plugin_locale", ["locale"] = "en" });
             var refreshed = new Dictionary<string, JsonObject>();
@@ -75,7 +111,8 @@ public sealed class PluginPresentationFlowTests
 
         var file = Path.Combine(SessionFiles.PresetDirectory(root, preset), "blocks.json");
         var saved = (JsonArray)JsonNode.Parse(File.ReadAllText(file))!;
-        foreach (var block in saved.OfType<JsonObject>().Where(item => names.Contains(item.GetString("tool"))))
+        Assert.HasCount(2, saved.Where(item => titles.ContainsKey(item.GetString("id"))));
+        foreach (var block in saved.OfType<JsonObject>().Where(item => titles.ContainsKey(item.GetString("id"))))
         {
             Assert.IsTrue(block.ContainsKey(ToolTrace.Source));
             Assert.IsFalse(block.ContainsKey("tool_arguments_ui"));
@@ -89,7 +126,7 @@ public sealed class PluginPresentationFlowTests
         await Until(reopened, "plugin_settings", reopenedScripts);
         reopened.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
         var snapshot = await Until(reopened, "preset_opened", reopenedScripts);
-        foreach (var block in snapshot.GetArray("blocks").Where(item => names.Contains(item.GetString("tool"))))
+        foreach (var block in snapshot.GetArray("blocks").Where(item => titles.ContainsKey(item.GetString("id"))))
         {
             Assert.AreEqual(titles[block.GetString("id")], block.GetString("tool_title"));
             Assert.IsFalse(string.IsNullOrWhiteSpace(block.GetObject("tool_result_ui").GetString("program")));
@@ -118,9 +155,9 @@ public sealed class PluginPresentationFlowTests
         var environment = new JsonObject { ["preset"] = preset, ["locale"] = "fr" };
         var package = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
         const string tool = "check";
-        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "trace-display-fixture").ToArray();
+        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.trace_display/fixture").ToArray();
         Assert.IsNull(new AgentSkill.Turn(skills).Presentation(tool, ToolPresentation.Arguments, "{}"));
-        var turn = new AgentSkill.Turn(skills, ["trace-display-fixture"]);
+        var turn = ExtensionTestFixtures.ActivatedTurn(skills, ["minirp://skills/test.trace_display/fixture"]);
         var definition = turn.Definitions().Select(entry => entry.GetObject("function")).Single(fn => fn.GetString("name") == tool);
         Assert.IsFalse(definition.ContainsKey("presentation"));
         Assert.IsFalse(definition.ContainsKey("title"));
@@ -159,12 +196,11 @@ public sealed class PluginPresentationFlowTests
         {
             var builtIn = new AgentSkill.Turn(runtime.Skills(role, environment, builtInOnly: true), ["base-" + skill]);
             Assert.IsTrue(builtIn.IsActive("library"));
-            Assert.IsNotNull(builtIn.Presentation("read_manual", ToolPresentation.Arguments, "{}"));
+            Assert.IsFalse(builtIn.Offers("read_manual"));
             Assert.IsFalse(builtIn.Offers("plugin_base_" + docs));
             var legacy = runtime.LegacyBuiltInToolTrace(preset, "plugin_base_" + docs, role, plain: false);
-            Assert.IsNotNull(legacy?.Arguments);
-            Assert.IsFalse(string.IsNullOrWhiteSpace(runtime.ReadToolTraceLabels(legacy!.Value.Origin, preset,
-                "plugin_base_" + docs, role, "en")?.Title));
+            Assert.IsNull(legacy);
+            Assert.IsNotNull(BuiltInToolCards.Present("read_manual", ToolPresentation.Arguments, "{}", false, "en"));
             Assert.IsNull(runtime.LegacyBuiltInToolTrace(preset, "plugin_base_" + docs, "chat", plain: false));
         }
     }
@@ -186,13 +222,24 @@ public sealed class PluginPresentationFlowTests
     }
 
     [TestMethod]
+    [DataRow("stateEntries")]
+    [DataRow("cards")]
+    public void LibraryAndOpenUiRejectUnknownSkillResources(string field)
+    {
+        var skill = new JsonObject { [field] = new JsonArray("missing") };
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRuntime.ValidateStateDeclarations(
+            new JsonObject { ["skills"] = new JsonArray(skill) }, signed: true));
+    }
+
+    [TestMethod]
     public async Task ManifestTranslationsStayInDisplayAndModelText()
     {
         var root = NewRoot();
         using var signer = Certificate();
+        // The legacy synthesized -state and -card names would both exceed 64 characters.
         var archive = PackService(root, "localized", signer,
             "run(args:{value:string}): Promise<boolean>", "run", """
-            {"id":"localized","packageName":"test.localized","name":"Source package","description":"Source description",
+            {"id":"localized-00000000-0000-4000-8000-000000000001","packageName":"test.localized","name":"Source package","description":"Source description",
              "apiVersion":2,"entry":"index.js","permissions":["picker"],"actions":{"handlers":{"run":"run"}},
              "attachments":[{"id":"sample","name":"Source attachment","description":"Attachment details",
                 "mimeTypes":["text/plain"],"handler":"minirp://actions/test.localized/hooks/run"}],
@@ -239,26 +286,64 @@ public sealed class PluginPresentationFlowTests
         Assert.AreEqual("本地内容", items[1].GetString("localizedMarkdown"));
 
         JsonObject? card = null;
-        var agent = runtime.Skills("chat", new() { ["locale"] = locale }, showCard: value => card = value);
-        var turn = new AgentSkill.Turn(agent, ["localized-sample"]);
+        var agent = runtime.Skills("chat", new() { ["locale"] = locale, ["session"] = WorkspaceIds.New() }, showCard: value => card = value);
+        var turn = ExtensionTestFixtures.ActivatedTurn(agent, ["minirp://skills/test.localized/sample"]);
         StringAssert.Contains(turn.Prompt, "具体技能");
         Assert.IsFalse(turn.Prompt.Contains("本地说明", StringComparison.Ordinal));
-        var info = turn.CodeSkills().GetObject("localized-sample");
-        var guide = await turn.Invoke("transaction", new()
-        {
-            ["url"] = info.GetString("documentation"), ["store"] = "documentation",
-            ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" })
-        }, default, "library");
-        StringAssert.Contains(guide.GetArray("results")[0].GetString("contract"), "run(args:");
+        var info = turn.CodeSkills().GetObject("minirp://skills/test.localized/sample");
+        var reference = turn.LibraryReference(info.GetString("documentation"))!;
+        var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, default);
+        using var guide = LibraryDb.ReadImage(bytes);
+        guide.Begin(["documentation"], "readonly");
+        StringAssert.Contains(guide.Get("documentation", "root").GetString("contract"), "run(args:");
+        guide.Commit();
         var tools = turn.Definitions().Select(item => item.GetObject("function")).ToArray();
         var tool = tools.Single(item => item.GetString("name") == "run");
         Assert.AreEqual("string", tool.GetObject("parameters").GetObject("properties").GetObject("value").GetString("type"));
-        StringAssert.Contains(tools.Single(item => item.GetString("name") == "plugin_localized_sample-state").GetString("description"), "状态说明");
-        await turn.Invoke("plugin_localized_sample-card", new() { ["id"] = "sample" }, default);
+        var legacyPrefix = $"plugin_{package.Id}_sample";
+        Assert.IsFalse(tools.Any(item => item.GetString("name") == legacyPrefix + "-state" ||
+            item.GetString("name") == legacyPrefix + "-card"));
+        var projected = turn.CodeSkills().GetObject("minirp://skills/test.localized/sample");
+        var url = projected.GetString("stateLibrary");
+        var resource = await turn.StateResource(url, default);
+        Assert.IsNotNull(resource);
+        Assert.AreEqual(0, resource.Image.Length);
+        Assert.IsNotNull(resource.Connect);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Authorize!(true));
+        using (var db = resource.Open())
+        {
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Begin(["state"], "readwrite"));
+            db.Begin(["state"], "readonly");
+            Assert.AreEqual("状态说明", db.Get("state", "state").GetString("description"));
+            db.Commit();
+        }
+        using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource!));
+        await bridge.Call("open", new() { ["url"] = url }, default);
+        await bridge.Call("begin", new() { ["url"] = url, ["stores"] = new JsonArray("state"), ["mode"] = "readonly" }, default);
+        var read = new JsonObject { ["url"] = url, ["store"] = "state", ["key"] = "state" };
+        Assert.IsNotNull(await bridge.Call("get", read, default));
+        using var cancelled = new CancellationTokenSource();
+        var pending = await turn.StateResource(url, cancelled.Token);
+        cancelled.Cancel();
+        Assert.ThrowsExactly<OperationCanceledException>(() => pending!.Open());
+        var snapshot = turn.LibraryReference(url)!;
+        using (var db = LibraryDb.ReadImage(await LibraryDb.ReadBytes(snapshot, 1_000_000, default)))
+        {
+            db.Begin(["state"], "readonly");
+            Assert.AreEqual("状态说明", db.Get("state", "state").GetString("description"));
+            db.Commit();
+        }
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => new AgentSkill.Turn(agent).LibraryReference(url));
+        await turn.Invoke("show", new() { ["skill"] = "minirp://skills/test.localized/sample", ["id"] = "sample" }, default, "OpenUI");
         Assert.IsNotNull(card);
         Assert.AreEqual("本地卡片", card.GetString("open_ui_title"));
         Assert.AreEqual("root = Col([Text(\"Fixture\")])", card.GetString("open_ui"));
         Assert.AreEqual("Source card", runtime.ReadCard(card.GetObject("plugin_card"), "it").GetString("open_ui_title"));
+        runtime.SetScope(package.Id, PluginScope.Include(WorkspaceIds.New()));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Authorize!(false));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => resource.Open());
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => bridge.Call("get", read, default));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => LibraryDb.ReadBytes(snapshot, 1_000_000, default));
         Assert.AreEqual("Source package", package.Manifest.GetString("name"));
         CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(package.Id)));
     }

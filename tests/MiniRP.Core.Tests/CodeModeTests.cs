@@ -7,6 +7,205 @@ namespace MiniRP.Core.Tests;
 public sealed class CodeModeTests
 {
     [TestMethod]
+    public async Task ReplacingSignerCannotRetargetSavedClosuresOrActivation()
+    {
+        using var scripts = new PluginScripts();
+        using var db = new MemoryDb(":memory:");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        const string url = "minirp://skills/dev.fixture/Example";
+        AgentSkill Skill(string owner) => new(url, "Test", new JsonArray(Tools.Define("echo", "Echo")),
+            (_, _, _) => Task.FromResult<JsonNode?>(null))
+            { ResourceOwner = owner, ActionUrl = "minirp://actions/dev.fixture/example" };
+        var original = Skill("dev.fixture.a");
+        var replacement = Skill("dev.fixture.b");
+        var first = new AgentSkill.Turn([original], [original.BindingId]);
+        var saved = first.SavedActivations.ToArray();
+        Assert.IsTrue(new AgentSkill.Turn([original], saved).ActiveNames.Contains(url));
+        var next = new AgentSkill.Turn([replacement], saved);
+        Assert.IsFalse(next.ActiveNames.Contains(url));
+        await next.Invoke("activateSkill", new() { ["names"] = new JsonArray(url) }, default);
+        next = new AgentSkill.Turn([replacement], next.SavedActivations);
+        var calls = 0;
+        Task<JsonNode?> Eval(AgentSkill.Turn turn, string code) => CodeMode.Run(port, code, turn.CodeSkills(),
+            (_, _, _, _, _) => Task.FromResult<JsonNode?>(JsonValue.Create(++calls)), timeout.Token, database: db);
+        await Eval(first, """
+            const retained = (await api.Skills.open("minirp://skills/dev.fixture/Example")).echo;
+            const local = 42;
+            return await retained({});
+            """);
+        var result = await Eval(next, """
+            let denied = false;
+            try { await retained({}); } catch { denied = true; }
+            const current = await api.Skills.open("minirp://skills/dev.fixture/Example");
+            return [denied, local, await current.echo({})];
+            """);
+        Assert.AreEqual("[true,42,2]", result!.ToJsonString());
+        Assert.AreEqual(2, calls);
+    }
+
+    [TestMethod]
+    public async Task RipgrepSearchesAndPreflightsMixedSessionDirectory()
+    {
+        var root = ExtensionTestFixtures.NewRoot();
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts(); ExtensionTestFixtures.Configure(engine);
+        engine.Dispatch(new() { ["op"] = "message", ["text"] = "Inspect a mixed directory." });
+        ExtensionTestFixtures.ReplyTool(engine, await ExtensionTestFixtures.NextModel(engine, scripts), "activateSkill", new() { ["names"] = new JsonArray("assets") });
+        ExtensionTestFixtures.ReplyTool(engine, await ExtensionTestFixtures.NextModel(engine, scripts), CodeMode.Name, new() { ["code"] = """
+            const container = await api.Storage.getContainer("session");
+            const dir = await api.ContainerFS.getDirectory(container, "");
+            const textFile = await api.ContainerFS.getFile(container, "notes.txt", {create:true});
+            const textUrl = await api.ContainerFS.open(textFile, ["read","write"]);
+            await api.Assets.write(textUrl, new Blob(["needle text"])); await api.ContainerFS.close(textUrl);
+            const libraryFile = await api.ContainerFS.getFile(container, "notes.library", {create:true});
+            const libraryUrl = await api.ContainerFS.open(libraryFile, ["read","write"]);
+            const db = await api.Library.openDB(libraryUrl, 1, {upgrade: tx => tx.createObjectStore("entries")});
+            const tx = db.transaction("entries", "readwrite"); await tx.store.put({body:"needle library"}, "key");
+            await tx.done; await db.close(); await api.ContainerFS.close(libraryUrl);
+            const found = await api.Ripgrep.search({path:dir, pattern:"needle"});
+            if (found.total !== 2 || !found.matches.some(x => x.path === textFile) ||
+                !found.matches.some(x => x.path === libraryFile && x.store === "entries" && x.pointer === "/body"))
+                throw new Error("Mixed directory search failed: " + JSON.stringify(found));
+            const included = await api.Ripgrep.search({path:dir,pattern:"needle",include:["*.txt"]});
+            const excluded = await api.Ripgrep.search({path:dir,pattern:"needle",exclude:["*.library"]});
+            const page = await api.Ripgrep.search({path:dir,pattern:"needle",limit:1});
+            if (included.total !== 1 || excluded.total !== 1 || page.matches.length !== 1 || page.nextOffset !== 1)
+                throw new Error("Directory filters or pagination failed.");
+            const textEdit = {path:textFile, find:"needle", replace:"changed"};
+            const dbEdit = {path:libraryFile, store:"entries", key:"key", pointer:"/body", find:"needle", replace:"changed"};
+            let rejected = false;
+            try { await api.Ripgrep.replace({path:dir, edits:[textEdit, {...dbEdit, find:"absent"}]}); } catch { rejected = true; }
+            if (!rejected || (await api.Ripgrep.search({path:dir,pattern:"needle"})).total !== 2)
+                throw new Error("Directory preflight did not preserve both files.");
+            const dry = await api.Ripgrep.replace({path:dir, edits:[textEdit, dbEdit], dryRun:true});
+            if (dry.changes !== 2 || (await api.Ripgrep.search({path:dir,pattern:"needle"})).total !== 2)
+                throw new Error("Directory dry run changed data.");
+            const done = await api.Ripgrep.replace({path:dir, edits:[textEdit, dbEdit]});
+            if (done.changes !== 2 || (await api.Ripgrep.search({path:dir,pattern:"changed"})).total !== 2)
+                throw new Error("Directory commit failed.");
+            return {ok:true};
+            """ });
+        var next = await ExtensionTestFixtures.NextModel(engine, scripts);
+        var content = JsonValues.ParseObject(next.GetString("body")).GetArray("messages")
+            .Last(item => item.GetString("role") == "tool").GetString("content");
+        Assert.IsTrue(JsonValues.ParseObject(content).GetBoolean("ok"), content);
+        ExtensionTestFixtures.Reply(engine, next, "Checked.");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
+    public async Task RipgrepSearchesPresetPathThroughExec()
+    {
+        var root = ExtensionTestFixtures.NewRoot();
+        await using var engine = new Engine(root);
+        using var scripts = new PluginScripts();
+        ExtensionTestFixtures.Configure(engine);
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Inspect the preset catalog." });
+        var request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
+        {
+            ["code"] = """
+                const container = await api.Storage.getContainer("preset");
+                const path = await api.ContainerFS.getFile(container, "catalog.library");
+                const root = await api.ContainerFS.getDirectory(container, "");
+                const search = () => api.Ripgrep.search({path, pattern: "minirp://", limit: 1});
+                const concurrent = await Promise.all(Array.from({length: 32}, search));
+                const single = concurrent[0];
+                if (concurrent.some(hit => hit.total !== single.total)) throw new Error("Inconsistent concurrent search");
+                concurrent[1].matches.length = 0;
+                if (single.matches.length === 0) throw new Error("Shared mutable search result");
+                const files = await api.Ripgrep.search({path: root, pattern: "minirp://", mode: "files", limit: 1});
+                return {single, files};
+                """
+        });
+        request = await ExtensionTestFixtures.NextModel(engine, scripts);
+        var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
+        var result = JsonValues.ParseObject(history.Last(item => item.GetString("role") == "tool").GetString("content"));
+        Assert.IsFalse(result.ContainsKey("diagnostic"), result.ToJsonString());
+        var single = result.GetObject("single");
+        Assert.IsGreaterThan(0, single.GetInt32("total"));
+        Assert.IsTrue(single.GetArray("matches").OfType<JsonObject>().All(item => item.GetString("path").StartsWith("minirp://files/", StringComparison.Ordinal)));
+        var files = result.GetObject("files");
+        Assert.IsGreaterThan(0, files.GetInt32("fileCount"));
+        Assert.AreEqual(1, files.GetArray("files").Count);
+        ExtensionTestFixtures.Reply(engine, request, "Catalog checked.");
+        await ExtensionTestFixtures.Until(engine, "completed", scripts);
+    }
+    [TestMethod]
+    public async Task RestoredClosuresReadOnlyTheCurrentExecutionAndDirectCaller()
+    {
+        using var scripts = new PluginScripts();
+        using var db = new MemoryDb(":memory:");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        var first = HarnessExecution.Agent("fixture", "chat") with { Upstream = HarnessExecution.Host() };
+        var second = HarnessExecution.Agent("fixture", "chat") with { Upstream = HarnessExecution.Agent("peer", "env") };
+        foreach (var current in new[] { first, second })
+        {
+            using var scope = current.Enter();
+            var code = (current == first ? "const identity = () => api.Harness;" : "") + """
+                var info = identity();
+                return [info.selfUUID, info.execution, info.callerUUID, info.callerExecution,
+                    (await info.getCaller()).kind, (await info.getExecution()).uuid];
+                """;
+            var result = await CodeMode.Run(port, code, new(), (_, _, _, _, _) => throw new AssertFailedException(),
+                timeout.Token, database: db);
+            CollectionAssert.AreEqual(new[] { current.Subject, current.Id, current.Upstream!.Subject,
+                current.Upstream.Id, current.Upstream.Kind, current.Subject },
+                result!.AsArray().Select(item => JsonValues.GetText(item)).ToArray());
+        }
+        Assert.AreEqual(first.Subject, second.Subject);
+        Assert.AreNotEqual(first.Id, second.Id);
+        Assert.IsNull(HarnessExecution.Current);
+    }
+
+    [TestMethod]
+    public async Task SessionClosuresSurviveReopenAndDivergeAfterSnapshot()
+    {
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        Task<JsonNode?> Eval(MemoryDb db, string code) => CodeMode.Run(port, code, new(),
+            (_, _, _, _, _) => throw new AssertFailedException(), timeout.Token, database: db);
+        var root = Directory.CreateTempSubdirectory("minirp-code-mode-");
+        try
+        {
+            var path = Path.Combine(root.FullName, "session.sqlite");
+            var fork = Path.Combine(root.FullName, "fork.sqlite");
+            using (var db = new MemoryDb(path))
+            {
+                await Eval(db, "let n = 1; const add = x => n += x; return add(2);");
+                db.SnapshotSession(fork);
+            }
+            using var parent = new MemoryDb(path);
+            using var child = new MemoryDb(fork);
+            Assert.AreEqual("7", (await Eval(parent, "return add(4);"))!.ToJsonString());
+            Assert.AreEqual("5", (await Eval(child, "return add(2);"))!.ToJsonString());
+            Assert.AreEqual("8", (await Eval(parent, "return add(1);"))!.ToJsonString());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task RipgrepIsAvailableInCodeModeWithoutAnActivatedSkill()
+    {
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        var result = await CodeMode.Run(port, """
+            const text = (await api.Ripgrep.replace({string:"a😀b", edits:[{start: 1, end: 3, expect: "😀", replace: "x"}]})).value;
+            const bytes = (await api.Ripgrep.replace({blob:new Uint8Array([1, 2]), edits:[{start: 1, end: 2, replace: new Uint8Array([7])}]})).value;
+            return {text, bytes: Array.from(bytes)};
+            """, new JsonObject(), (_, _, _, _, _) => throw new AssertFailedException("Patch is local."), timeout.Token);
+        Assert.AreEqual("axb", result.GetString("text"));
+        Assert.AreEqual(7, result.GetArray("bytes")[1]!.GetValue<int>());
+    }
+    [TestMethod]
     public async Task CancellingExecSettlesItsForegroundChildBeforeTheNextModelRequest()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -22,11 +221,11 @@ public sealed class CodeModeTests
             if (requests++ == 0)
             {
                 delta = Tool("exec", new() { ["code"] = """
-                    const outbox = await skills.communications.outbox_status({});
+                    const outbox = await api.Communications.outboxStatus({});
                     const id = outbox.find(call => call.name === "exec").id;
                     return await Promise.all([
-                      skills.fixture.wait_forever({}),
-                      skills.communications.cancel_call({id})
+                      (await api.Skills.open('fixture')).wait_forever({}),
+                      api.Communications.cancelCall({id})
                     ]);
                     """ });
             }
@@ -67,25 +266,125 @@ public sealed class CodeModeTests
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
         {
             ["code"] = """
-                const memory = skills["library"];
-                let invalid;
-                try { await memory.db_write({key: "fixture-note", value: "x".repeat(623)}); }
-                catch (error) { invalid = error.toolResult; }
-                const before = await memory.db_list({prefix: "fixture-note"});
-                const saved = await memory.db_write({key: "fixture-note", content: "Verified note", expected_revision: 0});
-                return {invalid, before, saved};
+                const memory = await api.Library.openDB(await api.Storage.getLibrary("memory"));
+                let invalid = false;
+                try { await memory.put("notes", {value: "x".repeat(623)}, "fixture-note"); }
+                catch (error) { invalid = String(error).includes("content"); }
+                const before = await memory.count("notes", "fixture-note");
+                await memory.put("notes", {content:"Verified note"}, "fixture-note");
+                return {invalid, before, saved:await memory.get("notes", "fixture-note")};
                 """
         });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         var result = JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
             .Last(item => item.GetString("role") == "tool").GetString("content"));
-        Assert.AreEqual("invalid_arguments", result.GetObject("invalid").GetString("code"));
-        Assert.AreEqual("content", result.GetObject("invalid").GetObject("diagnostic").GetObject("details").GetString("field"));
-        Assert.IsEmpty(result.GetObject("before").GetArray("entries"));
-        Assert.AreEqual(1, result.GetObject("saved").GetInt32("revision"));
-        Assert.AreEqual(13, result.GetObject("saved").GetInt32("total_chars"));
+        Assert.IsTrue(result.GetBoolean("invalid"), result.ToJsonString());
+        Assert.AreEqual(0, result.GetInt32("before"));
+        Assert.AreEqual("Verified note", result.GetObject("saved").GetString("content"));
         ExtensionTestFixtures.Reply(engine, request, "Saved.");
         await ExtensionTestFixtures.Until(engine, "completed", scripts);
+    }
+
+    [TestMethod]
+    public async Task DiscoveryListsOnlyAuthorizedSkillsAndRebindsSavedSessions()
+    {
+        using var scripts = new PluginScripts();
+        using var db = new MemoryDb(":memory:");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        var visible = true;
+        const string id = "minirp://skills/dev.fixture/Example";
+        var guide = new AgentSkill(id, "Example", new JsonArray(), (_, _, _) => throw new AssertFailedException())
+            { ResourceOwner = "fixture.signer", Visible = () => visible, ActionUrl = "minirp://actions/dev.fixture/example" };
+        var turn = new AgentSkill.Turn([guide]);
+        async Task<string> Eval(string code) => (await CodeMode.Run(port, code, turn.CodeSkills(),
+            (_, _, _, _, _) => throw new AssertFailedException(), timeout.Token, turn, db))!.ToJsonString();
+        Assert.AreEqual("[false,false,false,true]", await Eval("""
+            let invalid = false;
+            try { await api.Skills.inspect(); } catch { invalid = true; }
+            if (!invalid) throw new Error("Expected an explicit name");
+            if (!(await api.Skills.listActive()).some(s => s.name === "skill-management" && s.documentation && !s.callable))
+                throw new Error("Missing management documentation");
+            const target = "minirp://skills/dev.fixture/Example";
+            const lookup = async () => (await api.Skills.list()).find(s => s.name === target);
+            const active = async () => (await api.Skills.listActive()).some(s => s.name === target);
+            const entry = await lookup();
+            let denied = false;
+            try { await api.Skills.inspect(target); } catch { denied = true; }
+            return [entry.active, !!entry.service, await active(), denied];
+            """));
+        await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray(id) }, default);
+        Assert.AreEqual("[false,false]", await Eval("return [(await lookup()).active, await active()];"));
+        turn = new AgentSkill.Turn([guide], turn.SavedActivations);
+        Assert.AreEqual("[true,true,true]", await Eval("""
+            return [(await lookup()).active, await active(), (await api.Skills.listActive()).every(s => s.active)];
+            """));
+        visible = false;
+        Assert.AreEqual("[false,false]", await Eval("return [!!(await lookup()), await active()];"));
+        Assert.IsFalse(turn.Prompt.Contains(id, StringComparison.Ordinal));
+        await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("activateSkill", new() { ["names"] = new JsonArray(id) }, default));
+        visible = true;
+        turn = new AgentSkill.Turn([guide], allowActivation: false);
+        Assert.AreEqual("[false,false]", await Eval("return [!!(await lookup()), await active()];"));
+    }
+
+    [TestMethod]
+    public async Task DefaultSkillDescriptionsLinkToRealGuidesWithoutInliningExamples()
+    {
+        var turn = new AgentSkill.Turn([]);
+        var prompt = turn.Prompt;
+        StringAssert.Contains(prompt, "No globalThis");
+        Assert.IsFalse(prompt.Contains("```js", StringComparison.Ordinal));
+        foreach (var id in new[] { "codemode", "skill-management" })
+        {
+            var item = turn.CodeSkills().GetObject(id);
+            var url = item.GetString("documentation");
+            Assert.StartsWith("minirp://assets/", url);
+            StringAssert.Contains(prompt, url);
+            StringAssert.Contains(prompt, item.GetString("description"));
+            var bytes = await LibraryDb.ReadBytes(turn.LibraryReference(url)!, MessageAttachments.MaxAssetBytes, default);
+            using var db = LibraryDb.ReadImage(bytes);
+            db.BeginSkillReference();
+            var instructions = db.Get("documentation", "root").GetString("instructions");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(instructions));
+            if (id == CodeMode.Skill)
+                foreach (var section in new[] { "Execution environment", "Find a Skill and read its API", "Handle failures" })
+                {
+                    StringAssert.Contains(prompt, section);
+                    StringAssert.Contains(instructions, "## " + section);
+                }
+            db.Commit();
+        }
+        var restricted = new AgentSkill.Turn([], allowActivation: false);
+        Assert.IsFalse(restricted.CodeSkills().ContainsKey("skill-management"));
+        Assert.IsFalse(restricted.Prompt.Contains("skill-management", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task ActivationReturnsReadableReferencesWithoutInliningGuidesOrTools()
+    {
+        var skill = new AgentSkill("guide", "Guide summary", new JsonArray(),
+            (_, _, _) => throw new AssertFailedException(), Instructions: "Detailed example", Important: "Notice");
+        var turn = new AgentSkill.Turn([skill], [skill.Name]);
+        var response = await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray("guide", CodeMode.Skill) }, default);
+        var items = response.GetArray("skills");
+        Assert.HasCount(2, items);
+        Assert.AreEqual("Guide summary", items[0].GetString("description"));
+        Assert.AreEqual("Notice", items[0].GetString("important"));
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            Assert.IsTrue(item.All(pair => pair.Key is "name" or "displayName" or "description" or "documentation" or "important"));
+            var url = item.GetString("documentation");
+            Assert.StartsWith("minirp://assets/", url);
+            var bytes = await LibraryDb.ReadBytes(turn.LibraryReference(url)!, MessageAttachments.MaxAssetBytes, default);
+            using var db = LibraryDb.ReadImage(bytes);
+            db.Begin(["documentation"], "readonly");
+            var doc = db.Get("documentation", "root");
+            Assert.AreEqual(item.GetString("name"), doc.GetString("name"));
+            Assert.IsFalse(string.IsNullOrEmpty(doc.GetString("instructions")));
+            db.Commit();
+        }
     }
 
     [TestMethod]
@@ -99,20 +398,18 @@ public sealed class CodeModeTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         HostPort? port = null;
         port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
-        var result = await CodeMode.Run(port, """return await inspect_skill("guide");""", turn.CodeSkills(),
+        var result = await CodeMode.Run(port, """return await api.Skills.inspect("guide");""", turn.CodeSkills(),
             (_, _, _, _, _) => throw new AssertFailedException("Inspect is local to V8."), timeout.Token);
         Assert.IsFalse(result!.AsObject().ContainsKey("instructions"));
         Assert.IsFalse(result.AsObject().ContainsKey("methods"));
         Assert.IsFalse(turn.Prompt.Contains("Read this guide before completing the fixture.", StringComparison.Ordinal));
-        var query = new JsonObject
-        {
-            ["url"] = result.GetString("documentation"), ["store"] = "documentation",
-            ["operations"] = new JsonArray(new JsonObject { ["op"] = "get", ["key"] = "root" })
-        };
-        var guide = await turn.Invoke("transaction", query, timeout.Token, "library");
-        Assert.AreEqual("Read this guide before completing the fixture.", guide.GetArray("results")[0].GetString("instructions"));
-        query["mode"] = "readwrite";
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => turn.Invoke("transaction", query, timeout.Token, "library"));
+        var reference = turn.LibraryReference(result.GetString("documentation"))!;
+        var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, timeout.Token);
+        using var guide = LibraryDb.ReadImage(bytes);
+        guide.Begin(["documentation"], "readonly");
+        Assert.AreEqual("Read this guide before completing the fixture.", guide.Get("documentation", "root").GetString("instructions"));
+        guide.Commit();
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => guide.Begin(["documentation"], "readwrite"));
     }
 
     [TestMethod]
@@ -124,29 +421,21 @@ public sealed class CodeModeTests
         ExtensionTestFixtures.Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the Code Mode guide." });
         var request = await ExtensionTestFixtures.NextModel(engine, scripts);
-        ExtensionTestFixtures.ReplyTool(engine, request, "activate_skill", new() { ["names"] = new JsonArray("library", "assets") });
+        ExtensionTestFixtures.ReplyTool(engine, request, "activateSkill", new() { ["names"] = new JsonArray("library", "assets") });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new()
         {
             ["code"] = """
-                const found = await skills.library.query({
-                  library: "minirp://assets/minirp.base/codemode-library", query: "execution"
-                });
-                const [entry] = found.items;
-                const read = await skills.library.read_library_entry({asset_url: entry.asset_url});
-                const guide = read.text ?? (await skills.assets.grep({url: entry.asset_url, pattern: "Combine calls", literal: true}));
+                const guide = await api.Ripgrep.search({asset: "minirp://assets/minirp.base/codemode-guide", pattern: "Combine calls"});
                 let writeDenied = false;
-                try { await skills.library.write_library_entry({asset_url: entry.asset_url, body: "Do not write this."}); }
+                try { await api.Ripgrep.replace({asset: "minirp://assets/minirp.base/codemode-guide", edits: [{find: "Combine calls", replace: "Changed"}]}); }
                 catch (error) { writeDenied = Boolean(error.toolResult?.diagnostic); }
-                return {entry, guide, writeDenied};
+                return {guide, writeDenied};
                 """
         });
         request = await ExtensionTestFixtures.NextModel(engine, scripts);
         var history = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         var result = JsonValues.ParseObject(history.Last(item => item.GetString("role") == "tool").GetString("content"));
-        Assert.AreEqual(CodeMode.GuideUrl, result.GetObject("entry").GetString("asset_url"));
-        Assert.AreEqual(CodeMode.LibraryUrl, result.GetObject("entry").GetString("library"));
-        Assert.IsFalse(result.GetObject("entry").GetBoolean("writable", true));
         Assert.IsTrue(result.GetBoolean("writeDenied"));
         StringAssert.Contains(JsonValues.Serialize(result["guide"]), "Combine calls");
         ExtensionTestFixtures.Reply(engine, request, "Guide checked.");
@@ -172,17 +461,26 @@ public sealed class CodeModeTests
         var result = await CodeMode.Run(port, """
             const guestMarker: string = crypto.randomUUID();
             if (guestMarker.length !== 36 || typeof __minirp !== "undefined") throw new Error("Invalid guest environment");
-            try { await skills.probe.fail({ step: 1 }); } catch (issue) {
+            try { await (await api.Skills.open('probe')).fail({ step: 1 }); } catch (issue) {
                 if (issue.toolResult.diagnostic.step !== 1) throw issue;
             }
-            return await skills.probe.fail({ step: 2 });
-            """, skills, (_, _, args, _, _) => Task.FromResult<JsonNode?>(new JsonObject
+            return await (await api.Skills.open('probe')).fail({ step: 2 });
+            """, skills, (_, _, args, _, _) => throw new CodeMode.CallFailure(new JsonObject
             {
                 ["error"] = "Rejected by host", ["diagnostic"] = args.DeepClone()
             }), CancellationToken.None);
         Assert.AreEqual(2, result.GetObject("diagnostic").GetInt32("step"));
 
-        var command = await CodeMode.Run(port, "return await skills.probe.fail({});", skills,
+        var stored = await CodeMode.Run(port, """
+            const record = await (await api.Skills.open('probe')).fail({});
+            return record.diagnostic.step + 1;
+            """, skills, (_, _, _, _, _) => Task.FromResult<JsonNode?>(new JsonObject
+            {
+                ["error"] = "User data", ["diagnostic"] = new JsonObject { ["step"] = 2 }
+            }), CancellationToken.None);
+        Assert.AreEqual("3", stored?.ToJsonString());
+
+        var command = await CodeMode.Run(port, "return await (await api.Skills.open('probe')).fail({});", skills,
             (_, _, _, _, _) => Task.FromResult<JsonNode?>(new JsonObject
             {
                 ["exit_code"] = 1,
@@ -241,9 +539,9 @@ public sealed class CodeModeTests
             return tools.Select(tool => tool.GetString("name", tool.GetObject("function").GetString("name"))).ToArray();
         }
         var body = Body();
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, Names(body));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, Names(body));
         Assert.IsFalse(JsonValues.Serialize(body).Contains("hidden_tool", StringComparison.Ordinal));
-        CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, Names(Body("optional")));
+        CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, Names(Body("optional")));
     }
 
     [TestMethod]
@@ -275,7 +573,7 @@ public sealed class CodeModeTests
             var names = body.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray();
             var messages = body.GetArray("messages");
             var last = messages.LastOrDefault(message => message.GetString("role") == "tool").GetString("content");
-            CollectionAssert.AreEqual(new[] { "activate_skill", "exec" }, names);
+            CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, names);
             StringAssert.Contains(messages[0].GetString("content"), CodeMode.PromptMarker);
             StringAssert.Contains(messages[0].GetString("content"), CodeMode.GuideUrl);
             JsonObject delta;
@@ -283,14 +581,14 @@ public sealed class CodeModeTests
             {
                 case 0:
                     Assert.IsFalse(ExtensionTestFixtures.OffersInBody(body, "same"));
-                    delta = Tool("exec", new() { ["code"] = "return await inspect_skill();" });
+                    delta = Tool("exec", new() { ["code"] = "return (await api.Skills.listActive()).map(s => s.name);" });
                     break;
                 case 1:
                     var active = ((JsonArray)JsonNode.Parse(last)!).Select(x => JsonValues.GetText(x)).ToArray();
                     CollectionAssert.Contains(active, CodeMode.Skill);
                     CollectionAssert.DoesNotContain(active, "alpha");
                     CollectionAssert.DoesNotContain(active, "beta");
-                    delta = Tool("activate_skill", new() { ["names"] = new JsonArray("alpha", "beta") });
+                    delta = Tool("activateSkill", new() { ["names"] = new JsonArray("alpha", "beta") });
                     break;
                 case 2:
                     var activated = JsonValues.ParseObject(last).GetArray("skills");
@@ -307,16 +605,17 @@ public sealed class CodeModeTests
                     Assert.IsEmpty(calls);
                     StringAssert.Contains(last, "tool_unavailable");
                     delta = Tool("exec", new() { ["code"] = """
-                        const info = await inspect_skill("alpha");
-                        const guide = await inspect_skill("codemode");
-                        const ref = await skills.library.transaction({url:info.documentation,store:"methods",operations:[{op:"get",key:"same"}]});
-                        const method = ref.results[0];
-                        const a = skills.alpha.same({input: "a"});
-                        const b = skills.beta.same({input: "b"});
+                        const info = await api.Skills.inspect("alpha");
+                        const guide = await api.Skills.inspect("codemode");
+                        const db = await api.Library.openDB(info.documentation);
+                        const tx = db.transaction("methods"); const method = await tx.store.get("same");
+                        await tx.done; await db.close();
+                        const a = (await api.Skills.open('alpha')).same({input: "a"});
+                        const b = (await api.Skills.open('beta')).same({input: "b"});
                         const values = await Promise.all([a, b]);
                         return { values, guide: guide.tools[0].name, promises: a instanceof Promise && b instanceof Promise,
                           typed: !info.methods && method.signature.includes("Promise<") && method.parameters.required[0] === "input" && method.description === "Return your qualified value.",
-                          ambient: [typeof process, typeof require, typeof fetch, typeof activate_skill, typeof skills.codemode,
+                          ambient: [typeof process, typeof require, typeof fetch, typeof activateSkill, typeof skills,
                                     typeof globalThis, typeof Proxy, typeof __minirp, typeof __minirpRuntime] };
                         """ });
                     break;

@@ -8,6 +8,9 @@ internal sealed class PresetResearch(Workspace workspace, MemoryDb db)
 
     internal JsonObject Read() => JsonValues.ParseObject(db.Get(StateKey) ?? "{}");
 
+    internal void Update(Func<JsonObject, JsonObject> apply) =>
+        db.UpdateInternal(StateKey, stored => JsonValues.Serialize(apply(JsonValues.ParseObject(stored ?? "{}"))));
+
     internal void Set(string collection, string key, JsonNode value) =>
         db.UpdateInternal(StateKey, stored =>
         {

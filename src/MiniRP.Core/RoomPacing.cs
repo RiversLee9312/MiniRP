@@ -14,7 +14,9 @@ internal sealed class RoomPacing
         network = new(world.RoomGate, Changed);
     }
 
-    private enum Effect { None, Story, Post, Question, Status }
+    internal static bool IsDetailed(JsonObject status) => status.GetString("status_style") is "detailed" or "full";
+
+    internal enum Effect { None, Story, Post, Question, Status, Resume }
 
     public const int DefaultReadingSpeed = 16;
     private TaskCompletionSource changed = NewSignal();
@@ -26,26 +28,31 @@ internal sealed class RoomPacing
     private Timer? readingTimer;
     private bool reportedPause;
 
-    internal JsonObject? EnvironmentQuestion => world.Chat["_room_question"] as JsonObject;
+    internal JsonObject? EnvironmentQuestion => world.RoomInfo["_room_question"] as JsonObject;
     internal JsonObject? Question => EnvironmentQuestion ??
-        (world.CopilotEnabled ? world.Chat["_copilot"]?["question"] as JsonObject : null);
-    private bool ResponsePending => world.CopilotEnabled && CopilotResponse.BlocksRoom(world.Chat["_copilot"]);
-    internal bool PlayerPaused => world.Chat.GetBoolean("_paused_by_player");
+        (world.CopilotEnabled ? world.RoomInfo["_copilot"]?["question"] as JsonObject : null);
+    private bool ResponsePending => world.CopilotEnabled && CopilotResponse.BlocksRoom(world.RoomInfo["_copilot"]);
+    internal bool PlayerPaused => world.RoomInfo.GetBoolean("_paused_by_player");
     internal bool IsEnsemble => world.Mode == "ensemble";
+
+    internal void RequirePlayerInput()
+    {
+        if (PlayerPaused) throw new InterfaceError("core_error_room_paused", "Resume the room before sending another message.");
+    }
 
     internal void SetPlayerPaused(bool paused)
     {
         lock (world.RoomGate)
         {
             if (paused == PlayerPaused) return;
-            if (paused) world.Chat["_paused_by_player"] = true;
-            else world.Chat.Remove("_paused_by_player");
+            if (paused) world.RoomInfo["_paused_by_player"] = true;
+            else world.RoomInfo.Remove("_paused_by_player");
             world.Save();
             Changed();
         }
     }
     private long RemainingResponseReading => world.CopilotEnabled
-        ? (world.Chat["_copilot"]?["status_read_until_ms"]?.GetValue<long>() ?? 0) - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        ? (world.RoomInfo["_copilot"]?["status_read_until_ms"]?.GetValue<long>() ?? 0) - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         : 0;
     internal bool IsPaused
     {
@@ -176,8 +183,8 @@ internal sealed class RoomPacing
         if (remaining != 0) return remaining;
         if (copilotResponse && (effect == Effect.Question || effect is (Effect.Story or Effect.Post) && !ResponsePending) &&
             (remaining = RemainingResponseReading) > 0) return remaining;
-        // Only the full text reveal serializes status writes. The reading grace period still paces the room.
-        if (effect == Effect.Status && world.Chat["_copilot"] is JsonObject status && status.GetString("status_style") == "full")
+        // Each update waits for the preceding text to appear. The reading grace period still paces the room.
+        if (effect == Effect.Status && world.RoomInfo["_copilot"] is JsonObject status && IsDetailed(status))
         {
             var started = status["status_started_ms"]?.GetValue<long>() ?? 0;
             return Math.Max(0, started + status.GetInt32("status_reveal_ms") - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -213,21 +220,13 @@ internal sealed class RoomPacing
         }
     }
 
-    internal async Task<T> Execute<T>(string tool, Func<Task<T>> action, CancellationToken token, bool copilotResponse = false,
+    internal async Task<T> Execute<T>(Effect effect, Func<Task<T>> action, CancellationToken token, bool copilotResponse = false,
         bool environment = false)
     {
-        var effect = tool switch
-        {
-            "chat_send" => Effect.Post,
-            "send_message" or "chat_join" or "chat_leave" or "show_chat" => Effect.Story,
-            "ask_question" => Effect.Question,
-            "update_copilot_status" => Effect.Status,
-            _ => Effect.None
-        };
         while (true)
         {
             await Wait(token, copilotResponse, environment, effect);
-            if (effect == Effect.None && tool != "resume_room")
+            if (effect == Effect.None)
                 return await action();
             Task<T> result;
             lock (world.RoomGate)
@@ -241,18 +240,18 @@ internal sealed class RoomPacing
         }
     }
 
-    internal JsonObject CreateQuestion(JsonObject args, string conversation)
+    internal JsonObject CreateQuestion(RoomDecision args, string conversation)
     {
-        var text = args.GetString("question").Trim();
-        var options = args.GetArray("options");
-        if (text.Length is 0 or > 600 || options.Count is < 2 or > 5)
+        var text = args.Question.Trim();
+        var options = args.Options;
+        if (text.Length is 0 or > 600 || options.Length is < 2 or > 5)
             throw new ArgumentException("Provide a question of up to 600 characters with two to five choices.");
         var choices = new JsonArray();
         var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var option in options)
         {
-            var label = option.GetString("label").Trim();
-            var description = option.GetString("description").Trim();
+            var label = option.Label.Trim();
+            var description = option.Description?.Trim() ?? "";
             if (label.Length is 0 or > 160 || description.Length > 400 || !labels.Add(label))
                 throw new ArgumentException("Provide distinct short choice labels and optional descriptions.");
             var choice = new JsonObject { ["label"] = label, ["description"] = description };
@@ -338,14 +337,7 @@ internal sealed class RoomPacing
         return options[index].GetString("label");
     }
 
-    internal static JsonObject Tool(string guidance) => Tools.Define("ask_question",
-        guidance + " Write only the situation and question in question. Put all choices exclusively in options. Do not list them in the prompt or add A/B/C or numeric prefixes to labels.", new()
-    {
-        ["question"] = Tools.String(),
-        ["options"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject
-        {
-            ["type"] = "object", ["required"] = new JsonArray("label"), ["properties"] = new JsonObject
-            { ["label"] = Tools.String(), ["description"] = Tools.String() }
-        }}
-    }, "question", "options");
+    internal const string QuestionGuidance = " Write only the situation and question in question. Put all choices exclusively in options. Do not list them in the prompt or add A/B/C or numeric prefixes to labels.";
+    internal static JsonObject Tool(string guidance) =>
+        RoomDecisionsSkill.MethodAskQuestion.Definition(guidance + QuestionGuidance);
 }

@@ -15,18 +15,43 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginDevelopmentFlowTests
 {
     [TestMethod]
+    public async Task BundledManualIndexAndMarkdownAssetsAgreeWithTheCompiledTopics()
+    {
+        using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
+        library.Begin(["topics", "index"], "readonly");
+        var index = library.Get("index", "root")!.AsArray();
+        var keys = index.Select(row => row.GetString("key")).ToArray();
+        CollectionAssert.IsSubsetOf(new[] { "codemode", "harness", "runtime", "skills-settings", "packaging",
+            "development", "api", "skills", "state", "storage", "rooms", "preset", "preset-creation" }, keys);
+        CollectionAssert.AllItemsAreUnique(keys);
+        foreach (var item in index)
+        {
+            var key = item.GetString("key");
+            var entry = library.Get("topics", key);
+            var url = item.GetString("asset_url");
+            Assert.AreEqual(url, entry.GetString("asset_url"));
+            await using var stream = new AssetStream(PluginDevelopmentDocs.Open(url), default);
+            using var reader = new StreamReader(stream);
+            Assert.AreEqual(entry.GetString("text"), await reader.ReadToEndAsync(), key);
+            Assert.IsFalse(item!.AsObject().ContainsKey("text"));
+        }
+        library.Commit();
+    }
+
+    [TestMethod]
     public async Task PresetAndPluginAgentsCanReadTheRoleplayDialogueFromTheLibrary()
     {
-        var request = new JsonObject { ["topic"] = "roleplay-dialogue" };
-        var guide = PluginDevelopmentDocs.Read(request, presetOnly: true);
-        Assert.AreEqual(guide.GetString("text"), PluginDevelopmentDocs.Read(request).GetString("text"));
+        using var library = LibraryDb.ReadImage(PluginDevelopmentDocs.LibraryImage());
+        library.Begin(["topics"], "readonly");
+        var guide = library.Get("topics", "roleplay-dialogue");
         StringAssert.Contains(guide.GetString("text"), "Give each speaker a playable voice");
         var asset = PluginDevelopmentDocs.Open(guide.GetString("asset_url"));
         await using var stream = new AssetStream(asset, CancellationToken.None);
         using var reader = new StreamReader(stream);
         StringAssert.Contains(await reader.ReadToEndAsync(), "Test the result in play");
-        var interview = PluginDevelopmentDocs.Read(new() { ["topic"] = "preset-creation" }, presetOnly: true);
+        var interview = library.Get("topics", "preset-creation");
         StringAssert.Contains(interview.GetString("text"), "copilot.enabled");
+        library.Commit();
     }
 
     [TestMethod]
@@ -39,15 +64,15 @@ public sealed class PluginDevelopmentFlowTests
         engine.Dispatch(new() { ["op"] = "open_preset", ["preset"] = preset });
         await Until(engine, "preset_opened", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Delegate a status check." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activate_skill", new() { ["name"] = "subagents" });
-        ReplyTool(engine, await NextModel(engine, scripts), "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Status check", ["message"] = "Check the status." });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "subagents" });
+        ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Status check", ["message"] = "Check the status." });
         var running = await NextModels(engine, scripts, 2);
         var child = running.Single(request => request.GetString("body").Contains("You are PluginAgent working on Status check", StringComparison.Ordinal));
-        Assert.IsTrue(Offers(child, "send_message"));
+        Assert.IsTrue(Offers(child, "sendMessage"));
         const string update = "Still working on the wiring.";
-        ReplyTool(engine, child, "send_message", new() { ["to"] = "PresetAgent", ["text"] = update });
+        ReplyTool(engine, child, "sendMessage", new() { ["to"] = "PresetAgent", ["text"] = update });
         var continued = await NextModels(engine, scripts, 2);
-        var parent = continued.Single(request => Offers(request, "subagent_spawn"));
+        var parent = continued.Single(request => Offers(request, "subagentSpawn"));
         var messages = JsonValues.ParseObject(parent.GetString("body")).GetArray("messages");
         var delivery = messages.Single(message => message.GetString("content").Contains(update, StringComparison.Ordinal));
         StringAssert.Contains(delivery.GetString("content"), "Direct message from a room agent.");
@@ -125,15 +150,15 @@ public sealed class PluginDevelopmentFlowTests
                     Assert.IsFalse(system.Contains("plugin-docs", StringComparison.Ordinal));
                     switch (round)
                     {
-                        case 0: Tool(item, "activate_skill", new() { ["name"] = "subagents" }); break;
-                        case 1: Tool(item, "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Writer", ["message"] = "Write and publish the project." }); break;
+                        case 0: Tool(item, "activateSkill", new() { ["name"] = "subagents" }); break;
+                        case 1: Tool(item, "subagentSpawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Writer", ["message"] = "Write and publish the project." }); break;
                         case 2:
                             children = [JsonValues.ParseObject(result).GetString("id")];
-                            Tool(item, "subagent_spawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Reader", ["message"] = "Read the manifest schema." });
+                            Tool(item, "subagentSpawn", new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Reader", ["message"] = "Read the manifest schema." });
                             break;
                         case 3:
                             children = [..children, JsonValues.ParseObject(result).GetString("id")];
-                            Tool(item, "subagent_list", new());
+                            Tool(item, "subagentList", new());
                             break;
                         case 4:
                             Assert.IsInstanceOfType<JsonArray>(JsonNode.Parse(result), result);
@@ -141,19 +166,19 @@ public sealed class PluginDevelopmentFlowTests
                             if (statuses.Any(child => child.GetString("status") == "running"))
                             {
                                 rounds[role] = round;
-                                Tool(item, "subagent_list", new());
+                                Tool(item, "subagentList", new());
                                 break;
                             }
                             CollectionAssert.AreEquivalent(new[] { "Published.", "Schema read." },
                                 statuses.Select(child => child.GetString("result")).ToArray(), result);
-                            Tool(item, "activate_skill", new() { ["name"] = "view_asset" });
+                            Tool(item, "activateSkill", new() { ["name"] = "assets" });
                             break;
                         case 5:
-                            Tool(item, "grep", new() { ["url"] = draftAsset, ["pattern"] = "Updated documentation", ["literal"] = true });
+                            ReplyRipgrep(engine, item, "search", new() { ["asset"] = draftAsset, ["pattern"] = "Updated documentation" });
                             break;
                         case 6:
                             StringAssert.Contains(result, "Use an Asset URL supplied in this session");
-                            Tool(item, "subagent_archive", new() { ["id"] = children[0] });
+                            Tool(item, "subagentArchive", new() { ["id"] = children[0] });
                             break;
                         case 7:
                             Assert.IsTrue(JsonValues.ParseObject(result).GetBoolean("archived"));
@@ -166,14 +191,14 @@ public sealed class PluginDevelopmentFlowTests
                 {
                     switch (round)
                     {
-                        case 0: Tool(item, "activate_skill", new() { ["name"] = "library" }); break;
-                        case 1: Tool(item, "read_manual", new() { ["topic"] = "schema", ["query"] = "skillAccess" }); break;
+                        case 0: Tool(item, "activateSkill", new() { ["name"] = "library" }); break;
+                        case 1: Tool(item, "exec", new() { ["code"] = "const u=await api.Storage.getLibrary('manual'); const d=await api.Library.openDB(u); const t=d.transaction('topics'); const x=await t.store.get('schema'); await t.done; await d.close(); return x.text.includes('skillAccess');" }); break;
                         case 2:
-                            StringAssert.Contains(result, "skillAccess");
-                            Tool(item, "read_manual", new() { ["topic"] = "assets", ["query"] = "## Assets", ["length"] = 2400 });
+                            StringAssert.Contains(result, "true");
+                            Tool(item, "exec", new() { ["code"] = "const u=await api.Storage.getLibrary('manual'); const d=await api.Library.openDB(u); const t=d.transaction('topics'); const x=await t.store.get('assets'); await t.done; await d.close(); return x.text.includes('api.Text.encode');" });
                             break;
                         case 3:
-                            StringAssert.Contains(JsonValues.ParseObject(result).GetString("text"), "api.text.encode");
+                            StringAssert.Contains(result, "true");
                             Reply(engine, item, "Schema read.");
                             break;
                         default: Assert.Fail("Unexpected reader request."); break;
@@ -183,7 +208,7 @@ public sealed class PluginDevelopmentFlowTests
                 {
                     switch (round)
                     {
-                        case 0: Tool(item, "activate_skill", new() { ["name"] = "plugin-dev" }); break;
+                        case 0: Tool(item, "activateSkill", new() { ["name"] = "plugin-dev" }); break;
                         case 1:
                             var workers = SessionFiles.PluginDirectory(engine.Workspace.Root, engine.Workspace.PresetId);
                             Assert.IsNotNull(writer, "The Writer must publish its identity before its first request.");
@@ -206,17 +231,22 @@ public sealed class PluginDevelopmentFlowTests
                                 "import { format } from '../format.mjs'; export function echo(event) { return format(event.arguments); }");
                             AtomicFile.Write(Path.Combine(source, "format.mjs"), "export const format = value => value;");
                             AtomicFile.Write(Path.Combine(source, "legacy.txt"), "Retain this draft file.");
-                            Files(item, "return await fs.entries({container});");
+                            Files(item, "return await fs.entries(container);");
                             break;
                         case 2:
-                            var files = JsonValues.ParseObject(result).GetArray("files");
-                            CollectionAssert.AreEqual(new[] { "format.mjs", "index.mjs", "legacy.txt", "lib/echo.js", "manifest.library" },
+                            var files = JsonNode.Parse(result)!.AsArray();
+                            CollectionAssert.AreEqual(new[] { "format.mjs", "index.mjs", "legacy.txt", "lib", "manifest.library" },
                                 files.Select(file => file.GetString("path")).ToArray(), result);
-                            Assert.IsTrue(files.All(file => file.GetArray("open_urls").Count == 0));
-                            Tool(item, "activate_skill", new() { ["names"] = new JsonArray("assets") });
+                            Tool(item, "activateSkill", new() { ["names"] = new JsonArray("assets") });
                             break;
                         case 3:
-                            Tool(item, "create_asset", new() { ["name"] = "README.md", ["mime"] = "text/markdown", ["text"] = "Plugin documentation" });
+                            Tool(item, "exec", new() { ["code"] = """
+                                const root=await api.Storage.getContainer("session");
+                                const file=await api.ContainerFS.getFile(root,"README.md",{create:true,mime:"text/markdown"});
+                                const url=await api.ContainerFS.open(file,["read","write"]);
+                                await api.Assets.write(url,new Blob(["Plugin documentation"]));
+                                return {url};
+                                """ });
                             break;
                         case 4:
                             sourceAsset = JsonValues.ParseObject(result).GetString("url");
@@ -229,7 +259,7 @@ public sealed class PluginDevelopmentFlowTests
                             Files(item, "return await openFile(\"linked.md\", " + JsonValues.Serialize(JsonValue.Create(sourceAsset)) + ");");
                             break;
                         case 6:
-                            Files(item, "return await fs.remove({file:await fs.getFile({container,path:\"linked.md\"})});");
+                            Files(item, "return await fs.remove(await fs.getFile(container,\"linked.md\"));");
                             break;
                         case 7:
                             Assert.AreEqual(1, JsonValues.ParseObject(result).GetInt32("removed"), result);
@@ -238,11 +268,12 @@ public sealed class PluginDevelopmentFlowTests
                         case 8:
                             var second = JsonValues.ParseObject(result).GetString("url");
                             Assert.AreNotEqual(draftAsset, second);
-                            Tool(item, "text_edit", new() { ["url"] = second, ["old_string"] = "Plugin", ["new_string"] = "Updated" });
+                            ReplyRipgrep(engine, item, "replace", new() { ["asset"] = second,
+                                ["edits"] = new JsonArray(new JsonObject { ["find"] = "Plugin", ["replace"] = "Updated" }) });
                             break;
                         case 9:
                             Assert.AreEqual(1, JsonValues.ParseObject(result).GetInt32("changes"), result);
-                            Tool(item, "plugin_publish", new());
+                            Tool(item, "pluginPublish", new());
                             break;
                         case 10:
                             var blocked = JsonValues.ParseObject(result);
@@ -251,19 +282,19 @@ public sealed class PluginDevelopmentFlowTests
                             Assert.HasCount(2, openFiles);
                             Assert.IsTrue(openFiles.All(entry => entry.GetString("path") == "README.md"));
                             Assert.IsTrue(openFiles.Any(entry => entry.GetString("url") == draftAsset));
-                            Files(item, "return await fs.close({container,path:\".\"});");
+                            Files(item, "const open=" + JsonValues.Serialize(openFiles) + "; for(const file of open) await fs.close(file.url); return {closed:open};");
                             break;
                         case 11:
                             Assert.HasCount(2, JsonValues.ParseObject(result).GetArray("closed"));
-                            Tool(item, "plugin_debug", new());
+                            Tool(item, "pluginDebug", new());
                             break;
                         case 12:
                             Assert.IsTrue(JsonValues.ParseObject(result).GetBoolean("ok"), result);
-                            Tool(item, "plugin_publish", Fixture(expected: "different"));
+                            Tool(item, "pluginPublish", Fixture(expected: "different"));
                             break;
                         case 13:
                             StringAssert.Contains(result, "Draft check before installation");
-                            StringAssert.Contains(result, "expected_result");
+                            StringAssert.Contains(result, "expectedResult");
                             StringAssert.Contains(result, "Expected (Object)");
                             StringAssert.Contains(result, "Actual handler result");
                             StringAssert.Contains(result, "different");
@@ -272,13 +303,13 @@ public sealed class PluginDevelopmentFlowTests
                             Assert.IsFalse(Directory.Exists(installedDirectory) &&
                                 Directory.EnumerateFiles(installedDirectory, "draft-*.plugin").Any());
                             var badJson = Fixture(expected: "observed", serialized: true);
-                            badJson["expected_result_json"] = "{";
-                            Tool(item, "plugin_publish", badJson);
+                            badJson["expectedResultJson"] = "{";
+                            Tool(item, "pluginPublish", badJson);
                             break;
                         case 14:
-                            StringAssert.Contains(result, "expected_result_json must contain valid JSON");
+                            StringAssert.Contains(result, "expectedResultJson must contain valid JSON");
                             StringAssert.Contains(result, "line 1, byte");
-                            Tool(item, "plugin_publish", Fixture(expected: "observed", serialized: true));
+                            Tool(item, "pluginPublish", Fixture(expected: "observed", serialized: true));
                             break;
                         case 15:
                             var deployment = JsonValues.ParseObject(result);
@@ -289,32 +320,30 @@ public sealed class PluginDevelopmentFlowTests
                             Assert.IsTrue(verification.GetBoolean("ok"), result);
                             Assert.AreEqual(deployment.GetString("generation"), verification.GetString("generation"));
                             Assert.AreEqual("observed", verification.GetObject("result").GetString("status"));
-                            Tool(item, "plugin_verify", Fixture(expected: "observed"));
+                            Tool(item, "pluginVerify", Fixture(expected: "observed"));
                             break;
                         case 16:
                             Assert.IsTrue(JsonValues.ParseObject(result).GetBoolean("ok"), result);
-                            Tool(item, "activate_skill", new() { ["name"] = "view_asset" });
+                            Tool(item, "activateSkill", new() { ["name"] = "assets" });
                             break;
                         case 17:
-                            Tool(item, "grep", new() { ["url"] = "minirp://assets/local.minichat.p" + children[0] + "/live-notes",
-                                ["pattern"] = "Retain this draft file", ["literal"] = true });
+                            ReplyRipgrep(engine, item, "search", new() { ["asset"] = "minirp://assets/local.minichat.p" + children[0] + "/live-notes",
+                                ["pattern"] = "Retain this draft file" });
                             break;
                         case 18:
-                            Assert.AreEqual(1, JsonValues.ParseObject(result).GetInt32("match_count"), result);
-                            Tool(item, "grep", new() { ["url"] = "minirp://assets/local.minichat.p" + children[0] + "/private-notes",
-                                ["pattern"] = "Retain this draft file", ["literal"] = true });
+                            Assert.AreEqual(1, JsonValues.ParseObject(result).GetInt32("total"), result);
+                            ReplyRipgrep(engine, item, "search", new() { ["asset"] = "minirp://assets/local.minichat.p" + children[0] + "/private-notes",
+                                ["pattern"] = "Retain this draft file" });
                             break;
                         case 19:
                             StringAssert.Contains(result, "public Asset declared by this project");
-                            Tool(item, "grep", new() { ["url"] = "minirp://assets/minirp.base/project-license",
-                                ["pattern"] = "MIT License", ["literal"] = true });
+                            ReplyRipgrep(engine, item, "search", new() { ["asset"] = "minirp://assets/minirp.base/project-license",
+                                ["pattern"] = "MIT License" });
                             break;
                         case 20:
                             StringAssert.Contains(result, "Use an Asset URL supplied in this session");
                             var diagnostic = JsonValues.ParseObject(result).GetObject("diagnostic");
                             Assert.AreEqual("access_denied", diagnostic.GetString("code"));
-                            Assert.AreEqual("host_api", diagnostic.GetString("phase"));
-                            Assert.AreEqual("assetView.grep", diagnostic.GetObject("details").GetString("api"));
                             Reply(engine, item, "Published.");
                             break;
                         default: Assert.Fail("Unexpected writer request."); break;
@@ -345,22 +374,22 @@ public sealed class PluginDevelopmentFlowTests
         Assert.HasCount(2, panels);
         foreach (var (name, reply, tool) in new[]
         {
-            ("Writer", "Published.", "plugin_publish"),
-            ("Reader", "Schema read.", "read_manual")
+            ("Writer", "Published.", "pluginPublish"),
+            ("Reader", "Schema read.", "activateSkill")
         })
         {
             var panel = panels.Single(group => group.First().GetString("plugin_agent_name") == name);
             Assert.IsFalse(string.IsNullOrEmpty(panel.Key));
             Assert.AreEqual("finished", panel.First().GetString("plugin_status"));
             Assert.IsTrue(panel.Any(block => block.GetString("content") == reply));
-            Assert.IsTrue(panel.Any(block => block.GetString("tool") == tool));
+            Assert.IsTrue(panel.Any(block => block.GetString("tool") == tool), name + ": " + string.Join(",", panel.Select(block => block.GetString("tool"))));
         }
 
         JsonObject Fixture(string expected, bool serialized = false) => new()
         {
             ["handler"] = "minirp://actions/local.minichat.p" + children[0] + "/hooks/echo",
             ["event"] = new JsonObject { ["arguments"] = new JsonObject { ["status"] = "observed" } },
-            [serialized ? "expected_result_json" : "expected_result"] = serialized
+            [serialized ? "expectedResultJson" : "expectedResult"] = serialized
                 ? JsonValue.Create(JsonValues.Serialize(new JsonObject { ["status"] = expected }))
                 : new JsonObject { ["status"] = expected },
         };
@@ -368,11 +397,13 @@ public sealed class PluginDevelopmentFlowTests
         void Files(JsonObject request, string code) => Tool(request, "exec", new()
         {
             ["code"] = """
-                const container = await skills["plugin-dev"].getContainer({});
-                const fs = skills.containerFS;
+                const container = await api.Storage.getContainer("pluginDraft");
+                const fs = api.ContainerFS;
                 const openFile = async (path, source) => {
-                    const file = await fs.getFile(source ? {container,path,create:true,source} : {container,path});
-                    return {path,url:await fs.open({file})};
+                    const file = await fs.getFile(container,path,{create:!!source});
+                    const url = await fs.open(file,["read","write"]);
+                    if (source) { const input=await api.Assets.open(source); try { await api.Assets.write(url,input.body); } finally { await input.close(); } }
+                    return {path,url};
                 };
                 """ + code
         });

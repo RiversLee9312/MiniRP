@@ -11,19 +11,20 @@
 ## Library
 
 ```ts
-const volume = await api.storage.plugin()
-const file = await api.containerFS.getFile(volume, "settings.library")
-const asset = await api.containerFS.open(file, ["read"])
+const volume = await api.Storage.getContainer("plugin")
+const file = await api.ContainerFS.getFile(volume, "settings.library")
+const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.library.open(asset)
+    const db = await api.Library.openDB(asset)
     try {
-        const flag = await db.transaction("settings", "readonly",
-            tx => tx.objectStore("settings").get("flag"))
+        const tx = db.transaction("settings", "readonly")
+        const flag = await tx.store.get("flag")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(asset) }
+} finally { await api.ContainerFS.close(asset) }
 ```
 
-以相同的套件身分及簽署憑證更新後，首次呼叫 `storage.plugin(scope)` 時會遷移舊 `db` API 的資料。透過 `containerFS` 開啟 `data.library`。`entries` 儲存區保留原有的鍵，每筆資料含有 `content`、`revision` 和 `updatedAt`。新 Library 可編輯。宿主會驗證遷移結果，並保留舊資料庫以供還原。
+以相同的套件身分及簽署憑證更新後，首次呼叫 `api.Storage.getContainer("plugin", scope)` 時會遷移舊 `db` API 的資料。透過 `api.ContainerFS` 開啟 `data.library`。`entries` 儲存區保留原有的鍵，每筆資料含有 `content`、`revision` 和 `updatedAt`。新 Library 可編輯。宿主會驗證遷移結果，並保留舊資料庫以供還原。
 
 <a id="topic-3"></a>
 
@@ -33,28 +34,27 @@ try {
 
 | API | 參數與結果 |
 | --- | --- |
-| `db.transaction("state", "readonly", tx => tx.objectStore("state").get(key))` | `{key,value,revision}` |
-| `db.transaction("state", "readwrite", tx => tx.objectStore("state").put({revision,value}, key))` | `value: object` · ≤ 32,768 |
+| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
+| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 儲存新值後，向本包 Hook 傳送 `{name:"state.changed",key,scope,value,previous,revision}`。寫入相同值沿用原修訂。 |
-| `skills[].stateEntries` | 允許指定角色讀取本外掛的宣告條目。生成的讀取工具返回 `db_key` 供 `db_read`、`db_watch` 使用。由外掛業務工具處理修改。 |
+| `skills[].stateEntries` | 透過授權 Skill 的唯讀 Library 讀取狀態，以外掛業務操作修改。 `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
 | `skills[].cards` | 允許指定角色引用本外掛宣告的卡片。卡片繫結的狀態透過目前作用域讀取。 |
 
-宣告瞭 `onChange` 的條目會在寫入 SQLite 前為通知預留佇列位置。佇列滿時，`db.transaction` 回傳錯誤，值和修訂編號保留。呼叫方可稍後用目前修訂編號重試。
+宣告瞭 `onChange` 的條目會在寫入 SQLite 前為通知預留佇列位置。佇列滿時，`tx.done` 回傳錯誤，值和修訂編號保留。呼叫方可稍後用目前修訂編號重試。
 
 ```js
-const container = await api.storage.plugin("room")
-const file = await api.containerFS.getFile(container, "state.library")
-const url = await api.containerFS.open(file, ["read", "write"])
+const container = await api.Storage.getContainer("plugin", "room")
+const file = await api.ContainerFS.getFile(container, "state.library")
+const url = await api.ContainerFS.open(file, ["read", "write"])
 try {
-    const db = await api.library.open(url)
+    const db = await api.Library.openDB(url)
     try {
-        await db.transaction("state", "readwrite", async tx => {
-            const store = tx.objectStore("state")
-            const {revision} = await store.get("station")
-            await store.put({revision, value: {line: "Ready"}}, "station")
-        })
+        const tx = db.transaction("state", "readwrite")
+        const {revision} = await tx.store.get("station")
+        await tx.store.put({revision, value: {line: "Ready"}}, "station")
+        await tx.done
     } finally { await db.close() }
-} finally { await api.containerFS.close(url) }
+} finally { await api.ContainerFS.close(url) }
 ```
 
 完整欄位、範例程式、訂閱行為及事件防重見 [外掛聯動指南](automation.md)。

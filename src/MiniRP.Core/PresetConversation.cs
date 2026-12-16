@@ -29,8 +29,8 @@ internal sealed class PresetConversation(Workspace workspace)
         }
         if (!File.Exists(Database) && FindLegacy(workspace) is { } seed)
         {
-            Blocks = new JsonArray(seed.Chat.GetArray("blocks").Where(IsPreset).Select(JsonValues.Clone).ToArray());
-            LegacySession = seed.Chat["preset"] as JsonObject;
+            Blocks = seed.Blocks;
+            LegacySession = seed.Session;
             if (File.Exists(seed.Database))
             {
                 Directory.CreateDirectory(root);
@@ -41,7 +41,7 @@ internal sealed class PresetConversation(Workspace workspace)
         Save();
     }
 
-    private static (JsonObject Chat, string Database)? FindLegacy(Workspace workspace)
+    private static (JsonArray Blocks, JsonObject? Session, string Database)? FindLegacy(Workspace workspace)
     {
         var parent = Path.Combine(workspace.Root, "conversations", workspace.PresetId);
         if (!Directory.Exists(parent))
@@ -51,31 +51,29 @@ internal sealed class PresetConversation(Workspace workspace)
 
         // Older versions had a separate preset session in every chat. Seed the shared one from
         // the most recent chat with preset activity, leaving all source records intact.
-        foreach (var file in new DirectoryInfo(parent).EnumerateFiles("*.json").OrderByDescending(file => file.LastWriteTimeUtc))
+        foreach (var file in RoomLibrary.Files(parent).Select(path => new FileInfo(path)).OrderByDescending(file => file.LastWriteTimeUtc))
         {
             try
             {
-                var chat = JsonValues.ParseObject(AtomicFile.Read(file.FullName));
+                var (blocks, session) = RoomLibrary.Project(file.FullName, (room, rows) =>
+                    (new JsonArray(rows.Where(IsPreset).Select(JsonValues.Clone).ToArray()),
+                        room["preset"]?.DeepClone() as JsonObject), default, presetBlocksOnly: true);
                 var database = SessionFiles.Conversation(Path.Combine(parent, Path.GetFileNameWithoutExtension(file.Name)), "preset");
-                if (chat.ContainsKey("chat") && !chat.ContainsKey("blocks"))
+                if (session.GetArray("history").Count > 0 || blocks.Count > 0)
                 {
-                    LegacyImporter.ImportChat(chat);
-                }
-                if (chat.GetObject("preset").GetArray("history").Count > 0 || chat.GetArray("blocks").Any(IsPreset))
-                {
-                    return (chat, database);
+                    return (blocks, session, database);
                 }
                 if (File.Exists(database))
                 {
                     using var probe = MemoryDb.ReadOnly(database);
                     if (probe.HasEntriesTable() &&
-                        probe.Call("db_list", new() { ["notes_only"] = true, ["limit"] = 1 }).GetArray("entries").Count != 0)
+                        probe.ListEntries(new() { ["notes_only"] = true, ["limit"] = 1 }).GetArray("entries").Count != 0)
                     {
-                        return (chat, database);
+                        return (blocks, session, database);
                     }
                 }
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception error) when (PresetLibrary.IsUnreadable(error))
             {
                 // Malformed older conversations remain on disk and do not prevent opening a new one.
             }
@@ -96,18 +94,18 @@ internal sealed class PresetConversation(Workspace workspace)
         Draft = null;
     }
 
-    public static string Capture(Workspace workspace, AgentSession session)
+    public static string Capture(Workspace workspace, AgentSession session, bool paused = false)
     {
         var id = JsonValues.NewId();
         var root = ConversationVersions.VersionRoot(workspace, id);
         Directory.CreateDirectory(root);
-        ConversationStorage.Capture(session.Db, Path.Combine(root, "preset.sqlite"));
+        ConversationStorage.Capture(session.Db, Path.Combine(root, "preset.sqlite"), paused: paused);
         ConversationStorage.WriteWorld(Path.Combine(root, "preset.json"), JsonValues.Serialize(workspace.Config));
         ConversationStorage.MarkCompact(root);
         return id;
     }
 
-    public (string Id, string Name) Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct)
+    public async Task<(string Id, string Name)> Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct)
     {
         string version;
         JsonArray prefix;
@@ -130,15 +128,7 @@ internal sealed class PresetConversation(Workspace workspace)
         // Installed background packages are signed for the original preset.
         if (config["appearance"] is JsonObject appearance) appearance.Remove("background_url");
 
-        var target = SessionFiles.PresetDirectory(workspace.Root, id);
-        var database = SessionFiles.PresetDatabase(target);
-        ConversationVersions.Restore(Path.Combine(source, "preset.sqlite"), database);
-        WorkspaceTransfer.CopyPresetSessionResources(workspace, id, prefix, database, ct);
-        AtomicFile.Write(Path.Combine(target, "blocks.json"), JsonValues.Serialize(prefix));
-        if (draft is not null)
-            AtomicFile.Write(Path.Combine(target, "draft.json"), JsonValues.Serialize(draft));
-        ct.ThrowIfCancellationRequested();
-        PresetLibrary.Write(workspace.Root, id, config);
+        await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, draft, ct);
         return (id, name);
     }
 

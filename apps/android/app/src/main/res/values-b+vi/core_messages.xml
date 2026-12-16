@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Chọn một tác tử được hỗ trợ và nhập tối đa 16.000 ký tự.</string>
     <string name="core_error_empty_message">Nhập văn bản hoặc thêm tệp đính kèm được hỗ trợ.</string>
     <string name="core_error_copilot_unavailable">Copilot hiện không khả dụng.</string>
+    <string name="core_error_room_paused">Tiếp tục phòng trước khi gửi tin nhắn khác.</string>
     <string name="core_error_interaction_unavailable">Phản hồi tương tác không còn khả dụng.</string>
     <string name="core_error_interaction_size">Dữ liệu của phản hồi tương tác quá lớn.</string>
     <string name="core_error_preset_setup">Hoàn tất thiết lập preset bằng PresetAgent trước khi bắt đầu cuộc trò chuyện.</string>

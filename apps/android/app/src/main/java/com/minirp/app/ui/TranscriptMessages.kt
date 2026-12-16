@@ -95,11 +95,16 @@ internal fun ReplyActions(
     id: String,
     canBranch: Boolean,
     onBranch: ((String) -> Unit)?,
+    onReplay: ((String) -> Unit)? = null,
+    retryId: String = "",
+    branches: RetryBranches? = null,
+    onSwitchBranch: SwitchBranch? = null,
+    onDetails: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copy = stringResource(R.string.copy)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    ReplyActionRow(id, branches, onSwitchBranch) {
         IconButton(
             enabled = text.isNotBlank(),
             onClick = {
@@ -110,10 +115,20 @@ internal fun ReplyActions(
         ) {
             Symbol("content_copy", copy, size = 20)
         }
+        if (onReplay != null && retryId.isNotBlank()) {
+            IconButton(onClick = { onReplay(retryId) }, modifier = Modifier.testTag("retry-reply:$id")) {
+                Symbol("refresh", stringResource(R.string.retry), size = 20)
+            }
+        }
         if (canBranch) {
             IconButton(onClick = { onBranch?.invoke(id) }, enabled = onBranch != null,
                 modifier = Modifier.testTag("branch-reply:$id")) {
                 Symbol("fork_right", stringResource(R.string.branch_chat), size = 20)
+            }
+        }
+        if (onDetails != null) {
+            IconButton(onClick = onDetails, modifier = Modifier.testTag("reply-details:$id")) {
+                Symbol("info", stringResource(R.string.reply_details), size = 20)
             }
         }
     }
@@ -160,6 +175,7 @@ internal fun UserMessage(
     block: TraceBlock,
     branch: ((String) -> Unit)?,
     loadThumbnail: (suspend (AttachmentThumbnail) -> ByteArray)?,
+    onReplay: ((String) -> Unit)? = null,
     onRevealed: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -242,6 +258,11 @@ internal fun UserMessage(
                         menu = false
                         scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copy, block.content))) }
                     },
+                )
+                if (canBranch && onReplay != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.retry)) },
+                    leadingIcon = { Symbol("refresh", size = 20) },
+                    onClick = { menu = false; onReplay(block.id) },
                 )
                 if (canBranch) DropdownMenuItem(
                     text = { Text(branchLabel) },

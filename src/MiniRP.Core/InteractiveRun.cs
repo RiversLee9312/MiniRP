@@ -15,11 +15,25 @@ internal sealed class InteractiveRun(AgentSession session, JsonObject plan, bool
     internal string Id => plan.GetString("id");
     internal string Reply => plan.GetString("reply");
     internal string Delivery => "interactive-" + Id;
-    internal string Superseded => plan.GetString("supersedes");
     internal const string MessageKey = "_harness_interaction";
-    private string StageKey => Pending + "/stage/" + Id;
     private string FinalKey => Pending + "/final/" + Id;
-    internal Func<JsonObject>? CaptureStage { private get; set; }
+
+    // Older clients could replace the pending plan and strand unsaved edits.
+    // Quarantine those bytes in the original execution log. They cannot be
+    // merged into a different turn or propagated into a new branch safely.
+    internal static void ArchiveAbandonedStages(MemoryDb db)
+    {
+        const string stages = Pending + "/stage/";
+        db.Execute("""
+            UPDATE OR IGNORE entries SET key = ? || substr(key, ?)
+            WHERE key GLOB ? AND NOT EXISTS (
+                SELECT 1 FROM entries AS plan WHERE plan.key = ? AND
+                CASE WHEN json_valid(plan.content) THEN
+                    coalesce(entries.key = ? || json_extract(plan.content,'$.id'), 1)
+                ELSE 1 END
+            )
+            """, AgentRun.Prefix + "legacy-stages/", stages.Length + 1, stages + "?*", Pending, stages);
+    }
 
     internal static bool IsPending(AgentSession session) => session.Db.Get(Pending) is not null;
 
@@ -37,19 +51,23 @@ internal sealed class InteractiveRun(AgentSession session, JsonObject plan, bool
 
     internal void Begin()
     {
-        if (Read(session) is { } earlier && earlier.Id != Id && earlier.ReadFinal() is null)
-        {
-            plan["supersedes"] = earlier.Id;
-            plan["superseded_input"] = earlier.Plan.GetString("model_input");
-            plan["superseded_delivered"] = earlier.InputDelivered;
-        }
+        if (Read(session) is { } earlier && earlier.Id != Id)
+            throw new InvalidOperationException("An unfinished turn is already pending.");
         session.Db.WriteInternal((Pending, plan.ToJsonString()));
     }
-    internal void Complete() => session.Db.WriteInternal((Pending, null), (StageKey, null), (FinalKey, null));
+
+    internal void RecordFailure(Exception error)
+    {
+        if (Read(session)?.Id != Id) return;
+        var diagnostic = new JsonObject { ["message"] = error.Message, ["model_turn"] = true };
+        InterfaceError.Describe(diagnostic, error);
+        plan["failure"] = diagnostic;
+        session.Db.WriteInternal((Pending, plan.ToJsonString()));
+    }
+
+    internal void Complete() => session.Db.WriteInternal((Pending, null), (FinalKey, null));
     internal bool InputDelivered => session.Db.Get("_inbox/" + Delivery) is not null;
-    internal JsonObject? ReadStage() => session.Db.Get(StageKey) is { } value ? JsonValues.ParseObject(value) : null;
     internal JsonObject? ReadFinal() => session.Db.Get(FinalKey) is { } value ? JsonValues.ParseObject(value) : null;
-    internal (string, string?)? Stage() => CaptureStage is { } capture ? (StageKey, capture().ToJsonString()) : null;
     internal (string, string?) Final(JsonObject response) => (FinalKey, response.ToJsonString());
 
     internal async Task<T> Execute<T>(Func<Task<T>> work)
@@ -58,17 +76,5 @@ internal sealed class InteractiveRun(AgentSession session, JsonObject plan, bool
         Scope.Value = this;
         try { return await work(); }
         finally { Scope.Value = previous; }
-    }
-
-    internal static JsonObject Merge(JsonObject current, JsonObject initial, JsonObject staged)
-    {
-        var result = (JsonObject)current.DeepClone();
-        foreach (var key in initial.Select(item => item.Key).Union(staged.Select(item => item.Key)))
-        {
-            if (JsonNode.DeepEquals(initial[key], staged[key]) && initial.ContainsKey(key) == staged.ContainsKey(key)) continue;
-            if (staged.TryGetPropertyValue(key, out var value)) result[key] = JsonValues.Clone(value);
-            else result.Remove(key);
-        }
-        return result;
     }
 }

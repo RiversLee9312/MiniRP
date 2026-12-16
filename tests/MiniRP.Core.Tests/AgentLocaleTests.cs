@@ -14,8 +14,8 @@ public sealed class AgentLocaleTests
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-').ToLowerInvariant()).Append("en").ToArray();
         var labels = JsonValues.ParseObject(File.ReadAllText(Path.Combine(root, "src", "MiniRP.Core", "AgentSkillNames.json")));
         string[] builtIn = ["communications", "agents", "assets", "subagents", "plugin-dev",
-            "browser", "browser-fetch-workflow", "browser-search-workflow", "container", "containerFS", "curl", "ffmpeg", "ffprobe", "ensemble-chats", "ensemble-management",
-            "interactive-ui", "subagent-task", "preset-editing", "room-loading", "search", "search-full", "search-workflow",
+            "Browser", "BrowserFetchWorkflow", "BrowserSearchWorkflow", "container", "containerFS", "curl", "ffmpeg", "ffprobe", "EnsembleChats", "EnsembleManagement",
+            "interactive-ui", "subagent-task", "preset-editing", "RoomLoading", "search", "search-full", "SearchWorkflow",
             "skill-management", "world-state", "library", "codemode"];
         CollectionAssert.AreEquivalent(builtIn, labels.Select(item => item.Key).ToArray());
         foreach (var id in builtIn)
@@ -49,10 +49,10 @@ public sealed class AgentLocaleTests
         StringAssert.Contains(turn.Prompt, "world-state: 世界狀態");
         StringAssert.Contains(turn.InstructionSections().GetString("example-research"), "資料檢索外掛");
         Assert.IsFalse(turn.Offers("inspect_world"));
-        await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("activate_skill", new() { ["names"] = new JsonArray("世界狀態") }, default));
-        var activated = (await turn.Invoke("activate_skill", new() { ["names"] = new JsonArray("world-state") }, default)).GetArray("skills")[0];
+        await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("activateSkill", new() { ["names"] = new JsonArray("世界狀態") }, default));
+        var activated = (await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray("world-state") }, default)).GetArray("skills")[0];
         Assert.AreEqual("world-state", activated.GetString("name"));
-        Assert.AreEqual("世界狀態", activated.GetString("display_name"));
+        Assert.AreEqual("世界狀態", activated.GetString("displayName"));
         CollectionAssert.AreEquivalent(new[] { "world-state", "library", CodeMode.Skill }, turn.ActiveNames.ToArray());
 
         var next = new AgentSkill.Turn([skill, plugin], turn.ActiveNames, "ja");

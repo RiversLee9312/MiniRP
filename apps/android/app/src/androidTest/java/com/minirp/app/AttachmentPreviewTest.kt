@@ -113,6 +113,7 @@ class AttachmentPreviewTest {
         compose.waitForIdle()
         val preview = compose.onNodeWithTag("attachment-preview").fetchSemanticsNode()
         val bounds = preview.boundsInRoot
+        val content = compose.onNodeWithTag("preview-safe-content", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val view = (preview.root as ViewRootForTest).view
         val close = compose.onNodeWithContentDescription(context.getString(R.string.close))
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -131,7 +132,10 @@ class AttachmentPreviewTest {
                 assertEquals(window.bottom, location[1] + bounds.bottom.toInt())
             }
             val bars = checkNotNull(ViewCompat.getRootWindowInsets(view))
-                .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.mandatorySystemGestures() or WindowInsetsCompat.Type.ime())
+            assertTrue(content.top >= bars.top && content.bottom <= bounds.bottom - bars.bottom)
+            assertTrue(content.left >= bars.left && content.right <= bounds.right - bars.right)
             assertTrue(close.top >= bars.top && close.left >= bars.left && close.right <= bounds.right - bars.right)
         }
     }

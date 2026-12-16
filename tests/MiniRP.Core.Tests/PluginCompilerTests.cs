@@ -70,6 +70,25 @@ public sealed class PluginCompilerTests
     }
 
     [TestMethod]
+    public void RejectedPluginSourcesPreserveTheLastPublishedPackage()
+    {
+        using var root = new Sources();
+        using var cert = Certificate();
+        var dir = Directory.CreateDirectory(Path.Combine(root.Path, "draft")).FullName;
+        var output = Path.Combine(root.Path, "published.plugin");
+        File.WriteAllText(output, "previous");
+        Assert.ThrowsExactly<ArgumentException>(() => PluginArchive.Pack(dir, Path.Combine(dir, "self.plugin"), cert));
+        Assert.ThrowsExactly<ArgumentException>(() => PluginArchive.Pack(dir, output + ".zip", cert));
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), "{}");
+        void Publish() => PluginArchive.Pack(dir, output, cert);
+        StringAssert.Contains(Assert.ThrowsExactly<InvalidDataException>(Publish).Message, "manifest.library");
+        for (var i = 0; i < 255; i++) File.WriteAllText(Path.Combine(dir, $"part-{i}.txt"), "");
+        StringAssert.Contains(Assert.ThrowsExactly<InvalidDataException>(Publish).Message, "entry limit");
+        Assert.AreEqual("previous", File.ReadAllText(output));
+        Assert.IsFalse(File.Exists(Path.Combine(dir, "self.plugin")));
+    }
+
+    [TestMethod]
     public void InvalidSourceAndCollidingOutputsCannotBeSigned()
     {
         using var root = new Sources();

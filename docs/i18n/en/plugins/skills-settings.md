@@ -26,11 +26,12 @@ Keep only a summary, optional important notices and a public documentation Libra
 After activation, read the reference on demand in the next exec call.
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ For example, a `report` tool declares `"presentation": {"arguments":"report-inpu
 - Trace components include `Badge`, `Card`, `Chart`, `Col`, `Divider`, `Row`, `Table`, `Text`, `Title` and `ToolFacts`. Read-only pages disable actions. Content security policy blocks network, image and Asset loads and Workers. Pure expressions can compute display values. Pass arguments and results as card data and keep the signed OpenUI program fixed.
 - The model receives the original tool definition and result. The trace retains raw argument and result text for copying. The host shows the original text or JSON if no presentation is declared, a card is unavailable, rendering fails, the tool returns an error or the data exceeds presentation limits.
 
-Test by invoking the tool in a real chat. Expand the trace and check arguments, results and copying raw data. Trigger an error or use an unrenderable card and confirm that the raw text remains readable and copyable. Test long fields on a phone or in a narrow window. See the [terminal status example](../../../../examples/room-status/plugin/manifest.library) for a complete manifest.
+Test by invoking the tool in a real chat. Expand the trace and check arguments, results and copying raw data. Trigger an error or use an unrenderable card and confirm that the raw text remains readable and copyable. Test long fields on a phone or in a narrow window. See the [terminal status example](../../../../examples/room-status/plugin/manifest.jsonl) for a complete manifest.
 
 `ToolFacts(rows, status, note, more, less)` is for read-only traces. Provide up to 18 fields shaped as `{label, value, mono?}`. Titles and values are plain strings. `mono` uses a monospace font for values. Text is selectable and each long field can expand separately. Empty `status` and `note` are hidden. `more` and `less` label expansion and collapse. Supply translations for these texts in the card’s `$labels`.
 
@@ -68,7 +69,7 @@ Test by invoking the tool in a real chat. Expand the trace and check arguments, 
 
 ## Settings
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ Configure the credential ID, trusted HTTPS resource URL and HTTP method on the p
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base search and web retrieval settings use the same storage, with service names as key IDs. Windows uses the current user’s DPAPI, Android uses Android Keystore, and Linux encrypts with a key in the user’s private configuration directory.
 

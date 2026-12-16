@@ -87,7 +87,7 @@ class RoomLoadingFlowTest {
         val activationNote = "The new shift is now on watch."
         val traceReason = "Checking the station readings."
         val backgroundUrl = if (usePluginProgress) "minirp://assets/test.loading_fixture/station" else ""
-        directory.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText("""
+        directory.resolve("workspace").writePresetLibrary(preset, """
             {"name":"Station", "chat_mode":"ensemble", "agentic_search":false,
              "appearance":{"background_url":"$backgroundUrl"},
              "chat_agent":{"greeting_system_message":"Open the watch in both scenes."}, "ensemble":{
@@ -111,6 +111,11 @@ class RoomLoadingFlowTest {
         val confirmations = AtomicInteger()
         val receivedAgentReply = AtomicBoolean()
         val lastFixtureRequest = AtomicReference("")
+        val resumedRequest = AtomicBoolean()
+        val resumedCharacterRequest = AtomicBoolean()
+        val resumedReplyCall = AtomicBoolean()
+        val resumedReplyCallId = AtomicReference("")
+        val resumedReplyReceipt = AtomicBoolean()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = try {
@@ -125,23 +130,29 @@ class RoomLoadingFlowTest {
                     val entries = (0 until messages.length()).map(messages::getJSONObject)
                     val inbox = entries.drop(entries.indexOfLast { it.optString("content").startsWith("Process the messages in your inbox.") } + 1)
                         .joinToString("\n") { it.optString("content") }
+                    if (resumedInput in inbox) {
+                        resumedRequest.set(true)
+                        if ("Your character is Bryn" in prompt) resumedCharacterRequest.set(true)
+                    }
+                    if (resumedReplyCall.get() && last.optString("tool_call_id") == resumedReplyCallId.get())
+                        resumedReplyReceipt.set(true)
                     fun post(chat: String, text: String): String = JSONObject()
-                        .put("name", "chat_send").put("arguments", JSONObject()
+                        .put("name", "chatSend").put("arguments", JSONObject()
                             .put("chat", chat).put("text", text).toString()).toString()
                     fun tool(name: String, args: JSONObject = JSONObject()) = JSONObject()
                         .put("name", name).put("arguments", args.toString()).toString()
-                    fun progress(points: Int) = tool("room_progress", JSONObject().put(if (usePluginProgress) "progress" else "percent", points))
+                    fun progress(points: Int) = tool("roomProgress", JSONObject().put(if (usePluginProgress) "progress" else "percent", points))
                     var reasoning = ""
                     val call = when {
                         names.isEmpty() -> null // Optional room title generation.
-                        "inspect_world" in names && agentReply in last.optString("content") -> {
+                        "world-state" in CodeModeFixture.activeSkills(body) && agentReply in last.optString("content") -> {
                             receivedAgentReply.set(true)
                             null
                         }
-                        "disable_chat_agent" in names && last.getString("role") == "tool" -> {
+                        "disableChatAgent" in names && last.getString("role") == "tool" -> {
                             val result = JSONObject(last.getString("content"))
                             when (last.getString("tool_call_id").substringBefore(':')) {
-                                "disable_chat_agent", "enable_chat_agent" -> assertTrue(result.getBoolean("accepted"))
+                                "disableChatAgent", "enableChatAgent" -> assertTrue(result.getBoolean("accepted"))
                                 "inspect_chats" -> {
                                     val agents = result.getJSONArray("agents")
                                     val bryn = (0 until agents.length()).map(agents::getJSONObject)
@@ -151,39 +162,41 @@ class RoomLoadingFlowTest {
                             }
                             null
                         }
-                        "disable_chat_agent" in names && stopInput in last.optString("content") ->
-                            tool("disable_chat_agent", JSONObject().put("participant", "bryn"))
-                        "enable_chat_agent" in names && startInput in last.optString("content") ->
-                            tool("enable_chat_agent", JSONObject().put("participant", "bryn").put("message", activationNote))
-                        "inspect_chats" in names && inspectInput in last.optString("content") -> tool("inspect_chats")
-                        "inspect_world" in names && coordinateInput in last.optString("content") ->
-                            tool("send_message", JSONObject().put("to", "bryn").put("text", agentRequest))
-                        "delete_ensemble_chat" in names && archiveInput in prompt -> {
+                        "disableChatAgent" in names && stopInput in last.optString("content") ->
+                            tool("disableChatAgent", JSONObject().put("participant", "bryn"))
+                        "enableChatAgent" in names && startInput in last.optString("content") ->
+                            tool("enableChatAgent", JSONObject().put("participant", "bryn").put("message", activationNote))
+                        "EnsembleManagement" in CodeModeFixture.activeSkills(body) && inspectInput in last.optString("content") -> tool("inspect_chats")
+                        "world-state" in CodeModeFixture.activeSkills(body) && coordinateInput in last.optString("content") ->
+                            tool("sendMessage", JSONObject().put("to", "bryn").put("text", agentRequest))
+                        "EnsembleManagement" in CodeModeFixture.activeSkills(body) && archiveInput in prompt -> {
                             if (last.getString("role") == "tool") null
                             else JSONObject().put("name", "delete_ensemble_chat")
                                 .put("arguments", JSONObject().put("chat", checkNotNull(labScene.get())).toString())
                                 .toString()
                         }
-                        "confirm_chat_agent_stopped" in names -> {
+                        "confirmChatAgentStopped" in names -> {
                             assertTrue("Pending replies: []" in prompt)
                             confirmations.incrementAndGet()
-                            tool("confirm_chat_agent_stopped")
+                            tool("confirmChatAgentStopped")
                         }
-                        "confirm_chat_agent_enabled" in names -> {
+                        "confirmChatAgentEnabled" in names -> {
                             assertTrue("no queued replies" in prompt)
                             assertTrue(activationNote !in prompt)
                             confirmations.incrementAndGet()
-                            tool("confirm_chat_agent_enabled")
+                            tool("confirmChatAgentEnabled")
                         }
                         resumedInput in inbox -> {
                             if (last.getString("role") == "tool" || "Your character is Bryn" !in prompt) null
                             else {
                                 assertTrue(activationNote in prompt)
                                 val conversation = checkNotNull(scene.findAll(prompt).lastOrNull())
+                                resumedReplyCallId.set("chatSend:$order")
+                                resumedReplyCall.set(true)
                                 post(conversation.groupValues[2], "Bryn confirmed the new shift.")
                             }
                         }
-                        "room_progress" in names -> {
+                        "roomProgress" in names -> {
                             assertTrue("This is your room opening." in prompt)
                             assertTrue("Report full progress only after you finish the opening." in prompt)
                             assertTrue("room_ready" !in names)
@@ -193,9 +206,10 @@ class RoomLoadingFlowTest {
                             val field = if (usePluginProgress) "progress" else "percent"
                             when (last.optString("tool_call_id").substringBefore(':')) {
                                 "" -> {
-                                    val code = "const info = await inspect_skill('room-loading'); " +
-                                        "return (await skills.library.transaction({url:info.documentation,store:'methods'," +
-                                        "operations:[{op:'get',key:'room_progress'}]})).results[0].parameters.properties.$field.maximum;"
+                                    val code = "const info = await api.Skills.inspect('room-loading'); " +
+                                        "const db = await api.Library.openDB(info.documentation); const tx = db.transaction('methods'); " +
+                                        "const method = await tx.store.get('roomProgress'); await tx.done; await db.close(); " +
+                                        "return method.parameters.properties.$field.maximum;"
                                     tool("exec", JSONObject().put("code", code))
                                 }
                                 "exec" -> {
@@ -220,7 +234,7 @@ class RoomLoadingFlowTest {
                                     }
                                     post(chat.getString("id"), "$name opened the $desired.")
                                 }
-                                "chat_send" -> progress(maximum)
+                                "chatSend" -> progress(maximum)
                                 else -> {
                                     assertTrue(adaReady.await(15, TimeUnit.SECONDS))
                                     openingCount.incrementAndGet()
@@ -246,7 +260,7 @@ class RoomLoadingFlowTest {
                             post(conversation.groupValues[2], "Public confirmation.")
                         }
                         agentRequest in inbox ->
-                            tool("send_message", JSONObject().put("to", "EnvAgent").put("text", agentReply))
+                            tool("sendMessage", JSONObject().put("to", "EnvAgent").put("text", agentReply))
                         else -> null
                     }
                     val delta = when {
@@ -461,8 +475,32 @@ class RoomLoadingFlowTest {
                     bridge.performClick()
                     waitFor { composer.isDisplayed() }
                     composer.performTextInput(resumedInput)
+                    val requestBeforeSubmit = requests.get()
                     send.performClick()
-                    waitFor { compose.onNodeWithText("Bryn confirmed the new shift.").isDisplayed() }
+                    var inputObserved = false
+                    var replyObserved = false
+                    var activityObserved = false
+                    try {
+                        waitFor {
+                            val state = model.state.value
+                            val blocks = state.blocks + state.ensembleBlocks
+                            val recent = state.ensembleChats.orEmpty().flatMap { it.recentMessages }
+                            inputObserved = inputObserved || blocks.any { it.user && it.content == resumedInput } ||
+                                recent.any { it.mine && it.content == resumedInput }
+                            replyObserved = replyObserved || blocks.any { it.content == "Bryn confirmed the new shift." } ||
+                                recent.any { it.content == "Bryn confirmed the new shift." }
+                            activityObserved = activityObserved || state.ensembleActivity.isNotEmpty()
+                            compose.onNodeWithText("Bryn confirmed the new shift.").isDisplayed()
+                        }
+                    } catch (error: AssertionError) {
+                        val state = model.state.value
+                        throw AssertionError("Resumed turn stages: inputObserved=$inputObserved, " +
+                            "activityObserved=$activityObserved, requestsAfterSubmit=${requests.get() - requestBeforeSubmit}, " +
+                            "inputInModelInbox=${resumedRequest.get()}, characterRequest=${resumedCharacterRequest.get()}, " +
+                            "replyCall=${resumedReplyCall.get()}, replyReceipt=${resumedReplyReceipt.get()}, " +
+                            "replyInState=$replyObserved, paused=${state.roomPaused}, busy=${state.busy}, " +
+                            "submitting=${state.submitting != null}, uiReplyVisible=false", error)
+                    }
                 }
             } finally {
                 adaReady.countDown()

@@ -20,7 +20,7 @@ Enable this option to preserve a character’s perspective, uncover world inform
 
 ### Dividing responsibilities
 
-- `chat_agent.system_prompt` defines the character’s or game master’s behavior, voice, decisions and boundaries with the player.
-- `search_agent.system_prompt` defines the scope, reliability and presentation of evidence. For a single character, focus on sources it can reach. For ensembles, account for perspective and chat boundaries. For tabletop play, distinguish rules, variants and scenario material.
+- `templates/chat.library → template → root → instructions` defines the character’s or game master’s behavior, voice, decisions and boundaries with the player.
+- `templates/search.library → template → root → instructions` defines the scope, reliability and presentation of evidence. For a single character, focus on sources it can reach. For ensembles, account for perspective and chat boundaries. For tabletop play, distinguish rules, variants and scenario material.
 - `world.summary`, `world.rules`, `canon` and stage policies record the world setting. With delegated search enabled, write custom chat instructions from the character’s perspective and keep behind-the-scenes material in the world and search configuration.
 - First agree on the experience, then choose the initial characters, chats and opening. PresetAgent can briefly recap and wait for confirmation before creating the preset.

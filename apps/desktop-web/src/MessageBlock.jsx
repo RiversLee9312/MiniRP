@@ -2,6 +2,9 @@ import { lazy, memo, Suspense, useLayoutEffect, useState } from "react";
 import { assetUrl } from "./api.js";
 import { AttachmentList } from "./AttachmentPreview.jsx";
 import { Trace } from "./ConversationTrace.jsx";
+import { RetryBranches } from "./RetryBranches.jsx";
+import { DetailsButton } from "./ConversationDetails.jsx";
+import { conversationScope } from "./conversation-details.js";
 import { OpenUi } from "./OpenUi.jsx";
 import { DisclosureChevron, Icon, IconButton } from "./ui.jsx";
 
@@ -51,7 +54,7 @@ export function useRevealedText(text, duration, started) {
   return sample && sample.text === text && sample.duration === duration && sample.started === started ? sample.visible : null;
 }
 
-function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true, suppressTrace = false }) {
+function BlockView({ block, scope, detailsScope, locale, dark, theme, expanded, busy, t, branch, branchBusy = busy, openAction, runExport, rowPrefix, nested = false, renderMarkdown = true, suppressTrace = false }) {
   if (block.conversation && block.conversation !== scope.conversation)
     scope = { ...scope, conversation: block.conversation };
   const user = ["user", "system"].includes(block.kind || block.role);
@@ -74,18 +77,24 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
       <ReplyMarkdown block={formatted} {...{ openAction: user || revealed !== null ? undefined : openAction, display, t }} />
     </Suspense> : <p className="plain" dir="auto">{visible}</p>;
 
+  const picker = canBranch && block.retry_branches && <RetryBranches {...{ block, scope, branch, t, locale }}
+    disabled={branchBusy} input={user} />;
   if (block.kind === "reply_end") {
     return <div className="message-actions" data-transcript-row={row}>
       {block.reply && <IconButton icon="content_copy" label={t("copy")} onClick={() => navigator.clipboard.writeText(block.reply)} />}
+      {canBranch && block.retry_block && <IconButton icon="refresh" label={t("retry")}
+        disabled={branchBusy} onClick={() => branch(block.retry_block, "replay", scope.conversation)} />}
       {canBranch && <IconButton icon="fork_right" label={t("branch_chat")}
-        disabled={branchBusy} onClick={() => branch(block.id, "reply")} />}
+        disabled={branchBusy} onClick={() => branch(block.id, "reply", scope.conversation)} />}
+      {!nested && scope.agent && <DetailsButton scope={detailsScope || scope} block={block.id} sentAt={block.sent_at_ms} t={t} />}
+      {picker}
     </div>;
   }
 
   const trace = !suppressTrace && (block.reasoning || block.tool || block.compaction);
   if (!trace && !block.content && !block.open_ui && !plugin && !block.attachments?.length) return null;
 
-  return <article id={row && rowPrefix ? rowPrefix + row : undefined} data-transcript-row={row}
+  return <><article id={row && rowPrefix ? rowPrefix + row : undefined} data-transcript-row={row}
     data-branch-message={edit ? block.id : undefined} data-copy-message={canCopy || undefined}
     tabIndex={edit || canCopy ? 0 : undefined} aria-haspopup={edit || canCopy ? "menu" : undefined}
     className={narration ? "message room-narration-card" : user ? "message user-message" : "message"}>
@@ -109,10 +118,17 @@ function BlockView({ block, scope, locale, dark, theme, expanded, busy, t, branc
       onAction={openAction && ((action) => openAction(block, action))} />}
     {block.attachments?.length > 0 && <AttachmentList files={block.attachments} scope={scope} t={t}
       quote={(file) => <QuoteAttachment key={file.id} file={file} t={t} />} />}
-    {canBranch && scope.conversation && (block.role === "assistant" || narration) &&
-      <IconButton icon="fork_right" label={t(narration ? "branch_edit_message" : "branch_chat")} disabled={branchBusy}
-        onClick={() => branch(block.id, narration ? "edit" : "reply", scope.conversation)} />}
-  </article>;
+    {!nested && scope.conversation && (block.role === "assistant" || canBranch && narration) &&
+      <div className="message-actions">
+        {canBranch && !narration && block.retry_block && <IconButton icon="refresh" label={t("retry")}
+          disabled={branchBusy} onClick={() => branch(block.retry_block, "replay", scope.conversation)} />}
+        {canBranch && <IconButton icon="fork_right" label={t(narration ? "branch_edit_message" : "branch_chat")} disabled={branchBusy}
+          onClick={() => branch(block.id, narration ? "edit" : "reply", scope.conversation)} />}
+        {!narration && <DetailsButton scope={detailsScope || conversationScope(scope, true)} block={block.id} sentAt={block.sent_at_ms} t={t} />}
+        {picker}
+      </div>}
+  </article>
+  {picker && user && !narration && <div className="message-actions input-branch-actions">{picker}</div>}</>;
 }
 
 export const MessageBlock = memo(BlockView);

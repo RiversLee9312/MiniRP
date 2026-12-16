@@ -46,6 +46,8 @@ internal fun AgentConversation(
     openUi: OpenUiInteractions? = null,
     onOpenPreset: (() -> Unit)? = null,
     onBranchReply: ((String) -> Unit)? = null,
+    onSwitchBranch: SwitchBranch? = null,
+    onReplay: ((String) -> Unit)? = null,
     onCreatePreset: (() -> Unit)? = null,
     background: PresetBackground? = null,
     displayAssets: DisplayAssets? = null,
@@ -66,6 +68,8 @@ internal fun AgentConversation(
     onRetryReadiness: (() -> Unit)? = null,
     allowAttachments: Boolean = true,
     allowSteering: Boolean = true,
+    onReplyDetails: ((TraceBlock) -> Unit)? = null,
+    loadOlder: (suspend (AgentRole, String) -> Unit)? = null,
 ) {
     val home = state.chatId.isBlank() && agent == AgentRole.Chat
     val presetTranscript = if (agent == AgentRole.Preset) rememberSaveableStateHolder() else null
@@ -73,7 +77,7 @@ internal fun AgentConversation(
         if (state.ready) {
             HomeGreeting(
                 "",
-                modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                modifier.windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom)),
                 onCreatePreset,
                 enabled = !state.busy && !state.preparing,
             )
@@ -150,27 +154,40 @@ internal fun AgentConversation(
                     onHintSeen = onPresetHintSeen,
                 )
             } else if (showTranscript) {
-                val transcript: @Composable (List<TraceBlock>) -> Unit = { sceneBlocks ->
+                val transcript: @Composable (List<TraceBlock>, String?) -> Unit = { sceneBlocks, scene ->
                     TraceLog(
                         sceneBlocks,
                         state.expandThoughts,
-                        Modifier.fillMaxSize(),
+                        Modifier.fillMaxSize().branchEntrance(if (agent == AgentRole.Preset) state.preset else state.chatId),
+                        branchWorkspace = if (agent == AgentRole.Preset) state.preset else state.chatId,
                         onBranch = onBranch.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
+                        onSwitchBranch = onSwitchBranch.takeUnless { state.preparing || (state.ensembleChats == null && state.busy) || (scene != null && scene != sceneKey) },
+                        onReplay = onReplay.takeUnless { state.roomPaused || state.busy || state.preparing },
                         onBranchReply = onBranchReply.takeUnless { state.ensembleChats == null && (state.busy || state.preparing) },
+                        // Copilot can move the camera while an earlier scene is still visible.
+                        onReplyDetails = if (scene == null) onReplyDetails else onReplyDetails?.let { show ->
+                            { block -> show(block.copy(branchConversation = scene)) }
+                        },
                         // A new Copilot chat opens before its first post. Keep the same
                         // scroll state when the empty transcript gains its first row.
-                        historyKey = if (agent == AgentRole.Chat && state.ensembleChats == null)
-                            state.chatId else sceneBlocks.firstOrNull()?.id,
+                        historyKey = when {
+                            agent == AgentRole.Chat && state.ensembleChats == null -> state.chatId
+                            agent == AgentRole.World && state.ensembleChats == null -> "env:" + state.chatId
+                            else -> sceneBlocks.firstOrNull()?.id
+                        },
+                        olderCursor = state.olderTranscripts[agent].takeIf { loadOlder != null && scene == null },
+                        loadOlder = { cursor -> loadOlder?.invoke(agent, cursor) },
                         status = transcriptStatus,
                         replyError = state.replyError?.takeIf { it.agent == agent }?.message,
                         replyErrorDetails = state.replyError?.takeIf { it.agent == agent }?.details,
                         onRetry = onRetryRun.takeIf { agent in state.recoverableRuns && !state.isGenerating(agent) && !state.busy }
                             ?: onRetryPresetInterview.takeIf {
-                                agent == AgentRole.Preset && state.presetSetupPending && !state.presetWorking &&
-                                    state.replyError?.presetInterview == true
+                                agent == AgentRole.Preset && state.presetSetupPending && !state.presetUpgradeRequired &&
+                                    !state.presetWorking &&
+                                    (state.replyError?.presetInterview == true || state.blocks.isNotEmpty() && state.blocks.none { it.replyEnd != null })
                             },
                         loadThumbnail = loadThumbnail,
-                        openUi = openUi,
+                        openUi = openUi.takeUnless { state.roomPaused && agent == AgentRole.Chat },
                         displayAssets = displayAssets,
                         onQuote = addQuote.takeIf { showComposer && allowAttachments },
                         bottomOverlay = composerInset,
@@ -181,8 +198,8 @@ internal fun AgentConversation(
                     )
                 }
                 if (presetTranscript != null) {
-                    presetTranscript.SaveableStateProvider("transcript") { transcript(blocks) }
-                } else if (sceneKey == null) transcript(blocks)
+                    presetTranscript.SaveableStateProvider("transcript") { transcript(blocks, null) }
+                } else if (sceneKey == null) transcript(blocks, null)
                 else AnimatedContent(
                     targetState = sceneKey to blocks,
                     modifier = Modifier.fillMaxSize(),
@@ -196,7 +213,7 @@ internal fun AgentConversation(
                                 liveRegion = LiveRegionMode.Polite
                             })
                         }
-                    } else transcript(sceneBlocks)
+                    } else transcript(sceneBlocks, scene)
                 }
             }
             Box(
@@ -205,7 +222,7 @@ internal fun AgentConversation(
                         composerHeight = it.height
                         reportedFooter?.intValue = it.height
                     }
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .windowInsetsPadding(appSafeInsets.only(WindowInsetsSides.Bottom))
             ) {
                 AnimatedContent(
                     targetState = showComposer || environmentQuestion != null,
@@ -231,7 +248,7 @@ internal fun AgentConversation(
                         ComposerCard { fieldInteraction ->
                             Composer(
                                 state.busy && !copilot && environmentQuestion == null,
-                                state.preparing,
+                                state.preparing || (agent == AgentRole.Chat && state.roomPaused && question == null),
                                 onCancel,
                                 { draft -> environmentQuestion?.answer?.invoke(draft, null) ?: onSend(draft) },
                                 allowAttachments = allowAttachments,

@@ -2,12 +2,19 @@ package com.minirp.app
 
 import com.minirp.app.core.PluginSigner
 import android.database.sqlite.SQLiteDatabase
+import android.content.res.AssetManager
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
+
+internal fun assetWatchFixtureFiles(assets: AssetManager): Map<String, ByteArray> = buildMap {
+    put("manifest.library", assets.open("asset-watch-android/manifest.library").use { it.readBytes() })
+    put("guide.library", assets.open("asset-watch-android/guide.library").use { it.readBytes() })
+    put("index.js", assets.open("asset-watch/index.js").use { it.readBytes() })
+}
 
 internal fun fixtureManifest(directory: File, json: String): ByteArray {
     directory.mkdirs()

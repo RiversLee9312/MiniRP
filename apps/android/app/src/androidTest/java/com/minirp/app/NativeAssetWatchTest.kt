@@ -51,7 +51,7 @@ class NativeAssetWatchTest {
             }
             assertEquals("asset.changed", receipt.getString("name"))
             assertEquals(asset + "current", receipt.getString("url"))
-            assertEquals("minichat://actions/test.asset_watch/events/current-changed", receipt.getString("source"))
+            assertEquals("minirp://hooks/test.asset_watch/current-changed", receipt.getString("source"))
             assertEquals("invalidate", receipt.getString("reason"))
             assertEquals("after", receipt.getString("text"))
         }
@@ -71,10 +71,10 @@ class NativeAssetWatchTest {
                     val messages = (0 until items.length()).map(items::getJSONObject)
                     val names = CodeModeFixture.activeTools(body)
                     fun call(name: String, args: JSONObject): JSONObject {
-                        assertTrue("Missing $name in $names", name == "activate_skill" || name in names)
+                        assertTrue("Missing $name in $names", name in setOf("activateSkill", "exec") || name in names)
                         return CodeModeFixture.delta("watch-${round.get()}", name, args)
                     }
-                    fun activate(name: String) = call("activate_skill", JSONObject().put("name", name))
+                    fun activate(name: String) = call("activateSkill", JSONObject().put("name", name))
                     fun watching(): Boolean {
                         val results = messages.filter { it.optString("role") == "tool" }.map { it.getString("content") }
                         val result = JSONObject(results.last())
@@ -85,17 +85,21 @@ class NativeAssetWatchTest {
                         return result.getBoolean("watching")
                     }
                     val delta = if (names.isEmpty()) JSONObject().put("content", "Watch fixture") else when (round.getAndIncrement()) {
-                        0 -> activate("asset-watch-probe-updates")
-                        1 -> call("grant", JSONObject())
+                        0 -> activate("minirp://skills/test.asset_watch/updates")
+                        1 -> {
+                            assertTrue("grant" in names)
+                            call("exec", JSONObject().put("code",
+                                "return await (await api.Skills.open('minirp://skills/test.asset_watch/updates')).grant({});"))
+                        }
                         2 -> activate("assets")
-                        3 -> call("watch_asset", JSONObject().put("url", url))
+                        3 -> call("exec", JSONObject().put("code", "return await api.Hooks.watch(${JSONObject.quote(url)});"))
                         4 -> {
                             assertTrue(watching())
                             JSONObject().put("content", "Subscribed")
                         }
                         5 -> {
                             assertEquals(1, messages.count { it.optString("content").contains("Watched Asset $url changed") })
-                            call("unwatch_asset", JSONObject().put("url", url))
+                            call("exec", JSONObject().put("code", "return await api.Hooks.unwatch(${JSONObject.quote(url)});"))
                         }
                         6 -> {
                             assertEquals(false, watching())
@@ -142,9 +146,7 @@ class NativeAssetWatchTest {
     private suspend fun withWatchPlugin(run: suspend (CoreClient) -> Unit) {
         val directory = temporary.newFolder()
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        val files = listOf("manifest.library", "index.js", "guide.library").associateWith { name ->
-            assets.open("asset-watch/$name").use { it.readBytes() }
-        }
+        val files = assetWatchFixtureFiles(assets)
         val archive = writeSignedPlugin(directory.resolve("workspace"), UUID.randomUUID().toString(),
             "asset-watch-probe", files, directory.resolve("asset-watch-probe.plugin"))
         val app = ApplicationProvider.getApplicationContext<Context>()

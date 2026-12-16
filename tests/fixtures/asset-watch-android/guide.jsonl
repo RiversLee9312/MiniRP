@@ -1,0 +1,30 @@
+{"format":"minirp.library/1","version":3}
+{"store":"documentation","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["title"],"value":"Asset watch fixture"}
+{"path":["sections"],"value":{"updates":{"body":"Return the Asset to watch.","grant":"Grant access to the watch fixture."}}}
+{"path":["locales"],"value":{}}
+{"store":"methods","options":{},"indexes":{}}
+{"key":"grant","value":{}}
+{"path":["parameters"],"value":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
+{"path":["returns"],"value":{"type":"string"}}
+{"path":["signature"],"value":"grant(): Promise<string>;"}
+{"path":["description"],"value":"Return the current Asset."}
+{"path":["name"],"value":"grant"}
+{"key":"listen","value":{}}
+{"path":["parameters"],"value":{}}
+{"path":["parameters","type"],"value":"object"}
+{"path":["parameters","properties"],"value":{}}
+{"path":["parameters","properties","name"],"value":{"type":"string"}}
+{"path":["parameters","properties","url"],"value":{"type":"string"}}
+{"path":["parameters","properties","source"],"value":{"type":"string"}}
+{"path":["parameters","properties","reason"],"value":{"type":"string"}}
+{"path":["parameters","properties","sender"],"value":{"type":"string"}}
+{"path":["parameters","properties","size"],"value":{"type":"number"}}
+{"path":["parameters","properties","assets"],"value":{"type":"object","properties":{"asset":{"type":"string"}},"required":["asset"],"additionalProperties":false}}
+{"path":["parameters","required"],"value":["name","url","source","reason","sender","assets"]}
+{"path":["parameters","additionalProperties"],"value":false}
+{"path":["returns"],"value":{"type":"null"}}
+{"path":["signature"],"value":"listen(event: {name: string; url: string; source: string; reason: string; sender: string; size?: number; assets: {asset: string}}): Promise<void>;"}
+{"path":["description"],"value":"Record the Asset change."}
+{"path":["name"],"value":"listen"}

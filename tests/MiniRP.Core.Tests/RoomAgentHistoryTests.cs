@@ -41,7 +41,7 @@ public sealed class RoomAgentHistoryTests
         await Until(engine, "loaded", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = role, ["chat"] = room, ["text"] = "Check the transcript." });
         var request = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(request, "chat_history"));
+        Assert.IsTrue(HasSkill(request, "EnsembleChats"));
         ReplyTool(engine, request, "chat_history", new() { ["query"] = "PIER" });
         var followUp = await NextModel(engine, scripts);
         var messages = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages");
@@ -80,7 +80,7 @@ public sealed class RoomAgentHistoryTests
         var bryn = ToolsFor("bryn");
         var env = ToolsFor("EnvAgent", true);
         static async Task<JsonObject> Read(AgentSkill.Turn turn, string chat, int? before = null) =>
-            (await turn.Invoke("chat_history", new() { ["chat"] = chat, ["query"] = "RELAY",
+            (await DataView(turn, "chat_history", new() { ["chat"] = chat, ["query"] = "RELAY",
                 ["limit"] = 1, ["before"] = before }, default))!.AsObject();
 
         var latest = await Read(ada, bridge);
@@ -103,12 +103,12 @@ public sealed class RoomAgentHistoryTests
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Read(env, direct));
 
         var world = new AgentSkill.Turn([room.WorldSkill((_, _) => { }, _ => { })]);
-        await world.Invoke("set_chat_members", new() { ["chat"] = lab, ["members"] = new JsonArray("bryn", "ada") }, default);
+        await DataView(world, "set_chat_members", new() { ["chat"] = lab, ["members"] = new JsonArray("bryn", "ada") }, default);
         room.Post(lab, "", "user", "Relay after Ada joined.");
         var admitted = await Read(ada, lab);
         Assert.AreEqual("Relay after Ada joined.", admitted.GetArray("messages").Single().GetString("content"));
         Assert.IsNull(admitted["next_before"]);
-        await world.Invoke("set_chat_members", new() { ["chat"] = lab, ["members"] = new JsonArray("bryn") }, default);
+        await DataView(world, "set_chat_members", new() { ["chat"] = lab, ["members"] = new JsonArray("bryn") }, default);
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Read(ada, lab));
     }
 
@@ -129,9 +129,9 @@ public sealed class RoomAgentHistoryTests
             {"id":"fetch-scope","packageName":"test.fetch.scope","name":"Fetch Scope","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"inspect":"inspect"}},
              "skills":[{"name":"scope","description":"Read this browser job's scope.","access":{"agents":["fetch"]}}]}
-            """, """
+            """, PluginLibraryProbe.Source + """
             globalThis.handlers = { async inspect(_, api) {
-                const scene = await api.harness.readChat();
+                const scene = await sessionView(api, "chat");
                 const { room, chat, participant, session } = api.environment;
                 return { room, chat, participant, session, actualScene: scene.id };
             } };
@@ -186,10 +186,10 @@ public sealed class RoomAgentHistoryTests
         async Task<string> Start(string scene, string name, string url)
         {
             engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = scene, ["text"] = "Read " + url });
-            ReplyTool(engine, await Model("Your character is " + name), "activate_skill", new() { ["name"] = "web-research" });
-            ReplyTool(engine, await Model("Your character is " + name), "open_url", new() { ["url"] = url });
-            ReplyTool(engine, await Model("Research for " + name, url), "real_fetch", new() { ["url"] = url, ["backend"] = "local" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "browser_navigate", new() { ["url"] = url });
+            ReplyTool(engine, await Model("Your character is " + name), "activateSkill", new() { ["name"] = "search-full" });
+            ReplyTool(engine, await Model("Your character is " + name), "openUrl", new() { ["url"] = url });
+            ReplyTool(engine, await Model("Research for " + name, url), "realFetch", new() { ["url"] = url, ["backend"] = "local" });
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "browserNavigate", new() { ["url"] = url });
             var navigate = await NextEvent("browser_request", request => request.GetString("tool") == "browser_navigate" &&
                 request.GetObject("arguments").GetString("url") == url);
             pending.Add(navigate);
@@ -214,7 +214,7 @@ public sealed class RoomAgentHistoryTests
         {
             await Select(scene == bridge ? lab : bridge);
             BrowserReply(await Browser(job, "browser_navigate"), new() { ["snapshot"] = "Fixture page" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "activate_skill", new() { ["name"] = "fetch-scope-scope" });
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "activateSkill", new() { ["name"] = "minirp://skills/test.fetch.scope/scope" });
             ReplyTool(engine, await Model("You are BrowserAgent", url), "inspect", new());
             var scoped = await Model("You are BrowserAgent", url);
             var context = LastResult(scoped);
@@ -223,19 +223,19 @@ public sealed class RoomAgentHistoryTests
             Assert.AreEqual(scene, context.GetString("actualScene"));
             Assert.AreEqual(participant, context.GetString("participant"));
             Assert.AreEqual("fetch-" + job, context.GetString("session"));
-            ReplyTool(engine, scoped, "capture_page", new());
+            ReplyTool(engine, scoped, "capturePage", new());
             BrowserReply(await Browser(job, "capture_page"), new()
                 { ["title"] = name + " page", ["url"] = url, ["content"] = "# " + name + " fixture content" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "finish_fetch", new() { ["complete"] = true });
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "finishFetch", new() { ["complete"] = true });
             BrowserReply(await Browser(job, "browser_close"), new());
             var research = await Model("Research for " + name, url);
             var page = LastResult(research);
             StringAssert.Contains(page.GetString("content"), name + " fixture content");
-            ReplyTool(engine, research, "submit_page", new() { ["ref"] = page.GetString("ref") });
+            ReplyTool(engine, research, "submitPage", new() { ["ref"] = page.GetString("ref") });
             Reply(engine, await Model("Your character is " + name, url), "Read the page.");
             var fetched = trace.Where(item => item.GetString("agent") == "BrowserAgent" &&
                 item.GetString("session") == "fetch-" + job).ToArray();
-            Assert.IsTrue(fetched.Any(item => item.GetString("name") == "capture_page"));
+            Assert.IsTrue(fetched.Any(item => item.GetString("name") == "capturePage"));
             Assert.IsTrue(fetched.All(item => item.GetString("conversation") == scene &&
                 item.GetString("preset") == preset && item.GetString("participant") == participant &&
                 item.GetString("parent_agent") == "SearchAgent"));
@@ -245,7 +245,7 @@ public sealed class RoomAgentHistoryTests
             Assert.IsTrue(snapshot.GetArray("blocks").All(EnsembleConversation.IsMessage));
             engine.Dispatch(new() { ["op"] = "ensemble_member_trace", ["preset"] = preset, ["chat"] = room, ["participant"] = participant });
             var debug = (await Until(engine, "ensemble_member_trace", scripts)).GetArray("blocks");
-            Assert.IsTrue(debug.Any(item => item.GetString("tool") == "capture_page" &&
+            Assert.IsTrue(debug.Any(item => item.GetString("tool") == "capturePage" &&
                 item.GetString("session") == "fetch-" + job && item.GetString("participant") == participant &&
                 item.GetString("parent_agent") == "SearchAgent"));
             Assert.IsTrue(debug.All(item => item.GetString("participant") == participant && !item!.AsObject().ContainsKey("conversation")));

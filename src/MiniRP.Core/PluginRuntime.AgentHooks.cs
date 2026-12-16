@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-
 namespace MiniRP.Core;
 
 internal sealed partial class PluginRuntime
@@ -10,7 +8,7 @@ internal sealed partial class PluginRuntime
         remove => agentHooks.AgentHookPublished -= value;
     }
 
-    internal JsonObject SubscribeAgent(AgentSession session, string preset, string source, bool watch) =>
+    internal HookReceipt SubscribeAgent(AgentSession session, string preset, string source, bool watch) =>
         agentHooks.SubscribeAgent(session, preset, source, watch);
 
     internal void ReadAgentHooks(AgentSession session, string preset) => agentHooks.ReadAgentHooks(session, preset);

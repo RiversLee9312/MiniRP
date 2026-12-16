@@ -21,9 +21,9 @@ Ist ein Einstieg eingerichtet, erscheint auf der Android-Startseite „Neues Ges
 Teile PresetAgent mit, wie das Datum fortschreiten soll, etwa „Folge dem realen Datum“ oder „Beginne am 29. Februar 2032 und lass das Plugin am Ende jedes Akts einen Tag weiterschalten“. Mit `date_mode` speichert PresetAgent die Datumsquelle und das Startdatum für neue Rooms.
 
 - **Reales Datum** folgt dem lokalen Kalender des Geräts. Das ist die Voreinstellung für neue Vorlagen.
-- **Vom Plugin gesteuertes Datum:** Jeder Room speichert ein eigenes Datum. Plugins lesen und schreiben es über Harness. Beim erneuten Öffnen, Verzweigen, Exportieren und Importieren bleibt die jeweilige Zeitlinie erhalten. Bestehende Vorlagen behalten ihre simulierten Daten.
+- **Vom Plugin gesteuertes Datum:** Jeder Room speichert ein eigenes Datum. Plugins lesen und schreiben es über die Ansicht `worldDate` der Library `sessions`. Beim erneuten Öffnen, Verzweigen, Exportieren und Importieren bleibt die jeweilige Zeitlinie erhalten. Bestehende Vorlagen behalten ihre simulierten Daten.
 
-Um das Datum manuell zu ändern, nenne es EnvAgent. Dieser setzt es im aktuellen Room mit dem Werkzeug `set_date` des Skills `world-state`, im Format `YYYY-MM-DD`. Im Modus „Reales Datum“ gilt die Änderung bis zum nächsten lokalen Datumswechsel. Bei delegierter Suche kennen EnvAgent und SearchAgent das Weltdatum, während `{date}` bei ChatAgent weiterhin das reale Datum meint. Ein Plugin-Skill oder EnvAgent kann der Figur bei Bedarf das Weltdatum mitteilen.
+Um das Datum manuell zu ändern, nenne es EnvAgent. Dieser setzt es im aktuellen Room mit das Feld `sim_date` in der `world`-Library, im Format `YYYY-MM-DD`. Im Modus „Reales Datum“ gilt die Änderung bis zum nächsten lokalen Datumswechsel. Bei delegierter Suche kennen EnvAgent und SearchAgent das Weltdatum, während `{date}` bei ChatAgent weiterhin das reale Datum meint. Ein Plugin-Skill oder EnvAgent kann der Figur bei Bedarf das Weltdatum mitteilen.
 
 <a id="topic-4"></a>
 

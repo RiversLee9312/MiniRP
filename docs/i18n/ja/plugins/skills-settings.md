@@ -26,11 +26,12 @@
 有効化後、次の exec で必要な情報を取得します。
 
 ```js
-const {documentation: url} = await inspect_skill("reports-reports")
-const {results} = await skills.library.transaction({
-    url, store: "methods", operations: [{op: "get", key: "report"}]
-})
-return results[0]
+const {documentation: url} = await api.Skills.inspect("reports-reports")
+const db = await api.Library.openDB(url)
+const tx = db.transaction("methods")
+const method = await tx.store.get("report")
+await tx.done; await db.close()
+return method
 ```
 
 
@@ -60,7 +61,7 @@ return results[0]
 - トレース用コンポーネントには `Badge`、`Card`、`Chart`、`Col`、`Divider`、`Row`、`Table`、`Text`、`Title`、`ToolFacts` があります。読み取り専用ページではアクションを無効化し、CSP がネットワーク、画像、Asset、Worker をブロックします。純粋な式で表示値を計算できます。引数と結果はデータとして渡し、署名したカードの OpenUI プログラムを固定してください。
 - モデルには従来のツール定義と戻り値を渡し、原文の引数と結果はコピーできます。未宣言、カード利用不能、描画失敗、ツールエラー、表示上限超過の場合は元のテキストまたは JSON を表示します。
 
-実際のチャットから呼び、トレースを展開して引数、結果、原文コピーを個別に確認します。エラーや描画不能のカードでも原文が読めてコピーできること、狭い画面やスマートフォンで長いフィールドが読めることを確認します。完全なマニフェストは[ターミナルの状態サンプル](../../../../examples/room-status/plugin/manifest.library)にあります。
+実際のチャットから呼び、トレースを展開して引数、結果、原文コピーを個別に確認します。エラーや描画不能のカードでも原文が読めてコピーできること、狭い画面やスマートフォンで長いフィールドが読めることを確認します。完全なマニフェストは[ターミナルの状態サンプル](../../../../examples/room-status/plugin/manifest.jsonl)にあります。
 
 `ToolFacts(rows, status, note, more, less)` は読み取り専用トレース用で、`{label, value, mono?}` 形式のフィールドを最大 18 個指定できます。見出しと値はプレーンテキストで、`mono` で値を等幅にできます。テキストは選択でき、長いフィールドは個別に展開できます。`status` と `note` は空なら非表示、`more` と `less` は展開・折りたたみの文言です。カードの `$labels` で翻訳できます。
 
@@ -68,7 +69,7 @@ return results[0]
 
 ## 設定
 
-[`api.storage.plugin()` → `settings.library` → `settings`](state.md) · `settings.changed`
+[`api.Storage.getContainer("plugin")` → `settings.library` → `settings`](state.md) · `settings.changed`
 
 <a id="topic-5"></a>
 
@@ -78,13 +79,13 @@ return results[0]
 
 ```ts
 const id = "reports"
-const status = await api.secrets.status({ id })
+const status = await api.Secrets.status({ id })
 if (status.authorized) {
-  const { status, body } = await api.secrets.request({ id })
+  const { status, body } = await api.Secrets.request({ id })
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `secrets.poll({id})` → `{ authorized, interval? }` · [`secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base の検索・取得設定も同じストレージを使い、サービス名を鍵 ID にします。Windows は現在のユーザーの DPAPI、Android は Android Keystore、Linux はユーザー専用設定ディレクトリ内の鍵による暗号化を使います。
 

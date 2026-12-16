@@ -68,50 +68,28 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
     }
 
     internal const string OwnedAssetInstructions =
-        "Use the exact URL returned by create_asset. In a reply use [Download filename](minirp://assets/…). " +
-        "Use text_edit or bin_patch to change a writable file, or container.import_asset to fill an empty file.";
+        "Use const fs = api.ContainerFS, root = await api.Storage.getContainer('session'), file = await fs.getFile(root,name,{create:true}), " +
+        "url = await fs.open(file,['read','write']); try { await api.Assets.write(url,blob) } finally { await fs.close(url) } Reply with [Download filename](minirp://assets/…).";
 
-    internal static JsonArray Definitions() => new(
-        Tools.Define("create_asset", "Create a writable Asset from text (default UTF-8), an existing Asset URL, or empty content.",
-            new() { ["name"] = Tools.String(), ["mime"] = Tools.String(), ["text"] = Tools.String(), ["encoding"] = Tools.String(), ["source_url"] = Tools.String() }, "name"),
-        Tools.Define("list_assets", "List files owned by this session.",
-            new() { ["offset"] = Tools.Integer(), ["limit"] = Tools.Integer() }),
-        Tools.Define("rename_asset", "Change the download filename of an owned Asset.",
-            new() { ["url"] = Tools.String(), ["name"] = Tools.String() }, "url", "name"),
-        Tools.Define("delete_asset", "Delete an owned Asset from this session. Previously shared downloads retain their saved revision.",
-            new() { ["url"] = Tools.String() }, "url"));
-
-    internal async Task<JsonNode?> Manage(string name, JsonObject args,
-        Func<string, JsonObject, PluginRuntime.AssetContent> openSource, CancellationToken ct)
+    internal IEnumerable<JsonObject> Entries()
     {
-        var url = args.GetString("url");
-        switch (name)
-        {
-            case "create_asset":
-                if (args.GetString("source_url") is { Length: > 0 } source)
-                {
-                    if (args.ContainsKey("text")) throw new ArgumentException("Supply either text or a source Asset URL.");
-                    return await Create(args, openSource(source, new()), ct);
-                }
-                var value = AssetText.Named(args.GetString("encoding", "utf-8")).GetBytes(args.GetString("text"));
-                return await Create(args, new(args.ContainsKey("text") ? "text/plain" : "application/octet-stream",
-                    value.Length, token => PluginRuntime.ReadBytes(value, token)), ct);
-            case "list_assets":
-                var list = new JsonArray();
-                foreach (var row in db.Query("SELECT key, content FROM entries WHERE key GLOB '_context/owned-asset/*' AND content <> '' ORDER BY key LIMIT ? OFFSET ?",
-                    Math.Clamp(args.GetInt32("limit", 30), 1, 100), Math.Max(0, args.GetInt32("offset"))))
-                    list.AddNode(Describe(Prefix + row["key"][EntryPrefix.Length..], JsonValues.ParseObject(row["content"])));
-                return list;
-            case "rename_asset":
-                var filename = Name(args);
-                var renamed = Update(url, file => { file["name"] = filename; return true; });
-                return Describe(url, renamed);
-            case "delete_asset":
-                Update(url, _ => false);
-                return new JsonObject { ["url"] = url, ["deleted"] = true };
-            default:
-                throw new InvalidOperationException("Unknown asset storage tool.");
-        }
+        foreach (var row in db.Query("SELECT key, content FROM entries WHERE key GLOB '_context/owned-asset/*' AND content <> '' ORDER BY key"))
+            yield return Describe(Prefix + row["key"][EntryPrefix.Length..], JsonValues.ParseObject(row["content"]));
+    }
+
+    internal JsonObject Rename(string url, JsonObject args)
+    {
+        var filename = Name(args);
+        return Describe(url, Update(url, file => { file["name"] = filename; return true; }));
+    }
+
+    internal void Remove(string url) => Update(url, _ => false);
+
+    internal Task<JsonObject> CreateFile(JsonObject args, CancellationToken ct)
+    {
+        var value = AssetText.Named(args.GetString("encoding", "utf-8")).GetBytes(args.GetString("text"));
+        return Create(args, new(args.ContainsKey("text") ? "text/plain" : "application/octet-stream",
+            value.Length, token => PluginRuntime.ReadBytes(value, token)), ct);
     }
 
     internal async Task<JsonObject> Create(JsonObject args, PluginRuntime.AssetContent source, CancellationToken ct,
@@ -152,6 +130,49 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
             return 1;
         }, ct);
 
+    internal AgentLibraryBridge.Resource Library(string url, Action? check = null, SemaphoreSlim? gate = null)
+    {
+        var file = Require(url);
+        var source = runtime.OpenAttachmentAsset(file);
+        if (source.Length > MessageAttachments.MaxAssetBytes) throw new IOException("The library is too large.");
+        var id = file.GetString("id");
+        var suffix = id.StartsWith(FilePrefix, StringComparison.Ordinal) ? id[FilePrefix.Length..] : "";
+        if (!WorkspaceIds.IsValid(suffix) && !(suffix.Length == 12 && suffix.All(char.IsAsciiHexDigitLower)))
+            throw new InvalidDataException("Invalid owned Asset identity.");
+
+        void Authorize(bool write)
+        {
+            check?.Invoke();
+            _ = Require(url);
+            if (write && !CanEdit(url)) throw MissingWritableAsset();
+        }
+        async Task Publish(string original, string next, CancellationToken ct)
+        {
+            if (gate is not null) await gate.WaitAsync(ct);
+            try
+            {
+                Authorize(true);
+                ct.ThrowIfCancellationRequested();
+                var size = new FileInfo(next).Length;
+                if (size > MessageAttachments.MaxAssetBytes) throw new IOException("The library is too large.");
+                PublishFile(url, Path.GetFileName(original), Path.GetFileName(next), size);
+            }
+            finally { gate?.Release(); }
+        }
+        return new([], Authorize, DirectWrite: CanEdit(url),
+            File: new(Path.Combine(directory, id), Publish));
+    }
+
+    private JsonObject PublishFile(string url, string original, string id, long size) =>
+        Update(url, current =>
+        {
+            if (current.GetString("id") != original)
+                throw new IOException("The Asset changed while it was being written. Re-read it and retry.");
+            current["id"] = id;
+            current["size"] = size;
+            return true;
+        });
+
     private async Task<JsonObject> Replace(string url, Func<Stream, CancellationToken, Task<int>> write, CancellationToken ct)
     {
         var original = Require(url).GetString("id");
@@ -168,13 +189,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
                 size = output.Length;
             }
             ct.ThrowIfCancellationRequested();
-            var file = Update(url, current =>
-            {
-                if (current.GetString("id") != original) throw new InvalidOperationException("The Asset changed while it was being written. Re-read it and retry.");
-                current["id"] = id;
-                current["size"] = size;
-                return true;
-            });
+            var file = PublishFile(url, original, id, size);
             var result = Describe(url, file);
             result["changes"] = changes;
             return result;

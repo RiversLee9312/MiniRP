@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Izvēlieties atbalstītu aģentu un ievadiet ne vairāk kā 16 000 rakstzīmju.</string>
     <string name="core_error_empty_message">Ievadiet tekstu vai pievienojiet atbalstītus pielikumus.</string>
     <string name="core_error_copilot_unavailable">Copilot nav pieejams.</string>
+    <string name="core_error_room_paused">Pirms sūtāt citu ziņu, atsāciet darbību telpā.</string>
     <string name="core_error_interaction_unavailable">Interaktīvā atbilde vairs nav pieejama.</string>
     <string name="core_error_interaction_size">Interaktīvās atbildes dati ir pārāk lieli.</string>
     <string name="core_error_preset_setup">Pirms sākat sarunu, pabeidziet priekšiestatījuma iestatīšanu ar PresetAgent.</string>

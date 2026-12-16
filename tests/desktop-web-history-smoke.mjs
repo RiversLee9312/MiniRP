@@ -160,6 +160,31 @@ try {
   await otherRoom;
   assert.equal((await read(initial.history.chat)).status,400);
 
+  // The first selection migrates the fixture. Reopen through the public API so
+  // the same checks also exercise the indexed room and its new cursor scope.
+  const reopening = findEvents(batch => batch.find(item => item.kind === "loaded" &&
+    item.chat.id === room && item.chat.blocks.some(block => block.content === "Live 279")));
+  await command({op:"select_chat",preset,id:room});
+  const reopened = await reopening;
+  assert.equal(reopened.chat.blocks.length, 160);
+  assert.equal((await read(initial.history.chat)).status, 400);
+  assert.equal((await readAsset()).status, 400);
+  let cursor = reopened.history.chat;
+  const historyIds = new Set();
+  for (let page = 0; cursor && page < 8; page++) {
+    const response = await read(cursor);
+    assert.equal(response.status, 200);
+    const previous = await response.json();
+    for (const block of previous.blocks) {
+      assert.ok(!historyIds.has(block.id), "Reopened pages must not overlap");
+      historyIds.add(block.id);
+    }
+    cursor = previous.before;
+  }
+  assert.equal(cursor, null);
+  assert.ok(blocks.filter(block => block.agent === "ChatAgent").every(block => historyIds.has(block.id)));
+  assert.equal(await (await readAsset()).text(), "Attachment from an older page.");
+
   const activityPreset = randomUUID();
   const run = randomUUID().replaceAll("-", "").slice(0, 12);
   const worker = randomUUID().replaceAll("-", "").slice(0, 12);

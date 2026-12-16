@@ -138,15 +138,34 @@ internal sealed partial class LibraryDb
         return JsonValues.ParseObject(row["options"]);
     }
 
-    internal JsonArray Scan(string store, JsonObject options, bool count = false)
+    internal JsonArray Scan(string store, JsonObject options, bool count = false, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         Require(store);
         var index = options.GetString("index");
         var indexed = index.Length > 0;
         var query = Fold(options.GetString("query"));
         var term = indexed ? "t.term" : "r.key";
         var key = indexed ? "t.original" : "r.original";
-        var direction = options.GetString("direction") == "prev" ? " DESC" : " ASC";
+        var direction = options.GetString("direction", "next") switch
+        {
+            "next" => " ASC",
+            "prev" => " DESC",
+            _ => throw new ArgumentException("Expected a next or prev cursor.")
+        };
+        // The shared JS get/getKey API uses a one-row scan to distinguish missing
+        // records from stored null values. Session views can answer that lookup
+        // directly, without copying every note or history key into the sort table.
+        if (session is not null && !indexed && options["only"] is { } exact &&
+            options.All(pair => pair.Key is "only" or "index" or "direction" or "limit"))
+        {
+            _ = Key(exact);
+            var value = session.Read(store, exact);
+            if (count) return new JsonArray(JsonValue.Create(value is null ? 0L : 1L));
+            if (value is null) return [];
+            return new JsonArray(new JsonObject { ["key"] = exact.DeepClone(),
+                ["primaryKey"] = exact.DeepClone(), ["value"] = value });
+        }
         var sql = count ? "SELECT count(*) AS total" : $"SELECT {key} AS term,r.original,r.value";
         sql += " FROM records r";
         var parameters = new List<object?>();
@@ -174,19 +193,54 @@ internal sealed partial class LibraryDb
         }
         foreach (var bound in new[] { "only", "lower", "upper" })
         {
-            if (options[bound] is not { } b) continue;
+            if (!options.TryGetPropertyValue(bound, out var b)) continue;
             var op = bound == "only" ? "=" : (bound == "lower" ? ">" : "<") + (options.GetBoolean(bound + "Open") ? "" : "=");
             sql += $" AND {term}{op}?";
             parameters.Add(Key(b));
         }
-        if (count) return new JsonArray(JsonValue.Create(long.Parse(db.Query(sql, parameters.ToArray()).Single()["total"])));
-        sql += $" ORDER BY {term}{direction},r.key{direction} LIMIT ? OFFSET ?";
+        if (options.ContainsKey("afterKey") || options.ContainsKey("afterPrimaryKey"))
+        {
+            if (count || options["afterKey"] is not { } after || options["afterPrimaryKey"] is not { } primary)
+                throw new ArgumentException("A cursor continuation requires both keys.");
+            var op = direction == " DESC" ? "<" : ">";
+            var encoded = Key(after);
+            var record = Key(primary);
+            // Match the index (store,name,term,key) directly. Using the equivalent
+            // joined r.key makes SQLite sort duplicate terms in a temporary tree.
+            if (!indexed || options.ContainsKey("only"))
+            {
+                if (encoded != (indexed ? Key(options["only"]) : record))
+                    throw new ArgumentException("Cursor continuation does not match its range.");
+                sql += indexed ? $" AND t.key{op}?" : $" AND r.key{op}?";
+                parameters.Add(record);
+            }
+            else
+            {
+                sql += $" AND (t.term,t.key){op}(?,?)";
+                parameters.Add(encoded);
+                parameters.Add(record);
+            }
+        }
+        session?.PrepareScan(store, query.Length != 0,
+            id => db.Execute("INSERT INTO records(store,key,original,value) VALUES(?,?,?,'')", store, Key(id), JsonValues.Serialize(JsonValue.Create(id))),
+            (id, value) => IndexText(store, Key(id), value), ct);
+        if (count) return new JsonArray(JsonValue.Create(long.Parse(db.Query(ct, sql, parameters.ToArray()).Single()["total"])));
+        sql += indexed ? $" ORDER BY t.term{direction},t.key{direction} LIMIT ?" : $" ORDER BY r.key{direction} LIMIT ?";
         parameters.Add(Math.Clamp(options.GetInt32("limit", 100), 1, 1000));
-        parameters.Add(Math.Max(0, options.GetInt32("offset")));
+        var offset = options.GetInt32("offset");
+        if (offset > 0)
+        {
+            sql += " OFFSET ?";
+            parameters.Add(offset);
+        }
         var result = new JsonArray();
-        foreach (var row in db.Query(sql, parameters.ToArray()))
-            result.AddNode(new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = JsonNode.Parse(row["original"]),
-                ["value"] = JsonNode.Parse(row["value"]) });
+        foreach (var row in db.Query(ct, sql, parameters.ToArray()))
+        {
+            ct.ThrowIfCancellationRequested();
+            var primaryKey = JsonNode.Parse(row["original"])!;
+            result.AddNode(new JsonObject { ["key"] = JsonNode.Parse(row["term"]), ["primaryKey"] = primaryKey,
+                ["value"] = session is null ? JsonNode.Parse(row["value"]) : session.Read(store, primaryKey) });
+        }
         return result;
     }
 }

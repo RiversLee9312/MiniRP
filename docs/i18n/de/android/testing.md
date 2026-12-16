@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 Erlaube der isolierten Test-App beim ersten Start auf dem Gerät Benachrichtigungen. Anhand einer lokalen Modellantwort prüft der Test, dass die Antwort nach dem Wechsel zum Startbildschirm fertig wird und die Benachrichtigung verschwindet. Er meldet, ob das System die Hervorhebung erlaubt, die Anfrage die Kriterien erfüllt und die Benachrichtigung hervorgehoben wurde. Mit erteilter Berechtigung kannst du denselben Ablauf unter verschiedenen Systemeinstellungen wiederholen.
 
 Auf dem getesteten Gerät mit ColorOS 17 öffnet MiniRP unter Einstellungen → Hintergrundantworten → Live-Updates die Benachrichtigungseinstellungen der App. Ist dort die Anzeige von Live-Aktivitäten in der Fluid Cloud aktiviert, erscheint die laufende Antwort auf dem Startbildschirm in der Fluid Cloud. Auf dem Testgerät war dieser Schalter anfangs aus. Hintergrundantworten werden auch bei ausgeschaltetem Schalter abgeschlossen.
+
+## Verlauf langer Unterhaltungen
+
+`TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader` mit dem Eigentümerkonto des Geräts ausführen. Zweimal schnell zum Anfang scrollen. Prüfen, dass jedes Mal nur die entsprechende vorherige Seite angefordert wird und die erste sichtbare Nachricht nach dem Einfügen ihren Schlüssel behält. Mit `TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` prüfen, dass ein langer lokaler Verlauf bei der neuesten Nachricht öffnet.
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Erstelle beide optimierten APKs unter `apps/android`. Nur der Profiling-Build behält die vom Test verwendeten Schnittstellen bei. Installiere zuerst die App und dann die Test-APK mit `adb install -r --user 0`. Ab Android 12 lässt sich das erste Öffnen nach der Migration mit 3.000 simulierten Nachrichten messen. Vergleiche die Ankunft der ersten Seite, die Übergabe des Frames mit der letzten Nachricht (`contentFrameMs`) und die Sichtbarkeit im Barrierefreiheitsbaum (`reachedMs`) getrennt.
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

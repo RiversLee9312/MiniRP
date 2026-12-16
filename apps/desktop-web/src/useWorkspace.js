@@ -33,7 +33,8 @@ export function useWorkspace(onError, onLink, modelHelpEvent, locale) {
         (restart || !event.web_client || event.web_client === workspaceClient)).map((event) => displayEvent(event, locale));
       const apply = () => setWorkspace((current) => {
         if (!restart) return applyEvents(current, visible);
-        const restored = applyEvents({ ...initial, historyVersion: current.historyVersion }, visible);
+        const restored = applyEvents({ ...initial, migration: current.migration, historyVersion: current.historyVersion }, visible);
+        if (restored.migration) return restored;
         return current.ready && (current.preset !== restored.preset || current.chat !== restored.chat ||
           current.conversation !== restored.conversation) ? { ...current, busy: restored.busy } : restored;
       });
@@ -42,7 +43,7 @@ export function useWorkspace(onError, onLink, modelHelpEvent, locale) {
       if (restart) setConnected(connected);
       for (const event of visible) {
         if (event.kind === "model_help_delta" || event.kind === "model_help_done") modelHelpEvent(event);
-        if (event.kind === "error" || event.kind === "plugin_error")
+        if (event.kind === "error" || (event.kind === "plugin_error" && !event.upgrade_required))
           onError(interfaceMessage(locale, event,
             event.model_turn && /^HTTP (401|403)\b/.test(event.message) ? "provider_authorization_failed" : event.message));
         if (event.kind === "copilot_state" && event.notice) onError(interfaceMessage(locale, event, event.notice));

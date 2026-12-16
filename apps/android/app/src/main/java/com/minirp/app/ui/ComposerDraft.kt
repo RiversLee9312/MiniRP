@@ -22,6 +22,7 @@ private val draftQuoteSaver = listSaver<List<QuoteAttachment>, String>(
 )
 
 internal class AgentEditorDraft(source: BranchDraft?, saved: Bundle?) {
+    var upgrade by mutableStateOf(saved?.getBoolean("upgrade") == true)
     val text = mutableStateOf(saved?.getString("text") ?: source?.text.orEmpty())
     val files = mutableStateOf(saved?.getStringArrayList("files") ?: ArrayList(source?.attachments.orEmpty().keys))
     val quotes = mutableStateOf(saved?.getStringArrayList("quotes")?.chunked(2)?.mapNotNull {
@@ -31,6 +32,7 @@ internal class AgentEditorDraft(source: BranchDraft?, saved: Bundle?) {
     val pendingType = mutableStateOf(saved?.getString("pendingType").orEmpty())
 
     fun save() = Bundle().apply {
+        putBoolean("upgrade", upgrade)
         putString("text", text.value)
         putStringArrayList("files", files.value)
         putStringArrayList("quotes", ArrayList(quotes.value.flatMap { listOf(it.id, it.text) }))

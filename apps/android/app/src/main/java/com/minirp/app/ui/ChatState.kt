@@ -21,7 +21,24 @@ data class BranchDraft(
     val conversation: String = "",
 )
 
-data class ReplyEnd(val text: String, val firstBlock: String)
+data class ConversationDetails(
+    val messages: Int = 0,
+    val requests: Int = 0,
+    val tools: Int = 0,
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val cachedTokens: Long? = null,
+    val reasoningTokens: Long? = null,
+    val contextTokens: Long? = null,
+    val contextWindow: Long? = null,
+    val estimated: Boolean = false,
+    val partial: Boolean = false,
+    val model: String = "",
+    val durationMs: Long? = null,
+    val firstTextMs: Long? = null,
+)
+
+data class ReplyEnd(val text: String, val firstBlock: String, val retryBlock: String = "")
 
 data class ToolTraceUi(val program: String, val title: String = "", val state: String? = null)
 
@@ -68,6 +85,7 @@ data class TraceBlock(
     val timelineLabel: String? = null,
     val copilotStatus: CopilotUpdate? = null,
     val branchConversation: String? = null,
+    val retryBranches: RetryBranches? = null,
 ) {
     val attachmentNames: List<String> get() = attachments.map { it.name }
 
@@ -88,6 +106,7 @@ data class Choice(
     val ensemble: Boolean = false,
     val inputModalities: List<String>? = null,
     val effortLevels: List<String>? = null,
+    val avatar: String = "",
 )
 
 data class ProviderConfig(
@@ -109,7 +128,7 @@ enum class AgentModelMode(val id: String) { Roles("roles"), Tiers("tiers") }
 
 enum class AgentModelTier(val id: String, val label: Int, val symbol: String) {
     Primary("primary", com.minirp.app.R.string.primary_agents, "groups"),
-    Auxiliary("auxiliary", com.minirp.app.R.string.auxiliary_agents, "smart_toy"),
+    Auxiliary("auxiliary", com.minirp.app.R.string.auxiliary_agents, "hub"),
     Utility("utility", com.minirp.app.R.string.utility_agents, "tune"),
 }
 
@@ -184,6 +203,8 @@ data class ModelCatalog(
 
 data class ReplyError(val agent: AgentRole, val message: String, val presetInterview: Boolean = false, val details: String? = null)
 
+data class BubbleMessage(val id: String, val speaker: String, val content: String, val mine: Boolean)
+
 data class EnsembleChat(
     val id: String,
     val name: String,
@@ -193,7 +214,11 @@ data class EnsembleChat(
     val playerJoined: Boolean = true,
     val presentMembers: List<String> = members,
     val privateParticipant: String = "",
+    val bubbleEligible: Boolean = false,
+    val recentMessages: List<BubbleMessage> = emptyList(),
+    val unread: Int = 0,
     val presentMemberIds: List<String> = emptyList(),
+    val avatar: String = "",
 )
 
 data class CopilotChoice(val label: String, val description: String,
@@ -202,7 +227,7 @@ data class CopilotQuestion(val id: String, val text: String, val options: List<C
     val revealMs: Int = 0, val startedAt: Long = 0)
 internal data class RoomQuestionPrompt(val question: CopilotQuestion, val speaker: String,
     val answer: suspend (ComposerSubmission, Int?) -> Boolean)
-data class CopilotUpdate(val id: String, val text: String, val full: Boolean, val revealMs: Int = 0, val startedAt: Long = 0)
+data class CopilotUpdate(val id: String, val text: String, val revealMs: Int = 0, val startedAt: Long = 0)
 data class CopilotState(
     val enabled: Boolean = false,
     val question: CopilotQuestion? = null,
@@ -250,20 +275,34 @@ enum class PresetEditorPhase {
 
 enum class RoomNetwork { Connected, Disconnected, Reconnecting }
 
+data class OpeningChat(val preset: String, val chat: String, val request: String)
+
+data class StorageMigration(val completed: Int, val total: Int, val failed: Int) {
+    val progress: Float?
+        get() = if (total <= 0) null else completed.coerceIn(0, total).toFloat() / total
+}
+
 data class ChatState(
+    val openingChat: OpeningChat? = null,
+    val olderTranscripts: Map<AgentRole, String> = emptyMap(),
     val busy: Boolean = false,
     val generating: AgentRole? = null,
     val activeTurns: Set<AgentRole> = emptySet(),
     val recoverableRuns: Set<AgentRole> = emptySet(),
     val ready: Boolean = false,
+    val storageMigration: StorageMigration? = null,
     val showOnboarding: Boolean = false,
     val submitting: AgentRole? = null,
     val preset: String = "",
     val presetSetupPending: Boolean = false,
+    val presetUpgradeRequired: Boolean = false,
+    val presetUpgradePaused: Boolean = false,
+    val legacyPluginsDisabled: Boolean = false,
     val presetHomeHintSeen: Boolean = false,
     val presetChatHintSeen: Boolean = false,
     val copilotMinimizeHintSeen: Boolean = false,
     val chatName: String = "",
+    val chatAvatar: String = "",
     val chatId: String = "",
     val conversationViewKey: String = "home",
     val blocks: List<TraceBlock> = emptyList(),
@@ -312,6 +351,19 @@ data class ChatState(
     val archiveBusy: Boolean = false,
     val archiveSaved: Boolean = false,
 ) {
+    internal fun canOpenChatIn(target: String) = target != preset || !presetUpgradeRequired
+
+    internal val hasPresetUpgrade
+        get() = ready && preset.isNotBlank() && (presetUpgradeRequired || legacyPluginsDisabled)
+
+    // Viewing a session does not start a turn. Never gate navigation on historical tool rows.
+    internal val canEnterPresetEditor
+        get() = ready && preset.isNotBlank() && presetEditor == PresetEditorPhase.Closed &&
+            submitting == null && (!busy || presetUpgradeRequired)
+
+    internal val canReviewPresetUpgrade
+        get() = hasPresetUpgrade && !preparing && !busy && !presetWorking
+
     val preparing
         get() = submitting != null || presetEditor == PresetEditorPhase.Opening
 
@@ -322,11 +374,10 @@ data class ChatState(
         get() = presetEditor == PresetEditorPhase.Open
 
     val presetWorking
-        get() = isGenerating(AgentRole.Preset) || submitting != null ||
-            blocks.any { it.pluginStatus == "running" }
+        get() = isGenerating(AgentRole.Preset) || submitting == AgentRole.Preset
 
     val presetExitLocked
-        get() = presetSetupPending || presetWorking
+        get() = (presetSetupPending && !presetUpgradeRequired) || presetWorking
 
     fun isGenerating(role: AgentRole): Boolean = role == generating || role in activeTurns
 

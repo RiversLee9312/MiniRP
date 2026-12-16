@@ -10,6 +10,8 @@
 
 ## Actions & Hooks
 
+Los campos públicos usan camelCase. Usa `nextOffset` de `api.Text.read` como posición inicial de la siguiente lectura hasta obtener `null`. `api.Pdf.renderPage` devuelve las dimensiones originales en `sourceWidth` y `sourceHeight`. Para salidas largas, `api.Actions.publishOutput` devuelve `assetUrl`. En Code Mode, `api.Skills.inspect` devuelve `displayName`.
+
 Un Skill documentado expone un servicio TypeScript, incluso si solo lo usan otros plugins. El Stub contiene métodos que devuelven una Promise y Hooks de solo lectura que emiten eventos. Los manejadores locales son privados. El anfitrión comprueba los permisos en cada llamada y entrega.
 
 Solo el propietario publica eventos. Los suscriptores asignan la URL a un manejador propio en `actions.subscriptions`. Una notificación admite hasta 16 URL de Assets con nombre. La Promise del método comunica los resultados y los errores.
@@ -21,20 +23,22 @@ interface Reports {
     refresh(): Promise<void>
     readonly ready: AsyncIterable<number>
 }
-const reports = api.actions.stub<Reports>("minirp://actions/example.reports/reports")
+const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
 const latest = await reports.ready.current()
-const state = api.hooks.stateFlow(reports.ready)
-const events = api.hooks.sharedFlow(reports.ready)
+const state = api.Hooks.stateFlow(reports.ready)
+const events = api.Hooks.sharedFlow(reports.ready)
 ```
 
 [Skills](skills-settings.md) · [API](README.md) · [SDK](../../../../sdk/javascript/index.d.ts)
+
+Si quien publica o recibe pierde el acceso a un preajuste, el sistema cancela los eventos pendientes de ese preajuste. Al restaurar el acceso, los eventos anteriores no se reenvían. Los agentes deben volver a suscribirse a los Hooks afectados. Las suscripciones de los demás preajustes autorizados siguen activas.
 
 <a id="topic-3"></a>
 
 ### Salidas extensas de herramientas
 
-Devuelve el texto de páginas o los registros junto con títulos, códigos de salida o URL de origen. Code Mode recibe el resultado íntegro y puede filtrarlo o combinarlo. Si el resultado final de `exec` supera el presupuesto del modelo, se devuelve una vista previa. Las sesiones con acceso a Assets reciben además la URL del resultado completo, que pueden consultar con `assets`. Reduce los resultados JSON de más de 8 MiB antes de devolverlos.
+Devuelve el texto de páginas o los registros junto con títulos, códigos de salida o URL de origen. Code Mode recibe el resultado íntegro y puede filtrarlo o combinarlo. Si el resultado final de `exec` supera el presupuesto del modelo, se devuelve una vista previa. Las sesiones con acceso a Assets reciben además la URL del resultado completo, que pueden consultar con `api.Ripgrep.search`. Reduce los resultados JSON de más de 8 MiB antes de devolverlos.
 
 ```js
 return {
@@ -43,17 +47,19 @@ return {
 };
 ```
 
-Una operación en segundo plano puede devolver primero la Asset URL autorizada de salida y un `db_key`. Exprese el estado mediante `running`, `failed` y `success`, y actualícelo después de escribir la salida. El agente puede suscribirse a la clave con `db_watch` y leer el estado actual con `db_read`. Para exponer su progreso al agente, el complemento declara un elemento de progreso en `stateEntries` de la Skill, con lo que obtiene una proyección observable en la base de datos de la sesión.
+Una operación en segundo plano puede devolver primero la Asset URL autorizada de salida y un `db_key`. Exprese el estado mediante `running`, `failed` y `success`, y actualícelo después de escribir la salida. El agente puede suscribirse a la clave con `api.Hooks.watch({key})` y leer el estado actual con `api.Library.openDB(info.stateLibrary)`. Para exponer su progreso al agente, el complemento declara un elemento de progreso en `stateEntries` de la Skill, con lo que obtiene una proyección observable en la base de datos de la sesión.
 
 <a id="topic-4"></a>
 
 ## Assets
 
+Elige una sola fuente para `api.Ripgrep.search` y `api.Ripgrep.replace`. Usa `string` para texto, `blob` para bytes, `asset` para una AssetURL autorizada o `path` para la PathURL de un archivo o directorio. `before` y `after` cuentan las líneas fuera de la coincidencia completa. En `edits`, reutiliza `path`, `version` y el intervalo con extremo final excluido, en unidades UTF-16 o bytes. Para una `.library`, conserva también `store`, `key` y `pointer`. Edita solo registros autorizados. Comprueba los cambios con `dryRun: true`. Cada archivo se confirma por separado.
+
 La Asset URL tiene la forma `minirp://assets/<packageName>/<id>`. Cada entrada del manifiesto indica `id`, `type`, `mimeType` y, opcionalmente, `accessibility`.
 
 - Para `type: "file"`, indique `path` dentro del ZIP. El anfitrión lee la entrada cuya firma se ha verificado. La URL no se interpreta como ruta de archivo. Las rutas solo admiten letras ASCII, números, puntos, guiones, guiones bajos y el separador `/`; ningún segmento puede estar vacío.
 - Para `type: "dynamic"`, indique la URL `handler` de Actions del paquete. El manejador recibe `asset.requested`, con los campos `url`, `request` (parámetros de lectura), `sender` (nombre del paquete que llama o `null` del anfitrión) y `attachment` para vistas previas de adjuntos. Devuelve `Uint8Array`, `ReadableStream<Uint8Array>` o la Promise correspondiente.
-- `private` es el valor predeterminado: solo acceden el complemento propietario y el anfitrión. `protected` permite también paquetes firmados con el mismo certificado X.509. `public` permite la lectura por otros complementos. Compartir nombre de paquete, sujeto del certificado o clave pública no sustituye la comprobación de la huella del certificado.
+- `private` es el valor predeterminado y solo permite al plugin propietario y al anfitrión. `protected` exige el mismo `groupId` efectivo y la misma huella verificada del certificado X.509. `public` permite lectura a otros plugins. El nombre del paquete, el sujeto del certificado o la clave pública no sustituyen la comprobación de huella.
 
 <a id="topic-5"></a>
 
@@ -81,7 +87,7 @@ En la declaración del Asset, establezca `listenable: true` y haga que `changeEv
 }
 ```
 
-El anfitrión entrega `asset.changed` tras confirmar una versión nueva de un Asset escribible. El propietario de un Asset dinámico puede llamar a `await api.assets.notifyChanged(api.assets.url("summary"))` después de actualizar los datos. Solo los Assets dinámicos declarados admiten avisos manuales. El anfitrión genera los eventos de este origen.
+El anfitrión entrega `asset.changed` tras confirmar una versión nueva de un Asset escribible. El propietario de un Asset dinámico puede llamar a `await api.Assets.notifyChanged(api.Assets.url("summary"))` después de actualizar los datos. Solo los Assets dinámicos declarados admiten avisos manuales. El anfitrión genera los eventos de este origen.
 
 La Action recibe `url`, `source`, `sender`, `assets.asset` y `reason`. Una escritura tiene por motivo `write` e incluye el `size` del contenido nuevo. Una notificación dinámica tiene por motivo `invalidate`. El evento incluye la URL; al leerla se obtiene el contenido actual del escenario correspondiente. El anfitrión usa el escenario y el idioma vigentes en el momento del cambio. Solo reciben el evento los suscriptores autorizados a leer el Asset en ese escenario. La cola es limitada: se omite al suscriptor si su cola está llena. `notifyChanged` devuelve el número de suscriptores encolados.
 
@@ -100,20 +106,20 @@ Registre el manejador en el punto de entrada. El anfitrión le pasa `api` como s
 ```js
 globalThis.handlers = {
     summary(_event, api) {
-        return api.text.encode("Ready");
+        return api.Text.encode("Ready");
     },
 };
 ```
 
-Tras publicar, el PluginAgent responsable activa `assets`, usa `grep` para abrir `minirp://assets/com.example.notes/summary` y busca `Ready`. La lectura ejecuta el manejador instalado en el escenario actual. El punto de autoverificación solo expone los recursos públicos instalados de este proyecto.
+Tras publicar, el PluginAgent responsable activa `assets`, usa `api.Ripgrep.search` para abrir `minirp://assets/com.example.notes/summary` y busca `Ready`. La lectura ejecuta el manejador instalado en el escenario actual. El punto de autoverificación solo expone los recursos públicos instalados de este proyecto.
 
 | API | Parámetros y resultado |
 | --- | --- |
-| `assets.url(id)` | Genera de forma síncrona la URL de un recurso del paquete. Lanza un error si el identificador tiene sintaxis inválida. |
-| `assets.open(url, options?)` | Devuelve `{mimeType, length, body}`. Una longitud desconocida vale `null`. `body` es un flujo de bytes legible WHATWG que admite lector predeterminado, lector BYOB, iteración asíncrona y cancelación. El llamante debe consumirlo, liberarlo o cancelarlo. |
-| `assets.read(url, options?)` | Devuelve `{mimeType, bytes:Uint8Array}`. Para recursos pequeños, lee hasta 8 MiB. Para recursos mayores, use `open`. |
+| `api.Assets.url(id)` | Genera de forma síncrona la URL de un recurso del paquete. Lanza un error si el identificador tiene sintaxis inválida. |
+| `api.Assets.open(url, options?)` | Devuelve `{mimeType, length, body}`. Una longitud desconocida vale `null`. `body` es un flujo de bytes legible WHATWG que admite lector predeterminado, lector BYOB, iteración asíncrona y cancelación. El llamante debe consumirlo, liberarlo o cancelarlo. |
+| `api.Assets.read(url, options?)` | Devuelve `{mimeType, bytes:Uint8Array}`. Para recursos pequeños, lee hasta 8 MiB. Para recursos mayores, use `open`. |
 
-Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa llamada, `assets.open` y `assets.read` pueden abrir recursos pasados como argumentos, incluidos adjuntos del espacio de trabajo y recursos de otras herramientas. Al abrirlos se vuelve a comprobar la autorización original. Véase la [documentación de habilidades](skills-settings.md).
+Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa llamada, `api.Assets.open` y `api.Assets.read` pueden abrir recursos pasados como argumentos, incluidos adjuntos del espacio de trabajo y recursos de otras herramientas. Al abrirlos se vuelve a comprobar la autorización original. Véase la [documentación de habilidades](skills-settings.md).
 
 El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el diálogo del sistema para guardar. `Link` y `@OpenUrl` en OpenUI admiten la misma descarga; `Image` puede cargar imágenes ráster PNG, JPEG, GIF, WebP, AVIF y otros formatos. La lectura se limita a la respuesta o tarjeta correspondiente. Los archivos creados en la sesión y sus versiones compartidas se exportan con el Room o la partida.
 
@@ -153,11 +159,11 @@ Añada `backgroundVariants` al Asset principal y use `square`, `landscape` y `po
 
 ## Consultar y convertir recursos
 
-- `api.assets.describe(url)` devuelve el tipo MIME, el origen, el nombre y el tamaño conocido de un recurso autorizado.
-- `await api.text.encode(text, {encoding?})` devuelve `Uint8Array` y `await api.text.decode(bytes, {encoding?})` devuelve una cadena. Espere a que se resuelva la Promise antes de usar métodos de cadena como `.trim()`. Se admiten UTF-8, UTF-16LE y UTF-16BE; hasta 64 KiB por lectura y error ante secuencias inválidas. `await api.text.read(url, {encoding?, offset?, length?})` lee el texto por páginas y prioriza el extraído por el manejador del adjunto. Para archivos puede elegir la codificación según la marca de orden de bytes.
-- `api.media.ffmpeg(command)` · `api.media.ffprobe(command)` · `api.network.curl(command)` — Ejecuta FFmpeg y ffprobe en el host sin un espacio de trabajo Linux. Usa las URL de Assets autorizadas en los argumentos y declara las entradas y salidas.
-- `{args, read_assets?, write_assets?, stdin_asset?, asset_url?, seconds?}` → `{exit_code, stderr, asset_url, written_assets, bytes, output?}`
-- `api.pdf.metadata(url)` consulta los datos del documento, incluido el número de páginas. `api.pdf.renderPage(url, {page?})` renderiza una página como PNG; la numeración empieza en 1. `api.pdf.createPage(imageUrl)` genera un PDF de una página a partir de una imagen.
+- `api.Assets.describe(url)` devuelve el tipo MIME, el origen, el nombre y el tamaño conocido de un recurso autorizado.
+- `await api.Text.encode(text, {encoding?})` devuelve `Uint8Array` y `await api.Text.decode(bytes, {encoding?})` devuelve una cadena. Espere a que se resuelva la Promise antes de usar métodos de cadena como `.trim()`. Se admiten UTF-8, UTF-16LE y UTF-16BE; hasta 64 KiB por lectura y error ante secuencias inválidas. `await api.Text.read(url, {encoding?, offset?, length?})` lee el texto por páginas y prioriza el extraído por el manejador del adjunto. Para archivos puede elegir la codificación según la marca de orden de bytes.
+- `api.FFmpeg.run(command)` · `api.FFprobe.run(command)` · `api.Curl.run(command)` — Ejecuta FFmpeg y ffprobe en el host sin un espacio de trabajo Linux. Usa las URL de Assets autorizadas en los argumentos y declara las entradas y salidas.
+- `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}` → `{exitCode, stderr?, assetUrl?, writtenAssets, bytes, output?, timedOut?}`
+- `api.Pdf.metadata(url)` consulta los datos del documento, incluido el número de páginas. `api.Pdf.renderPage(url, {page?})` renderiza una página como PNG; la numeración empieza en 1. `api.Pdf.createPage(imageUrl)` genera un PDF de una página a partir de una imagen.
 
 El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre lenguajes y respeta el rango de la vista TypedArray. La generación dinámica admite hasta 128 MiB; `options` serializado, 8 KiB; cada llamada, 16 flujos abiertos; y los Asset, 8 niveles de anidación. Los identificadores abiertos caducan a los 5 minutos y liberan su plaza, incluso si no se han leído. Al actualizar o desinstalar el complemento propietario, el anfitrión revoca los identificadores antiguos abiertos por la aplicación.
 <a id="topic-9"></a>
@@ -166,10 +172,10 @@ El anfitrión transfiere hasta 64 KiB de bytes sin procesar por cruce entre leng
 
 | API | Permiso | Parámetros y resultado |
 | --- | --- | --- |
-| `network.curl` | `http` | Un origen HTTP(S) declarado por solicitud. Sin redirecciones automáticas, proxies ni rutas locales. Usa Secrets para las credenciales. |
-| `picker.media` | `picker` | `{type?}`, de tipo `image`, `video` o `both`. Android usa el selector de fotos del sistema. |
-| `picker.file` | `picker` | `{mimeTypes?}`, con tipo MIME concreto o comodín. Android usa el selector de documentos del sistema y el escritorio interactivo, el selector de archivos. |
-| `attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `assets.open`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
+| `api.Curl.run` | `http` | Un origen HTTP(S) declarado por solicitud. Sin redirecciones automáticas, proxies ni rutas locales. Usa Secrets para las credenciales. |
+| `api.Picker.media` | `picker` | `{type?}`, de tipo `image`, `video` o `both`. Android usa el selector de fotos del sistema. |
+| `api.Picker.file` | `picker` | `{mimeTypes?}`, con tipo MIME concreto o comodín. Android usa el selector de documentos del sistema y el escritorio interactivo, el selector de archivos. |
+| `api.Attachments.open` | Permiso de archivo de la llamada actual | `{id}` → misma estructura de flujo que `api.Assets.open`. Solo se pueden abrir archivos autorizados por la selección del usuario o por el evento de adjunto. El tipo MIME del flujo procede del selector o del evento. |
 
 El selector devuelve `{files:[{id,name,mime}]}`. Si el usuario cancela, `files` queda vacío. Un identificador de archivo es una referencia del anfitrión y solo se puede abrir en la llamada que cuenta con la autorización correspondiente.
 
@@ -177,6 +183,8 @@ El tipo de adjunto declara `{id,name,mimeTypes,handler,thumbnail?}`. El manejado
 
 ## Bibliotecas de conocimiento
 
-Los plugins firmados declaran sus bibliotecas en `libraries`. `asset` y `entries` apuntan a Assets públicos. Indica los roles de Agent en `access.read` y `access.write`. `"*"` incluye todos los roles y una lista vacía no concede acceso. Si no se declara lectura, todos pueden leer. Si no se declara escritura, la biblioteca es de solo lectura. Para editar hacen falta permiso de lectura, un plugin habilitado en el ámbito y `"writable": true`. `query` indica qué se puede editar. Lee con `read_library_entry` y modifica con `write_library_entry`. Para textos largos, usa `grep` en `assets`. `cache_library_research` guarda páginas y resultados en su ámbito actual. Los hechos del mundo pertenecen a su Room o rama. EnvAgent puede modificarlos y editar el conocimiento del preset.
+Los plugins firmados pueden declarar Libraries y entradas públicas. `access.read` y `access.write` autorizan roles de Agent; `"*"` incluye todos y una lista vacía excluye todos. Sin lista de lectura se permite leer; sin lista de escritura es de solo lectura. Para escribir, el plugin debe estar activo en el preset y el Asset debe declarar `"writable": true`. Busca entradas autorizadas con `api.Storage.getLibrary("catalog")`.
 
-Use `send_message` con el ID del agente en `to` para enviar instrucciones y `chat_send` para publicar en el chat. Ambas herramientas aceptan una lista de URL de Assets autorizados en `attachments` y conceden acceso de lectura.
+La caché de investigación conserva el ámbito de Room o preset de la sesión de búsqueda. Abre `api.Storage.getLibrary("research")` y guarda resultados en `queries` y páginas en `pages`.
+
+Use `api.Communications.sendMessage` con el ID del agente en `to` para enviar instrucciones y `api.Communications.chatSend` para publicar en el chat. Ambas herramientas aceptan una lista de URL de Assets autorizados en `attachments` y conceden acceso de lectura.

@@ -5,23 +5,56 @@ namespace MiniRP.Core;
 
 public sealed partial class AgentSession
 {
-    private sealed class TurnToolQueue(TurnTools tools, AgentRun run, IReadOnlySet<string>? terminalTools,
-        Func<TurnInbox?> inbox, JsonArray working, CancellationToken ct) : IDisposable
+    internal sealed class BatchReads
+    {
+        private readonly ConcurrentDictionary<string, Lazy<Task<JsonNode?>>> pending = new(StringComparer.Ordinal);
+
+        internal void Clear() => pending.Clear();
+
+        internal async Task<JsonNode?> Read(string key, Func<Task<JsonNode?>> operation, bool retain, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            while (true)
+            {
+                var candidate = new Lazy<Task<JsonNode?>>(operation);
+                var entry = pending.GetOrAdd(key, candidate);
+                var pair = KeyValuePair.Create(key, entry);
+                var keep = false;
+                try
+                {
+                    var task = entry.Value;
+                    // A completion can race the continuation that removes it.
+                    if (!retain && entry != candidate && task.IsCompleted) continue;
+                    var value = await task.WaitAsync(token);
+                    keep = retain;
+                    return JsonValues.Clone(value);
+                }
+                finally
+                {
+                    // Do not remove a replacement installed after a write or cancellation.
+                    if (!keep) pending.TryRemove(pair);
+                }
+            }
+        }
+    }
+
+    private sealed class TurnToolQueue(TurnTools tools, AgentRun run,
+        JsonArray working, CancellationToken ct) : IDisposable
     {
         private readonly CancellationTokenSource toolLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         private readonly ConcurrentQueue<JsonObject> samples = new();
-        private readonly List<PendingTool> pendingTools = [];
         private readonly ConcurrentDictionary<Task<ToolCompletion>, PendingTool> runningTools = new();
 
-        public bool HasPending => pendingTools.Count > 0;
+        private readonly BatchReads reads = new();
+
 
         public void AddSample(JsonObject sample) => samples.Enqueue(sample);
 
-        public Task WaitForPendingOrSteer() => WaitForToolOrSteer(Task.WhenAny(pendingTools.Select(item => item.Work)));
 
         public async Task RunBatch(AgentSkill.Turn enabled, JsonArray calls,
-            Func<string, string, string, int, Func<string, string, ReplyCheckpoint>?> roomPost, Action beforeOfferedTool)
+            Func<string, string, int, Func<string, string, ReplyCheckpoint>?> roomPost, Action beforeOfferedTool)
         {
+            reads.Clear();
             for (var index = 0; index < calls.Count; index++)
             {
                 var call = calls[index];
@@ -33,7 +66,31 @@ public sealed partial class AgentSession
                     beforeOfferedTool();
                     var callIndex = index;
                     reply = await RunCode(enabled, call, id, index == calls.Count - 1,
-                        child => roomPost(child, name, id, callIndex));
+                        () => roomPost(name, id, callIndex));
+                }
+                else if (name == CodeMode.Reset)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var journal = run.Start(id, name, cancellation);
+                    try
+                    {
+                        var arguments = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"), allowNull: false);
+                        ToolArguments.Validate(arguments, CodeMode.ResetDefinition().GetObject("function").GetObject("parameters"));
+                        tools.Database.WriteInternal((CodeMode.SessionKey, null));
+                        reply = """{"reset":true}""";
+                        run.Finish(journal, "completed", reply);
+                    }
+                    catch (ToolFailure error)
+                    {
+                        reply = JsonValues.Serialize(ToolDiagnostics.FromException(name, null, error));
+                        run.Finish(journal, "failed", reply);
+                    }
+                    catch (Exception error)
+                    {
+                        run.Finish(journal, "failed", error.Message);
+                        throw;
+                    }
                 }
                 else if (name == AgentSkill.Turn.Activate && enabled.CanActivateSkills)
                 {
@@ -43,7 +100,7 @@ public sealed partial class AgentSession
                 else
                 {
                     var error = new ToolFailure("This tool is available only inside exec or is out of scope.",
-                        "tool_unavailable", "availability", "Use inspect_skill inside exec to see active Skill functions.");
+                        "tool_unavailable", "availability", "Use return await api.Skills.listActive() in exec and check the exec catalog.");
                     reply = JsonValues.Serialize(ToolDiagnostics.FromException(name, null, error));
                 }
                 working.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id, ["name"] = name, ["content"] = reply });
@@ -51,10 +108,13 @@ public sealed partial class AgentSession
         }
 
         private async Task<string> RunCode(AgentSkill.Turn enabled, JsonNode? call, string id, bool finalProgram,
-            Func<string, Func<string, string, ReplyCheckpoint>?> roomPost)
+            Func<Func<string, string, ReplyCheckpoint>?> roomPost)
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(toolLifetime.Token);
+            await using var files = new AgentFileBridge(enabled);
+            using var libraries = tools.Library(enabled, files);
             var journal = run.Start(id, CodeMode.Name, lifetime);
+            var failed = false;
             JsonNode? result;
             string reply;
             try
@@ -62,7 +122,7 @@ public sealed partial class AgentSession
                 var args = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"));
                 if (args["code"] is not JsonValue code || !code.TryGetValue<string>(out var source))
                     throw ToolArguments.Invalid("code", args.ContainsKey("code") ? "string" : null);
-                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token, enabled);
+                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token, enabled, tools.Database, libraries.Complete, () => failed = true);
                 reply = await tools.FormatCodeResult(result, lifetime.Token);
             }
             catch (OperationCanceledException error)
@@ -73,32 +133,128 @@ public sealed partial class AgentSession
             }
             catch (Exception error)
             {
+                failed = true;
                 result = ToolDiagnostics.FromException(CodeMode.Name, null, error);
                 reply = JsonValues.Serialize(result);
             }
-            run.Finish(journal, result is JsonObject diagnostic && diagnostic["diagnostic"] is JsonObject ? "failed" : "completed", reply);
+            run.Finish(journal, failed ? "failed" : "completed", reply);
             return reply;
 
             async Task<JsonNode?> Call(string skill, string name, JsonObject arguments, bool last, CancellationToken token)
             {
+                if (skill == "Hooks" && name is "watch" or "unwatch")
+                    return await Dispatch(false, () => Task.FromResult<JsonNode?>(enabled.Watch(name == "watch", arguments)));
+                if (skill == "ContainerFS")
+                {
+                    // Trace public calls once. Stream chunks and codec operations are transport details.
+                    if (!name.StartsWith("containerFS.", StringComparison.Ordinal))
+                        return await Dispatch(false, () => files.Call(name, arguments, token));
+                    var method = PluginRuntime.ResolveHostOperation(name).Method;
+                    return await Dispatch(false, async () =>
+                    {
+                        var call = new JsonObject { ["function"] = new JsonObject { ["arguments"] = JsonValues.Serialize(arguments) } };
+                        var completed = await RunTool(enabled, call, method, WorkspaceIds.New(), false, null, token,
+                            "containerFS", id, ct => files.Call(name, arguments, ct));
+                        return completed.Unwrap();
+                    });
+                }
+                if (skill == "Storage" && name == "getContainer" && arguments.GetString("kind") is "session" or "workspace")
+                    return files.Root(arguments.GetString("kind"));
+                if (skill == "Storage")
+                {
+                    if (name == "getLibrary" && arguments.GetString("kind") is "world" or "chats" or "facts")
+                    {
+                        if (!enabled.AllowsLibrary || arguments["scope"] is not null and not JsonObject)
+                            throw new UnauthorizedAccessException("This storage scope is unavailable.");
+                        var kind = arguments.GetString("kind");
+                        return JsonValue.Create(await tools.DataLibrary(enabled, kind, arguments.GetObject("scope"), token));
+                    }
+                    if (arguments["scope"] is not null) throw new UnauthorizedAccessException("Cross-scope storage is unavailable.");
+                    if (name == "getLibrary" && arguments.GetString("kind") == "knowledge")
+                    {
+                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+                        return JsonValue.Create(tools.KnowledgeLibrary());
+                    }
+                    if (name == "getLibrary" && arguments.GetString("kind") == "manual")
+                    {
+                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+                        return JsonValue.Create(tools.ManualLibrary());
+                    }
+                    if (name == "getLibrary" && arguments.GetString("kind") is "memory" or "history" or "research" or "catalog")
+                    {
+                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+                        return JsonValue.Create(tools.SessionLibrary(arguments.GetString("kind")));
+                    }
+                    var owner = arguments.GetString("kind") switch
+                    {
+                        "preset" => "preset-editing",
+                        "pluginDraft" => BuiltInSkillIds.PluginDev,
+                        _ => throw new ArgumentException("Unknown storage kind.")
+                    };
+                    if (name != "getContainer") throw new UnauthorizedAccessException();
+                    return await enabled.ManagedFile("getContainer", new(), token, owner);
+                }
+                if (skill == "Library")
+                {
+                    if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+                    if (name == "tick") return null;
+                    if (name == "embed") return await enabled.EmbedText(arguments.GetString("text"), token);
+                    return await Dispatch(false, () => files.IsWorkspace(arguments.GetString("url"))
+                        ? files.Call("library." + name, arguments, token) : libraries.Call(name, arguments, token));
+                }
+                if (skill == "Ripgrep" && name is "search" or "replace")
+                {
+                    var replace = name == "replace";
+                    if (!replace)
+                    {
+                        // An Asset or path can be edited or revoked outside this tool batch.
+                        // Only coalesce outstanding reads, never reuse a finished authorization.
+                        var key = "Ripgrep/search/" + JsonValues.Serialize(arguments);
+                        return await reads.Read(key, () => tools.RipgrepWithPacing(enabled, files, false, arguments, token),
+                            retain: false, token);
+                    }
+                    return await Dispatch(false, () => tools.RipgrepWithPacing(enabled, files, true, arguments, token));
+                }
                 if (!enabled.OffersCodeTool(name, skill))
                     throw new ToolFailure("The tool is unavailable in that skill for this model request.",
-                        "tool_unavailable", "availability", "Use inspect_skill to verify the available tool names.");
+                        "tool_unavailable", "availability", "Check the exec catalog and api.Skills.listActive() for active Skills.");
                 token.ThrowIfCancellationRequested();
                 enabled.ObserveCodeArguments(name, skill, arguments);
-                if (terminalTools?.Contains(name) == true && last && finalProgram)
+                var policy = enabled.Behavior(name, skill);
+                if (policy.Terminal && last && finalProgram)
                     await Task.WhenAll(runningTools.Keys.ToArray()).WaitAsync(token);
-                var child = new JsonObject { ["function"] = new JsonObject { ["arguments"] = JsonValues.Serialize(arguments) } };
-                var toolResult = await RunTool(enabled, child, name, WorkspaceIds.New(), last && finalProgram, roomPost(name), token, skill, id);
-                return JsonValues.Clone(toolResult.Result);
+                var serialized = JsonValues.Serialize(arguments);
+                async Task<JsonNode?> Execute()
+                {
+                    var child = new JsonObject { ["function"] = new JsonObject { ["arguments"] = serialized } };
+                    var result = await RunTool(enabled, child, name, WorkspaceIds.New(), last && finalProgram,
+                        policy.Effect == RoomPacing.Effect.Post ? roomPost() : null, token, skill, id);
+                    return result.Unwrap();
+                }
+
+                return await Dispatch(policy.CacheWithinBatch, Execute);
+
+                async Task<JsonNode?> Dispatch(bool cache, Func<Task<JsonNode?>> operation)
+                {
+                    if (cache)
+                    {
+                        var key = skill + "/" + name + "/" + JsonValues.Serialize(arguments);
+                        return await reads.Read(key, operation, retain: true, token);
+                    }
+                    // A read started concurrently with a write must not survive its completion.
+                    reads.Clear();
+                    try { return JsonValues.Clone(await operation()); }
+                    finally { reads.Clear(); }
+                }
             }
         }
 
         private async Task<ToolCompletion> RunTool(AgentSkill.Turn enabled, JsonNode? call, string name, string id,
-            bool last, Func<string, string, ReplyCheckpoint>? roomPost, CancellationToken token, string? skill = null, string? parent = null)
+            bool last, Func<string, string, ReplyCheckpoint>? roomPost, CancellationToken token, string? skill = null, string? parent = null,
+            Func<CancellationToken, Task<JsonNode?>>? native = null)
         {
             token.ThrowIfCancellationRequested();
-            var (tool, journal, cancellation) = tools.Start(enabled, call, name, id, last, roomPost, toolLifetime.Token, skill, parent);
+            var (tool, _, cancellation) = tools.Start(enabled, call, name, id, last, roomPost, toolLifetime.Token, skill, parent, native);
             runningTools[tool.Work] = tool;
             using var cancelWithProgram = token.UnsafeRegister(static state =>
             {
@@ -107,28 +263,13 @@ public sealed partial class AgentSession
             }, cancellation);
             try
             {
-                // A service Promise must resolve to its declared type, even when
-                // booting the workspace takes longer than the tool receipt window.
-                if (name == AgentSkill.Turn.Activate || enabled.IsRpcMethod(skill, name) ||
-                    await WaitForToolOrSteer(tool.Work, AgentRun.ToolResponseWindow, token))
-                {
-                    var result = await tool.Work.WaitAsync(token);
-                    await ReportTool(tool);
-                    return result;
-                }
-
-                // After returning a receipt, the work belongs to the turn and its outbox hook.
-                if (!cancelWithProgram.Unregister()) await cancelWithProgram.DisposeAsync();
-                token.ThrowIfCancellationRequested();
-                lock (pendingTools) pendingTools.Add(tool);
-                run.Defer(journal);
-                var receipt = new JsonObject { ["status"] = "pending", ["tool_call_id"] = id,
-                    ["id"] = journal["id"]!.DeepClone(), ["hook"] = journal["hook"]!.DeepClone() };
-                return new(JsonValues.Serialize(receipt), false, receipt);
+                var result = await tool.Work.WaitAsync(token);
+                await ReportTool(tool);
+                return result;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // A cancellation racing with detachment must also settle the child before continuing.
+                // Settle the child before returning cancellation to the caller.
                 try { await cancellation.CancelAsync(); }
                 catch (ObjectDisposedException) { }
                 await ReportTool(tool);
@@ -141,14 +282,9 @@ public sealed partial class AgentSession
             var result = await tool.Work;
             if (runningTools.TryRemove(tool.Work, out _)) tool.Report(result);
         }
-        public async Task DrainCompleted()
+        public void AppendSamples()
         {
-            foreach (var pending in pendingTools.Where(item => item.Work.IsCompleted).ToArray())
-            {
-                pendingTools.Remove(pending);
-                await ReportTool(pending);
-            }
-            if (pendingTools.Count == 0 && !samples.IsEmpty)
+            if (!samples.IsEmpty)
             {
                 var attachments = new JsonArray();
                 while (samples.TryDequeue(out var sample)) attachments.AddNode(sample);
@@ -157,14 +293,6 @@ public sealed partial class AgentSession
             }
         }
 
-        private async Task<bool> WaitForToolOrSteer(Task work, TimeSpan? timeout = null, CancellationToken? cancellationToken = null)
-        {
-            if (work.IsCompleted) return true;
-            var wait = inbox() is { } currentInbox ? Task.WhenAny(work, currentInbox.WhenAvailable()) : work;
-            try { await wait.WaitAsync(timeout.HasValue ? TimeSpan.FromTicks(Math.Max(0, timeout.Value.Ticks)) : Timeout.InfiniteTimeSpan, cancellationToken ?? ct); }
-            catch (TimeoutException) { }
-            return work.IsCompleted;
-        }
         public async Task CancelRunning()
         {
             if (runningTools.Count == 0) return;

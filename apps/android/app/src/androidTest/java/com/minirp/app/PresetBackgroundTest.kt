@@ -55,6 +55,9 @@ import com.minirp.app.data.Preferences
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.AgentSessionOpening
+import com.minirp.app.ui.ChatOpeningTransition
+import com.minirp.app.ui.OpeningChat
+import com.minirp.app.ui.WorkspaceTurnEvents
 import com.minirp.app.ui.ChatState
 import com.minirp.app.ui.ChatToolbar
 import com.minirp.app.ui.ChatViewModel
@@ -104,6 +107,67 @@ class PresetBackgroundTest {
         val pixels = IntArray(100) { if (it < 88) ochre else cyan }
         assertEquals(Color(ochre), accentFromPixels(pixels))
         assertNull(accentFromPixels(IntArray(100) { if (it == 99) cyan else android.graphics.Color.GRAY }))
+    }
+
+    @Test
+    fun staleFailuresCannotDismissTheNextConversationCover() {
+        val active = OpeningChat("preset", "target", "second")
+        val state = kotlinx.coroutines.flow.MutableStateFlow(ChatState(chatId = "previous", openingChat = active))
+        val events = WorkspaceTurnEvents(state) { "Failed" }
+        fun send(kind: String, request: String) {
+            events.receive(org.json.JSONObject().put("kind", kind).put("request", request))
+        }
+        send("busy", "first")
+        send("error", "first")
+        send("cancelled", "first")
+        assertEquals(active, state.value.openingChat)
+        send("cancelled", "second")
+        assertNull(state.value.openingChat)
+        state.value = state.value.copy(openingChat = active)
+        send("error", "second")
+        assertNull(state.value.openingChat)
+        assertEquals("previous", state.value.chatId)
+    }
+
+    @Test
+    fun chatOpeningSkipsFastSelectionsAndCoversHistoryUntilTheNewFrame() {
+        val pending = mutableStateOf(false)
+        val title = mutableStateOf("Previous chat")
+        compose.setContent {
+            MiniRPTheme(darkTheme = true) {
+                ChatOpeningTransition(pending.value) { androidx.compose.material3.Text(title.value) }
+            }
+        }
+        val cover = compose.onNodeWithTag("agent-session-opening")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { pending.value = true }
+            compose.mainClock.advanceTimeBy(48)
+            cover.assertDoesNotExist()
+            compose.runOnIdle { pending.value = false }
+            compose.mainClock.advanceTimeBy(200)
+            cover.assertDoesNotExist()
+            compose.runOnIdle { pending.value = true }
+            compose.mainClock.advanceTimeBy(500)
+            cover.assertIsDisplayed()
+            compose.onNodeWithText("Previous chat").assertDoesNotExist()
+            compose.onRoot().captureBottomBar("chat-opening")
+            compose.runOnIdle { title.value = "New chat"; pending.value = false }
+            compose.mainClock.advanceTimeByFrame()
+            cover.assertIsDisplayed()
+            compose.onNodeWithText("Previous chat").assertDoesNotExist()
+            compose.onNodeWithText("New chat").assertIsDisplayed()
+            // A second selection during fade-out must hide the first result immediately.
+            compose.runOnIdle { pending.value = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("New chat").assertDoesNotExist()
+            compose.runOnIdle { pending.value = false }
+            compose.mainClock.advanceTimeBy(1000)
+            cover.assertDoesNotExist()
+            compose.onNodeWithText("New chat").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -183,7 +247,7 @@ class PresetBackgroundTest {
                 MiniRPTheme(darkTheme = dark.value, seedColor = override.value ?: media.seedColor) {
                     val colors = MaterialTheme.colorScheme
                     SideEffect { theme = colors }
-                    Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}, {}) }) { padding ->
+                    Scaffold(topBar = { ChatToolbar(state.value, {}, {}, {}) }) { padding ->
                         AgentConversation(state.value, role.value, Modifier.fillMaxSize().padding(padding),
                             {}, { false }, {}, background = media)
                     }
@@ -367,9 +431,8 @@ class PresetBackgroundTest {
         val directory = temporary.newFolder()
         val workspace = directory.resolve("workspace").apply { mkdirs() }
         val preset = "23924493-4bbb-46fa-b373-322eb980ebc1"
-        val config = workspace.resolve("presets").apply { mkdirs() }.resolve("$preset.json")
         fun setBackground(id: String, name: String = "Harbor at Dusk", blur: Boolean = true, greeting: Boolean = false) {
-            config.writeText(JSONObject().put("name", name).put("appearance", JSONObject()
+            workspace.writePresetLibrary(preset, JSONObject().put("name", name).put("appearance", JSONObject()
                 .put("background_url", if (id.isEmpty()) "" else "minirp://assets/test.appearance/$id")
                 .put("background_blur", blur)).put("chat_agent", JSONObject()
                 .put("greeting_system_message", if (greeting) "Describe the harbor at dusk." else "")).toString())

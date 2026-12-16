@@ -27,6 +27,7 @@ internal static class TranscriptTrace
                 ["content"] = "",
                 ["reasoning"] = ""
             };
+            if (item["_request_block"] is { } request) block["_request_block"] = request.DeepClone();
             if (item.ContainsKey("plugin_agent"))
                 foreach (var key in new[] { "plugin_agent", "plugin_agent_name", "plugin_run" })
                     block[key] = JsonValues.Clone(item[key]);
@@ -92,6 +93,10 @@ internal static class TranscriptTrace
             if (item[referenceKey] is JsonObject reference) block[referenceKey] = reference.DeepClone();
             else block.Remove(referenceKey);
         }
+        // A request can produce prose and several tools, or only a tool. Preserve
+        // the request identity so the details projection counts it exactly once.
+        if ((kind == "turn_end" ? item["metrics"] : item["_measurement"]) is JsonObject measurement)
+            block["_measurement"] = measurement.DeepClone();
         if (item["asset_links"] is JsonObject links) block["asset_links"] = links.DeepClone();
         if (item.ContainsKey("plugin_sequence")) block["plugin_sequence"] = JsonValues.Clone(item["plugin_sequence"]);
         journal?.Append(destination, item, block, first);

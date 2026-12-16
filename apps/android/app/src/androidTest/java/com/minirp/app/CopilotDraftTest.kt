@@ -33,7 +33,7 @@ class CopilotDraftTest {
     private val idle = CopilotState(enabled = true)
     private val working = idle.copy(working = true)
     private val replying = working.copy(awaitingStatus = true)
-    private val status = CopilotUpdate("progress", "Checking the map.", full = false)
+    private val status = CopilotUpdate("progress", "Checking the map.")
     private val prompt = CopilotQuestion("first", "Where next?",
         listOf(CopilotChoice("North", ""), CopilotChoice("South", "")))
     private val asking = idle.copy(question = prompt)
@@ -84,7 +84,7 @@ class CopilotDraftTest {
         val id = input.fetchSemanticsNode().id
         val states = listOf(idle, working, working.copy(update = status), replying,
             replying.copy(responseAcknowledged = true, update = status),
-            replying.copy(responseAcknowledged = true, update = status.copy(id = "long", full = true)),
+            replying.copy(responseAcknowledged = true, update = status.copy(id = "long", text = "Reading the route and checking the next waypoint.")),
             idle.copy(waitingForCharacters = true), idle.copy(responseQueued = true, awaitingStatus = true),
             asking, asking.copy(question = prompt.copy(id = "second")), environment)
         fun show(info: CopilotState) {

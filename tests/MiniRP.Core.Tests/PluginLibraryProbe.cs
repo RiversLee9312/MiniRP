@@ -7,25 +7,41 @@ namespace MiniRP.Core.Tests;
 internal sealed class PluginLibraryProbe(string root, string package, X509Certificate2 certificate, string id)
 {
     internal const string Source = """
+        async function sessionView(api, view, options = {}, edit) {
+            const url = await api.Storage.getLibrary("sessions", {view, ...options});
+            try {
+                const db = await api.Library.openDB(url);
+                try {
+                    const tx = db.transaction("records", edit ? "readwrite" : "readonly");
+                    const store = tx.objectStore("records");
+                    let result = ["presets", "rooms", "chats", "session"].includes(view)
+                        ? await store.getAll() : await store.get("value");
+                    if (edit) { Object.assign(result, edit); await store.put(result, "value"); }
+                    await tx.done;
+                    return result;
+                } finally { await db.close(); }
+            } finally { await api.ContainerFS.close(url); }
+        }
         async function fixtureRecord(api, {scope, key, content, expected_revision}) {
             if (api.db || api.settings) throw new Error("Legacy storage API available.");
-            const container = await api.storage.plugin();
-            const file = await api.containerFS.getFile(container, "probe.library", {create:true});
-            const url = await api.containerFS.open(file, ["read", "write"]);
+            const container = await api.Storage.getContainer("plugin");
+            const file = await api.ContainerFS.getFile(container, "probe.library", {create:true});
+            const url = await api.ContainerFS.open(file, ["read", "write"]);
             try {
-                const db = await api.library.open(url, {version:1, upgrade:tx => tx.createObjectStore("results")});
+                const db = await api.Library.openDB(url, 1, { upgrade:tx => tx.createObjectStore("results")});
                 try {
-                    return await db.transaction("results", "readwrite", async tx => {
+                    const tx = db.transaction("results", "readwrite");
+                    try {
                         const store = tx.objectStore("results");
                         const address = api.environment[scope] + "/" + key;
                         const prior = await store.get(address);
                         if (content === undefined) return prior ?? {missing:true};
                         const revision = prior?.revision ?? 0;
                         if (expected_revision !== undefined && expected_revision !== revision) throw new Error("Conflict.");
-                        return store.put({content, revision: revision + 1}, address);
-                    });
+                        return await store.put({content, revision: revision + 1}, address);
+                    } finally { await tx.done; }
                 } finally { await db.close(); }
-            } finally { await api.containerFS.close(url); }
+            } finally { await api.ContainerFS.close(url); }
         }
 
         """;

@@ -1,10 +1,10 @@
 import { researchAgentLabel } from "./transcript-turns.js";
 
-export const subagentIcon = "smart_toy";
+export const subagentIcon = "account_tree";
 
 export const researchSubagents = [
   { id: "search", label: "search_agent", icon: "search" },
-  { id: "browser", label: "fetch_agent", icon: "language" },
+  { id: "browser", label: "fetch_agent", icon: "browse" },
 ];
 
 export function subagentKind(block) {

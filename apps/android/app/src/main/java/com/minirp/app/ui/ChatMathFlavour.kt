@@ -26,6 +26,10 @@ internal object ChatMathFlavour : GFMFlavourDescriptor() {
 }
 
 private class MathDelimiterLexer(private val delegate: GeneratedLexer = _GFMLexer()) : GeneratedLexer by delegate {
+    private var offset = 0
+    override val tokenStart get() = offset + delegate.tokenStart
+    override val tokenEnd get() = offset + delegate.tokenEnd
+
     override fun reset(buffer: CharSequence, start: Int, end: Int, initialState: Int) {
         // The lexer recognizes dollars. Give it equal-length tokens for TeX delimiters
         // while leaving the underlying source and every Markdown AST offset intact.
@@ -37,13 +41,15 @@ private class MathDelimiterLexer(private val delegate: GeneratedLexer = _GFMLexe
                 continue
             }
             if (buffer[index + 1] in "()[]") {
-                val target = masked ?: StringBuilder(buffer).also { masked = it }
-                target.setCharAt(index, '$')
-                target.setCharAt(index + 1, '$')
+                // The parser passes the entire document for each paragraph.
+                val target = masked ?: StringBuilder(end - start).append(buffer, start, end).also { masked = it }
+                target.setCharAt(index - start, '$')
+                target.setCharAt(index - start + 1, '$')
             }
             index += 2
         }
-        delegate.reset(masked ?: buffer, start, end, initialState)
+        offset = if (masked == null) 0 else start
+        delegate.reset(masked ?: buffer, start - offset, end - offset, initialState)
     }
 }
 

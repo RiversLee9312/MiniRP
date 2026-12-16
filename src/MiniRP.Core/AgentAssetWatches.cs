@@ -9,23 +9,11 @@ internal sealed class AgentAssetWatches(MemoryDb db, AgentAssets assets)
     private readonly JsonObject subscriptions = JsonValues.ParseObject(db.Get(Index) ?? "{}");
     private readonly Dictionary<string, string> delivered = new(StringComparer.Ordinal);
 
-    internal static bool IsTool(string name) => name is "watch_asset" or "unwatch_asset";
+    internal void Remove(string url) => Set(false, new() { ["url"] = url });
 
-    internal void Remove(string url) => Set("unwatch_asset", new() { ["url"] = url });
-
-    internal static IEnumerable<JsonObject> Definitions()
-    {
-        yield return Tools.Define("watch_asset", "Watch an authorized Asset whose metadata declares it listenable. " +
-            "Changes appear before the session's next model request. Use view_url_metadata to check the Asset first.",
-            new() { ["url"] = Tools.String() }, "url");
-        yield return Tools.Define("unwatch_asset", "Stop receiving change notices for an Asset in this session.",
-            new() { ["url"] = Tools.String() }, "url");
-    }
-
-    internal JsonObject Set(string name, JsonObject args)
+    internal JsonObject Set(bool watch, JsonObject args)
     {
         var url = args.GetString("url");
-        var watch = name == "watch_asset";
         var (package, asset) = PluginRuntime.ParseAssetUrl(url);
         var key = $"{PluginUrls.Scheme}://assets/{package}/{asset}";
         var result = new JsonObject { ["url"] = url, ["watching"] = watch };

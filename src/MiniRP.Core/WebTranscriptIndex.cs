@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed record TranscriptSource(Workspace Workspace, string Pane, string Conversation, JsonArray Blocks, string Generation,
+internal sealed record TranscriptSource(Workspace Workspace, string Pane, string Conversation, IList<JsonNode?> Blocks, string Generation,
     bool MessagesOnly, string PluginRun = "")
 {
     public int SubagentsIndexed { get; set; }
@@ -18,7 +18,7 @@ internal sealed class WebTranscriptIndex
     private readonly Dictionary<JsonObject, WebDisplayBlock> display = new(ReferenceEqualityComparer.Instance);
     private Workspace? owner;
 
-    internal TranscriptSource Project(Workspace workspace, string pane, string conversation, JsonArray blocks, bool messagesOnly)
+    internal TranscriptSource Project(Workspace workspace, string pane, string conversation, IList<JsonNode?> blocks, bool messagesOnly)
     {
         lock (gate)
         {

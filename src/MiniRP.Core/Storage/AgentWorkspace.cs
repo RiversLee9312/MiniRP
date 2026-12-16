@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 // The invocation supplies the workspace capability. A URL alone cannot select a session or launch a guest.
-internal sealed class AgentWorkspace(Func<JsonObject, CancellationToken, Task<JsonNode?>> run,
+internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<ShellResult>> run,
     Func<JsonObject, string?, CancellationToken, Task<JsonObject>>? access = null, string? identity = null)
 {
     internal string Url { get; } = "minirp://containers/" + WorkspaceIds.New();
@@ -17,14 +17,14 @@ internal sealed class AgentWorkspace(Func<JsonObject, CancellationToken, Task<Js
         return (access ?? throw new InvalidOperationException("This workspace does not support file access."))(request, staging, ct);
     }
 
-    internal Task<JsonNode?> Shell(JsonObject args, CancellationToken ct)
+    // Both entry points use the generated argument and result codecs. Only the host
+    // invocation selects this capability; a caller cannot supply a container URL.
+    internal SkillAction Shell { get; } = WorkspaceSkill.MethodShell.Bind((input, ct) =>
     {
         ct.ThrowIfCancellationRequested();
-        if (args.GetString("container") != Url) throw new UnauthorizedAccessException("Choose the active Linux workspace.");
-        return run(new JsonObject
-        {
-            ["command"] = args.GetString("command"), ["seconds"] = args.GetInt32("seconds"),
-            ["memory_mib"] = args.GetInt32("memory_mib", 2048)
-        }, ct);
-    }
+        if (input.Command.Length is 0 or > 12000)
+            throw new ArgumentException("Provide a Bash command up to 12,000 characters.");
+        if (input.Seconds is < 0) throw new ArgumentOutOfRangeException(nameof(input.Seconds));
+        return run(input, ct);
+    });
 }

@@ -320,9 +320,9 @@ public sealed partial class AgentSession
                 ct, prepareOnly, initialTokens);
         }
 
-        public Func<string, string, ReplyCheckpoint>? RoomPostCheckpoint(JsonObject message, string name, string modelTool, string id, int callIndex)
+        public Func<string, string, ReplyCheckpoint>? RoomPostCheckpoint(JsonObject message, string modelTool, string id, int callIndex)
         {
-            if (name != "chat_send" || session.profile.Name != "ChatAgent" || session.Pacing?.IsEnsemble != true || checkpointBranch)
+            if (session.profile.Name != "ChatAgent" || session.Pacing?.IsEnsemble != true || checkpointBranch)
                 return null;
 
             // A visible post can be versioned before this tool batch commits. Preserve
@@ -347,12 +347,7 @@ public sealed partial class AgentSession
             });
         }
 
-        public Task<JsonNode?> MemoryTool(string name, JsonObject args, CancellationToken _) => Task.FromResult<JsonNode?>(name switch
-        {
-            "history_search" => session.transcript.Search(args),
-            "history_recall" => session.transcript.Recall(args),
-            "db_watch" => watches.Set(args),
-            _ => checkpointBranch ? session.ReadCheckpointMemory(name, args) : session.CallMemory(name, args)
-        });
+        public JsonObject WatchKey(JsonObject args) => watches.Set(args);
+
     }
 }

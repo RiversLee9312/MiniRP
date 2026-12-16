@@ -6,6 +6,32 @@ namespace MiniRP.Core.Tests;
 public sealed class LibraryDbTests
 {
     [TestMethod]
+    public void DesktopSettingsRestrictLegacyAndReplacementFilesOnUnix()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            var file = Path.Combine(folder.FullName, ".minirp-desktop.json");
+            File.WriteAllText(file, """{"preferences":{"theme":"dark"}}""");
+            File.SetUnixFileMode(file, owner | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            var settings = new MiniRP.Desktop.EnvironmentSettings(folder.FullName);
+            settings.Load();
+            Assert.AreEqual(owner, File.GetUnixFileMode(file));
+            Assert.AreEqual("dark", settings.Desktop().GetObject("preferences").GetString("theme"));
+            settings.SaveDesktop(settings.Desktop());
+            Assert.AreEqual(owner, File.GetUnixFileMode(file));
+            settings.SavePreferences(new() { ["theme"] = "light" });
+            Assert.AreEqual(owner, File.GetUnixFileMode(file));
+            settings.Load();
+            Assert.AreEqual("light", settings.Desktop().GetObject("preferences").GetString("theme"));
+            Assert.AreEqual(owner, File.GetUnixFileMode(file));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
     [DataRow("roles")]
     [DataRow("tiers")]
     public void DesktopEmbeddingNeverInheritsAChatOrUtilityModel(string mode)
@@ -71,32 +97,32 @@ public sealed class LibraryDbTests
     }
 
     [TestMethod]
-    public async Task BatchEditsTheManifestAsOneAssetAndNeverSavesPartialChanges()
+    public async Task TransactionEditsTheManifestAsOneAssetAndNeverSavesPartialChanges()
     {
         var bytes = LibraryDb.Document("manifest", new() { ["entry"] = "index.ts" });
-        PluginRuntime.AssetContent Source() => new("application/vnd.sqlite3", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct));
         var writes = 0;
-        async Task<JsonObject> Save(Stream input, CancellationToken token)
+        using var bridge = new AgentLibraryBridge((url, _) => Task.FromResult(LibraryProjectionFixture.Open(
+            () => bytes, url == "readonly" ? null : next => { bytes = next; writes++; })));
+        Task<JsonNode?> Call(string method, string url, JsonObject? args = null)
         {
-            using var target = new MemoryStream();
-            await input.CopyToAsync(target, token);
-            bytes = target.ToArray();
-            writes++;
-            return new();
+            args ??= new(); args["url"] = url; return bridge.Call(method, args, default);
         }
-        var edit = JsonValues.ParseObject("""
-            {"mode":"readwrite","store":"manifest","operations":[
-              {"op":"put","key":"root","value":{"entry":"module.mts"}},
-              {"op":"add","key":"root","value":{"entry":"oops.ts"}}]}
-            """);
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => LibraryDb.Batch(Source(), edit, null, default));
-        await Assert.ThrowsAsync<Exception>(() => LibraryDb.Batch(Source(), edit, Save, default));
+        JsonObject Begin() => new() { ["stores"] = new JsonArray("manifest"), ["mode"] = "readwrite" };
+        JsonObject Put(string entry) => new() { ["store"] = "manifest", ["key"] = "root", ["value"] = new JsonObject { ["entry"] = entry } };
+        await Call("open", "readonly");
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("begin", "readonly", Begin()));
+        await Call("open", "writable");
+        await Call("begin", "writable", Begin());
+        await Call("put", "writable", Put("module.mts"));
+        await Assert.ThrowsAsync<Exception>(() => Call("add", "writable", Put("oops.ts")));
         Assert.AreEqual(0, writes);
         Assert.AreEqual("index.ts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
-        edit.GetArray("operations")[1] = new JsonObject { ["op"] = "get", ["key"] = "root" };
-        var reply = await LibraryDb.Batch(Source(), edit, Save, default);
+        await Call("begin", "writable", Begin());
+        await Call("put", "writable", Put("module.mts"));
+        var reply = await Call("get", "writable", new() { ["store"] = "manifest", ["key"] = "root" });
+        await Call("commit", "writable");
         Assert.AreEqual(1, writes);
-        Assert.AreEqual("module.mts", reply.GetArray("results")[1].GetString("entry"));
+        Assert.AreEqual("module.mts", reply.GetString("entry"));
         Assert.AreEqual("module.mts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
     }
 

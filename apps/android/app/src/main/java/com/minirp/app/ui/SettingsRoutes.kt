@@ -78,7 +78,7 @@ internal fun NavGraphBuilder.settingsRoutes(
     page<AppRoute.Research> { entry ->
         val state = currentState()
         val back = backFrom(entry)
-        SettingsPage(stringResource(R.string.providers), back, snackbars) {
+        SettingsPage(stringResource(R.string.research_apis), back, snackbars) {
             ResearchSettingsScreen(state.research) {
                 if (navigation.currentBackStackEntry == entry) {
                     model.researchSettings(it)
@@ -91,7 +91,7 @@ internal fun NavGraphBuilder.settingsRoutes(
         SettingsPage(stringResource(R.string.background_turns), backFrom(entry), snackbars) {
             BackgroundTurnsSettingsScreen(
                 backgroundTurnsEnabled(),
-                authorizeBackgroundTurns(),
+                authorizeBackgroundTurns(), model.bubbles,
             )
         }
     }
@@ -194,7 +194,7 @@ internal fun NavGraphBuilder.settingsRoutes(
 }
 
 @Composable
-private fun SettingsPage(
+internal fun SettingsPage(
     title: String,
     onBack: () -> Unit,
     snackbars: SnackbarHostState,
@@ -204,7 +204,10 @@ private fun SettingsPage(
     PageScaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = if (largeSettingsText()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Symbol("arrow_back", stringResource(R.string.back))

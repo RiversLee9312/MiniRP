@@ -8,6 +8,7 @@ const fixture = `
   import { WorkspaceComposer } from "./WorkspaceComposer.jsx";
   import { useConversationDraft } from "./useConversationDraft.js";
   import { conversationSubmission } from "./conversationSubmission.js";
+  import { send } from "./api.js";
   import "./styles.css";
 
   const root = createRoot(document.getElementById("app"));
@@ -22,7 +23,7 @@ const fixture = `
     const draft = useConversationDraft(props);
     window.addQuote = draft.quoteReply;
     window.uploadFile = () => draft.addFiles([new File(["draft"], "draft.txt")], []);
-    const submission = conversationSubmission({ ...props, ...draft });
+    const submission = conversationSubmission({ ...props, ...draft, send });
     return <WorkspaceComposer {...props} {...draft} {...submission} />;
   }
   window.show = (info, chat = "room", copilotInput = true, preset = "preset") =>
@@ -35,11 +36,11 @@ await withWebFixture(fixture, async page => {
   const draft = "先看看地图";
   await editor.fill(draft);
   const question = id => ({ question: { id, question: "Where next?", options: [{ label: "North" }, { label: "South" }] } });
-  const progress = { status_id: "progress", status: "Checking the map.", status_style: "compact", working: true };
+  const progress = { status_id: "progress", status: "Checking the map.", working: true };
   const replying = { working: true, awaiting_status: true, response_started: true };
   const states = [{}, { working: true, scene: "market" }, progress, replying,
     { ...progress, ...replying, response_acknowledged: true },
-    { ...progress, ...replying, response_acknowledged: true, status_style: "full", status_id: "reading" },
+    { ...progress, ...replying, response_acknowledged: true, status_id: "reading" },
     { waiting_for_characters: true }, { response_queued: true, awaiting_status: true },
     question("first"), question("second"), question("world")];
   await editor.evaluate((field, states) => {

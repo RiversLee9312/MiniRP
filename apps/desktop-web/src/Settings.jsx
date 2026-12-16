@@ -27,7 +27,7 @@ function SettingsLink({ icon, label, detail, route, onClick }) {
 
 function SettingChoice({ label, value, onChange, children }) {
   return <label className="settings-row settings-control">
-    <span>{label}</span>
+    <span className="setting-label">{label}</span>
     <Select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{children}</Select>
   </label>;
 }
@@ -323,8 +323,8 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   return <Modal title={title} t={t} close={() => leave(close)}
     back={route.length > 1 ? () => leave(back) : undefined} closeDisabled={saving}
-    actions={kind === "models" && <IconButton label={t("model_help_title")} aria-haspopup="dialog"
-      onClick={() => setHelp(crypto.randomUUID())}><span className="help-symbol" aria-hidden="true">?</span></IconButton>}
+    actions={kind === "models" && <IconButton icon="help" label={t("model_help_title")} aria-haspopup="dialog"
+      onClick={() => setHelp(crypto.randomUUID())} />}
     className="settings-modal" pageKey={key} pageDirection={direction}>
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
       {problem && <p className="setting-error" role="alert">{problem}</p>}

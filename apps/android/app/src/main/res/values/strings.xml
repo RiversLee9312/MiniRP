@@ -4,6 +4,22 @@
     <string name="app_name" translatable="false">MiniRP</string>
     <string name="app_name_beta" translatable="false">MiniRP Beta</string>
     <string name="chat">Chat</string>
+    <string name="chat_settings">Chat settings</string>
+    <string name="chat_avatar">Chat picture</string>
+    <string name="chat_avatar_choose">Choose image</string>
+    <string name="chat_avatar_reset">Restore default</string>
+    <string name="chat_bubbles">Chat bubbles</string>
+    <string name="bubble_quick_reply">Quick reply</string>
+    <string name="bubble_open_chat">Open chat</string>
+    <string name="bubble_no_messages">No messages yet</string>
+    <string name="bubble_unread">Unread messages</string>
+    <string name="bubble_paused">Room paused</string>
+    <string name="immersive_notifications">Chat notifications</string>
+    <string name="immersive_notifications_description">Get new messages from this room when you leave MiniRP. Allow MiniRP to send notifications.</string>
+    <string name="chat_overlay">Floating chats</string>
+    <string name="chat_overlay_description">Show chat bubbles over other apps.</string>
+    <string name="bubble_overlay_permission">Allow display over other apps</string>
+    <string name="bubble_overlay_description">Until you allow this, bubbles appear only in MiniRP.</string>
     <string name="world">World</string>
     <string name="preset">Preset</string>
     <string name="presets">Presets</string>
@@ -62,12 +78,17 @@
     <string name="preset_return_home_setup_pending">Finish setting up the preset before returning to home.</string>
     <string name="preset_return_home_working">You can return to home when the agents finish working.</string>
     <string name="error">Error</string>
+    <string name="continue_generation">Continue generating</string>
     <string name="retry">Retry</string>
     <string name="select_model">Select model</string>
     <string name="no_models">No models</string>
     <string name="search_models">Search models</string>
     <string name="search_chats">Search chats</string>
     <string name="edit_facts">Edit facts</string>
+    <string name="preset_upgrade">Upgrade preset</string>
+    <string name="preset_upgrade_detail">Upgrade this preset to continue chatting. Incompatible plugins are disabled.</string>
+    <string name="plugin_upgrade_detail">Incompatible plugins are disabled. Ask the preset agent to upgrade them.</string>
+    <string name="preset_upgrade_request">Upgrade this preset without changing its world or chats. Ask the plugin agent to upgrade its older plugins. Verify the result and report any issues.</string>
     <string name="edit_preset">Edit preset</string>
     <string name="create_preset">Create preset</string>
     <string name="choose_preset">Choose preset</string>
@@ -150,6 +171,9 @@
     <string name="utility_agents">Routine tasks</string>
     <string name="utility_agents_media_help">Image and audio descriptions require explicit support for their input type.</string>
     <string name="use_utility_model">Follow routine model</string>
+    <string name="previous_branch">Previous branch</string>
+    <string name="next_branch">Next branch</string>
+    <string name="branch_position">Branch %1$d of %2$d</string>
     <string name="branch_chat">Branch from here</string>
     <string name="generate_title">Generate title</string>
     <string name="protocol">Protocol</string>
@@ -339,4 +363,25 @@
     <string name="plugin_oauth_token_url">Token URL</string>
     <string name="plugin_oauth_revoke_url">Revocation URL</string>
     <string name="permission_workspace_execute">Run commands in the Linux workspace</string>
+    <string name="conversation_details">Conversation details</string>
+    <string name="reply_details">Reply details</string>
+    <string name="details_messages">Messages</string>
+    <string name="details_requests">Model requests</string>
+    <string name="details_tools">Tool calls</string>
+    <string name="details_tokens">Token usage</string>
+    <string name="details_input">Input</string>
+    <string name="details_output">Output</string>
+    <string name="details_cached">Cached input</string>
+    <string name="details_reasoning">Reasoning</string>
+    <string name="details_context">Context window</string>
+    <string name="details_last_input">Latest request input</string>
+    <string name="details_estimated">Estimated</string>
+    <string name="details_partial">Some usage wasn’t recorded.</string>
+    <string name="details_model">Model</string>
+    <string name="details_duration">Total model time</string>
+    <string name="details_first_text">Time to first text</string>
+    <string name="details_unavailable">No usage data available</string>
+    <string name="details_load_failed">Couldn’t load details</string>
+    <string name="storage_migration_title">Updating saved data</string>
+    <string name="storage_migration_failed">Couldn’t update saved data</string>
 </resources>

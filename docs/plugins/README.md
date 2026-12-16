@@ -2,6 +2,19 @@
 
 从[插件与 Skill](foundations.md)开始，了解如何导出只面向插件的能力、配置调用权限和发现服务。可直接打包[最小 TypeScript 示例](../../examples/typed-actions/plugin/)。
 
+## 按任务查找
+
+| 要做的事 | 先看这里 |
+| --- | --- |
+| 找到可用的 Skill、检查激活状态或读取方法签名 | [技能与设置](skills-settings.md#skills) |
+| 声明 TypeScript 服务、订阅 Hook、授权 Asset | [Actions 与资源](actions-assets.md) |
+| 查看调用方身份、控制会话、查询房间和世界日期 | [Harness 与 Sessions](harness.md) |
+| 让状态变化触发通知、展示和更新卡片 | [从事件到界面](automation.md) |
+| 维护旧版插件、核对更新后的安装版本 | [升级旧插件](packaging.md#升级旧插件) |
+
+- [Code Mode](codemode.md) 介绍 Agent 如何执行代码、复用变量和定位错误。
+- [插件 SDK](sdk.md) 介绍插件端类型声明和运行时辅助函数。
+
 ## 基础知识
 
 - [开始开发插件](getting-started.md)从草稿编写服务、声明权限并验证已安装的插件。
@@ -12,7 +25,7 @@
 
 ## 内置能力
 
-[内置 Skill 索引](host-skills.md)按用途列出全部内置插件 API、权限及文档 Library。应用内可以从 `read_manual` 的 `skills` 主题进入。查看单个方法时，按名称从对应文档的 `methods` 仓库读取。
+[内置 Skill 索引](host-skills.md)按用途列出全部内置插件 API、权限及文档 Library。Agent 在 Code Mode 中用 `await api.Library.openDB(await api.Storage.getLibrary("manual"))` 打开文档库，读取 `topics` 仓库的 `skills` 记录。插件直接调用 `await api.Skills.list()`，从获准使用的条目取得文档地址。查看单个方法时，按名称从对应文档的 `methods` 仓库读取。
 
 [SDK 类型](../../sdk/javascript/index.d.ts) · [清单 Schema](../../sdk/javascript/manifest.schema.json) · [预设设计](../presets/README.md)
 

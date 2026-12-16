@@ -14,7 +14,7 @@ export function splitPanes(blocks) {
 
 const positions = new WeakMap();
 
-const publicMessage = (block) => ["user", "system", "assistant"].includes(block.kind || block.role) &&
+export const publicMessage = (block) => ["user", "system", "assistant"].includes(block.kind || block.role) &&
   !block.tool && !block.compaction && !subagentKind(block);
 
 export function publicMessages(blocks) {
@@ -112,6 +112,7 @@ function updateTrace(state, event, editing) {
       case "user":
       case "system":
         return { ...next, kind: event.kind, content: event.text, version: event.version, attachments: event.attachments,
+          retry_branches: event.retry_branches, retry_index: event.retry_index,
           speaker: event.speaker ?? block.speaker,
           sent_at_ms: event.sent_at_ms ?? block.sent_at_ms,
           interjection: event.interjection ?? block.interjection };

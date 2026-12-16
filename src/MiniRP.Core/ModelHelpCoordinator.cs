@@ -26,10 +26,24 @@ internal sealed class ModelHelpCoordinator(AgentSession.Factory agentSessions, F
     private sealed class ModelHelpSession
     {
         public required AgentSession Agent { get; init; }
+        public ConversationDetails Usage { get; } = new();
+        public int Messages { get; set; }
         public string Turn { get; set; } = "";
         public CancellationTokenSource? Cancellation { get; set; }
         public Task Work { get; set; } = Task.CompletedTask;
         public bool Closing { get; set; }
+    }
+
+    internal JsonObject Describe(string id)
+    {
+        lock (modelHelpSessions)
+        {
+            if (!modelHelpSessions.TryGetValue(id, out var session) || session.Closing)
+                return new ConversationDetails().Describe(chatProvider());
+            var result = session.Usage.Describe(chatProvider());
+            result["messages"] = session.Messages;
+            return result;
+        }
     }
 
     public void Dispatch(JsonObject command)
@@ -67,6 +81,8 @@ internal sealed class ModelHelpCoordinator(AgentSession.Factory agentSessions, F
                     var agent = agentSessions.Open(AgentTemplate.BuiltIn("model-help"), ":memory:", chatProvider,
                         () => context, item =>
                         {
+                            if (item.GetString("kind") == "turn_end" && item["metrics"] is JsonObject metrics)
+                                lock (modelHelpSessions) owner!.Usage.Measure(item.GetString("block"), metrics);
                             if (item.GetString("kind") == "delta" && item.GetString("type") == "content")
                                 EmitModelHelp("model_help_delta", id, owner!.Turn, item.GetString("text"));
                         }, delegatedLocale: locale);
@@ -79,6 +95,7 @@ internal sealed class ModelHelpCoordinator(AgentSession.Factory agentSessions, F
                 }
                 modelHelpSessions.Add(id, session);
             }
+            session.Messages++;
             session.Turn = turn;
             session.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             var current = session;
@@ -103,6 +120,7 @@ internal sealed class ModelHelpCoordinator(AgentSession.Factory agentSessions, F
         {
             lock (modelHelpSessions)
             {
+                if (reply.Length > 0) session.Messages++;
                 cancellation.Dispose();
                 session.Cancellation = null;
                 if (session.Closing) CloseModelHelpLocked(id, session);

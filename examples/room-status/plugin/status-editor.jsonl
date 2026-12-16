@@ -1,0 +1,6 @@
+{"format":"minirp.library/1","version":1}
+{"store":"template","options":{},"indexes":{}}
+{"key":"root","value":{}}
+{"path":["role"],"value":"temporary"}
+{"path":["name"],"value":"Status editor"}
+{"path":["instructions"],"value":"Summarize the supplied station reports. Keep observations separate from estimates and send unresolved questions to your delegating agent."}

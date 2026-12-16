@@ -4,10 +4,10 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRuntime plugins)
+internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRuntime plugins, Action<int>? progress = null, WorkspaceCatalog? catalog = null)
 {
     private const string Header = "archive.json";
-    private const long MaxBytes = 8L * 1024 * 1024 * 1024;
+    private const long MaxBytes = VersionBlocks.Limit;
     private const int MaxEntries = 50000;
     private const long MaxJsonBytes = 256L * 1024 * 1024;
     private static readonly string[] Areas = ["data", "structured"];
@@ -47,74 +47,154 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (kind is not ("preset" or "save" or "room")) throw new ArgumentException("Choose a MiniRP archive.");
         using var stage = new Staging(workspace.Root);
         using var zip = ZipFile.OpenRead(source);
-        var (metadata, preset, room) = await ReadHeader(zip, kind, ct);
-        var entries = await StageEntries(zip, metadata, stage.Path, kind, preset, room, ct);
+        var (metadata, preset, room, deltas, legacy) = await ReadHeader(zip, kind, ct);
+        var (entries, expanded) = await StageEntries(zip, metadata, stage.Path, kind, preset, room, deltas, ct);
         var presetPath = $"presets/{preset}.json";
-        var (config, contents) = await ValidateEntries(entries, kind, presetPath, preset, room, ct);
-        var changed = RestoreArchive(entries, stage.Path, contents, config, kind, presetPath, preset, ct);
+        var (config, contents) = await ValidateEntries(entries, stage.Path, expanded, kind, presetPath, preset, room, ct);
+        // Publish both formats through the same content-addressed store. Otherwise
+        // a v1 file could silently shadow (or be shadowed by) an existing v2 version.
+        foreach (var (path, file) in entries.Where(pair => pair.Key.StartsWith("versions/", StringComparison.Ordinal)).ToArray())
+        {
+            ct.ThrowIfCancellationRequested();
+            var installed = At(path.Split('/'));
+            EnsureUnlinked(installed, workspace.Root);
+            EnsureUnlinked(installed + ".gz", workspace.Root);
+            EnsureUnlinked(installed + VersionBlocks.Extension, workspace.Root);
+            if (File.Exists(installed) || File.Exists(installed + ".gz"))
+            {
+                using var existing = ConversationStorage.Open(installed);
+                using var incoming = deltas ? await VersionBlocks.OpenAsync(file[..^VersionBlocks.Extension.Length], ct) : File.OpenRead(file);
+                if (!SameContents(existing, incoming, ct))
+                    throw new InvalidOperationException("The snapshot conflicts with existing saved data.");
+            }
+            if (!deltas)
+            {
+                using var input = File.OpenRead(file);
+                await VersionBlocks.SaveAsync(file, input, ct);
+                foreach (var hash in VersionBlocks.Read(file + VersionBlocks.Extension).Hashes)
+                    entries.TryAdd(VersionBlocks.Area + "/" + hash, VersionBlocks.Blob(stage.Path, hash));
+            }
+            var manifest = deltas ? file : file + VersionBlocks.Extension;
+            entries.Remove(path);
+            entries.Add(path + VersionBlocks.Extension, manifest);
+        }
+        var changed = await RestoreArchive(entries, stage.Path, contents, config, kind, presetPath, preset, legacy, ct);
         return (preset, room, changed);
     }
 
-    private static async Task<(ZipArchiveEntry Entry, string Preset, string Room)> ReadHeader(
+    internal static bool SameContents(Stream first, Stream second, CancellationToken ct)
+    {
+        var buffer = new byte[65536];
+        var other = new byte[buffer.Length];
+        for (int count; (count = first.Read(buffer)) != 0;)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (second.ReadAtLeast(other.AsSpan(0, count), count, false) != count ||
+                !buffer.AsSpan(0, count).SequenceEqual(other.AsSpan(0, count))) return false;
+        }
+        return second.ReadByte() == -1;
+    }
+
+    // Count the header in both directions. Check before addition so several
+    // oversized ZIP64 declarations cannot overflow a signed accumulator.
+    internal static void RequireEntryCount(int count)
+    {
+        if (count is < 1 or > MaxEntries) throw new InvalidDataException("Invalid workspace archive item count.");
+    }
+
+    internal static long ArchiveSize(long previous, long length)
+    {
+        if (previous is < 0 or > MaxBytes || length < 0 || length > MaxBytes - previous)
+            throw new InvalidDataException("The workspace archive is too large.");
+        return previous + length;
+    }
+
+    internal static void RequireEntrySize(string[] parts, string kind, string preset, long length)
+    {
+        if (parts[0] == VersionBlocks.Area && length > VersionBlocks.Size + 1024 ||
+            kind == "preset" && parts[0] == "attachments" && length is <= 0 or > PresetAvatars.MaxBytes ||
+            parts[0] == AgentContainer.Storage && length > AgentContainer.MaxChunkFileBytes ||
+            parts[0] == ResearchAssets.Area && length > MessageAttachments.MaxAssetBytes ||
+            parts is ["plugins", _] && length > PluginPackage.MaxPackageBytes ||
+            KnowledgeFile(parts, preset) && length > PresetKnowledge.MaxFileBytes ||
+            parts[^1].EndsWith(".json", StringComparison.Ordinal) && length > MaxJsonBytes)
+            throw new InvalidDataException("The archive contains an oversized or invalid item.");
+        if (parts is [RetryFile]) RequireRetrySize(length);
+    }
+
+    private static async Task<(ZipArchiveEntry Entry, string Preset, string Room, bool Deltas, bool Legacy)> ReadHeader(
         ZipArchive zip, string kind, CancellationToken ct)
     {
-        if (zip.Entries.Count is 0 or > MaxEntries || zip.Entries.Sum(entry => entry.Length) > MaxBytes)
-            throw new InvalidDataException("The workspace archive exceeds its size limit.");
+        RequireEntryCount(zip.Entries.Count);
+        long total = 0;
+        var packages = 0;
+        foreach (var entry in zip.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            total = ArchiveSize(total, entry.Length);
+            if (entry.FullName.StartsWith("plugins/", StringComparison.Ordinal) &&
+                entry.FullName.EndsWith(".plugin", StringComparison.Ordinal) &&
+                ++packages > PluginRuntime.MaxInstalledPlugins)
+                throw new InvalidDataException("The archive contains too many plugin packages.");
+        }
         var metadata = zip.GetEntry(Header) ?? throw new InvalidDataException("This is not a MiniRP archive.");
         if (metadata.Length > 4096) throw new InvalidDataException("Invalid archive header.");
         JsonObject header;
         await using (var input = metadata.Open())
         using (var buffer = new MemoryStream())
         {
-            await CopyEntry(input, buffer, metadata.Length, ct);
+            await CopyEntry(input, buffer, metadata.Length, new byte[4096], ct);
             buffer.Position = 0;
-            header = JsonNode.Parse(buffer) as JsonObject ?? throw new InvalidDataException("Invalid archive header.");
+            header = ParseRecord(buffer) as JsonObject ?? throw new InvalidDataException("Invalid archive header.");
         }
-        if (header.GetInt32("version") != 1 || header.GetString("kind") != kind)
+        if (header.GetInt32("version") is not (1 or 2) || header.GetString("kind") != kind)
             throw new InvalidDataException("The archive type or version does not match.");
         var preset = WorkspaceIds.Require(header.GetString("preset"));
         var room = kind == "room" ? WorkspaceIds.Require(header.GetString("room")) : "";
-        return (metadata, preset, room);
+        return (metadata, preset, room, header.GetInt32("version") == 2, header.GetInt32("preset_format") != 1);
     }
 
-    private static async Task<Dictionary<string, string>> StageEntries(
-        ZipArchive zip, ZipArchiveEntry metadata, string stagePath, string kind, string preset, string room, CancellationToken ct)
+    internal static async Task<(Dictionary<string, string> Entries, long Expanded)> StageEntries(
+        ZipArchive zip, ZipArchiveEntry metadata, string stagePath, string kind, string preset, string room, bool deltas, CancellationToken ct)
     {
         var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in zip.Entries)
+        var buffer = new byte[65536];
+        long expanded = 0;
+        foreach (var entry in zip.Entries.OrderBy(item => item.FullName, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             if (ReferenceEquals(entry, metadata)) continue;
             var path = entry.FullName;
             var parts = path.Split('/');
+            var blob = deltas && parts is [VersionBlocks.Area, var hash] && AgentContainer.IsHash(hash);
             if (!parts.All(Part) || (entry.ExternalAttributes & 0xf0000000) == 0xa0000000 ||
-                !EntryAllowed(parts, preset, kind != "preset") ||
+                !blob && !EntryAllowed(parts, preset, kind != "preset") &&
+                    !(kind == "save" && path == RetryFile) ||
                 kind == "room" && (parts[0] == "conversations" && Stem(parts[2]) != room ||
                     parts[0] == "preset_sessions" && !KnowledgeFile(parts, preset) ||
-                    parts[0] == "plugins" && (parts.Length == 2 || WritableAssetFile(parts, preset))) ||
-                kind == "preset" && parts[0] == "attachments" && entry.Length is <= 0 or > PresetAvatars.MaxBytes ||
-                parts[0] == AgentContainer.Storage && entry.Length > AgentContainer.MaxChunkFileBytes ||
-                parts[0] == ResearchAssets.Area && entry.Length > MessageAttachments.MaxAssetBytes ||
-                KnowledgeFile(parts, preset) && entry.Length > PresetKnowledge.MaxFileBytes ||
-                parts[^1].EndsWith(".json", StringComparison.Ordinal) && entry.Length > MaxJsonBytes)
+                    parts[0] == "plugins" && (parts.Length == 2 || WritableAssetFile(parts, preset))))
                 throw new InvalidDataException("The archive contains an unsupported path or item.");
-            var target = Path.Combine(stagePath, Path.Combine(parts));
+            RequireEntrySize(parts, kind, preset, entry.Length);
+            var snapshot = deltas && parts[0] == "versions";
+            var target = Path.Combine(stagePath, Path.Combine(parts)) + (snapshot ? VersionBlocks.Extension : "");
             if (!entries.TryAdd(path, target)) throw new InvalidDataException("The archive contains duplicate paths.");
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await using var input = entry.Open();
-            await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
-            await CopyEntry(input, output, entry.Length, ct);
+            await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, useAsync: true);
+            await CopyEntry(input, output, entry.Length, buffer, ct);
+            if (!blob && !snapshot) expanded += entry.Length;
         }
-        return entries;
+        return (entries, expanded);
     }
 
     private static async Task<(JsonObject Config, Contents References)> ValidateEntries(
-        Dictionary<string, string> entries, string kind, string presetPath, string preset, string room, CancellationToken ct)
+        Dictionary<string, string> entries, string stagePath, long expanded, string kind, string presetPath, string preset, string room, CancellationToken ct)
     {
         if (!entries.TryGetValue(presetPath, out var presetSource))
             throw new InvalidDataException("The archive is missing its preset.");
         var config = ReadObject(presetSource);
         if (config.GetString("id") != preset) throw new InvalidDataException("The preset identifier does not match the archive.");
+        PrincipalGroup.FromPreset(preset, config);
         if (kind == "preset")
         {
             var avatars = PresetAvatars.Attachments(config).ToHashSet(StringComparer.Ordinal);
@@ -124,34 +204,58 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (kind == "room" && !entries.ContainsKey($"conversations/{preset}/{room}.json"))
             throw new InvalidDataException("The archive is missing its room.");
         var contents = new Contents(preset);
+        if (entries.Remove(RetryFile, out var retries)) contents.Retries = ReadRetries(retries, preset, ct);
+        // Most entries in a large archive are content blocks. Index those once
+        // without splitting their paths in each validation pass.
+        var unused = new HashSet<string>(StringComparer.Ordinal);
+        var presetSession = $"preset_sessions/{preset}/";
         foreach (var (path, file) in entries)
         {
-            var parts = path.Split('/');
-            if (parts[0] != "conversations" || parts.Length != 3) continue;
-            contents.Room(Stem(file), ReadObject(file));
-        }
-        foreach (var (path, file) in entries)
-        {
-            if (path == $"preset_sessions/{preset}/blocks.json" || path == $"preset_sessions/{preset}/draft.json")
-                contents.Collect(ReadJson(file));
-            if (KnowledgeFile(path.Split('/'), preset)) PresetKnowledge.Validate(ReadObject(file));
-        }
-        foreach (var (path, file) in entries)
-        {
-            if (path.Split('/') is ["versions", var version, "world.json"] && contents.Versions.Contains(version))
-                contents.Research(ReadJson(file));
-            if (path.EndsWith(".sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
+            ct.ThrowIfCancellationRequested();
+            if (path.StartsWith(VersionBlocks.Area + "/", StringComparison.Ordinal))
+                unused.Add(Path.GetFileName(path));
+            else if (path.StartsWith("conversations/", StringComparison.Ordinal) && path.Split('/').Length == 3)
+                contents.Room(Stem(file), ReadObject(file));
+            else if (path.StartsWith(presetSession, StringComparison.Ordinal))
             {
-                using var db = MemoryDb.ReadOnly(file);
-                if ((path == $"preset_sessions/{preset}/agent.sqlite" ||
-                     path.Split('/') is ["versions", var checkpoint, "preset.sqlite"] && contents.Versions.Contains(checkpoint)) && db.HasEntriesTable())
-                {
-                    ReadContainerReferences(db, contents);
-                    ReadPresetResearchReferences(db, contents);
-                }
-                foreach (var owned in AgentAssetStorage.Files(db)) contents.AddAttachment(owned);
+                var parts = path.Split('/');
+                if (parts.Length == 3 && parts[2] is "blocks.json" or "draft.json")
+                    contents.Collect(ReadJson(file));
+                else if (KnowledgeFile(parts, preset)) PresetKnowledge.Validate(ReadObject(file));
             }
         }
+        // Only room and preset records authorize versions. An imported
+        // snapshot must not be able to authorize another snapshot by itself.
+        var snapshots = new SnapshotReferences(stagePath, contents, ct);
+        foreach (var path in entries.Keys)
+            if (path.StartsWith("versions/", StringComparison.Ordinal) && !contents.Versions.Contains(path.Split('/')[1]))
+                throw new InvalidDataException("The archive contains an unrelated snapshot.");
+        foreach (var (path, file) in entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (file.EndsWith(VersionBlocks.Extension, StringComparison.Ordinal))
+            {
+                var layout = VersionBlocks.Read(file);
+                expanded = ExpandedSize(expanded, path, layout.Length);
+                unused.ExceptWith(layout.Hashes);
+                await snapshots.Scan(path, stagePath, layout);
+            }
+            else if (path.EndsWith(".sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
+                ReadSessionReferences(file, contents, ct);
+            else if (path.StartsWith("versions/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
+                contents.Snapshot(Path.GetFileName(path), ReadJson(file));
+        }
+        foreach (var (id, mime) in contents.ChatImages)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!entries.TryGetValue("attachments/" + id, out var file) || new FileInfo(file).Length is <= 0 or > PresetAvatars.MaxBytes)
+                throw new InvalidDataException("Missing or oversized chat avatar.");
+            using var image = File.OpenRead(file);
+            var header = new byte[Math.Min(12, (int)image.Length)];
+            image.ReadExactly(header);
+            if (!ChatAvatars.Matches(header, mime)) throw new InvalidDataException("Invalid chat avatar format.");
+        }
+        if (unused.Count != 0) throw new InvalidDataException("Unexpected snapshot blocks.");
         foreach (var attachment in contents.Attachments.Where(id => id.StartsWith(AgentAssetStorage.FilePrefix, StringComparison.Ordinal)))
             if (!entries.ContainsKey("attachments/" + attachment))
                 throw new InvalidDataException("The archive is missing an agent-owned Asset.");
@@ -161,9 +265,6 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 throw new InvalidDataException("The archive is missing a research Asset.");
             await ResearchAssets.Verify(blob, hash, ct);
         }
-        foreach (var (path, file) in entries)
-            if (path.EndsWith("/chat.sqlite", StringComparison.Ordinal) && !path.StartsWith("plugins/", StringComparison.Ordinal))
-                ReadContainerReferences(file, contents);
         foreach (var (hash, block) in contents.ContainerChunks)
         {
             if (!entries.TryGetValue($"{AgentContainer.Storage}/{preset}/{hash}", out var chunk))
@@ -172,26 +273,29 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         }
         foreach (var path in entries.Keys)
         {
+            if (path.StartsWith(VersionBlocks.Area + "/", StringComparison.Ordinal) ||
+                path.StartsWith("versions/", StringComparison.Ordinal)) continue;
             var parts = path.Split('/');
             if (parts[0] == "conversations" && parts.Length > 3 && !contents.Rooms.Contains(parts[2]) ||
-                parts[0] == "plugins" && parts.Length > 2 && !WritableAssetFile(parts, preset) && !ScopedFile(parts, contents, includePreset: true) ||
+                parts[0] == "plugins" && parts.Length > 2 && !WritableAssetFile(parts, preset) && !ScopedFile(parts, contents, includePreset: kind == "save") ||
                 parts[0] == AgentContainer.Storage && !contents.ContainerChunks.ContainsKey(parts[2]) ||
                 parts[0] == ResearchAssets.Area && !contents.ResearchBlobs.Contains(parts[2]))
                 throw new InvalidDataException("The archive contains state for another conversation.");
         }
 
+        contents.Retries?.Validate();
         return (config, contents);
     }
 
-    private bool RestoreArchive(Dictionary<string, string> entries, string stagePath, Contents contents,
-        JsonObject config, string kind, string presetPath, string preset, CancellationToken ct)
+    private async Task<bool> RestoreArchive(Dictionary<string, string> entries, string stagePath, Contents contents,
+        JsonObject config, string kind, string presetPath, string preset, bool legacy, CancellationToken ct)
     {
         var conversations = At("conversations");
         foreach (var directory in contents.Rooms.Count > 0 && Directory.Exists(conversations)
                      ? Directory.GetDirectories(conversations, "*", SafeFiles) : [])
         {
             if (Path.GetFileName(directory) == preset) continue;
-            if (contents.Rooms.Any(room => File.Exists(Path.Combine(directory, room + ".json"))))
+            if (contents.Rooms.Any(room => RoomLibrary.Exists(Path.Combine(directory, room + ".json"))))
                 throw new InvalidOperationException("A Room with this identifier belongs to another preset.");
         }
         var legacyPreset = At("presets", preset + ".json");
@@ -203,6 +307,21 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             throw new InvalidOperationException("A different preset with this identifier already exists.");
         var bundled = entries.Where(pair => pair.Key.StartsWith("plugins/", StringComparison.Ordinal) &&
                 pair.Key.EndsWith(".plugin", StringComparison.Ordinal)).Select(pair => pair.Value).ToArray();
+        // Check immutable content before entering the package publication lock.
+        // ReuseBlob refreshes the GC lease. Mutable targets are still checked
+        // under the lock and published together with the plugin installation.
+        var shared = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var options = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 4) };
+        await Parallel.ForEachAsync(entries.Keys, options, async (key, token) =>
+        {
+            var version = key.StartsWith(VersionBlocks.Area + "/", StringComparison.Ordinal);
+            if (!version && !key.StartsWith(AgentContainer.Storage + "/", StringComparison.Ordinal)) return;
+            var path = At(key.Split('/'));
+            EnsureUnlinked(path, workspace.Root);
+            if (!AgentContainer.ReuseBlob(path)) return;
+            await AgentContainer.ValidateChunk(path, Path.GetFileName(path), token, version ? VersionBlocks.Size : 0);
+            shared.Add(path);
+        });
         var changed = false;
         plugins.ImportPresetPlugins(preset, config, stagePath, bundled, pluginFiles =>
         {
@@ -212,11 +331,47 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 pair.Key != presetPath && !KnowledgeFile(pair.Key.Split('/'), preset) &&
                 !pair.Key.StartsWith(ResearchAssets.Area + "/", StringComparison.Ordinal))
                 .ToDictionary(pair => At(pair.Key.Split('/')), pair => pair.Value, StringComparer.Ordinal);
+            foreach (var path in shared)
+            {
+                ct.ThrowIfCancellationRequested();
+                EnsureUnlinked(path, workspace.Root);
+                if (File.Exists(path)) files.Remove(path);
+            }
+            // Portable archives carry JSON. Publish only closed, validated room
+            // Libraries in the same rollback plan as sessions and version blocks.
+            foreach (var room in contents.Rooms)
+            {
+                ct.ThrowIfCancellationRequested();
+                var json = At("conversations", preset, room + ".json");
+                var library = Path.ChangeExtension(json, ".library");
+                EnsureUnlinked(json, workspace.Root);
+                EnsureUnlinked(library, workspace.Root);
+                var stagedRoom = files[json];
+                files.Remove(json);
+                var document = ReadObject(stagedRoom);
+                if (RoomLibrary.Exists(json))
+                {
+                    // SQLite page layout is not a content identity. A rollback JSON
+                    // must not shadow newer edits in a live Library either.
+                    if (!JsonNode.DeepEquals(RoomLibrary.Read(json), document))
+                        throw new InvalidOperationException("The archive conflicts with existing saved data.");
+                    continue;
+                }
+                if (document["chat"] is JsonObject && document["blocks"] is not JsonArray)
+                {
+                    // Python records need their original bytes for the migration backup.
+                    files.Add(json, stagedRoom);
+                    continue;
+                }
+                RoomLibrary.Write(stagedRoom, document);
+                files.Add(library, Path.ChangeExtension(stagedRoom, ".library"));
+            }
             if (!exists)
             {
                 var staged = Path.Combine(stagePath, WorkspaceIds.New() + ".library");
                 PresetLibrary.Create(staged, config);
                 files.Add(installedPreset, staged);
+                if (legacy) files.Add(legacyPreset, entries[presetPath]);
             }
             foreach (var (target, file) in pluginFiles) files.Add(target, file);
             // These immutable records can be shared by different snapshots. Commit
@@ -226,25 +381,18 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             foreach (var hash in contents.ResearchBlobs)
                 importedResearch |= research.Import(hash, entries[$"{ResearchAssets.Area}/{preset}/{hash}"], ct);
             changed = RestoreFiles(files, installedPreset, ct,
-                () => new PresetKnowledge(workspace.Root, preset).Import(knowledge, ct)) || importedResearch;
+                () => new PresetKnowledge(workspace.Root, preset).Import(knowledge, ct), contents.Retries) || importedResearch;
         }, ct);
         return changed;
     }
 
-    private bool RestoreFiles(Dictionary<string, string> files, string preset, CancellationToken ct, Func<bool> commitKnowledge)
+    private bool RestoreFiles(Dictionary<string, string> files, string preset, CancellationToken ct, Func<bool> commitKnowledge, RetryArchive? retries)
     {
         var plan = new List<KeyValuePair<string, string>>();
         foreach (var pair in files.OrderBy(item => item.Key == preset))
         {
             ct.ThrowIfCancellationRequested();
             EnsureUnlinked(pair.Key, workspace.Root);
-            if (Relative(pair.Key).StartsWith(AgentContainer.Storage + "/", StringComparison.Ordinal))
-            {
-                if (AgentContainer.ReuseBlob(pair.Key))
-                    AgentContainer.ValidateChunk(pair.Key, Path.GetFileName(pair.Key), ct).GetAwaiter().GetResult();
-                else plan.Add(pair);
-                continue;
-            }
             if (File.Exists(pair.Key))
             {
                 var wal = pair.Key + "-wal";
@@ -255,6 +403,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             }
             else plan.Add(pair);
         }
+        if (retries == null) return PublishFiles(plan, ct, commitKnowledge);
+        var fresh = plan.Select(pair => Relative(pair.Key).Split('/'))
+            .Where(parts => parts is ["conversations", _, _]).Select(parts => Stem(parts[2])).ToHashSet(StringComparer.Ordinal);
+        using var owned = catalog == null ? new WorkspaceCatalog(workspace) : null;
+        return PublishFiles(plan, ct, () => (catalog ?? owned!).ImportRetries(retries.Groups, fresh, commitKnowledge, ct));
+    }
+
+    private static bool PublishFiles(List<KeyValuePair<string, string>> plan, CancellationToken ct, Func<bool>? commitKnowledge = null)
+    {
         var moved = new Stack<string>();
         try
         {
@@ -266,7 +423,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
                 moved.Push(target);
             }
             // Commit last, so a conflict rolls back both the SQLite batch and the file moves.
-            var imported = commitKnowledge();
+            var imported = commitKnowledge?.Invoke() ?? false;
             return imported || plan.Count > 0;
         }
         catch
@@ -282,15 +439,15 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (parts.Length == 2 && parts[0] == "plugins" && parts[1].EndsWith(".plugin", StringComparison.Ordinal)) return true;
         if (KnowledgeFile(parts, preset)) return true;
         if (!save) return parts is ["attachments", var avatar] && WorkspaceIds.IsValid(avatar);
+        if (parts[0] is AgentContainer.Storage or ResearchAssets.Area)
+            return parts.Length == 3 && parts[1] == preset && AgentContainer.IsHash(parts[2]);
         return parts[0] switch
         {
             "conversations" => parts.Length >= 3 && parts[1] == preset && RoomFile(parts),
             "preset_sessions" => parts.Length == 3 && parts[1] == preset && parts[2] is "agent.sqlite" or "blocks.json" or "draft.json",
             "versions" => VersionFile(parts),
             "attachments" => parts.Length == 2 && Id(parts[1]),
-            AgentContainer.Storage => parts.Length == 3 && parts[1] == preset && AgentContainer.IsHash(parts[2]),
-            ResearchAssets.Area => parts.Length == 3 && parts[1] == preset && AgentContainer.IsHash(parts[2]),
-            "plugins" => WritableAssetFile(parts, preset) || parts.Length is 5 or 6 && Areas.Contains(parts[1]) && Sqlite(parts[^1]),
+            "plugins" => WritableAssetFile(parts, preset) || PluginDatabase(parts),
             _ => false
         };
     }
@@ -310,12 +467,14 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
          parts.Length == 6 && parts[3] == "ensemble" && Id(parts[4]) && Sqlite(parts[5]));
 
     private static bool VersionFile(string[] parts) =>
-        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" || Sqlite(parts[2]));
+        parts.Length == 3 && Id(parts[1]) && (parts[2] is "world.json" or "ensemble.json" or "preset.json" or "copilot.json" or "avatar.json" || Sqlite(parts[2]));
 
+    private static bool PluginDatabase(string[] parts) =>
+        parts.Length is 5 or 6 && Areas.Contains(parts[1]) && Sqlite(parts[^1]);
+
+    // Both staging and export validate the path shape before checking ownership.
     private static bool ScopedFile(string[] parts, Contents contents, bool includePreset)
     {
-        if (parts.Length is not (5 or 6) || !Sqlite(parts[^1]) ||
-            !parts.All(Part) || !Areas.Contains(parts[1])) return false;
         var id = Stem(parts[^1]);
         if (parts.Length == 6)
             return parts[3] == "chat" && contents.Children.TryGetValue(parts[4], out var children) && children.Contains(id);
@@ -346,9 +505,9 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         await input.CopyToAsync(output, ct);
     }
 
-    private static async Task CopyEntry(Stream input, Stream output, long length, CancellationToken ct)
+    internal static async Task CopyEntry(Stream input, Stream output, long length, byte[] buffer, CancellationToken ct)
     {
-        var buffer = new byte[65536];
+        ArgumentOutOfRangeException.ThrowIfZero(buffer.Length);
         long written = 0;
         for (int count; (count = await input.ReadAsync(buffer, ct)) != 0;)
         {
@@ -364,19 +523,7 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         if (first.Length == 0 || !File.Exists(first)) return false;
         using var left = File.OpenRead(first);
         using var right = File.OpenRead(second);
-        if (left.Length != right.Length) return false;
-        var a = new byte[65536];
-        var b = new byte[65536];
-        for (long remaining = left.Length; remaining > 0;)
-        {
-            ct.ThrowIfCancellationRequested();
-            var count = (int)Math.Min(remaining, a.Length);
-            left.ReadExactly(a.AsSpan(0, count));
-            right.ReadExactly(b.AsSpan(0, count));
-            if (!a.AsSpan(0, count).SequenceEqual(b.AsSpan(0, count))) return false;
-            remaining -= count;
-        }
-        return true;
+        return left.Length == right.Length && SameContents(left, right, ct);
     }
 
     internal static void EnsureUnlinked(string path, string root)
@@ -409,20 +556,38 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
     {
         using var stream = File.OpenRead(file);
         if (stream.Length > MaxJsonBytes) throw new InvalidDataException("A workspace record exceeds the archive limit.");
-        return JsonNode.Parse(stream);
+        return ParseRecord(stream);
+    }
+    private static JsonNode? ParseRecord(Stream stream)
+    {
+        try { return StrictJson.Parse(stream); }
+        catch (JsonException error) { throw new InvalidDataException("Invalid workspace record.", error); }
     }
     private static JsonObject ReadObject(string file) =>
         ReadJson(file) as JsonObject ?? throw new InvalidDataException("Invalid workspace record.");
 
-    private sealed class Staging : IDisposable
+    internal sealed class Staging : IDisposable
     {
+        private readonly string workspaceRoot;
+        private readonly List<KeyValuePair<string, string>> pending = new();
+
         public Staging(string root)
         {
+            workspaceRoot = root;
             Path = System.IO.Path.Combine(root, "trash", "archive-" + JsonValues.NewId());
             EnsureUnlinked(Path, root);
             Directory.CreateDirectory(Path);
         }
         public string Path { get; }
+
+        public void Include(string file)
+        {
+            var destination = System.IO.Path.Combine(workspaceRoot, System.IO.Path.GetRelativePath(Path, file));
+            EnsureUnlinked(destination, workspaceRoot);
+            pending.Add(new(destination, file));
+        }
+
+        public void Publish(CancellationToken ct) => PublishFiles(pending, ct);
         public void Dispose() => Directory.Delete(Path, recursive: true);
     }
 

@@ -73,10 +73,10 @@ public sealed class PluginLifecycleTests
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var loaded = await fixture.Next(item => item.GetString("kind") == "loaded");
         var chat = loaded.GetObject("chat").GetString("id");
-        await fixture.Install(fixture.Package("update", """
+        await fixture.Install(fixture.Package("update", PluginLibraryProbe.Source + """
             globalThis.handlers = { async run(_, api) {
-              await api.picker.file();
-              await api.harness.renameChat({name:"Retired plugin"});
+              await api.Picker.file();
+              await sessionView(api, "chat", {writeOnly:true}, {name:"Retired plugin"});
             } };
             """, hooks: """{"plugin.command":"run"}""", permissions: ["picker", "harness.write"], file: "old"));
         await fixture.Call(new() { ["op"] = "plugin_scope", ["id"] = "update",
@@ -91,16 +91,17 @@ public sealed class PluginLifecycleTests
             { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = chat, ["preset"] = preset, ["text"] = "Hold the workspace worker" });
         var request = await fixture.Next(item => item.GetString("kind") == "http_request");
-        var update = fixture.Install(fixture.Package("update", """
+        var update = fixture.Install(fixture.Package("update", PluginLibraryProbe.Source + """
             globalThis.handlers = { async ready(_, api) {
-              await api.harness.renameChat({name:"Current plugin"});
+              await sessionView(api, "chat", {writeOnly:true}, {name:"Current plugin"});
             } };
             """, hooks: """{"plugin.enabled":"ready"}""", permissions: ["harness.write"], file: "new"));
         releasePicker.SetResult(new());
         bool ResumesOldRun(JsonObject item) => IsScript("resume")(item) && item.GetString("run") == oldRun;
-        await fixture.Next(ResumesOldRun);
-        var queued = (await fixture.Next(ResumesOldRun)).GetArray("replies").Single();
-        Assert.IsTrue(queued.GetObject("result").GetBoolean("queued"), queued?.ToJsonString());
+        bool HasRecordsSchema(JsonObject item) => ResumesOldRun(item) && item.GetArray("replies")
+            .Any(reply => reply.GetObject("result").GetObject("stores").ContainsKey("records"));
+        await fixture.Next(HasRecordsSchema); // Library open
+        await fixture.Next(HasRecordsSchema); // Transaction committed and mutation queued
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
             ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\n" });
         await update;
@@ -110,6 +111,74 @@ public sealed class PluginLifecycleTests
         Assert.AreEqual("error", (await fixture.Pull(oldAsset)).GetString("kind"));
         var fresh = await fixture.Open("update", "file");
         Assert.AreEqual((byte)'n', await fixture.Chunk(fresh, oneByte: false));
+    }
+
+    [TestMethod]
+    public async Task QueuedSessionMessageUsesOnlyItsPublicFields()
+    {
+        await using var fixture = new Fixture();
+        var engine = fixture.Engine;
+        engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
+        await fixture.Next(item => item.GetString("kind") == "loaded");
+        await fixture.Install(fixture.Package("message", """
+            globalThis.handlers = { async run(_, api) {
+              await api.Sessions.send({agent:"chat", text:"Public session payload", quick_reply:true,
+                editor_turn:true, open_ui_action:{title:"Unrelated card"}, _web_client:"unrelated"});
+            } };
+            """, hooks: """{"plugin.command":"run"}""", permissions: ["harness.write"]));
+        engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
+            { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
+        engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "message" });
+        var request = await fixture.Next(item => item.GetString("kind") is "http_request" or "error");
+        Assert.AreEqual("http_request", request.GetString("kind"), request.GetString("message"));
+        StringAssert.Contains(request.GetString("body"), "Public session payload");
+        Assert.DoesNotContain("Unrelated card", request.GetString("body"));
+        engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
+            ["data"] = """data: {"choices":[{"delta":{"content":"OK"}}]}""" + "\n\n" });
+        await fixture.Next(item => item.GetString("kind") == "reply_end" && item.GetString("reply") == "OK");
+        var input = engine.Workspace.Chat.GetArray("blocks").First(block => block.GetString("content") == "Public session payload");
+        Assert.IsNull(input!["open_ui_action"]);
+    }
+
+    [TestMethod]
+    public async Task SessionLibraryRejectsStaleTitleAfterPlayerRename()
+    {
+        var release = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = new Fixture { Picker = (item, ct) => item.GetObject("arguments").GetBoolean("wait")
+            ? release.Task.WaitAsync(ct) : Task.FromResult(new JsonObject()) };
+        var preset = fixture.Engine.Workspace.PresetId;
+        fixture.Engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+        var loaded = await fixture.Next(item => item.GetString("kind") == "loaded");
+        var chat = loaded.GetObject("chat").GetString("id");
+        await fixture.Install(fixture.Package("stale", """
+            globalThis.handlers = { async run(_, api) {
+              const url = await api.Storage.getLibrary("sessions", {view:"chat"});
+              const db = await api.Library.openDB(url);
+              const before = await db.get("records", "value");
+              for (const invalid of ["invalid", [before], {...before, extra:true}]) {
+                let rejected = false;
+                try { await db.put("records", invalid, "value"); } catch { rejected = true; }
+                if (!rejected) throw new Error("Invalid session projection was committed");
+              }
+              const value = await db.get("records", "value");
+              if (JSON.stringify(value) !== JSON.stringify(before)) throw new Error("Rejected write changed the projection");
+              await api.Picker.file({wait:true});
+              value.name = "Stale plugin title";
+              try {
+                const tx = db.transaction("records", "readwrite");
+                await tx.store.put(value, "value"); await tx.done;
+                await api.Picker.file({accepted:true});
+              } catch { await api.Picker.file({rejected:true}); }
+              await db.close(); await api.ContainerFS.close(url);
+            } };
+            """, hooks: """{"plugin.command":"run"}""", permissions: ["picker", "harness.read", "harness.write"]));
+        fixture.Engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "stale" });
+        await fixture.Next(item => item.GetString("kind") == "plugin_picker" && item.GetObject("arguments").GetBoolean("wait"));
+        fixture.Engine.Dispatch(new() { ["op"] = "rename", ["chat"] = chat, ["name"] = "Player title" });
+        await fixture.Next(item => item.GetString("kind") == "title" && item.GetString("name") == "Player title");
+        release.SetResult(new());
+        await fixture.Next(item => item.GetString("kind") == "plugin_picker" && item.GetObject("arguments").GetBoolean("rejected"));
+        Assert.AreEqual("Player title", fixture.Engine.Workspace.Chat.GetString("name"));
     }
 
     [TestMethod]
@@ -124,20 +193,21 @@ public sealed class PluginLifecycleTests
         await fixture.Install(fixture.Package("queue", """
             async function counter(api, write) {
                 if (api.state) throw new Error("Unexpected state access.");
-                const root = await api.storage.plugin("preset");
-                const file = await api.containerFS.getFile(root, "state.library");
-                const url = await api.containerFS.open(file, write ? ["read","write"] : ["read"]);
-                const db = await api.library.open(url);
-                if (write) await db.transaction("state","readwrite",tx =>
-                    tx.objectStore("state").put({revision:0,value:{value:1}},"counter"));
-                const record = await db.transaction("state","readonly",tx => tx.objectStore("state").get("counter"));
+                const root = await api.Storage.getContainer("plugin", "preset");
+                const file = await api.ContainerFS.getFile(root, "state.library");
+                const url = await api.ContainerFS.open(file, write ? ["read","write"] : ["read"]);
+                const db = await api.Library.openDB(url);
+                if (write) { const tx = db.transaction("state","readwrite");
+                    await tx.store.put({revision:0,value:{value:1}},"counter"); await tx.done; }
+                const read = db.transaction("state");
+                const record = await read.store.get("counter"); await read.done;
                 await db.close();
-                await api.containerFS.close(url);
+                await api.ContainerFS.close(url);
                 return Uint8Array.of(record.revision);
             }
             globalThis.handlers = {
               command(event, api) {
-                return event.hold || event.last ? api.picker.file({hold:event.hold === true}) : null;
+                return event.hold || event.last ? api.Picker.file({hold:event.hold === true}) : null;
               },
               write(_, api) { return counter(api, true); },
               read(_, api) { return counter(api, false); },

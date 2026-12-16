@@ -9,6 +9,7 @@
     <string name="core_error_prompt">יש לבחור סוכן נתמך ולהזין עד 16,000 תווים.</string>
     <string name="core_error_empty_message">יש להזין טקסט או להוסיף קבצים מצורפים נתמכים.</string>
     <string name="core_error_copilot_unavailable">Copilot לא זמין.</string>
+    <string name="core_error_room_paused">יש לחדש את פעילות החדר לפני שליחת הודעה נוספת.</string>
     <string name="core_error_interaction_unavailable">התשובה האינטראקטיבית אינה זמינה עוד.</string>
     <string name="core_error_interaction_size">נפח הנתונים של התשובה האינטראקטיבית גדול מדי.</string>
     <string name="core_error_preset_setup">יש להשלים את הגדרת התבנית באמצעות PresetAgent לפני שמתחילים שיחה.</string>

@@ -12,7 +12,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -21,11 +20,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) {
         items(state.providers, key = { it.id }) { provider ->
-            ListItem(
+            SettingsRow(
                 content = { Text(provider.name) },
                 leadingContent = { Symbol("cloud") },
                 supportingContent = {
-                    Text(provider.url, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(provider.url)
                 },
                 trailingContent = { Symbol("chevron_right") },
                 modifier = Modifier.clickable { edit(provider.id) },
@@ -70,7 +69,7 @@ internal fun ProviderEditor(
                 val templatesMenu = rememberPopupBackState()
                 Box {
                     OutlinedButton(onClick = { templatesMenu.expanded = true }) {
-                        Text(stringResource(R.string.provider_type))
+                        Text(stringResource(R.string.provider_type), Modifier.weight(1f, fill = false))
                         DisclosureChevron(templatesMenu.expanded, size = 18)
                     }
                     DropdownMenu(
@@ -118,7 +117,8 @@ internal fun ProviderEditor(
                         Text(
                             stringResource(R.string.protocol) +
                                 " · " +
-                                (protocols[provider.protocol] ?: provider.protocol)
+                                (protocols[provider.protocol] ?: provider.protocol),
+                            Modifier.weight(1f, fill = false),
                         )
                         DisclosureChevron(protocolsMenu.expanded, size = 18)
                     }
@@ -168,12 +168,12 @@ internal fun ProviderEditor(
                 )
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onDelete != null)
                         TextButton(onClick = { delete = true }) {
                             Text(stringResource(R.string.delete_provider))
                         }
-                    Spacer(Modifier.weight(1f))
                     Button(
                         enabled =
                             provider.name.isNotBlank() &&

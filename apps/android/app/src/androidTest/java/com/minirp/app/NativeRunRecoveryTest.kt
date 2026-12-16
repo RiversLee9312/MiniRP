@@ -26,7 +26,7 @@ class NativeRunRecoveryTest {
             .writeText("""{"name":"Run recovery fixture"}""")
         MockWebServer().use { server ->
             val args = JSONObject().put("code", CodeModeFixture.editPreset("doc.subtitle = ${JSONObject.quote(Subtitle)};"))
-            server.enqueue(stream(CodeModeFixture.delta("staged-subtitle", "exec", args)))
+            server.enqueue(stream(CodeModeFixture.delta("committed-subtitle", "exec", args)))
             server.enqueue(stream(JSONObject().put("reasoning_content", Thought), keepOpen = true))
             server.start()
             val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -64,7 +64,11 @@ class NativeRunRecoveryTest {
                     val oldBlocks = before.getJSONArray("blocks").objects()
                     assertEquals(1, oldBlocks.count { it.optString("content") == Input })
                     assertTrue(oldBlocks.any { it.optString("reasoning") == Thought && it.optBoolean("interrupted") })
-                    assertTrue(oldBlocks.any { it.optString("tool") == "transaction" && !it.optBoolean("running") })
+                    // exec is journalled as a model call. The visible trace shows the
+                    // actual ContainerFS operations performed by the program.
+                    val operations = oldBlocks.filter { it.optString("tool").isNotBlank() }
+                    assertEquals(listOf("getFile", "open", "close"), operations.map { it.getString("tool") })
+                    assertFalse(operations.any { it.optBoolean("running") })
                     assertEquals("preset", recovery.await().getString("agent"))
                     val complete = async(start = CoroutineStart.UNDISPATCHED) {
                         withTimeout(20_000) { core.events.first { it.optString("kind") == "completed" && it.optString("agent") == "preset" } }
@@ -74,7 +78,8 @@ class NativeRunRecoveryTest {
                     val body = checkNotNull(server.takeRequest().body).utf8()
                     val messages = JSONObject(body).getJSONArray("messages").objects()
                     assertEquals(1, messages.count { it.optString("content") == Input })
-                    assertEquals(1, messages.count { it.optString("tool_call_id") == "staged-subtitle" })
+                    val receipt = messages.single { it.optString("tool_call_id") == "committed-subtitle" }
+                    assertTrue(JSONObject(receipt.getString("content")).getBoolean("committed"))
                     val after = core.query(open)
                     assertEquals(Subtitle, after.getJSONObject("config").getString("subtitle"))
                     assertEquals(1, after.getJSONArray("blocks").objects().count { it.optString("content") == Input })

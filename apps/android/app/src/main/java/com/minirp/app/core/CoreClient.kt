@@ -59,6 +59,7 @@ internal class CoreClient(
     private val openUiPreview = OpenUiPreview(context) { previewWindow?.invoke() }
     private val pluginHttp =
         http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private val archiveProgress = ConcurrentHashMap<String, suspend (Int) -> Unit>()
     private val replies = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val mutableEvents = Channel<JSONObject>(Channel.UNLIMITED)
     val events = mutableEvents.receiveAsFlow()
@@ -90,6 +91,7 @@ internal class CoreClient(
                             .toString(Charsets.UTF_8)
                     )
                 if (result.has("error")) {
+                    if (command.has("request")) result.put("request", command.optString("request"))
                     val error = localizeCoreEvent(result.put("kind", "error").put("message", result.optString("error")), context)
                     val reply = replies.remove(command.optString("request"))
                     if (reply != null) reply.complete(error) else mutableEvents.send(error)
@@ -167,8 +169,13 @@ internal class CoreClient(
 
     private suspend fun dispatchEvent(event: JSONObject) {
         localizeCoreEvent(event, context)
+        event.optJSONObject("failure")?.let { localizeCoreEvent(it, context) }
         val kind = event.optString("kind")
         val request = event.optString("request")
+        if (kind == "archive_progress") {
+            archiveProgress[request]?.invoke(event.getInt("percent"))
+            return
+        }
         val reply = if (kind == "busy" || kind == "models_loading") null else replies.remove(request)
         if (request.startsWith("asset:")) {
             if (reply?.complete(event) != true) releaseAssetReply(event)
@@ -312,6 +319,9 @@ internal class CoreClient(
     internal suspend fun readPresetAvatar(preset: String, participant: String, url: String): ByteArray =
         assets.readPresetAvatar(preset, participant, url)
 
+    internal suspend fun readChatAvatar(preset: String, room: String, scene: String, url: String) =
+        assets.readChatAvatar(preset, room, scene, url)
+
     internal suspend fun displayAssetInfo(request: JSONObject): JSONObject = assets.displayAssetInfo(request)
 
     internal suspend fun saveDisplayAsset(request: JSONObject, output: OutputStream) = assets.saveDisplayAsset(request, output)
@@ -320,8 +330,18 @@ internal class CoreClient(
         assets.openDisplayMedia(request, accepts)
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun exportArchive(command: JSONObject, progress: suspend (Int) -> Unit) {
+        val id = java.util.UUID.randomUUID().toString()
+        archiveProgress[id] = progress
+        try {
+            query(command.put("op", "archive_export").put("progress", true), timeoutMillis = null, requestId = id)
+        } finally {
+            archiveProgress.remove(id)
+        }
+    }
+
     suspend fun query(command: JSONObject, timeoutMillis: Long? = 20_000, requestId: String = java.util.UUID.randomUUID().toString()): JSONObject {
-        val asset = command.optString("op") in setOf("asset_open", "display_asset_open", "preset_background_open", "preset_avatar_open", "asset_pull")
+        val asset = command.optString("op") in setOf("asset_open", "display_asset_open", "preset_background_open", "preset_avatar_open", "chat_avatar_open", "asset_pull")
         val id = (if (asset) "asset:" else "") + requestId
         val reply = CompletableDeferred<JSONObject>()
         replies[id] = reply

@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -92,7 +93,7 @@ internal fun RoomShareDialog(onDismiss: () -> Unit, onExportSave: () -> Unit, on
                     supportingContent = { Text(".minirp-room") }) { Text(stringResource(R.string.export_save)) }
                 SegmentedListItem(onClick = { onDismiss(); onExportTranscript() },
                     shapes = ListItemDefaults.segmentedShapes(1, 2), leadingContent = { Symbol("chat_bubble") },
-                    supportingContent = { Text(".jsonl") }) { Text(stringResource(R.string.export_chat)) }
+                    supportingContent = { Text(".jsonl") }) { Text(stringResource(R.string.export_transcript)) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
@@ -103,4 +104,40 @@ internal fun ExportTranscriptButton(onClick: () -> Unit, enabled: Boolean) {
     IconButton(onClick = onClick, enabled = enabled) {
         Symbol("share", stringResource(R.string.export_transcript))
     }
+}
+
+@Composable
+internal fun ExportProgressDialog(model: ChatViewModel) {
+    val progress by model.exportProgress.collectAsState()
+    ExportProgressDialog(progress)
+}
+
+@Composable
+internal fun ExportProgressDialog(progress: Int?) {
+    val percent = progress ?: return
+    // Avoid opening a transient window for exports that finish within one gesture.
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(250)
+        visible = true
+    }
+    if (!visible) return
+    AlertDialog(
+        onDismissRequest = { visible = false },
+        title = { Text(stringResource(R.string.export_archive)) },
+        text = {
+            Column {
+                if (percent < 0) {
+                    LinearProgressIndicator()
+                } else {
+                    val label = java.text.NumberFormat.getPercentInstance().format(percent / 100.0)
+                    Text(label)
+                    LinearProgressIndicator(progress = { percent / 100f })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { visible = false }) { Text(stringResource(R.string.close)) }
+        },
+    )
 }

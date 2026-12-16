@@ -9,6 +9,7 @@
     <string name="core_error_prompt">کوئی معاونت یافتہ ایجنٹ منتخب کریں اور زیادہ سے زیادہ ۱۶٬۰۰۰ حروف درج کریں۔</string>
     <string name="core_error_empty_message">متن درج کریں یا معاونت یافتہ منسلکات شامل کریں۔</string>
     <string name="core_error_copilot_unavailable">Copilot دستیاب نہیں ہے۔</string>
+    <string name="core_error_room_paused">دوسرا پیغام بھیجنے سے پہلے کمرہ دوبارہ شروع کریں۔</string>
     <string name="core_error_interaction_unavailable">انٹرایکٹو جواب اب دستیاب نہیں ہے۔</string>
     <string name="core_error_interaction_size">انٹرایکٹو جواب کا ڈیٹا بہت بڑا ہے۔</string>
     <string name="core_error_preset_setup">گفتگو شروع کرنے سے پہلے PresetAgent سے پیش سیٹ کی تیاری مکمل کریں۔</string>

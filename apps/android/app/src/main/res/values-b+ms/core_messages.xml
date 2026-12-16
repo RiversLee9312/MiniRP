@@ -9,6 +9,7 @@
     <string name="core_error_prompt">Pilih ejen yang disokong dan masukkan sehingga 16,000 aksara.</string>
     <string name="core_error_empty_message">Masukkan teks atau tambah lampiran yang disokong.</string>
     <string name="core_error_copilot_unavailable">Copilot tidak tersedia.</string>
+    <string name="core_error_room_paused">Sambung semula bilik sebelum menghantar mesej lain.</string>
     <string name="core_error_interaction_unavailable">Balasan interaktif ini tidak lagi tersedia.</string>
     <string name="core_error_interaction_size">Data balasan interaktif terlalu besar.</string>
     <string name="core_error_preset_setup">Selesaikan penyediaan pratetap dengan PresetAgent sebelum memulakan sembang.</string>

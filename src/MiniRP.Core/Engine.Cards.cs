@@ -10,6 +10,7 @@ public sealed partial class Engine
         string? locale = null, string? displayChat = null)
     {
         var cleaned = LoadedBlock(block, fallbackId);
+        ProjectRetries(scope ?? Workspace, cleaned, conversation);
         if (cleaned["plugin_card"] is JsonObject reference)
         {
             RefreshCard(cleaned, reference, locale);
@@ -31,13 +32,13 @@ public sealed partial class Engine
         lock (presetTraceGate)
         {
             if (change is null) RefreshToolTraces(workspace, locale, client);
-            if (WebHistory)
+            if (WebHistory || AndroidHistory)
             {
                 foreach (var card in transcriptProjection.Cards(workspace))
                     EmitCardUpdate(card.Block, card.Id, card.Conversation, change, locale, client);
                 return;
             }
-            var locations = new List<(JsonArray Blocks, string Conversation)>() { (workspace.Chat.GetArray("blocks"), "") };
+            var locations = new List<(IList<JsonNode?> Blocks, string Conversation)>() { (workspace.StoredBlocks, "") };
             if (presetConversation is not null) locations.Add((presetConversation.Blocks, ""));
             if (ensemble is { } group)
                 foreach (var conversation in group.List())

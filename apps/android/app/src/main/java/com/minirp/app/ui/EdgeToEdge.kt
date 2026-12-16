@@ -1,0 +1,59 @@
+package com.minirp.app.ui
+
+import android.os.Build
+import android.view.WindowManager.LayoutParams
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+
+// A dialog owns another Android window. A composition-local override lets layout
+// tests apply the same synthetic cutout and keyboard to both windows.
+internal val LocalAppSafeInsetsOverride = compositionLocalOf<WindowInsets?> { null }
+
+// Compose consumes the per-side maximum once, including the animated IME.
+internal val appSafeInsets: WindowInsets
+    @Composable get() = LocalAppSafeInsetsOverride.current
+        ?: safeInsets(WindowInsets.safeDrawing, WindowInsets.mandatorySystemGestures)
+
+internal fun safeInsets(drawing: WindowInsets, gestures: WindowInsets) = drawing.union(gestures)
+
+@Suppress("DEPRECATION")
+@Composable
+internal fun EdgeToEdgeDialogWindow(dark: Boolean = miniRPDarkTheme()) {
+    val view = LocalView.current
+    DisposableEffect(view, dark) {
+        (view.parent as? DialogWindowProvider)?.window?.let { window ->
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.setWindowAnimations(0)
+            window.setDimAmount(0f)
+            window.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            if (Build.VERSION.SDK_INT >= 28) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                        LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    else LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                window.decorView.isForceDarkAllowed = false
+                window.isNavigationBarContrastEnforced = false
+            }
+            if (Build.VERSION.SDK_INT < 35) {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+        onDispose {}
+    }
+}

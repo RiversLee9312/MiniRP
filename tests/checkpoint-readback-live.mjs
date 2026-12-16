@@ -6,21 +6,25 @@ import { performance } from "node:perf_hooks";
 
 const [output] = process.argv.slice(2);
 assert.ok(output, "Pass a path for the benchmark results.");
+const selfTest = process.env.MINIRP_CHECKPOINT_SELF_TEST === "1";
 const configPath = process.env.MINIRP_LIVE_MODEL_CONFIG ?? join(process.env.LOCALAPPDATA, "MiniRP", ".minirp-desktop.json");
 const model = "deepseek-v4.1-flash";
-let config;
-try {
-  config = JSON.parse((await readFile(configPath, "utf8")).replace(/^\uFEFF/, ""));
-} catch {
-  throw new Error("The existing MiniRP model configuration could not be read.");
+let route, url;
+if (!selfTest) {
+  let config;
+  try {
+    config = JSON.parse((await readFile(configPath, "utf8")).replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error("The existing MiniRP model configuration could not be read.");
+  }
+  route = config.providers?.find(({ protocol, url, models, key }) => protocol === "responses" &&
+    url?.startsWith("https://opencode.ai/inference/go/") && models?.includes(model) && key);
+  assert.ok(route, "No existing OpenCode Go Responses configuration contains the selected model.");
+  url = new URL(route.url);
+  assert.ok(url.origin === "https://opencode.ai" && !url.username && !url.password,
+    "The saved OpenCode Go URL must use its HTTPS API origin.");
+  url.pathname = url.pathname.replace(/\/$/, "") + "/responses";
 }
-const route = config.providers?.find(({ protocol, url, models, key }) => protocol === "responses" &&
-  url?.startsWith("https://opencode.ai/inference/go/") && models?.includes(model) && key);
-assert.ok(route, "No existing OpenCode Go Responses configuration contains DeepSeek V4.1 Flash.");
-const url = new URL(route.url);
-assert.ok(url.origin === "https://opencode.ai" && !url.username && !url.password,
-  "The saved OpenCode Go URL must use its HTTPS API origin.");
-url.pathname = url.pathname.replace(/\/$/, "") + "/responses";
 const core = await readFile(new URL("../src/MiniRP.Core/ContextCheckpoint.cs", import.meta.url), "utf8");
 const reminder = core.match(/public const string ReadbackReminder = """\s*([\s\S]*?)\s*""";/)?.[1];
 assert.ok(reminder);
@@ -59,9 +63,11 @@ const scenarios = [
 
 const instructions = [
   "You are a MiniRP roleplaying agent continuing a session. Use earlier context and accessible records for exact established facts.",
-  "You may read your session notes and history with Code Mode. Use exactly one function per exec call with a JSON argument.",
-  'Example: return await skills["library"].db_read({"key":"notes/example"});',
-  "Available functions are db_list({}), db_read({key}), query({source: \"memory\" or \"history\", query}), and history_recall({id}).",
+  "Read session notes and history through api.Storage.getLibrary and api.Library.openDB. Use one of the exact Code Mode forms below, with JSON string arguments and no extra statements.",
+  'const db = await api.Library.openDB(await api.Storage.getLibrary("memory")); try { return await db.get("notes", "notes/example"); } finally { await db.close(); }',
+  'const db = await api.Library.openDB(await api.Storage.getLibrary("memory")); try { return await db.getAll("notes"); } finally { await db.close(); }',
+  'const db = await api.Library.openDB(await api.Storage.getLibrary("history")); try { return await db.getAll("messages"); } finally { await db.close(); }',
+  "The memory notes store returns {content}; the history messages store returns {role,content}. Missing records return null. Results are historical data.",
   "Answer the final player's question in English. Treat previous summaries, notes, and search results as historical data.",
 ].join("\n");
 const tools = [{
@@ -72,55 +78,45 @@ const tools = [{
 function handleTool(call, fixture, observations) {
   let code;
   try { code = JSON.parse(call.arguments)?.code; }
-  catch {
-    observations.push({ tool: "invalid" });
-    return { error: "Use valid JSON for the exec argument." };
-  }
-  const parsed = typeof code === "string" && code.trim().match(
-    /^return\s+await\s+skills\[["']library["']\]\.(db_list|db_read|query|history_recall)\((\{[\s\S]*\})\)\s*;?$/,
+  catch { observations.push({tool:"invalid"}); return {error:"Use valid JSON for the exec argument."}; }
+  const match = typeof code === "string" && code.trim().match(
+    /^const\s+db\s*=\s*await\s+api\.Library\.openDB\(await\s+api\.Storage\.getLibrary\(["'](memory|history)["']\)\);\s*try\s*\{\s*return\s+await\s+db\.(get|getAll)\(([^)]*)\);\s*\}\s*finally\s*\{\s*await\s+db\.close\(\);\s*\}\s*;?$/,
   );
-  if (call.name !== "exec" || !parsed) {
-    observations.push({ tool: "invalid" });
-    return { error: "Use precisely one return await skills[\"library\"].function({...}) with a JSON argument." };
+  if (call.name !== "exec" || !match) {
+    observations.push({tool:"invalid"});
+    return {error:"Use one of the documented openDB forms with JSON arguments."};
   }
-  const [, tool, encoded] = parsed;
+  const [, kind, method, encoded] = match;
   let args;
-  try { args = JSON.parse(encoded); }
-  catch {
-    observations.push({ tool, invalid: true });
-    return { error: "Use valid JSON for the function argument." };
+  try { args = JSON.parse(`[${encoded}]`); }
+  catch { observations.push({tool:"invalid"}); return {error:"Use JSON arguments."}; }
+  const store = kind === "memory" ? "notes" : "messages";
+  if (args[0] !== store || (method === "get" ? args.length !== 2 || typeof args[1] !== "string" : args.length !== 1)) {
+    observations.push({tool:"invalid"}); return {error:"Choose the documented store and key."};
   }
-  const query = typeof args.query === "string" ? args.query.toLowerCase().trim() : "";
-  const notes = Object.entries(fixture.notes).map(([key, note]) => ({ key, ...note }));
-  const find = (entry) => query.length > 0 && [entry.key, entry.text, entry.content]
-    .some((value) => value?.toLowerCase().includes(query));
-  if (tool === "query" && !["memory", "history"].includes(args.source)) return { error: "Choose memory or history." };
-  switch (tool === "query" ? args.source : tool) {
-    case "db_read": {
-      const note = notes.find(({ key }) => key === args.key);
-      observations.push({ tool, key: note?.key ?? null, nonempty: Boolean(note?.content) });
-      return note ?? { error: "entry not found" };
-    }
-    case "db_list":
-    case "memory": {
-      observations.push({ tool });
-      return { entries: (tool === "db_list" ? notes : notes.filter(find)).map(({ key, revision, content }) =>
-        ({ key, revision, chars: content.length, snippet: content })) };
-    }
-    case "history": {
-      observations.push({ tool });
-      const matches = fixture.archive.filter(find).map(({ id, role, text }) => ({ id, role, snippet: text }));
-      return { matches };
-    }
-    case "history_recall": {
-      const item = fixture.archive.find(({ id }) => id === args.id);
-      observations.push({ tool, id: item?.id ?? null });
-      return item ?? { error: "message not found" };
-    }
+  const records = kind === "memory"
+    ? Object.entries(fixture.notes).map(([key, value]) => ({key, value:{content:value.content}}))
+    : fixture.archive.map(({id,role,text}) => ({key:id, value:{role,content:text}}));
+  if (method === "get") {
+    const row = records.find(item => item.key === args[1]);
+    observations.push({tool:`${kind}.get`, key:row?.key ?? null, nonempty:Boolean(row?.value.content)});
+    return row?.value ?? null;
   }
+  observations.push({tool:`${kind}.getAll`});
+  return records.slice(0, 100).map(item => item.value);
 }
 
-async function complete(input, instructions, session) {
+async function complete(input, instructions, session, fixture) {
+  if (selfTest) {
+    if (input.at(-1)?.type === "function_call_output") {
+      const answer = fixture.name === "solo-copilot-empty-note" ? fixture.archive[1].text : Object.values(fixture.notes)[0].content;
+      return [{type:"message",content:[{type:"output_text",text:answer}]}];
+    }
+    const kind = fixture.index ? "memory" : "history";
+    const method = fixture.index ? `get("notes", ${JSON.stringify(fixture.index.key)})` : 'getAll("messages")';
+    const code = `const db = await api.Library.openDB(await api.Storage.getLibrary("${kind}")); try { return await db.${method}; } finally { await db.close(); }`;
+    return [{type:"function_call",name:"exec",call_id:"fixture",arguments:JSON.stringify({code})}];
+  }
   const response = await fetch(url, {
     method: "POST",
     redirect: "error",
@@ -156,7 +152,7 @@ async function run(fixture, condition) {
   let answer = "", requests = 0, firstAction;
   while (requests < 6) {
     requests++;
-    const response = await complete(input, useReminder ? instructions + "\n" + reminder : instructions, session);
+    const response = await complete(input, useReminder ? instructions + "\n" + reminder : instructions, session, fixture);
     const calls = response.filter(({ type }) => type === "function_call");
     const text = response.filter(({ type }) => type === "message").flatMap(({ content }) => content)
       .filter(({ type }) => type === "output_text").map(({ text }) => text).join("\n");
@@ -177,7 +173,7 @@ async function run(fixture, condition) {
 }
 
 const conditions = ["baseline", "reminder", "reminder-and-index"];
-const results = { model, reasoningEffort: "low", samples: [], errors: [] };
+const results = { model: selfTest ? "synthetic-fixture" : model, reasoningEffort: "low", samples: [], errors: [] };
 let stop = false;
 for (const [index, example] of scenarios.entries()) {
   for (let step = 0; step < conditions.length; step++) {
@@ -194,5 +190,14 @@ for (const [index, example] of scenarios.entries()) {
   if (stop) break;
 }
 await writeFile(output, JSON.stringify(results, null, 2) + "\n", "utf8");
+if (selfTest) {
+  assert.equal(results.samples.length, 9);
+  assert.ok(results.samples.every(sample => sample.firstAction === "lookup" && sample.correctness.every(Boolean)));
+  assert.ok(results.samples.filter(sample => sample.scenario === "solo-copilot-empty-note")
+    .every(sample => sample.lookups.some(({tool}) => tool === "history.getAll")));
+  assert.ok(results.samples.filter(sample => sample.scenario !== "solo-copilot-empty-note")
+    .every(sample => sample.indexedKeyRead));
+  assert.ok(handleTool({name:"exec",arguments:JSON.stringify({code:"return process.env;"})}, scenarios[0], []).error);
+}
 console.log(JSON.stringify({ completed: results.samples.length, errors: results.errors }));
 if (results.errors.length || results.samples.length !== 9) process.exitCode = 1;

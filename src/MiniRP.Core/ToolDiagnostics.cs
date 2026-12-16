@@ -14,32 +14,14 @@ internal sealed class ToolFailure(string message, string code, string phase, str
 
 internal static class ToolDiagnostics
 {
-    internal static JsonNode? ParsePayload(string json)
-    {
-        var value = JsonNode.Parse(json);
-        // Materialize all dictionaries before display or execution. JsonDocument's duplicate
-        // validator initializes a cryptographic hash seed through OpenSSL on Linux-bionic.
-        try { ValidateProperties(value); }
-        catch (ArgumentException error) { throw new JsonException("JSON properties must have unique names within each object.", error); }
-        return value;
-    }
-
-    private static void ValidateProperties(JsonNode? value)
-    {
-        if (value is JsonObject obj)
-            foreach (var property in obj) ValidateProperties(property.Value);
-        else if (value is JsonArray array)
-            foreach (var item in array) ValidateProperties(item);
-    }
-
-    internal static JsonObject ReadArguments(string arguments)
+    internal static JsonObject ReadArguments(string arguments, bool allowNull = true)
     {
         try
         {
-            return ParsePayload(arguments) switch
+            return StrictJson.Parse(arguments) switch
             {
                 JsonObject value => value,
-                null => new(),
+                null when allowNull => new(),
                 _ => throw new ToolFailure("Tool arguments must be a JSON object.", "invalid_arguments", "arguments",
                     "Send an object with the fields in the tool definition."),
             };
@@ -100,16 +82,16 @@ internal static class ToolDiagnostics
         return result;
     }
 
-    internal static JsonNode? AnnotateResult(string tool, string? skill, JsonNode? value)
+    internal static JsonNode? AnnotateResult(string tool, string? skill, JsonNode? value, SkillResult kind)
     {
-        if (value is not JsonObject result) return value;
-        if (tool == "plugin_publish" && result["verification"] is JsonObject verification &&
+        if (kind == SkillResult.Contract || value is not JsonObject result) return value;
+        if (kind == SkillResult.Verification && result["verification"] is JsonObject verification &&
             verification.GetString("error").Length > 0 &&
             !verification.ContainsKey("diagnostic"))
             verification["diagnostic"] = Describe(tool, skill, "verification_failed", "post_install",
-                "The plugin is installed. Inspect the verification error before retrying with plugin_verify.");
+                "The plugin is installed. Inspect the verification error before retrying with pluginVerify.");
         if (result.ContainsKey("diagnostic")) return result;
-        if (tool == "plugin_card_preview" &&
+        if (kind == SkillResult.CardPreview &&
             (!result.GetBoolean("available", true) || !result.GetBoolean("rendered", true)))
         {
             var available = result.GetBoolean("available", true);
@@ -117,10 +99,10 @@ internal static class ToolDiagnostics
                 available ? "Read the renderer diagnostics and re-run the same card fixture after correcting the input." :
                     "Run the card preview on a platform with an Android OpenUI renderer.");
         }
-        else if (tool is ("shell" or "curl" or "ffmpeg" or "ffprobe") && result.ContainsKey("exit_code") && result.GetInt32("exit_code") != 0)
+        else if (kind is (SkillResult.Command or SkillResult.Shell) && (result.ContainsKey("exitCode") || result.ContainsKey("exit_code")) && result.GetInt32("exitCode", result.GetInt32("exit_code")) != 0)
             result["diagnostic"] = Describe(tool, skill, "command_failed", "execution",
-                tool == "shell" ? "Read the command output before retrying." : "Read the reported error and output before retrying.",
-                new() { ["exit_code"] = result.GetInt32("exit_code") });
+                kind == SkillResult.Shell ? "Read the command output before retrying." : "Read the reported error and output before retrying.",
+                new() { ["exit_code"] = result.GetInt32("exitCode", result.GetInt32("exit_code")) });
         else if (result.GetString("error").Length > 0)
             result["diagnostic"] = Describe(tool, skill, result.GetString("code", "tool_reported_error"), "execution",
                 "Check the specific failure in the tool result before retrying.");

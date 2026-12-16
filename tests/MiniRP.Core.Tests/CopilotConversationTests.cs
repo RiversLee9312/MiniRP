@@ -106,7 +106,7 @@ public sealed class CopilotConversationTests
                     Process(engine, item, scripts, timeout.Token);
                     events.Add(item);
                 }
-                else if (Offers(item, "room_progress")) CompletePreparation(engine, item);
+                else if (Offers(item, "roomProgress")) CompletePreparation(engine, item);
                 else events.Add(item);
             }
         }
@@ -150,11 +150,11 @@ public sealed class CopilotConversationTests
             { ["op"] = "set_room_paused", ["preset"] = preset, ["chat"] = room, ["paused"] = paused });
         if (copilotEnabled)
         {
-            var copilotRequest = await Next("http_request", item => Offers(item, "update_copilot_status"));
+            var copilotRequest = await Next("http_request", item => Offers(item, "updateCopilotStatus"));
             await NoIdleRequest();
             Reply(engine, copilotRequest, "");
             var first = await Next("http_request", item => Has(item, firstNotice));
-            Assert.IsTrue(Offers(first, "inspect_world"), "The notification belongs to EnvAgent.");
+            Assert.IsTrue(HasSkill(first, "world-state"), "The notification belongs to EnvAgent.");
 
             // Let the first reminder finish quietly while playback is paused.
             Pause(true);
@@ -174,7 +174,7 @@ public sealed class CopilotConversationTests
         if (copilotEnabled)
         {
             var recovery = await Next("http_request", item => Has(item, followUp));
-            Assert.IsTrue(Offers(recovery, "inspect_world"));
+            Assert.IsTrue(HasSkill(recovery, "world-state"));
             await Silence(recovery);
         }
         await NoIdleRequest();
@@ -216,7 +216,7 @@ public sealed class CopilotConversationTests
                     switch (item.GetString("kind"))
                     {
                         case "plugin_script" or "plugin_isolate_close": Process(engine, item, scripts, timeout.Token); break;
-                        case "http_request" when Offers(item, "room_progress"): CompletePreparation(engine, item); break;
+                        case "http_request" when Offers(item, "roomProgress"): CompletePreparation(engine, item); break;
                         default: events.Add(item); break;
                     }
                 }
@@ -236,7 +236,7 @@ public sealed class CopilotConversationTests
         await Next("copilot_state", item => item.GetBoolean("enabled"));
         engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset,
             ["text"] = "Tell Ada alone. Keep the shared scene out of it." });
-        Task<JsonObject> Copilot() => Next("http_request", item => Offers(item, "update_copilot_status"));
+        Task<JsonObject> Copilot() => Next("http_request", item => Offers(item, "updateCopilotStatus"));
         JsonObject ToolResult(JsonObject request) => JsonValues.ParseObject(JsonValues.ParseObject(request.GetString("body"))
             .GetArray("messages").Last(item => item.GetString("role") == "tool").GetString("content"));
         void Send(JsonObject request, string text, string audience, string? to = "ada")
@@ -245,15 +245,15 @@ public sealed class CopilotConversationTests
             if (to is not null) args["to"] = to;
             ReplyTool(engine, request, CodeMode.Name, new()
             {
-                ["code"] = "try { return await skills.communications.chat_send(" + JsonValues.Serialize(args) +
+                ["code"] = "try { return await api.Communications.chatSend(" + JsonValues.Serialize(args) +
                     "); } catch (error) { return error.toolResult; }"
             });
         }
         var turn = await Copilot();
         var response = CopilotResponseId(turn);
-        ReplyTool(engine, turn, "update_copilot_status", new() { ["response_id"] = response, ["text"] = "I’ll check the private route." });
+        ReplyTool(engine, turn, "updateCopilotStatus", new() { ["responseId"] = response, ["text"] = "I’ll check the private route." });
         ReplyTool(engine, await Copilot(), CodeMode.Name, new() { ["code"] = """
-            try { return await skills.communications.chat_send({ audience: "private", to: "ada", text: null }); }
+            try { return await api.Communications.chatSend({ audience: "private", to: "ada", text: null }); }
             catch (error) { return error.toolResult; }
             """ });
         var invalid = await Copilot();
@@ -264,7 +264,7 @@ public sealed class CopilotConversationTests
         // A private route does not depend on a public scene identifier.
         var privateRequest = JsonValues.Serialize(new JsonObject { ["text"] = delivered, ["audience"] = "private", ["to"] = "ada" });
         ReplyTool(engine, rejected, CodeMode.Name, new() { ["code"] =
-            "try { return await skills.communications.chat_send(" + privateRequest + "); } catch (error) { return error.toolResult; }" });
+            "try { return await api.Communications.chatSend(" + privateRequest + "); } catch (error) { return error.toolResult; }" });
         var retry = await Copilot();
         var outcome = ToolResult(retry);
         Assert.AreEqual(privateRoute, outcome.GetBoolean("sent"));
@@ -336,8 +336,8 @@ public sealed class CopilotConversationTests
                         Assert.Fail(item.GetString("message"));
                     if (item.GetString("kind") == "http_request")
                     {
-                        if (Offers(item, "ask_question") || Offers(item, "ready_for_copilot")) events.Add(item);
-                        else if (Offers(item, "room_progress")) CompletePreparation(engine, item);
+                        if (Offers(item, "askQuestion") || Offers(item, "readyForCopilot")) events.Add(item);
+                        else if (Offers(item, "roomProgress")) CompletePreparation(engine, item);
                         else Reply(engine, item, "");
                     }
                     else if (item.GetString("kind") is "plugin_script" or "plugin_isolate_close")
@@ -365,13 +365,13 @@ public sealed class CopilotConversationTests
         void Dispatch(string op, string request, string conversation = "") => engine.Dispatch(new()
             { ["op"] = op, ["request"] = request, ["chat"] = room, ["preset"] = preset, ["conversation"] = conversation });
         Task<JsonObject> Selection(string request) => Next("ensemble_chat_loaded", item => item.GetString("request") == request);
-        Task<JsonObject> Model() => Next("http_request", item => Offers(item, "ask_question"));
+        Task<JsonObject> Model() => Next("http_request", item => Offers(item, "askQuestion"));
         async Task ConfirmReadiness(string id, string? message = null, bool omitBrynConfirmation = false)
         {
-            Task<JsonObject> Character(string name) => Next("http_request", item => Offers(item, "ready_for_copilot") &&
-                item.GetString("body").Contains("barrier_id " + id, StringComparison.Ordinal) &&
+            Task<JsonObject> Character(string name) => Next("http_request", item => Offers(item, "readyForCopilot") &&
+                item.GetString("body").Contains("barrierId " + id, StringComparison.Ordinal) &&
                 item.GetString("body").Contains("Your character is " + name + ".", StringComparison.Ordinal));
-            ReplyTool(engine, await Character("Ada"), "ready_for_copilot", new() { ["barrier_id"] = id });
+            ReplyTool(engine, await Character("Ada"), "readyForCopilot", new() { ["barrierId"] = id });
             var bryn = await Character("Bryn");
             bool WaitingOnlyForBryn()
             {
@@ -383,23 +383,23 @@ public sealed class CopilotConversationTests
                     return barrier.GetString("id") == id && pending.Count == 1 && JsonValues.GetText(pending[0]) == "bryn";
                 }
             }
-            var confirmed = await Next("tool_end", item => item.GetString("name") == "ready_for_copilot" && WaitingOnlyForBryn());
+            var confirmed = await Next("tool_end", item => item.GetString("name") == "readyForCopilot" && WaitingOnlyForBryn());
             StringAssert.Contains(confirmed.GetString("text"), "\"ready\":true");
-            Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "ask_question")),
+            Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "askQuestion")),
                 "Copilot must wait for the second character after the first character confirms.");
             if (omitBrynConfirmation)
             {
                 Reply(engine, bryn, "");
                 bryn = await Character("Bryn");
-                Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "ask_question")),
+                Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "askQuestion")),
                     "Finishing without the readiness tool must request another confirmation without releasing Copilot.");
             }
             if (message is not null)
             {
-                ReplyTool(engine, bryn, "send_message", new() { ["to"] = "navigator", ["text"] = message });
+                ReplyTool(engine, bryn, "sendMessage", new() { ["to"] = "navigator", ["text"] = message });
                 bryn = await Character("Bryn");
             }
-            ReplyTool(engine, bryn, "ready_for_copilot", new() { ["barrier_id"] = id });
+            ReplyTool(engine, bryn, "readyForCopilot", new() { ["barrierId"] = id });
         }
         var first = await Model();
         StringAssert.Contains(first.GetString("body"), "Find the lost key.");
@@ -408,7 +408,7 @@ public sealed class CopilotConversationTests
 
         Dispatch("select_ensemble_chat", "spectate", bridge);
         Assert.IsFalse((await Selection("spectate")).GetBoolean("copilot_camera"));
-        ReplyTool(engine, first, "chat_join", new() { ["chat"] = lab, ["note"] = "I walk to the lab." });
+        ReplyTool(engine, first, "chatJoin", new() { ["chat"] = lab, ["note"] = "I walk to the lab." });
         var second = await Model();
         var focus = await Next("copilot_state", item => item.GetString("scene") == lab);
         Assert.AreEqual("Lab", focus.GetString("scene_name"));
@@ -426,13 +426,13 @@ public sealed class CopilotConversationTests
         engine.Dispatch(new() { ["op"] = "open_ensemble_dm", ["request"] = "debug", ["chat"] = room,
             ["preset"] = preset, ["participant"] = "ada" });
         Assert.AreEqual("ada", (await Selection("debug")).GetString("private_participant"));
-        ReplyTool(engine, second, "chat_join", new() { ["chat"] = bridge });
+        ReplyTool(engine, second, "chatJoin", new() { ["chat"] = bridge });
         var third = await Model();
         var moved = await Next("ensemble_chat_loaded", item => item.GetBoolean("copilot_camera") && item.GetString("conversation") == bridge);
         Assert.AreEqual(room, moved.GetString("chat"));
         Assert.IsTrue(moved.GetBoolean("copilot_refocus"));
         Assert.IsFalse(moved.ContainsKey("private_participant"));
-        ReplyTool(engine, third, "ask_question", new()
+        ReplyTool(engine, third, "askQuestion", new()
         {
             ["question"] = "How should we proceed?",
             ["options"] = JsonNode.Parse("""[{"label":"Ask the crew","description":"Check who saw the map."},{"label":"Open the cabinet"}]""")
@@ -460,33 +460,33 @@ public sealed class CopilotConversationTests
         steer["question"] = questionId;
         engine.Dispatch(steer);
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetBoolean("working") && !item.GetBoolean("response_started"));
-        Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "ask_question")));
+        Assert.IsFalse(events.Any(item => item.GetString("kind") == "http_request" && Offers(item, "askQuestion")));
         Pause(false);
         await Next("room_pause", item => !item.GetBoolean("paused"));
         var answer = await Model();
         StringAssert.Contains(answer.GetString("body"), "Search the lockers instead.");
-        StringAssert.Contains(answer.GetString("body"), "call resume_room");
+        StringAssert.Contains(answer.GetString("body"), "call resumeRoom");
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetBoolean("response_started"));
         const string acknowledgement = "I'll search the lockers first.";
         var responseId = CopilotResponseId(answer);
         StringAssert.Contains(answer.GetString("body"), "brief, specific acknowledgment");
         foreach (var update in new[] { "Got it, the lockers.", "I'm checking the locker numbers." })
         {
-            ReplyTool(engine, answer, "update_copilot_status", new()
-                { ["style"] = "compact", ["text"] = update, ["response_id"] = responseId });
+            ReplyTool(engine, answer, "updateCopilotStatus", new()
+                { ["text"] = update, ["responseId"] = responseId });
             var progress = await Next("copilot_state", item => item.GetString("status") == update);
-            Assert.AreEqual("compact", progress.GetString("status_style"));
+            Assert.AreEqual("temporary", progress.GetString("status_style"));
             Assert.IsTrue(progress.GetBoolean("awaiting_status"));
             Assert.IsTrue(progress.GetBoolean("response_acknowledged"));
             Assert.IsFalse(progress.GetBoolean("waiting_for_characters"));
             answer = await Model();
         }
-        ReplyTool(engine, answer, "update_copilot_status", new() { ["text"] = acknowledgement, ["style"] = "full", ["response_id"] = responseId });
+        ReplyTool(engine, answer, "updateCopilotStatus", new() { ["style"] = "detailed", ["text"] = acknowledgement, ["responseId"] = responseId });
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("status") == acknowledgement);
         var inFlight = await Model();
         Pause(true);
         await Next("room_pause", item => item.GetBoolean("paused"));
-        ReplyTool(engine, inFlight, "chat_send", new() { ["chat"] = bridge, ["text"] = "I search the lockers.", ["audience"] = "scene" });
+        ReplyTool(engine, inFlight, "chatSend", new() { ["chat"] = bridge, ["text"] = "I search the lockers.", ["audience"] = "scene" });
         Assert.IsTrue(engine.Workspace.Pacing.PlayerPaused);
         Pause(false);
         await Next("room_pause", item => !item.GetBoolean("paused"));
@@ -494,7 +494,7 @@ public sealed class CopilotConversationTests
         var posted = await Next("ensemble_message", item => item.GetObject("item").GetString("content") == "I search the lockers.");
         Assert.AreEqual("navigator", posted.GetObject("item").GetString("participant"));
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("preview") == "I search the lockers.");
-        ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = responseId });
+        ReplyTool(engine, await Model(), "resumeRoom", new() { ["responseId"] = responseId });
         await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == acknowledgement);
         Assert.ThrowsExactly<InvalidOperationException>(() => engine.Dispatch(steer));
         Dispatch("copilot_history", "history");
@@ -505,12 +505,12 @@ public sealed class CopilotConversationTests
         var checkpoint = history.Single(row => row.GetObject("block").GetString("content") == "I search the lockers.");
         Assert.AreEqual(bridge, checkpoint.GetString("branch_conversation"));
         Assert.IsTrue(history.Any(row => row.GetString("kind") == "copilot_status" &&
-            row.GetString("style") == "full" && row.GetString("text") == acknowledgement));
+            row.GetString("style") == "detailed" && row.GetString("text") == acknowledgement));
         Assert.IsFalse(history.Any(row => row.GetObject("block").GetString("tool").Length > 0));
         engine.Dispatch(new() { ["op"] = "copilot_history", ["chat"] = room, ["preset"] = preset, ["trace"] = true });
         var trace = (await Next("copilot_history")).GetArray("items");
-        Assert.IsTrue(trace.Any(row => row.GetObject("block").GetString("tool") == "ask_question"));
-        Assert.IsTrue(trace.Any(row => row.GetObject("block").GetString("tool") == "update_copilot_status"));
+        Assert.IsTrue(trace.Any(row => row.GetObject("block").GetString("tool") == "askQuestion"));
+        Assert.IsTrue(trace.Any(row => row.GetObject("block").GetString("tool") == "updateCopilotStatus"));
         Assert.AreEqual(bridge, trace.Single(row => row.GetString("id") == checkpoint.GetString("id"))
             .GetString("branch_conversation"));
 
@@ -530,27 +530,27 @@ public sealed class CopilotConversationTests
         StringAssert.Contains(next.GetString("body"), "Keep the lockers open for the crew.");
         var steerId = CopilotResponseId(next);
         Assert.AreNotEqual(responseId, steerId);
-        ReplyTool(engine, next, "update_copilot_status", new() { ["text"] = "I'll ask the crew.", ["response_id"] = steerId });
-        ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = responseId });
-        ReplyTool(engine, await Model(), "chat_send", new() { ["chat"] = bridge, ["text"] = "Who has the key?", ["audience"] = "scene" });
+        ReplyTool(engine, next, "updateCopilotStatus", new() { ["text"] = "I'll ask the crew.", ["responseId"] = steerId });
+        ReplyTool(engine, await Model(), "resumeRoom", new() { ["responseId"] = responseId });
+        ReplyTool(engine, await Model(), "chatSend", new() { ["chat"] = bridge, ["text"] = "Who has the key?", ["audience"] = "scene" });
         await Next("ensemble_message", item => item.GetObject("item").GetString("content") == "Who has the key?");
         await Next("copilot_state", item => item.GetBoolean("awaiting_status") && item.GetString("preview") == "Who has the key?");
-        ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = steerId });
+        ReplyTool(engine, await Model(), "resumeRoom", new() { ["responseId"] = steerId });
         await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == "I'll ask the crew.");
         steer["text"] = "Ask me to choose whom to question.";
         engine.Dispatch(steer);
         await ConfirmReadiness(steerId);
         var nextSteer = await Model();
         var nextSteerId = CopilotResponseId(nextSteer);
-        ReplyTool(engine, nextSteer, "update_copilot_status", new() { ["text"] = "I'll offer you a choice.", ["response_id"] = nextSteerId });
-        ReplyTool(engine, await Model(), "resume_room", new() { ["response_id"] = nextSteerId });
+        ReplyTool(engine, nextSteer, "updateCopilotStatus", new() { ["text"] = "I'll offer you a choice.", ["responseId"] = nextSteerId });
+        ReplyTool(engine, await Model(), "resumeRoom", new() { ["responseId"] = nextSteerId });
         await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == "I'll offer you a choice.");
         // A subsequent autonomous turn may ask a new question once the response pause ends.
         const string crewCue = "Ask which crew member should be questioned.";
         await ConfirmReadiness(nextSteerId, crewCue);
         var questionTurn = await Model();
         StringAssert.Contains(questionTurn.GetString("body"), crewCue);
-        ReplyTool(engine, questionTurn, "ask_question", new()
+        ReplyTool(engine, questionTurn, "askQuestion", new()
         {
             ["question"] = "Whom should we ask?",
             ["options"] = JsonNode.Parse("""[{"label":"Ask Ada"},{"label":"Ask Bryn"}]""")
@@ -571,7 +571,7 @@ public sealed class CopilotConversationTests
         selected = redirected;
         Reply(engine, selected, "I'll ask Bryn.");
         var completed = await Next("copilot_state", item => !item.GetBoolean("awaiting_status") && item.GetString("status") == "I'll ask Bryn.");
-        Assert.AreEqual("full", completed.GetString("status_style"));
+        Assert.AreEqual("detailed", completed.GetString("status_style"));
         Assert.IsFalse(completed.GetBoolean("waiting_for_characters"), "A private reply without a Room action must release the response without waking the characters.");
         using var replyTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await engine.Workspace.Pacing.WaitForRoom(replyTimeout.Token);
@@ -626,9 +626,9 @@ public sealed class CopilotConversationTests
         {
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
-                if (item.GetString("kind") == "http_request" && Offers(item, "ask_question")) model = item;
+                if (item.GetString("kind") == "http_request" && Offers(item, "askQuestion")) model = item;
                 else if (item.GetString("kind") == "http_request" &&
-                    (Offers(item, "confirm_chat_agent_stopped") || Offers(item, "confirm_chat_agent_enabled"))) continue;
+                    (Offers(item, "confirmChatAgentStopped") || Offers(item, "confirmChatAgentEnabled"))) continue;
                 else Process(engine, item, scripts, timeout.Token);
             }
             if (model is null) await Task.Delay(8, timeout.Token);
@@ -667,8 +667,8 @@ public sealed class CopilotConversationTests
             {
                 foreach (var item in engine.Poll().OfType<JsonObject>())
                     if (item.GetString("kind") is "plugin_script" or "plugin_isolate_close") Process(engine, item, scripts, timeout.Token);
-                    else if (item.GetString("kind") == "http_request" && Offers(item, "room_progress")) CompletePreparation(engine, item);
-                    else if (item.GetString("kind") == "http_request" && Offers(item, "disable_chat_agent") &&
+                    else if (item.GetString("kind") == "http_request" && Offers(item, "roomProgress")) CompletePreparation(engine, item);
+                    else if (item.GetString("kind") == "http_request" && Offers(item, "disableChatAgent") &&
                         !item.GetString("body").Contains(disableBryn, StringComparison.Ordinal)) Reply(engine, item, "");
                     else events.Add(item);
                 var index = events.FindIndex(item => item.GetString("kind") == kind && (match is null || match(item)));
@@ -688,42 +688,42 @@ public sealed class CopilotConversationTests
         await Take("loaded");
         await Take("copilot_state", item => item.GetBoolean("enabled"));
         Input("Check the room.");
-        var first = await Model("update_copilot_status", "Check the room.");
+        var first = await Model("updateCopilotStatus", "Check the room.");
         var response = CopilotResponseId(first);
-        ReplyTool(engine, first, "update_copilot_status", new() { ["response_id"] = response, ["text"] = "Ready." });
-        ReplyTool(engine, await Model("resume_room"), "resume_room", new() { ["response_id"] = response });
+        ReplyTool(engine, first, "updateCopilotStatus", new() { ["responseId"] = response, ["text"] = "Ready." });
+        ReplyTool(engine, await Model("resumeRoom"), "resumeRoom", new() { ["responseId"] = response });
         await Take("copilot_state", item => item.GetBoolean("waiting_for_characters"));
         lock (engine.Workspace.RoomGate)
             CollectionAssert.AreEqual(new[] { "bryn" }, engine.Workspace.Chat.GetObject("_copilot").GetObject("readiness")
                 .GetArray("pending").Select(item => JsonValues.GetText(item)).ToArray());
-        await Model("ready_for_copilot", "Your character is Bryn.");
+        await Model("readyForCopilot", "Your character is Bryn.");
         Input("Keep going.");
         await Take("copilot_state", item => item.GetBoolean("response_queued") && item.GetBoolean("waiting_for_characters"));
 
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["chat"] = room, ["preset"] = preset, ["text"] = disableBryn });
-        ReplyTool(engine, await Model("disable_chat_agent", disableBryn), "disable_chat_agent", new() { ["participant"] = "bryn" });
-        await Take("tool_end", item => item.GetString("name") == "disable_chat_agent");
+        ReplyTool(engine, await Model("disableChatAgent", disableBryn), "disableChatAgent", new() { ["participant"] = "bryn" });
+        await Take("tool_end", item => item.GetString("name") == "disableChatAgent");
         lock (engine.Workspace.RoomGate)
         {
             var chat = engine.Workspace.Chat;
             Assert.AreEqual("stopping", chat.GetObject("ensemble").GetObject("character_lifecycle").GetObject("bryn").GetString("state"));
             Assert.IsNull(chat.GetObject("_copilot")["readiness"], "Copilot must resume before Bryn confirms the shutdown.");
         }
-        var queued = await Model("update_copilot_status", "Keep going.");
+        var queued = await Model("updateCopilotStatus", "Keep going.");
         var queuedId = CopilotResponseId(queued);
         Assert.AreNotEqual(response, queuedId);
         // The second promise must wait for the full reveal, then commit in this same exec.
         ReplyTool(engine, queued, CodeMode.Name, new() { ["code"] = $$"""
-            const room = skills["ensemble-chats"];
-            const response_id = "{{queuedId}}";
-            await room.update_copilot_status({ response_id, text: "Ready to go.", style: "full" });
-            await room.update_copilot_status({ response_id, text: "Moving on.", style: "compact" });
-            return await room.resume_room({ response_id });
+            const room = (await api.Skills.open('EnsembleChats'));
+            const responseId = "{{queuedId}}";
+            await room.updateCopilotStatus({ responseId, text: "Ready to go." });
+            await room.updateCopilotStatus({ responseId, style: "detailed", text: "Moving on." });
+            return await room.resumeRoom({ responseId });
             """ });
         var firstStatus = await Take("copilot_state", item => item.GetString("status") == "Ready to go.");
-        Assert.AreEqual("full", firstStatus.GetString("status_style"));
+        Assert.AreEqual("temporary", firstStatus.GetString("status_style"));
         var noWait = await Take("copilot_state", item => item.GetString("status") == "Moving on." && !item.GetBoolean("awaiting_status"));
-        Assert.AreEqual("compact", noWait.GetString("status_style"));
+        Assert.AreEqual("detailed", noWait.GetString("status_style"));
         Assert.IsFalse(noWait.GetBoolean("waiting_for_characters"));
     }
 
@@ -748,7 +748,7 @@ public sealed class CopilotConversationTests
         JsonObject chat;
         if (afterPublicPost)
         {
-            ReplyTool(engine, copilot, "chat_send", new() { ["chat"] = engine.Workspace.ChatId, ["text"] = "Public post." });
+            ReplyTool(engine, copilot, "chatSend", new() { ["chat"] = engine.Workspace.ChatId, ["text"] = "Public post." });
             chat = await NextModel(engine, scripts);
             StringAssert.Contains(chat.GetString("body"), "Public post.");
             // Deliver during the tool round-trip, before the next model request reads the inbox.
@@ -763,9 +763,9 @@ public sealed class CopilotConversationTests
         }
         else
         {
-            ReplyTool(engine, copilot, "send_message", new() { ["to"] = "ChatAgent", ["text"] = "Private note." });
+            ReplyTool(engine, copilot, "sendMessage", new() { ["to"] = "ChatAgent", ["text"] = "Private note." });
             var requests = await NextModels(engine, scripts, 2);
-            chat = requests.Single(request => !Offers(request, "update_copilot_status"));
+            chat = requests.Single(request => !Offers(request, "updateCopilotStatus"));
             Reply(engine, requests.Single(request => request != chat), "");
         }
         StringAssert.Contains(chat.GetString("body"), "Private note.");
@@ -774,8 +774,8 @@ public sealed class CopilotConversationTests
         {
             ReplyTool(engine, chat, "search", new() { ["query"] = "Private research" });
             var research = await NextModel(engine, scripts, events.Add);
-            Assert.IsTrue(Offers(research, "submit_search_results"));
-            ReplyTool(engine, research, "submit_search_results", new() { ["refs"] = new JsonArray() });
+            Assert.IsTrue(Offers(research, "submitSearchResults"));
+            ReplyTool(engine, research, "submitSearchResults", new() { ["refs"] = new JsonArray() });
             chat = await NextModel(engine, scripts, events.Add);
             using var delegated = MemoryDb.ReadOnly(SessionFiles.Conversation(engine.Workspace.ChatRoot, "search"));
             var query = AgentSession.ReadHistory(delegated).Single(item => item.GetString("role") == "user" &&
@@ -783,7 +783,7 @@ public sealed class CopilotConversationTests
             Assert.IsFalse(SessionHistory.IsVisible(query));
             Assert.IsFalse(delegated.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*'").Any());
         }
-        ReplyTool(engine, chat, "activate_skill", new() { ["names"] = new JsonArray("interactive-ui") });
+        ReplyTool(engine, chat, "activateSkill", new() { ["names"] = new JsonArray("interactive-ui") });
         chat = await NextModel(engine, scripts, events.Add);
         Reply(engine, chat, "Private acknowledgement.\n```openui-lang\nroot = Title(\"Private card\")\n```");
         await Until(engine, "completed", scripts, events.Add, item => item.GetString("agent") == "chat");
@@ -817,17 +817,17 @@ public sealed class CopilotConversationTests
         var events = new List<JsonObject>();
         var copilot = await NextModel(engine, scripts, events.Add);
         var room = events.Single(item => item.GetString("kind") == "loaded").GetObject("chat").GetString("id");
-        Assert.IsTrue(Offers(copilot, "ask_question"));
-        Assert.IsTrue(Offers(copilot, "update_copilot_status"));
+        Assert.IsTrue(Offers(copilot, "askQuestion"));
+        Assert.IsTrue(Offers(copilot, "updateCopilotStatus"));
         const string status = "I'll check the map before choosing a route.";
-        ReplyTool(engine, copilot, "update_copilot_status", new() { ["text"] = status });
+        ReplyTool(engine, copilot, "updateCopilotStatus", new() { ["text"] = status });
         copilot = await NextModel(engine, scripts, events.Add);
         Assert.IsTrue(events.Any(item => item.GetString("kind") == "copilot_state" &&
             item.GetString("status") == status && item.GetBoolean("working")));
-        ReplyTool(engine, copilot, "chat_send", new() { ["chat"] = room, ["text"] = "Can I see the map?" });
+        ReplyTool(engine, copilot, "chatSend", new() { ["chat"] = room, ["text"] = "Can I see the map?" });
         var ca = await NextModel(engine, scripts, events.Add);
-        Assert.IsFalse(Offers(ca, "ask_question"));
-        Assert.IsFalse(Offers(ca, "update_copilot_status"));
+        Assert.IsFalse(Offers(ca, "askQuestion"));
+        Assert.IsFalse(Offers(ca, "updateCopilotStatus"));
         StringAssert.Contains(ca.GetString("body"), "Can I see the map?");
         Assert.IsFalse(ca.GetString("body").Contains(status, StringComparison.Ordinal));
         Assert.AreEqual(1, events.Count(item => item.GetString("kind") == "user" && item.GetString("text") == "Can I see the map?"));
@@ -841,14 +841,14 @@ public sealed class CopilotConversationTests
             item.GetString("agent") == "ChatAgent").Select(item => item.GetString("text"))));
         Assert.AreEqual(1, engine.Workspace.Chat.GetArray("blocks").Count(block =>
             block.GetString("content") == "Here is the map."));
-        ReplyTool(engine, copilot, "ask_question", new()
+        ReplyTool(engine, copilot, "askQuestion", new()
         {
             ["question"] = "How should we proceed?",
             ["options"] = new JsonArray(new JsonObject { ["label"] = "Wait" }, new JsonObject { ["label"] = "Continue" })
         });
         JsonObject question;
         var pauseObserved = false;
-        bool IsPause(JsonObject item) => item.GetString("kind") == "http_request" && Offers(item, "inspect_world") &&
+        bool IsPause(JsonObject item) => item.GetString("kind") == "http_request" && HasSkill(item, "world-state") &&
             item.GetString("body").Contains("Room playback paused.", StringComparison.Ordinal);
         void ObservePause(JsonObject item) => pauseObserved |= IsPause(item);
         do { question = await Until(engine, "copilot_state", scripts, ObservePause); }
@@ -866,11 +866,11 @@ public sealed class CopilotConversationTests
         copilot = await NextModel(engine, scripts);
         StringAssert.Contains(copilot.GetString("body"), MessageAttachments.AssetPrefix + id);
         var responseId = CopilotResponseId(copilot);
-        ReplyTool(engine, copilot, "update_copilot_status", new() { ["text"] = "I have your directions.", ["response_id"] = responseId });
-        ReplyTool(engine, await NextModel(engine, scripts), "chat_send", new() { ["chat"] = room, ["text"] = "I'll follow this route." });
+        ReplyTool(engine, copilot, "updateCopilotStatus", new() { ["text"] = "I have your directions.", ["responseId"] = responseId });
+        ReplyTool(engine, await NextModel(engine, scripts), "chatSend", new() { ["chat"] = room, ["text"] = "I'll follow this route." });
         var expectedResume = await NextModel(engine, scripts);
-        Assert.IsTrue(Offers(expectedResume, "resume_room"), "Copilot can still complete its response while playback is paused.");
-        ReplyTool(engine, expectedResume, "resume_room", new() { ["response_id"] = responseId });
+        Assert.IsTrue(Offers(expectedResume, "resumeRoom"), "Copilot can still complete its response while playback is paused.");
+        ReplyTool(engine, expectedResume, "resumeRoom", new() { ["responseId"] = responseId });
         using var readinessTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         JsonObject? afterResume = null;
         while (afterResume is null)
@@ -878,15 +878,15 @@ public sealed class CopilotConversationTests
             foreach (var item in engine.Poll().OfType<JsonObject>())
             {
                 if (item.GetString("kind") != "http_request") Process(engine, item, scripts, readinessTimeout.Token);
-                else if (Offers(item, "ready_for_copilot")) afterResume = item;
+                else if (Offers(item, "readyForCopilot")) afterResume = item;
                 else Reply(engine, item, "");
             }
             if (afterResume is null) await Task.Delay(8, readinessTimeout.Token);
         }
-        Assert.IsFalse(Offers(afterResume, "resume_room"));
-        Assert.IsTrue(Offers(afterResume, "ready_for_copilot"));
+        Assert.IsFalse(Offers(afterResume, "resumeRoom"));
+        Assert.IsTrue(Offers(afterResume, "readyForCopilot"));
         StringAssert.Contains(afterResume.GetString("body"), "I'll follow this route.");
-        ReplyTool(engine, afterResume, "ready_for_copilot", new() { ["barrier_id"] = responseId });
+        ReplyTool(engine, afterResume, "readyForCopilot", new() { ["barrierId"] = responseId });
     }
 
     [TestMethod]
@@ -905,23 +905,12 @@ public sealed class CopilotConversationTests
         var events = new List<JsonObject>();
         var opening = await NextModel(engine, scripts, events.Add);
         var room = events.Single(item => item.GetString("kind") == "loaded").GetObject("chat").GetString("id");
-        Assert.IsFalse(Offers(opening, "update_copilot_status"));
+        Assert.IsFalse(Offers(opening, "updateCopilotStatus"));
 
         engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset, ["text"] = "Check the radio." });
         Assert.IsFalse(engine.Workspace.Pacing.IsPaused, "The queued input must not hold the ChatAgent's opening.");
         Reply(engine, opening, "Welcome. The radio is at the back.");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        JsonObject? copilot = null;
-        while (copilot is null)
-        {
-            foreach (var item in engine.Poll().OfType<JsonObject>())
-            {
-                events.Add(item);
-                if (item.GetString("kind") == "http_request" && Offers(item, "update_copilot_status")) copilot = item;
-                else Process(engine, item, scripts, timeout.Token);
-            }
-            if (copilot is null) await Task.Delay(8, timeout.Token);
-        }
+        var copilot = await NextPrivateRequest(engine, scripts, events, "Check the radio.");
         StringAssert.Contains(copilot.GetString("body"), "Check the radio.");
         Assert.IsTrue(events.Any(item => item.GetString("kind") == "copilot_state" && item.GetBoolean("response_started")));
         Reply(engine, copilot, "");
@@ -930,6 +919,34 @@ public sealed class CopilotConversationTests
         while (finished.GetBoolean("awaiting_status") || finished.GetBoolean("working") || finished.GetString("notice").Length == 0);
         Assert.IsFalse(finished.GetBoolean("waiting_for_characters"), "A failed response never yielded to the story characters.");
         Assert.IsFalse(engine.Workspace.Pacing.IsPaused);
+    }
+
+    private static async Task<JsonObject> NextPrivateRequest(Engine engine, PluginScripts scripts,
+        List<JsonObject> events, string privateInput)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            JsonObject? copilot = null;
+            foreach (var item in engine.Poll().OfType<JsonObject>())
+            {
+                events.Add(item);
+                if (item.GetString("kind") == "http_request")
+                {
+                    if (Offers(item, "updateCopilotStatus"))
+                    {
+                        Assert.IsNull(copilot, "Duplicate Copilot request.");
+                        copilot = item;
+                        continue;
+                    }
+                    Assert.IsFalse(item.GetString("body").Contains(privateInput, StringComparison.Ordinal),
+                        "Private Copilot input leaked to a peer.");
+                }
+                Process(engine, item, scripts, timeout.Token);
+            }
+            if (copilot is not null) return copilot;
+            await Task.Delay(8, timeout.Token);
+        }
     }
 
     [TestMethod]
@@ -948,7 +965,7 @@ public sealed class CopilotConversationTests
         var room = events.Single(item => item.GetString("kind") == "loaded").GetObject("chat").GetString("id");
         Reply(engine, opening, "");
         engine.Dispatch(new() { ["op"] = "copilot_input", ["chat"] = room, ["preset"] = preset, ["text"] = "What did you find?" });
-        var request = await NextModel(engine, scripts);
+        var request = await NextPrivateRequest(engine, scripts, events, "What did you find?");
         StringAssert.Contains(request.GetString("body"), "What did you find?");
         var head = new string('A', 1198);
         var reply = head + "🧪 The lab is ready.";
@@ -973,11 +990,11 @@ public sealed class CopilotConversationTests
         pacing.Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var ordinaryModel = pacing.WaitForRoom(timeout.Token);
-        var environmentTool = pacing.Execute("view_asset", () => Task.FromResult("searched"), timeout.Token);
+        var environmentTool = pacing.Execute(RoomPacing.Effect.None, () => Task.FromResult("searched"), timeout.Token);
         Assert.IsFalse(ordinaryModel.IsCompleted);
         Assert.IsFalse(environmentTool.IsCompleted);
         Assert.IsTrue(pacing.WaitForRoom(timeout.Token, copilotResponse: true).IsCompletedSuccessfully);
-        Assert.AreEqual("sent", await pacing.Execute("chat_send", () => Task.FromResult("sent"), timeout.Token,
+        Assert.AreEqual("sent", await pacing.Execute(RoomPacing.Effect.Post, () => Task.FromResult("sent"), timeout.Token,
             copilotResponse: true));
         Assert.IsFalse(environmentTool.IsCompleted);
         lock (world.RoomGate)
@@ -990,33 +1007,42 @@ public sealed class CopilotConversationTests
     }
 
     [TestMethod]
-    public async Task CopilotUpdatesOnlyWaitForFullRevealsAndRespectCancellation()
+    [DataRow(null, false)]
+    [DataRow("compact", false)]
+    [DataRow("full", true)]
+    [DataRow("temporary", false)]
+    [DataRow("detailed", true)]
+    public async Task PreviousUpdateControlsRevealAndCancellation(string? legacyStyle, bool waits)
     {
         var world = new Workspace(NewRoot(), seedDefaultPreset: false);
         world.Config["copilot"] = new JsonObject { ["enabled"] = true };
-        var state = new JsonObject { ["awaiting_status"] = true, ["status_style"] = "compact",
+        var state = new JsonObject { ["awaiting_status"] = true, ["status"] = "Prior update",
             ["status_started_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["status_reveal_ms"] = 60_000 };
+        if (legacyStyle is not null) state["status_style"] = legacyStyle;
         world.Chat["_copilot"] = state;
         var pacing = world.Pacing;
         pacing.Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        Task<string> Update(string style, CancellationToken token) =>
-            pacing.Execute("update_copilot_status", () =>
+        Task<string> Update(string text, CancellationToken token) =>
+            pacing.Execute(RoomPacing.Effect.Status, () =>
             {
-                state["status_style"] = style;
-                return Task.FromResult(style);
+                state["status"] = text;
+                return Task.FromResult(text);
             }, token, copilotResponse: true);
 
-        Assert.AreEqual("compact", await Update("compact", timeout.Token));
-        Assert.AreEqual("full", await Update("full", timeout.Token));
         using var cancel = new CancellationTokenSource();
-        var cancelled = Update("compact", cancel.Token);
+        if (!waits)
+        {
+            Assert.AreEqual("Next", await Update("Next", timeout.Token));
+            return;
+        }
+        var cancelled = Update("Cancelled", cancel.Token);
         Assert.IsFalse(cancelled.IsCompleted);
         cancel.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
-        Assert.AreEqual("full", state.GetString("status_style"));
+        Assert.AreEqual("Prior update", state.GetString("status"));
 
-        var next = Update("full", timeout.Token);
+        var next = Update("Next", timeout.Token);
         Assert.IsFalse(next.IsCompleted);
         lock (world.RoomGate)
         {
@@ -1024,8 +1050,8 @@ public sealed class CopilotConversationTests
             state["status_read_until_ms"] = DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeMilliseconds();
             pacing.Changed();
         }
-        Assert.AreEqual("full", await next);
-        Assert.AreEqual("compact", await Update("compact", timeout.Token));
+        Assert.AreEqual("Next", await next);
+        Assert.AreEqual("Final", await Update("Final", timeout.Token));
     }
 
     [TestMethod]
@@ -1039,10 +1065,10 @@ public sealed class CopilotConversationTests
         pacing.Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-        Task<string> CopilotTool(string name) => pacing.Execute(name, () => Task.FromResult(name), timeout.Token, copilotResponse: true);
-        var autonomousPost = CopilotTool("chat_send");
-        var autonomousMove = CopilotTool("chat_join");
-        var question = CopilotTool("ask_question");
+        Task<string> CopilotTool(string name, SkillBehavior behavior = default) => pacing.Execute(behavior.Effect, () => Task.FromResult(name), timeout.Token, copilotResponse: true);
+        var autonomousPost = CopilotTool("chatSend", EnsembleChatsSkill.MethodChatSend.Behavior);
+        var autonomousMove = CopilotTool("chatJoin", EnsembleChatsSkill.MethodChatJoin.Behavior);
+        var question = CopilotTool("askQuestion", RoomDecisionsSkill.MethodAskQuestion.Behavior);
         Assert.IsFalse(autonomousPost.IsCompleted);
         Assert.IsFalse(autonomousMove.IsCompleted);
         Assert.IsFalse(question.IsCompleted);
@@ -1053,9 +1079,9 @@ public sealed class CopilotConversationTests
             response["awaiting_status"] = true;
             pacing.Changed();
         }
-        Assert.AreEqual("chat_send", await autonomousPost);
-        Assert.AreEqual("chat_join", await autonomousMove);
-        Assert.AreEqual("resume_room", await CopilotTool("resume_room"));
+        Assert.AreEqual("chatSend", await autonomousPost);
+        Assert.AreEqual("chatJoin", await autonomousMove);
+        Assert.AreEqual("resumeRoom", await CopilotTool("resumeRoom", PlayerChatsSkill.MethodResumeRoom.Behavior));
         Assert.IsFalse(question.IsCompleted);
 
         lock (world.RoomGate)
@@ -1064,7 +1090,7 @@ public sealed class CopilotConversationTests
             response.Remove("status_read_until_ms");
             pacing.Changed();
         }
-        Assert.AreEqual("ask_question", await question);
+        Assert.AreEqual("askQuestion", await question);
     }
 
     [TestMethod]

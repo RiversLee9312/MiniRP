@@ -1,21 +1,37 @@
 import { parse } from "@babel/parser"
 
 const invalid = message => { throw new TypeError(message) }
-const reserved = new Set(["__proto__", "prototype", "constructor", "then"])
+const reserved = new Set(["__proto__", "prototype", "constructor", "then", "$minirpBinary"])
+const urlTypes = new Map([["AssetURL", "asset-url"], ["AssetUrl", "asset-url"],
+    ["PathURL", "path-url"], ["ContainerURL", "container-url"]])
+
+function variants(branches) {
+    if (branches.length < 2 || branches.length > 32 ||
+        branches.some(b => b.type !== "object" || b.oneOf || b.format)) invalid("Expected 2 to 32 object variants")
+    const tagged = branches[0].required.some(field =>
+        branches.every(b => b.required.includes(field) && Object.hasOwn(b.properties[field], "const")) &&
+        new Set(branches.map(b => b.properties[field].const)).size === branches.length)
+    const exclusive = branches.every(b => b.required.some(field =>
+        branches.every(peer => peer === b || !Object.hasOwn(peer.properties, field))))
+    if (!tagged && !exclusive) invalid("RPC variants require distinct literal tags or mutually exclusive required fields")
+    return { type: "object", oneOf: branches }
+}
 function name(member) {
     const id = member.key?.name
-    if (!id || member.computed || reserved.has(id)) invalid("Expected a plain RPC member name")
+    if (!id || member.computed || reserved.has(id) || !/^[a-z][a-zA-Z0-9]*$/.test(id)) invalid("Expected a camelCase RPC member name")
     return id
 }
 
 export function contract(source, id) {
     const ast = parse(source, { sourceType: "module", plugins: ["typescript"] })
     const interfaces = new Map()
+    const aliases = new Map()
     for (const statement of ast.program.body) {
         const node = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement
-        if (node?.type !== "TSInterfaceDeclaration") continue
-        if (interfaces.has(node.id.name)) invalid("Interface merging is unsupported")
-        interfaces.set(node.id.name, node)
+        if (node?.type !== "TSInterfaceDeclaration" && node?.type !== "TSTypeAliasDeclaration") continue
+        if (interfaces.has(node.id.name) || aliases.has(node.id.name)) invalid("Interface merging is unsupported")
+        if (node.type === "TSTypeAliasDeclaration") aliases.set(node.id.name, node)
+        else interfaces.set(node.id.name, node)
     }
     function resolve(typeName) {
         const node = interfaces.get(typeName)
@@ -32,11 +48,30 @@ export function contract(source, id) {
             case "TSBooleanKeyword": return { type: "boolean" }
             case "TSNumberKeyword": return { type: "number" }
             case "TSNullKeyword": return { type: "null" }
+            case "TSParenthesizedType": return nested(type.typeAnnotation)
+            case "TSUnionType": return variants(type.types.map(nested))
+            case "TSLiteralType": {
+                const literal = type.literal
+                const value = literal.type === "UnaryExpression" && literal.operator === "-" && typeof literal.argument.value === "number"
+                    ? -literal.argument.value : literal.value
+                if (typeof value !== "string" && typeof value !== "boolean" && !Number.isFinite(value))
+                    invalid("Expected a string, boolean or finite numeric literal")
+                return { type: typeof value, const: value }
+            }
             case "TSArrayType": return { type: "array", items: nested(type.elementType) }
             case "TSTypeReference":
                 if (type.typeName.name === "Array" && type.typeParameters?.params.length === 1)
                     return { type: "array", items: nested(type.typeParameters.params[0]) }
                 if (type.typeParameters) invalid("Unsupported generic RPC type")
+                if (["Blob", "ArrayBuffer", "Uint8Array"].includes(type.typeName.name))
+                    return { type: "object", format: { Blob: "blob", ArrayBuffer: "buffer", Uint8Array: "bytes" }[type.typeName.name] }
+                if (aliases.has(type.typeName.name)) {
+                    const alias = aliases.get(type.typeName.name)
+                    if (alias.typeParameters) invalid("Unsupported generic RPC alias")
+                    return nested(alias.typeAnnotation)
+                }
+                if (urlTypes.has(type.typeName.name) && !interfaces.has(type.typeName.name))
+                    return { type: "string", format: urlTypes.get(type.typeName.name) }
                 return object(resolve(type.typeName.name), nested)
             case "TSTypeLiteral": return object(type.members, nested)
             default: invalid("Use JSON primitives, arrays and local data interfaces in RPC contracts")
@@ -63,14 +98,15 @@ export function contract(source, id) {
             ? comment.value.replace(/^\s*\*\s?/gm, "").trim() : ""
     }
     for (const method of resolve(id)) {
-        const key = method.type === "TSPropertySignature" && method.key?.type === "StringLiteral" && !method.computed
-            ? method.key.value : name(method)
+        const key = name(method)
+        if (key.length > 48 || key === "hooks") invalid("Invalid RPC member name")
         const result = method.typeAnnotation?.typeAnnotation
         if (Object.hasOwn(hooks, key) || Object.hasOwn(methods, key)) invalid("Duplicate service member: " + key)
         if (method.type === "TSPropertySignature") {
-            if (!/^[a-z][A-Za-z0-9_-]{0,47}$/.test(key) || reserved.has(key) || !method.readonly || method.optional ||
+            if (!method.readonly || method.optional ||
                 result?.type !== "TSTypeReference" || result.typeName.name !== "AsyncIterable" ||
                 result.typeParameters?.params.length !== 1) invalid("Expected readonly field: AsyncIterable<T>")
+            if (key.replace(/[A-Z]/g, "-x").length > 48) invalid("Hook URL exceeds the endpoint length limit")
             const type = result.typeParameters.params[0]
             const data = type.type === "TSTypeReference" && type.typeName.name === "AssetChangedEvent" && !type.typeParameters
                 ? undefined : schema(type)
@@ -82,7 +118,7 @@ export function contract(source, id) {
             result?.type !== "TSTypeReference" || result.typeName.name !== "Promise" || result.typeParameters?.params.length !== 1)
             invalid("Expected method(args: Object): Promise<Result> or method(): Promise<Result>")
         const parameters = method.parameters.length ? schema(method.parameters[0].typeAnnotation?.typeAnnotation) : object([])
-        if (parameters.type !== "object") invalid("RPC arguments must be an object")
+        if (parameters.type !== "object" || parameters.format) invalid("RPC arguments must be an object")
         const output = result.typeParameters.params[0]
         const returns = output.type === "TSVoidKeyword" ? { type: "null" } : schema(output)
         methods[key] = { parameters, returns, signature: source.slice(method.start, method.end), description: description(method) }

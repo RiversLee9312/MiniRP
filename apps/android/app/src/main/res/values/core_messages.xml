@@ -9,6 +9,7 @@
     <string name="core_error_prompt">A supported agent and up to 16,000 characters are required.</string>
     <string name="core_error_empty_message">A message must contain text or supported attachments.</string>
     <string name="core_error_copilot_unavailable">Copilot is unavailable.</string>
+    <string name="core_error_room_paused">Resume the room before sending another message.</string>
     <string name="core_error_interaction_unavailable">The interactive reply is no longer available.</string>
     <string name="core_error_interaction_size">The interactive reply data is too large.</string>
     <string name="core_error_preset_setup">Finish setting up the preset with PresetAgent before starting a chat.</string>

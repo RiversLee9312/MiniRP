@@ -29,7 +29,11 @@ internal fun CopilotHistorySheet(
     load: suspend (Int?) -> JSONObject,
     displayAssets: DisplayAssets?,
     loadThumbnail: suspend (AttachmentThumbnail) -> ByteArray,
+    onSwitchBranch: ((String, String, String) -> Unit)? = null,
+    onReplay: ((String, String) -> Unit)? = null,
     onBranch: ((block: String, conversation: String, afterReply: Boolean) -> Unit)? = null,
+    loadDetails: (suspend (block: String, scene: String) -> ConversationDetails)? = null,
+    professionalMode: Boolean = false,
 ) {
     val context = LocalContext.current
     val latestLoad by rememberUpdatedState(load)
@@ -55,7 +59,9 @@ internal fun CopilotHistorySheet(
     }
 
     FullSheetFrame(onDismiss) { close ->
-        SheetHeading(stringResource(if (trace) R.string.copilot_trace else R.string.copilot_history), null, {}, close)
+        val details = loadDetails?.let { rememberDetailsActions(professionalMode, trace, it) }
+        SheetHeading(stringResource(if (trace) R.string.copilot_trace else R.string.copilot_history), null,
+            { if (details != null) ConversationInfoButton(details.conversation) }, close)
         if (blocks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (loading) CircularProgressIndicator()
@@ -70,6 +76,11 @@ internal fun CopilotHistorySheet(
             } else if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             TraceLog(blocks, expandThoughts = false, modifier = Modifier.weight(1f).fillMaxWidth().testTag("copilot-history-list"),
                 list = list, displayAssets = displayAssets, loadThumbnail = loadThumbnail, expandActivity = trace, historyKey = trace,
+                onReplyDetails = details?.reply,
+                onSwitchBranch = onSwitchBranch?.let { switch ->
+                    { id, target -> branchTargets[id]?.let { switch(id, it, target) } }
+                },
+                onReplay = onReplay?.let { replay -> { id -> branchTargets[id]?.let { replay(id, it) } } },
                 onBranch = onBranch?.let { branch -> { id -> branchTargets[id]?.let { branch(id, it, false) } } },
                 onBranchReply = onBranch?.let { branch -> { id -> branchTargets[id]?.let { branch(id, it, true) } } })
         }
@@ -105,7 +116,7 @@ private class CopilotHistorySource(
         val id = row.getString("id")
         val timestamp = row.optLong("sent_at_ms")
         if (row.optString("kind") == "copilot_status") return listOf(TraceBlock(id, sentAtMs = timestamp,
-            copilotStatus = CopilotUpdate(id, row.optString("text"), row.optString("style") == "full")))
+            copilotStatus = CopilotUpdate(id, row.optString("text"))))
 
         val scene = row.optString("name")
         val locations = row.getJSONArray("locations")

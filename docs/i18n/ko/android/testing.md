@@ -27,3 +27,20 @@ adb shell am instrument --user 0 -w -r -e inspectLiveUpdates true -e class 'com.
 최초 실행 시 실기기에서 독립 테스트 앱의 알림을 허용합니다. 테스트는 로컬 모델 응답을 사용해 홈으로 이동한 뒤 답변이 완료되고 알림이 해제되는지 확인합니다. 시스템 허용 여부와 요청의 유효성, 알림 승격 여부도 출력합니다. 알림을 허용한 테스트 앱에서 같은 과정을 반복해 시스템 설정별 결과를 비교할 수 있습니다.
 
 검증한 ColorOS 17에서는 MiniRP의 ‘설정 → 백그라운드 답변 → 실시간 업데이트’에서 앱 알림 설정을 엽니다. ‘플루이드 클라우드에 실시간 활동 표시’를 켜면 답변 생성 중 홈 화면에 플루이드 클라우드가 나타납니다. 테스트 기기에서는 이 옵션이 기본적으로 꺼져 있었으며 꺼진 상태에서도 백그라운드 답변은 완료됩니다.
+
+## 긴 대화 페이지 처리
+
+기기 소유자 계정으로 `TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader` 테스트를 실행하세요. 맨 위로 두 번 빠르게 스크롤하고 매번 해당 이전 페이지 한 개만 요청하며 삽입 후에도 처음 보이는 메시지의 키가 유지되는지 확인하세요. `TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader` 테스트로 긴 로컬 기록이 최신 메시지에서 열리는지 확인하세요.
+
+```sh
+adb shell am instrument --user 0 -w -e class com.minirp.app.TraceInteractionTest#remoteTranscriptPagesFollowFastScrollWithoutMovingTheReader,com.minirp.app.TraceInteractionTest#longTranscriptOpensAtLatestAndPrependsWithoutMovingTheReader com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+`apps/android`에서 최적화된 앱과 테스트 APK를 함께 빌드합니다. 프로파일링 빌드에서만 테스트가 호출하는 인터페이스를 유지합니다. `adb install -r --user 0`으로 앱과 테스트 APK를 차례로 덮어씁니다. Android 12 이상에서 합성 메시지 3,000개로 마이그레이션 후 처음 대화를 여는 시간을 측정합니다. 첫 페이지 도착, 마지막 메시지가 포함된 프레임 제출(`contentFrameMs`), 접근성 트리 표시(`reachedMs`) 시간을 각각 비교합니다.
+
+```sh
+./gradlew -Pminirp.optimizeDebug=true -Pminirp.profileTests=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
+adb install -r --user 0 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument --user 0 -w -e profileLongChat true -e coldLibrary true -e class 'com.minirp.app.PresetFrameTimingTest#profileLongChat' com.minichat.app.test/androidx.test.runner.AndroidJUnitRunner
+```

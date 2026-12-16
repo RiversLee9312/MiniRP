@@ -29,14 +29,27 @@ internal static class SessionNotifications
 
     internal static void Store(MemoryDb db, string id, JsonObject input)
     {
-        var notification = (JsonObject)input.DeepClone();
-        notification["_notification_type"] ??= input.ContainsKey("_agent_message") ? "agent_message" :
-            input.ContainsKey("_room_chat") ? "chat_message" : input.GetString("role") == "system" ? "system" : "steer";
+        var notification = Prepare(input);
         db.Execute("""
             INSERT OR IGNORE INTO entries(key, content, revision, updated_at)
             SELECT ?, ?, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE NOT EXISTS (SELECT 1 FROM entries WHERE key = ?)
             """, NotificationPrefix + id, JsonValues.Serialize(notification), "_inbox/" + id);
+    }
+
+    internal static void StoreAccepted(MemoryDb db, string id, JsonObject input, string plan)
+    {
+        // This id is newly allocated for this input. Publishing both records in
+        // one transaction preserves order relative to other notifications.
+        db.WriteInternal((InteractiveRun.Pending, plan), (NotificationPrefix + id, JsonValues.Serialize(Prepare(input))));
+    }
+
+    private static JsonObject Prepare(JsonObject input)
+    {
+        var notification = (JsonObject)input.DeepClone();
+        notification["_notification_type"] ??= input.ContainsKey("_agent_message") ? "agent_message" :
+            input.ContainsKey("_room_chat") ? "chat_message" : input.GetString("role") == "system" ? "system" : "steer";
+        return notification;
     }
 
     internal static IEnumerable<(string Id, JsonObject Input)> Pending(MemoryDb db) =>

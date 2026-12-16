@@ -15,6 +15,79 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginAssetLibraryTests
 {
     [TestMethod]
+    public async Task AgentLibraryReplacementKeepsSignedSourceAndRechecksGrantBeforePublication()
+    {
+        var root = NewRoot();
+        using var signer = Certificate();
+        var archive = Pack(root, "editable-library", signer, """
+            {"id":"editable-library","packageName":"test.editable_library","name":"Editable","apiVersion":2,"entry":"index.js",
+             "assets":[{"id":"notes","type":"file","path":"notes.library","mimeType":"application/vnd.sqlite3","accessibility":"public","writable":true}],
+             "libraries":[{"asset":"notes","title":"Notes","access":{"read":["env","chat"],"write":["env"]},
+                           "entries":[{"asset":"notes","title":"Rules"}]}]}
+            """, "globalThis.handlers = {};", directory =>
+            {
+                using var library = new LibraryDb(Path.Combine(directory, "notes.library"), true);
+                library.Begin([], "versionchange", 1);
+                library.CreateStore("entries", new());
+                library.Put("entries", "root", new JsonObject { ["body"] = "Original" });
+                library.Commit();
+            });
+        await using var runtime = new PluginRuntime(root, new HostPort(_ => { }), _ => { }, (_, _, _, _, _) => throw new InvalidOperationException());
+        runtime.Load();
+        var owner = runtime.Install(archive, inspect: false);
+        var scope = new JsonObject { ["preset"] = WorkspaceIds.New() };
+        const string url = "minirp://assets/test.editable_library/notes";
+        using var grants = new MemoryDb(":memory:");
+        AgentAssets For(string role) => new(runtime, grants, Path.Combine(root, "attachments"), () => scope, role: role);
+        var editor = For("env");
+        var reader = For("chat");
+        var args = new JsonObject { ["asset"] = url, ["edits"] = new JsonArray(new JsonObject
+            { ["store"] = "entries", ["key"] = "root", ["pointer"] = "/body", ["find"] = "Original", ["replace"] = "Changed" }) };
+        async Task<string> Body()
+        {
+            var resource = await reader.LibraryResource(url, default);
+            Assert.IsEmpty(resource.Image);
+            using var db = await resource.OpenAsync(default);
+            db.Begin(["entries"], "readonly");
+            var body = db.Get("entries", "root").GetString("body");
+            db.Commit();
+            return body;
+        }
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => editor.Ripgrep(args, true, default));
+        editor.Grant(owner, JsonValue.Create(url));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => reader.Ripgrep(args, true, default));
+        args["dryRun"] = true;
+        Assert.AreEqual(1, (await editor.Ripgrep(args, true, default)).GetInt32("changes"));
+        Assert.AreEqual("Original", await Body());
+        args["dryRun"] = false;
+        await Assert.ThrowsAsync<OperationCanceledException>(() => editor.Ripgrep(args, true, new(true)));
+        var checks = 0;
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => runtime.EditAgentAsset(url, owner.PackageName,
+            owner.Signer, editor.LibraryEnvironment(), "ripgrep", args, default, () =>
+            {
+                if (++checks == 2) throw new UnauthorizedAccessException("Grant revoked during replacement.");
+            }));
+        Assert.AreEqual(2, checks);
+        Assert.AreEqual("Original", await Body());
+        var snapshot = await reader.LibraryResource(url, default);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => snapshot.OpenAsync(new(true)));
+        using (var pinned = await snapshot.OpenAsync(default))
+        {
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => pinned.Begin(["entries"], "readwrite"));
+            Assert.AreEqual(1, (await editor.Ripgrep(args, true, default)).GetInt32("changes"));
+            Assert.AreEqual("Changed", await Body());
+            pinned.Begin(["entries"], "readonly");
+            Assert.AreEqual("Original", pinned.Get("entries", "root").GetString("body"));
+            pinned.Commit();
+            scope["preset"] = WorkspaceIds.New();
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => snapshot.Authorize!(false));
+        }
+        Assert.IsEmpty(Directory.EnumerateFiles(Path.Combine(root, "attachments"), AgentAssetStorage.FilePrefix + "*"));
+        Assert.AreEqual("Original", await Body());
+        CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(owner.Id)));
+    }
+
+    [TestMethod]
     public async Task WritableAssetEditsAreAtomicAndScopedToThePreset()
     {
         var root = NewRoot();
@@ -39,16 +112,19 @@ public sealed class PluginAssetLibraryTests
         }
         Task<JsonObject> Edit(string method, JsonObject args, string target = url, string publisher = "test.editable") =>
             runtime.EditAgentAsset(target, publisher, installed.Signer, preset, method, args, default);
-        var textEdit = new JsonObject { ["old_string"] = "abc", ["new_string"] = "xyz" };
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Edit("textEdit", textEdit));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Edit("textEdit", textEdit, "minirp://assets/test.editable/fixed"));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Edit("textEdit", textEdit, publisher: "other.plugin"));
+        var edit = new JsonObject { ["find"] = "abc", ["replace"] = "xyz" };
+        var textEdit = new JsonObject { ["edits"] = new JsonArray(edit) };
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Edit("ripgrep", textEdit));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Edit("ripgrep", textEdit, "minirp://assets/test.editable/fixed"));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Edit("ripgrep", textEdit, publisher: "other.plugin"));
         Assert.AreEqual("abc abc", await Read(preset));
-        textEdit["replace_all"] = true;
-        Assert.AreEqual(2, (await Edit("textEdit", textEdit)).GetInt32("changes"));
-        await Edit("binPatch", new() { ["offset"] = 0, ["old_hex"] = "78 79 | 7a", ["new_hex"] = "77" });
+        edit["all"] = true;
+        Assert.AreEqual(2, (await Edit("ripgrep", textEdit)).GetInt32("changes"));
+        await Edit("ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["start"] = 0, ["end"] = 3,
+            ["expect"] = new JsonObject { ["base64"] = "eHl6" }, ["replace"] = new JsonObject { ["base64"] = "dw==" } }) });
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            Edit("binPatch", new() { ["offset"] = 0, ["old_hex"] = "ff", ["new_hex"] = "00" }));
+            Edit("ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["start"] = 0, ["end"] = 1,
+                ["expect"] = new JsonObject { ["base64"] = "/w==" }, ["replace"] = new JsonObject { ["base64"] = "AA==" } }) }));
         Assert.AreEqual("w xyz", await Read(preset));
         Assert.AreEqual("abc abc", await Read(other));
         CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(installed.Id)));
@@ -102,14 +178,16 @@ public sealed class PluginAssetLibraryTests
             var listener = PackService(root, id, certificate,
                 "update(input: {name: string; url: string; source: string; sender: string; reason: string; assets: {asset: string}; size?: number}): Promise<void>",
                 "update", $$$$"""
-                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","apiVersion":2,"entry":"index.js","permissions":["model"],
+                {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.watch_owner")}}}}","apiVersion":2,"entry":"index.js","permissions":["model"],
                  "actions":{"subscriptions":{"minirp://actions/test.watch_owner/events/changed":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"update"}}},
                  "skills":[{"name":"receiver","description":"Read asset change updates.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
                   async update(event, api) {
-                    const {text} = await api.text.read(event.arguments.assets.asset);
-                    await api.harness.generate({text: JSON.stringify({...event.arguments, text})});
+                    const page = await api.Text.read(event.arguments.assets.asset);
+                    if (!Object.hasOwn(page, "nextOffset") || "next_offset" in page) throw new Error("Invalid text page");
+                    const {text} = page;
+                    await api.Sessions.generate({text: JSON.stringify({...event.arguments, text})});
                   }
                 };
                 """);
@@ -118,7 +196,7 @@ public sealed class PluginAssetLibraryTests
         const string url = "minirp://assets/test.watch_owner/notes";
         var environment = new JsonObject { ["preset"] = preset };
         Task<JsonObject> Edit(string text) => runtime.EditAgentAsset(url, installed.PackageName, installed.Signer, environment,
-            "textEdit", new() { ["old_string"] = text, ["new_string"] = "after" }, deadline.Token);
+            "ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = text, ["replace"] = "after" }) }, deadline.Token);
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Edit("missing"));
         await Edit("before");
@@ -167,50 +245,22 @@ public sealed class PluginAssetLibraryTests
         var unrelated = new AgentAssets(runtime, unrelatedDb, directory, () => unrelatedScope);
         const string url = "minirp://assets/test.world_library/field-guide";
         runtime.SetScope(installed.Id, PluginScope.Include(scope.GetString("preset")));
-        var library = new AgentSkill.Turn([new AgentLibrary(runtime, from, () => scope, "chat").Skill()], ["library"]);
-        var found = await library.Invoke("query", new() { ["library"] = url, ["query"] = "observatory" }, default);
-        Assert.AreEqual(url, found.GetArray("items").Single().GetString("asset_url"));
-        var editor = new AgentSkill.Turn([new AgentLibrary(runtime, from, () => scope, "preset").Skill()], ["library"]);
-        var reader = new AgentSkill.Turn([new AgentLibrary(runtime, to, () => scope, "chat").Skill()], ["library"]);
-        var outsider = new AgentSkill.Turn([new AgentLibrary(runtime, unrelated, () => unrelatedScope, "chat").Skill()], ["library"]);
-        var knowledge = await editor.Invoke("write_library_entry", new()
+        var discovered = from.PluginLibraryCatalog();
+        using (var catalog = discovered.Open())
         {
-            ["category"] = "Rules", ["title"] = "Tide calendar", ["body"] = "The estuary floods at night."
-        }, default);
-        var entry = knowledge.GetString("asset_url");
-        Assert.IsTrue(reader.Offers("write_library_entry"));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => reader.Invoke("write_library_entry", new()
+            catalog.Begin(["entries"], "readonly");
+            Assert.AreEqual(url, catalog.Get("entries", url).GetString("asset_url"));
+            catalog.Commit();
+        }
+        var unrelatedCatalog = unrelated.PluginLibraryCatalog();
+        using (var catalog = unrelatedCatalog.Open())
         {
-            ["asset_url"] = entry, ["category"] = "Rules", ["title"] = "Tide calendar", ["body"] = "Unauthorized update."
-        }, default));
-        var match = await reader.Invoke("query", new() { ["query"] = "estuary floods", ["category"] = "rules" }, default);
-        Assert.AreEqual(entry, match.GetArray("items").Single().GetString("asset_url"));
-        Assert.AreEqual("Rules", match.GetArray("items").Single().GetString("category"));
-        var changed = await editor.Invoke("write_library_entry", new()
-        {
-            ["asset_url"] = entry, ["category"] = "Rules", ["title"] = "Tide calendar", ["body"] = "The estuary floods at dawn."
-        }, default);
-        Assert.AreEqual(entry, changed.GetString("asset_url"));
-        var read = await reader.Invoke("read_library_entry", new() { ["asset_url"] = entry }, default);
-        Assert.AreEqual("The estuary floods at dawn.", read.GetString("text"));
-        const string marker = "The last entry records an eclipse.";
-        var longBody = new string('x', 4100) + "\n" + marker;
-        await editor.Invoke("write_library_entry", new()
-        {
-            ["asset_url"] = entry, ["category"] = "History", ["title"] = "Tide calendar", ["body"] = longBody
-        }, default);
-        var longRead = await reader.Invoke("read_library_entry", new() { ["asset_url"] = entry }, default);
-        Assert.IsTrue(longRead.GetBoolean("text_in_asset"));
-        Assert.AreEqual(entry, longRead.GetString("asset_url"));
-        Assert.AreEqual("", longRead.GetString("text"));
-        using (var contents = new StreamReader(new AssetStream(to.Open(entry, new()), default)))
-            StringAssert.EndsWith(await contents.ReadToEndAsync(), marker);
-        Assert.AreEqual("text/markdown", to.Open(entry, new()).MimeType);
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => unrelated.Open(entry, new()));
-        var unrelatedResults = await outsider.Invoke("query", new() { ["query"] = marker, ["category"] = "History" }, default);
-        Assert.IsEmpty(unrelatedResults.GetArray("items"));
+            catalog.Begin(["entries"], "readonly");
+            Assert.IsNull(catalog.Get("entries", url));
+            catalog.Commit();
+        }
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(url, new()));
-        var created = await from.Manage("create_asset", new() { ["name"] = "hint.txt", ["text"] = "Take a compass." }, default);
+        var created = await from.Files.CreateFile(new() { ["name"] = "hint.txt", ["text"] = "Take a compass." }, default);
         var owned = created.GetString("url", created.GetString("asset_url"));
         Assert.IsTrue(AgentAssetStorage.IsUrl(owned));
         var unknown = "minirp://assets/minirp.agent/" + WorkspaceIds.New();
@@ -238,8 +288,7 @@ public sealed class PluginAssetLibraryTests
             "compass");
         runtime.SetEnabled(installed.Id, false, scope);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(url, new()));
-        var removed = await library.Invoke("query", new() { ["library"] = url }, default);
-        Assert.AreEqual(0, removed.GetArray("items").Count);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => discovered.Authorize!(false));
     }
 
     [TestMethod]
@@ -263,25 +312,27 @@ public sealed class PluginAssetLibraryTests
         var envAssets = new AgentAssets(runtime, db, directory, () => scope, role: "env");
         var chatAssets = new AgentAssets(runtime, db, directory, () => scope, role: "chat");
         var searchAssets = new AgentAssets(runtime, db, directory, () => scope, role: "search");
-        var env = new AgentSkill.Turn([new AgentLibrary(runtime, envAssets, () => scope, "env").Skill()]);
-        var chat = new AgentSkill.Turn([new AgentLibrary(runtime, chatAssets, () => scope, "chat").Skill()], ["library"]);
-        var search = new AgentSkill.Turn([new AgentLibrary(runtime, searchAssets, () => scope, "search").Skill()], ["library"]);
         const string url = "minirp://assets/test.restricted_library/handbook";
-        var browse = new JsonObject { ["library"] = url };
-        Assert.IsTrue((await env.Invoke("query", browse, default)).GetArray("items").Single().GetBoolean("writable"));
-        Assert.IsFalse((await chat.Invoke("query", browse, default)).GetArray("items").Single().GetBoolean("writable"));
-        Assert.IsEmpty((await search.Invoke("query", browse, default)).GetArray("items"));
-        Assert.IsTrue(search.Offers("write_library_entry"));
-        var read = new JsonObject { ["asset_url"] = url };
-        var update = new JsonObject { ["asset_url"] = url, ["body"] = "Revised rules" };
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => search.Invoke("read_library_entry", read, default));
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => chat.Invoke("write_library_entry", update, default));
+        JsonObject? Entry(AgentAssets assets)
+        {
+            var resource = assets.PluginLibraryCatalog();
+            using var catalog = resource.Open();
+            catalog.Begin(["entries"], "readonly");
+            var result = catalog.Get("entries", url) as JsonObject;
+            catalog.Commit();
+            return result;
+        }
+        Assert.IsTrue(Entry(envAssets).GetBoolean("writable"));
+        Assert.IsFalse(Entry(chatAssets).GetBoolean("writable"));
+        Assert.IsNull(Entry(searchAssets));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => searchAssets.Open(url, new()));
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => chatAssets.PrepareWrite(url));
-        await env.Invoke("write_library_entry", update, default);
-        Assert.AreEqual("Revised rules", (await chat.Invoke("read_library_entry", read, default)).GetString("text"));
+        using (var text = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("Revised rules")))
+            await envAssets.PrepareWrite(url)(text, default);
+        using (var contents = new StreamReader(new AssetStream(chatAssets.Open(url, new()), default)))
+            Assert.AreEqual("Revised rules", await contents.ReadToEndAsync());
         runtime.SetEnabled(installed.Id, false, scope);
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => env.Invoke("write_library_entry", update, default));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => envAssets.PrepareWrite(url));
     }
 
     [TestMethod]
@@ -318,15 +369,15 @@ public sealed class PluginAssetLibraryTests
             runtime.Load();
             var installed = runtime.Install(archive, inspect: false);
             var watches = Watches(runtime, db);
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => watches.Set("watch_asset", args));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => watches.Set(true, args));
             var assets = new AgentAssets(runtime, permissions, Path.Combine(root, "attachments"), () => scope);
             assets.Grant(installed, new JsonArray(url, otherUrl));
-            Assert.ThrowsExactly<InvalidOperationException>(() => watches.Set("watch_asset", new() { ["url"] = otherUrl }));
-            var subscribed = watches.Set("watch_asset", args);
+            Assert.ThrowsExactly<InvalidOperationException>(() => watches.Set(true, new() { ["url"] = otherUrl }));
+            var subscribed = watches.Set(true, args);
             Assert.IsTrue(subscribed.GetBoolean("watching"));
             Assert.AreEqual("minirp://actions/test.agent_watch/events/changed", subscribed.GetString("source"));
             Task<JsonObject> Edit(string before, string after, string target) => runtime.EditAgentAsset(url, installed.PackageName,
-                installed.Signer, new() { ["preset"] = target }, "textEdit", new() { ["old_string"] = before, ["new_string"] = after }, default);
+                installed.Signer, new() { ["preset"] = target }, "ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = before, ["replace"] = after }) }, default);
             await Edit("old", "different preset", otherPreset);
             var updates = new JsonArray();
             watches.AppendUpdates(updates, null);
@@ -334,7 +385,7 @@ public sealed class PluginAssetLibraryTests
             await Edit("old", "middle", preset);
             await Edit("middle", "final value", preset);
             // Resubscribing is idempotent and leaves pending changes available.
-            watches.Set("watch_asset", args);
+            watches.Set(true, args);
         }
 
         await using var reopened = OpenRuntime();
@@ -355,10 +406,10 @@ public sealed class PluginAssetLibraryTests
         Watches(reopened, db).AppendUpdates(history, null);
         Assert.HasCount(1, history);
         var owner = PluginArchive.Verify(archive);
-        await reopened.EditAgentAsset(url, owner.PackageName, owner.Signer, scope, "textEdit",
-            new() { ["old_string"] = "final value", ["new_string"] = "after cancellation" }, default);
+        await reopened.EditAgentAsset(url, owner.PackageName, owner.Signer, scope, "ripgrep",
+            new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = "final value", ["replace"] = "after cancellation" }) }, default);
         reopened.SetEnabled("agent-watch", false, scope);
-        Assert.IsFalse(Watches(reopened, db).Set("unwatch_asset", new() { ["url"] = alias }).GetBoolean("watching"));
+        Assert.IsFalse(Watches(reopened, db).Set(false, new() { ["url"] = alias }).GetBoolean("watching"));
         reopened.SetEnabled("agent-watch", true, scope);
         Watches(reopened, db).AppendUpdates(history, null);
         Assert.HasCount(1, history);

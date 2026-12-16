@@ -11,3 +11,7 @@ Choose “Create preset” and PresetAgent asks what you want to experience. Sta
 - [Conversation modes and rooms](modes.md) compares single-character, ensemble and tabletop play.
 - [Agent search](search.md) explains both divisions of work and each agent’s search instructions.
 - [World and plugin integration](workflows.md) combines dialogue, events, rules and state cards into a playable experience.
+
+- [Create a preset with the user](preset-creation.md)
+
+- [Write natural dialogue for roleplay](roleplay-dialogue.md)

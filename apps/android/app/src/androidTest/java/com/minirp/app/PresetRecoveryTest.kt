@@ -1,11 +1,15 @@
 package com.minirp.app
 
 import android.app.Application
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.hasTestTag
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -14,13 +18,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.minirp.app.data.Preferences
+import com.minirp.app.ui.AgentRole
 import com.minirp.app.ui.ChatViewModel
 import com.minirp.app.ui.MiniRP
 import java.io.File
@@ -171,9 +178,12 @@ class PresetRecoveryTest {
                 val model = compose.runOnIdle { fixture.model(store) }
                 compose.setContent { MiniRP(model) }
                 try {
-                    val retry = compose.onNodeWithText(compose.activity.getString(R.string.retry))
+                    val retry = compose.onNodeWithText(compose.activity.getString(R.string.continue_generation))
                     compose.waitUntil(15_000) { model.state.value.presetEditorOpen && retry.isDisplayed() }
                     assertTrue(model.state.value.blocks.any { it.content == "Partial draft work before restart." })
+                    assertEquals(0, requests.get())
+                    retry.performClick()
+                    compose.waitUntil(15_000) { requests.get() == 1 && !model.state.value.presetWorking && retry.isDisplayed() }
                     retry.performClick()
                     compose.waitUntil(15_000) {
                         compose.onNodeWithText("The recovered interview can continue.").isDisplayed() &&
@@ -262,14 +272,209 @@ class PresetRecoveryTest {
         }
     }
 
-    private fun fixturePreset(root: File, setup: String, message: String, requireNewChat: Boolean = false): String {
+    @Test
+    fun legacyPresetWithoutAModelCanSwitchPresetsOrConfigureAProvider() {
+        val root = temporary.newFolder()
+        val preset = fixturePreset(root, "complete", "Prior work.", legacy = true)
+        val other = UUID.randomUUID().toString()
+        root.resolve("workspace").writePresetLibrary(other, JSONObject().put("name", "Another preset").toString())
+        Fixture(compose.activity.application, root).use { fixture ->
+            fixture.preferences(preset)
+            val store = ViewModelStore()
+            val model = compose.runOnIdle { fixture.model(store) }
+            compose.setContent { MiniRP(model) }
+            try {
+                val review = compose.onNodeWithTag("review-preset-upgrade")
+                val composer = compose.onNodeWithTag("composer")
+                val settings = compose.onNodeWithContentDescription(compose.activity.getString(R.string.settings))
+                val back = compose.onNodeWithContentDescription(compose.activity.getString(R.string.back))
+                fun row(id: Int) = compose.onNode(hasText(compose.activity.getString(id)) and hasClickAction())
+                val category = row(R.string.model_provider_settings)
+                val providers = row(R.string.providers)
+                compose.waitUntil(12_000) { review.isDisplayed() && settings.isDisplayed() }
+                settings.performClick()
+                compose.waitUntil(12_000) { category.isDisplayed() && !review.isDisplayed() }
+                back.performClick()
+                compose.waitUntil(12_000) { review.isDisplayed() }
+                review.performClick()
+                compose.waitUntil(12_000) { model.state.value.presetEditorOpen && composer.isDisplayed() }
+                composer.assertTextContains(compose.activity.getString(R.string.preset_upgrade_request))
+                val draft = "Keep my edits when configuring a provider."
+                composer.performTextReplacement(draft)
+                settings.performClick()
+                compose.waitUntil(12_000) { category.isDisplayed() && !composer.isDisplayed() }
+                category.performClick()
+                compose.waitUntil(12_000) { providers.isDisplayed() }
+                providers.performClick()
+                val add = compose.onNodeWithText(compose.activity.getString(R.string.add_provider))
+                compose.waitUntil(12_000) { add.isDisplayed() }
+                assertTrue(model.state.value.presetUpgradeRequired)
+                assertTrue(model.state.value.presetEditorOpen)
+                back.performClick()
+                compose.waitUntil(12_000) { providers.isDisplayed() && !add.isDisplayed() }
+                back.performClick()
+                compose.waitUntil(12_000) { category.isDisplayed() && !providers.isDisplayed() }
+                back.performClick()
+                compose.waitUntil(12_000) { composer.isDisplayed() && !category.isDisplayed() }
+                composer.assertTextContains(draft)
+                back.performClick()
+                compose.waitUntil(12_000) { review.isDisplayed() }
+                compose.onNodeWithTag("upgrade-choose-preset").performScrollTo().performClick()
+                val alternate = compose.onNodeWithText("Another preset")
+                compose.waitUntil(12_000) { alternate.isDisplayed() }
+                alternate.performClick()
+                compose.waitUntil(12_000) {
+                    model.state.value.preset == other && !model.state.value.presetUpgradeRequired &&
+                        compose.onNodeWithTag("preset-home-heading").isDisplayed()
+                }
+                assertEquals("", model.state.value.chatId)
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun legacyPresetRequiresReviewPreservesTheDraftAndStaysLockedAfterFailedUpgrade() {
+        val root = temporary.newFolder()
+        val preset = fixturePreset(root, "complete", "Prior work.", legacy = true)
+        val prompt = compose.activity.getString(R.string.preset_upgrade_request)
+        val draft = "Check the old templates too."
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse.Builder().code(400).body("Upgrade unavailable").build())
+            server.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                .body("data: {\"choices\":[{\"delta\":{\"content\":\"Upgrade verified.\"}}]}\n\ndata: [DONE]\n\n").build())
+            server.start()
+            Fixture(compose.activity.application, root).use { fixture ->
+                fixture.preferences(preset, server.url("/v1").toString())
+                val store = ViewModelStore()
+                val model = compose.runOnIdle { fixture.model(store) }
+                compose.setContent { MiniRP(model) }
+                try {
+                    val review = compose.onNodeWithTag("review-preset-upgrade")
+                    val composer = compose.onNodeWithTag("composer")
+                    val resume = compose.onNodeWithText(compose.activity.getString(R.string.continue_generation))
+                    compose.waitUntil(12_000) { review.isDisplayed() }
+                    composer.assertDoesNotExist()
+                    compose.onNode(isRoot() and hasAnyDescendant(hasTestTag("review-preset-upgrade"))).captureBottomBar("upgrade-locked")
+                    assertTrue(model.state.value.presetUpgradeRequired)
+                    review.performClick()
+                    compose.waitUntil(12_000) { composer.isDisplayed() && model.state.value.presetEditorOpen }
+                    compose.onNodeWithTag("preset-upgrade-dialog").assertDoesNotExist()
+                    composer.assertTextContains(prompt)
+                    compose.onNode(isRoot() and hasAnyDescendant(hasTestTag("composer"))).captureBottomBar("upgrade-composer")
+                    composer.performTextReplacement("$prompt $draft")
+                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
+                    compose.waitUntil(12_000) { review.isDisplayed() && !composer.isDisplayed() }
+                    review.performClick()
+                    compose.waitUntil(12_000) { composer.isDisplayed() && model.state.value.presetEditorOpen }
+                    composer.assertTextContains("$prompt $draft")
+                    assertEquals(0, server.requestCount)
+                    compose.onNodeWithTag("send").performClick()
+                    compose.waitUntil(15_000) {
+                        model.state.value.presetUpgradePaused && AgentRole.Preset in model.state.value.recoverableRuns &&
+                            !model.state.value.presetWorking
+                    }
+                    val request = checkNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+                    val body = checkNotNull(request.body).utf8()
+                    assertTrue(body.contains(draft))
+                    assertEquals(1, server.requestCount)
+                    assertTrue(model.state.value.presetUpgradeRequired)
+                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
+                    compose.waitUntil(12_000) { review.isDisplayed() && !composer.isDisplayed() }
+                    assertEquals("", model.state.value.chatId)
+                    review.performClick()
+                    compose.waitUntil(12_000) { composer.isDisplayed() && model.state.value.presetUpgradePaused && resume.isDisplayed() }
+                    assertEquals(1, server.requestCount)
+                    resume.performClick()
+                    compose.waitUntil(15_000) {
+                        !model.state.value.presetUpgradeRequired && !model.state.value.presetUpgradePaused &&
+                            !model.state.value.presetWorking
+                    }
+                    assertEquals(2, server.requestCount)
+                    assertEquals(1, model.state.value.blocks.count { it.user && it.role == AgentRole.Preset })
+                    assertTrue(root.resolve("workspace/presets/$preset.json").isFile)
+                    compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
+                    compose.waitUntil(12_000) { compose.onNodeWithTag("preset-home-heading").isDisplayed() }
+                    review.assertDoesNotExist()
+                } finally {
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun upgradeCanMessageAnArchivedPluginWithAnUnreadableDatabase() {
+        val root = temporary.newFolder()
+        val preset = fixturePreset(root, "complete", "Prior work.", legacy = true)
+        val id = UUID.randomUUID().toString().take(8) + "2026"
+        val project = root.resolve("workspace/preset_sessions/$preset/plugin_agents/$id").apply { mkdirs() }
+        val original = project.resolve("session.sqlite").apply { writeBytes(ByteArray(4096)) }
+        project.resolve("worker.json").writeText(JSONObject().put("id", id).put("name", "Upgrade fixture")
+            .put("role", "plugin").put("status", "archived").put("archived", true)
+            .put("template", "minirp://assets/local.minirp.pmissing/worker.library").toString())
+        val child = CountDownLatch(1)
+        val parent = AtomicInteger()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val body = checkNotNull(request.body).utf8()
+                    val delta = if ("You are PluginAgent working on Upgrade fixture" in body) {
+                        if ("Check the draft." in body) child.countDown()
+                        JSONObject().put("content", "Checked.")
+                    } else when (parent.getAndIncrement()) {
+                        0 -> CodeModeFixture.delta("activate", "activateSkill", JSONObject().put("name", "subagents"))
+                        1 -> CodeModeFixture.delta("resume", "subagentResume", JSONObject().put("id", id))
+                        2 -> CodeModeFixture.delta("send", "sendMessage", JSONObject().put("to", id).put("text", "Check the draft."))
+                        else -> {
+                            child.await(8, TimeUnit.SECONDS)
+                            JSONObject().put("content", "Upgrade verified.")
+                        }
+                    }
+                    val frame = JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", delta)))
+                    return MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                        .body("data: $frame\n\ndata: [DONE]\n\n").build()
+                }
+            }
+            server.start()
+            Fixture(compose.activity.application, root).use { fixture ->
+                fixture.preferences(preset, server.url("/v1").toString())
+                val store = ViewModelStore()
+                val model = compose.runOnIdle { fixture.model(store) }
+                compose.setContent { MiniRP(model) }
+                try {
+                    val review = compose.onNodeWithTag("review-preset-upgrade")
+                    val composer = compose.onNodeWithTag("composer")
+                    compose.waitUntil(12_000) { review.isDisplayed() }
+                    review.performClick()
+                    compose.waitUntil(12_000) { composer.isDisplayed() && model.state.value.presetEditorOpen }
+                    composer.assertTextContains(compose.activity.getString(R.string.preset_upgrade_request))
+                    assertEquals(0, server.requestCount)
+                    compose.onNodeWithTag("send").performClick()
+                    compose.waitUntil(25_000) {
+                        child.count == 0L && !model.state.value.presetUpgradeRequired && !model.state.value.presetWorking
+                    }
+                    assertTrue(original.readBytes().contentEquals(ByteArray(4096)))
+                    assertTrue(project.resolve("repair-v1.sqlite").isFile)
+                } finally {
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+        }
+    }
+
+    private fun fixturePreset(root: File, setup: String, message: String, requireNewChat: Boolean = false,
+        legacy: Boolean = false): String {
         val preset = UUID.randomUUID().toString()
         val config = JSONObject().put("name", "Recovery preset").put("setup_status", setup)
+        if (legacy) config.put("id", preset)
+            .put("chat_agent", JSONObject().put("system_prompt", "A legacy chat template."))
         if (requireNewChat) config.put("chat_agent",
             JSONObject().put("greeting_system_message", "Open a new scene."))
-        root.resolve("workspace/presets").apply { mkdirs() }.resolve("$preset.json").writeText(
-            config.toString(),
-        )
+        val workspace = root.resolve("workspace")
+        if (legacy) workspace.resolve("presets").apply { mkdirs() }.resolve("$preset.json").writeText(config.toString())
+        else workspace.writePresetLibrary(preset, config.toString())
         root.resolve("workspace/preset_sessions/$preset").apply { mkdirs() }.resolve("blocks.json").writeText(
             JSONArray().put(JSONObject().put("id", "previous-opening").put("agent", "PresetAgent").put("content", message)).toString(),
         )

@@ -19,7 +19,7 @@ public sealed partial class Engine
         if (WebScopeChanged(command))
         {
             if (target.Length > 0) await SelectConversation(preset, target, ct);
-            else OpenPresetHome(preset, command);
+            else await OpenPresetHome(preset, command);
         }
         if (command.GetString("conversation") is { Length: > 0 } scene && scene != activeEnsembleChat && ensemble is not null &&
             command.GetString("op") is not ("select_ensemble_chat" or "open_ensemble_dm" or "rename_ensemble_chat" or "branch"))
@@ -62,6 +62,13 @@ public sealed partial class Engine
         }
     }
 
+    private async Task MaintainStorage(CancellationToken token)
+    {
+        try { await ConversationStorage.MaintainAsync(Workspace.Root, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) { Emit(new() { ["kind"] = "error", ["message"] = error.Message }); }
+    }
+
     private async Task RunQueuedCommand(EngineCommand command, CancellationToken token)
     {
         if (command.ClaimsWebClient)
@@ -70,7 +77,6 @@ public sealed partial class Engine
             if (command.ActivatesWebScope) await ActivateWebScope(command.Input, token);
         }
         if (command.Input.GetBoolean("_web_dispatch")) Dispatch(command.Input);
-        else if (command.Name == "_maintain_storage") ConversationStorage.Maintain(Workspace.Root, token);
         else if (command.Name == "_web_client_closed") webPresentation.Disconnect(command.Input.GetString("client"));
         else await Execute(command, token);
     }

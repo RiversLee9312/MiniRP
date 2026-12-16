@@ -5,7 +5,9 @@ import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
 import { RoomNetworkRecovery } from "./EnsembleRoom.jsx";
 import { pluginAttachmentTypes } from "./WorkspaceTools.jsx";
 import { Modal, Notice, Surface } from "./ui.jsx";
-import { RoomLoading } from "./RoomLoading.jsx";
+import { DetailsContext, useConversationDetails } from "./ConversationDetails.jsx";
+import { conversationScope } from "./conversation-details.js";
+import { RoomLoading, StorageMigration } from "./RoomLoading.jsx";
 import { WorkspaceBackdrop } from "./HomeWallpaper.jsx";
 import { WorkspaceDialogs } from "./WorkspaceDialogs.jsx";
 import { WorkspaceInteraction } from "./WorkspaceInteraction.jsx";
@@ -27,22 +29,16 @@ import { buildWorkspaceMenus } from "./workspaceMenus.jsx";
 import "./styles.css";
 
 function App() {
-  const [dialog, setDialog] = useState(null);
-  const { sidebar, setSidebar, compact, menuButton, closeLibrary } = useWorkspaceLibrary();
-  const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const run = useCallback(async (action) => {
     setNotice("");
     try { return await action(); }
     catch (error) { setNotice(error.message); }
   }, []);
-  const { preferences, settings, setSettings, dark, locale, t, savePreferences } = useWorkspacePreferences(run);
+  const ui = useWorkspacePreferences(run);
+  const { locale } = ui;
   useLayoutEffect(() => setInterfaceLocale(locale), [locale]);
   const [link, setLink] = useState("");
-  const [attachmentType, setAttachmentType] = useState("");
-  const currentAction = useRef(null);
-  const moreButton = useRef(null);
-  const workspacePane = useRef(null);
   const onError = useCallback((message) => setNotice(message), []);
   const onLink = useCallback((url) => { if (/^https?:\/\//i.test(url || "")) setLink(url); }, []);
   const modelHelpListener = useRef(null);
@@ -51,11 +47,28 @@ function App() {
     modelHelpListener.current = listener;
     return () => { if (modelHelpListener.current === listener) modelHelpListener.current = null; };
   }, []);
-  const { workspace, connected, addHistory } = useWorkspace(onError, onLink, modelHelpEvent, locale);
+  const connection = useWorkspace(onError, onLink, modelHelpEvent, locale);
+  if (!connection.workspace.ready) return <StorageMigration migration={connection.workspace.migration}
+    connected={connection.connected} t={ui.t} dark={ui.dark} locale={locale} />;
+  return <Workspace {...connection} {...ui} {...{ run, notice, setNotice, link, setLink, onError, subscribeModelHelp }} />;
+}
+
+function Workspace({ workspace, connected, addHistory, preferences, settings, setSettings, loadSettings, dark, locale, t,
+  savePreferences, setProfessionalMode, run, notice, setNotice, link, setLink, onError, subscribeModelHelp }) {
+  useEffect(loadSettings, [loadSettings]);
+  const [dialog, setDialog] = useState(null);
+  const { sidebar, setSidebar, compact, menuButton, closeLibrary } = useWorkspaceLibrary();
+  const [sending, setSending] = useState(false);
+  const professionalMode = Boolean(settings) && preferences.professionalMode === true;
+  const { openDetails, detailsDialog } = useConversationDetails(professionalMode, setProfessionalMode, locale, t);
+  const [attachmentType, setAttachmentType] = useState("");
+  const currentAction = useRef(null);
+  const moreButton = useRef(null);
+  const workspacePane = useRef(null);
   const { preset, chat, conversation, config, busy, generating, privateParticipant } = workspace;
-  const { role, setRole, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, openingScene,
+  const { role, setRole, presetSwitchBusy, setupPending, presetWorking, navigationBusy, presetExitLocked, roomPreset, context, opening, navigate,
     openScene, select, presenceUpdating, setPresence, startConversation, createPreset, openPreset, openHomePreset, closeAgentPage } =
-    useConversationNavigation({ workspace, sending, connected, locale, t, run, workspacePane, setSidebar });
+    useConversationNavigation({ workspace, sending, connected, locale, t, run, workspacePane, setSidebar, compact });
   const { background, wallpaper, theme } = useWorkspaceAppearance(workspacePane, {
     preset, appearance: config.appearance, plugins: workspace.plugins, dark,
   });
@@ -90,24 +103,33 @@ function App() {
   const routeKey = JSON.stringify([role, preset, role === "preset" ? "" : chat, role === "chat" ? conversation : "", camera]);
   const chatBody = useRef(null);
   const previousRoute = useRef(null);
+  const retryAnchor = useRef(null);
+  const switching = useRef(false);
   useLayoutEffect(() => {
     const previous = previousRoute.current;
     previousRoute.current = routeKey;
-    if (!previous || previous === routeKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (previous && previous !== routeKey) setDialog(current => current?.type === "chatSettings" ? null : current);
+    const anchor = retryAnchor.current;
+    if (anchor && (anchor.target !== (role === "preset" ? preset : chat) || anchor.role !== role))
+      retryAnchor.current = null;
+    if (opening || !previous || previous === routeKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const content = chatBody.current?.querySelector(".transcript, .preset-home, .ensemble-overview, .agent-empty, .copilot-selecting");
     if (!content) return;
+    const shift = retryAnchor.current?.step * (content.matches(":dir(rtl)") ? -1 : 1);
     const animation = content.animate([
-      { opacity: .58, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" },
+      { opacity: .58, transform: shift ? "translateX(" + shift * 22 + "px)" : "translateY(8px)" },
+      { opacity: 1, transform: "translate(0,0)" },
     ], { duration: 190, easing: role === "chat" ? "cubic-bezier(.32,0,.28,1)" : "cubic-bezier(.12,.72,.22,1)" });
     return () => animation.cancel();
-  }, [routeKey]);
+  }, [routeKey, opening]);
   const transcriptKey = routeKey + ":" + (history?.version ?? "");
   const { draft, changeDraft, clearSentDraft, quoteReply, addFiles } = useConversationDraft({
     preset, chat, conversation, role, roomQuestion, question, copilotInput, roomDraft,
     roomDraftAgent, presetDraft: workspace.presetDraft, setNotice, t,
   });
 
-  const sceneTitle = workspace.ensemble?.find((room) => room.id === conversation)?.name;
+  const scene = workspace.ensemble?.find(item => item.id === conversation);
+  const sceneTitle = scene?.name;
   const chatPreview = workspace.chats.find((item) => item.id === chat)?.name || workspace.chatPreview;
   const chatTitle = sceneTitle || workspace.title || chatPreview ||
     (chat ? t(loadedEnsemble ? "new_room" : "new_chat") : "");
@@ -139,18 +161,30 @@ function App() {
     }
   }
   const showRoomActivity = () => setDialog({ type: "roomActivity", chat });
-  useWorkspaceHistory({ preset, chat, conversation, connected, ready: workspace.ready, locale, setRole, onError });
+  useWorkspaceHistory({ preset, chat, conversation, connected, ready: workspace.ready, navigate, opening, onError });
 
   const retryNetwork = () => run(() => send("retry_room_network", { preset, chat }));
   const retryRun = () => run(() => send("resume_run", context({ chat: role === "preset" ? "" : chat, agent: role, locale })));
   const retryReadiness = () => run(() => send("retry_copilot_readiness", { preset, chat }));
   const { openCopilot, closeCopilot } = useCopilotNavigation({
     preset, chat, conversation, loadedEnsemble, camera, scenes: workspace.ensemble, workspacePane,
-    autoOpen: watching && !conversation && !roomQuestion && !navigationBusy && !workspace.branchDraft?.conversation && !openingScene,
+    autoOpen: watching && !conversation && !roomQuestion && !navigationBusy && !workspace.branchDraft?.conversation && !opening,
     openScene, run, onError, setNotice, t,
   });
-  const branch = useCallback((block, mode, scene = conversation) => run(() => send("branch", { preset, chat, conversation: role === "chat" ? scene : "", block, mode, agent: role, locale })),
-    [chat, preset, conversation, role, locale, run]);
+  const branch = useCallback((block, mode, scene = conversation, selection) => run(async () => {
+    if (switching.current) return;
+    const args = { preset, chat, conversation: role === "chat" ? scene : "", block, mode, agent: role, locale };
+    if (mode !== "switch") return send("branch", args);
+    switching.current = true;
+    const anchor = { ...selection, role, scene: args.conversation };
+    retryAnchor.current = anchor;
+    try {
+      return await send("branch", { ...args, target: selection.target });
+    } catch (error) {
+      if (retryAnchor.current === anchor) retryAnchor.current = null;
+      throw error;
+    } finally { switching.current = false; }
+  }), [chat, preset, conversation, role, locale, run]);
   const exportType = (type, extra = {}) => run(() => download({
     type, preset, room: chat, chat, conversation: role === "chat" ? conversation : "",
     agent: role, name: workspace.title || config.name || "MiniRP", ...extra,
@@ -159,9 +193,33 @@ function App() {
     type: "transcript", preset, agent: "plugin", run: runId, name,
   })), [preset, run]);
   const chooseFiles = (files) => run(() => addFiles(files, pluginTypes, attachmentType));
+  const roomPaused = workspace.roomPause?.room === chat && workspace.roomPause.paused;
+  const upgradeAvailable = Boolean(workspace.presetUpgrade || workspace.pluginUpgrade);
+  const upgradeRequest = useRef(null);
+  function upgradePreset(event) {
+    const request = crypto.randomUUID();
+    upgradeRequest.current = { preset, request };
+    return openHomePreset(event, request);
+  }
+  const prepareUpgrade = role === "preset" && upgradeAvailable && !workspace.upgradePaused &&
+    !presetWorking && !workspace.presetDraft && !draft.text.trim() && !draft.files.length && !draft.action
+    ? () => changeDraft({ ...draft, text: t("preset_upgrade_request"), upgrade: true }) : null;
+  useEffect(() => {
+    const pending = upgradeRequest.current;
+    if (!pending) return;
+    if (preset !== pending.preset || workspace.navigationFailure === pending.request) {
+      upgradeRequest.current = null;
+      return;
+    }
+    // Core emits the editable snapshot before the recovery status. Wait for both.
+    if (role !== "preset" || workspace.presetRequest !== pending.request || workspace.presetRecoveryPending) return;
+    upgradeRequest.current = null;
+    prepareUpgrade?.();
+  }, [preset, role, workspace.presetRequest, workspace.presetRecoveryPending, workspace.navigationFailure, prepareUpgrade]);
   const { submit, sendRoomAnswer, sendCopilot } = conversationSubmission({
-    sending, setSending, connected, draft, clearSentDraft, context, preset, chat, locale, role, roomQuestion,
-    question, copilotInput, privateChat, ensembleRoom, generating: generating[role], setNotice, run, t,
+    upgradeAvailable,
+    send, sending, setSending, connected, draft, clearSentDraft, context, preset, chat, locale, role, roomQuestion,
+    question, copilotInput, privateChat, ensembleRoom, roomPaused, generating: generating[role], setNotice, run, t,
   });
   currentAction.current = (block, action) => {
     if (action.type === "link") {
@@ -175,7 +233,7 @@ function App() {
       return;
     }
     if (block.open_ui_host_action === "preset-home") {
-      if (presetExitLocked) {
+      if (setupPending || presetExitLocked) {
         setNotice(t(setupPending ? "preset_return_home_setup_pending" : "preset_return_home_working"));
         return;
       }
@@ -183,7 +241,7 @@ function App() {
       else closeAgentPage();
       return;
     }
-    if (busy || sending || watching || copilotInput) return;
+    if (busy || sending || watching || copilotInput || (ensembleRoom && roomPaused)) return;
     if (action.text?.trim()) submit(false, { text: action.text,
       action: { block: block.id, data: { form: action.form, context: action.context } } });
   };
@@ -197,11 +255,14 @@ function App() {
   const userMessage = (block) => (block.kind || block.role) === "user";
   const canGenerateTitle = canRename && !conversation &&
     (workspace.panes.chat.some(userMessage) || workspace.history.chat?.ruler?.some(userMessage) || Boolean(workspace.ensemble));
-  const rename = () => setDialog({
-    type: "text", title: t("rename"), value: sceneTitle || workspace.title || chatPreview || "",
-    submit: (name) => send(conversation ? "rename_ensemble_chat" : "rename", context({ name })),
-    secondary: canGenerateTitle ? { label: t("generate_title"), submit: () => send("generate_title", context()) } : undefined,
-  });
+  const editChat = role === "chat" && chat && !opening && !navigationBusy ? (focusName = false) => setDialog({
+    // Surface retains the previous editor during its exit animation. A new
+    // opening must never inherit a cancelled draft or pending image decode.
+    type: "chatSettings", editorId: crypto.randomUUID(), preset, chat, conversation,
+    avatar: conversation ? scene?.avatar : workspace.avatar,
+    name: privateChat ? title : sceneTitle || workspace.title || chatPreview || "", placeholder: chatTitle,
+    canRename, canGenerateTitle, focusName,
+  }) : null;
   const closeDialog = () => setDialog(null);
   const show = (type) => setDialog({ type });
   const editPrompt = () => setDialog({
@@ -211,21 +272,22 @@ function App() {
     returnTo: "contextSettings",
   });
   const pluginTypes = pluginAttachmentTypes(workspace.plugins, preset);
-  const home = workspace.ready && role === "chat" && !chat && !workspace.panes[pane].length;
-  const requiresStart = home && (roomPreset || config.copilot?.enabled || Boolean(config.chat_agent?.greeting_system_message?.trim()));
+  const home = role === "chat" && !chat && !workspace.panes[pane].length;
+  const requiresStart = home && (workspace.presetUpgrade || roomPreset || config.copilot?.enabled || Boolean(config.chat_agent?.greeting_system_message?.trim()));
   const presenceScene = ensembleRoom && !copilot.enabled && !privateChat && workspace.ensemble.find(scene => scene.id === conversation && scene.singleThreaded);
   const canCompose = framedComposer || privateChat || editingSceneBranch || Boolean(!watching && preset && (role !== "chat" || conversation ||
     !requiresStart && !roomPreset && workspace.ensemble == null) && (!presenceScene || presenceScene.player_joined));
   const joinChat = !roomQuestion && presenceScene && !presenceScene.player_joined;
   const canExportTranscript = role === "preset" || Boolean(chat && !loadedEnsemble);
   const canShareRoom = ensembleRoom && (!conversation || camera);
-  const roomPaused = workspace.roomPause?.room === chat && workspace.roomPause.paused;
-  const contextSettingsTitle = role === "chat" ? t("conversation_settings") : t("settings") + " · " + t(role === "env" ? "world" : "preset");
+  const contextSettingsTitle = role === "chat" ? t("system_prompt") + " · " + t("agentic_search")
+    : t("settings") + " · " + t("world");
   const { roomActions, conversationActions, toolbarActions } = buildWorkspaceMenus({
     t, config, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
+    editChat, contextSettingsTitle, prepareUpgrade,
     ensembleRoom, conversation, preset, canExportTranscript, presenceScene, presenceUpdating, show, roomPaused, run, context,
-    copilotInput, professionalMode: preferences.professionalMode, privateChat, subagents, transcriptKey, privateParticipant,
-    setPresence, settings,
+    copilotInput, professionalMode, privateChat, subagents, transcriptKey, privateParticipant,
+    setPresence, settings, showDetails: () => openDetails(conversationScope(scope, ensembleRoom, camera)),
   });
   const emptyAgent = role !== "chat" && !mainBlocks.length && !history?.before;
   const loadingPreset = workspace.presets.find((item) => item.id === workspace.roomLoading?.preset);
@@ -234,14 +296,14 @@ function App() {
     {...{ t, role, scope, draft, changeDraft, chooseFiles, connected, sending, busy, privateChat, ensembleRoom,
       framedComposer, copilotInput, question, questionPanel, roomQuestion, sendRoomAnswer, sendCopilot, submit,
       pluginTypes, attachmentType, setAttachmentType, settings, saveSettings, run, setDialog }}
-    generating={Boolean(generating[role])} professionalMode={preferences.professionalMode}
+    roomPaused={roomPaused} generating={Boolean(generating[role])} professionalMode={preferences.professionalMode}
     stop={() => run(() => send("cancel", context({ agent: role })))} />;
 
-  return <div className="app-layout">
+  return <DetailsContext value={openDetails}><div className="app-layout">
     <button aria-label={t("close")} className="scrim" type="button" data-open={sidebar && compact}
       inert={!sidebar || !compact} onClick={closeLibrary} />
     <Sidebar notify={setNotice} workspace={workspace} visible={sidebar} compact={compact} close={closeLibrary} select={select} createPreset={createPreset}
-      busy={navigationBusy} setupPending={setupPending} presetsOnly={role === "preset" && setupPending}
+      busy={navigationBusy} switchBusy={presetSwitchBusy} setupPending={setupPending} presetsOnly={role === "preset" && setupPending}
       startConversation={startConversation}
       roomActions={roomActions} run={run} t={t} />
     <main ref={workspacePane} className="main" data-copilot-camera={camera} data-background={role === "chat" && Boolean(background)}
@@ -249,22 +311,22 @@ function App() {
       inert={sidebar && compact}>
       <WorkspaceToolbar
         {...{ t, role, home, background, menuButton, sidebar, presetWorking, presetExitLocked, closeAgentPage, conversation,
-          camera, busy, closeCopilot, openScene, privateChat, title, canRename, rename, toolbarActions, preset, conversationActions, moreButton }}
+          camera, busy: busy || Boolean(opening), closeCopilot, openScene, privateChat, title, canRename, editChat, toolbarActions, preset, conversationActions, moreButton }}
         openMenu={() => setSidebar(true)} />
       {ensembleRoom && conversation && !camera && <WorkspaceSceneStrip
-        scenes={workspace.ensemble} {...{ conversation, privateChat, privateParticipant, navigationBusy, openScene, t }} />}
+        scenes={workspace.ensemble} {...{ preset, chat, conversation, privateChat, privateParticipant, navigationBusy, openScene, t }} />}
       {wallpaper && <>
         <WorkspaceBackdrop key={wallpaper.assetKey} src={wallpaper.src} onReady={wallpaper.onReady} />
         {role === "chat" && !home && config.appearance.background_blur !== false &&
           <div className="frosted-glass workspace-glass" aria-hidden="true" />}
       </>}
-      <WorkspaceConversation {...{ workspace, chatBody, conversation, chat, ensembleRoom, camera, watching, connected, t,
+      <WorkspaceConversation {...{ upgradePreset, workspace, chatBody, conversation, chat, ensembleRoom, camera, watching, connected, t,
         home, preset, config, requiresStart, roomPreset, wallpaper, dark, navigationBusy, openHomePreset, createPreset,
-        startConversation, openingScene, openScene, thinking, worldNetworkRecovery, loadedEnsemble, retryNetwork,
+        startConversation, opening, openScene, thinking, worldNetworkRecovery, loadedEnsemble, retryNetwork,
         roomQuestion, copilot, copilotInput, retryReadiness, joinChat, presenceUpdating, setPresence, composer, showRoomActivity,
         openCopilot }} transcript={{ emptyAgent, inlineNetworkRecovery, canResumeRun, presetWorking, role,
           transcriptKey, mainBlocks, mainHistory, pane, addHistory, onError, canQuote, quoteReply, retryRun, privateChat,
-          openAction, scope, locale, theme, preferences, busy, branch, canExportTranscript, runExport }} />
+          openAction, scope, locale, theme, preferences, busy, branch, retryAnchor, canExportTranscript, runExport }} />
     </main>
 
     <Surface>{notice && <Notice key={notice} message={notice === "provider_authorization_failed" ? t(notice) : notice} close={() => setNotice("")} t={t} />}</Surface>
@@ -281,7 +343,8 @@ function App() {
     {Object.values(workspace.interactions).map((item) => <WorkspaceInteraction key={item.id} {...{ item, t, run, theme, dark }} />)}
     <Surface>{ensembleRoom && workspace.roomNetwork && <RoomNetworkRecovery state={workspace.roomNetwork}
       retry={retryNetwork} leave={() => select("home", { preset })} t={t} />}</Surface>
-  </div>;
+    {detailsDialog}
+  </div></DetailsContext>;
 }
 
 loadInitialWorkspaceLanguage().finally(() =>

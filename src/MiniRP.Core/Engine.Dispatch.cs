@@ -8,6 +8,11 @@ public sealed partial class Engine
     {
         var command = new EngineCommand(input);
         ValidateDispatch(command);
+        if (command.Name == "retry_storage_migration")
+        {
+            Volatile.Read(ref retryMigration)?.TrySetResult();
+            return;
+        }
         if (command.RedispatchAfterScopeChange && WebScopeChanged(input))
         {
             var queued = (JsonObject)input.DeepClone();
@@ -127,6 +132,7 @@ public sealed partial class Engine
         {
             case "library_page": _ = Task.Run(() => LibraryPage(input)); break;
             case "search_chats": _ = Task.Run(() => SearchChats(input)); break;
+            case "conversation_details": _ = Task.Run(() => ReadConversationDetails(input)); break;
             case "transcript_page": _ = Task.Run(() => TranscriptPage(input)); break;
             case "preset_activity": _ = Task.Run(() => ReadPresetActivity(input)); break;
             case "ensemble_archive": _ = Task.Run(() => ReadEnsembleArchive(input)); break;
@@ -197,14 +203,24 @@ public sealed partial class Engine
 
     private void EnqueueWorkspaceCommand(JsonObject command, string operationName)
     {
-        var branchFromScene = operationName == "branch" && ensemble is not null &&
+        var branchFromScene = operationName == "branch" && command.GetString("mode") != "switch" && ensemble is not null &&
             command.GetString("chat") == Workspace.ChatId && command.GetString("preset") == Workspace.PresetId &&
             command.GetString("conversation").Length > 0;
         if (operationName is "home" or "select_chat" or "start_chat" || branchFromScene)
         {
             try { Volatile.Read(ref preparingRoom)?.Cancel(); } catch (ObjectDisposedException) { }
-            if (Workspace.Pacing.IsPaused || Workspace.Pacing.IsNetworkRecovering)
-                commands.Active?.RequestCancellation();
+            var operation = commands.Active;
+            // A deliberate sidebar switch must not queue behind a long preset turn.
+            // Use normal cancellation so pending edits stay resumable. Restores, a
+            // stale tab and a click on the current preset do not interrupt it.
+            var switchPreset = operationName == "home" && !command.GetBoolean("restore") &&
+                command.GetString("switch_from") is { Length: > 0 } from && from == Workspace.PresetId &&
+                command.GetString("preset") is { Length: > 0 } to && to != from &&
+                Volatile.Read(ref inbox)?.Agent == "preset" &&
+                (File.Exists(PresetLibrary.Location(Workspace.Root, to)) ||
+                    File.Exists(Path.ChangeExtension(PresetLibrary.Location(Workspace.Root, to), ".json")));
+            if (switchPreset || Workspace.Pacing.IsPaused || Workspace.Pacing.IsNetworkRecovering)
+                operation?.RequestCancellation();
         }
         commands.Enqueue((JsonObject)command.DeepClone());
     }

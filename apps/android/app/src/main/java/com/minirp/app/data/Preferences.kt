@@ -28,6 +28,14 @@ private val Context.preferences by preferencesDataStore("preferences")
 
 /** Provider credentials are encrypted with a nonexportable Android Keystore key. */
 class Preferences internal constructor(private val store: DataStore<StoredPreferences>) {
+    private val immersiveKey = booleanPreferencesKey("immersive_notifications")
+    suspend fun immersiveEnabled() = store.data.first()[immersiveKey] == true
+    suspend fun setImmersive(enabled: Boolean) { store.edit { it[immersiveKey] = enabled } }
+
+    private val overlayKey = booleanPreferencesKey("chat_overlay")
+    suspend fun overlayEnabled() = store.data.first()[overlayKey] == true
+    suspend fun setOverlay(enabled: Boolean) { store.edit { it[overlayKey] = enabled } }
+
     constructor(context: Context) : this(context.preferences)
 
     private val providersKey = stringPreferencesKey("providers_encrypted")

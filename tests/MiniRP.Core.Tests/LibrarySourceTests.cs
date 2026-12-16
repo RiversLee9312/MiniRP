@@ -1,0 +1,125 @@
+using System.Text.Json.Nodes;
+
+namespace MiniRP.Core.Tests;
+
+[TestClass]
+public sealed class LibrarySourceTests
+{
+    [TestMethod]
+    public void EmbeddedAndPluginLibrariesMatchTheirTextSources()
+    {
+        var root = TestWorkspace.Root;
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (var area in new[] { "src/MiniRP.Core/BasePlugin", "examples", "tests/fixtures" })
+            {
+                var tree = Path.Combine(root, area);
+                var sources = Directory.GetFiles(tree, "*.jsonl", SearchOption.AllDirectories);
+                Assert.IsNotEmpty(sources);
+                foreach (var source in sources)
+                {
+                    var relative = Path.ChangeExtension(Path.GetRelativePath(root, source), "library");
+                    var output = Path.Combine(root, "artifacts", "libraries", relative);
+                    var rebuilt = Path.Combine(scratch.FullName, relative);
+                    LibrarySource.Compile(source, rebuilt);
+                    var expected = File.ReadAllBytes(output);
+                    // The managed test host and NativeAOT use different Unicode normalization
+                    // for the derived full-text index. Compare records across hosts and exact
+                    // bytes across two independent builds on the same host.
+                    var repeated = rebuilt + ".library";
+                    LibrarySource.Compile(source, repeated);
+                    CollectionAssert.AreEqual(File.ReadAllBytes(rebuilt), File.ReadAllBytes(repeated), relative);
+                    if (area.StartsWith("src/", StringComparison.Ordinal))
+                    {
+                        var name = "MiniRP.BasePlugin." + Path.ChangeExtension(Path.GetRelativePath(tree, source), "library")
+                            .Replace(Path.DirectorySeparatorChar, '.');
+                        using var resource = typeof(PluginRuntime).Assembly.GetManifestResourceStream(name);
+                        Assert.IsNotNull(resource, name);
+                        using var embedded = new MemoryStream();
+                        resource.CopyTo(embedded);
+                        CollectionAssert.AreEqual(expected, embedded.ToArray(), relative);
+                    }
+                    var text = Path.ChangeExtension(rebuilt, "jsonl");
+                    LibrarySource.Export(output, text);
+                    LibrarySource.Compile(text, repeated);
+                    CollectionAssert.AreEqual(File.ReadAllBytes(rebuilt), File.ReadAllBytes(repeated), relative);
+                }
+            }
+        }
+        finally { scratch.Delete(true); }
+    }
+
+    [TestMethod]
+    public void ExportPreservesSchemaCompoundKeysAndIndexesAcrossCursorPages()
+    {
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            string FileIn(string name) => Path.Combine(scratch.FullName, name);
+            var source = FileIn("items.jsonl");
+            var original = FileIn("original.library");
+            var output = FileIn("compiled.library");
+            JsonObject schema;
+            using (var db = new LibraryDb(original, writable: true))
+            {
+                db.Begin([], "versionchange", 7);
+                db.CreateStore("notes", new());
+                db.CreateIndex("notes", "title", new() { ["keyPath"] = "title", ["unique"] = true });
+                db.CreateStore("users", new() { ["keyPath"] = "id" });
+                db.Put("users", null, new JsonObject { ["id"] = 9, ["profile"] = new string('猫', 1200) });
+                for (int i = 0; i <= 1000; i++)
+                    db.Put("notes", new JsonArray("page", i), new JsonObject { ["title"] = $"note-{i}" });
+                db.Commit();
+                schema = db.Schema();
+            }
+            LibrarySource.Export(original, source);
+            LibrarySource.Compile(source, output);
+            using var copy = new LibraryDb(output, writable: false);
+            Assert.AreEqual(7, copy.Version);
+            Assert.IsTrue(JsonNode.DeepEquals(schema, copy.Schema()));
+            copy.Begin(["users", "notes"], "readonly");
+            Assert.AreEqual(new string('猫', 1200), copy.Get("users", 9).GetString("profile"));
+            var result = copy.Scan("notes", new() { ["index"] = "title", ["only"] = "note-1000" }).Single();
+            Assert.IsTrue(JsonNode.DeepEquals(new JsonArray("page", 1000), result!["primaryKey"]));
+            Assert.AreEqual(1001L, copy.Scan("notes", new(), count: true)[0]!.GetValue<long>());
+            copy.Commit();
+        }
+        finally { scratch.Delete(true); }
+    }
+
+    [TestMethod]
+    public void InvalidSourceCannotReplacePublishedLibraryOrReadOutsideItsTextDirectory()
+    {
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            var source = Path.Combine(scratch.FullName, "items.jsonl");
+            var output = Path.Combine(scratch.FullName, "items.library");
+            const string header = """
+                {"format":"minirp.library/1","version":1}
+                {"store":"notes","options":{},"indexes":{}}
+                {"key":"root","value":{}}
+                """;
+            File.WriteAllText(source, header);
+            LibrarySource.Compile(source, output);
+            var original = File.ReadAllBytes(output);
+            File.WriteAllText(Path.Combine(scratch.FullName, "1.md"), "unrelated");
+            foreach (var extra in new[]
+            {
+                """{"path":["instructions"],"markdown":"../1.md"}""",
+                """{"path":["missing","id"],"value":42}""",
+                """{"key":"root","value":null}""",
+                """{"path":["x"],"value":true,"value":false}""",
+                """{"path":["x"],"value":{"""
+            })
+            {
+                File.WriteAllText(source, header + "\n" + extra);
+                Assert.ThrowsExactly<InvalidDataException>(() => LibrarySource.Compile(source, output));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(output));
+            }
+            Assert.ThrowsExactly<IOException>(() => LibrarySource.Export(output, source));
+        }
+        finally { scratch.Delete(true); }
+    }
+}

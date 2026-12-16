@@ -37,10 +37,20 @@ internal class CoreAssetTransfers(
         withContext(Dispatchers.IO) {
             val request = JSONObject().put("op", "preset_avatar_open").put("preset", preset)
                 .put("participant", participant).put("url", url)
-            val output = ByteArrayOutputStream()
-            copyAsset(request, 4L * 1024 * 1024, output)
-            output.toByteArray()
+            readAvatar(request)
         }
+
+    internal suspend fun readChatAvatar(preset: String, room: String, scene: String, url: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            readAvatar(JSONObject().put("op", "chat_avatar_open").put("preset", preset).put("chat", room)
+                .put("conversation", scene.takeIf(String::isNotEmpty)).put("url", url))
+        }
+
+    private suspend fun readAvatar(request: JSONObject): ByteArray {
+        val output = ByteArrayOutputStream()
+        copyAsset(request, 4L * 1024 * 1024, output)
+        return output.toByteArray()
+    }
 
     private suspend fun copyAsset(request: JSONObject, limit: Long, output: OutputStream): String {
         return copyOpenedAsset(query(request).getJSONObject("result"), limit, output)

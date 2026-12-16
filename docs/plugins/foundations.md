@@ -4,6 +4,29 @@
 
 插件在开发时使用 TypeScript，发布时编译为 JavaScript。Agent 在 Code Mode 中用 PsychoScript 调用已激活的 Skill。两种调用方使用同一份服务契约。
 
+## Ripgrep：搜索与编辑
+
+搜索模式和 `find` 的长度为 1 到 1,048,576 个单位：文本按 UTF-16 代码单元，二进制按字节。
+
+使用 `await api.Ripgrep.search(options)` 和 `await api.Ripgrep.replace(options)`。选项必须且只能包含 `string`、`blob`、`asset` 或 `path` 中的一个来源。前两者在本地内存处理，后两者经宿主检查权限后处理。`blob` 接受 `Blob`、`Uint8Array` 或 `ArrayBuffer`；返回 Blob 时保留 MIME 类型。
+
+处理大型普通文件时，先用字面量搜索，再把返回的 `start`、`end` 和 `version` 传给替换操作。ContainerFS 流式处理纯范围编辑，核对原文件版本后才发布。正则搜索和 `find` 替换仍需在内存中处理，普通文件输入上限为 128 MiB。对 `.library` 使用记录键和 JSON Pointer，损坏的库不能按文本编辑。
+
+搜索接受 `pattern`，可选 `regex`、`caseSensitive`、`before`、`after`、`limit`、`offset` 和 `mode`（`matches`、`files`、`count`）。结果包含 `matches`、`total` 和可选 `nextOffset`。每条匹配的 `start`、`end` 是半开区间；文本按 UTF-16 代码单元，二进制按字节计算，可直接用于区间编辑。匹配还包含 `line`、`column` 和捕获组。宿主来源支持 `include`、`exclude`、`stores`、`pointers` 与 `version`；具体作用域及权限由宿主检查。
+
+替换的 `edits` 可以使用 `{start, end, replace?, expect?}`，其中相等的起止位置表示插入，省略 `replace` 表示删除；`expect` 必须与原始区间一致。也可以使用 `{find, replace?, all?}` 精确匹配，默认必须恰好出现一次，`all: true` 替换所有匹配。正则编辑使用 `{find, regex: true, replace, all?}`，替换值支持 `$&`、`$1`、`$<name>` 和 `$$`。所有编辑针对原始输入，匹配缺失、越界、重叠或同位置冲突时整批失败。`dryRun: true` 只验证并报告变更数，不返回修改后的内存值。
+
+目录替换会先对所有目标执行预检，再逐文件原子提交；它不是跨文件事务。提交期间若并发变更或中断，先前文件可能已经提交，错误会指出失败的 PathURL。`mode: "files"` 返回分页的 `files`（路径和匹配数）及 `fileCount`。
+
+宿主的文本字面量搜索以流式处理文件，支持大小写、上下文和分页；极长的上下文行仍需在内存中保留。正则搜索和替换仍受单次资源大小限制。正则使用 JavaScript 风格语法；宿主与本地运行时对某些边缘表达式仍可能有差异。
+
+```ts
+const found = await api.Ripgrep.search({string: "alpha beta", pattern: "beta"})
+const changed = await api.Ripgrep.replace({string: "alpha beta", edits: [
+  {start: found.matches[0].start, end: found.matches[0].end, expect: "beta", replace: "second"},
+]})
+```
+
 每项公开能力都由 Skill 导出。插件可以注册内部处理函数和事件源。其他插件只有通过导出它们的 Skill 的访问检查后，才能调用或订阅。知道 URL 本身不会获得权限。
 
 ## 声明一个仅供插件调用的 Skill
@@ -24,7 +47,7 @@
     "description": "保存和刷新报告。",
     "important": "请勿把凭据写入报告。",
     "documentation": "minirp://assets/example.reports/guide",
-    "access": { "plugins": ["same-signer"] },
+    "access": { "plugins": ["protected"] },
     "service": "minirp://actions/example.reports/reports"
   }]
 }
@@ -34,9 +57,9 @@
 
 ## 从旧版迁移
 
-旧的 `skills[].exports`、`skills[].tools`、`agents` 和 `instructions` 无法发布。把业务操作改为 TypeScript 服务方法，把角色移到 `access.agents`，把操作步骤和参数说明写入文档 Library。方法直接按名称调用，如 `skills["room-status-status"].report({line:"已交班"})`。方法名只在当前 Skill 内解析。
+旧的 `skills[].exports`、`skills[].tools`、`agents` 和 `instructions` 无法发布。把业务操作改为 TypeScript 服务方法，把角色移到 `access.agents`，把操作步骤和参数说明写入文档 Library。方法直接按名称调用，如 `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"已交班"})`。方法名只在当前 Skill 内解析。
 
-升级已安装的签名包时，保留原有短 ID、包名和签名证书。旧包在升级前保持停用。升级后，`storage.plugin(scope)` 首次访问曾使用旧 `db` API 的作用域时，会迁移该作用域的数据。通过 `containerFS` 打开 `data.library`，用 `library` 的 `entries` 仓库按原键读取和更新。迁移记录包含 `content`、`revision` 和 `updatedAt`。宿主验证迁移结果后切换，保留旧数据库供回退。`session`、`chat`、`room` 和 `preset` 由当前调用上下文确定。现有 `state.library` 仍可同时打开。
+升级已安装的签名包时，保留原有短 ID、包名和签名证书。旧包在升级前保持停用。升级后，`api.Storage.getContainer("plugin", scope)` 首次访问曾使用旧 `db` API 的作用域时，会迁移该作用域的数据。通过 `api.ContainerFS` 打开 `data.library`，用 `api.Library` 的 `entries` 仓库按原键读取和更新。迁移记录包含 `content`、`revision` 和 `updatedAt`。宿主验证迁移结果后切换，保留旧数据库供回退。`session`、`chat`、`room` 和 `preset` 由当前调用上下文确定。现有 `state.library` 仍可同时打开。
 
 返回授权资源时，在 `assetResults` 中列出返回 AssetURL 或 AssetURL 数组的方法名。宿主验证实际返回的资源，并且只在当前调用中开放传入的资源。返回仍打开的插件存储文件时，句柄须同时具有 `read` 和 `ownership`。宿主在调用结束前将其内容复制为当前 Agent 可读的只读快照，保留七天。Media 或 Network 生成的临时输出也可这样返回。工作容器和宿主管理的文件不能这样转授。
 
@@ -44,7 +67,10 @@
 
 ## 选择可访问者
 
-- `access.plugins` 支持 `"same-signer"`、指定的 `{packageName, signer}` 和明确的 `"*"`。签名指纹为 64 位十六进制 SHA-256。
+- `access.plugins` 支持 `private`、`protected`、`public` 和指定的 `{packageName, signer}`。签名指纹为 64 位十六进制 SHA-256。旧清单的 `*` 表示公开。兼容策略 `same-signer` 仅在双方都未指定组时沿用旧的证书匹配规则，任何一方指定组后还须同组。
+- `access.visibility` 对声明的角色和插件再施加一层限制。`private` 仅限自身，`protected` 要求同一可信组，`public` 仍要求满足角色或插件授权、预设作用域及资源权限。
+- 插件 `groupId` 采用反向域名格式，缺省为包名。宿主校验证书指纹，拒绝异签同组。预设可以声明同格式的 `groupId`，其信任范围仅限该预设。缺省按预设 UUID 隔离。复制到新预设或与插件重名都不会获得原组权限。宿主保留 `base`。
+- 服务方法接收 `(input, api)`。通过 `api.Harness.selfUUID` 和 `callerUUID` 区分当前主体和直接调用方，通过 `execution` 和 `callerExecution` 区分两次执行。用 `await api.Harness.getCaller()` 或 `await api.Harness.getExecution(id)` 查询本次与直接上游的信息。嵌套调用不会继承更上游的权限。不要把 UUID 当作凭据。
 - `access.agents` 列出 Agent 角色。没有该字段时，Agent 看不到这个 Skill。只有已激活且角色匹配的 Agent 可以使用它。
 - 两组可组合。运行时还会检查签名、安装状态和预设作用域。传递 AssetURL 时仍需满足资产本身的访问规则。
 
@@ -67,14 +93,14 @@ interface Reports {
 
 ```ts
 const service = "minirp://actions/example.reports/reports"
-const output = api.hooks.source<Reports>(service)
+const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "已交班" })
 ```
 
-消费插件通过 `api.actions.stub<Reports>(service)` 或 `await api.skills.open<Reports>(skill.url)` 取得相同的 Stub。推荐用 `async` 和 `await` 处理 Action 的结果和错误。
+消费插件通过 `api.Actions.stub<Reports>(service)` 或 `await api.Skills.open<Reports>(skill.url)` 取得相同的 Stub。推荐用 `async` 和 `await` 处理 Action 的结果和错误。
 
 ```ts
-const reports = api.actions.stub<Reports>(service)
+const reports = api.Actions.stub<Reports>(service)
 const before = await reports.ready.current()
 const update = reports.ready.next()
 await reports.report({ line: "已交班" })
@@ -86,7 +112,7 @@ const after = await update
 ## 选择消费方式
 
 ```ts
-for await (const report of api.hooks.stateFlow(reports.ready)) {
+for await (const report of api.Hooks.stateFlow(reports.ready)) {
     if (report.line === "已交班") break
 }
 ```
@@ -95,14 +121,28 @@ for await (const report of api.hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` 从第一次请求下一项开始接收新值，保留重复值，不回放当前状态。每个迭代器独立缓冲 64 个值，溢出时丢弃最早的值。
 - 用 `break` 或迭代器的 `return()` 结束消费。插件调用或单次 `exec` 结束时，宿主释放所有剩余读取。不要依赖热流自行结束。
 
-Agent 激活 Skill 后使用同样的 Stub 和字段。Code Mode 中使用 `hooks.stateFlow` 和 `hooks.sharedFlow`。需要跨回合接收通知时，通过 communications Skill 显式登记或取消。通知记录和当前状态分别管理。
+Agent 激活 Skill 后使用同样的 Stub 和字段。Code Mode 中使用 `api.Hooks.stateFlow` 和 `api.Hooks.sharedFlow`。需要跨回合接收通知时，通过 `api.Hooks` Skill 显式登记或取消。通知记录和当前状态分别管理。
 
 ```ts
-const info = await inspect_skill("example-reports")
-const reports = actions.stub(info.service)
-await hooks.watch(reports.ready)
-// 需要取消时，调用 await hooks.unwatch(reports.ready)
+const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
+const reports = api.Actions.stub(info.service)
+await api.Hooks.watch(reports.ready)
+// 需要取消时，调用 await api.Hooks.unwatch(reports.ready)
 ```
+
+## 区分参数和返回值的变体
+
+在一个方法签名里使用 2 至 32 个对象变体。每个变体要么有独占的必填字段，要么共用一个必填字段并为它指定不同的字面量。
+
+```ts
+type Source = { string: string } | { blob: Blob } | { asset: AssetURL } | { path: PathURL }
+type Result = { kind: "ok", size: number } | { kind: "error", message: string }
+interface Inspector {
+  inspect(input: Source): Promise<Result>
+}
+```
+
+插件和 Code Mode 使用同一份契约。缺少必填字段、混用分支或传入额外字段都会被拒绝。URL 只标明资源类型，不授予权限。二进制内容直接传 Blob、Uint8Array 或 ArrayBuffer。
 
 ## 静态订阅
 
@@ -126,15 +166,20 @@ await hooks.watch(reports.ready)
 文档 Library 需要在 `documentation` 仓库的 `root` 记录中提供非空的文字说明，例如 `{"body":"刷新后通过 ready 事件通知订阅者。"}`。把用法、限制和示例放在这个库中。发布时宿主把 TypeScript 接口、JSDoc 和 Hook 引用写到签名副本的 `methods` 仓库，保留作者写的其他仓库。请将 `methods` 留给编译器。RPC 按方法名读取，Hook 按 `event:ready` 这样的键读取。
 
 ```ts
-const doc = await api.library.open(skill.documentation)
+const doc = await api.Library.openDB(skill.documentation)
 try {
-    return await doc.transaction("methods", "readonly", tx => tx.objectStore("methods").get("report"))
+    const tx = doc.transaction("methods", "readonly")
+        const result = await tx.store.get("report")
+        await tx.done
+        return result
 } finally {
     await doc.close()
 }
 ```
 
-Agent 先调用 `activate_skill`，在下一次 `exec` 中用 `await inspect_skill(id)` 获取文档 URL。使用 `skills.library.transaction` 读取需要的记录。模型工具仅由 skill-management 和 codemode 两个元技能提供。
+在 Agent 的 `exec` 中，`await api.Skills.list()` 列出当前可见的技能，`await api.Skills.listActive()` 只列出本次请求已激活的技能。用 `name` 作为精确标识，`active` 表示当前状态。Agent 调用 `api.Skills.open(name)` 前检查 `callable`，只有提供 RPC 服务的已激活技能才可打开。插件按自身授权发现服务，不需要激活。
+
+需要启用技能时，单独调用模型工具 `activateSkill` 并传入 `{"names":["library"]}`。结果的 `skills` 数组包含标识、显示名、`description`、文档 Library 的 AssetURL（`documentation`）及可选的 `important` 提醒。下一次 `exec` 可以通过 `await api.Skills.inspect(id)` 再次获取引用。用 `await api.Library.openDB(url)` 打开文档库，在 `documentation` 仓库读取 `root`，在 `methods` 仓库按方法名查询。使用 `finally` 关闭数据库。模型工具仅由 skill-management 和 codemode 两个元技能提供。
 
 参见[内置 Skill 索引](host-skills.md)、[文件与 Library](library.md)、[构建和验签](packaging.md)。
 

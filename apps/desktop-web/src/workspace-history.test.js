@@ -103,6 +103,21 @@ test("tool titles and cards refresh only known scoped rows while stable tool dat
   assert.equal(updated.panes.chat[0].result, '{"ok":true}');
 });
 
+test("live retry metadata reaches both the input and the reply before a reload", () => {
+  const variants = { retry_branches: ["origin", "room"], retry_index: 1, agent: "chat", chat: "room" };
+  for (const kind of ["user", "system"]) {
+    const workspace = applyEvents(initial, [loaded("room", []),
+      { ...variants, kind, block: "input", text: "A turn", version: "before" },
+      { ...variants, kind: "reply_end", block: "reply", retry_block: "input", version: "after" },
+    ]);
+    assert.equal(workspace.panes.chat.length, 2);
+    for (const row of workspace.panes.chat) {
+      assert.deepEqual(row.retry_branches, variants.retry_branches);
+      assert.equal(row.retry_index, 1);
+    }
+  }
+});
+
 test("a queued interjection retains its marker when the native user block replaces the preview", () => {
   const first = applyEvents(initial, [loaded("room", [])]);
   const preview = applyEvents(first, [{ kind: "steer_queued", chat: "room", preset: "fixture-preset",
@@ -123,4 +138,49 @@ test("finishing compaction settles reasoning streamed into the same block", () =
   assert.equal(block.streaming, false);
   assert.equal(block.reasoning, "Summarizing");
   assert.equal(block.compaction_failed, true);
+});
+
+test("legacy upgrade hints follow the selected preset and installed plugins independently", () => {
+  const home = (preset, upgrade_required) => ({ kind: "home", preset, config: {}, upgrade_required });
+  const legacy = applyEvents(initial, [home("old", true), { kind: "plugins", upgrade_required: true }]);
+  assert.equal(legacy.presetUpgrade, true);
+  const fresh = applyEvents(legacy, [home("new", false),
+    { kind: "preset_config", preset: "old", config: {}, upgrade_required: true }]);
+  assert.equal(fresh.presetUpgrade, false);
+  assert.equal(fresh.pluginUpgrade, true);
+  assert.equal(applyEvents(fresh, [{ kind: "plugins", items: [] }]).pluginUpgrade, false);
+});
+
+test("a late editor snapshot cannot redirect a different preset or unlock it", () => {
+  const state = applyEvents(initial, [{ kind: "home", preset: "current", config: {}, upgrade_required: true }]);
+  const opened = { kind: "preset_opened", preset: "old", request: "r1", config: {}, blocks: [] };
+  assert.equal(applyEvents(state, [opened]), state);
+  const pending = applyEvents(state, [{ ...opened, preset: "current", upgrade_required: true }]);
+  assert.equal(pending.presetRequest, "r1");
+  assert.equal(pending.presetRecoveryPending, true);
+  const recovery = { kind: "run_recovery", preset: "current", agent: "preset", available: true, preset_upgrade: true };
+  assert.equal(applyEvents(pending, [{ ...recovery, preset: "old" }]), pending);
+  const paused = applyEvents(pending, [recovery]);
+  assert.equal(paused.upgradePaused, true);
+  assert.equal(paused.presetRecoveryPending, false);
+  assert.equal(applyEvents(paused, [{ ...recovery, available: false }]).upgradePaused, false);
+});
+
+test("a submitted upgrade never tags the next draft", () => {
+  const sent = { text: "upgrade", files: [], action: null, upgrade: true };
+  const next = clearSubmittedDraft({ p: { ...sent, text: "follow-up" } }, "p", sent);
+  assert.deepEqual(next.p, { text: "follow-up", files: [], action: null });
+});
+
+test("startup stays locked through failure, retry and completion until the host is ready", () => {
+  const update = (completed, failed = 0) => ({ kind: "storage_migration", completed, total: 10, failed });
+  let state = initial;
+  for (const event of [update(0), update(5), update(10, 1), update(0), update(10)]) {
+    state = applyEvents(state, [event]);
+    assert.equal(state.ready, false);
+    assert.deepEqual(state.migration, { completed: event.completed, total: 10, failed: event.failed });
+  }
+  state = applyEvents(state, [{ kind: "ready", preset: "fixture", config: {} }, update(8)]);
+  assert.equal(state.ready, true);
+  assert.equal(state.migration, null);
 });
