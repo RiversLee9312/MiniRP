@@ -130,7 +130,7 @@ class ChatBubblesTest {
 
     @Test fun unrelatedDisabledPluginsDoNotSuppressAnUpgradedRoomsBubbles() {
         val upgraded = room.copy(ready = true, legacyPluginsDisabled = true)
-        assertTrue(upgraded.canReviewPresetUpgrade)
+        assertFalse(upgraded.canReviewPresetUpgrade)
         assertTrue(upgraded.canQuickReply(scene.id))
         assertEquals(listOf(scene), upgraded.bubbleFeed()!!.chats)
         for (ready in listOf(false, true)) {

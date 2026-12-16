@@ -328,6 +328,7 @@ public sealed class PluginGroupTests
             if (mask == 0)
                 Assert.ThrowsExactly<UnauthorizedAccessException>(() => PluginRuntime.HostSkillReference(caller, url));
             var projected = catalog.GetObject("harness").GetArray("methods").Select(item => JsonValues.GetText(item)).ToHashSet();
+            var hooks = catalog.GetObject("harness").GetObject("hooks");
             var documented = new HashSet<string>();
             if (mask != 0)
             {
@@ -338,7 +339,8 @@ public sealed class PluginGroupTests
                 foreach (var row in db.Scan("methods", new())) documented.Add(row.GetString("key"));
                 db.Commit();
             }
-            Assert.IsTrue(documented.SetEquals(projected));
+            Assert.IsTrue(documented.SetEquals(projected.Concat(hooks.Select(hook => "event:" + hook.Key))));
+            Assert.AreEqual((mask & 2) != 0, hooks.ContainsKey("commandStatus"));
             foreach (var (method, required) in new[] { ("getSessionInfo", 1), ("send", 2), ("generate", 4),
                 ("branchChat", 2), ("createTemporarySession", 2), ("insertSystemMessage", 2) })
             {

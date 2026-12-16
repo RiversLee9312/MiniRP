@@ -5,7 +5,7 @@ namespace MiniRP.Core;
 // The invocation supplies the workspace capability. A URL alone cannot select a session or launch a guest.
 internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<ShellResult>> run,
     Func<JsonObject, string?, CancellationToken, Task<JsonObject>>? access = null, string? identity = null,
-    Func<ShellWaitInput, CancellationToken, Task<ShellResult>>? waitShell = null)
+    Func<FlowSession.Binding>? shellJobs = null)
 {
     internal string Url { get; } = "minirp://containers/" + WorkspaceIds.New();
 
@@ -29,9 +29,8 @@ internal sealed class AgentWorkspace(Func<ShellInput, CancellationToken, Task<Sh
         return run(input, ct);
     });
 
-    internal SkillAction WaitShell { get; } = WorkspaceSkill.MethodWaitShell.Bind((input, ct) =>
-    {
-        ct.ThrowIfCancellationRequested();
-        return (waitShell ?? throw new InvalidOperationException("This workspace cannot wait for shell jobs."))(input, ct);
-    });
+    internal bool HasShellJobs => shellJobs is not null;
+
+    internal FlowSession.Binding OpenShellJobs() =>
+        (shellJobs ?? throw new UnauthorizedAccessException("This workspace cannot observe Shell jobs."))();
 }

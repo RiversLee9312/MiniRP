@@ -16,7 +16,7 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 
 | API | 权限 | 参数与结果 |
 | --- | --- | --- |
-| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}`，状态为 `completed`、`failed` 或 `cancelled`。仅当前插件安装和来源预设可读取。工作区命令及其工具回调须在独立调用中等待；取消等待不会取消命令。 |
+| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`，状态为 `queued`, `completed`、`failed` 或 `cancelled`。仅当前插件安装和来源预设可读取。工作区命令及其工具回调须在独立调用中等待；取消等待不会取消命令。 |
 | `api.Sessions.getSessionInfo()` | `harness.read` | 当前回调绑定到模型会话时，返回 `{model,provider,contextWindow,usedTokens,remainingTokens}`。没有已计算上下文的会话时返回 `null`。 |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 在普通预设中新建聊天并选中。 |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 在群像预设中新建 Room，用预设定义初始化角色和 Chat。EnvAgent 可以创建、调整和归档 Room 内的群聊。 |

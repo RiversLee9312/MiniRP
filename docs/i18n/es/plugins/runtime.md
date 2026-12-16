@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | Ruta de entrada UTF-8 dentro del ZIP. `.js` es un script único de hasta 2 MiB. `.mjs` es una entrada de módulo ES; los archivos `.js` y `.mjs` del paquete no pueden superar conjuntamente 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Para HTTP enumere los orígenes HTTP(S) exactos, por ejemplo `https://example.com`. Las rutas, comodines y redirecciones automáticas no conceden autorización. |
-| `actions` | `handlers` asocia identificadores de Hook con nombres exportados JS; `events` declara orígenes de eventos del paquete; `subscriptions` vincula las URL de origen con una Action local mediante `{service, method}`. |
-| `hooks` | Asociación de nombres de eventos del anfitrión con Hook URL del paquete. |
+| `actions` | `services` registra los servicios tipados que exportan los Skills. `subscriptions` asocia las URL de suscripción de los Hooks con una Action local `{service, method}`. Los manifiestos antiguos usan `handlers` para vincular manejadores y `events` para declarar orígenes de eventos. |
+| `hooks` | Vínculos antiguos de manejadores de eventos del anfitrión. Lee los Hooks de un Skill en los campos del Stub del servicio propietario. |
 | `roomLoading` | Opcional. Declara el máximo de progreso de preparación de los personajes de un elenco. |
 | `assets` | Array de declaraciones de recursos. Véase Assets. |
 | `skills` | Array de habilidades de agentes. Véase Skills. |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Array de nodos de ajustes. |
 | `i18n` | Opcional. Sustituye por idioma los textos traducibles ya declarados. |
 
-El anfitrión invoca los manejadores locales con `handlers[exportName](event, api)`. Pueden devolver una Promise. `actions.handlers` asigna los identificadores Hook del paquete a exportaciones JS para callbacks locales de eventos del anfitrión, adjuntos y Assets dinámicos. Las suscripciones estáticas invocan una Action tipada que exporta un Skill del paquete receptor. Los Hooks públicos de Skill son campos de evento de solo lectura del servicio tipado. Consulta [Plugins y Skills](foundations.md).
+El anfitrión invoca los callbacks locales con `handlers[exportName](event, api)`. Pueden devolver una Promise. Los registros locales incluyen el procesamiento de adjuntos y Assets dinámicos. Las suscripciones estáticas invocan una Action tipada exportada por un Skill del paquete receptor.
 
-La clave de `actions.handlers` es el identificador del Hook en la URL, por ejemplo `show-count`. El valor es el nombre JS en `globalThis.handlers`, por ejemplo `showCount`. Limítelo a 64 caracteres entre letras ASCII, números, `_` y `$`. Los manejadores que necesitan las API del anfitrión reciben `api` como segundo argumento y pueden pasarlo a otros módulos.
+En el formato antiguo, `actions.handlers` asocia un ID como `show-count` con su nombre JavaScript en `globalThis.handlers`, por ejemplo `showCount`. El nombre admite hasta 64 caracteres ASCII entre letras, dígitos, `_` y `$`. El manejador recibe `api` como segundo argumento. Consulta [Plugins y Skills](foundations.md) para los servicios tipados y los campos Hook.
 
 Los módulos se cargan por ruta interna del paquete en cada isolate. Cada archivo se evalúa una sola vez por isolate. La entrada registra los callbacks en `globalThis.handlers`. Use las formas estáticas `import` y `export` y rutas `./` o `../` a archivos `.js` o `.mjs` del mismo paquete firmado, con extensión y mayúsculas exactas. Puede integrar dependencias externas al empaquetar localmente. La inicialización de nivel superior es síncrona; invoque las API asíncronas del anfitrión desde los callbacks. Véase [JavaScript en varios archivos](getting-started.md#topic-4).
 

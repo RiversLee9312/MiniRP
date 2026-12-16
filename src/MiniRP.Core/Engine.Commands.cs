@@ -65,45 +65,9 @@ public sealed partial class Engine
                 roomAgentMail?.CancelTitle();
                 await UpdateRoomTitle(Workspace, input.GetString("name"), "manual", replaceManual: true, token);
                 break;
-            case "save_prompt": await UpdateAgentPrompt(input); break;
-            case "save_search_mode": await UpdateSearchMode(input); break;
-            case "reset_world":
-                RequireActiveChat(input);
-                Workspace.Commit(Workspace.InitialWorld());
-                break;
             case "set_world_date" when input.GetString("_plugin").Length > 0: SetPluginWorldDate(input); break;
             default: throw new ArgumentException("Unknown operation: " + command.Name);
         }
-    }
-
-    private async Task UpdateAgentPrompt(JsonObject input)
-    {
-        RequireChat(input);
-        EnsurePresetSelected();
-        var agent = input.GetString("agent", "chat");
-        var text = input.GetString("text");
-        if (agent is not ("chat" or "env" or "preset" or "search" or "fetch" or "title") || text.Length > 16000)
-            throw new ArgumentException("A supported agent and up to 16,000 characters are required.");
-        var config = (JsonObject)Workspace.Config.DeepClone();
-        var key = agent + "_agent";
-        var settings = config.GetObject(key);
-        if (settings.Parent is null) config[key] = settings;
-        settings["system_prompt"] = text;
-        Workspace.CommitConfig(config);
-        await EmitConfig();
-    }
-
-    private async Task UpdateSearchMode(JsonObject input)
-    {
-        RequireChat(input);
-        RequirePreset(input);
-        EnsurePresetSelected();
-        var updated = (JsonObject)Workspace.Config.DeepClone();
-        updated["agentic_search"] = input.GetBoolean("enabled", true);
-        Workspace.CommitConfig(updated);
-        if (sessions.TryGetValue("chat", out var session))
-            session.ConfigureWorldMode(Workspace.AgenticSearch);
-        await EmitConfig();
     }
 
     private void SetPluginWorldDate(JsonObject input)

@@ -90,16 +90,42 @@ public sealed class HookFlowTests
                     await output.myHook.emit({line:"received"});
                     return api.Text.encode("sent");
                 }};
-                """), false);
+                """, folder =>
+                {
+                    var manifestPath = Path.Combine(folder, PluginPackage.ManifestFile);
+                    var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(manifestPath));
+                    manifest.GetObject("actions").GetObject("services")["private"] =
+                        new JsonObject { ["interface"] = "PrivateService", ["source"] = "contract.ts" };
+                    manifest.GetArray("skills").Add(JsonValues.ParseObject("""
+                        {"name":"private","description":"Private notices.","access":{"agents":["preset"],"plugins":["private"]},
+                         "documentation":"minirp://assets/test.source/guide","service":"minirp://actions/test.source/private"}
+                        """));
+                    File.WriteAllBytes(manifestPath, LibraryDb.Document("manifest", manifest));
+                    File.WriteAllText(Path.Combine(folder, "contract.ts"), """
+                        interface Fixture {
+                          /** Publish fixture values. */
+                          ping(): Promise<void>;
+                          /** Read published lines. */
+                          readonly myHook: AsyncIterable<{line: string}>;
+                          readonly position: AsyncIterable<number>;
+                        }
+                        interface PrivateService {
+                          /** Private fixture operation. */
+                          privateAction(): Promise<boolean>;
+                        }
+                        """);
+                    File.AppendAllText(Path.Combine(folder, "index.js"), "\nservices.private = {async privateAction() { return true; }};");
+                }), false);
             var subscriber = runtime.Install(PackService(root.FullName, "sink", signer,
                 "note(data: {line: string}): Promise<void>", "note", """
                 {"name":"Receiver","id":"sink","packageName":"test.sink","apiVersion":2,"entry":"index.ts",
-                 "actions":{"handlers":{"start":"start","stop":"stop","status":"status"},"subscriptions":{
+                 "actions":{"handlers":{"start":"start","stop":"stop","status":"status","describe":"describe"},"subscriptions":{
                     "minirp://hooks/test.source/my-hook":{"service":"minirp://actions/test.sink/fixture","method":"note"}}},
                  "skills":[{"name":"receive","description":"Keep lines.","access":{"plugins":["same-signer"]}}],
                  "assets":[
                    {"id":"start","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/test.sink/start"},
                    {"id":"stop","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/test.sink/stop"},
+                   {"id":"describe","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/test.sink/describe"},
                    {"id":"status","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/test.sink/status"}]}
                 """, """
                 const lines = [];
@@ -127,6 +153,23 @@ public sealed class HookFlowTests
                         for await (const value of current) { numbers.push(value); break; }
                         return api.Text.encode(JSON.stringify([(await pending).line, ...numbers]));
                     },
+                    async describe(_, api) {
+                        const url = "minirp://skills/test.source/notices";
+                        const list = await api.Skills.list();
+                        const summary = list.find(skill => skill.url === url);
+                        if (!summary || summary.hooks || summary.actions || list.some(skill => skill.url.endsWith("/private")))
+                            throw new Error("Invalid discovery");
+                        const info = await api.Skills.inspect(url);
+                        const db = await api.Library.openDB(info.documentation);
+                        try {
+                            if (!(await db.get("methods", "ping")) || await db.get("methods", "privateAction"))
+                                throw new Error("Private method leaked through the shared documentation");
+                        } finally { await db.close(); }
+                        const bytes = (await api.Assets.read(info.documentation)).bytes;
+                        if (Array.from(bytes, byte => String.fromCharCode(byte)).join("").includes("privateAction"))
+                            throw new Error("Private method leaked in the raw SQLite image");
+                        return api.Text.encode(JSON.stringify({actions:info.actions,hooks:info.hooks}));
+                    },
                     async status(_, api) { return api.Text.encode(lines.join(",")); }
                 };
                 """, dir => File.Move(Path.Combine(dir, "index.js"), Path.Combine(dir, "index.ts"))), false);
@@ -150,6 +193,9 @@ public sealed class HookFlowTests
                 using var reader = new StreamReader(stream);
                 return await reader.ReadToEndAsync(deadline.Token);
             }
+            var reflected = JsonValues.ParseObject(await Read(subscriber, "describe"));
+            Assert.AreEqual("Publish fixture values.", reflected.GetObject("actions").GetObject("ping").GetString("description"));
+            Assert.AreEqual("Read published lines.", reflected.GetObject("hooks").GetObject("myHook").GetString("description"));
             Assert.AreEqual("empty", await Read(subscriber, "start"));
             Assert.AreEqual("sent", await Read(publisher, "send"));
             await waiting.Task.WaitAsync(deadline.Token);
@@ -169,10 +215,14 @@ public sealed class HookFlowTests
                 const client = api.Actions.stub((await api.Skills.inspect("minirp://skills/test.source/notices")).service)
                 const pending = client.myHook.next()
                 await client.ping()
-                return (await pending).line
+                const line = (await pending).line
+                const info = await api.Skills.inspect("minirp://skills/test.source/notices")
+                return {line,actions:info.actions,hooks:info.hooks}
                 """, turn.CodeSkills(), (skill, method, args, _, token) => turn.Invoke(method, args, token, skill),
                 deadline.Token, turn);
-            Assert.AreEqual("from agent", JsonValues.GetText(result));
+            Assert.AreEqual("from agent", result.GetString("line"));
+            result!.AsObject().Remove("line");
+            Assert.IsTrue(JsonNode.DeepEquals(reflected, result));
             runtime.Load();
             Assert.AreEqual("empty", await Read(subscriber, "start"));
         }

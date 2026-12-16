@@ -23,9 +23,9 @@ internal static partial class WebDesktop
         "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "search_chats", "create_preset", "open_preset",
         "resume_preset_interview", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused", "room_reading_speed", "select_ensemble_chat", "set_ensemble_presence", "open_ensemble_dm", "ensemble_member_trace", "rename_ensemble_chat", "set_chat_avatar", "message", "system_message", "steer",
         "retry_storage_migration", "retry_room_network", "retry_copilot_readiness", "resume_run", "agent_foreground",
-        "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset", "save_prompt", "save_search_mode",
+        "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset",
         "model_help_send", "model_help_stop", "model_help_close",
-        "reset_world", "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
+        "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
         "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
@@ -112,7 +112,7 @@ internal static partial class WebDesktop
     {
         if (type is not ("preset" or "save" or "room" or "plugin")) throw new ArgumentException("Choose a supported archive type.");
         var id = Guid.NewGuid().ToString("N");
-        var path = Path.Combine(session.Staging.FullName, id + "." + type);
+        var path = session.StagingPath(id + "." + type);
         using var limit = Timeout(context, 300);
         var keep = false;
         try
@@ -167,7 +167,7 @@ internal static partial class WebDesktop
     private static async Task Install(WebSession session, HttpContext context, string id)
     {
         if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Choose a plugin package.");
-        var path = Path.Combine(session.Staging.FullName, id + ".plugin");
+        var path = session.StagingPath(id + ".plugin");
         if (!File.Exists(path)) throw new ArgumentException("This plugin package is unavailable.");
         using var limit = Timeout(context, 60);
         try
@@ -188,7 +188,7 @@ internal static partial class WebDesktop
             "transcript" => ".jsonl", _ => throw new ArgumentException("Choose a supported export type.")
         };
         var name = SafeName(request.GetString("name"), "MiniRP") + extension;
-        var path = Path.Combine(session.Staging.FullName, Guid.NewGuid().ToString("N") + extension);
+        var path = session.StagingPath(Guid.NewGuid().ToString("N") + extension);
         using var limit = Timeout(context, 300);
         try
         {

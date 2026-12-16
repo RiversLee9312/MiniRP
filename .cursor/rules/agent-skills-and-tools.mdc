@@ -9,5 +9,6 @@ alwaysApply: true
 - 普通 Skill 由 TypeScript 服务接口、说明和文档 Library 引用组成。声明、激活结果和系统提示仅展示基本说明、重要提示及文档 Library 引用。方法用途、签名、参数、返回值、示例和详细操作步骤全部写入文档 Library，按需经 library 技能读取。插件与 Agent 使用相同的 Action RPC Stub。发布时从可静态解析的 TypeScript 接口生成并校验契约，SDK 另做完整类型检查。
 - 所有面向外部的 Action 服务、Hook 和事件源必须由一个有文档的 Skill 唯一导出。仅供插件调用的能力和内置插件 API 也遵守该规则。访问权限只在 Skill 声明，未导出的处理器只供内部绑定使用。每个导出 Skill 必须显式声明允许的 Agent 角色、插件身份、同签名插件或所有插件。缺失声明拒绝发布，未匹配默认拒绝。运行时检查作用域、签名和调用身份，Agent 还须满足 Skill 激活与角色约束。
 - 同一个 TypeScript 服务 Stub 使用 Promise 方法提供 Action，推荐 async/await。Hook 是只读 AsyncIterable<T> 字段，只提供 current() 查看和 next() 等待。生产端 StateSource<T> 只能 emit。消费端按需使用 StateFlow 或 SharedFlow 进行标准异步迭代。状态仅在内存中保留，持久化由插件通过 Library 完成。静态订阅在 actions.subscriptions 中绑定本包 Action。宿主隔离队列、超时和异常。禁止插件冒充 Agent、伪造会话授权或增加反向 RPC。
+- Harness 自身与内置插件遵守同一份 Skill 契约。C# 通过源生成绑定 `[Skill]`、`[Action]` 和只读 `[Hook] SkillHook<T>`。Action 从服务 Stub 调用，Hook 从该 Stub 的字段读取。Hook URL 用于引用和订阅，禁止用它开辟直接读取路径。快捷入口须复用同一个绑定，禁止用手写派发、内部状态或额外授权跳过注册和权限检查。异步任务通过所属 Skill 的字段发布状态，按启动回执的任务 ID 匹配更新。
 - 会话记忆、历史、知识和网页缓存只经 library 技能访问。上下文压缩只提供只读能力。互联网搜索、网页抓取和 Linux Shell 继续作为独立业务能力。
 - 插件或预设编辑先通过对应存储入口获取 ContainerURL，再经 ContainerFS 打开文件，通过 Library 或 Assets 读写，完成后关闭。插件调试、发布等状态变化单独授权。

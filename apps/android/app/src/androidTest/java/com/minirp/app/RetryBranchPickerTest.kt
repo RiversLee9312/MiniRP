@@ -101,6 +101,54 @@ class RetryBranchPickerTest {
     }
 
     @Test
+    fun streamingInputPickerKeepsItsGapFromTheBubble() = checkStreamingInputPicker(LayoutDirection.Ltr)
+
+    @Test
+    fun streamingInputPickerKeepsItsGapAndEndAlignmentInWideRtlViewport() = checkStreamingInputPicker(LayoutDirection.Rtl)
+
+    private fun checkStreamingInputPicker(direction: LayoutDirection) {
+        val branches = RetryBranches.parse(ids.size, 1, ids::get)
+        val message = TraceBlock("input", user = true, content = "Where next?", version = "saved", retryBranches = branches)
+        var reply by mutableStateOf(TraceBlock("answer", content = "North", streaming = true))
+        var finished by mutableStateOf(false)
+        val viewport = if (direction == LayoutDirection.Rtl) Modifier.size(360.dp, 240.dp) else Modifier.size(312.dp, 360.dp)
+        compose.setContent {
+            MiniRPTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    TraceLog(
+                        if (finished) listOf(message, reply, TraceBlock("footer", version = "saved", retryBranches = branches,
+                            replyEnd = ReplyEnd(reply.content, reply.id, message.id))) else listOf(message, reply),
+                        expandThoughts = false,
+                        modifier = Modifier.safeDrawingPadding().then(viewport),
+                        onSwitchBranch = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        val bubble = compose.onNodeWithTag("user-message:input")
+        val picker = compose.onNodeWithTag("branch-picker:input")
+        fun assertInputPickerPlacement() {
+            val bounds = bubble.getUnclippedBoundsInRoot()
+            val controls = picker.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(controls.top - bounds.bottom in 3.dp..5.dp)
+            if (direction == LayoutDirection.Rtl) assertEquals(bounds.left, controls.left)
+            else assertEquals(bounds.right, controls.right)
+            compose.onNodeWithTag("branch-next:input").assertIsEnabled()
+        }
+        assertInputPickerPlacement()
+        compose.runOnIdle { reply = reply.copy(content = "North, through the open gate.") }
+        compose.waitUntil(10_000) { compose.onNodeWithText("North, through the open gate.").isDisplayed() }
+        assertInputPickerPlacement()
+        compose.runOnIdle {
+            reply = reply.copy(streaming = false)
+            finished = true
+        }
+        picker.assertDoesNotExist()
+        compose.onNodeWithTag("branch-picker:footer").assertIsDisplayed()
+    }
+
+    @Test
     fun switchingBackToLongHistoryFindsFooterThenRespectsScrollingAndJumpToLatest() {
         fun transcript(position: Int, before: Int, after: Int) = buildList {
             val branches = RetryBranches.parse(ids.size, position, ids::get)

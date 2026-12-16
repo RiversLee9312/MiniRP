@@ -134,10 +134,11 @@ private fun ChatSettingsSheet(
     val density = androidx.compose.ui.platform.LocalDensity.current
     AppModalSheet(onDismiss = dismiss) { close ->
         CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth()) {
                 SheetHeading(stringResource(R.string.chat_settings), null, {}, close)
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 20.dp),
+                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -186,16 +187,16 @@ private fun ChatSettingsSheet(
                             close()
                         }) { Text(stringResource(R.string.generate_title)) }
                     }
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-                        Button(
-                            enabled = enabled && dirty && !invalid && (uri == null || picture != null),
-                            onClick = {
-                                model.saveChatSettings(target, changedName, picture?.first, reset || uri != null)
-                                close()
-                            },
-                        ) { Text(stringResource(R.string.save)) }
-                    }
+                }
+                EditorActions(Modifier.testTag("chat-settings-actions")) {
+                    TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+                    Button(
+                        enabled = enabled && dirty && !invalid && (uri == null || picture != null),
+                        onClick = {
+                            model.saveChatSettings(target, changedName, picture?.first, reset || uri != null)
+                            close()
+                        },
+                    ) { Text(stringResource(R.string.save)) }
                 }
             }
         }

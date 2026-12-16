@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+Übergib die URL aus `api.Skills.list()` im Array `names` des Modellwerkzeugs. Plugin-Handler verwenden das beim Aufruf übergebene `api` und öffnen freigegebene Skills direkt mit `api.Skills.open(url)`. In beiden Kontexten gibt `api.Skills.inspect(url)` die berechtigten Actions und Hooks nach Namen zurück. Action-Einträge beschreiben Parameter und Ergebnisse, Hook-Einträge den Zustandstyp und die Abonnement-URL. Zum Lesen verwendest du das Hook-Feld am gebundenen Stub mit `current()`, `next()` oder einem Flow-Adapter. Gemeinsame Dokumentation enthält die Mitglieder, die der Aufrufer lesen darf.
+
+Harness und integrierte Plugins registrieren und binden öffentliche Actions und Hooks über deren zuständigen Skill. Erkennung, Dokumentation, Bindung, Ausführung und Abonnements verwenden denselben registrierten Vertrag. Host-Abkürzungen nutzen dieselbe autorisierte Bindung. Siehe [Plugins und Skills](foundations.md).
+
 <a id="skill-description"></a>
 
 Bei standardmäßig aktiven Skills steht die `description` ab der ersten Modellanfrage im System-Prompt. Sichtbare inaktive Skills bieten eine Kurzbeschreibung. Aktiviere sie mit dem separaten Werkzeug `activateSkill` für die nächste Modellanfrage.
@@ -107,7 +115,7 @@ Android und Desktop verwenden dieselbe in HarnessCore integrierte Einstellungsde
 | `boolean` | `default` ist ein boolescher Wert mit Schalterdarstellung. |
 | `choice` | `options:[{value,title}]` mit 1–20 Einträgen. `default` kann den voreingestellten Optionswert festlegen. |
 | `text` | `default` ist eine Zeichenfolge. `multiline:true` aktiviert mehrzeilige Eingaben mit bis zu 16.000 Zeichen. |
-| `link` | `url` ist eine Actions-Hook-URL. Anklicken stellt die entsprechende Action zu. |
+| `link` | `url` verweist auf einen vom Plugin deklarierten Handler für Einstellungsinteraktionen. Der Client sendet die Interaktion beim Anklicken. |
 | `markdown` | `content` verweist auf eine Asset-ID mit MIME-Typ `text/markdown`. Alternativ enthält `markdown` eingebetteten Text. Android lädt pro Seite höchstens 256 KiB. |
 | `openui` | `assetUrl` verweist auf ein in diesem Paket deklariertes `text/plain`-Asset. Der Host liest die statische oder dynamische Ressource und rendert OpenUI direkt im Listeneintrag. Im Manifest steht nur die Ressourcenadresse. |
 

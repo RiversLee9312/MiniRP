@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { request, upload } from "./api.js";
 import { OpenUi } from "./OpenUi.jsx";
-import { FileChoice, LinearProgress, Modal } from "./ui.jsx";
+import { DialogFooter, FileChoice, LinearProgress, Modal } from "./ui.jsx";
 
 export function WorkspaceInteraction({ item, t, run, theme, dark }) {
   const reply = (result) => request("/api/interactions/" + item.id, result);
@@ -23,14 +23,14 @@ export function WorkspaceInteraction({ item, t, run, theme, dark }) {
     return <Modal title={t("browser_runtime_title")} t={t} close={() => answer(false)}>
       <p>{label}</p>
       {!offer && <LinearProgress label={label} max={bytes || 1} value={progress ? item.received || 0 : undefined} />}
-      <div className="actions">
+      <DialogFooter>
         <button className="text-button" type="button" disabled={responding} onClick={() => answer(false)}>
           {t(offer ? "browser_runtime_later" : "cancel")}
         </button>
         {offer && <button className="filled" type="button" disabled={responding} onClick={() => answer(true)}>
           {t("browser_runtime_continue")}
         </button>}
-      </div>
+      </DialogFooter>
     </Modal>;
   }
   if (item.kind === "web_preview") {
@@ -42,11 +42,11 @@ export function WorkspaceInteraction({ item, t, run, theme, dark }) {
   }
   const close = () => run(() => reply({ files: [] }));
   return <Modal title={item.name || t("plugin_resource_request")} t={t} close={close}>
-    <div className="actions">
+    <DialogFooter>
       <button className="text-button" type="button" onClick={close}>{t("cancel")}</button>
       <FileChoice label={t("choose_files")} multiple
         accept={item.arguments?.mimeTypes?.join(",") || (item.picker === "media" ? "image/*,video/*" : undefined)}
         choose={(files) => run(() => upload("/api/picker/" + item.id, files))} />
-    </div>
+    </DialogFooter>
   </Modal>;
 }

@@ -194,7 +194,7 @@ internal fun FullSheetFrame(
     AppModalSheet(
         onDismiss = onDismiss,
         dismissOnBack = dismissOnBack,
-        contentWindowInsets = { appSafeInsets },
+        contentWindowInsets = { appSafeInsets.union(WindowInsets.ime.only(WindowInsetsSides.Bottom)) },
     ) { close ->
         Column(Modifier.heightIn(max = heightLimit).fillMaxSize()) {
             CompositionLocalProvider(

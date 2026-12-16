@@ -110,7 +110,7 @@ sh eng/package-linux.sh rpm
 
 ### 從原始碼直接執行
 
-桌面版的影像和影音轉換使用 PATH 中的 `ffmpeg`、`ffprobe`，PDF 中繼資料和頁面渲染使用 `pdfinfo`、`pdftoppm`，從圖片生成 PDF 使用 `img2pdf`。文字讀取和 Asset URL 傳遞可以獨立使用。
+桌面版的影像和影音轉換使用應用程式隨附的 `ffmpeg`、`ffprobe`，PDF 中繼資料和頁面渲染使用 `pdfinfo`、`pdftoppm`，從圖片生成 PDF 使用 `img2pdf`。文字讀取和 Asset URL 傳遞可以獨立使用。
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Android 介面使用字串資源，語言清單由 AGP 自動生成。可以在�
 
 Android 的供應商設定和桌面 WebUI 的供應商設定 都可以選擇 [Coding Plan、Agent Plan 和模型訂閱範本](docs/i18n/zh-TW/project/provider-plans.md)。
 
-在 Android 或桌面 WebUI 的「設定 → 模型和供應商 → 模型」分別選擇影像描述模型和音訊描述模型。MiniRP 會根據對話模型已知的輸入能力和協定，預設啟用它不支援的媒體類型的描述功能。設定對應的描述模型後，對話模型會收到文字描述和原始附件連結。
+在 Android 或桌面 WebUI 的「設定 → 智能體」分別選擇影像描述模型和音訊描述模型。MiniRP 會根據對話模型已知的輸入能力和協定，預設啟用它不支援的媒體類型的描述功能。設定對應的描述模型後，對話模型會收到文字描述和原始附件連結。
 
 音訊描述包含可辨認的語音和相關聲音。音訊描述模型使用 Gemini 或支援音訊輸入的 OpenAI Chat Completions 相容介面。音訊需要轉換時，描述可能只涵蓋開頭最多 30 秒，模型會收到片段範圍。
 

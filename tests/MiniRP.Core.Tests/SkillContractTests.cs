@@ -26,7 +26,7 @@ internal interface IProbe
     [Action("Round-trip typed binary arguments.")]
     Task<Payload> RoundTrip(Payload input, CancellationToken token);
 
-    [Hook]
+    [Hook("Report the last echo result.")]
     SkillHook<ProbeResult> Changed { get; }
 }
 
@@ -110,7 +110,13 @@ public sealed class SkillContractTests
         var turn = new AgentSkill.Turn([ProbeSkill.Bind(new Probe(), "chat", true)]);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var output = await CodeMode.Run(port, """
-            const service = api.Actions.stub((await api.Skills.inspect("Probe")).service);
+            const summary = (await api.Skills.list()).find(skill => skill.name === "Probe");
+            if (summary.actions || summary.hooks || !summary.url) throw new Error("Expected a summary with a URL");
+            const info = await api.Skills.inspect(summary.url);
+            if (info.actions.echo.argTypes.oneOf.length !== 2 || info.actions.roundTrip.resultType.properties.bytes.format !== "bytes" ||
+                info.hooks.changed.description !== "Report the last echo result." || info.hooks.changed.stateType.oneOf.length !== 2)
+                throw new Error("Missing generated contract metadata");
+            const service = api.Actions.stub(info.service);
             const changed = service.changed.next();
             const result = await service.echo({text:"ready"});
             const event = await changed;

@@ -7,12 +7,13 @@
 在 Agent 的 `exec` 中，先看本次调用可用的能力。只返回需要的字段，避免把所有文档地址和说明都送入模型上下文。
 
 ```js
-return (await api.Skills.list()).map(({name, active}) => ({name, active}))
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
 - 用 `await api.Skills.listActive()` 查看已激活项。可见但未激活的 Skill 只提供摘要。
-- 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `name` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/reports`。
-- 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。
+- 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `url` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/reports`。
+- 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。两端都可用 `inspect(url)` 查询只读成员记录。Action 包含参数和返回类型，Hook 包含状态类型和地址。实际读值时，从已绑定的服务 Stub 上取得只读字段，再调用 `current()`、`next()` 或 Flow 适配器。共用文档库时，宿主只提供当前调用方有权读取的成员记录。
+- Harness 和内置插件也必须通过所属 Skill 注册并绑定公开 Action 和 Hook。发现、文档、绑定、派发和订阅使用同一份已注册的契约。宿主快捷入口只能指向同一个绑定，禁止用内部地址、手写派发或额外授权绕过它。参见[基础概念](foundations.md#在插件里发现并使用)。
 
 ### 导出与说明
 
@@ -107,7 +108,7 @@ Android 和桌面使用 HarnessCore 内置的同一份 `minirp.base` 设置声�
 | `boolean` | `default` 为布尔值，显示开关。 |
 | `choice` | `options:[{value,title}]`，1–20 项。`default` 可指定默认选项值。 |
 | `text` | `default` 为字符串，`multiline:true` 启用多行，最大 16000 字符。 |
-| `link` | `url` 为 Actions Hook URL，点击投递对应 Action。 |
+| `link` | `url` 引用本插件声明的设置交互处理器。点击后由客户端提交交互。 |
 | `markdown` | `content` 指向 MIME 为 `text/markdown` 的 Asset ID，也可用 `markdown` 填写内联文本。Android 页面加载上限 256 KiB。 |
 | `openui` | `assetUrl` 指向本包声明的 `text/plain` Asset。宿主读取静态或动态资源，在列表原位渲染 OpenUI。清单只保存资源地址。 |
 

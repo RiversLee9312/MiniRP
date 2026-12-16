@@ -16,6 +16,8 @@
 
 只有擁有者能發布事件。訂閱者在 `actions.subscriptions` 將 URL 對應至自己的處理函式。每則通知可附上最多 16 個具名的 Asset URL。方法的 Promise 負責傳回結果與錯誤。
 
+以服務的 ActionURL 取得 Stub，再從 Stub 的唯讀欄位讀取 Hook。Hook URL 用於識別訂閱目標。Harness 與內建外掛也遵守同一套註冊和繫結規則。接收方在 `actions.subscriptions` 中繫結自己宣告的具型別 Action。
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

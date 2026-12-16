@@ -50,7 +50,8 @@ public sealed partial class AgentSession
             if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
             if (await Projection(enabled, url, ct) is { } projection) return Restricted(projection);
             if (enabled.LibraryReference(url) is { } reference)
-                return new(await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, ct));
+                return Restricted(new(await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, ct),
+                    Authorize: _ => reference.Authorize?.Invoke()));
             if (await enabled.LibraryFile(url, ct) is { } file) return Restricted(file);
             var assets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
             return Restricted(await assets.LibraryResource(url, ct));
@@ -102,6 +103,14 @@ public sealed partial class AgentSession
                 {
                     if (args.ContainsKey("string") || args.ContainsKey("blob")) throw new ArgumentException("Specify one search target.");
                     return await projected.Ripgrep(args, replace, ct);
+                }
+                if (enabled.LibraryReference(url) is { } reference)
+                {
+                    if (!enabled.AllowsLibrary || replace || args.ContainsKey("string") || args.ContainsKey("blob"))
+                        throw new UnauthorizedAccessException("Search this Skill reference with read access.");
+                    var image = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, ct);
+                    reference.Authorize?.Invoke();
+                    return StorageSession.RipgrepImage(image, args, false, ct).Result;
                 }
                 var assets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
                 if (url.StartsWith(PresetKnowledge.Prefix, StringComparison.Ordinal) && url == assets.KnowledgeLibrary())

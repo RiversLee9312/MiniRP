@@ -1,8 +1,6 @@
 package com.minirp.app
 
 import android.view.KeyEvent
-import android.view.WindowManager
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -123,10 +122,7 @@ class ChatChromeTest {
     @Test
     fun worldAndPresetComposersRecoverTheirBottomSpaceAfterImeCloses() {
         val role = mutableStateOf(AgentRole.World)
-        compose.activityRule.scenario.onActivity {
-            it.enableEdgeToEdge()
-            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
+        compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         val decor = compose.activity.window.decorView
         compose.setContent {
             MaterialExpressiveTheme {
@@ -138,18 +134,15 @@ class ChatChromeTest {
             }
         }
         val input = compose.onNodeWithTag("composer")
+        val card = compose.onNodeWithTag("composer-card")
         val ime = WindowInsetsCompat.Type.ime()
         for (agent in listOf(AgentRole.World, AgentRole.Preset)) {
             compose.runOnIdle { role.value = agent }
             input.assertIsDisplayed()
-            val baseline = input.fetchSemanticsNode().boundsInWindow.bottom
+            val baseline = card.fetchSemanticsNode().boundsInWindow.bottom
             input.performTouchInput { click() }
-            compose.waitUntil(8_000) {
-                ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == true
-            }
-            compose.waitUntil(8_000) {
-                input.fetchSemanticsNode().boundsInWindow.bottom < baseline - 80
-            }
+            compose.assertComposerAboveIme(compose.activity, agent.id)
+            input.assertIsFocused()
             input.performTextInput("Draft")
             if (agent == AgentRole.World) {
                 InstrumentationRegistry.getInstrumentation()
@@ -161,7 +154,7 @@ class ChatChromeTest {
             }
             compose.waitUntil(8_000) {
                 ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == false &&
-                    kotlin.math.abs(input.fetchSemanticsNode().boundsInWindow.bottom - baseline) <=
+                    kotlin.math.abs(card.fetchSemanticsNode().boundsInWindow.bottom - baseline) <=
                         2f
             }
             input.assertTextContains("Draft")

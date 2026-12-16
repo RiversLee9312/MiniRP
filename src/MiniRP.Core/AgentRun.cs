@@ -42,6 +42,7 @@ internal sealed class AgentRun : ICommunications
             Group = session.CreatorGroup(), Upstream = HarnessExecution.Current ?? HarnessExecution.Host()
         };
         Id = requestedId ?? Execution.Id;
+        RestoreShellWatches();
         if (db.Get(Active) is { } prior) Recover(prior, "interrupted");
         // A paused fork retains the batch but deliberately has no active parent
         // worker. Restore its deliveries without finishing calls or firing hooks.
@@ -217,6 +218,40 @@ internal sealed class AgentRun : ICommunications
         if (call.GetString("status") != "running") AgentSession.StoreSteer(db, "tool-" + id, Notification(call));
     }
 
+    internal static bool QueueShellUpdate(MemoryDb db, string key, JsonObject status)
+    {
+        if (status.GetString("status") is not ("success" or "failed")) return false;
+        var url = AgentContainer.ShellJobsHook;
+        var watchKey = WatchPrefix + url;
+        if (db.Get(watchKey) is not { } subject || status.GetString("owner") is { Length: > 0 } owner && owner != subject) return false;
+        SessionNotifications.Store(db, "shell-" + key[AgentContainer.JobPrefix.Length..], new()
+        {
+            ["role"] = "user", ["_harness_hidden"] = true, ["_notification_type"] = "hook", ["hook"] = url,
+            ["content"] = "Shell job completed. Read Workspace.shellJobs and match dbKey.\n" +
+                new JsonObject { ["dbKey"] = key, ["status"] = status.GetString("status") }.ToJsonString()
+        }, watchKey);
+        return true;
+    }
+
+    private void RestoreShellWatches()
+    {
+        if (db.Get(SessionStateWatches.Index) is not { } text) return;
+        var old = JsonValues.ParseObject(text);
+        var changed = false;
+        foreach (var (key, _) in old.Where(item => AgentContainer.IsJobKey(item.Key)).ToArray())
+        {
+            var revision = old.GetInt32(key);
+            old.Remove(key);
+            changed = true;
+            var state = AgentContainer.ReadOwnedShellJob(db, key, Execution);
+            if (state is null) continue;
+            db.WriteInternal((WatchPrefix + AgentContainer.ShellJobsHook, Execution.Subject));
+            var stored = db.Query("SELECT revision FROM entries WHERE key=?", key).SingleOrDefault()?["revision"];
+            if (int.TryParse(stored, out var current) && revision != current) QueueShellUpdate(db, key, state);
+        }
+        if (changed) db.WriteInternal((SessionStateWatches.Index, old.Count == 0 ? null : old.ToJsonString()));
+    }
+
     internal AgentSkill Communications() => CommunicationsSkill.Bind(this, session.Template.Role, required: true);
 
     public Task<InboxSnapshot> InboxStatus(CommunicationEmpty input, CancellationToken token)
@@ -274,6 +309,16 @@ internal sealed class AgentRun : ICommunications
         token.ThrowIfCancellationRequested();
         lock (gate)
         {
+            if (url == AgentContainer.ShellJobsHook)
+            {
+                if (watch)
+                {
+                    _ = CurrentSkills?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Activate Workspace to watch Shell jobs.");
+                    db.WriteInternal((WatchPrefix + url, Execution.Subject));
+                }
+                else db.WriteInternal((WatchPrefix + url, null));
+                return Task.FromResult(new HookReceipt(url, watch));
+            }
             var owned = url.StartsWith(HookPrefix + "tool-", StringComparison.Ordinal) &&
                     db.Get(Calls + url[(HookPrefix.Length + 5)..]) is not null ||
                 url.StartsWith(HookPrefix + "run-", StringComparison.Ordinal) &&

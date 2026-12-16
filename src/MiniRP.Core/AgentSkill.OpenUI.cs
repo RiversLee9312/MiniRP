@@ -37,7 +37,7 @@ public sealed partial class AgentSkill
             {
                 using var db = Connect(token);
                 return PluginRuntime.ReadBytes(db.Image(), token);
-            });
+            }, Authorize: RequireAccess);
         }
     }
 
@@ -94,6 +94,7 @@ public sealed partial class AgentSkill
                 new JsonArray(actions.Values.Select(action => (JsonNode)action.Definition).ToArray()),
                 (method, args, ct) => actions[method].Execute(args, ct), Required: true)
             {
+                PublicUrl = OpenUISkill.Contract.SkillUrl,
                 OpenCatalog = developer?.OpenCatalog,
                 Behavior = name => actions[name].Behavior
             });

@@ -1,6 +1,7 @@
 .settings-modal {
   inline-size: min(calc(100vw - 36px), 600px);
   inset-block: clamp(16px, 8dvh, 72px) auto;
+  block-size: min(86dvh, 790px);
   max-block-size: 86dvh;
 }
 /* Size the layout against the available space in text units so enlarged system
@@ -55,6 +56,7 @@
   .model-dialog .settings-toggle > .setting-label { flex-basis: 100%; }
   .model-dialog .settings-toggle > .setting-switch { margin-inline-start: auto; }
 }
+.settings-modal > .dialog-content { flex: 1; align-content: start; }
 .settings-page { display: grid; gap: 15px; min-inline-size: 0; }
 .model-help.modal { inline-size: min(calc(100% - 24px), 600px); block-size: min(560px, 85dvh); }
 .model-help > .dialog-content { display: flex; flex-direction: column; flex: 1; overflow: hidden; }

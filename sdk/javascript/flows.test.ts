@@ -52,12 +52,18 @@ export async function workspace(api: MiniRPApi) {
     result.output?.trim()
     result.dbKey?.trim()
     if (result.dbKey) {
-        const completed = await api.Workspace.waitShell({ dbKey: result.dbKey })
-        completed.exitCode?.toFixed()
-        completed.assetUrl?.trim()
+        const {shellJobs} = api.Actions.stub("minirp://actions/minirp.app/workspace")
+        for await (const jobs of api.Hooks.stateFlow(shellJobs)) {
+            const update = jobs.find(job => job.dbKey === result.dbKey && job.status !== "running")
+            if (!update) continue
+            update.exitCode?.toFixed()
+            update.assetUrl?.trim()
+            break
+        }
     }
-    // @ts-expect-error only a shell job key is accepted
-    await api.Workspace.waitShell({ command: "pwd" })
+    const queued = await api.Sessions.createPreset({name: "Fixture"})
+    const latest = await api.Actions.stub("minirp://actions/minirp.app/sessions").commandStatus.current()
+    latest?.find(item => item.request === queued.request)?.status.toUpperCase()
     // @ts-expect-error only the host can select a workspace
     await api.Workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
     // @ts-expect-error no positional overload

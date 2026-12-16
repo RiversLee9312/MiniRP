@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+Pass the URL from `api.Skills.list()` in the model tool’s `names` array. Plugin handlers use the `api` supplied for their call and open authorized Skills directly with `api.Skills.open(url)`. In both contexts, `api.Skills.inspect(url)` returns the authorized Action and Hook entries by name. Action entries describe parameters and results, and Hook entries describe the state type and subscription URL. To read a Hook, use the field on the bound Stub with `current()`, `next()` or a Flow adapter. Shared documentation includes only the members the caller may read.
+
+Harness and built-in plugins use the owning Skill to register and bind public Actions and Hooks. Discovery, documentation, binding, dispatch and subscriptions use the same registered contract. Host shortcuts must use the same authorized binding. See [Plugins and Skills](foundations.md).
+
 <a id="skill-description"></a>
 
 Skills that are active by default contribute their `description` to the system prompt on the first model request. Visible inactive Skills provide a summary. Use the separate `activateSkill` tool to enable them for the next model request.
@@ -107,7 +115,7 @@ Android and desktop share the same `minirp.base` settings declaration built into
 | `boolean` | `default` is a boolean displayed as a switch. |
 | `choice` | `options:[{value,title}]`, 1–20 entries. `default` may specify the default option value. |
 | `text` | `default` is a string. `multiline:true` enables multiline input, maximum 16,000 characters. |
-| `link` | `url` is an Actions Hook URL. Clicking dispatches the corresponding Action. |
+| `link` | `url` identifies a settings interaction handler declared by the plugin. The client submits the interaction on click. |
 | `markdown` | `content` refers to an Asset ID with MIME type `text/markdown`. Use `markdown` for inline text instead. Android loads up to 256 KiB per page. |
 | `openui` | `assetUrl` refers to a `text/plain` Asset declared by this package. The host reads the static or dynamic resource and renders OpenUI in place within the list. The manifest stores only the resource address. |
 

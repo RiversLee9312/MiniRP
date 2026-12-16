@@ -91,7 +91,7 @@ internal sealed partial class PluginRuntime
         {
             ["executionInfo"] = invocation.Execution.Describe(),
             ["callerInfo"] = invocation.Caller.Describe(),
-            ["hostSkills"] = HostSkillBindings(invocation.Package, invocation.SkillSource),
+            ["hostSkills"] = HostSkillBindings(invocation.Package, invocation.SkillSource, ActiveWorkspace(invocation)),
             ["services"] = ServiceBindings(invocation.Package, invocation.Environment.GetString("preset")),
             ["service"] = invocation.RpcService, ["handler"] = invocation.Handler, ["event"] = invocation.Event.DeepClone(),
             ["environment"] = new JsonObject(invocation.Environment.Where(pair => !pair.Key.StartsWith('_'))

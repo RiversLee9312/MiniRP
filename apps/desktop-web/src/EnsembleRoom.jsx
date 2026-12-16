@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { archivedChatPage, assetUrl, send } from "./api.js";
 import { MessageBlock, TraceGroup, Transcript } from "./Conversation.jsx";
 import { ChatAvatar, ProfileAvatar } from "./ChatAvatar.jsx";
@@ -6,7 +6,7 @@ import { DetailsButton } from "./ConversationDetails.jsx";
 import { groupTraceRows } from "./trace-groups.js";
 import { SubagentActivity, SubagentButton } from "./SubagentActivity.jsx";
 import { subagentSummary, traceHistory, traceRows } from "./subagent-traces.js";
-import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
+import { DialogFooter, Icon, IconButton, Modal, Surface } from "./ui.jsx";
 import "./EnsembleRoom.css";
 
 export function ThinkingAvatar({ person, id, preset }) {
@@ -137,6 +137,7 @@ export function EnsembleOverview({ chat, scenes, groups = [], cast = [], avatars
 }
 
 export function PresenceNoteDialog({ scene, submit, close, t }) {
+  const form = useId();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const label = t(scene.player_joined ? "ensemble_leave_chat" : "ensemble_join_chat");
@@ -147,10 +148,13 @@ export function PresenceNoteDialog({ scene, submit, close, t }) {
     finally { setSaving(false); }
   }
   return <Modal title={label} close={close} closeDisabled={saving} className="ensemble-presence-dialog" t={t}>
-      <form className="ensemble-presence-form" onSubmit={commit}>
+      <form id={form} className="ensemble-presence-form" onSubmit={commit}>
         <label>{t("ensemble_presence_note")}<textarea value={note} onChange={event => setNote(event.target.value)}
           dir="auto" rows={4} maxLength={16000} disabled={saving} /></label>
-        <button type="submit" className="text-button" disabled={saving}>{label}</button>
+        <DialogFooter>
+          <button type="button" className="text-button" onClick={close} disabled={saving}>{t("cancel")}</button>
+          <button type="submit" className="filled" form={form} disabled={saving}>{label}</button>
+        </DialogFooter>
       </form>
     </Modal>;
 }

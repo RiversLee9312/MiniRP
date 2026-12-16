@@ -24,6 +24,7 @@
             flowRequests.push({ id, url, mode, reader });
         }), wire.decode);
         const assetHandles = new WeakMap();
+        const hostServices = new Map();
         const hostFailures = new WeakMap();
         const requests = [];
         const libraryTransactions = new Set();
@@ -90,19 +91,12 @@
                 const info = parse(payload);
                 const storage = createStorageApi(call, libraryTransactions);
                 const groups = freeze({
-                    skills: freeze({
-                        list: () => call("skills.list", {}),
-                        async inspect(url) {
-                            const info = (await call("skills.list", {})).find(item => item.url === url);
-                            if (!info) throw new Error("Skill unavailable.");
-                            return info;
-                        },
-                        async open(url) {
-                            const info = await groups.skills.inspect(url);
-                            if (url.startsWith("minirp://skills/minirp.api/")) return surface[info.name];
-                            return groups.actions.stub(info.service);
-                        }
-                    }),
+                    skills: createSkillClient(
+                        () => call("skills.list", {}),
+                        url => call("skills.inspect", {url}),
+                        info => info.url.startsWith("minirp://skills/minirp.api/")
+                            ? surface[info.name] : groups.actions.stub(info.service)
+                    ),
                     storage: freeze({
                         async getContainer(kind, scope) {
                             if (kind === "plugin") return storage.storage.plugin(scope);
@@ -123,7 +117,6 @@
                                 throw new TypeError("Workspace.shell expects one command object.");
                             return call("workspace.shell", args[0]);
                         },
-                        waitShell: args => call("workspace.waitShell", args),
                     }),
                     containerFS: storage.containerFS,
                     library: freeze({
@@ -163,6 +156,7 @@
                     actions: freeze({
                         ...bind("actions", ["publishOutput"]),
                         stub(url) {
+                            if (hostServices.has(url)) return hostServices.get(url);
                             if (!info.services[url]?.read) throw new Error("Action unavailable.");
                             const service = info.services[url];
                             const target = Object.create(null);
@@ -225,7 +219,7 @@
                         throw new Error("Execution unavailable.");
                     }
                 });
-                for (const [name, {name: symbol, methods}] of Object.entries(info.hostSkills)) {
+                for (const [name, {name: symbol, methods, service, hooks = {}}] of Object.entries(info.hostSkills)) {
                     // Object-argument RPC methods bind directly from the authorized catalog.
                     // Only streams, codecs and local helpers need a custom implementation.
                     const implementation = surface[name] ?? groups[name] ?? bind(name, methods);
@@ -235,7 +229,9 @@
                             throw new Error("Missing host Skill method: " + name + "." + method);
                         exported[method] = implementation[method];
                     }
+                    for (const [field, url] of Object.entries(hooks)) exported[field] = flows.field(url);
                     surface[symbol] = freeze(exported);
+                    if (service) hostServices.set(service, surface[symbol]);
                 }
                 const api = freeze(surface);
                 Promise.resolve().then(() => {

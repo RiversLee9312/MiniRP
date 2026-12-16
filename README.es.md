@@ -110,7 +110,7 @@ Antes de empaquetar se comprueba el espacio libre en los volúmenes de los archi
 
 ### Ejecutar desde el código fuente
 
-Las conversiones de imagen y medios en escritorio usan `ffmpeg` y `ffprobe` en PATH; los metadatos y renderizado PDF usan `pdfinfo` y `pdftoppm`; para crear un PDF desde una imagen se usa `img2pdf`. La lectura de texto y el intercambio de Asset URL funcionan por separado.
+Las conversiones de imagen y medios en escritorio usan `ffmpeg` y `ffprobe` incluidos en la aplicación. Los metadatos y renderizado PDF usan `pdfinfo` y `pdftoppm`; para crear un PDF desde una imagen se usa `img2pdf`. La lectura de texto y el intercambio de Asset URL funcionan por separado.
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Los protocolos nativos son OpenAI Responses, OpenAI Chat Completions, Anthropic 
 
 Los ajustes de proveedores de Android y la configuración de proveedores en la WebUI de escritorio ofrecen [plantillas para Coding Plan, Agent Plan y suscripciones de modelos](docs/i18n/es/project/provider-plans.md).
 
-En Android o en la WebUI de escritorio, abre Ajustes → Modelos y proveedores → Modelos para elegir los modelos de descripción de imágenes y audio. MiniRP activa por defecto las descripciones de los medios que el modelo de chat no admite según sus capacidades de entrada conocidas y su protocolo. Una vez elegido el modelo descriptivo correspondiente, el chat recibe la descripción y el enlace al adjunto original.
+En Android o en la WebUI de escritorio, abre Ajustes → Agentes para elegir los modelos de descripción de imágenes y audio. MiniRP activa por defecto las descripciones de los medios que el modelo de chat no admite según sus capacidades de entrada conocidas y su protocolo. Una vez elegido el modelo descriptivo correspondiente, el chat recibe la descripción y el enlace al adjunto original.
 
 La descripción de audio incluye el habla reconocible y los sonidos pertinentes. Use Gemini o un servicio compatible con OpenAI Chat Completions que admita audio. Si hay que convertirlo, la descripción puede abarcar solo los primeros 30 segundos; el modelo recibe los límites del fragmento.
 

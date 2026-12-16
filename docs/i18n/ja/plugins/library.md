@@ -53,7 +53,7 @@ await tx.done
 
 `workspace.execute` を宣言した署名付きプラグインは、作業コンテナーを持つ Agent が Action を呼び出している間、そのコンテナーにアクセスできます。権限は Linux 作業ディレクトリ全体とコマンド実行に及びます。信頼できるプラグインにのみ付与してください。プレビュー、通常のバックグラウンド通知、作業コンテナーがないセッションはコマンドを実行できません。プラグインの非公開ストレージの ContainerURL も実行には使えません。
 
-ホストが現在の呼び出しに対応するワークスペースを選びます。プラグインと Agent は同じ形式で、`command` と任意の `seconds`、`memoryMiB`、`async` を 1 つのオブジェクトにまとめて渡します。同期実行では `exitCode` と `output`、バックグラウンド実行では `status`、`dbKey`、`assetUrl` が返ります。ContainerURL が必要なのはファイル操作のみです。`await api.Workspace.waitShell({dbKey: job.dbKey})` で同じセッションのジョブの終了を待ち、最終状態と出力の Asset URL を取得します。
+Shell の非同期呼び出しは `dbKey` と出力の `assetUrl` を返します。同じセッションで Workspace の Stub にある `shellJobs` を読みます。`stateFlow` で状態を受け取るか `current()` で現在の状態を読み、`dbKey` で絞り込みます。収集を終了してもジョブは続きます。
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

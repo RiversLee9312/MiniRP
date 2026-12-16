@@ -148,25 +148,30 @@ try {
   assert.equal(await catalog.getByText("partial-only").count(), 0);
   assert.equal(await catalog.getByRole("switch", { name: "New page model" }).count(), 1);
 
-  await button(models, "By capability tier").click();
-  await button(models, "Primary agents").click();
+  await button(models, "Save").click();
+  await button(menus, "Back").click();
+  const settings = dialog("Settings");
+  await button(settings, "Agents").click();
+  const agents = dialog("Agents");
+  await button(agents, "By capability tier").click();
+  await button(agents, "Primary agents").click();
   await dialog("Primary agents").getByRole("button", { name: /New page model|fresh/ }).click();
   const savedTiers = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/settings" &&
     response.request().method() === "POST" && response.ok());
-  await button(models, "Save").click();
+  await button(agents, "Save").click();
   await savedTiers;
   const stored = await (await page.request.get(new URL("/api/settings", page.url()).href)).json();
   assert.equal(stored.model_assignment_mode, "tiers");
   assert.equal(stored.agents["tier:primary"].model, "fresh");
   assert.equal(stored.providers[0].model_options.saved.context_window, 12288);
   assert.equal(stored.providers[0].model_options.saved.context_window_override, undefined);
-  await button(menus, "Models").click();
-  assert.equal(await button(models, "By capability tier").getAttribute("aria-pressed"), "true");
+  await button(settings, "Agents").click();
+  assert.equal(await button(agents, "By capability tier").getAttribute("aria-pressed"), "true");
   if (process.env.MINIRP_VISUAL_CAPTURE) {
     await mkdir(process.env.MINIRP_VISUAL_CAPTURE, { recursive: true });
     await page.screenshot({ path: join(process.env.MINIRP_VISUAL_CAPTURE, "web-model-help-entry.png"), animations: "disabled" });
   }
-  await button(models, "What is this?").click();
+  await button(agents, "What is this?").click();
   await help.getByRole("textbox").fill("What does compaction do?");
   await button(help, "Send").click();
   await help.getByText("Context compaction summarizes earlier messages.").waitFor();
@@ -177,7 +182,7 @@ try {
     await page.screenshot({ path: join(directory, "web-model-help.png"), animations: "disabled" });
   }
   await button(help, "Close").click();
-  await button(models, "What is this?").click();
+  await button(agents, "What is this?").click();
   await help.getByText("Ask about any model setting. This chat is temporary.").waitFor();
   assert.equal(await help.getByText("Context compaction summarizes earlier messages.").count(), 0);
 

@@ -33,7 +33,11 @@ internal sealed class ActionAttribute(string description) : Attribute
 }
 
 [AttributeUsage(AttributeTargets.Property)]
-internal sealed class HookAttribute : Attribute;
+internal sealed class HookAttribute(string description = "") : Attribute
+{
+    public string Description => description;
+    public string? Permission { get; set; }
+}
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
 internal sealed class VariantAttribute(Type record, string? discriminator = null, string? literal = null) : Attribute
@@ -124,6 +128,7 @@ internal sealed class SkillHook<T>(SkillValue<T> codec, FlowSession.Binding bind
 internal sealed class NativeSkillContract
 {
     internal readonly string Id;
+    internal string Visibility { get; }
     private readonly string description;
     private readonly JsonObject access;
     internal static JsonObject OmitAbsent(JsonObject record)
@@ -134,23 +139,38 @@ internal sealed class NativeSkillContract
     }
 
     private string Address => PluginSkillExports.EventId(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(Id));
-    private string Service => "minirp://actions/minirp.app/" + Address;
+    internal string Service => "minirp://actions/minirp.app/" + Address;
+    internal string SkillUrl => PluginRuntime.NativeSkillUrl(Id);
+    internal JsonObject DescribeHook(string field, string description, JsonObject schema, string? permission = null) => OmitAbsent(new()
+    {
+        ["name"] = "event:" + field,
+        ["description"] = description,
+        ["kind"] = "event",
+        ["url"] = Url(field),
+        ["permission"] = permission,
+        ["data"] = schema.DeepClone()
+    });
+
     internal string Url(string field) => $"minirp://hooks/minirp.app/{Address}-{PluginSkillExports.EventId(field)}";
 
     internal NativeSkillContract(string id, string description, string visibility, params string[] agents)
     {
         Id = id;
+        Visibility = visibility;
         this.description = description;
         access = new() { ["plugins"] = new JsonArray(visibility) };
         if (agents.Length > 0) access["agents"] = new JsonArray(agents.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
         PluginRpc.ValidateAccess(access);
     }
 
+    internal bool AllowsHostPlugin(PluginPackage caller) => (caller.Signed || caller.BuiltIn) &&
+        new PrincipalAccess("host", PrincipalGroup.Host).Allows(Visibility, PrincipalAccess.Plugin(caller));
+
     internal bool AllowsPlugin(PluginPackage caller, PluginPackage owner) =>
         PluginRpc.AllowsPlugin(access, caller, owner);
 
     internal AgentSkill Bind(string role, bool required, SkillAction[] handlers,
-        Dictionary<string, (FlowSession.Binding Binding, JsonObject Schema)> hooks,
+        Dictionary<string, (FlowSession.Binding Binding, JsonObject Metadata)> hooks,
         Func<string, JsonObject, CancellationToken, Task<AgentLibraryBridge.Resource?>>? dataLibrary = null,
         Action<string, JsonObject>? observe = null, string instructions = "", string important = "", AgentWorkspace? linuxFiles = null)
     {
@@ -163,18 +183,14 @@ internal sealed class NativeSkillContract
         {
             urls[field] = Url(field);
             sources.Add(Url(field), source.Binding);
-            events.Add(new()
-            {
-                ["name"] = "event:" + field, ["kind"] = "event", ["url"] = Url(field),
-                ["data"] = source.Schema.DeepClone()
-            });
+            events.Add(source.Metadata);
         }
         return new(Id, description, new JsonArray(handlers.Select(action => (JsonNode)action.Definition).ToArray()),
             (name, args, token) => actions[name].Execute(args, token), Required: required, Instructions: instructions, Important: important)
         {
             DataLibrary = dataLibrary, ObserveArguments = observe, LinuxFiles = linuxFiles,
             Behavior = name => actions[name].Behavior,
-            ActionUrl = Service, HookUrls = urls, HookReferences = events,
+            PublicUrl = SkillUrl, ActionUrl = Service, HookUrls = urls, HookReferences = events,
             Flow = url => sources.TryGetValue(url, out var source) ? source : throw new UnauthorizedAccessException()
         };
     }

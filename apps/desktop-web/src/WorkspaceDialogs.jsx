@@ -1,18 +1,16 @@
 import { Fragment } from "react";
-import { send } from "./api.js";
 import { ChatSettingsDialog } from "./ChatAvatar.jsx";
 import { CopilotHistoryDialog } from "./CopilotWindow.jsx";
 import { EnsembleArchive, EnsembleTraceDialog, PresenceNoteDialog, RoomActivityDialog } from "./EnsembleRoom.jsx";
 import { Settings } from "./Settings.jsx";
 import { SubagentActivity } from "./SubagentActivity.jsx";
-import { Confirm, Icon, Modal, SettingToggle, Surface, TextDialog } from "./ui.jsx";
+import { Confirm, Icon, Modal, Surface } from "./ui.jsx";
 import { Plugins } from "./WorkspaceTools.jsx";
 
-export function WorkspaceDialogs({ dialog, workspace, settings, preferences, locale, t, theme, dark, run, closeDialog, setDialog, show,
+export function WorkspaceDialogs({ dialog, workspace, settings, preferences, locale, t, theme, dark, run, closeDialog, setDialog,
   conversation, presenceScene, setPresence, transcriptKey, pane, canExportTranscript, runExport, history, scope,
   addHistory, busy, onError, preset, chat, moreButton, privateParticipant, thinking, openScene, canShareRoom,
-  exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, contextSettingsTitle,
-  editPrompt, config, context, role, confirmDelete }) {
+  exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, config, confirmDelete }) {
   return <Surface>{dialog && <Fragment key={dialog.type}>
       {dialog.type === "chatSettings" && dialog.preset === preset && dialog.chat === chat && dialog.conversation === conversation &&
         <ChatSettingsDialog key={dialog.editorId} target={dialog} close={() => setDialog(current => current === dialog ? null : current)} t={t} />}
@@ -52,25 +50,7 @@ export function WorkspaceDialogs({ dialog, workspace, settings, preferences, loc
       {dialog?.type === "settings" && settings && <Settings key={dialog.page || "home"} {...{ settings, workspace, preferences, locale, t, subscribeModelHelp }}
         initialPage={dialog.page} setPreferences={savePreferences} close={closeDialog} update={saveSettings}
         renderPlugins={(close) => <Plugins {...{ workspace, locale, t, close }} />} />}
-      {dialog?.type === "text" && <TextDialog key={dialog.title} {...{ dialog, t, run }}
-        close={dialog.returnTo ? () => show(dialog.returnTo) : closeDialog} />}
       {dialog?.type === "confirm" && <Confirm {...{ dialog, t, run }} close={closeDialog} />}
-      {dialog?.type === "contextSettings" && <Modal title={contextSettingsTitle} t={t} close={closeDialog}>
-        <div className="setting-group">
-          <button type="button" className="settings-row settings-link" disabled={busy} onClick={editPrompt}>
-            <Icon name="edit" /><span className="setting-label">{t("system_prompt")}</span>
-            <span className="directional"><Icon name="chevron_right" /></span>
-          </button>
-          <SettingToggle label={t("agentic_search")} detail={t("agentic_search_hint")}
-            leading={<Icon name="search" />}
-            disabled={busy} checked={config.agentic_search !== false}
-            onChange={(enabled) => run(() => send("save_search_mode", context({ enabled })))} />
-        </div>
-        {chat && role === "env" && <button type="button" className="settings-row settings-link destructive" disabled={busy} onClick={() => setDialog({
-          type: "confirm", title: t("reset_world"), message: t("reset_world_question"), label: t("reset"), danger: true,
-          submit: () => send("reset_world", context()),
-        })}><Icon name="delete" />{t("reset_world")}</button>}
-      </Modal>}
       {dialog?.type === "presetManagement" && <Modal title={t("preset_management")} t={t} close={closeDialog}>
         <div className="setting-group">
           {["preset", "save"].map((type) => <button type="button" key={type} className="settings-row settings-link" disabled={busy}

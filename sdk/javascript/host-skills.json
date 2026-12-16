@@ -8,32 +8,54 @@
       "selfUUID": {
         "name": "selfUUID",
         "signature": "readonly selfUUID: string;",
-        "description": "Stable identifier of the current principal."
+        "description": "Stable identifier of the current principal.",
+        "property": true
       },
       "callerUUID": {
         "name": "callerUUID",
         "signature": "readonly callerUUID: string;",
-        "description": "Stable identifier of the immediate caller."
+        "description": "Stable identifier of the immediate caller.",
+        "property": true
       },
       "execution": {
         "name": "execution",
         "signature": "readonly execution: string;",
-        "description": "Unique identifier for this execution."
+        "description": "Unique identifier for this execution.",
+        "property": true
       },
       "callerExecution": {
         "name": "callerExecution",
         "signature": "readonly callerExecution: string;",
-        "description": "Unique identifier for the direct upstream execution."
+        "description": "Unique identifier for the direct upstream execution.",
+        "property": true
       },
       "getCaller": {
         "name": "getCaller",
         "signature": "getCaller(): Promise<ExecutionInfo>;",
-        "description": "Describe the direct caller's UUID, execution, kind and name. Caller permissions are never inherited."
+        "description": "Describe the direct caller's UUID, execution, kind and name. Caller permissions are never inherited.",
+        "overloads": [
+          {
+            "args": [],
+            "result": "ExecutionInfo"
+          }
+        ]
       },
       "getExecution": {
         "name": "getExecution",
         "signature": "getExecution(id?: string): Promise<ExecutionInfo>;",
-        "description": "Describe the current or direct upstream execution. Omit id for the current execution.\nOther execution IDs are rejected."
+        "description": "Describe the current or direct upstream execution. Omit id for the current execution.\nOther execution IDs are rejected.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "id",
+                "type": "string",
+                "optional": true
+              }
+            ],
+            "result": "ExecutionInfo"
+          }
+        ]
       }
     },
     "types": {
@@ -49,12 +71,52 @@
       "search": {
         "name": "search",
         "signature": "search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean; before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number; mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{ matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;",
-        "description": "Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression\nand caseSensitive to control matching. before and after add context. Directory paths\nare searched recursively, with include/exclude filters. Use limit and offset with\nnextOffset to page results. mode selects matches, files or counts.\nLibraries are searched as authorized records; restrict stores and JSON pointers as needed.\nMatch offsets are UTF-16 for text and byte offsets for binary input."
+        "description": "Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression\nand caseSensitive to control matching. before and after add context. Directory paths\nare searched recursively, with include/exclude filters. Use limit and offset with\nnextOffset to page results. mode selects matches, files or counts.\nLibraries are searched as authorized records; restrict stores and JSON pointers as needed.\nMatch offsets are UTF-16 for text and byte offsets for binary input.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean;\n        before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number;\n        mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}"
+              }
+            ],
+            "result": "{\n            matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}"
+          }
+        ]
       },
       "replace": {
         "name": "replace",
         "signature": "replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\nreplace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;\nreplace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) & {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>): Promise<{value?:string | RipgrepBytes;changes:number}>;",
-        "description": "Apply edits to the original input. A find must match once unless all is true.\nRange edits use start-inclusive, end-exclusive offsets and can check expect.\nOverlaps, mismatches and stale versions reject the batch. Use dryRun to validate\nwithout writing. Strings and blobs return a new value; authorized files and Library\nrecords are updated in place. File commits are atomic per file."
+        "description": "Apply edits to the original input. A find must match once unless all is true.\nRange edits use start-inclusive, end-exclusive offsets and can check expect.\nOverlaps, mismatches and stale versions reject the batch. Use dryRun to validate\nwithout writing. Strings and blobs return a new value; authorized files and Library\nrecords are updated in place. File commits are atomic per file.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "{string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>"
+              }
+            ],
+            "result": "{value?:string;changes:number}"
+          },
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "{blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>"
+              }
+            ],
+            "result": "{value?:T;changes:number}"
+          },
+          {
+            "args": [
+              {
+                "name": "options",
+                "type": "({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) &\n        {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>"
+              }
+            ],
+            "result": "{value?:string | RipgrepBytes;changes:number}"
+          }
+        ]
       }
     },
     "types": {
@@ -79,26 +141,69 @@
       "list": {
         "name": "list",
         "signature": "list(): Promise<AvailableSkill[]>;",
-        "description": "List Skills visible in this preset, with their URLs and documentation references.\nVisibility can change with the preset or permissions."
+        "description": "List Skills visible in this preset, with their URLs and documentation references.\nVisibility can change with the preset or permissions.",
+        "overloads": [
+          {
+            "args": [],
+            "result": "AvailableSkill[]"
+          }
+        ]
       },
       "inspect": {
         "name": "inspect",
-        "signature": "inspect(url: SkillURL): Promise<AvailableSkill>;",
-        "description": "Read the description and documentation reference for a Skill URL. Rejects if unavailable."
+        "signature": "inspect(url: SkillURL): Promise<SkillInfo>;",
+        "description": "Reflect the members currently available to this caller. Rejects for an unavailable Skill.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "SkillURL"
+              }
+            ],
+            "result": "SkillInfo"
+          }
+        ]
       },
       "open": {
         "name": "open",
         "signature": "open<K extends keyof HostSkillMap>(url: `minirp://skills/minirp.api/${K}`): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
-        "description": "Resolve a visible Skill URL to its bound API. The host checks access again on each call.\nAwait methods as Promises and consume Hook fields with stateFlow or sharedFlow."
+        "description": "Resolve a visible Skill URL to its bound API. The host checks access again on each call.\nAwait methods as Promises and consume Hook fields with stateFlow or sharedFlow.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "`minirp://skills/minirp.api/${K}`"
+              }
+            ],
+            "result": "HostSkillMap[K]"
+          },
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "SkillURL"
+              }
+            ],
+            "result": "ActionStub<T>"
+          }
+        ]
       }
     },
     "types": {
-      "AvailableSkill": "export interface AvailableSkill extends SkillInfo { url: SkillURL }",
-      "SkillInfo": "export interface SkillInfo {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
+      "AvailableSkill": "export interface AvailableSkill extends SkillSummary { url: SkillURL }",
+      "SkillSummary": "export interface SkillSummary {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
       "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
       "SkillURL": "export type SkillURL = `minirp://skills/${string}/${string}`;",
+      "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
+      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "HookInfo": "export interface HookInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly stateType?: Readonly<JsonObject>;\n    readonly url?: HookUrl;\n}",
+      "HookUrl": "export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;",
       "HostSkillMap": "type HostSkillMap = {\n    [K in Exclude<keyof MiniRPApi, \"environment\"> as K extends \"Sessions\" ? \"harness\" :\n        K extends \"Harness\" | \"Ripgrep\" ? K :\n        K extends \"FFmpeg\" | \"FFprobe\" ? Lowercase<K> : Uncapitalize<K>]: MiniRPApi[K]\n};",
       "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
       "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
@@ -115,12 +220,65 @@
       "getContainer": {
         "name": "getContainer",
         "signature": "getContainer(kind: \"plugin\", scope?: Scope): Promise<ContainerURL>;\ngetContainer(kind: \"workspace\"): Promise<ContainerURL>;",
-        "description": "Locate this signed plugin's private container or the workspace. A plugin scope\nselects session, chat, room or preset storage. The workspace requires workspace.execute\nand an active Linux workspace. Returns a ContainerURL."
+        "description": "Locate this signed plugin's private container or the workspace. A plugin scope\nselects session, chat, room or preset storage. The workspace requires workspace.execute\nand an active Linux workspace. Returns a ContainerURL.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"plugin\""
+              },
+              {
+                "name": "scope",
+                "type": "Scope",
+                "optional": true
+              }
+            ],
+            "result": "ContainerURL"
+          },
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"workspace\""
+              }
+            ],
+            "result": "ContainerURL"
+          }
+        ]
       },
       "getLibrary": {
         "name": "getLibrary",
         "signature": "getLibrary(kind: \"state\", scope: Scope): Promise<AssetURL>;\ngetLibrary(kind: \"sessions\", scope: Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;",
-        "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nOpen the returned AssetURL with Library.openDB and close the handle with ContainerFS."
+        "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nOpen the returned AssetURL with Library.openDB and close the handle with ContainerFS.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"state\""
+              },
+              {
+                "name": "scope",
+                "type": "Scope"
+              }
+            ],
+            "result": "AssetURL"
+          },
+          {
+            "args": [
+              {
+                "name": "kind",
+                "type": "\"sessions\""
+              },
+              {
+                "name": "scope",
+                "type": "Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}"
+              }
+            ],
+            "result": "AssetURL"
+          }
+        ]
       }
     },
     "types": {
@@ -147,16 +305,22 @@
       "shell": {
         "name": "shell",
         "signature": "shell(input: ShellInput): Promise<ShellResult>;",
-        "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nSet async to return a job key immediately, then use waitShell for the result.\nseconds and memoryMiB limit the command; output may be truncated."
-      },
-      "waitShell": {
-        "name": "waitShell",
-        "signature": "waitShell(input: { dbKey: string }): Promise<ShellResult>;",
-        "description": "Wait for this session's asynchronous job by dbKey. Returns its terminal status,\nexit code and available output or output Asset. Cancelling the wait leaves the job running."
+        "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nSet async to return dbKey immediately. Read shellJobs on the Workspace service Stub and match this key.\nseconds and memoryMiB limit the command; output may be truncated.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "ShellInput"
+              }
+            ],
+            "result": "ShellResult"
+          }
+        ]
       }
     },
     "types": {
-      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return the running job immediately. Use waitShell with the returned dbKey. */\n    async?: boolean;\n}",
+      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return dbKey and the output Asset URL immediately. Match dbKey in the Workspace shellJobs field. */\n    async?: boolean;\n}",
       "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
       "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
@@ -171,47 +335,182 @@
       "getFile": {
         "name": "getFile",
         "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
-        "description": "Resolve a file relative to the container root. Set create to create a missing file.\nReturns a PathURL for stat, open or rename. Invalid paths and denied access reject."
+        "description": "Resolve a file relative to the container root. Set create to create a missing file.\nReturns a PathURL for stat, open or rename. Invalid paths and denied access reject.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "root",
+                "type": "ContainerURL"
+              },
+              {
+                "name": "path",
+                "type": "string"
+              },
+              {
+                "name": "options",
+                "type": "{ create?: boolean }",
+                "optional": true
+              }
+            ],
+            "result": "PathURL"
+          }
+        ]
       },
       "getDirectory": {
         "name": "getDirectory",
         "signature": "getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
-        "description": "Resolve a directory relative to the container root. Set create to create it if missing.\nReturns a PathURL that can be passed to stat or used in file operations."
+        "description": "Resolve a directory relative to the container root. Set create to create it if missing.\nReturns a PathURL that can be passed to stat or used in file operations.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "root",
+                "type": "ContainerURL"
+              },
+              {
+                "name": "path",
+                "type": "string"
+              },
+              {
+                "name": "options",
+                "type": "{ create?: boolean }",
+                "optional": true
+              }
+            ],
+            "result": "PathURL"
+          }
+        ]
       },
       "entries": {
         "name": "entries",
         "signature": "entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]>;",
-        "description": "List immediate children of the selected directory. Omit path to list the container root.\nEach entry includes its PathURL, name and file/directory kind."
+        "description": "List immediate children of the selected directory. Omit path to list the container root.\nEach entry includes its PathURL, name and file/directory kind.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "root",
+                "type": "ContainerURL"
+              },
+              {
+                "name": "path",
+                "type": "string",
+                "optional": true
+              }
+            ],
+            "result": "{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]"
+          }
+        ]
       },
       "stat": {
         "name": "stat",
         "signature": "stat(file: PathURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;",
-        "description": "Inspect a file or directory without opening its contents. Returns its path, size and kind."
+        "description": "Inspect a file or directory without opening its contents. Returns its path, size and kind.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "file",
+                "type": "PathURL"
+              }
+            ],
+            "result": "{path: string; size: number; kind: \"file\" | \"directory\"}"
+          }
+        ]
       },
       "move": {
         "name": "move",
         "signature": "move(file: PathURL, path: string): Promise<void>;",
-        "description": "Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move."
+        "description": "Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "file",
+                "type": "PathURL"
+              },
+              {
+                "name": "path",
+                "type": "string"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       },
       "rename": {
         "name": "rename",
         "signature": "rename(file: PathURL, newName: string): Promise<void>;",
-        "description": "Rename an entry within its current parent directory. newName is a single name, without path separators."
+        "description": "Rename an entry within its current parent directory. newName is a single name, without path separators.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "file",
+                "type": "PathURL"
+              },
+              {
+                "name": "newName",
+                "type": "string"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       },
       "remove": {
         "name": "remove",
         "signature": "remove(file: PathURL): Promise<void>;",
-        "description": "Remove an entry from its container. Requires write access and can fail while the entry is open."
+        "description": "Remove an entry from its container. Requires write access and can fail while the entry is open.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "file",
+                "type": "PathURL"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       },
       "open": {
         "name": "open",
         "signature": "open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;",
-        "description": "Open a file as a scoped Asset handle. Access defaults to read.\nUse Assets for bytes or Library for transactions. Requested rights must be authorized."
+        "description": "Open a file as a scoped Asset handle. Access defaults to read.\nUse Assets for bytes or Library for transactions. Requested rights must be authorized.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "file",
+                "type": "PathURL"
+              },
+              {
+                "name": "access",
+                "type": "readonly AssetRight[]",
+                "optional": true
+              }
+            ],
+            "result": "AssetURL"
+          }
+        ]
       },
       "close": {
         "name": "close",
         "signature": "close(url: AssetURL): Promise<void>;",
-        "description": "Release the handle after closing readers and Library connections."
+        "description": "Release the handle after closing readers and Library connections.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       }
     },
     "types": {
@@ -232,12 +531,44 @@
         "name": "embed",
         "signature": "embed(text: string): Promise<number[]>;",
         "description": "Requires model permission. Send text to the user-selected embedding provider and return its vector.",
-        "permission": "model"
+        "permission": "model",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "text",
+                "type": "string"
+              }
+            ],
+            "result": "number[]"
+          }
+        ]
       },
       "openDB": {
         "name": "openDB",
         "signature": "openDB(url: AssetURL, version?: number, options?: {upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;",
-        "description": "Open one authorized SQLite Asset. Omit version to open the current schema.\nIncrease it to run upgrade with a transaction and the old and new versions.\nAwait upgrade operations, then use transactions for reads and writes. Close the\ndatabase before closing its Asset handle. Failed upgrades roll back."
+        "description": "Open one authorized SQLite Asset. Omit version to open the current schema.\nIncrease it to run upgrade with a transaction and the old and new versions.\nAwait upgrade operations, then use transactions for reads and writes. Close the\ndatabase before closing its Asset handle. Failed upgrades roll back.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "version",
+                "type": "number",
+                "optional": true
+              },
+              {
+                "name": "options",
+                "type": "{upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}",
+                "optional": true
+              }
+            ],
+            "result": "Library"
+          }
+        ]
       }
     },
     "types": {
@@ -262,42 +593,156 @@
       "url": {
         "name": "url",
         "signature": "url(id: string): AssetURL;",
-        "description": "Resolve an Asset declared in this package by its manifest id. Returns an AssetURL;\nopening it still requires the appropriate access."
+        "description": "Resolve an Asset declared in this package by its manifest id. Returns an AssetURL;\nopening it still requires the appropriate access.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "id",
+                "type": "string"
+              }
+            ],
+            "result": "AssetURL"
+          }
+        ]
       },
       "write": {
         "name": "write",
         "signature": "write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<void>;",
-        "description": "Replace the content of a writable Asset from a Blob, bytes or byte stream.\nAwait completion before reading the new content. A failed write is aborted."
+        "description": "Replace the content of a writable Asset from a Blob, bytes or byte stream.\nAwait completion before reading the new content. A failed write is aborted.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "source",
+                "type": "Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       },
       "grant": {
         "name": "grant",
         "signature": "grant(url: AssetURL, recipient: string, access: readonly AssetRight[]): Promise<AssetURL>;",
-        "description": "Grant a subset of held rights to the recipient. Requires ownership and each\nrequested right. Returns the granted AssetURL."
+        "description": "Grant a subset of held rights to the recipient. Requires ownership and each\nrequested right. Returns the granted AssetURL.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "recipient",
+                "type": "string"
+              },
+              {
+                "name": "access",
+                "type": "readonly AssetRight[]"
+              }
+            ],
+            "result": "AssetURL"
+          }
+        ]
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(url: AssetURL, grant: AssetURL): Promise<void>;",
-        "description": "Withdraw a previously issued grant using the owner URL and the granted URL."
+        "description": "Withdraw a previously issued grant using the owner URL and the granted URL.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "grant",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       },
       "open": {
         "name": "open",
         "signature": "open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Open an authorized Asset, including URLs supplied as Agent RPC arguments for this\ninvocation. Read the returned body stream and cancel it when done early."
+        "description": "Open an authorized Asset, including URLs supplied as Agent RPC arguments for this\ninvocation. Read the returned body stream and cancel it when done early.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;",
-        "description": "Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;\nuse open for larger resources."
+        "description": "Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;\nuse open for larger resources.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBytes"
+          }
+        ]
       },
       "describe": {
         "name": "describe",
         "signature": "describe(url: AssetURL): Promise<AssetMetadata>;",
-        "description": "Inspect content type, size, write access and available change notifications."
+        "description": "Inspect content type, size, write access and available change notifications.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetMetadata"
+          }
+        ]
       },
       "notifyChanged": {
         "name": "notifyChanged",
         "signature": "notifyChanged(url: AssetURL): Promise<Accepted & { subscribers: number }>;",
-        "description": "Notify subscribers of a change to a listenable dynamic Asset owned by this plugin.\nReturns the number of subscribers reached."
+        "description": "Notify subscribers of a change to a listenable dynamic Asset owned by this plugin.\nReturns the number of subscribers reached.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "Accepted & { subscribers: number }"
+          }
+        ]
       }
     },
     "types": {
@@ -323,17 +768,65 @@
       "encode": {
         "name": "encode",
         "signature": "encode(text: string, options?: { encoding?: TextEncoding }): Promise<Uint8Array>;",
-        "description": "Encode text as bytes. Defaults to UTF-8 and rejects output over 64 KiB."
+        "description": "Encode text as bytes. Defaults to UTF-8 and rejects output over 64 KiB.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "text",
+                "type": "string"
+              },
+              {
+                "name": "options",
+                "type": "{ encoding?: TextEncoding }",
+                "optional": true
+              }
+            ],
+            "result": "Uint8Array"
+          }
+        ]
       },
       "decode": {
         "name": "decode",
         "signature": "decode(bytes: Uint8Array, options?: { encoding?: TextEncoding }): Promise<string>;",
-        "description": "Decode bytes to text using the specified encoding, or UTF-8 by default."
+        "description": "Decode bytes to text using the specified encoding, or UTF-8 by default.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "bytes",
+                "type": "Uint8Array"
+              },
+              {
+                "name": "options",
+                "type": "{ encoding?: TextEncoding }",
+                "optional": true
+              }
+            ],
+            "result": "string"
+          }
+        ]
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;",
-        "description": "Read text regardless of MIME. Detect encoding unless explicitly supplied.\nUse offset and nextOffset to page through text; nextOffset is null at the end."
+        "description": "Read text regardless of MIME. Detect encoding unless explicitly supplied.\nUse offset and nextOffset to page through text; nextOffset is null at the end.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "{ encoding?: TextEncoding; offset?: number; length?: number }",
+                "optional": true
+              }
+            ],
+            "result": "TextPage"
+          }
+        ]
       }
     },
     "types": {
@@ -352,7 +845,18 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Run host FFmpeg with argument tokens. List authorized inputs in readAssets and\ndestinations in writeAssets. Await the exit code and written Asset URLs."
+        "description": "Run host FFmpeg with argument tokens. List authorized inputs in readAssets and\ndestinations in writeAssets. Await the exit code and written Asset URLs.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "command",
+                "type": "NativeCommand"
+              }
+            ],
+            "result": "CommandResult"
+          }
+        ]
       }
     },
     "types": {
@@ -371,7 +875,18 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Inspect media with host ffprobe. Include the input URL in readAssets.\nReturns the exit code and probe output when small enough."
+        "description": "Inspect media with host ffprobe. Include the input URL in readAssets.\nReturns the exit code and probe output when small enough.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "command",
+                "type": "NativeCommand"
+              }
+            ],
+            "result": "CommandResult"
+          }
+        ]
       }
     },
     "types": {
@@ -392,7 +907,18 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Run host cURL with argument tokens. Requires http and one declared origin.\nUse Secrets for authenticated requests. Inspect the exit code and stderr on failure."
+        "description": "Run host cURL with argument tokens. Requires http and one declared origin.\nUse Secrets for authenticated requests. Inspect the exit code and stderr on failure.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "command",
+                "type": "NativeCommand"
+              }
+            ],
+            "result": "CommandResult"
+          }
+        ]
       }
     },
     "types": {
@@ -411,17 +937,55 @@
       "metadata": {
         "name": "metadata",
         "signature": "metadata(url: AssetURL): Promise<JsonObject>;",
-        "description": "Read PDF document metadata from an authorized Asset."
+        "description": "Read PDF document metadata from an authorized Asset.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       },
       "renderPage": {
         "name": "renderPage",
         "signature": "renderPage(url: AssetURL, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;",
-        "description": "Render a page at the requested viewport in PDF points. Returns image dimensions\nand a byte stream. Cancel the stream if you stop reading early."
+        "description": "Render a page at the requested viewport in PDF points. Returns image dimensions\nand a byte stream. Cancel the stream if you stop reading early.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "{ page?: number; viewport?: ImageViewport }",
+                "optional": true
+              }
+            ],
+            "result": "RenderedImage"
+          }
+        ]
       },
       "createPage": {
         "name": "createPage",
         "signature": "createPage(url: AssetURL): Promise<AssetBody>;",
-        "description": "Create a single-page PDF from an image Asset. Read the returned byte stream."
+        "description": "Create a single-page PDF from an image Asset. Read the returned byte stream.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       }
     },
     "types": {
@@ -443,17 +1007,50 @@
       "source": {
         "name": "source",
         "signature": "source<T>(service: ActionURL): StateSources<T>;",
-        "description": "Open the write-only Hook fields of a Skill service owned by this plugin.\nEmit typed values through the returned fields. Other plugins cannot emit to them."
+        "description": "Open the write-only Hook fields of a Skill service owned by this plugin.\nEmit typed values through the returned fields. Other plugins cannot emit to them.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "service",
+                "type": "ActionURL"
+              }
+            ],
+            "result": "StateSources<T>"
+          }
+        ]
       },
       "stateFlow": {
         "name": "stateFlow",
         "signature": "stateFlow<T>(field: AsyncIterable<T>): StateFlow<T>;",
-        "description": "Replay the latest value, conflate equal updates and skip superseded states.\nIterate the returned flow with for await and break when enough data has arrived."
+        "description": "Replay the latest value, conflate equal updates and skip superseded states.\nIterate the returned flow with for await and break when enough data has arrived.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "field",
+                "type": "AsyncIterable<T>"
+              }
+            ],
+            "result": "StateFlow<T>"
+          }
+        ]
       },
       "sharedFlow": {
         "name": "sharedFlow",
         "signature": "sharedFlow<T>(field: AsyncIterable<T>): SharedFlow<T>;",
-        "description": "Collect only new emissions with an independent bounded buffer.\nIterate with for await. Breaking the loop releases the collector."
+        "description": "Collect only new emissions with an independent bounded buffer.\nIterate with for await. Breaking the loop releases the collector.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "field",
+                "type": "AsyncIterable<T>"
+              }
+            ],
+            "result": "SharedFlow<T>"
+          }
+        ]
       }
     },
     "types": {
@@ -657,25 +1254,67 @@
     "methods": {
       "stub": {
         "name": "stub",
-        "signature": "stub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
-        "description": "Bind a Skill service URL to Promise methods and readonly Hook sources.\nEach invocation checks the caller and contract. Use the service's declared types\nfor arguments and results. The host rejects unavailable services and invalid calls."
+        "signature": "stub(url: \"minirp://actions/minirp.app/workspace\"): MiniRPApi[\"Workspace\"] & { readonly shellJobs: AsyncIterable<ShellResult[]> };\nstub(url: \"minirp://actions/minirp.app/sessions\"): MiniRPApi[\"Sessions\"] & { readonly commandStatus: AsyncIterable<WorkspaceCommandUpdate[]> };\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
+        "description": "Bind a Skill service to its authorized Actions and read-only Hook fields.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "\"minirp://actions/minirp.app/workspace\""
+              }
+            ],
+            "result": "MiniRPApi[\"Workspace\"] & { readonly shellJobs: AsyncIterable<ShellResult[]> }"
+          },
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "\"minirp://actions/minirp.app/sessions\""
+              }
+            ],
+            "result": "MiniRPApi[\"Sessions\"] & { readonly commandStatus: AsyncIterable<WorkspaceCommandUpdate[]> }"
+          },
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "ActionURL"
+              }
+            ],
+            "result": "ActionStub<T>"
+          }
+        ]
       },
       "publishOutput": {
         "name": "publishOutput",
         "signature": "publishOutput(args: { text: string; name?: string; mime?: string }): Promise< { output: string } | { assetUrl: AssetURL; size: number; instruction: string } >;",
-        "description": "Return short text inline or store large output as an Asset for the Agent.\nSupply name and MIME type for the stored output. Requires an active Agent Skill Action."
+        "description": "Return short text inline or store large output as an Asset for the Agent.\nSupply name and MIME type for the stored output. Requires an active Agent Skill Action.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ text: string; name?: string; mime?: string }"
+              }
+            ],
+            "result": "{ output: string } | { assetUrl: AssetURL; size: number; instruction: string }"
+          }
+        ]
       }
     },
     "types": {
+      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
+      "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
+      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
+      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "WorkspaceCommandUpdate": "export type WorkspaceCommandUpdate = { request: string; status: \"queued\" | \"completed\" | \"failed\" | \"cancelled\" };",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
       "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
       "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
-      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
     }
   },
   "attachments": {
@@ -687,7 +1326,18 @@
       "open": {
         "name": "open",
         "signature": "open(args: { id: string }): Promise<AssetBody>;",
-        "description": "Open the attachment supplied to the current invocation by id. Other IDs are rejected.\nRead the returned body stream or cancel it when no longer needed."
+        "description": "Open the attachment supplied to the current invocation by id. Other IDs are rejected.\nRead the returned body stream or cancel it when no longer needed.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       }
     },
     "types": {
@@ -705,12 +1355,36 @@
       "media": {
         "name": "media",
         "signature": "media(args?: { type?: \"image\" | \"video\" | \"both\" }): Promise<{ files: SelectedFile[] }>;",
-        "description": "Ask the user to select images or videos with the system picker. Choose a type to\nrestrict the selection. Returns files granted to this invocation."
+        "description": "Ask the user to select images or videos with the system picker. Choose a type to\nrestrict the selection. Returns files granted to this invocation.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ type?: \"image\" | \"video\" | \"both\" }",
+                "optional": true
+              }
+            ],
+            "result": "{ files: SelectedFile[] }"
+          }
+        ]
       },
       "file": {
         "name": "file",
         "signature": "file(args?: { mimeTypes?: string[] }): Promise<{ files: SelectedFile[] }>;",
-        "description": "Ask the user to choose files matching the requested MIME types. Returns selected file IDs."
+        "description": "Ask the user to choose files matching the requested MIME types. Returns selected file IDs.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ mimeTypes?: string[] }",
+                "optional": true
+              }
+            ],
+            "result": "{ files: SelectedFile[] }"
+          }
+        ]
       }
     },
     "types": {
@@ -728,37 +1402,114 @@
       "status": {
         "name": "status",
         "signature": "status(args: { id: string }): Promise<{ configured: boolean; authorized: boolean }>;",
-        "description": "Check whether the named credential is configured and authorized. Returns flags only."
+        "description": "Check whether the named credential is configured and authorized. Returns flags only.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ configured: boolean; authorized: boolean }"
+          }
+        ]
       },
       "authorize": {
         "name": "authorize",
         "signature": "authorize(args: { id: string }): Promise<{ verificationUri: string; userCode: string; interval: number; expiresIn: number }>;",
-        "description": "Start OAuth device authorization. Show the verification URI and user code to the user,\nthen await waitForAuthorization or poll at the returned interval."
+        "description": "Start OAuth device authorization. Show the verification URI and user code to the user,\nthen await waitForAuthorization or poll at the returned interval.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ verificationUri: string; userCode: string; interval: number; expiresIn: number }"
+          }
+        ]
       },
       "poll": {
         "name": "poll",
         "signature": "poll(args: { id: string }): Promise<{ authorized: boolean; interval?: number }>;",
-        "description": "Check device authorization after the indicated polling interval. Returns whether it succeeded\nand the next interval when authorization is still pending."
+        "description": "Check device authorization after the indicated polling interval. Returns whether it succeeded\nand the next interval when authorization is still pending.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ authorized: boolean; interval?: number }"
+          }
+        ]
       },
       "waitForAuthorization": {
         "name": "waitForAuthorization",
         "signature": "waitForAuthorization(args: { id: string }): Promise<{ authorized: true }>;",
-        "description": "Await device authorization. The host observes provider intervals and stops on cancellation, expiry or replacement."
+        "description": "Await device authorization. The host observes provider intervals and stops on cancellation, expiry or replacement.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ authorized: true }"
+          }
+        ]
       },
       "refresh": {
         "name": "refresh",
         "signature": "refresh(args: { id: string }): Promise<{ authorized: true }>;",
-        "description": "Renew authorization using the host-held refresh token. Rejects if renewal fails."
+        "description": "Renew authorization using the host-held refresh token. Rejects if renewal fails.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ authorized: true }"
+          }
+        ]
       },
       "request": {
         "name": "request",
         "signature": "request(args: { id: string; body?: string }): Promise<{ status: number; body: string }>;",
-        "description": "Send a request to the configured endpoint with credentials attached by the host.\nSupply an optional body. Returns the response status and body without exposing credentials."
+        "description": "Send a request to the configured endpoint with credentials attached by the host.\nSupply an optional body. Returns the response status and body without exposing credentials.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string; body?: string }"
+              }
+            ],
+            "result": "{ status: number; body: string }"
+          }
+        ]
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(args: { id: string }): Promise<void>;",
-        "description": "Revoke authorization and clear stored credentials for the given ID."
+        "description": "Revoke authorization and clear stored credentials for the given ID.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "void"
+          }
+        ]
       }
     },
     "types": {},
@@ -776,89 +1527,226 @@
     ],
     "visibility": "public",
     "methods": {
-      "waitForCommand": {
-        "name": "waitForCommand",
-        "signature": "waitForCommand(args: { request: string }): Promise<{ request: string; status: \"completed\" | \"failed\" | \"cancelled\" }>;",
-        "description": "Wait for a queued command from this plugin installation and preset. Cancelling the wait leaves the command running.\nA workspace command or its tool callback cannot wait on the queue. Use a separate invocation.",
-        "permission": "harness.write"
-      },
       "getSessionInfo": {
         "name": "getSessionInfo",
         "signature": "getSessionInfo(): Promise<{ model: string; provider: string; contextWindow: number; usedTokens: number; remainingTokens: number; } | null>;",
         "description": "Read the model context budget for this invocation. Returns null without a calculated\nmodel context. The remaining token count excludes current usage.",
-        "permission": "harness.read"
+        "permission": "harness.read",
+        "overloads": [
+          {
+            "args": [],
+            "result": "{\n            model: string;\n            provider: string;\n            contextWindow: number;\n            usedTokens: number;\n            remainingTokens: number;\n        } | null"
+          }
+        ]
       },
       "createChat": {
         "name": "createChat",
         "signature": "createChat(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation and selection of a chat in the selected regular preset.\nReturns a request ID for waitForCommand.",
-        "permission": "harness.write"
+        "description": "Queue creation and selection of a chat in the selected regular preset.\nMatch the returned request ID in the Sessions commandStatus field.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ preset?: UUID }",
+                "optional": true
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "createRoom": {
         "name": "createRoom",
         "signature": "createRoom(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a room in the selected ensemble preset.\nReturns a request ID for waitForCommand.",
-        "permission": "harness.write"
+        "description": "Queue creation of a room in the selected ensemble preset.\nMatch the returned request ID in the Sessions commandStatus field.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ preset?: UUID }",
+                "optional": true
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "createPreset": {
         "name": "createPreset",
         "signature": "createPreset(args?: { name?: string }): Promise<Queued>;",
         "description": "Queue creation of a named preset draft. Omit name for the default.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ name?: string }",
+                "optional": true
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "send": {
         "name": "send",
         "signature": "send(args: ChatTarget & { text?: string; stage?: boolean; role?: \"user\" | \"system\"; attachments?: Array<SelectedFile & { type?: string }>; }): Promise<Queued>;",
-        "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nThe returned request can be awaited from an independent invocation.",
-        "permission": "harness.write"
+        "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nCollect the Sessions commandStatus field from an independent invocation.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "ChatTarget & {\n            text?: string;\n            stage?: boolean;\n            role?: \"user\" | \"system\";\n            attachments?: Array<SelectedFile & { type?: string }>;\n        }"
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "steer": {
         "name": "steer",
         "signature": "steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;",
         "description": "Steer an active room through its durable inbox. Set system for a system message.\nReturns accepted when queued. Preset sessions must already be generating.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "ChatTarget & { text: string; system?: boolean }"
+              }
+            ],
+            "result": "Accepted"
+          }
+        ]
       },
       "insertSystemMessage": {
         "name": "insertSystemMessage",
         "signature": "insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;",
         "description": "Insert a system message into a conversation. In an ensemble, participant targets\none character. Returns accepted for immediate inbox delivery or a queued request.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "ChatTarget & { text: string; participant?: string }"
+              }
+            ],
+            "result": "Accepted | Queued"
+          }
+        ]
       },
       "generateTitle": {
         "name": "generateTitle",
         "signature": "generateTitle(args?: ReadTarget): Promise<Queued>;",
         "description": "Queue a title request for the selected chat. In ensembles, use the world Library\nto update the room title through EnvAgent.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "ReadTarget",
+                "optional": true
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "branchChat": {
         "name": "branchChat",
         "signature": "branchChat(args: ReadTarget & { block: string }): Promise<Queued>;",
         "description": "Queue a branch from a checkpointed user block and replay that input.\nReturns a request ID. An unavailable checkpoint rejects the command.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "ReadTarget & { block: string }"
+              }
+            ],
+            "result": "Queued"
+          }
+        ]
       },
       "createTemporarySession": {
         "name": "createTemporarySession",
         "signature": "createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;",
         "description": "Create a plugin-owned in-memory model session. Returns its ID.\nClose it when finished. The host limits the number of open sessions.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "Record<string, never>",
+                "optional": true
+              }
+            ],
+            "result": "{ id: string }"
+          }
+        ]
       },
       "runTemporary": {
         "name": "runTemporary",
         "signature": "runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;",
         "description": "Run a turn in this plugin's temporary session. Supply text and optional system\ninstructions. Returns the generated text and retains the session's prior context.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string; text: string; system?: string }"
+              }
+            ],
+            "result": "{ text: string }"
+          }
+        ]
       },
       "closeTemporary": {
         "name": "closeTemporary",
         "signature": "closeTemporary(args: { id: string }): Promise<{ closed: true }>;",
         "description": "Release the selected temporary session. The ID cannot be used after closing.",
-        "permission": "harness.write"
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "{ closed: true }"
+          }
+        ]
       },
       "generate": {
         "name": "generate",
         "signature": "generate(args: { text: string; system?: string }): Promise<{ text: string }>;",
         "description": "Generate a one-off response with the configured model. Supply text and optional\nsystem instructions. Returns text without retaining a session. Requires model permission.",
-        "permission": "model"
+        "permission": "model",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "args",
+                "type": "{ text: string; system?: string }"
+              }
+            ],
+            "result": "{ text: string }"
+          }
+        ]
       }
     },
     "types": {
@@ -900,7 +1788,18 @@
           "required": [],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "PluginCheck"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "pluginPublish": {
         "name": "pluginPublish",
@@ -923,7 +1822,18 @@
           "required": [],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "PluginCheck"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "pluginVerify": {
         "name": "pluginVerify",
@@ -946,7 +1856,18 @@
           "required": [],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "PluginCheck"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "pluginUninstall": {
         "name": "pluginUninstall",
@@ -958,7 +1879,13 @@
           "required": [],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [],
+            "result": "Json"
+          }
+        ]
       },
       "openUiPreview": {
         "name": "openUiPreview",
@@ -1036,7 +1963,18 @@
           ],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{\n            id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number;\n            dark?: boolean; screenshot?: boolean;\n            viewport?: { x: number; y: number; width: number; height: number };\n            steps?: { control: string; value?: string }[];\n        }"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       }
     },
     "types": {
@@ -1054,8 +1992,8 @@
     "methods": {
       "subagentSpawn": {
         "name": "subagentSpawn",
-        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<{ id: string; run: string; hook: string; name: string; status: string; task: string; template: string; role: string; templateName: string; }>;",
-        "description": "Start a worker from an authorized template with a name and task message.\nSave both id and run from the result to await this specific execution.",
+        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<{ id: string; run: string; hook: SubagentRunHookURL; name: string; status: string; task: string; template: string; role: string; templateName: string; }>;",
+        "description": "Start a worker from an authorized template. The receipt includes the Hook URL for its run.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1119,7 +2057,18 @@
             "templateName"
           ],
           "additionalProperties": false
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ template: string; name: string; message: string }"
+              }
+            ],
+            "result": "{\n            id: string; run: string; hook: SubagentRunHookURL; name: string; status: string; task: string;\n            template: string; role: string; templateName: string;\n        }"
+          }
+        ]
       },
       "subagentList": {
         "name": "subagentList",
@@ -1131,7 +2080,13 @@
           "required": [],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [],
+            "result": "Json"
+          }
+        ]
       },
       "subagentArchive": {
         "name": "subagentArchive",
@@ -1149,7 +2104,18 @@
           ],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "subagentResume": {
         "name": "subagentResume",
@@ -1167,58 +2133,22 @@
           ],
           "additionalProperties": false
         },
-        "returns": {}
-      },
-      "subagentWait": {
-        "name": "subagentWait",
-        "signature": "subagentWait(input: { id: string; run?: string }): Promise<{ id: string; run: string; name: string; status: string; result: string }>;",
-        "description": "Await the final report for the specified run, or the latest run at call time.\nReturns the worker ID, run ID, name, status and result. Cancelling the wait does\nnot cancel the worker. Unknown runs reject.",
-        "parameters": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "run": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id"
-          ],
-          "additionalProperties": false
-        },
-        "returns": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "run": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            },
-            "result": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "run",
-            "name",
-            "status",
-            "result"
-          ],
-          "additionalProperties": false
-        }
+        "returns": {},
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ id: string }"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       }
     },
     "types": {
+      "SubagentRunHookURL": "export type SubagentRunHookURL = `minirp://hooks/minirp.app/run-${string}`;",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
     }
   },
@@ -1299,7 +2229,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "| { operation: \"fetch\"; input: { url: string } }\n            | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       },
       "local": {
         "name": "local",
@@ -1319,7 +2260,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ url: string }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       },
       "normalize": {
         "name": "normalize",
@@ -1343,7 +2295,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ url: string; document: JsonObject }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       },
       "backend": {
         "name": "backend",
@@ -1357,7 +2320,13 @@
         },
         "returns": {
           "type": "string"
-        }
+        },
+        "overloads": [
+          {
+            "args": [],
+            "result": "string"
+          }
+        ]
       },
       "register": {
         "name": "register",
@@ -1381,7 +2350,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ document: JsonObject; page: boolean }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       },
       "registerAll": {
         "name": "registerAll",
@@ -1407,7 +2387,18 @@
           "items": {
             "type": "object"
           }
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ documents: JsonObject[] }"
+              }
+            ],
+            "result": "JsonObject[]"
+          }
+        ]
       },
       "cached": {
         "name": "cached",
@@ -1446,7 +2437,18 @@
             "object",
             "null"
           ]
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ url: string } | { query: string }"
+              }
+            ],
+            "result": "JsonObject | null"
+          }
+        ]
       },
       "retain": {
         "name": "retain",
@@ -1477,7 +2479,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ key: string; page: boolean; urls: string[] }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       }
     },
     "types": {
@@ -1514,7 +2527,18 @@
         },
         "returns": {
           "type": "object"
-        }
+        },
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ url: AssetURL; resource?: AssetBody }"
+              }
+            ],
+            "result": "JsonObject"
+          }
+        ]
       }
     },
     "types": {
@@ -1534,12 +2558,39 @@
       "metadata": {
         "name": "metadata",
         "signature": "metadata(url: AssetURL): Promise<Json>;",
-        "description": "Inspect an authorized image URL and return its metadata."
+        "description": "Inspect an authorized image URL and return its metadata.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "preview": {
         "name": "preview",
         "signature": "preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Render an image preview from an authorized URL. Read or cancel the returned byte stream."
+        "description": "Render an image preview from an authorized URL. Read or cancel the returned byte stream.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       }
     },
     "types": {
@@ -1559,17 +2610,60 @@
       "videoMetadata": {
         "name": "videoMetadata",
         "signature": "videoMetadata(url: AssetURL): Promise<Json>;",
-        "description": "Inspect an authorized video URL and return its metadata."
+        "description": "Inspect an authorized video URL and return its metadata.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "Json"
+          }
+        ]
       },
       "decodeFrame": {
         "name": "decodeFrame",
         "signature": "decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Extract a video frame from an authorized URL using the supplied options.\nRead or cancel the returned image stream."
+        "description": "Extract a video frame from an authorized URL using the supplied options.\nRead or cancel the returned image stream.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       },
       "decodeAudio": {
         "name": "decodeAudio",
         "signature": "decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Decode an audio sample from an authorized video URL using the supplied options.\nRead or cancel the returned audio stream."
+        "description": "Decode an audio sample from an authorized video URL using the supplied options.\nRead or cancel the returned audio stream.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              },
+              {
+                "name": "options",
+                "type": "JsonObject",
+                "optional": true
+              }
+            ],
+            "result": "AssetBody"
+          }
+        ]
       }
     },
     "types": {

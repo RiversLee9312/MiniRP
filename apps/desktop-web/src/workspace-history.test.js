@@ -144,6 +144,9 @@ test("legacy upgrade hints follow the selected preset and installed plugins inde
   const home = (preset, upgrade_required) => ({ kind: "home", preset, config: {}, upgrade_required });
   const legacy = applyEvents(initial, [home("old", true), { kind: "plugins", upgrade_required: true }]);
   assert.equal(legacy.presetUpgrade, true);
+  const verified = applyEvents(legacy, [{ kind: "preset_config", preset: "old", config: {}, upgrade_required: false }]);
+  assert.equal(verified.presetUpgrade, false);
+  assert.equal(verified.pluginUpgrade, true);
   const fresh = applyEvents(legacy, [home("new", false),
     { kind: "preset_config", preset: "old", config: {}, upgrade_required: true }]);
   assert.equal(fresh.presetUpgrade, false);

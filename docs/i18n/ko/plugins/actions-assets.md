@@ -16,6 +16,8 @@
 
 소유자만 이벤트를 발행할 수 있습니다. 구독자는 `actions.subscriptions`에서 URL을 자체 핸들러에 연결합니다. 알림에는 이름이 지정된 Asset URL을 최대 16개까지 포함할 수 있습니다. 결과와 오류는 메서드의 Promise를 통해 전달됩니다.
 
+서비스의 ActionURL로 Stub을 바인딩한 뒤 읽기 전용 필드에서 Hook을 읽습니다. Hook URL은 구독 대상을 식별합니다. Harness와 내장 플러그인에도 같은 등록 및 바인딩 규칙이 적용됩니다. 소비자는 `actions.subscriptions`에 자체 타입 지정 Action을 연결합니다.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

@@ -113,13 +113,18 @@ PresetAgent は `subagents` の `subagentSpawn` で子 Agent を作成します�
 
 同じ `exec` 内で `return await` を使います。独立した処理は `Promise.all` でまとめて待てます。PresetAgent は `subagents` を有効にした後、開始時の `id` と `run` で特定の実行を待てます。一覧を繰り返し取得せず、戻り値の `status` と `result` を確認します。
 
+`subagentSpawn` は `run` を返します。読み取り専用フィールド `workers.runUpdates` を `api.Hooks.stateFlow` で収集し、実行 ID で絞り込みます。現在の状態は `workers.runUpdates.current()` で読み取れます。
+
 ```js
 const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && item.status !== "running")
+  if (update) return update
+}
 ```
 
 PresetAgent は `api.Storage.getContainer("preset")` でプリセットコンテナーを開きます。`catalog.library` の `catalog/root` で候補を確認し、選んだ URL を `preset.library` の `preset/root` にある `agentTemplates[role]` に書き込みます。`templates/<role>.library` の `template/root` を編集すると、ホストは現在のプリセットにコピーを保存します。両 Agent は `library` の `api.Storage.getLibrary("manual")` を利用します。完了報告は親 Agent の Inbox に届きます。

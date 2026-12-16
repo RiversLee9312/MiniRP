@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -53,10 +54,10 @@ internal fun TranscriptRow(
             onDetails = onDetails?.let { show -> { show(item.block) } },
         )
         is TimelineItem.Message -> if (item.block.user) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 UserMessage(item.block, onBranch, loadThumbnail, onReplay = onReplay) { markRevealed(item.block.id) }
                 item.block.retryBranches?.let { branches ->
-                    RetryBranchPicker(item.block.id, branches, onSwitchBranch, Modifier.align(androidx.compose.ui.Alignment.End))
+                    RetryBranchPicker(item.block.id, branches, onSwitchBranch, Modifier.align(Alignment.End))
                 }
             }
         } else if (item.block.revealMs > 0 || item.block.revealedFrom > 0) {

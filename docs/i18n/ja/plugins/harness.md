@@ -24,7 +24,7 @@ Preset、Room、Chat は標準の小文字 UUID（例：`7844467a-14ae-48eb-8ef7
 
 | API | 権限 | 引数と結果 |
 | --- | --- | --- |
-| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}`。状態は `completed`、`failed`、`cancelled` のいずれかです。現在のプラグインのインストールと元のプリセットだけが受領情報を読めます。ワークスペースコマンドやそのツールコールバックとは別のプラグイン呼び出しで待機してください。待機のキャンセルはコマンドを停止しません。 |
+| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`。状態は `queued`, `completed`、`failed`、`cancelled` のいずれかです。現在のプラグインのインストールと元のプリセットだけが受領情報を読めます。ワークスペースコマンドやそのツールコールバックとは別のプラグイン呼び出しで待機してください。待機のキャンセルはコマンドを停止しません。 |
 | `api.Sessions.getSessionInfo()` | `harness.read` | コールバックがモデルセッションに紐付く場合は `{model,provider,contextWindow,usedTokens,remainingTokens}`、計算済みのコンテキストを持つセッションがない場合は `null` を返します。 |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 通常のプリセットにチャットを作成して選択します。 |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 群像劇プリセットに Room を作成し、定義に従って人物と Chat を初期化します。EnvAgent が Room 内のグループを作成、変更、アーカイブできます。 |

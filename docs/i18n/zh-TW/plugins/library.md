@@ -53,7 +53,7 @@ await tx.done
 
 已簽署的外掛宣告 `workspace.execute` 後，可在有工作容器的 Agent 呼叫 Action 期間存取該容器。權限涵蓋整個 Linux 工作目錄及指令執行，請只授權給信任的外掛。預覽、一般背景通知及沒有工作容器的工作階段均無法執行指令。外掛專屬儲存的 ContainerURL 也不可用於執行指令。
 
-宿主依目前的呼叫選擇工作區。與 Agent 相同，外掛透過單一物件傳入 `command`，也可提供 `seconds`、`memoryMiB` 和 `async`。同步結果可讀取 `exitCode` 和 `output`，背景工作會傳回 `status`、`dbKey` 和 `assetUrl`。只有檔案操作需要取得 ContainerURL。使用 `await api.Workspace.waitShell({dbKey: job.dbKey})` 等待此工作階段中的工作結束，取得最終狀態和輸出 Asset URL。
+非同步 Shell 傳回 `dbKey` 和輸出 `assetUrl`。在同一個工作階段中，從 Workspace 服務 Stub 取得 `shellJobs`。用 `stateFlow` 收集工作快照，或用 `current()` 讀取目前狀態，再按 `dbKey` 找到結果。關閉讀取器後工作仍會執行。
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+Pasa la URL de `api.Skills.list()` en el array `names` de la herramienta del modelo. Los manejadores de plugins usan el objeto `api` recibido en cada llamada y abren los Skills autorizados directamente con `api.Skills.open(url)`. En ambos contextos, `api.Skills.inspect(url)` devuelve por nombre las Actions y los Hooks autorizados. Las Actions describen parámetros y resultados. Los Hooks describen el tipo de estado y la URL de suscripción. Lee el campo Hook del Stub vinculado con `current()`, `next()` o un adaptador Flow. La documentación compartida contiene los miembros que el llamador puede leer.
+
+Harness y los plugins integrados registran y vinculan las Actions y los Hooks públicos mediante el Skill propietario. La detección, la documentación, la vinculación, el despacho y las suscripciones usan el mismo contrato registrado. Los accesos directos del anfitrión usan el mismo vínculo autorizado. Consulta [Plugins y Skills](foundations.md).
+
 <a id="skill-description"></a>
 
 Los Skills activos por defecto incorporan su `description` a las instrucciones del sistema desde la primera solicitud al modelo. Los Skills visibles e inactivos ofrecen un resumen. Usa la herramienta independiente `activateSkill` para activarlos a partir de la siguiente solicitud.
@@ -107,7 +115,7 @@ Android y escritorio comparten la declaración `minirp.base` integrada en Harnes
 | `boolean` | `default` es booleano y se muestra como interruptor. |
 | `choice` | `options:[{value,title}]`, de 1 a 20 entradas. `default` puede definir el valor predeterminado. |
 | `text` | `default` es una cadena; `multiline:true` activa varias líneas. Máximo de 16 000 caracteres. |
-| `link` | `url` es una Actions Hook URL. Al pulsar, se entrega la Action. |
+| `link` | `url` identifica un manejador de interacciones de ajustes declarado por el plugin. El cliente envía la interacción al pulsar. |
 | `markdown` | `content` apunta a un identificador de Asset con MIME `text/markdown`; `markdown` también admite texto en línea. Carga limitada a 256 KiB en Android. |
 | `openui` | `assetUrl` apunta a un Asset `text/plain` declarado por el paquete. El anfitrión lee el recurso estático o dinámico y muestra OpenUI en la propia lista. El manifiesto solo guarda la dirección del recurso. |
 

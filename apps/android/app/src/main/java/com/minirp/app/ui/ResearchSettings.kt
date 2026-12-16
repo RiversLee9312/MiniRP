@@ -45,38 +45,39 @@ internal fun decodeResearchSettings(options: JSONObject): ResearchSettings {
 }
 
 @Composable
-internal fun ResearchSettingsScreen(settings: ResearchSettings, save: (ResearchSettings) -> Unit) {
+internal fun ResearchSettingsScreen(settings: ResearchSettings, fetchMode: String, cancel: () -> Unit, save: (ResearchSettings) -> Unit) {
     var search by rememberSaveable { mutableStateOf(settings.search) }
     var fetch by rememberSaveable { mutableStateOf(settings.fetch) }
     val keys = remember { mutableStateMapOf<ResearchService, String>().apply { putAll(settings.keys) } }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            ResearchServicePicker(R.string.research_search_provider, "search", search, ResearchService.entries) { search = it }
-            ResearchServicePicker(R.string.research_fetch_provider, "browse", fetch, ResearchService.entries.filter { it.canFetch }) {
-                fetch = it
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                ResearchServicePicker(R.string.research_search_provider, "search", search, ResearchService.entries) { search = it }
+                if (fetchMode != "local") ResearchServicePicker(R.string.research_fetch_provider, "browse", fetch, ResearchService.entries.filter { it.canFetch }) {
+                    fetch = it
+                }
+            }
+            items((if (fetchMode == "local") listOf(search) else listOf(search, fetch).distinct()), key = { it.id }) { service ->
+                OutlinedTextField(
+                    value = keys[service].orEmpty(),
+                    onValueChange = { keys[service] = it },
+                    label = { Text("${service.displayName} · ${stringResource(R.string.api_key)}") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
-        items(listOf(search, fetch).distinct(), key = { it.id }) { service ->
-            OutlinedTextField(
-                value = keys[service].orEmpty(),
-                onValueChange = { keys[service] = it },
-                label = { Text("${service.displayName} · ${stringResource(R.string.api_key)}") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
+        EditorActions {
+            TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
             Button(onClick = {
                 save(ResearchSettings(search, fetch, keys.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }))
-            }) {
-                Text(stringResource(R.string.save))
-            }
+            }) { Text(stringResource(R.string.save)) }
         }
     }
 }

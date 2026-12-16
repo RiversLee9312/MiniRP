@@ -124,6 +124,27 @@ class EdgeToEdgeLayoutTest {
         }
     }
 
+    @Test fun agentComposersFollowBottomInsetsThroughKeyboardTransitions() {
+        var role by mutableStateOf(AgentRole.World)
+        val state = ChatState(ready = true, preset = "fixture", chatId = "chat")
+        show {
+            key(role) {
+                AgentPanel(role, emptyList(), null, onClose = {}, conversation = { modifier ->
+                    AgentConversation(state, role, modifier, onCancel = {}, onSend = { false }, onModels = {})
+                })
+            }
+        }
+        for (agent in listOf(AgentRole.World, AgentRole.Preset)) {
+            compose.runOnIdle { role = agent }
+            matrix { next, safe ->
+                val card = bounds("composer-card")
+                assertEquals("$agent $next", safe.left + 12f, card.left, 1f)
+                assertEquals("$agent $next", safe.right - 12f, card.right, 1f)
+                assertEquals("$agent $next", safe.bottom - 8f, card.bottom, 1f)
+            }
+        }
+    }
+
     @Test fun fullScreenPreviewKeepsTheBackdropAndProtectsNestedControls() {
         show {
             AttachmentPreviewSurface(origin = null, close = {}) {

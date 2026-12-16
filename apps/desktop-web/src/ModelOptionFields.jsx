@@ -165,8 +165,9 @@ export function ModelOptionsDialog({ model, initial, t, close, save, provider, m
       }).catch(() => { if (!abort.signal.aborted) setEffortFailed(true); });
     return () => abort.abort();
   }, [provider, model, fetchDetails]);
+  const form = useId();
   return <Modal title={t("model_settings")} close={close} className="model-dialog" t={t}>
-    <form className="settings-form" noValidate onSubmit={(event) => {
+    <form id={form} className="settings-form" noValidate onSubmit={(event) => {
       event.preventDefault();
       event.stopPropagation();
       if (!canSave) return;
@@ -193,7 +194,7 @@ export function ModelOptionsDialog({ model, initial, t, close, save, provider, m
         {!validThresholds && compactionChanged &&
           <p role="alert" className="setting-error">{t("compaction_invalid")}</p>}
       </div>
-      <SaveBar t={t} changed={(options !== initial || defaultsChanged || windowChanged) && canSave} />
+      <SaveBar t={t} form={form} cancel={close} changed={(options !== initial || defaultsChanged || windowChanged) && canSave} />
     </form>
   </Modal>;
 }

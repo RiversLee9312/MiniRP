@@ -67,7 +67,6 @@ class ComposerTest {
                             state = ChatState(
                                 chatId = "chat",
                                 professionalMode = true,
-                                agenticSearch = false,
                                 assignments = mapOf(
                                     AgentRole.Chat to SavedModel("provider", chat),
                                     AgentRole.Search to SavedModel("provider", search),

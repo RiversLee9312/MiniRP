@@ -116,4 +116,6 @@ if ($Runtime -eq 'win-x64') {
         Copy-Item -LiteralPath (Join-Path $ContainerImage $name) -Destination $imageOutput
     }
     Get-ChildItem -LiteralPath $QemuRuntime | Copy-Item -Destination $qemuOutput -Recurse -Force
+    dotnet run --file (Join-Path $PSScriptRoot 'packaging/VerifyWindowsTools.cs') -- $output
+    if ($LASTEXITCODE -ne 0) { throw 'Published Windows tools failed the isolated runtime check.' }
 }

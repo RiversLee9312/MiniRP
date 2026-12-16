@@ -27,7 +27,6 @@ public sealed class InterfaceError(string key, string diagnostic, params string[
         "Select a preset first." => "core_error_choose_preset",
         "There is no interrupted run to resume." => "core_error_no_run",
         "The model finished without a visible reply." or "Copilot finished without replying." => "core_error_empty_reply",
-        "A supported agent and up to 16,000 characters are required." => "core_error_prompt",
         "A message must contain text or supported attachments." => "core_error_empty_message",
         "Copilot is unavailable." => "core_error_copilot_unavailable",
         "The interactive reply is no longer available." or "This chat's interactive reply is unavailable." => "core_error_interaction_unavailable",

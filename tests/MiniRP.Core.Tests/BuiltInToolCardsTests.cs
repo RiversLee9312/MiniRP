@@ -19,7 +19,7 @@ public sealed class BuiltInToolCardsTests
             .Concat(["activateSkill", "preview"])
             .ToHashSet(StringComparer.Ordinal);
         // These labels remain readable on previously recorded traces only.
-        tools.UnionWith(["db_list", "db_read", "db_write", "db_patch", "db_delete", "history_recall"]);
+        tools.UnionWith(["db_list", "db_read", "db_write", "db_patch", "db_delete", "history_recall", "waitShell"]);
         tools.UnionWith(["add_fact", "remove_fact", "replace_fact", "my_chats", "chat_history", "chat_participation", "delete_ensemble_chat", "set_chat_members", "set_chat_search_guidance", "set_room_title",
             "set_date", "inspect_chats", "set_phase", "inspect_world", "create_ensemble_chat"]);
         tools.UnionWith(["catalog", "plugin_state_read", "plugin_card_show", "transaction", "append_item", "assign_agent_template", "configure_chat_appearance", "configure_copilot", "configure_date", "configure_env_chat", "configure_experience", "edit_agent_template", "inspect_preset", "list_agent_templates", "list_chat_backgrounds", "read_agent_template", "remove_item", "set_character_avatar", "set_value"]);

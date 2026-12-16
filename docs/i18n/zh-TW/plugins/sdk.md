@@ -6,7 +6,7 @@
 
 每個需要時間的操作都必須提供等待最終結果的 Promise。預設在完成時兌現，失敗或取消時拒絕。背景操作若先傳回收據，必須提供以任務 ID 等待結果的方法，說明如何取消、重複等待及處理已結束的任務。進度 Hook 僅用來顯示進度。不要讓 Agent 反覆查詢狀態。
 
-在獨立外掛呼叫中使用 `await api.Sessions.waitForCommand({request})` 等待佇列命令並檢查 status。工作區命令不能等待自己的佇列。取消等待不會撤銷命令，過期或撤權後無法讀取收據。
+排入佇列的操作傳回 `request`。在獨立外掛呼叫中，從 Sessions 服務 Stub 取得 `commandStatus`。用 `stateFlow` 收集命令快照，或用 `current()` 讀取目前狀態，再按 `request` 找到收據。工作區命令及其工具回呼不能等待自己的佇列。關閉讀取器後命令仍會執行。
 
 在 `index.ts` 或 `index.mts` 模組中使用 TypeScript。外掛開發工具會在除錯和簽名時把草稿編譯成 JavaScript。相對匯入使用 `.js` 或 `.mjs` 副檔名。型別檢查是獨立的開發步驟。
 

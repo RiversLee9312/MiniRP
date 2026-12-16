@@ -14,11 +14,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.minirp.app.R
 import com.minirp.app.data.AttachmentStore
 import com.minirp.app.data.DraftAttachment
@@ -232,11 +236,10 @@ internal fun Composer(
         }
     }
     if (inCard) {
-        Column(Modifier.fillMaxWidth()) {
-            cardHeader?.invoke(Modifier.weight(1f, fill = false))
-            attachments()
-            field((if (cardHeader == null) Modifier.weight(1f, fill = false) else Modifier)
-                .fillMaxWidth().padding(horizontal = 4.dp))
+        val input: @Composable (Modifier) -> Unit = { modifier ->
+            field(modifier.fillMaxWidth().padding(horizontal = 4.dp))
+        }
+        val actions: @Composable () -> Unit = {
             Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                     .testTag("composer-actions"),
@@ -251,6 +254,12 @@ internal fun Composer(
                 else sendButton()
             }
         }
+        if (cardHeader != null) ComposerWithHeader(cardHeader, attachments, input, actions)
+        else Column(Modifier.fillMaxWidth()) {
+            attachments()
+            input(Modifier.weight(1f, fill = false))
+            actions()
+        }
     } else {
         Column(Modifier.fillMaxWidth()) {
             attachments()
@@ -262,6 +271,62 @@ internal fun Composer(
                 field(Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 sendButton()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerWithHeader(
+    header: @Composable (Modifier) -> Unit,
+    attachments: @Composable () -> Unit,
+    input: @Composable (Modifier) -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Box { header(Modifier.fillMaxWidth()) }
+            Box { attachments() }
+            input(Modifier)
+            actions()
+        },
+    ) { (header, attachments, input, actions), constraints ->
+        // Keep the text field composed and focused while the IME animates.
+        val inline = constraints.hasBoundedWidth && constraints.maxWidth >= 480.dp.roundToPx() &&
+            constraints.maxHeight < 168.dp.roundToPx()
+        val available = constraints.copy(minHeight = 0)
+        if (inline) {
+            val headerWidth = constraints.maxWidth / 3
+            val actionWidth = 184.dp.roundToPx()
+            val inputWidth = constraints.maxWidth - headerWidth - actionWidth
+            val headerSpace = available.copy(minWidth = headerWidth, maxWidth = headerWidth)
+            val chips = attachments.measure(headerSpace)
+            val panel = header.measure(headerSpace.offset(vertical = -chips.height))
+            val field = input.measure(available.copy(minWidth = inputWidth, maxWidth = inputWidth))
+            val buttons = actions.measure(available.copy(minWidth = actionWidth, maxWidth = actionWidth))
+            val height = constraints.constrainHeight(maxOf(panel.height + chips.height, field.height, buttons.height))
+            layout(constraints.maxWidth, height) {
+                panel.placeRelative(0, height - panel.height - chips.height)
+                chips.placeRelative(0, height - chips.height)
+                field.placeRelative(headerWidth, (height - field.height) / 2)
+                buttons.placeRelative(headerWidth + inputWidth, (height - buttons.height) / 2)
+            }
+        } else {
+            // Measure the buttons first so long answers can scroll above an accessible action row.
+            val buttons = actions.measure(available)
+            val chips = attachments.measure(available.offset(vertical = -buttons.height))
+            val field = input.measure(available.offset(vertical = -buttons.height - chips.height))
+            val panel = header.measure(available.offset(vertical = -buttons.height - chips.height - field.height))
+            val width = constraints.constrainWidth(maxOf(panel.width, chips.width, field.width, buttons.width))
+            val height = constraints.constrainHeight(panel.height + chips.height + field.height + buttons.height)
+            layout(width, height) {
+                val buttonsTop = height - buttons.height
+                val fieldTop = buttonsTop - field.height
+                panel.placeRelative(0, fieldTop - chips.height - panel.height)
+                chips.placeRelative(0, fieldTop - chips.height)
+                field.placeRelative(0, fieldTop)
+                buttons.placeRelative(0, buttonsTop)
             }
         }
     }

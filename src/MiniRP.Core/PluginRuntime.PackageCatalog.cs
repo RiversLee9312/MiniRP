@@ -94,8 +94,7 @@ internal sealed partial class PluginRuntime
             if (root.GetString("context") == "development")
                 methods.Add("preview", library.Get("methods", "preview") as JsonObject ??
                     throw new InvalidDataException("Missing OpenUI preview declaration."));
-            // A documented dynamic Hook can be returned by an Action without adding
-            // a callable event source to the service manifest.
+            // The built-in guide supplies usage text for the registered C# Hook fields.
             var hooks = library.Scan("methods", new() { ["lower"] = "event:", ["upper"] = "event;", ["upperOpen"] = true })
                 .Select(row => row?["value"] is JsonObject hook && hook.GetString("kind") == "event" &&
                     hook.GetString("name") == row.GetString("key") ? hook.DeepClone().AsObject() :

@@ -63,7 +63,7 @@ fi
 "$vcpkg/vcpkg" install --classic --allow-unsupported --triplet="$target" \
     --overlay-triplets="$work/triplets" --overlay-ports="$work/ports" --x-install-root="$work/installed" \
     --x-buildtrees-root="$work/buildtrees" --x-packages-root="$work/packages" \
-    freetype harfbuzz libass libqrencode quirc rubberband 'tesseract[core]' whisper-cpp
+    libwebp zlib freetype harfbuzz libass libqrencode quirc rubberband 'tesseract[core]' whisper-cpp
 if [ "$platform" = windows ]; then
     # Leptonica's CMake build names the static MinGW archive like a DLL, while
     # its pkg-config metadata uses the unversioned Unix library name.

@@ -32,7 +32,7 @@ ChatAgent 和 EnvAgent 可以用 `chats` Library 按 Chat 讀取歷史記錄、�
 - 會話建立、分支及外掛讀取使用 `SessionFiles` 的路徑。對話和群像使用同一附件預處理及互動輪收尾。會話訊息投影統一剔除內部指令變更幀和隱藏記錄，外掛按現有授權存取。SQLite 原始歷史、模型目前上下文和使用者可見記錄具有各自的用途。
 - 回覆選區以 `{id, kind: "quote", text}` 作為訊息附件，引用正文隨對話、分支和匯出儲存。模型請求把它標記為引用資料，群像角色在收到的原訊息中一併看到引用。
 - 本輪模型快照同時約束請求、附件取樣、工具結果裁剪和檢查點。外掛工具的授權同時用於生成工具目錄和執行工具。輪次失敗時已接收的轉向輸入仍會儲存，群像透過 Room 訊息標識避免重複投遞給已消費的角色。
-- Code Mode 預設啟用。基礎系統提示包含使用指引，第一個請求即可用 `exec` 在全新的 V8 隔離環境中執行 JavaScript。用 `activateSkill({names: ["skill-id"]})` 一次載入多個技能的說明，從下個請求起在 `exec` 中呼叫對應工具。`skills[skillId][toolName](args)` 和 `api.Skills.inspect(skillId)` 都會回傳 Promise。內建 Code Mode 知識庫提供完整指南。
+- Code Mode 預設啟用。系統提示包含使用指引，第一次模型請求即可用 `exec` 在 PsychoScript 中執行 JavaScript 或可擦除型別的 TypeScript。用 `api.Skills.list()` 查詢 Skill URL，再把 URL 放入獨立模型工具 `activateSkill` 的 `names` 陣列。從下一次請求起即可使用已啟用的 Skill。使用 `api.Skills.inspect(url)` 查詢有權存取的 Action 和 Hook。使用 `api.Skills.open(url)` 開啟可呼叫服務，再從 Stub 呼叫 Action 或讀取 Hook 欄位。完整範例見 [Code Mode 指南](../plugins/codemode.md)。
 - 工具失敗回傳結果包含 `diagnostic`，其中 `tool` 是實際工具名，`skill` 是目前可識別的歸屬，`code` 和 `phase` 表示錯誤類別與階段，`next_step` 提供下一步排查建議。參數解析、Skill 未啟用、權限、平台逾時和外掛處理函式失敗使用不同診斷。原工具回傳結果的錯誤和退出狀態繼續保留，顯式取消仍會結束目前任務。
 
 此前各入口自行建立並補配會話，技能重新整理依賴呼叫方是否提供可選回呼，單輪生成還透過空任務技能條件跳過了技能裝配。目前由工廠一次性繫結能力，每輪無條件執行技能重新整理。架構測試檢查私有傳送入口，角色矩陣測試驗證工具變更後下一次請求攜帶相同格式的 Delta。

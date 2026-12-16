@@ -74,6 +74,7 @@ function wireType(type) {
     }
     switch (type.getText(sdk)) {
         case "AssetURL": return { type: "string", format: "asset-url" }
+        case "SubagentRunHookURL": return { type: "string" }
         case "AssetBody": return { type: "string" }
         case "JsonObject": return { type: "object" }
         case "Json": return {}
@@ -120,6 +121,20 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
             if (harness) harnessActions.push('            [HostRoute.' + handler + '] = "' + agentSkill + '",')
             else handlers.push('            [HostRoute.' + handler + '] = static (host, args, ct) => host.' + handler + '(args, ct),')
         }
+        if (ts.isMethodSignature(method)) {
+            const overloads = entry.overloads ??= []
+            const output = ts.isTypeReferenceNode(method.type) && method.type.typeName.getText(sdk) === "Promise"
+                ? method.type.typeArguments?.[0] ?? method.type : method.type
+            overloads.push({
+                args: method.parameters.map(parameter => ({
+                    name: parameter.name.getText(sdk),
+                    type: parameter.type.getText(sdk),
+                    ...(parameter.questionToken && { optional: true }),
+                    ...(parameter.dotDotDotToken && { rest: true })
+                })),
+                result: output.getText(sdk)
+            })
+        } else entry.property = true
         if (entry.signature) entry.signature += "\n"
         entry.signature += method.getText(sdk).replace(/\s+/g, " ")
     }

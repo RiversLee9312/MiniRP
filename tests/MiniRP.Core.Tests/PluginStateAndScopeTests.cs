@@ -498,7 +498,8 @@ public sealed class PluginStateAndScopeTests
             Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "minirp://skills/test.switchable/check"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.OpenHostAsset(url, environment, null));
             await Assert.ThrowsExactlyAsync<IOException>(() => runtime.PullHostAsset(handle, default));
-            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => turn.Invoke("ping", new(), default));
+            var inactive = await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("ping", new(), default));
+            Assert.AreEqual("skill_inactive", inactive.Code);
             Assert.ThrowsExactly<InvalidOperationException>(() => runtime.SetEnabled("base", false, environment));
         }
 

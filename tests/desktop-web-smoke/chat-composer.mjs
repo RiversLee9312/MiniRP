@@ -272,12 +272,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await chatSettings.getByRole("button", { name: "Choose image" }).waitFor();
   await chatSettings.getByRole("button", { name: "Close" }).click();
   await more.click();
-  await actions.getByRole("menuitem", { name: /^System prompt/ }).click();
-  const contextSettings = page.getByRole("dialog", { name: /^System prompt/ });
-  assert.equal(await contextSettings.getByRole("button", { name: "Reset world" }).count(), 0);
-  await contextSettings.getByRole("switch").waitFor();
-  await contextSettings.getByRole("button", { name: "Close" }).click();
-  await more.click();
+  assert.equal(await actions.getByRole("menuitem", { name: /System prompt|Agentic search|Reset world/i }).count(), 0);
   await actions.getByRole("menuitem", { name: "World", exact: true }).click();
   await page.getByRole("heading", { name: "World", exact: true, level: 1 }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Advance story" }).count(), 0);
@@ -289,10 +284,8 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await verifyDetails(page, "env", { reply: true });
   await verifyDetails(page, "env");
   await more.click();
-  await actions.getByRole("menuitem", { name: "Settings · World", exact: true }).click();
-  const worldSettings = page.getByRole("dialog", { name: "Settings · World" });
-  await worldSettings.getByRole("button", { name: "Reset world" }).waitFor();
-  await worldSettings.getByRole("button", { name: "Close" }).click();
+  assert.equal(await actions.getByRole("menuitem", { name: /Settings · World|Reset world|System prompt/i }).count(), 0);
+  await page.keyboard.press("Escape");
   await page.locator(".toolbar-title").getByRole("button", { name: "Back", exact: true }).click();
   await more.click();
   const downloaded = page.waitForEvent("download");

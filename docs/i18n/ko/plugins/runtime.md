@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | ZIP 내 UTF-8 진입 경로. `.js`는 최대 2 MiB의 단일 스크립트입니다. `.mjs`는 ES 모듈 진입점으로 패키지의 `.js` 및 `.mjs` 파일 합계는 최대 2 MiB입니다. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP 사용 시 `https://example.com`와 같은 정확한 HTTP(S) 출처를 나열합니다. 경로, 와일드카드, 자동 리디렉션은 권한에 포함되지 않습니다. |
-| `actions` | `handlers`는 Hook ID를 JS 내보내기 이름에 매핑하고 `events`는 이벤트 소스 ID를 선언하며 `subscriptions`는 이벤트 소스 URL을 자체 Action의 `{service, method}`에 연결합니다. |
-| `hooks` | 호스트 이벤트명과 자기 패키지 Hook URL의 매핑. |
+| `actions` | `services`는 Skill이 내보내는 타입 지정 서비스를 등록합니다. `subscriptions`는 Hook 구독 URL을 자체 Action의 `{service, method}`에 연결합니다. 이전 매니페스트의 `handlers`와 `events`는 각각 핸들러 연결과 이벤트 소스를 나타냅니다. |
+| `hooks` | 이전 형식의 호스트 이벤트 핸들러 연결입니다. Skill Hook은 소유 서비스 Stub의 필드에서 읽습니다. |
 | `roomLoading` | 선택 사항. 군상극 인물 준비 진행도의 상한. |
 | `assets` | 리소스 선언 배열. Assets 참조. |
 | `skills` | 에이전트 스킬 선언 배열. Skills 참조. |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 설정 노드 배열. |
 | `i18n` | 선택 사항. 매니페스트에 선언한 번역 가능한 텍스트를 언어별로 재정의합니다. |
 
-호스트는 `handlers[exportName](event, api)`로 로컬 핸들러를 호출하며 핸들러는 Promise를 반환할 수 있습니다. `actions.handlers`는 패키지 내부 Hook ID를 JS 내보내기 이름에 연결합니다. 호스트 이벤트의 로컬 콜백, 첨부 파일 처리, 동적 Asset 처리에 사용합니다. 정적 구독은 수신 패키지의 Skill에서 내보낸 타입 지정 Action을 호출합니다. 공개 Skill Hook은 타입 지정 서비스의 읽기 전용 이벤트 필드입니다. [플러그인과 Skill](foundations.md)을 참고하세요.
+호스트는 `handlers[exportName](event, api)`로 로컬 콜백을 호출합니다. 콜백은 Promise를 반환할 수 있습니다. 로컬 등록에는 첨부 파일 및 동적 Asset 핸들러가 포함됩니다. 정적 구독은 수신 패키지의 Skill이 내보내는 타입 지정 Action을 호출합니다.
 
-`actions.handlers`의 키는 URL 안의 Hook ID(예: `show-count`)이고 값은 `globalThis.handlers`의 JS 이름(예: `showCount`)입니다. JS 이름은 최대 64자로 ASCII 영숫자, `_` 및 `$`를 사용합니다. 호스트 API가 필요한 핸들러는 두 번째 인수로 `api`를 받고 필요에 따라 다른 모듈에 전달합니다.
+이전 형식의 `actions.handlers`는 `show-count` 같은 ID를 `globalThis.handlers`의 JavaScript 이름(예: `showCount`)과 연결합니다. 이름은 ASCII 영숫자, `_`, `$`로 최대 64자입니다. 두 번째 인수로 `api`를 받습니다. 타입 지정 서비스와 Hook 필드는 [플러그인과 Skill](foundations.md)을 참고하세요.
 
 모듈은 isolate마다 패키지 내부 경로로 로드하며 파일당 한 번만 평가합니다. 진입점이 `globalThis.handlers`에 콜백을 등록합니다. 정적 `import`와 `export`를 사용하고 `./` 또는 `../`로 같은 서명 패키지 내 `.js` 또는 `.mjs` 파일을 참조합니다. 확장자와 대소문자를 유지하세요. 외부 의존성은 로컬에서 출력물에 번들링할 수 있습니다. 모듈 최상위는 동기 초기화용이며 비동기 호스트 API는 콜백에서 호출합니다. [여러 파일로 구성된 JavaScript](getting-started.md#topic-4)를 참고하세요.
 

@@ -20,8 +20,8 @@ internal static class AgentMediaSampler
         var kind = request.GetString("mode");
         var heif = request.GetString("mime") is "image/heic" or "image/heif";
         if (kind == "pdf_metadata") return await PdfMetadata(input, ct);
-        if (kind is "image_metadata" or "video_metadata") return await MediaMetadata(kind, input, ct, heif);
-        if (kind is "image_decode" or "image_encode") return await Image(kind, input, output, request, ct, heif);
+        if (kind is "image_metadata" or "video_metadata") return await MediaMetadata(kind, input, ct);
+        if (kind is "image_decode" or "image_encode") return await Image(kind, input, output, request, ct);
         var viewport = ImageViewport.Read(request);
         var start = Seconds(Math.Max(0, request.GetInt32("start_ms")));
         var length = Seconds(Math.Clamp(request.GetInt32("duration_ms", 10000), 100, 30000));
@@ -45,7 +45,7 @@ internal static class AgentMediaSampler
                     "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:a", "aac", "-movflags", "+faststart", "-f", "mp4"],
                 _ => ["-map", "0:a:0", "-t", length, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav"]
             };
-            await Run("ffmpeg", [.. common, .. sample, output], ct);
+            await Run("ffmpeg", [.. common, .. sample, output], ct, (input, output));
         }
         else throw new ArgumentException("Unknown asset sample mode.");
         if (!File.Exists(output) || new FileInfo(output).Length == 0) throw new IOException("No media at the requested position.");
@@ -57,7 +57,7 @@ internal static class AgentMediaSampler
 
     internal static async Task<JsonObject> PreviewHeif(string input, string output, CancellationToken ct, ImageViewport? viewport = null)
     {
-        var metadata = await MediaMetadata("image_metadata", input, ct, bundled: true);
+        var metadata = await MediaMetadata("image_metadata", input, ct);
         var sourceWidth = metadata.GetInt32("width");
         var sourceHeight = metadata.GetInt32("height");
         viewport?.RequireInside(sourceWidth, sourceHeight);
@@ -87,7 +87,7 @@ internal static class AgentMediaSampler
         await Run("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
             "-format_whitelist", video ? MediaFormats : ImageFormats, .. video ? new[] { "-ss", start } : ["-noautorotate"],
             "-i", input, "-map", "0:v:0", "-frames:v", "1", "-vf", crop + scale,
-            "-f", "image2", "-update", "1", "-c:v", "png", output], ct);
+            "-f", "image2", "-update", "1", "-c:v", "png", output], ct, (input, output));
         return await FinishPreview(output, width, height, ct);
     }
 
@@ -138,7 +138,7 @@ internal static class AgentMediaSampler
             try
             {
                 await Run("ffmpeg", ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-                    "-format_whitelist", "png_pipe", "-i", output, "-frames:v", "1", "-c:v", "libwebp", "-quality", "90", webp], ct);
+                    "-format_whitelist", "png_pipe", "-i", output, "-frames:v", "1", "-c:v", "libwebp", "-quality", "90", "-f", "webp", webp], ct, (output, webp));
                 File.Move(webp, output, overwrite: true);
                 mime = "image/webp";
             }
@@ -155,9 +155,9 @@ internal static class AgentMediaSampler
         return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
     }
 
-    private static async Task<JsonObject> Image(string kind, string input, string output, JsonObject request, CancellationToken ct, bool heif)
+    private static async Task<JsonObject> Image(string kind, string input, string output, JsonObject request, CancellationToken ct)
     {
-        var metadata = await MediaMetadata("image_metadata", input, ct, heif);
+        var metadata = await MediaMetadata("image_metadata", input, ct);
         var maxSide = Math.Clamp(request.GetInt32("max_side", 2048), 1, ImageViewport.MaxSide);
         var (width, height) = Fit(metadata.GetInt32("width"), metadata.GetInt32("height"), maxSide);
         string[] options = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
@@ -165,7 +165,7 @@ internal static class AgentMediaSampler
         if (kind == "image_decode")
         {
             await Run("ffmpeg", [.. options, "-pix_fmt", "rgba", "-f", "rawvideo", output], ct,
-                heif ? (input, output) : null);
+                (input, output));
             return new() { ["mime"] = "application/octet-stream", ["width"] = width, ["height"] = height, ["pixel_format"] = "rgba8" };
         }
         var format = request.GetString("format");
@@ -177,9 +177,8 @@ internal static class AgentMediaSampler
             "webp" => ["-quality", quality.ToString(CultureInfo.InvariantCulture)],
             _ => []
         };
-        // The Windows runtime includes MJPEG. PNG and WebP may require a system FFmpeg with those encoders.
         await Run("ffmpeg", [.. options, "-c:v", codec, .. tuning, "-f", "image2", "-update", "1", output], ct,
-            heif && format == "jpeg" ? (input, output) : null);
+            (input, output));
         return new() { ["mime"] = "image/" + format };
     }
 
@@ -206,12 +205,12 @@ internal static class AgentMediaSampler
         return result;
     }
 
-    private static async Task<JsonObject> MediaMetadata(string kind, string input, CancellationToken ct, bool bundled = false)
+    private static async Task<JsonObject> MediaMetadata(string kind, string input, CancellationToken ct)
     {
         var formats = kind == "image_metadata" ? ImageFormats : MediaFormats;
         var json = await Run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", formats,
             "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate:stream_side_data=rotation:format=duration,bit_rate,format_name",
-            "-of", "json", input], ct, bundled ? (input, null) : null);
+            "-of", "json", input], ct, (input, null));
         var metadata = JsonValues.ParseObject(json);
         var video = metadata.GetArray("streams").FirstOrDefault(stream => stream.GetString("codec_type") == "video")
             ?? throw new IOException("Image or video metadata is unavailable.");
@@ -248,9 +247,10 @@ internal static class AgentMediaSampler
     {
         var start = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
             RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
-        var executable = assets is null ? null : AssetCommandHost.Executable(program);
-        if (assets is { } media && executable is not null && File.Exists(executable))
+        if (assets is { } media)
         {
+            var executable = AssetCommandHost.Executable(program);
+            if (!File.Exists(executable)) throw new IOException($"Install the MiniRP build with the {program} runtime.");
             start.FileName = executable;
             start.WorkingDirectory = Path.GetDirectoryName(media.Input)!;
             start.Environment.Remove("FFREPORT");
@@ -288,7 +288,11 @@ internal static class AgentMediaSampler
                 ct.ThrowIfCancellationRequested();
                 throw new IOException("The media sampler timed out.");
             }
-            if (process.ExitCode != 0) throw new IOException((await details).Trim());
+            if (process.ExitCode != 0)
+            {
+                var message = (await details).Trim();
+                throw new IOException(message.Length > 0 ? message : $"{program} exited with code 0x{process.ExitCode:X8}.");
+            }
             return await output;
         }
     }

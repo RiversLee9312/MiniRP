@@ -33,6 +33,25 @@ internal sealed partial class PluginRuntime
     private FlowSession.Binding PluginFlow(Invocation invocation, string url)
     {
         var preset = invocation.Environment.GetString("preset");
+        var workspace = ActiveWorkspace(invocation);
+        var nativeSkill = url.StartsWith(AgentRun.HookPrefix, StringComparison.Ordinal)
+            ? HostCatalog(invocation.Package, invocation.SkillSource, workspace).FirstOrDefault(entry =>
+                NativeContracts.ContainsKey(entry.Value.GetString("name")) &&
+                VisibleHostHooks(entry.Key, entry.Value, invocation.Package, workspace).Any(hook => hook.GetString("url") == url)).Key
+            : null;
+        if (nativeSkill is not null)
+        {
+            RequireInvocation(invocation);
+            if (preview) throw new UnauthorizedAccessException("Flow unavailable in previews.");
+            var binding = nativeSkill switch
+            {
+                "harness" => OpenCommandStatus(invocation.Package, preset,
+                    () => WorkspaceQueueBlocked?.Invoke(invocation.Environment) == true),
+                "workspace" when workspace is not null => workspace.OpenShellJobs(),
+                _ => throw new UnauthorizedAccessException("This native Skill has no Hook binding in the current invocation.")
+            };
+            return binding with { Authorize = asset => { RequireInvocation(invocation); binding.Authorize(asset); } };
+        }
         var address = PluginActions.Parse(url);
         var owner = catalog.Current.FirstOrDefault(p => p.PackageName == address.Package);
         if (preview || owner is null || PluginSkillExports.Hook(owner, address) is not { } skill ||

@@ -3,7 +3,7 @@ import { SubagentButton } from "./SubagentActivity.jsx";
 
 export function buildWorkspaceMenus({
   t, config, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
-  editChat, contextSettingsTitle, prepareUpgrade,
+  editChat, prepareUpgrade,
   ensembleRoom, conversation, preset, canExportTranscript, presenceScene, presenceUpdating, show, roomPaused, run, context,
   copilotInput, professionalMode, privateChat, subagents, transcriptKey, privateParticipant, setPresence, settings, showDetails,
 }) {
@@ -29,8 +29,6 @@ export function buildWorkspaceMenus({
         { disabled: navigationBusy || presenceUpdating }),
     ].filter(Boolean),
     [
-      chat && role !== "preset" && action("settings", "tune", () => show("contextSettings"),
-        { next: true, label: contextSettingsTitle }),
       action("preset_management", "more_horiz", () => show("presetManagement"), { next: true, disabled: navigationBusy }),
     ].filter(Boolean),
   ];

@@ -394,7 +394,7 @@ public sealed class AgentRuntimeTests
         CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" }, ToolNames(1));
         StringAssert.Contains(Response("too_soon"), "Activate the skill before inspecting");
         StringAssert.Contains(Response("not_offered"), "tool_unavailable");
-        Assert.AreEqual("script_error", Diagnostic("unknown").GetString("code"));
+        Assert.AreEqual("access_denied", Diagnostic("unknown").GetString("code"));
         Assert.AreEqual("arguments", Diagnostic("malformed").GetString("phase"));
         Assert.AreEqual(1, Diagnostic("malformed").GetObject("details").GetInt32("line"));
         Assert.AreEqual("timeout", Diagnostic("timeout").GetString("code"));

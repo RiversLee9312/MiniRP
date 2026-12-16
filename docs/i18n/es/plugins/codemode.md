@@ -8,15 +8,21 @@ Code Mode se ejecuta dentro de PsychoScript, sin DOM del navegador, globales de 
 
 Escribe el cuerpo de `exec` en JavaScript o TypeScript con tipos borrables. Usa `await` en el nivel superior para esperar promesas y `return` para devolver el resultado. Un script que solo llama a `console.log` no devuelve un valor aprovechable. Las anotaciones de tipo no validan las entradas. Reutiliza valores entre llamadas y cierra los recursos abiertos antes de terminar.
 
-Usa `return await` en el mismo `exec` y `Promise.all` para tareas independientes. Tras activar `subagents`, PresetAgent puede esperar una ejecución concreta con los campos `id` y `run` recibidos al inicio. Comprueba `status` y `result` sin consultar la lista en bucle.
+Usa `return await` en el mismo `exec` y `Promise.all` para tareas independientes. Tras activar `subagents`, PresetAgent puede esperar el informe final mediante el Hook del servicio.
+
+`subagentSpawn` devuelve `run`. Recopila el campo de solo lectura `workers.runUpdates` con `api.Hooks.stateFlow` y filtra por el identificador de ejecución. Usa `workers.runUpdates.current()` para leer el estado actual.
 
 ```js
-const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const workers = await api.Skills.open("minirp://skills/minirp.base/subagents")
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+const terminal = ["finished", "failed", "interrupted", "cancelled", "archived"]
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && terminal.includes(item.status))
+  if (update) return update
+}
 ```
 
 ## Encuentra un Skill y consulta su API
@@ -24,26 +30,26 @@ return await workers.subagentWait({ id, run })
 Si la tarea y las funciones activas están claras, pasa a la operación. De lo contrario, usa uno de estos ejemplos en `exec`.
 
 ```js
-return (await api.Skills.list()).map(s => [s.name, s.active, s.description])
+return (await api.Skills.list()).map(s => [s.url, s.active, s.description])
 ```
 
 ```js
 return (await api.Skills.listActive()).filter(s => s.callable).map(s => s.name)
 ```
 
-Pasa un nombre explícito a `inspect(name)`. Abre únicamente servicios con `callable: true`. Las herramientas del modelo y los Skills que solo contienen documentación carecen de cliente RPC.
+Pasa a `inspect(url)` la `url` que devuelve `list()`. Las `actions` y los `hooks` autorizados aparecen en objetos indexados por nombres de miembro en camelCase. Abre con `open(url)` los servicios con `callable: true`. Los programas existentes también pueden usar el nombre corto exacto.
 
-Si el Skill está inactivo, pasa su `name` exacto a la herramienta del modelo `activateSkill`, por ejemplo `{"names":["library"]}`. Usa el Skill en la siguiente solicitud. La activación devuelve un resumen y una referencia a la documentación, sin conceder permisos.
+Si el Skill está inactivo, pasa su URL a la herramienta independiente del modelo `activateSkill`, por ejemplo `{"names":["minirp://skills/minirp.base/library"]}`. La activación devuelve un resumen y una referencia a la documentación. El Skill queda disponible en la siguiente solicitud con los permisos existentes.
 
 ```js
-const info = await api.Skills.inspect("library")
+const info = await api.Skills.inspect("minirp://skills/minirp.base/library")
 const db = await api.Library.openDB(info.documentation)
 try {
   return await db.get("documentation", "root")
 } finally { await db.close() }
 ```
 
-Para ver la firma de una función, lee el almacén `methods` por nombre del método. Abre un Skill invocable con `const service = await api.Skills.open(id)` y llama a su Action con `await service[method](args)`. Para funciones integradas, usa la API directa documentada. El identificador del Skill y la propiedad de JavaScript pueden tener nombres diferentes.
+Para ver la firma de una función, lee el almacén `methods` por nombre del método. Abre un Skill invocable con `const service = await api.Skills.open(url)` y llama a su Action con `await service[method](args)`. Para funciones integradas, usa la API directa documentada. El identificador del Skill y la propiedad de JavaScript pueden tener nombres diferentes.
 
 ## Consulta un tema del manual
 
@@ -127,7 +133,7 @@ Usa `Promise.all` para las tareas independientes. Confirma un envío después de
 ```js
 const [assets, library] = await Promise.all([
   api.Skills.inspect("assets"),
-  api.Skills.inspect("library")
+  api.Skills.inspect("minirp://skills/minirp.base/library")
 ]);
 return [assets.documentation, library.documentation];
 ```

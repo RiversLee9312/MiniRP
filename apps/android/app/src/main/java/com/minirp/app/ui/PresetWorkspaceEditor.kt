@@ -110,7 +110,6 @@ internal class PresetWorkspaceEditor(
                 presetName = config.optString("name", preset),
                 appearance = config.presetAppearance(),
                 presetEditor = if (editPreset) PresetEditorPhase.Open else PresetEditorPhase.Closed,
-                agenticSearch = config.optBoolean("agentic_search", true),
             )
         }
         if (changedPreset) command("plugin_settings") {}
@@ -203,7 +202,6 @@ internal class PresetWorkspaceEditor(
                         presetEditor = PresetEditorPhase.Open,
                         presetHomeHintSeen = fromHome || it.presetHomeHintSeen,
                         presetBranchDraft = draft,
-                        agenticSearch = config.optBoolean("agentic_search", true),
                     )
                 }
             }

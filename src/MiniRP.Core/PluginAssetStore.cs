@@ -20,7 +20,7 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
     public ValueTask DisposeAsync() => hostAssets.DisposeAsync();
 
     public AssetContent OpenAsset(string url, PluginPackage? caller, JsonObject options, JsonObject environment,
-        JsonObject? attachment = null, bool agentRead = false)
+        JsonObject? attachment = null, bool agentRead = false, Func<string, bool>? activeSkill = null)
     {
         var preset = environment.GetString("preset");
         var (package, asset) = ResolveAssetDeclaration(url, caller, preset);
@@ -29,6 +29,8 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         var checkLibrary = agentRead || (caller is not null && role.Length > 0);
         if (checkLibrary && !CanUseLibraryAsset(package, asset.Id, role))
             throw new UnauthorizedAccessException("The library restricts read access for this Agent.");
+        if (asset.Type == "file" && PluginSkillExports.DocumentationBindings(package, asset.Path) is { Length: > 0 } documentation)
+            return OpenSkillReference(package, asset, documentation, caller, preset, role, agentRead, activeSkill);
         if (JsonValues.Serialize(options).Length > 8192) throw new InvalidDataException("Asset options exceed 8 KiB.");
         var library = asset.Type == "file" && asset.Path.EndsWith(".library", StringComparison.OrdinalIgnoreCase);
         var hasWritableStorage = asset.Writable && WorkspaceIds.IsValid(preset);
@@ -56,6 +58,50 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         if (attachment is not null) request["attachment"] = attachment.DeepClone();
         return new(asset.MimeType, null, token => generateAsset(package, package.Bind(asset.Handler), request, next, token), package.Generation,
             Writable: writable, ChangeEvent: asset.ChangeEvent);
+    }
+
+    private AssetContent OpenSkillReference(PluginPackage owner, PluginAsset asset, PluginSkillExports.Binding[] bindings,
+        PluginPackage? caller, string preset, string role, bool agentRead, Func<string, bool>? activeSkill)
+    {
+        var group = HarnessExecution.AgentGroup;
+        bool Allowed(PluginSkillExports.Binding skill) => agentRead
+            ? activeSkill?.Invoke(skill.Name) == true && PluginRpc.AllowsAgent(skill.Access, role, owner, group)
+            : caller is not null && PluginRpc.AllowsPlugin(skill.Access, caller, owner);
+        var selected = bindings.Where(Allowed).ToArray();
+        if (selected.Length == 0) throw new UnauthorizedAccessException("Skill documentation is unavailable.");
+
+        void Authorize()
+        {
+            requireScope(owner, preset);
+            if (!agentRead && caller is not null) requireScope(caller, preset);
+            if (!selected.All(Allowed)) throw new UnauthorizedAccessException("Skill documentation is unavailable.");
+        }
+
+        async IAsyncEnumerable<byte[]> Read([EnumeratorCancellation] CancellationToken ct)
+        {
+            Authorize();
+            var raw = owner.BuiltIn ? ReadResource(owner.Resources![asset.Path], ct) : ReadScopedArchive(owner, preset, asset.Path, ct);
+            if (selected.Length == bindings.Length)
+            {
+                await foreach (var chunk in raw)
+                {
+                    Authorize();
+                    yield return chunk;
+                }
+                yield break;
+            }
+            var members = selected.SelectMany(binding => binding.Methods.Select(method => method.Key)
+                .Concat(binding.Contract.GetObject("hooks").Select(hook => "event:" + hook.Key))).ToHashSet(StringComparer.Ordinal);
+            var image = await LibraryDb.ReadBytes(new(asset.MimeType, null, _ => raw), MessageAttachments.MaxAssetBytes, ct);
+            var filtered = LibraryDb.ProjectSkillReference(image, members);
+            await foreach (var chunk in ReadBytes(filtered, ct))
+            {
+                Authorize();
+                yield return chunk;
+            }
+        }
+
+        return new(asset.MimeType, null, Read, owner.Generation, Name: asset.Id + ".library", LibraryFile: true, Authorize: Authorize);
     }
 
     public (PluginPackage Owner, PluginAsset Asset) ResolveAssetDeclaration(string url, PluginPackage? caller, string preset)
@@ -145,10 +191,11 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
     internal JsonObject OpenDisplayAsset(AssetContent content, string url) =>
         hostAssets.Open(content with { Name = content.Name.Length > 0 ? content.Name : url[(url.LastIndexOf('/') + 1)..] });
 
-    internal AssetContent OpenAgentAsset(string url, string publisher, string signer, JsonObject environment, JsonObject? options = null)
+    internal AssetContent OpenAgentAsset(string url, string publisher, string signer, JsonObject environment, JsonObject? options = null,
+        Func<string, bool>? activeSkill = null)
     {
         var package = AssetPublisher(publisher, signer, environment.GetString("preset"));
-        return OpenAsset(url, package, options ?? new(), environment, agentRead: true);
+        return OpenAsset(url, package, options ?? new(), environment, agentRead: true, activeSkill: activeSkill);
     }
 
     public PluginPackage AssetPublisher(string publisher, string signer, string preset)

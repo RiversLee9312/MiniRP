@@ -69,6 +69,8 @@ El servicio declara las Actions como métodos que devuelven Promises y los flujo
 
 El anfitrión busca literales de texto en streaming con opciones de mayúsculas, contexto y paginación; las líneas de contexto muy largas requieren memoria. Las búsquedas con expresiones regulares y los reemplazos conservan el límite de tamaño por recurso. La sintaxis es similar a JavaScript, aunque algunos casos límite pueden diferir entre el anfitrión y el entorno local.
 
+Harness y los plugins integrados siguen el mismo contrato. Registra las Actions públicas de C# y los campos de solo lectura `SkillHook<T>` en su Skill propietario. El descubrimiento, la vinculación, la ejecución, la lectura y las suscripciones comprueban los permisos vigentes en ese contrato. Los accesos directos usan el mismo Stub autorizado. Las direcciones internas y los permisos especiales no pueden saltarse el registro ni la autorización.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

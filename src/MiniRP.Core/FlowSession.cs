@@ -88,8 +88,8 @@ internal sealed class FlowTopic
 // dispatching RPCs in the same batch, then wait only if no other reply can run.
 internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve) : IDisposable
 {
-    internal sealed record Binding(FlowTopic Topic, Action<PluginAsset?> Authorize);
-    private sealed record Cursor(string Url, string Mode, FlowTopic.Reader Reader)
+    internal sealed record Binding(FlowTopic Topic, Action<PluginAsset?> Authorize, Action<string>? Admit = null);
+    private sealed record Cursor(string Url, string Mode, FlowTopic.Reader Reader, Action<string>? Admit)
     {
         internal int? Waiting;
     }
@@ -119,11 +119,16 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve) : I
                 {
                     if (cursors.Count >= 128) throw new InvalidOperationException("Too many concurrent flow readers.");
                     var binding = resolve(url);
-                    cursor = new(url, mode, binding.Topic.Open(mode, () => changed.Writer.TryWrite(1), binding.Authorize));
+                    binding.Admit?.Invoke(mode);
+                    cursor = new(url, mode, binding.Topic.Open(mode, () => changed.Writer.TryWrite(1), binding.Authorize), binding.Admit);
                     cursors.Add(key, cursor);
                 }
-                if (cursor.Url != url || cursor.Mode != mode || cursor.Waiting is not null)
-                    throw new InvalidOperationException("Await the pending read first.");
+                else
+                {
+                    if (cursor.Url != url || cursor.Mode != mode || cursor.Waiting is not null)
+                        throw new InvalidOperationException("Await the pending read first.");
+                    cursor.Admit?.Invoke(mode);
+                }
                 cursor.Waiting = id;
                 // Capture current at the point of the peek, before the next Action.
                 if (mode == "current") Collect(key, cursor, replies);

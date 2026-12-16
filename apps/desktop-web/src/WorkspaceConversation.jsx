@@ -40,12 +40,11 @@ export function WorkspaceConversation({
   const { emptyAgent, inlineNetworkRecovery, canResumeRun, presetWorking, role, transcriptKey, mainBlocks, mainHistory,
     pane, addHistory, onError, canQuote, quoteReply, retryRun, privateChat, openAction, scope, locale, theme, preferences,
     busy, branch, retryAnchor, canExportTranscript, runExport } = transcript;
-  const upgrade = workspace.presetUpgrade || workspace.pluginUpgrade;
   function renderConversation() {
     if (home) return <PresetHome key={preset} name={preset ? config.name || t("preset") : ""}
             startLabel={requiresStart && !workspace.presetUpgrade ? t(roomPreset ? "new_room" : "new_chat") : undefined}
             wallpaper={wallpaper?.layoutKey || ""}
-            dark={dark} upgrade={upgrade} required={workspace.presetUpgrade}
+            dark={dark} required={workspace.presetUpgrade}
             busy={workspace.presetUpgrade ? !connected : navigationBusy} openPreset={openHomePreset} upgradePreset={upgradePreset} {...{ t, createPreset, startConversation }} />;
     if (camera && !conversation) return <p className="empty copilot-selecting" role="status">{t("copilot_selecting_chat")}</p>;
     if (ensembleRoom && !conversation) return <EnsembleOverview key={`overview:${chat}`} chat={chat} scenes={workspace.ensemble} groups={workspace.ensembleGroups}

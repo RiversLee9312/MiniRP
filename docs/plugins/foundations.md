@@ -78,6 +78,8 @@ const changed = await api.Ripgrep.replace({string: "alpha beta", edits: [
 
 服务将 Action 声明为返回 Promise 的方法，将数据流声明为只读字段。从 SDK 显式导入 `AsyncIterable`，它只有 `current()` 和 `next()` 两个方法。SDK 的 Flow 适配器提供标准异步迭代协议。
 
+这套契约也约束 Harness 自己。宿主、内置插件和外部插件的公开 Action 与 Hook 都由所属 Skill 注册。C# 用 `[Skill]`、`[Action]` 和只读 `[Hook] SkillHook<T>` 声明。发现、绑定、调用、读取和订阅都通过同一份已注册契约复核当前调用方权限。即使是 Harness 代码，也禁止通过内部 URL、硬编码派发、直接读取底层状态或额外权限入口绕过 Skill。宿主的快捷属性须返回同一个已授权的服务 Stub。
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 
@@ -98,6 +100,8 @@ await output.ready.emit({ line: "已交班" })
 ```
 
 消费插件通过 `api.Actions.stub<Reports>(service)` 或 `await api.Skills.open<Reports>(skill.url)` 取得相同的 Stub。推荐用 `async` 和 `await` 处理 Action 的结果和错误。
+
+从 Stub 上取 Hook 字段，例如 `reports.ready`。`current()`、`next()`、`stateFlow()` 和 `sharedFlow()` 都使用这个字段。`inspect()` 列出的 Hook URL 用于引用和订阅，读取状态须先绑定所属服务。异步任务在所属 Skill 的字段中发布状态，消费者用启动回执中的任务 ID 匹配对应条目。
 
 ```ts
 const reports = api.Actions.stub<Reports>(service)

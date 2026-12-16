@@ -24,7 +24,7 @@ Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etw
 
 | API | Berechtigung | Argumente und Ergebnis |
 | --- | --- | --- |
-| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}` mit `completed`, `failed` oder `cancelled`. Nur die aktuelle Plugin-Installation und die ursprüngliche Vorlage können den Beleg lesen. Warte in einem separaten Plugin-Aufruf außerhalb des Arbeitsbereichsbefehls und seiner Tool-Callbacks. Das Abbrechen des Wartens beendet den Befehl nicht. |
+| `Sessions.commandStatus` | `harness.write` | `{request,status}[]` mit `queued`, `completed`, `failed` oder `cancelled`. Nur die aktuelle Plugin-Installation und die ursprüngliche Vorlage können den Beleg lesen. Warte in einem separaten Plugin-Aufruf außerhalb des Arbeitsbereichsbefehls und seiner Tool-Callbacks. Das Abbrechen des Wartens beendet den Befehl nicht. |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Gibt `{model,provider,contextWindow,usedTokens,remainingTokens}` zurück, wenn der aktuelle Callback an eine Modellsitzung gebunden ist, andernfalls `null`, wenn keine Sitzung mit berechnetem Kontext vorliegt. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → einen Chat in einer gewöhnlichen Vorlage erstellen und auswählen. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → einen Ensemble-Room erstellen und Figuren und Chats aus der Vorlage initialisieren. EnvAgent kann Gruppenchats im Room erstellen, ändern und archivieren. |

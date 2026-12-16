@@ -265,9 +265,7 @@ try {
   await roomRoster.getByText("Ada", { exact: true }).waitFor();
   assert.equal(await roomRoster.getByRole("button", { name: "Debug Ada", exact: true }).count(), 0);
   await roomRoster.getByRole("button", { name: "Close", exact: true }).click();
-  const toolbarMenu = page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true });
-  await toolbarMenu.click();
-  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await page.locator(".toolbar-actions").getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Appearance and behavior" }).click();
   const professional = page.getByRole("switch", { name: "Professional mode" });
   assert.equal(await professional.isChecked(), false);
@@ -478,8 +476,7 @@ try {
   await scrollToOlder(dialog);
   await capture("web-copilot-history-paged");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await toolbarMenu.click();
-  await page.getByRole("menuitem", { name: "Copilot trace", exact: true }).click();
+  await page.locator(".toolbar-actions").getByRole("button", { name: "Copilot trace", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Copilot trace" });
   await dialog.getByText("Ask the player", { exact: true }).waitFor();
   await scrollToOlder(dialog);

@@ -45,7 +45,7 @@ ChatAgent 和 EnvAgent 可以用 `chats` Library 按 Chat 读取历史，按关�
 - 会话创建、分支及插件读取使用 `SessionFiles` 的路径。对话和群像使用同一附件预处理及交互轮收尾。会话消息投影统一剔除内部指令变更帧和隐藏记录，插件按现有授权访问。SQLite 原始历史、模型当前上下文和用户可见记录具有各自的用途。
 - 回复选区以 `{id, kind: "quote", text}` 作为消息附件，引用正文随对话、分支和导出保存。模型请求把它标记为引用资料，群像角色在收到的原消息中一并看到引用。
 - 本轮模型快照同时约束请求、附件采样、工具结果裁剪和检查点。插件工具的授权同时用于生成工具目录和执行工具。轮次失败时已接收的转向输入仍会保存，群像通过 Room 消息标识避免重复投递给已消费的角色。
-- Code Mode 默认启用。基础系统提示包含使用指引，首次请求即可用 `exec` 在临时 V8 隔离环境中执行 JavaScript。用 `activateSkill({names: ["skill-id"]})` 一次加载多个 Skill 的说明，并从下一次请求起在 `exec` 中调用相应工具。`skills[skillId][toolName](args)` 和 `api.Skills.inspect(skillId)` 都返回 Promise。内置 Code Mode 知识库提供完整指南。
+- Code Mode 默认启用。基础系统提示包含使用指引，第一次模型请求即可在 `exec` 中用 PsychoScript 执行 JavaScript 或可擦除类型的 TypeScript。用 `api.Skills.list()` 找到 Skill URL，将它们放入独立模型工具 `activateSkill` 的 `names` 数组，从下一次请求起使用已激活的 Skill。用 `api.Skills.inspect(url)` 查询有权访问的 Action 和 Hook。用 `api.Skills.open(url)` 打开可调用服务，再从 Stub 调用 Action 或读取 Hook 字段。完整示例见 [Code Mode 指南](../plugins/codemode.md)。
 - 工具失败回执包含 `diagnostic`，其中 `tool` 是实际工具名，`skill` 是当前可识别的归属，`code` 和 `phase` 表示错误类别与阶段，`next_step` 提供下一步排查建议。参数解析、Skill 未激活、权限、平台超时和插件处理函数失败使用不同诊断。原工具回执的错误和退出状态继续保留，显式取消仍会结束当前任务。
 
 此前各入口自行创建并补配会话，技能刷新依赖调用方是否提供可选回调，单轮生成还通过空任务技能条件跳过了技能装配。当前由工厂一次性绑定能力，每轮无条件运行技能刷新。架构测试检查私有发送入口，角色矩阵测试验证工具变更后下一次请求携带相同格式的 Delta。

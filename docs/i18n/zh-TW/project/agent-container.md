@@ -8,7 +8,8 @@
 
 Android、Windows 和 Linux 共用一份 x86-64 Alpine 映像，各自使用原生無介面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可啟用 `Workspace`。PresetAgent 和所屬 PluginAgent 共用預設工作目錄與獲授權的 Asset。宣告 `workspace.execute` 的外掛可透過 `api.Storage.getContainer("workspace")` 取得目前 Linux 工作容器的 ContainerURL。宿主 FFmpeg 和 cURL 不需要啟動虛擬機器，通常更快，FFmpeg 也可能使用硬體加速。
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。同步呼叫向 Code Mode 回傳最多 1 MiB 的 UTF-8 文字。截斷時回傳 `outputTruncated` 和 `outputBytes`。`async: true` 立即返回輸出的 `assetUrl` 和 `dbKey`，完成後可用同一 URL 讀取輸出。在同一個工作階段中呼叫 `await api.Workspace.waitShell({dbKey: job.dbKey})`，即可直接等待最終狀態、結束代碼（如已知）及輸出 Asset URL。取消等待不會終止工作。稍後可使用同一個 `dbKey` 再次等待，已完成的工作會立即傳回結果。
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 執行 Bash，返回退出碼和合並輸出。同步呼叫向 Code Mode 回傳最多 1 MiB 的 UTF-8 文字。截斷時回傳 `outputTruncated` 和 `outputBytes`。非同步 Shell 傳回 `dbKey` 和輸出 `assetUrl`。在同一個工作階段中，從 Workspace 服務 Stub 取得 `shellJobs`。用 `stateFlow` 收集工作快照，或用 `current()` 讀取目前狀態，再按 `dbKey` 找到結果。關閉讀取器後工作仍會執行。
+- 需要跨回合接收 Shell 結果時，使用 `await api.Hooks.watch(workspace.shellJobs)` 訂閱。Inbox 通知包含工作的 `dbKey`。
   透過 `api.Hooks.watch({key})` 訂閱下一輪模型呼叫前的更新，用 `api.Library.openDB(await api.Storage.getLibrary("memory"))` 讀取 `running`、`failed` 或 `success`。非零退出碼、超時、輸出達到 128 MiB 上限以及執行中斷都會標記為 `failed`，可讀取已捕獲的輸出。
 
 `shell`、`Curl`、`FFmpeg` 和 `FFprobe` 的 `seconds` 參數用於設定可選的執行期限，留空時執行到完成或取消。

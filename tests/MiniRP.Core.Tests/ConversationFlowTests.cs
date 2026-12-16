@@ -326,8 +326,10 @@ public sealed class ConversationFlowTests
     {
         await using var engine = new Engine(NewRoot());
         Configure(engine);
+        var config = (JsonObject)engine.Workspace.Config.DeepClone();
+        config["agentic_search"] = false;
+        engine.Workspace.CommitConfig(config);
         await Run(engine, new() { ["op"] = "select_chat", ["preset"] = engine.Workspace.PresetId });
-        await Run(engine, new() { ["op"] = "save_search_mode", ["enabled"] = false });
         var events = await Run(engine, new() { ["op"] = "message", ["text"] = "Find it" }, "read_cache", "I checked the cache.");
         var requests = events.Where(item => item.GetString("kind") == "http_request").Select(item => JsonValues.ParseObject(item.GetString("body"))).ToArray();
         CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" },

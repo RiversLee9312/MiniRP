@@ -53,7 +53,7 @@ await tx.done
 
 `workspace.execute`를 선언한 서명 플러그인은 작업 컨테이너가 있는 Agent가 Action을 호출하는 동안 해당 컨테이너에 접근할 수 있습니다. 이 권한은 Linux 작업 디렉터리 전체와 명령 실행을 포함합니다. 신뢰할 수 있는 플러그인에만 부여하세요. 미리 보기, 일반 백그라운드 알림, 작업 컨테이너가 없는 세션에서는 명령을 실행할 수 없습니다. 플러그인 비공개 저장소의 ContainerURL로도 실행할 수 없습니다.
 
-호스트가 현재 호출에 맞는 작업 공간을 선택합니다. 플러그인과 Agent는 `command`와 선택 필드인 `seconds`, `memoryMiB`, `async`를 한 객체에 담아 전달합니다. 동기 실행 결과에는 `exitCode`와 `output`이 포함됩니다. 백그라운드 작업은 `status`, `dbKey`, `assetUrl`을 반환합니다. 파일 작업에만 ContainerURL이 필요합니다. `await api.Workspace.waitShell({dbKey: job.dbKey})`로 같은 세션의 작업이 끝날 때까지 기다리고 최종 상태와 출력 Asset URL을 확인합니다.
+비동기 Shell 호출은 `dbKey`와 출력 `assetUrl`을 반환합니다. 같은 세션에서 Workspace Stub의 `shellJobs`를 읽으세요. `stateFlow`로 상태를 수집하거나 `current()`로 최신 상태를 읽은 다음 `dbKey`로 필터링합니다. 수집을 종료해도 작업은 계속됩니다.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

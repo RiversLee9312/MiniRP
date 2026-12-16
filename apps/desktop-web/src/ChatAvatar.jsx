@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { assetUrl, send } from "./api.js";
-import { FileChoice, Icon, Modal } from "./ui.jsx";
+import { FileChoice, Icon, Modal, SaveBar } from "./ui.jsx";
 import "./chat-avatar.css";
 
 export function ProfileAvatar({ className, name, source, children }) {
@@ -83,8 +83,9 @@ export function ChatSettingsDialog({ target, close, t }) {
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
+  const form = useId();
   return <Modal title={t("chat_settings")} close={close} closeDisabled={busy} t={t} className="chat-settings-dialog">
-    <form className="chat-profile" aria-busy={busy} onSubmit={event => { event.preventDefault(); save(); }}>
+    <form id={form} className="chat-profile" aria-busy={busy} onSubmit={event => { event.preventDefault(); save(); }}>
       <section className="chat-profile-picture" aria-label={t("chat_avatar")}>
         <ChatAvatar {...target} name={name.trim() || target.placeholder} preview={preview} />
         {!canRename && <strong dir="auto">{target.name || target.placeholder}</strong>}
@@ -106,10 +107,7 @@ export function ChatSettingsDialog({ target, close, t }) {
           onClick={() => save(true)}><Icon name="auto_awesome" />{t("generate_title")}</button>}
       </div>}
       {error && <p className="destructive" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" className="text-button" disabled={busy} onClick={close}>{t("cancel")}</button>
-        <button type="submit" className="filled" disabled={busy || !valid}>{t("save")}</button>
-      </div>
+      <SaveBar t={t} form={form} cancel={close} changed={valid} saving={busy} />
     </form>
   </Modal>;
 }

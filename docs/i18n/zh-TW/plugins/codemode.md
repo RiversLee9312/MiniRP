@@ -12,15 +12,21 @@ Code Mode 執行在 PsychoScript 中。沒有瀏覽器 DOM、Node.js 全域性�
 
 `exec` 接受 JavaScript 和可擦除型別的 TypeScript。頂層可以使用 `await`，用 `return` 返回結果。只寫 `console.log` 無法返回有效結果。型別註解不能替代輸入校驗。可以複用值，返回前請關閉活動資源。
 
-在同一次 `exec` 中用 `return await` 等待結果。獨立任務可用 `Promise.all` 並行等待。預設 Agent 啟用 `subagents` 後，可用啟動收據中的 `id` 和 `run` 等待指定任務。檢查傳回的 `status` 和 `result`，無須輪詢清單。
+在同一次 `exec` 中用 `return await` 等待結果。獨立任務可用 `Promise.all` 並行等待。預設 Agent 啟用 `subagents` 後，可透過服務的 Hook 等待指定任務的最終報告。
+
+`subagentSpawn` 傳回 `run`。用 `api.Hooks.stateFlow` 收集 `workers.runUpdates` 唯讀欄位，再按 `run` 找到指定執行的狀態、訊息和終態報告。`workers.runUpdates.current()` 可讀取目前快照。
 
 ```js
-const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const workers = await api.Skills.open("minirp://skills/minirp.base/subagents")
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+const terminal = ["finished", "failed", "interrupted", "cancelled", "archived"]
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && terminal.includes(item.status))
+  if (update) return update
+}
 ```
 
 ## 查詢 Skill 並閱讀 API
@@ -28,26 +34,26 @@ return await workers.subagentWait({ id, run })
 知道所需方法已啟用時可直接操作。需要查詢時，在 `exec` 中分別檢視可用和已啟用的 Skill。
 
 ```js
-return (await api.Skills.list()).map(s => [s.name, s.active, s.description])
+return (await api.Skills.list()).map(s => [s.url, s.active, s.description])
 ```
 
 ```js
 return (await api.Skills.listActive()).filter(s => s.callable).map(s => s.name)
 ```
 
-呼叫 `inspect(name)` 必須指定準確名稱。只有 `callable: true` 的服務才能開啟。模型工具和僅提供說明的 Skill 沒有 RPC 客戶端。
+將 `list()` 傳回的 `url` 交給 `inspect(url)`。它會傳回這次呼叫有權讀取的 `actions` 和 `hooks`，以 camelCase 成員名稱索引。只有標記為 `callable: true` 的服務能用 `open(url)` 開啟。既有程式仍可使用準確的短名稱。
 
-未啟用時，把準確的 `name` 交給獨立的模型工具 `activateSkill`，例如 `{"names":["library"]}`。它返回摘要和文件引用，下一次請求即可使用。啟用不會授予額外許可權。
+若 Skill 尚未啟用，請把 URL 交給獨立的模型工具 `activateSkill`，例如 `{"names":["minirp://skills/minirp.base/library"]}`。它會傳回摘要和文件參照，從下一次請求起即可依既有權限使用。
 
 ```js
-const info = await api.Skills.inspect("library")
+const info = await api.Skills.inspect("minirp://skills/minirp.base/library")
 const db = await api.Library.openDB(info.documentation)
 try {
   return await db.get("documentation", "root")
 } finally { await db.close() }
 ```
 
-按方法名查 `methods` 倉庫即可獲得簽名。用 `const service = await api.Skills.open(id)` 開啟可呼叫服務，再透過 `await service[method](args)` 呼叫 Action。內建能力按文件使用直接介面。Skill ID 與 JavaScript 屬性名可能不同。
+按方法名查 `methods` 倉庫即可獲得簽名。用 `const service = await api.Skills.open(url)` 開啟可呼叫服務，再透過 `await service[method](args)` 呼叫 Action。內建能力按文件使用直接介面。Skill ID 與 JavaScript 屬性名可能不同。
 
 ## 閱讀手冊主題
 
@@ -131,7 +137,7 @@ return hits.total ? await api.Ripgrep.search({asset, pattern: "execution", befor
 ```js
 const [assets, library] = await Promise.all([
   api.Skills.inspect("assets"),
-  api.Skills.inspect("library")
+  api.Skills.inspect("minirp://skills/minirp.base/library")
 ]);
 return [assets.documentation, library.documentation];
 ```

@@ -24,7 +24,7 @@ const fixture = `
     useLayoutEffect(() => setProfessionalMode(enabled), [enabled]);
     const { openDetails, detailsDialog } = useConversationDetails(professionalMode, setProfessionalMode, locale, t);
     const menus = buildWorkspaceMenus({ t, professionalMode, subagents: {}, config: {}, role: "chat",
-      editChat: () => window.selected = true, contextSettingsTitle: t("system_prompt") + " · " + t("agentic_search"),
+      editChat: () => window.selected = true,
       preset: scope.preset, chat: scope.room, showDetails: () => openDetails(scope) });
     return <DetailsContext value={openDetails}>
       <WorkspaceToolbar {...menus} t={t} title="Watch" preset={scope.preset} role="chat" />

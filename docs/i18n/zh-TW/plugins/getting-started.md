@@ -113,13 +113,18 @@ PresetAgent 以 `subagents` 的 `subagentSpawn` 建立子代理。必填的 `tem
 
 在同一次 `exec` 中用 `return await` 等待結果。獨立任務可用 `Promise.all` 並行等待。預設 Agent 啟用 `subagents` 後，可用啟動收據中的 `id` 和 `run` 等待指定任務。檢查傳回的 `status` 和 `result`，無須輪詢清單。
 
+`subagentSpawn` 傳回 `run`。用 `api.Hooks.stateFlow` 收集 `workers.runUpdates` 唯讀欄位，再按 `run` 找到指定執行的狀態、訊息和終態報告。`workers.runUpdates.current()` 可讀取目前快照。
+
 ```js
 const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && item.status !== "running")
+  if (update) return update
+}
 ```
 
 PresetAgent 使用 `api.Storage.getContainer("preset")` 取得預設容器。在 `catalog.library` 的 `catalog/root` 讀取範本清單，將選取的 URL 存入 `preset.library` 的 `preset/root` 記錄中對應的 `agentTemplates[role]`。編輯 `templates/<role>.library` 的 `template/root` 時，宿主將副本儲存在目前預設。兩個 Agent 都使用 `library` 的 `api.Storage.getLibrary("manual")`。完成報告送至上層 Agent 的 Inbox。

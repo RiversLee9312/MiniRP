@@ -131,7 +131,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   assert.deepEqual(openings.slice().sort(), ["Ada", "Bryn"]);
   const roomToolbar = page.locator(".toolbar-actions");
   const roomMore = roomToolbar.getByRole("button", { name: "More options", exact: true });
-  assert.equal(await roomToolbar.locator(":scope > button:visible").count(), 2);
+  assert.equal(await roomToolbar.locator(":scope > button:visible").count(), 3);
   await verifyDetails(page, "room");
   await roomMore.click();
   await page.getByRole("menuitem", { name: "Share room", exact: true }).click();
@@ -221,8 +221,7 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   await privateMessages.waitFor();
   // Keep the character's fixture response gated while the real settings UI
   // refreshes and saves a catalog change, then release it during the save.
-  await page.locator(".toolbar-actions").getByRole("button", { name: "More options", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await roomToolbar.getByRole("button", { name: "Settings", exact: true }).click();
   const settingsDialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await settingsDialog.getByRole("button", { name: "Models and providers", exact: true }).click();
   const modelsGroup = page.getByRole("dialog", { name: "Models and providers", exact: true });

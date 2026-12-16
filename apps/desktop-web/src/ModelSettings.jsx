@@ -230,7 +230,9 @@ function ProviderCatalog({ provider, t, saving, setEnabled, edit, searchInput, r
   </>;
 }
 
-export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
+export function Models({ page, settings, t, saving, submit, cancel, addProvider, openModels, dirtyRef }) {
+  const form = useId();
+  const assignment = page === "agents";
   const savedMode = settings.model_assignment_mode || "roles";
   const [draft, setDraft] = useState({ agents: settings.agents || empty, providers: settings.providers || [],
     model_assignment_mode: savedMode });
@@ -353,26 +355,26 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
     (kind !== "audio" || !protocol || ["openai", "gemini"].includes(protocol)) &&
     (!Array.isArray(modalities) || modalities.some((value) => typeof value === "string" &&
       (value.toLowerCase() === kind || value.toLowerCase().startsWith(kind + "/"))))) : choices;
-  return <form className="settings-form" noValidate onSubmit={(event) => {
+  return <form id={form} className="settings-form" noValidate onSubmit={(event) => {
     event.preventDefault();
     if (changed && !saving && validAgentOptions) submit(draft);
   }}>
-    <div className="model-mode" role="group" aria-label={t("agent_models")}>
+    {assignment && <div className="model-mode" role="group" aria-label={t("agent_models")}>
       {["roles", "tiers"].map((mode) => <button type="button" key={mode} disabled={saving}
         aria-pressed={draft.model_assignment_mode === mode}
         onClick={() => setDraft((previous) => ({ ...previous, model_assignment_mode: mode }))}>
         {t(mode === "roles" ? "models_by_role" : "models_by_tier")}
       </button>)}
-    </div>
-    {draft.model_assignment_mode === "tiers" ? <div className="setting-group">{Object.entries(tierRoles).map(modelRow)}</div> : <>
+    </div>}
+    {assignment && (draft.model_assignment_mode === "tiers" ? <div className="setting-group">{Object.entries(tierRoles).map(modelRow)}</div> : <>
       <div className="setting-group">{Object.entries(primaryRoles).map(modelRow)}</div>
       <details className="settings-disclosure">
         <summary className="settings-row"><span>{t("agent_models")}</span><DisclosureChevron /></summary>
         <div className="settings-disclosure-content"><div className="setting-group">{Object.entries(agentRoles).map(modelRow)}</div></div>
       </details>
-    </>}
-    <div className="setting-group">{modelRow(["embedding", "embedding_model"])}</div>
-    <section className="stack model-catalog" ref={catalogSection} tabIndex={-1} aria-label={t("available_models")}>
+    </>)}
+    {assignment && <div className="setting-group">{modelRow(["embedding", "embedding_model"])}</div>}
+    {!assignment && <section className="stack model-catalog" ref={catalogSection} tabIndex={-1} aria-label={t("available_models")}>
       <h3>{t("available_models")}</h3>
       {provider ? <>
         <label>{t("provider_type")}<Select value={provider.id} onChange={(event) => setProviderId(event.target.value)} disabled={saving}>
@@ -388,16 +390,15 @@ export function Models({ settings, t, saving, submit, addProvider, dirtyRef }) {
       </> : <button type="button" className="tonal" onClick={addProvider} disabled={saving}>
         <Icon name="add" />{t("add_provider")}
       </button>}
-    </section>
+    </section>}
     {!validAgentOptions && <p role="alert" className="setting-error">{t("compaction_invalid")}</p>}
-    <SaveBar {...{ t, saving }} changed={changed && validAgentOptions} />
+    <SaveBar {...{ t, saving, form, cancel }} changed={changed && validAgentOptions} />
     {createPortal(<>
       <Surface>{role && <ModelAssignment key={role} role={role} label={t(role === "embedding" ? "embedding_model" : primaryRoles[role] || agentRoles[role] || tierRoles[role])} t={t}
         current={draft.agents[role]} choices={withCurrent(assignmentChoices, draft.agents[role], draft.providers)}
         close={closeAssignment} manage={() => {
           closeAssignment();
-          catalogSection.current.scrollIntoView({ block: "nearest" });
-          requestAnimationFrame(() => (catalogInput.current || catalogSection.current)?.focus());
+          openModels();
         }} choose={(item) => {
           const selected = draft.agents[role];
           if (item ? choiceKey(item) !== choiceKey(selected) : item !== selected)

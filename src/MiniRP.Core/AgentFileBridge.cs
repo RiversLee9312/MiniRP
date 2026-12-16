@@ -113,7 +113,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
             case "text.decode": return AssetCodecs.DecodeText(args);
             case "assets.open":
                 Require(url, ResourceAccess.Read);
-                var reader = readers.Open(remote ? Session.Read(url) : Assets.Open(url, new()));
+                var reader = readers.Open(remote ? Session.Read(url) : enabled.LibraryReference(url) ?? Assets.Open(url, new()));
                 streams.Add(reader.GetString("handle"), url);
                 return reader;
             case "assets.pull":
@@ -138,7 +138,7 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
                 {
                     Require(source, ResourceAccess.Read);
                     if (IsWorkspace(source)) _ = Session.Read(source);
-                    else _ = Assets.Open(source, new());
+                    else _ = enabled.LibraryReference(source) ?? Assets.Open(source, new());
                 }
             case "assets.close":
                 var closed = args.GetString("handle");

@@ -110,7 +110,7 @@ Avant la création des paquets, les scripts vérifient l’espace libre sur les 
 
 ### Exécuter depuis les sources
 
-Les conversions d’images et de médias sur ordinateur utilisent `ffmpeg` et `ffprobe` dans le PATH ; les métadonnées et le rendu PDF utilisent `pdfinfo` et `pdftoppm` ; la création d’un PDF depuis une image utilise `img2pdf`. La lecture de texte et le transfert d’Asset URL fonctionnent indépendamment.
+Les conversions d’images et de médias sur ordinateur utilisent `ffmpeg` et `ffprobe` fournis avec l’application. Les métadonnées et le rendu PDF utilisent `pdfinfo` et `pdftoppm` ; la création d’un PDF depuis une image utilise `img2pdf`. La lecture de texte et le transfert d’Asset URL fonctionnent indépendamment.
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Les protocoles natifs sont OpenAI Responses, OpenAI Chat Completions, Anthropic 
 
 Les réglages fournisseurs sur Android et dans la WebUI sur ordinateur proposent des [modèles de configuration pour Coding Plan, Agent Plan et abonnements](docs/i18n/fr/project/provider-plans.md).
 
-Sur Android ou dans la WebUI de bureau, ouvrez Paramètres → Modèles et fournisseurs → Modèles pour choisir les modèles de description des images et de l’audio. MiniRP active par défaut les descriptions des médias que le modèle de conversation ne prend pas en charge, d’après ses capacités d’entrée connues et son protocole. Une fois le modèle de description choisi, le modèle de conversation reçoit le texte descriptif et un lien vers la pièce jointe d’origine.
+Sur Android ou dans la WebUI de bureau, ouvrez Paramètres → Agents pour choisir les modèles de description des images et de l’audio. MiniRP active par défaut les descriptions des médias que le modèle de conversation ne prend pas en charge, d’après ses capacités d’entrée connues et son protocole. Une fois le modèle de description choisi, le modèle de conversation reçoit le texte descriptif et un lien vers la pièce jointe d’origine.
 
 La description audio comprend les paroles intelligibles et les sons pertinents. Utilisez Gemini ou un service compatible OpenAI Chat Completions acceptant les entrées audio. Si une conversion est requise, la description peut se limiter aux 30 premières secondes ; le modèle reçoit les limites du segment.
 

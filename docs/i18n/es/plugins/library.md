@@ -53,7 +53,7 @@ Crea el índice en una transacción de actualización con `store.createIndex("si
 
 Un plugin firmado que declare `workspace.execute` puede acceder al contenedor de trabajo mientras se ejecuta una Action llamada por un agente con dicho contenedor. El permiso abarca todo el directorio de trabajo Linux y la ejecución de comandos. Concédelo solo a plugins de confianza. Las vistas previas, las notificaciones ordinarias en segundo plano y las sesiones sin contenedor de trabajo no pueden ejecutar comandos. Tampoco se pueden ejecutar mediante el ContainerURL del almacenamiento privado del plugin.
 
-El anfitrión selecciona el espacio de trabajo de la llamada actual. Los plugins y los agentes pasan un objeto con `command` y los campos opcionales `seconds`, `memoryMiB` y `async`. Los resultados síncronos incluyen `exitCode` y `output`. Las tareas en segundo plano devuelven `status`, `dbKey` y `assetUrl`. Solo las operaciones con archivos necesitan una ContainerURL. Usa `await api.Workspace.waitShell({dbKey: job.dbKey})` para esperar a que termine la tarea en la misma sesión y obtener su estado final y la URL del Asset de salida.
+Una llamada asíncrona de Shell devuelve `dbKey` y `assetUrl`. En la misma sesión, lee el campo `shellJobs` del Stub de Workspace. Recopila los estados con `stateFlow` o lee el estado actual con `current()` y filtra por `dbKey`. La tarea sigue en ejecución al cerrar el flujo.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

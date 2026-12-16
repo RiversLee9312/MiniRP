@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+模型工具的 `names` 陣列使用 `api.Skills.list()` 傳回的 URL。外掛處理函式使用這次呼叫傳入的 `api`，透過 `api.Skills.open(url)` 直接開啟已授權的 Skill。兩端皆可使用 `api.Skills.inspect(url)` 按名稱查詢有權使用的 Action 和 Hook。Action 記錄包含參數和結果，Hook 記錄包含狀態型別和訂閱網址。讀值時，從已繫結的服務 Stub 取用唯讀欄位，再呼叫 `current()`、`next()` 或用 Flow 轉接器讀取。共用文件只包含呼叫者有權讀取的成員。
+
+Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 和 Hook。探索、文件、繫結、派發和訂閱都使用同一份已註冊契約。宿主捷徑使用同一個已獲授權的繫結。參閱[外掛與 Skill](foundations.md)。
+
 <a id="skill-description"></a>
 
 預設啟用的 Skill 從第一次模型請求起，就會把 `description` 放入系統提示。可見但尚未啟用的 Skill 提供摘要，仍使用獨立工具 `activateSkill` 啟用，並從下一次模型請求起呼叫。
@@ -107,7 +115,7 @@ Android 和桌面使用 HarnessCore 內建的同一份 `minirp.base` 設定宣�
 | `boolean` | `default` 為布林值，顯示開關。 |
 | `choice` | `options:[{value,title}]`，1–20 項。`default` 可指定預設選項值。 |
 | `text` | `default` 為字串，`multiline:true` 啟用多行，最大 16000 字元。 |
-| `link` | `url` 為 Actions Hook URL，點選投遞對應 Action。 |
+| `link` | `url` 指向外掛宣告的設定互動處理函式。點擊後由用戶端提交互動。 |
 | `markdown` | `content` 指向 MIME 為 `text/markdown` 的 Asset ID，也可用 `markdown` 填寫內聯文字。Android 頁面載入上限 256 KiB。 |
 | `openui` | `assetUrl` 指向本包宣告的 `text/plain` Asset。宿主讀取靜態或動態資源，在列表原位渲染 OpenUI。清單隻儲存資源地址。 |
 

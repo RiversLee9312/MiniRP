@@ -3,9 +3,12 @@ import { Icon, IconButton } from "./ui.jsx";
 
 export function ToolbarActions({ actions, groups, label, buttonRef }) {
   const overflow = groups.some(group => group.length);
-  const compact = actions.length + Number(overflow) >= 3;
-  const direct = compact ? actions.filter(action => action.primary) : actions;
-  const relocated = compact ? actions.filter(action => !action.primary) : [];
+  const limit = 4;
+  const slots = actions.length + Number(overflow) <= limit ? actions.length : limit - 1;
+  const prioritized = [...actions.filter(action => action.primary), ...actions.filter(action => !action.primary)];
+  const visible = new Set(prioritized.slice(0, slots));
+  const direct = actions.filter(action => visible.has(action));
+  const relocated = actions.filter(action => !visible.has(action));
   return <>
     {direct.map(action => <Fragment key={action.label}>
       {action.button?.() ?? <IconButton icon={action.icon} label={action.label} className={action.className}

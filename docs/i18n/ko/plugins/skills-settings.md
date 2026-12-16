@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+모델 도구의 `names` 배열에는 `api.Skills.list()`의 URL을 전달합니다. 플러그인 핸들러는 호출에 전달된 `api`를 사용하여 허가된 Skill을 `api.Skills.open(url)`로 직접 엽니다. 두 경우 모두 `api.Skills.inspect(url)`은 접근 가능한 Action과 Hook을 이름별로 반환합니다. Action은 매개변수와 결과를, Hook은 상태 타입과 구독 URL을 설명합니다. Hook을 읽으려면 바인딩된 Stub의 필드에 `current()`, `next()` 또는 Flow 어댑터를 사용합니다. 공유 문서에는 호출자가 읽을 수 있는 멤버가 포함됩니다.
+
+Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등록하고 바인딩합니다. 탐색, 문서, 바인딩, 실행, 구독은 같은 등록된 계약을 따릅니다. 호스트 바로가기는 같은 권한 확인을 거친 바인딩을 사용합니다. [플러그인과 Skill](foundations.md)을 참고하세요.
+
 <a id="skill-description"></a>
 
 기본 활성화된 Skill의 `description`은 첫 모델 요청부터 시스템 프롬프트에 들어갑니다. 표시되지만 활성화되지 않은 Skill은 요약을 제공합니다. 별도의 `activateSkill` 도구로 활성화하면 다음 모델 요청부터 호출할 수 있습니다.
@@ -107,7 +115,7 @@ Android와 데스크톱은 HarnessCore에 내장된 같은 `minirp.base` 설정 
 | `boolean` | `default`는 불리언이며 스위치를 표시합니다. |
 | `choice` | `options:[{value,title}]`, 1~20개 항목. `default`로 기본 선택값을 지정할 수 있습니다. |
 | `text` | `default`는 문자열이며 `multiline:true`로 여러 줄 입력을 켭니다. 최대 16000자입니다. |
-| `link` | `url`는 Actions Hook URL이며 누르면 해당 Action을 전달합니다. |
+| `link` | `url`은 플러그인이 선언한 설정 상호 작용 핸들러를 가리킵니다. 클릭하면 클라이언트가 상호 작용을 제출합니다. |
 | `markdown` | `content`에 MIME 타입이 `text/markdown` 인 Asset ID를 지정하거나 `markdown`에 인라인 텍스트를 지정합니다. Android의 페이지 로드 한도는 256 KiB입니다. |
 | `openui` | `assetUrl`는 자기 패키지가 선언한 `text/plain` Asset을 가리킵니다. 호스트는 정적 또는 동적 리소스를 읽고 목록 안에 OpenUI를 렌더링합니다. 매니페스트에는 리소스 주소만 저장합니다. |
 

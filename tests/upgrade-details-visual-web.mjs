@@ -13,7 +13,7 @@ const fixture = `
   function Sample({ locale }) {
     const t = translator(locale);
     const { openDetails, detailsDialog } = useConversationDetails(true, () => {}, locale, t);
-    return <><PresetHome upgrade required name={"Island ".repeat(12)} busy={false} dark={false} t={t}
+    return <><PresetHome required name={"Island ".repeat(12)} busy={false} dark={false} t={t}
       openPreset={() => { window.edited = (window.edited || 0) + 1; }}
       upgradePreset={() => { window.upgraded = (window.upgraded || 0) + 1; }} />
       <button onClick={() => openDetails({preset:"island",agent:"chat",room:"watch"})}>Details</button>{detailsDialog}</>;

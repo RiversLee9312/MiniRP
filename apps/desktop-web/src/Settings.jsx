@@ -57,7 +57,8 @@ function providerUrlError(value) {
   return "invalid_url";
 }
 
-function ProviderEditor({ value, change, templates, t, submit, remove, saving }) {
+function ProviderEditor({ value, change, templates, t, submit, remove, saving, cancel }) {
+  const form = useId();
   const [showKey, setShowKey] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [model, setModel] = useState("");
@@ -102,7 +103,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
       if (!controller.signal.aborted) setFetching(false);
     }
   }
-  return <form className="settings-form" noValidate onSubmit={(event) => { event.preventDefault(); if (verifyUrl()) submit(); }}>
+  return <form id={form} className="settings-form" noValidate onSubmit={(event) => { event.preventDefault(); if (verifyUrl()) submit(); }}>
     <fieldset className="settings-fields stack" disabled={saving || fetching}>
       {templates.length > 0 && <label>{t("provider_type")}
         <Select value="" onChange={(event) => {
@@ -159,12 +160,13 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving })
       </div>
     </Disclosure>
     {remove && <button type="button" className="text-button destructive" disabled={saving} onClick={remove}>{t("delete_provider")}</button>}
-    <SaveBar t={t} saving={saving || fetching} />
+    <SaveBar t={t} form={form} cancel={cancel} saving={saving || fetching} />
   </form>;
 }
 
 const services = { deepseek: "DeepSeek", tavily: "Tavily", exa: "Exa", brave: "Brave Search" };
-function Research({ value, defaults, change, submit, t, saving, changed, backend }) {
+function Research({ value, defaults, change, submit, t, saving, changed, backend, cancel }) {
+  const form = useId();
   const search = value.search_provider || defaults.search_provider || "deepseek";
   const fetch = value.fetch_provider || defaults.fetch_provider || "deepseek";
   const activeServices = [...new Set(backend === "local" ? [search] : [search, fetch])];
@@ -173,7 +175,7 @@ function Research({ value, defaults, change, submit, t, saving, changed, backend
   const patch = (key, field) => change({ ...value, [key]: field });
   const setKey = (service, key) => patch("research_keys", { ...keys, [service]: key });
   const options = (names) => names.map((name) => <option value={name} key={name}>{services[name]}</option>);
-  return <form className="settings-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+  return <form id={form} className="settings-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
     <div className="setting-group">
       <SettingChoice label={t("research_search_provider")} value={search} onChange={(field) => patch("search_provider", field)}>
         {options(Object.keys(services))}
@@ -193,7 +195,7 @@ function Research({ value, defaults, change, submit, t, saving, changed, backend
           <button type="button" className="text-button" onClick={() => setKey(service, "")}>{t("delete")}</button>}
       </div>)}
     </div>
-    <SaveBar {...{ t, saving, changed }} />
+    <SaveBar {...{ t, form, cancel, saving, changed }} />
   </form>;
 }
 
@@ -227,7 +229,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
   const backend = research.fetch_backend || settings.default_research?.fetch_backend || "api_then_local";
   const existing = providers.some((item) => item.id === draftProvider?.id);
   const title = item ? settingTitle(item, locale, t) : t(kind === "provider" ? existing ? "edit_provider" : "add_provider"
-    : kind === "models" || kind === "providers" ? kind : "settings");
+    : kind === "models" || kind === "providers" ? kind : kind === "agents" ? "agents_settings" : "settings");
   const nodes = kind === "home" ? workspace.pluginSettings.filter((node) => node.plugin === "base") : item?.items;
 
   useLayoutEffect(() => {
@@ -261,7 +263,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   function leave(action) {
     if (saving) return;
-    if (kind !== "models" || !modelsDirty.current) { action(); return; }
+    if (!modelsDirty.current) { action(); return; }
     setConfirm({
       title: t("discard_model_changes"),
       label: t("discard"),
@@ -310,11 +312,14 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       theme: { value: preferences.theme, set: (theme) => setPreferences({ ...preferences, theme }) },
       thoughts: { value: preferences.thoughts, set: (thoughts) => setPreferences({ ...preferences, thoughts }) },
       professional_mode: { value: preferences.professionalMode, set: (professionalMode) => setPreferences({ ...preferences, professionalMode }) },
+      reading_speed: { render: () => <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
+        change={readingSpeed => setPreferences({ ...preferences, readingSpeed })} /> },
       fetch: { value: backend, set: (fetch_backend) => persist({ ...settings, research: { ...research, fetch_backend } }, false) },
     },
     hostActions: {
       providers: (node) => enter("providers", node),
       models: (node) => enter("models", node),
+      agents: (node) => enter("agents", node),
       "research-services": (node) => { setDraftResearch(research); enter("research", node); },
       language: (node) => enter("language", node),
       plugins: () => setPlugins(true),
@@ -323,7 +328,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   return <Modal title={title} t={t} close={() => leave(close)}
     back={route.length > 1 ? () => leave(back) : undefined} closeDisabled={saving}
-    actions={kind === "models" && <IconButton icon="help" label={t("model_help_title")} aria-haspopup="dialog"
+    actions={(kind === "models" || kind === "agents") && <IconButton icon="help" label={t("model_help_title")} aria-haspopup="dialog"
       onClick={() => setHelp(crypto.randomUUID())} />}
     className="settings-modal" pageKey={key} pageDirection={direction}>
     <section ref={pane} tabIndex={-1} aria-label={title} className="settings-page page-motion" key={key}>
@@ -338,10 +343,9 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       </div>}
       {kind === "home" && !nodes.length && <p role="status" className="settings-caption">{t("running")}</p>}
       {kind === "language" && <Language {...{ t, preferences }} change={setPreferences} />}
-      {kind === "declared" && item?.plugin === "base" && key === "behavior" &&
-        <ReadingSpeedSetting speed={preferences.readingSpeed} t={t}
-          change={readingSpeed => setPreferences({ ...preferences, readingSpeed })} />}
-      {kind === "models" && <Models {...{ settings, t, saving }} dirtyRef={modelsDirty} addProvider={() => leave(() => beginProvider(null))}
+      {(kind === "models" || kind === "agents") && <Models {...{ settings, t, saving }} page={kind}
+        dirtyRef={modelsDirty} cancel={() => leave(back)} addProvider={() => leave(() => beginProvider(null))}
+        openModels={() => leave(() => forward({ kind: "models", key: "models" }))}
         submit={(draft) => persist({ ...settings, ...draft })} />}
       {kind === "providers" && <>
         {providers.length > 0 ? <div className="setting-group">
@@ -354,7 +358,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
         </button></div>
       </>}
       {kind === "provider" && <ProviderEditor key={draftProvider.id} value={draftProvider} change={updateProvider}
-        {...{ t, templates, saving }}
+        {...{ t, templates, saving }} cancel={back}
         submit={() => persist({
           ...settings, providers: existing ? providers.map((item) => item.id === draftProvider.id ? draftProvider : item) : [...providers, draftProvider],
         })}
@@ -368,7 +372,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
         }) : undefined} />}
       {kind === "research" && <Research value={draftResearch} defaults={settings.default_research || {}}
         change={setDraftResearch} {...{ t, saving }} changed={draftResearch !== research}
-        backend={backend} submit={() => persist({ ...settings, research: draftResearch })} />}
+        backend={backend} cancel={back} submit={() => persist({ ...settings, research: draftResearch })} />}
     </section>
     <Surface>{confirm && <Confirm dialog={confirm} close={() => setConfirm(null)} t={t} run={(action) => work(async () => {
       setConfirm(null);

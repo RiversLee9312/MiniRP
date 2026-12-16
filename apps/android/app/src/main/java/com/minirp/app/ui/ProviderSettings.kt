@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -59,9 +60,9 @@ internal fun ProviderEditor(
             "gemini" to "Gemini",
             "ollama" to "Ollama",
         )
-    val form: @Composable ColumnScope.() -> Unit = {
+    val form: @Composable ColumnScope.(() -> Unit) -> Unit = { close ->
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.weight(1f).testTag("provider-editor-fields"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -167,35 +168,29 @@ internal fun ProviderEditor(
                     },
                 )
             }
-            item {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (onDelete != null)
-                        TextButton(onClick = { delete = true }) {
-                            Text(stringResource(R.string.delete_provider))
-                        }
-                    Button(
-                        enabled =
-                            provider.name.isNotBlank() &&
-                                provider.url.trim().toHttpUrlOrNull() != null,
-                        onClick = {
-                            onSave(
-                                provider.copy(
-                                    name = provider.name.trim(),
-                                    url = provider.url.trim().trimEnd('/'),
-                                    key = provider.key.trim(),
-                                )
-                            )
-                        },
-                    ) {
-                        Text(stringResource(R.string.save))
-                    }
-                }
+        }
+        EditorActions(Modifier.testTag("provider-editor-actions")) {
+            if (onDelete != null) TextButton(onClick = { delete = true }) {
+                Text(stringResource(R.string.delete_provider))
             }
+            TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
+            Button(
+                enabled = provider.name.isNotBlank() && provider.url.trim().toHttpUrlOrNull() != null,
+                onClick = {
+                    onSave(provider.copy(
+                        name = provider.name.trim(),
+                        url = provider.url.trim().trimEnd('/'),
+                        key = provider.key.trim(),
+                    ))
+                },
+            ) { Text(stringResource(R.string.save)) }
         }
     }
-    if (asPage) Column(Modifier.fillMaxSize(), content = form)
-    else FullSheet(stringResource(if (initial.name.isBlank()) R.string.add_provider else R.string.edit_provider), onDismiss) { form() }
+    if (asPage) Column(Modifier.fillMaxSize()) { form(onDismiss) }
+    else FullSheetFrame(onDismiss) { close ->
+        SheetHeading(stringResource(if (initial.name.isBlank()) R.string.add_provider else R.string.edit_provider), null, {}, close)
+        form(close)
+    }
     if (delete)
         AlertDialog(
             onDismissRequest = { delete = false },

@@ -67,6 +67,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     private void RetirePackages(PluginPackage[] former, PluginPackage[] installed)
     {
         foreach (var lease in activeInvocations) lease.RevokeRetired();
+        PruneCommandReceipts();
         RetireTopics(installed);
         isolates.Retire(former, installed, assets.Revoke);
     }

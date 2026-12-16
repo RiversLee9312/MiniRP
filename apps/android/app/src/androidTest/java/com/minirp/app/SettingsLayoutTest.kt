@@ -30,6 +30,25 @@ class SettingsLayoutTest : NavigationFixture() {
     @Test fun narrowRtl() = inspect("ar", 1.6f)
     @Test fun normalText() = inspect("zh-CN", 1f)
 
+    @Test fun providerActionsStayVisibleAsFieldsScroll() {
+        compose.runOnIdle {
+            settingsPreview = {
+                Column(Modifier.fillMaxWidth().height(230.dp)) {
+                    ProviderEditor(
+                        ProviderConfig(name = "Fixture", url = "https://fixture.invalid"),
+                        emptyList(), onSave = {}, onDelete = null, onDismiss = {}, asPage = true,
+                    )
+                }
+            }
+        }
+        val actions = compose.onNodeWithTag("provider-editor-actions")
+        val before = actions.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val fields = compose.onNodeWithTag("provider-editor-fields")
+        fields.performScrollToIndex(3)
+        actions.assertIsDisplayed()
+        assertEquals(before, actions.fetchSemanticsNode().boundsInRoot)
+    }
+
     @Test fun dialogUsesWindowConfiguration() {
         val provider = ProviderConfig(name = "Fixture provider", url = "https://models.example.invalid/v1")
         val choice = Choice("fixture-model", "Fixture model")
@@ -217,7 +236,7 @@ class SettingsLayoutTest : NavigationFixture() {
         page("background", R.string.background_turns) { BackgroundTurnsSettingsScreen(true, {}, model.bubbles) }
         page("providers", R.string.providers) { ProvidersScreen(state, Modifier.fillMaxSize()) {} }
         page("provider", R.string.edit_provider) { ProviderEditor(provider, state.catalog, {}, {}, {}, asPage = true) }
-        page("research", R.string.research_apis) { ResearchSettingsScreen(state.research) {} }
+        page("research", R.string.research_apis) { ResearchSettingsScreen(state.research, state.fetchMode, {}) {} }
         page("plugins", R.string.plugins) { PluginsScreen(state, model, Modifier.fillMaxSize()) {} }
         page("plugin", R.string.plugins, { plugin.name }) { PluginDetailsScreen(plugin, state, model, {}, {}, {}) }
         page("models-empty", R.string.models) { ModelsScreen(state.copy(providers = emptyList()), model, Modifier.fillMaxSize()) {} }

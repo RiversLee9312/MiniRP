@@ -79,7 +79,7 @@ internal fun NavGraphBuilder.settingsRoutes(
         val state = currentState()
         val back = backFrom(entry)
         SettingsPage(stringResource(R.string.research_apis), back, snackbars) {
-            ResearchSettingsScreen(state.research) {
+            ResearchSettingsScreen(state.research, state.fetchMode, back) {
                 if (navigation.currentBackStackEntry == entry) {
                     model.researchSettings(it)
                     back()

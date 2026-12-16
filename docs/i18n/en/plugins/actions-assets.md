@@ -16,6 +16,8 @@ A documented Skill exports a TypeScript service, including services for plugins 
 
 Only the owner may publish a Hook. Subscribers map its URL to their own handler in `actions.subscriptions`. A notification may carry up to 16 named Asset URLs. Use a method’s Promise for results and errors.
 
+Use the service’s ActionURL to bind its Stub, then read a Hook from the Stub as a read-only field. A Hook’s URL identifies the subscription target. Harness and built-in plugins use the same registration and binding rules. Consumers bind their own typed Action in `actions.subscriptions`.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

@@ -8,15 +8,21 @@ Code Mode runs inside PsychoScript. It has no browser DOM, Node.js globals, `glo
 
 Use plain JavaScript or erasable TypeScript as the body of `exec`. Use top-level `await` for promises and `return` for the result. A script with only `console.log` returns no useful value. Type annotations do not validate inputs. Reuse values across calls, but close live resources before returning.
 
-Use `return await` in the same `exec`. Await independent tasks together with `Promise.all`. After activating `subagents`, PresetAgent can wait for a specific run using the `id` and `run` from its start receipt. Check the returned `status` and `result` without polling the list.
+Use `return await` in the same `exec`. Await independent tasks together with `Promise.all`. After activating `subagents`, PresetAgent can wait for the final report through the service’s Hook.
+
+`subagentSpawn` returns `run`. Collect the read-only field `workers.runUpdates` with `api.Hooks.stateFlow` and match the run ID to receive updates, messages and terminal reports. Use `workers.runUpdates.current()` for a snapshot.
 
 ```js
-const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const workers = await api.Skills.open("minirp://skills/minirp.base/subagents")
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+const terminal = ["finished", "failed", "interrupted", "cancelled", "archived"]
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && terminal.includes(item.status))
+  if (update) return update
+}
 ```
 
 ## Find a Skill and read its API
@@ -24,26 +30,26 @@ return await workers.subagentWait({ id, run })
 If the task and active functions are already clear, go straight to the operation. Otherwise use one of these in `exec`.
 
 ```js
-return (await api.Skills.list()).map(s => [s.name, s.active, s.description])
+return (await api.Skills.list()).map(s => [s.url, s.active, s.description])
 ```
 
 ```js
 return (await api.Skills.listActive()).filter(s => s.callable).map(s => s.name)
 ```
 
-Use `inspect(name)` with an explicit name. Only open services with `callable: true`. Model tools and documentation-only Skills have no RPC client.
+Pass the `url` returned by `list()` to `inspect(url)`. It returns the authorized `actions` and `hooks` as records keyed by camelCase member names. Use `open(url)` for services with `callable: true`. Existing programs can still pass an exact short name.
 
-For an inactive Skill, pass its exact `name` to the separate model tool `activateSkill`, for example `{"names":["library"]}`. Use the Skill on the next request. Activation returns a summary and documentation reference. It cannot grant permissions.
+For an inactive Skill, pass its URL to the separate model tool `activateSkill`, for example `{"names":["minirp://skills/minirp.base/library"]}`. Use the Skill on the next request. Activation returns a summary and documentation reference. It cannot grant permissions.
 
 ```js
-const info = await api.Skills.inspect("library")
+const info = await api.Skills.inspect("minirp://skills/minirp.base/library")
 const db = await api.Library.openDB(info.documentation)
 try {
   return await db.get("documentation", "root")
 } finally { await db.close() }
 ```
 
-For a method signature, read the `methods` store by method name. Use `const service = await api.Skills.open(id)` for a callable Skill and `await service[method](args)` for its Action. Use the documented direct API for built-in facilities. A Skill ID and a JavaScript property can have different names.
+For a method signature, read the `methods` store by method name. Use `const service = await api.Skills.open(url)` for a callable Skill and `await service[method](args)` for its Action. Use the documented direct API for built-in facilities. A Skill ID and a JavaScript property can have different names.
 
 ## Read a manual topic
 
@@ -127,7 +133,7 @@ Use `Promise.all` for independent work. A tool that commits a submission belongs
 ```js
 const [assets, library] = await Promise.all([
   api.Skills.inspect("assets"),
-  api.Skills.inspect("library")
+  api.Skills.inspect("minirp://skills/minirp.base/library")
 ]);
 return [assets.documentation, library.documentation];
 ```

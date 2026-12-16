@@ -9,7 +9,8 @@ const read = path => readFileSync(new URL(path, core))
 const bundle = name => brotliDecompressSync(read("Vendor/" + name + ".js.br")).toString("utf8")
 const interpreter = bundle("psychoscript")
 const compiler = bundle("plugin-compiler")
-const codeBootstrap = "const __minirpPatchSource = " + JSON.stringify(read("Storage/Binary.js").toString("utf8") + "\n" + read("Patch.js").toString("utf8")) + ";\nconst __minirpLibrarySource = " + JSON.stringify(read("Storage/Library.js").toString("utf8")) + ";\n" + read("CodeModeBootstrap.js")
+const guestSource = ["Storage/Binary.js", "Patch.js", "SkillClient.js"].map(path => read(path).toString("utf8")).join("\n")
+const codeBootstrap = "const __minirpPatchSource = " + JSON.stringify(guestSource) + ";\nconst __minirpLibrarySource = " + JSON.stringify(read("Storage/Library.js").toString("utf8")) + ";\n" + read("CodeModeBootstrap.js")
 
 function isolate(source, input) {
     const context = createContext({ payload: JSON.stringify(input) }, {
@@ -142,6 +143,7 @@ test("PsychoScript consumes stream fields and closes iterators on break", () => 
     const vm = isolate(interpreter + "\n" + codeBootstrap, {
         skills: { source: { service: "fixture", methods: [{name:"ping"}], hooks: {myHook:url} } },
         code: `const stub = api.Actions.stub("fixture")
+            if (Object.hasOwn(api.Hooks, "open")) throw new Error("Unexpected URL reader")
             if (await stub.myHook.current() !== undefined) throw new Error("Unexpected state")
             const next = stub.myHook.next()
             await stub.ping()

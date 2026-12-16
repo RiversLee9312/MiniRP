@@ -110,7 +110,7 @@ Packaging checks the volumes used for staging, installer output, and dependency 
 
 ### Run from source
 
-Desktop image and audiovisual conversion uses `ffmpeg` and `ffprobe` on PATH. PDF metadata and page rendering use `pdfinfo` and `pdftoppm`. Image-to-PDF conversion uses `img2pdf`. Text reading and Asset URL handoff work independently.
+Desktop image and audiovisual conversion uses the bundled `ffmpeg` and `ffprobe` executables. PDF metadata and page rendering use `pdfinfo` and `pdftoppm`. Image-to-PDF conversion uses `img2pdf`. Text reading and Asset URL handoff work independently.
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Native protocols include OpenAI Responses, OpenAI Chat Completions, Anthropic Me
 
 Android provider settings and desktop provider settings offer [Coding Plan, Agent Plan and model subscription templates](docs/i18n/en/project/provider-plans.md).
 
-In Android or the desktop WebUI, go to Settings → Models and providers → Models to choose separate image and audio description models. MiniRP enables descriptions by default for media types the chat model is known to lack, based on its input capabilities and protocol. Once you select the corresponding description model, the chat model receives a text description and a link to the original attachment.
+In Android or the desktop WebUI, go to Settings → Agents to choose separate image and audio description models. MiniRP enables descriptions by default for media types the chat model is known to lack, based on its input capabilities and protocol. Once you select the corresponding description model, the chat model receives a text description and a link to the original attachment.
 
 Audio descriptions cover intelligible speech and relevant sounds. Use Gemini or an OpenAI Chat Completions-compatible endpoint supporting audio input. When conversion is needed, the description may cover only the first 30 seconds. The model receives the segment range.
 

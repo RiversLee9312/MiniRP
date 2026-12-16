@@ -16,26 +16,32 @@ internal fun ComposeTestRule.assertComposerAboveIme(activity: Activity, step: St
     val card = onNodeWithTag("composer-card")
     val root = (card.fetchSemanticsNode().root as ViewRootForTest).view
     val expected = 8 * activity.resources.displayMetrics.density
+    val ime = WindowInsetsCompat.Type.ime()
+    val safeDrawing = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or ime
+    val safeArea = safeDrawing or WindowInsetsCompat.Type.mandatorySystemGestures()
     var gap: Float? = null
+    var imeBottom: Int? = null
     try {
         waitUntil(8_000) {
-            if (ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) != true)
+            if (ViewCompat.getRootWindowInsets(root)?.isVisible(ime) != true)
                 return@waitUntil false
             val bottom = card.fetchSemanticsNode().boundsInRoot.bottom
-            val current = runOnIdle {
+            gap = runOnIdle {
+                val insets = ViewCompat.getRootWindowInsets(root) ?: return@runOnIdle null
+                if (!insets.isVisible(ime)) return@runOnIdle null
+                imeBottom = insets.getInsets(ime).bottom
                 val location = IntArray(2)
                 root.getLocationOnScreen(location)
-                val keyboardTop = if (Build.VERSION.SDK_INT >= 30) {
-                    val ime = checkNotNull(ViewCompat.getRootWindowInsets(root)).getInsets(WindowInsetsCompat.Type.ime())
-                    activity.windowManager.currentWindowMetrics.bounds.bottom - ime.bottom
+                // A visible floating keyboard can leave the bottom edge unobstructed.
+                val safeBottom = if (Build.VERSION.SDK_INT >= 30) {
+                    activity.windowManager.currentWindowMetrics.bounds.bottom - insets.getInsets(safeArea).bottom
                 } else Rect().also(root::getWindowVisibleDisplayFrame).bottom
-                keyboardTop - location[1] - bottom
+                safeBottom - location[1] - bottom
             }
-            gap = current
-            abs(current - expected) <= 2f
+            gap?.let { abs(it - expected) <= 2f } == true
         }
     } catch (timeout: ComposeTimeoutException) {
-        throw AssertionError("$step composer gap was $gap px, expected $expected px above the visible IME", timeout)
+        throw AssertionError("$step composer gap was $gap px, expected $expected px above the safe area (IME inset $imeBottom px)", timeout)
     }
-    Log.i("MiniRPIme", "$step gapPx=$gap expectedPx=$expected")
+    Log.i("MiniRPIme", "$step gapPx=$gap expectedPx=$expected imeBottomPx=$imeBottom")
 }

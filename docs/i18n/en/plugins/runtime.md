@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | UTF-8 entry point path inside the ZIP. `.js` is one script up to 2 MiB. `.mjs` is an ES module entry. All packaged `.js` and `.mjs` files together may total at most 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | List exact HTTP(S) origins for HTTP access, e.g. `https://example.com`. Paths, wildcards and automatic redirects do not grant access. |
-| `actions` | `handlers` maps Hook IDs to JS export names. `events` declares this package’s event source IDs. `subscriptions` maps source URLs to a local Action specified as `{service, method}`. |
-| `hooks` | Maps host event names to the package’s Hook URLs. |
+| `actions` | `services` registers the typed services exported by Skills. `subscriptions` maps Hook subscription URLs to a local Action specified as `{service, method}`. Legacy manifests use `handlers` for handler bindings and `events` for event sources. |
+| `hooks` | Legacy host-event handler bindings. Read Skill Hooks through fields on the owning service Stub. |
 | `roomLoading` | Optional. Declares maximum preparation progress for ensemble characters. |
 | `assets` | Array of resource declarations. See Assets. |
 | `skills` | Array of agent Skill declarations. See Skills. |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Array of settings nodes. |
 | `i18n` | Optional. Override declared translatable manifest text by language. |
 
-The host calls local handlers as `handlers[exportName](event, api)`. They may return a Promise. `actions.handlers` maps package-local Hook IDs to JS exports for local host-event callbacks, attachment handlers and dynamic Asset handlers. Static subscriptions call a typed Action exported by a Skill in the receiving package. Public Skill Hooks are readonly event fields on the typed service. See [Plugins and Skills](foundations.md).
+The host invokes local callbacks as `handlers[exportName](event, api)`. They may return a Promise. Local registrations include attachment and dynamic Asset handlers. Static subscriptions call a typed Action exported by a Skill in the receiving package.
 
-Keys in `actions.handlers` are Hook IDs in URLs, for example `show-count`. Values are JS names in `globalThis.handlers` such as `showCount`. JS names allow ASCII letters, digits, `_` and `$`, maximum 64 characters. Handlers needing the host API receive `api` as their second argument and can pass it on to other modules.
+Legacy `actions.handlers` maps a handler ID such as `show-count` to its JavaScript name in `globalThis.handlers`, for example `showCount`. Use up to 64 ASCII letters, digits, `_` or `$`. The handler receives `api` as its second argument. See [Plugins and Skills](foundations.md) for typed services and Hook fields.
 
 Modules load by package path in their respective isolates. A file is evaluated once per isolate. The entry point registers callbacks in `globalThis.handlers`. Use static `import` and `export`, referencing `.js` or `.mjs` files in the same signed package via `./` or `../`, preserving case and extensions. External dependencies may be bundled locally into the output. Use module top level for synchronous initialization. Call async host APIs inside callbacks. See [multi-file JavaScript](getting-started.md#topic-4).
 

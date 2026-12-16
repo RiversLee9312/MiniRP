@@ -15,7 +15,8 @@ class PresetUpgradeTest {
         assertFalse(old.copy(recoverableRuns = setOf(AgentRole.Preset)).canOpenChatIn("old"))
         val upgraded = old.copy(presetUpgradeRequired = false, legacyPluginsDisabled = true)
         assertTrue(upgraded.canOpenChatIn("old"))
-        assertTrue(upgraded.canReviewPresetUpgrade)
+        assertTrue(upgraded.legacyPluginsDisabled)
+        assertFalse(upgraded.canReviewPresetUpgrade)
         assertFalse(upgraded.copy(legacyPluginsDisabled = false).hasPresetUpgrade)
         assertFalse(upgraded.copy(preset = "").canReviewPresetUpgrade)
     }

@@ -53,7 +53,7 @@ Créez l’index dans une transaction de mise à niveau avec `store.createIndex(
 
 Une extension signée qui déclare `workspace.execute` peut accéder au conteneur de travail pendant un appel d’Action effectué par un agent doté de ce conteneur. L’autorisation couvre tout le répertoire de travail Linux et l’exécution de commandes. N’accordez ce droit qu’à des extensions de confiance. Les aperçus, les notifications ordinaires en arrière-plan et les sessions sans conteneur ne peuvent exécuter aucune commande. Le ContainerURL du stockage privé d’une extension ne permet pas non plus d’exécuter des commandes.
 
-L’hôte choisit l’espace de travail de l’appel en cours. Les plugins et les agents transmettent un seul objet avec `command` et les champs facultatifs `seconds`, `memoryMiB` et `async`. Les résultats synchrones incluent `exitCode` et `output`. Les tâches en arrière-plan renvoient `status`, `dbKey` et `assetUrl`. Seules les opérations sur les fichiers nécessitent une ContainerURL. Utilisez `await api.Workspace.waitShell({dbKey: job.dbKey})` pour attendre la fin de la tâche dans la même session et obtenir son état final et l’URL de l’Asset de sortie.
+Un appel Shell asynchrone renvoie `dbKey` et `assetUrl`. Lisez le champ `shellJobs` du Stub Workspace dans la même session. Collectez les états avec `stateFlow` ou lisez le dernier état avec `current()`, puis filtrez sur `dbKey`. La tâche continue après la fermeture du flux.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

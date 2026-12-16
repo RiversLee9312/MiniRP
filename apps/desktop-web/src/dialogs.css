@@ -75,6 +75,14 @@
 .dialog-header:has(.dialog-actions) h2 { flex: 1; }
 .dialog-header:has(.dialog-back) h2 { flex: 1; }
 .dialog-secondary { margin-inline-end: auto; }
+/* The action buttons are siblings of the scrollable content. */
+.dialog-footer:empty { display: none; }
+.dialog-footer {
+  flex: none;
+  border-block-start: 1px solid var(--outline-variant);
+  padding: 8px var(--dialog-inset) 12px;
+}
+.modal:has(> .dialog-content > dialog:modal) > .dialog-footer { visibility: hidden; }
 .dialog-content {
   --scroll-inset: 6px;
   --scroll-end-gap: 12px;

@@ -15,6 +15,23 @@ internal sealed partial class LibraryDb
             throw new InvalidDataException("Provide a nonempty guide at documentation/root in the Skill Library.");
     }
 
+    internal static byte[] ProjectSkillReference(byte[] source, IReadOnlySet<string> allowed)
+    {
+        using var library = new LibraryDb(MemoryDb.FromImage(source, writable: true), true);
+        library.BeginSkillReference();
+        var methods = allowed.Order(StringComparer.Ordinal).Select(key => library.Get("methods", key)).OfType<JsonObject>().ToArray();
+        library.Commit();
+        library.Begin([], "versionchange", checked(library.Version + 1));
+        library.DeleteStore("methods");
+        library.CreateStore("methods", new());
+        foreach (var method in methods) library.Put("methods", method.GetString("name"), method, true);
+        library.Commit();
+        // Rebuild the file so pages formerly containing a hidden record cannot
+        // be recovered by a caller who reads the raw Asset instead of using Library.
+        library.db.Execute("VACUUM");
+        return library.db.Image();
+    }
+
     // The source Library belongs to the author. Only the copy inside the signed
     // archive receives the compiled reference. Native skills use the same layout.
     internal static byte[] WithReference(byte[] source, IEnumerable<JsonObject> methods)

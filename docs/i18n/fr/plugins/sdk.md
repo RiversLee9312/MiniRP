@@ -2,7 +2,7 @@
 
 Toute opération qui prend du temps doit fournir une Promise donnant le résultat final. Par défaut, résolvez-la à la fin et rejetez-la en cas d’échec ou d’annulation. Si une tâche en arrière-plan renvoie un accusé de démarrage, proposez aussi une méthode d’attente par identifiant. Documentez l’annulation, les attentes répétées et les tâches déjà terminées. Utilisez les Hooks de progression pour le suivi sans imposer de sondage à l’agent.
 
-Dans un appel indépendant du plugin, utilisez `await api.Sessions.waitForCommand({request})` et vérifiez status. Une commande de l’espace de travail et ses callbacks d’outil ne peuvent pas attendre la file de cette commande. Annuler l’attente laisse la commande en place. Un reçu expiré ou révoqué est inaccessible.
+Une opération mise en file renvoie `request`. Lisez `commandStatus` sur le Stub Sessions dans un appel distinct du plugin. Collectez les états avec `stateFlow` ou lisez le dernier état avec `current()`, puis filtrez sur `request`. Une commande et ses callbacks ne peuvent pas attendre leur propre file. La commande continue après la fermeture du flux.
 
 Écrivez en TypeScript dans `index.ts` ou dans un module `index.mts`. Les outils de développement compilent le brouillon en JavaScript pour le débogage et la signature. Utilisez `.js` ou `.mjs` dans les imports relatifs. La vérification des types est une étape de développement distincte.
 

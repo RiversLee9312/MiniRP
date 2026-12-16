@@ -368,13 +368,14 @@ public sealed class CodeModeTests
         StringAssert.Contains(prompt, "No globalThis");
         Assert.IsFalse(prompt.Contains("```js", StringComparison.Ordinal));
         var code = turn.CodeSkills().GetObject(CodeMode.Skill).GetString("description");
-        foreach (var term in new[] { "api.Ripgrep.search", "api.Ripgrep.replace", "exactly one", "SQLite", "polling" })
+        foreach (var term in new[] { "Use the session memory Library proactively", "api.Storage.getLibrary(\"memory\")",
+                     "search the notes store", "Update existing notes", "api.Ripgrep.search", "api.Ripgrep.replace", "exactly one", "SQLite", "polling" })
             StringAssert.Contains(code, term);
         var storage = turn.CodeSkills().GetObject("library").GetString("description");
         foreach (var term in new[] { "AssetURL", "api.Library.openDB", "db.get(", "tx.done", "read-only" })
             StringAssert.Contains(storage, term);
         var bulletin = turn.CodeSkills().GetObject("skill-management").GetString("description");
-        foreach (var term in new[] { "activateSkill", "api.Library.openDB", "db.get('documentation','root')", "db.get('methods'", "finally", "db.close()" })
+        foreach (var term in new[] { "activateSkill", "api.Skills.list()", "api.Skills.inspect(url)", "api.Skills.open(url)", "documentation Library" })
             StringAssert.Contains(bulletin, term);
         Assert.IsFalse(turn.ModelDefinitions().ToJsonString().Contains("api.Library.openDB", StringComparison.Ordinal));
         var reference = turn.CodeSkills().GetObject("library").GetString("documentation");
@@ -421,7 +422,7 @@ public sealed class CodeModeTests
         Assert.AreEqual("Notice", items[0].GetString("important"));
         foreach (var item in items.OfType<JsonObject>())
         {
-            Assert.IsTrue(item.All(pair => pair.Key is "name" or "displayName" or "description" or "documentation" or "important"));
+            Assert.IsTrue(item.All(pair => pair.Key is "name" or "url" or "displayName" or "description" or "documentation" or "important"));
             var url = item.GetString("documentation");
             Assert.StartsWith("minirp://assets/", url);
             var bytes = await LibraryDb.ReadBytes(turn.LibraryReference(url)!, MessageAttachments.MaxAssetBytes, default);
@@ -627,6 +628,7 @@ public sealed class CodeModeTests
             switch (workloads++)
             {
                 case 0:
+                    StringAssert.Contains(messages[0].GetString("content"), "Use the session memory Library proactively");
                     Assert.IsFalse(ExtensionTestFixtures.OffersInBody(body, "same"));
                     delta = Tool("exec", new() { ["code"] = "return (await api.Skills.listActive()).map(s => s.name);" });
                     break;

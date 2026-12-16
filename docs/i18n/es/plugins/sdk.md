@@ -2,7 +2,7 @@
 
 Toda operación que lleve tiempo debe ofrecer una Promise para el resultado final. Por defecto, resuélvela al terminar y recházala si falla o se cancela. Si una tarea en segundo plano devuelve un acuse de inicio, ofrece también un método de espera por ID de tarea. Documenta la cancelación, las esperas repetidas y las tareas ya terminadas. Usa los Hooks de progreso para mostrar avances sin exigir consultas periódicas al agente.
 
-En una invocación independiente del plugin usa `await api.Sessions.waitForCommand({request})` y comprueba status. Los comandos del espacio de trabajo y sus callbacks de herramienta no pueden esperar a la propia cola del comando. Cancelar la espera no cancela el comando. Los recibos vencidos o revocados dejan de estar disponibles.
+Una operación en cola devuelve `request`. En una invocación independiente del plugin, lee `commandStatus` en el Stub de Sessions. Recopila estados con `stateFlow` o lee el estado actual con `current()` y filtra por `request`. Un comando y sus callbacks no pueden esperar a su propia cola. El comando sigue en ejecución al cerrar el flujo.
 
 Escribe TypeScript en `index.ts` o en un módulo `index.mts`. Las herramientas de desarrollo compilan el borrador a JavaScript para depurarlo y firmarlo. Usa `.js` o `.mjs` en las importaciones relativas. La comprobación de tipos se realiza por separado.
 

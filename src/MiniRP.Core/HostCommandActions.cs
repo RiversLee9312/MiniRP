@@ -5,7 +5,6 @@ internal sealed record AssetCommandInput(string[] Args, AssetURL[]? ReadAssets, 
 internal sealed record AssetCommandResult(int ExitCode, string? Stderr, string? Output, AssetURL? AssetUrl,
     AssetURL[] WrittenAssets, int Bytes, bool? TimedOut);
 internal sealed record ShellInput(string Command, int? Seconds, int? MemoryMiB, bool? Async);
-internal sealed record ShellWaitInput(string DbKey);
 internal sealed record ShellResult(int? ExitCode, string? Output, bool? OutputTruncated, int? OutputBytes,
     string? Status, string? DbKey, AssetURL? AssetUrl, string? Error, bool? TimedOut, int? Size, string? Instruction);
 
@@ -33,9 +32,9 @@ internal interface IFFprobe
 [Skill("Workspace", "Run Bash in the current Linux workspace.", SkillAccess.Public, "chat", "env", "preset", "search", "fetch", "plugin", "temporary", "copilot")]
 internal interface IWorkspace
 {
-    [Action("Run a Bash command in the current Agent Linux workspace. Supply command, optional seconds and memoryMiB. By default await the result; async:true returns a dbKey for waitShell. Output may be truncated. Requires an available workspace and permission. Example: const job = await api.Workspace.shell({command: \"pwd\", async: true}); then await api.Workspace.waitShell({dbKey: job.dbKey}).")]
+    [Action("Run Bash in the current Linux workspace. Use async:true to receive a job key and output Asset immediately. Match dbKey in the shellJobs Hook for the result.")]
     Task<ShellResult> Shell(ShellInput input, CancellationToken token);
 
-    [Action("Wait for the asynchronous shell job identified by dbKey in this session. Returns terminal status, exit code and available output or output Asset. Cancelling the wait leaves the job running.")]
-    Task<ShellResult> WaitShell(ShellWaitInput input, CancellationToken token);
+    [Hook("Current and recent Shell job results for this caller and session. Match the dbKey returned by shell.", Permission = "workspace.execute")]
+    SkillHook<ShellResult[]> ShellJobs { get; }
 }

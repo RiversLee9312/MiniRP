@@ -33,7 +33,7 @@
 
     async function main(encoded) {
         try {
-            const { skills: docs, inactive, code, persist, previous, executionInfo, callerInfo } = parse(encoded);
+            const { skills: docs, liveSkills, code, persist, previous, executionInfo, callerInfo } = parse(encoded);
             const skills = makeObject();
             const services = new Map();
             const publicIds = new Map();
@@ -60,17 +60,17 @@
                 if (typeof id !== "string" || !id) throw new TypeError("Pass the exact Skill name to inspect(name). Use list() or listActive() for discovery.");
                 if (!Object.hasOwn(docs, id)) throw new Error("Activate the skill before inspecting it: " + id);
                 const info = parse(stringify(docs[id]));
+                info.name ??= id;
                 info.callable = !!info.service || !!info.methods?.length;
                 delete info.binding;
                 delete info.methods;
                 delete info.hooks;
                 return info;
             };
-            const inspect = __minirpAsync(([id]) => describe(id));
+            const inspect = __minirpAsync(([url]) => liveSkills ? call("Skills", "inspect", {url}) : describe(url));
             const list = __minirpAsync(async ([onlyActive]) => {
-                const entries = Object.keys(docs).map(id => ({...describe(id), active: true}));
-                if (!onlyActive) for (const summary of inactive ?? []) entries.push({...summary, active: false});
-                return entries;
+                if (liveSkills) return call("Skills", "list", {active: onlyActive});
+                return Object.keys(docs).map(id => ({...describe(id), active: true}));
             });
             // A closure can retain a host function from an earlier capability set.
             // Rebind absent functions to a denial stub. Never use saved permissions.
@@ -93,7 +93,7 @@
                 __filesCall: __minirpAsync(([args]) => call("ContainerFS", args.method, args.args ?? {})),
                 __libraryCall: __minirpAsync(([args]) => call("Library", args.method, args.args ?? {})),
                 __storageCall: __minirpAsync(([args]) => call("Storage", args.method, args.args ?? {})),
-                __stub: actions.stub, __fields: __minirpSync(([url]) => fields.get(url) ?? {}),
+                  __stub: actions.stub, __fields: __minirpSync(([url]) => fields.get(url) ?? {}),
                 __read: read, __watch: hooks.watch, __unwatch: hooks.unwatch };
             const runtime = __minirpRuntime(surface);
             const prelude = __minirpPatchSource + `
@@ -164,22 +164,12 @@
                 const api = Object.freeze({
                     Actions: Object.freeze(__flows.actions),
                     /* native skill bindings */
-                    OpenUI: Object.freeze({
-                        show(input) { return __clients.OpenUI.show(input); },
-                        preview(input) { return __clients.OpenUI.preview(input); }
-                    }),
                     Hooks: Object.freeze(__flows.hooks),
-                    Skills: Object.freeze({
-                        inspect: __inspect,
-                        list: () => __listSkills(false),
-                        listActive: () => __listSkills(true),
-                        async open(id) {
-                            const info = await __inspect(id);
-                            if (info.service) return __flows.actions.stub(info.service);
-                            if (!Object.hasOwn(__clients, id)) throw new Error("No callable methods.");
-                            return __clients[id];
-                        }
-                    }),
+                    Skills: createSkillClient(() => __listSkills(false), __inspect, info => {
+                        if (info.service) return __flows.actions.stub(info.service);
+                        if (!Object.hasOwn(__clients, info.name)) throw new Error("No callable methods.");
+                        return __clients[info.name];
+                    }, () => __listSkills(true)),
                     Harness: Object.freeze({
                     get selfUUID() { return __identity(false).uuid; },
                     get execution() { return __identity(false).execution; },

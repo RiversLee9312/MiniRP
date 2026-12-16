@@ -98,7 +98,6 @@ internal class WorkspaceEvents(
                 chatMode = config?.optString("chat_mode", "character") ?: "character",
                 chatGreeting = config.hasChatGreeting(),
                 copilotPreset = config?.optJSONObject("copilot")?.optBoolean("enabled") == true,
-                agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
                 catalog = event.optJSONArray("catalog")?.objects()?.map(::decodeProvider).orEmpty(),
             )
         }
@@ -159,7 +158,6 @@ internal class WorkspaceEvents(
                         presetName = config.optString("name", it.presetName),
                         presetSetupPending = config.presetSetupPending(),
                         appearance = config.presetAppearance(),
-                        agenticSearch = config.optBoolean("agentic_search", true),
                         chatMode = config.optString("chat_mode", "character"),
                         chatGreeting = config.hasChatGreeting(),
                         copilotPreset = config.optJSONObject("copilot")?.optBoolean("enabled") == true,
@@ -267,7 +265,6 @@ internal class WorkspaceEvents(
                 replyError = null,
                 recoverableRuns = if (changedPreset) emptySet() else it.recoverableRuns.intersect(setOf(AgentRole.Preset)),
                 presetUpgradePaused = !changedPreset && it.presetUpgradePaused,
-                agenticSearch = config?.optBoolean("agentic_search", true) ?: true,
             )
         }
         if (changedPreset) command("plugin_settings") {}

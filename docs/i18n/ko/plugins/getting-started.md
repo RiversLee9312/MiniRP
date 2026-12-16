@@ -113,13 +113,18 @@ PresetAgent가 `subagents`의 `subagentSpawn`으로 하위 Agent를 만듭니다
 
 같은 `exec`에서 `return await`로 기다리세요. 독립적인 작업은 `Promise.all`로 함께 기다릴 수 있습니다. PresetAgent는 `subagents` 활성화 후 시작 시 받은 `id`와 `run`으로 특정 실행을 기다립니다. 목록을 반복 조회하지 말고 반환된 `status`와 `result`를 확인하세요.
 
+`subagentSpawn`은 `run`을 반환합니다. `api.Hooks.stateFlow`로 `workers.runUpdates` 읽기 전용 필드를 수집하고 실행 ID로 필터링하세요. 최신 상태는 `workers.runUpdates.current()`로 읽을 수 있습니다.
+
 ```js
 const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && item.status !== "running")
+  if (update) return update
+}
 ```
 
 PresetAgent는 `api.Storage.getContainer("preset")`로 프리셋 컨테이너를 가져옵니다. `catalog.library`의 `catalog/root`에서 템플릿 목록을 읽고, 선택한 URL을 `preset.library`의 `preset/root` 레코드에 있는 `agentTemplates[role]`에 씁니다. `templates/<role>.library`의 `template/root`를 편집하면 호스트가 현재 프리셋에 사본을 저장합니다. 두 Agent 모두 `library`의 `api.Storage.getLibrary("manual")`을 씁니다. 완료 보고서는 상위 Agent의 Inbox에 도착합니다.

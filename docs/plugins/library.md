@@ -80,7 +80,7 @@ await tx.done
 
 签名插件声明 `workspace.execute` 后，可在具有工作容器的 Agent 调用 Action 期间访问该容器。授权涵盖整个 Linux 工作目录和命令执行。只给信任的插件启用该权限。预览、普通后台通知和没有工作容器的会话无法执行。插件私有存储的 ContainerURL 也不能用于执行命令。
 
-宿主按当前调用选择工作区。和 Agent 一样，插件用一个对象传入 `command`，可选 `seconds`、`memoryMiB` 和 `async`。同步结果可读取 `exitCode` 和 `output`，后台任务返回 `status`、`dbKey` 和 `assetUrl`。只有文件操作需要获取 ContainerURL。用 `await api.Workspace.waitShell({dbKey: job.dbKey})` 等待本会话的任务结束，读取最终状态和输出 Asset URL。
+异步 Shell 返回 `dbKey` 和输出 `assetUrl`。在同一会话中，从 Workspace 服务 Stub 读取 `shellJobs` 字段。用 `stateFlow` 收集作业快照，或用 `current()` 查看最近状态，再按 `dbKey` 找到结果。关闭读取器后任务继续运行。
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

@@ -152,7 +152,7 @@ public sealed partial class AgentSession
                         var room = role is "preset" or "plugin" ? preset : owner.GetString("room", owner.GetString("chat"));
                         if (!owner.GetBoolean("_private_ensemble_dm") && WorkspaceIds.IsValid(preset) && WorkspaceIds.IsValid(room))
                             linuxWorkspace = new AgentContainer(container, assets, session.Db, preset, room,
-                                presetWorkspace is null ? null : assetDb.Path);
+                                presetWorkspace is null ? null : assetDb.Path, () => session.Inbox?.SignalInput());
                     }
                     if (plugins is not null && policy.Plugins != PluginAccess.None)
                     {
@@ -160,7 +160,8 @@ public sealed partial class AgentSession
                         environment["locale"] = locale;
                         foreach (var skill in plugins.Skills(role, environment, builtInOnly: !scoped,
                                      assets: assets, showCard: policy.Cards ? session.ShowCard : null, provider: selected, attach: attach,
-                                     sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions, watches: watches, workspace: linuxWorkspace?.Workspace))
+                                     sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions,
+                                     watches: watches, workspace: linuxWorkspace?.Workspace, agentDatabase: persistent ? session.Db : null))
                             if (skill.Name == "library") manual = skill;
                             else yield return skill;
                     }

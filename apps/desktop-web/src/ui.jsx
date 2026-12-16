@@ -1,5 +1,8 @@
 import { Children, cloneElement, createContext, isValidElement, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { createPortal } from "react-dom";
+
+const DialogFooterTarget = createContext(null);
 const SurfaceExit = createContext(null);
 
 export function Surface({ children }) {
@@ -185,10 +188,16 @@ function SelectPopover({ children, value, onChange, disabled, className = "", ..
   </>;
 }
 
-export function SaveBar({ t, changed = true, saving }) {
-  return <footer className="settings-save">
-    <button className="filled" type="submit" disabled={!changed || saving}>{t(saving ? "running" : "save")}</button>
-  </footer>;
+export function DialogFooter({ children }) {
+  const target = useContext(DialogFooterTarget);
+  return target && createPortal(<div className="actions">{children}</div>, target);
+}
+
+export function SaveBar({ t, form, cancel, changed = true, saving }) {
+  return <DialogFooter>
+    {cancel && <button type="button" className="text-button" onClick={cancel} disabled={saving}>{t("cancel")}</button>}
+    <button className="filled" type="submit" form={form} disabled={!changed || saving}>{t(saving ? "running" : "save")}</button>
+  </DialogFooter>;
 }
 
 export function Slider({ min = 0, max = 100, value, ...props }) {
@@ -231,6 +240,7 @@ export function Notice({ message, close, t }) {
 export function Modal({ title, close, back, children, t, wide = false, heading = true, className = "", closeDisabled = false,
   pageKey, pageDirection, dismissOnBackdrop = false, actions }) {
   const ref = useRef(null);
+  const [footer, setFooter] = useState(null);
   const pickerEscape = useRef(false);
   const backdropPress = useRef(false);
   const closing = useSurface(ref, true);
@@ -268,56 +278,21 @@ export function Modal({ title, close, back, children, t, wide = false, heading =
       {actions && <div className="dialog-actions">{actions}</div>}
       <IconButton icon="close" label={t("close")} disabled={closeDisabled} onClick={close} />
     </header>}
-    <div className="dialog-content">{children}</div>
+    <div className="dialog-content"><DialogFooterTarget value={footer}>{children}</DialogFooterTarget></div>
+    <footer className="dialog-footer" ref={setFooter} />
   </dialog>;
-}
-
-export function TextDialog({ dialog, close, t, run }) {
-  const [value, setValue] = useState(dialog.value || "");
-  const [pending, setPending] = useState(false);
-  const label = t(dialog.label || "chat_name");
-  const submit = (action) => {
-    if (pending) return;
-    setPending(true);
-    run(async () => {
-      try { await action(); close(); }
-      finally { setPending(false); }
-    });
-  };
-  return <Modal title={dialog.title} close={close} closeDisabled={pending} t={t}>
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
-      submit(() => dialog.submit(value.trim()));
-    }}>
-      <label>{label}
-        {dialog.multiline
-          ? <textarea rows="8" value={value} readOnly={pending} onChange={(event) => setValue(event.target.value)} />
-          : <input required value={value} readOnly={pending} maxLength="180" onChange={(event) => setValue(event.target.value)} />}
-      </label>
-      <div className="actions">
-        {dialog.secondary && <button type="button" className="text-button dialog-secondary" disabled={pending}
-          onClick={() => submit(dialog.secondary.submit)}>
-          {dialog.secondary.label}
-        </button>}
-        <button type="button" className="text-button" disabled={pending} onClick={close}>{t("cancel")}</button>
-        <button className="filled" type="submit" disabled={pending || !dialog.multiline && !value.trim()}>
-          {t(pending ? "running" : dialog.submitLabel || "save")}
-        </button>
-      </div>
-    </form>
-  </Modal>;
 }
 
 export function Confirm({ dialog, close, t, run }) {
   return <Modal title={dialog.title} close={close} t={t}>
     {dialog.message && (typeof dialog.message === "string" ? <p>{dialog.message}</p> : dialog.message)}
-    <div className="actions">
+    <DialogFooter>
       <button type="button" className="text-button" onClick={close}>{t("cancel")}</button>
       <button type="button" className={"filled" + (dialog.danger || !dialog.label || dialog.label === t("delete") ? " danger-button" : "")}
         onClick={() => run(async () => { await dialog.submit(); close(); })}>
         {dialog.label || t("delete")}
       </button>
-    </div>
+    </DialogFooter>
   </Modal>;
 }
 

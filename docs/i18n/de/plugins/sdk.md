@@ -2,7 +2,7 @@
 
 Jeder länger dauernde Vorgang muss ein Promise für das Endergebnis anbieten. Erfüllen Sie es bei Abschluss und lehnen Sie es bei Fehler oder Abbruch ab. Liefert ein Hintergrundauftrag zuerst eine Startbestätigung, bieten Sie zusätzlich eine Wartemethode mit Auftrags-ID an. Dokumentieren Sie Abbruch, wiederholtes Warten und bereits abgeschlossene Aufträge. Fortschritts-Hooks dienen der Anzeige. Agenten dürfen nicht auf wiederholte Statusabfragen angewiesen sein.
 
-Verwenden Sie `await api.Sessions.waitForCommand({request})` in einem unabhängigen Plugin-Aufruf und prüfen Sie status. Ein Arbeitsbereichsbefehl und seine Tool-Callbacks können nicht auf dessen eigene Warteschlange warten. Der Abbruch der Wartezeit beendet den Befehl nicht. Abgelaufene oder widerrufene Belege sind nicht lesbar.
+Ein eingereihter Vorgang liefert `request`. Lies in einem eigenen Plugin-Aufruf das Feld `commandStatus` des Sessions-Service-Stubs. Sammle Zustände mit `stateFlow` oder lies den aktuellen Stand mit `current()`. Wähle den Beleg nach `request` aus. Ein Arbeitsbereichsbefehl und seine Tool-Callbacks können nicht auf ihre eigene Warteschlange warten. Der Befehl läuft nach dem Schließen des Kollektors weiter.
 
 Verwende TypeScript in index.ts oder einem index.mts-Modul. Die Plugin-Entwicklungswerkzeuge kompilieren den Entwurf zum Debuggen und Signieren in JavaScript. Verwende .js oder .mjs bei relativen Importen. Die Typprüfung ist ein separater Entwicklungsschritt.
 

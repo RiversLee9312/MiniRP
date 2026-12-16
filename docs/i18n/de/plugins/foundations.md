@@ -69,6 +69,8 @@ Der Dienst deklariert Actions als Methoden mit Promise-Rückgabe und Streams als
 
 Der Host durchsucht Textliterale als Stream mit Groß-/Kleinschreibung, Kontext und Seitennavigation; sehr lange Kontextzeilen bleiben im Speicher. Regex-Suche und Ersetzung unterliegen weiterhin der Größenbegrenzung pro Ressource. Reguläre Ausdrücke verwenden JavaScript-ähnliche Syntax; Randfälle können zwischen Host und lokaler Laufzeit abweichen.
 
+Für Harness und integrierte Plugins gelten dieselben Regeln. Öffentliche C#-Actions und schreibgeschützte `SkillHook<T>`-Felder werden beim zuständigen Skill registriert. Erkennung, Bindung, Ausführung, Lesen und Abonnements verwenden diesen Vertrag mit der aktuellen Berechtigung. Abkürzungen verwenden denselben autorisierten Service-Stub. Interne Adressen oder Sonderrechte dürfen die Registrierung und Prüfung nicht umgehen.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

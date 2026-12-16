@@ -34,7 +34,7 @@ internal sealed class EngineCommand(JsonObject input)
          "retry_room_network" or "retry_copilot_readiness");
 
     internal bool ModifiesChat => Name is "message" or "resume_run" or "system_message" or "start_chat" or
-        "branch" or "save_prompt" or "save_search_mode" or "reset_world" ||
+        "branch" ||
         Name == "select_chat" && input.GetString("id").Length == 0;
 
     internal bool ShowsBusy(bool ensemble) => Name is "select_chat" or "create_preset" or "delete_chat" or "delete_preset" or "rename" ||
@@ -49,7 +49,7 @@ internal sealed class EngineCommand(JsonObject input)
          "message" or "system_message" or "resume_run" or "select_ensemble_chat" or "open_ensemble_dm" or
          "show_copilot" or "copilot_input" or "copilot_history" or "answer_room_question" or "set_room_paused" or
          "retry_room_network" or "retry_copilot_readiness" or "rename" or "set_chat_avatar" or "rename_ensemble_chat" or "generate_title" or
-         "save_prompt" or "save_search_mode" or "reset_world" or "set_ensemble_presence" or "resume_preset_interview");
+         "set_ensemble_presence" or "resume_preset_interview");
 
     internal bool ActivatesWebScope => Name is not ("home" or "select_chat" or "start_chat" or "create_preset" or "archive_import");
 

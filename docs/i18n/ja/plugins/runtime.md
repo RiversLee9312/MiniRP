@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | ZIP 内の UTF-8 入口パス。`.js` は最大 2 MiB の単一スクリプト。`.mjs` は ES モジュール入口で、パッケージ内の `.js` と `.mjs` の合計は最大 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | HTTP を使う場合は `https://example.com` など正確な HTTP(S) オリジンを列挙します。パス、ワイルドカード、自動リダイレクトは許可対象外です。 |
-| `actions` | `handlers` は Hook ID と JS のエクスポート名を対応させ、`events` はイベントソース ID を宣言し、`subscriptions` はイベントソース URL を自パッケージの Action を示す `{service, method}` に対応させます。 |
-| `hooks` | ホストイベント名から自パッケージの Hook URL へのマッピング。 |
+| `actions` | `services` は Skill が公開する型付きサービスを登録します。`subscriptions` は Hook の購読 URL を自パッケージの Action を示す `{service, method}` に対応させます。旧マニフェストでは `handlers` はハンドラーのバインド、`events` はイベントソースの宣言です。 |
+| `hooks` | 旧形式のホストイベントハンドラーのバインド。Skill の Hook は所有するサービスの Stub 上のフィールドから読み取ります。 |
 | `roomLoading` | 任意。群像劇の各人物の準備進捗の上限。 |
 | `assets` | リソース宣言の配列。Assets を参照。 |
 | `skills` | エージェントのスキル宣言の配列。Skills を参照。 |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | 設定ノードの配列。 |
 | `i18n` | 任意。宣言済みの翻訳可能なテキストを言語別に上書きします。 |
 
-ホストはローカルハンドラーを `handlers[exportName](event, api)` として呼び出します。ハンドラーは Promise を返せます。`actions.handlers` はパッケージ内の Hook ID を JS エクスポートに対応付けます。これはホストイベントのローカルコールバック、添付ファイルや動的 Asset のローカル処理に使います。静的な購読は受信パッケージの Skill が公開する型付き Action を呼び出します。公開 Skill Hook は型付きサービスの読み取り専用イベントフィールドです。[プラグインと Skill](foundations.md)を参照してください。
+ホストはローカルコールバックを `handlers[exportName](event, api)` として呼び出します。コールバックは Promise を返せます。ローカル登録には添付ファイルや動的 Asset のハンドラーが含まれます。静的な購読では受信側パッケージの Skill が公開する型付き Action を呼び出します。
 
-`actions.handlers` のキーは URL 内の Hook ID（例：`show-count`）、値は `globalThis.handlers` の JS 名（例：`showCount`）です。JS 名には ASCII 英数字、`_`、`$` が使え、64 文字までです。ホスト API が必要なハンドラーは第 2 引数で `api` を受け取り、必要に応じて他のモジュールに渡します。
+旧形式の `actions.handlers` では、`show-count` などの ID を `globalThis.handlers` 内の JavaScript 名（例：`showCount`）に対応させます。名前は ASCII 英数字、`_`、`$` で 64 文字までです。ハンドラーの第 2 引数は `api` です。型付きサービスと Hook フィールドは[プラグインと Skill](foundations.md)を参照してください。
 
 モジュールは isolate ごとにパッケージ内パスから読み込み、一つのファイルは一度だけ評価します。入口が `globalThis.handlers` にコールバックを登録します。静的な `import` と `export` を使い、`./` または `../` で同じ署名パッケージ内の `.js` または `.mjs` を参照します。拡張子と大文字小文字を保持します。外部依存はローカルで出力にバンドルできます。トップレベルは同期初期化に使い、非同期ホスト API はコールバック内で呼びます。[複数ファイルの JavaScript](getting-started.md#topic-4)を参照してください。
 

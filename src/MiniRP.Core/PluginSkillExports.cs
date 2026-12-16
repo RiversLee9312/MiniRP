@@ -29,6 +29,30 @@ internal static class PluginSkillExports
         internal string ServiceUrl => Skill.GetString("service");
         internal string Text(PluginPackage package, string field, string? locale, string fallback = "") =>
             package.Localization?.Text(Skill, field, locale) ?? Skill.GetString(field, fallback);
+        internal string Documentation => Skill.GetString("documentation");
+        internal JsonObject DescribeAction(PluginPackage package, string name)
+        {
+            var method = Methods.GetObject(name).DeepClone().AsObject();
+            method["name"] = name;
+            method["description"] = package.MemberDescription(Documentation, name, method);
+            return method;
+        }
+
+        internal IEnumerable<JsonObject> DescribeHooks(PluginPackage package)
+        {
+            var urls = HookUrls(package.PackageName, Contract);
+            foreach (var (field, spec) in Contract.GetObject("hooks"))
+            {
+                var hook = spec!.DeepClone().AsObject();
+                var member = "event:" + field;
+                hook["name"] = member;
+                hook["kind"] = "event";
+                hook["url"] = urls[field]!.DeepClone();
+                hook["description"] = package.MemberDescription(Documentation, member, hook);
+                yield return hook;
+            }
+        }
+
         internal JsonObject Methods => Contract.GetObject("methods");
         internal JsonObject Access => Skill.GetObject("access");
         internal bool ReturnsAsset(string name) => Skill.GetArray("assetResults").Any(value => JsonValues.GetText(value) == name);
@@ -46,6 +70,13 @@ internal static class PluginSkillExports
             yield return new(skill, id, service);
         }
     }
+
+    internal static Binding[] DocumentationBindings(PluginPackage package, string path) =>
+        Bindings(package).Where(binding =>
+        {
+            var (_, id) = PluginRuntime.ParseAssetUrl(binding.Documentation);
+            return package.Assets?.GetValueOrDefault(id)?.Path == path;
+        }).ToArray();
 
     internal static JsonObject? Service(PluginPackage package, string id) =>
         package.Manifest.GetArray("skills").OfType<JsonObject>().SingleOrDefault(skill =>

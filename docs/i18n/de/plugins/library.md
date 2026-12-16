@@ -53,7 +53,7 @@ Lege den Index in einer Upgrade-Transaktion mit `store.createIndex("similarity",
 
 Ein signiertes Plugin mit `workspace.execute` kann während eines Action-Aufrufs eines Agents mit Arbeitscontainer auf diesen Container zugreifen. Die Berechtigung umfasst das gesamte Linux-Arbeitsverzeichnis und die Ausführung von Befehlen. Gewähre sie nur vertrauenswürdigen Plugins. Vorschauen, gewöhnliche Hintergrundbenachrichtigungen und Sitzungen ohne Arbeitscontainer können keine Befehle ausführen. Auch der ContainerURL eines privaten Plugin-Speichers eignet sich nicht dafür.
 
-Der Host wählt den Arbeitsbereich für den aktuellen Aufruf. Plugins und Agenten übergeben ein Objekt mit `command` sowie optional `seconds`, `memoryMiB` und `async`. Synchrone Ergebnisse enthalten `exitCode` und `output`. Hintergrundaufträge liefern `status`, `dbKey` und `assetUrl`. Nur Dateizugriffe benötigen eine ContainerURL. Warte mit `await api.Workspace.waitShell({dbKey: job.dbKey})` in derselben Sitzung auf den Auftrag und lies anschließend den Endzustand und die URL des Ausgabe-Assets.
+Ein asynchroner Shell-Aufruf liefert `dbKey` und `assetUrl`. Lies in derselben Sitzung das Feld `shellJobs` des Workspace-Service-Stubs. Sammle Zustände mit `stateFlow` oder lies den aktuellen Stand mit `current()`. Wähle den Auftrag nach `dbKey` aus. Der Auftrag läuft nach dem Schließen des Kollektors weiter.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

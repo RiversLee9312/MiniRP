@@ -2,7 +2,7 @@ export type Json = null | boolean | number | string | Json[] | { [name: string]:
 export type JsonObject = { [name: string]: Json };
 export type PluginUrlScheme = "minirp" | "minichat";
 export type ActionURL = `minirp://actions/${string}/${string}`;
-/** A raw Hook field. current() reads the latest value without subscribing and returns undefined before the first emission.
+/** A read-only Hook field on a service Stub. current() reads the latest value and returns undefined before the first emission.
  * next() waits for a future emission. Both operations can reject if access is revoked or the invocation ends.
  */
 export interface AsyncIterable<T> {
@@ -36,6 +36,15 @@ export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterabl
     ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>
     ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };
 export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;
+export type SubagentRunHookURL = `minirp://hooks/minirp.app/run-${string}`;
+export type WorkspaceCommandUpdate = { request: string; status: "queued" | "completed" | "failed" | "cancelled" };
+export type SubagentRunUpdate = {
+    id: string; run: string; name: string;
+    status: "running" | "message" | "finished" | "failed" | "interrupted" | "cancelled" | "archived";
+    result: string;
+    /** Stable Inbox delivery ID for an ordinary message. */
+    messageId?: string;
+};
 export type EventUrl = HookUrl;
 export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;
 /** Created by the host when a file is shared with an Agent. Use the URL supplied by the host. */
@@ -137,7 +146,7 @@ export type SkillAccess = { visibility?: Visibility } & (
     { agents: Callers<LibraryAgent>; plugins?: Callers<PluginCaller> } |
     { plugins: Callers<PluginCaller>; agents?: Callers<LibraryAgent> }
 );
-export interface SkillInfo {
+export interface SkillSummary {
     name: string;
     title?: string;
     description: string;
@@ -145,7 +154,7 @@ export interface SkillInfo {
     documentation: AssetURL;
     service?: ActionURL;
 }
-export type SkillDeclaration = SkillInfo & {
+export type SkillDeclaration = SkillSummary & {
     access: SkillAccess;
     service: ActionURL;
     display?: Record<string, {title?: string; presentation?: SkillToolPresentationDeclaration}>;
@@ -153,7 +162,30 @@ export type SkillDeclaration = SkillInfo & {
     cards?: readonly string[];
     stateEntries?: readonly string[];
 };
-export interface AvailableSkill extends SkillInfo { url: SkillURL }
+export interface AvailableSkill extends SkillSummary { url: SkillURL }
+export interface ActionInfo {
+    readonly name: string;
+    readonly description: string;
+    /** The RPC input record, including required fields and variant schemas. */
+    readonly argTypes?: Readonly<JsonObject>;
+    readonly resultType?: Readonly<JsonObject>;
+    readonly signature?: string;
+}
+export interface HookInfo {
+    readonly name: string;
+    readonly description: string;
+    readonly stateType?: Readonly<JsonObject>;
+    readonly url?: HookUrl;
+}
+export interface SkillInfo extends AvailableSkill {
+    readonly actions: Readonly<Record<string, ActionInfo>>;
+    readonly hooks: Readonly<Record<string, HookInfo>>;
+    readonly stateLibrary?: AssetURL;
+    readonly catalog?: AssetURL;
+    readonly cards?: readonly string[];
+    /** SDK types referenced by signatures that use JavaScript handles or streams. */
+    readonly types?: Readonly<Record<string, string>>;
+}
 type HostSkillMap = {
     [K in Exclude<keyof MiniRPApi, "environment"> as K extends "Sessions" ? "harness" :
         K extends "Harness" | "Ripgrep" ? K :
@@ -164,8 +196,8 @@ export interface PluginSkills {
      * Visibility can change with the preset or permissions.
      */
     list(): Promise<AvailableSkill[]>;
-    /** Read the description and documentation reference for a Skill URL. Rejects if unavailable. */
-    inspect(url: SkillURL): Promise<AvailableSkill>;
+    /** Reflect the members currently available to this caller. Rejects for an unavailable Skill. */
+    inspect(url: SkillURL): Promise<SkillInfo>;
     /** Resolve a visible Skill URL to its bound API. The host checks access again on each call.
      * Await methods as Promises and consume Hook fields with stateFlow or sharedFlow.
      */
@@ -233,7 +265,7 @@ export interface ShellInput {
     seconds?: number;
     /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */
     memoryMiB?: number;
-    /** Return the running job immediately. Use waitShell with the returned dbKey. */
+    /** Return dbKey and the output Asset URL immediately. Match dbKey in the Workspace shellJobs field. */
     async?: boolean;
 }
 export interface ShellResult {
@@ -472,11 +504,9 @@ export interface ProtectedHostSkills {
      * @harnessActions
      */
     readonly Subagents: {
-        /** Start a worker from an authorized template with a name and task message.
-         * Save both id and run from the result to await this specific execution.
-         */
+        /** Start a worker from an authorized template. The receipt includes the Hook URL for its run. */
         subagentSpawn(input: { template: string; name: string; message: string }): Promise<{
-            id: string; run: string; hook: string; name: string; status: string; task: string;
+            id: string; run: string; hook: SubagentRunHookURL; name: string; status: string; task: string;
             template: string; role: string; templateName: string;
         }>;
         /** List the current preset's workers and their latest statuses. */
@@ -485,11 +515,6 @@ export interface ProtectedHostSkills {
         subagentArchive(input: { id: string }): Promise<Json>;
         /** Restore an archived worker by ID so it can be used again. */
         subagentResume(input: { id: string }): Promise<Json>;
-        /** Await the final report for the specified run, or the latest run at call time.
-         * Returns the worker ID, run ID, name, status and result. Cancelling the wait does
-         * not cancel the worker. Unknown runs reject.
-         */
-        subagentWait(input: { id: string; run?: string }): Promise<{ id: string; run: string; name: string; status: string; result: string }>;
     };
     /** @agentSkill search-full */
     readonly Research: {
@@ -550,21 +575,23 @@ export interface ChatLibraryScope {
     before?: number;
     limit?: number;
 }
-export interface CodeModeSkillInfo {
-    /** True when this active Skill exposes an RPC client through open(name). */
-    callable?: boolean;
+export interface CodeModeSkillSummary {
     name: string;
+    url: SkillURL;
     displayName: string;
     description: string;
-    url?: SkillURL;
-    symbol?: string;
+    /** Present when this active Skill exposes a client through open(url). */
+    callable?: boolean;
     documentation?: AssetURL;
-    stateLibrary?: AssetURL;
-    catalog?: AssetURL;
-    cards?: readonly string[];
     important?: string;
     service?: ActionURL;
-    instructions?: string;
+    active: boolean;
+}
+export interface CodeModeSkillInfo extends SkillInfo {
+    displayName: string;
+    callable?: boolean;
+    active: true;
+    symbol?: string;
     tools?: readonly JsonObject[];
 }
 export type WatchSource = AssetURL | HookUrl | AsyncIterable<unknown> | {key: string};
@@ -601,14 +628,19 @@ export interface CodeModeApi extends CodeModeFiles {
     /** Available after activating Workspace in a session with a Linux work container. */
     readonly Workspace?: MiniRPApi["Workspace"];
     readonly Skills: {
-        /** All visible Skills. Pass name unchanged to activateSkill. Inactive entries contain summaries only. */
-        list(): Promise<(CodeModeSkillInfo & { active: boolean })[]>;
-        /** Skills available to the current execution, including required Skills. */
-        listActive(): Promise<(CodeModeSkillInfo & { active: true })[]>;
-        inspect(id: string): Promise<CodeModeSkillInfo>;
-        open(id: "Workspace"): Promise<MiniRPApi["Workspace"]>;
-        open(id: "subagents"): Promise<ProtectedHostSkills["Subagents"]>;
-        open(id: "EnsembleManagement"): Promise<{
+        /** All visible Skills. Pass the URL to activateSkill. Inactive entries contain summaries only. */
+        list(): Promise<CodeModeSkillSummary[]>;
+        /** Compatibility shortcut for filtering list() by active. */
+        listActive(): Promise<(CodeModeSkillSummary & { active: true })[]>;
+        /** Reflect an active Skill. Short names remain accepted for existing programs. */
+        inspect(url: SkillURL | string): Promise<CodeModeSkillInfo>;
+        open(id: "Workspace" | "minirp://skills/minirp.api/workspace"): Promise<MiniRPApi["Workspace"] & {
+            readonly shellJobs: AsyncIterable<ShellResult[]>;
+        }>;
+        open(id: "subagents" | "minirp://skills/minirp.base/subagents"): Promise<ProtectedHostSkills["Subagents"] & {
+            readonly runUpdates: AsyncIterable<SubagentRunUpdate[]>;
+        }>;
+        open(id: "EnsembleManagement" | "minirp://skills/minirp.api/EnsembleManagement"): Promise<{
             enableChatAgent(input: { participant: string; message?: string; waitForCompletion?: boolean }): Promise<ChatAgentLifecycleRequest>;
             disableChatAgent(input: { participant: string; waitForCompletion?: boolean }): Promise<ChatAgentLifecycleRequest>;
         }>;
@@ -668,14 +700,10 @@ export interface MiniRPApi {
     };
     readonly Workspace: {
         /** Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.
-         * Set async to return a job key immediately, then use waitShell for the result.
+         * Set async to return dbKey immediately. Read shellJobs on the Workspace service Stub and match this key.
          * seconds and memoryMiB limit the command; output may be truncated.
          */
         shell(input: ShellInput): Promise<ShellResult>;
-        /** Wait for this session's asynchronous job by dbKey. Returns its terminal status,
-         * exit code and available output or output Asset. Cancelling the wait leaves the job running.
-         */
-        waitShell(input: { dbKey: string }): Promise<ShellResult>;
     };
     readonly ContainerFS: ContainerFS;
     readonly Library: {
@@ -774,6 +802,9 @@ export interface MiniRPApi {
         sharedFlow<T>(field: AsyncIterable<T>): SharedFlow<T>;
     };
     readonly Actions: {
+        /** Bind a Skill service to its authorized Actions and read-only Hook fields. */
+        stub(url: "minirp://actions/minirp.app/workspace"): MiniRPApi["Workspace"] & { readonly shellJobs: AsyncIterable<ShellResult[]> };
+        stub(url: "minirp://actions/minirp.app/sessions"): MiniRPApi["Sessions"] & { readonly commandStatus: AsyncIterable<WorkspaceCommandUpdate[]> };
         /** Bind a Skill service URL to Promise methods and readonly Hook sources.
          * Each invocation checks the caller and contract. Use the service's declared types
          * for arguments and results. The host rejects unavailable services and invalid calls.
@@ -823,11 +854,6 @@ export interface MiniRPApi {
         revoke(args: { id: string }): Promise<void>;
     };
     readonly Sessions: {
-        /** Wait for a queued command from this plugin installation and preset. Cancelling the wait leaves the command running.
-         * A workspace command or its tool callback cannot wait on the queue. Use a separate invocation.
-         * @permission harness.write
-         */
-        waitForCommand(args: { request: string }): Promise<{ request: string; status: "completed" | "failed" | "cancelled" }>;
         /** Read the model context budget for this invocation. Returns null without a calculated
          * model context. The remaining token count excludes current usage.
          * @permission harness.read
@@ -840,12 +866,12 @@ export interface MiniRPApi {
             remainingTokens: number;
         } | null>;
         /** Queue creation and selection of a chat in the selected regular preset.
-         * Returns a request ID for waitForCommand.
+         * Match the returned request ID in the Sessions commandStatus field.
          * @permission harness.write
          */
         createChat(args?: { preset?: UUID }): Promise<Queued>;
         /** Queue creation of a room in the selected ensemble preset.
-         * Returns a request ID for waitForCommand.
+         * Match the returned request ID in the Sessions commandStatus field.
          * @permission harness.write
          */
         createRoom(args?: { preset?: UUID }): Promise<Queued>;
@@ -855,7 +881,7 @@ export interface MiniRPApi {
         createPreset(args?: { name?: string }): Promise<Queued>;
         /** Queue a message to the selected chat and Agent, requesting a model reply.
          * Supply text or authorized attachments. In ensembles, select the room and chat.
-         * The returned request can be awaited from an independent invocation.
+         * Collect the Sessions commandStatus field from an independent invocation.
          * @permission harness.write
          */
         send(args: ChatTarget & {

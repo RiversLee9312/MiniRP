@@ -278,7 +278,8 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
     var checked by rememberSaveable(plugin.id) { mutableStateOf(ArrayList(plugin.scope.presets)) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    FullSheet(stringResource(R.string.plugin_scope), onDismiss) {
+    FullSheetFrame(onDismiss) { close ->
+        SheetHeading(stringResource(R.string.plugin_scope), null, {}, close)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             item(key = "mode", contentType = "mode") {
                 Column(Modifier.selectableGroup()) {
@@ -326,26 +327,28 @@ private fun PluginScopeSheet(plugin: PluginInfo, model: ChatViewModel, onDismiss
                 pagingStatus(presets)
             }
         }
-        Button(
-            onClick = {
-                saving = true
-                scope.launch {
-                    try {
-                        model.plugins.setScope(plugin.id, PluginScope(mode, checked.toSet()))
-                        onDismiss()
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        model.pluginFailure(failure)
-                    } finally {
-                        saving = false
+        EditorActions {
+            TextButton(onClick = close, enabled = !saving) { Text(stringResource(R.string.cancel)) }
+            Button(
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            model.plugins.setScope(plugin.id, PluginScope(mode, checked.toSet()))
+                            close()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            model.pluginFailure(failure)
+                        } finally {
+                            saving = false
+                        }
                     }
-                }
-            },
-            enabled = !saving && (mode != PluginScopeMode.Include || checked.isNotEmpty()),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(stringResource(R.string.save))
+                },
+                enabled = !saving && (mode != PluginScopeMode.Include || checked.isNotEmpty()),
+            ) {
+                Text(stringResource(R.string.save))
+            }
         }
     }
 }

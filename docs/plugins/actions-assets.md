@@ -10,17 +10,16 @@
 
 ## Hooks
 
-服务在 Stub 上提供只读的流字段。字段的地址是 `minirp://hooks/<packageName>/<id>`。静态订阅在 `actions.subscriptions` 中绑定本包声明的 Action。宿主校验导出该字段的 Skill 和接收方的权限。旧地址可匹配同一事件源，旧插件需要先迁移。
+先用服务的 ActionURL 取得 Stub，再从 Stub 上取只读 Hook 字段。例如 `api.Actions.stub(service).ready`。`minirp://hooks/<packageName>/<id>` 是字段的订阅地址。静态订阅在 `actions.subscriptions` 中绑定本包声明的 Action。宿主校验导出字段的 Skill 和接收方权限。Harness 自己也使用这套注册与绑定。
 
 | API | 参数与结果 |
 | --- | --- |
-| `api.Actions.stub(url)` | 获取服务的 Stub。方法返回 Promise，流字段支持 `current()` 查看和 `next()` 等待。 |
+| `api.Actions.stub(service)` | 传服务的 ActionURL。Stub 的方法返回 Promise，Hook 字段支持 `current()` 和 `next()`。 |
 | `api.Hooks.source<T>(url)` | 为服务所有者提供只写字段。调用 `await source.ready.emit(value)` 发送新值。 |
 | `api.Hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
 | `api.Hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
 | `api.Actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{assetUrl, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
 | `assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
-| 平台 Action | 内置设置可打开 `minirp://hooks/minirp.app/language`、`providers`、`models`、`plugins`，由客户端路由。 |
 
 发布通知的 Promise 只确认入队。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
 

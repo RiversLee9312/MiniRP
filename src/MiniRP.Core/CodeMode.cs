@@ -22,17 +22,19 @@ internal static class CodeMode
     internal const string LibraryUrl = "minirp://assets/minirp.base/codemode-library";
     private static readonly Lazy<string> Interpreter = new(() => PluginCompiler.ReadBundle("MiniRP.PsychoScript.br"));
     private static readonly Lazy<string> Bootstrap = new(() => "const __minirpPatchSource = " +
-        JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js"))) + ";\n" +
+        JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.Binary.js") + "\n" + PluginRuntime.Resource("MiniRP.Patch.js") + "\n" +
+            PluginRuntime.Resource("MiniRP.SkillClient.js"))) + ";\n" +
         "const __minirpLibrarySource = " + JsonValues.Serialize(JsonValue.Create(PluginRuntime.Resource("MiniRP.Library.js"))) + ";\n" +
         // Only generator-validated identifiers become source. A plugin name, URL or
         // localized string can never add a property to this trusted namespace.
         PluginRuntime.Resource("MiniRP.CodeModeBootstrap.js").Replace("/* native skill bindings */",
-            string.Join("\n", NativeSkillDirectory.Entries.Where(entry => entry.Id != "OpenUI")
+            string.Join("\n", NativeSkillDirectory.Entries
                 .Select(entry => $"get {entry.Id}() {{ return __clients.{entry.Id}; }},")), StringComparison.Ordinal));
     private const string Guidance = "Run JavaScript or erasable TypeScript in PsychoScript. Use top-level await. Only return sends a value back. console.log gives no result.";
     internal const string PromptMarker = "Code Mode is active by default. Skill API references are in documentation Libraries.";
     internal const string Description = """
         Run JavaScript or erasable TypeScript in PsychoScript.
+        - Use the session memory Library proactively. When earlier work matters, get its AssetURL with api.Storage.getLibrary("memory") and search the notes store with api.Ripgrep.search({asset,stores:["notes"],pattern,limit:5}). When writable, use api.Library.openDB to save concise notes on durable preferences, decisions, corrections, and unfinished work before replying. Update existing notes when facts change.
         - Search first with api.Ripgrep.search({asset,pattern,limit:5}). Choose exactly one source key: string, blob, asset or path. Return only relevant matches.
         - Edit locally with api.Ripgrep.replace({asset,edits:[{find,replace}]}). A literal must match once unless all:true. For .library reuse the match store, key, pointer and version. Never edit SQLite bytes.
         - Plugin SDK examples can use Text.read and Assets.read. In exec use Ripgrep for text or api.Assets.open(url) for a byte stream. Close it in finally.
@@ -135,7 +137,7 @@ internal static class CodeMode
             // Model text is data for the interpreter. Only bundled code reaches the host V8 compiler.
             var payload = new JsonObject { ["skills"] = skills.DeepClone(), ["code"] = code, ["persist"] = database is not null };
             var execution = HarnessExecution.Current ?? HarnessExecution.Host();
-            payload["inactive"] = active?.InactiveSkills();
+            payload["liveSkills"] = active is not null;
             payload["executionInfo"] = execution.Describe();
             payload["callerInfo"] = (execution.Upstream ?? HarnessExecution.Host()).Describe();
             if (database?.Get(SessionKey) is { } previous)
@@ -201,7 +203,12 @@ internal static class CodeMode
                     try
                     {
                         if (call?["args"] is not JsonObject arguments) throw new ArgumentException("Pass tool arguments as an object.");
-                        result = await invoke(skill, name, arguments, last, token);
+                        result = skill == "Skills" && active is not null ? name switch
+                        {
+                            "list" => active.ListSkills(arguments.GetBoolean("active")),
+                            "inspect" => active.InspectSkill(arguments.GetString("url")),
+                            _ => throw new ArgumentException("Unknown Skill query.")
+                        } : await invoke(skill, name, arguments, last, token);
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {

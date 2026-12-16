@@ -18,6 +18,8 @@ Write plugins in TypeScript and compile them to JavaScript for publication. In C
 
 Every public capability is exported through a Skill. Plugins can register internal handlers and event sources. Another plugin can call or subscribe only if it passes the exporting Skill's access check. Knowing the URL grants no access by itself.
 
+Harness and built-in plugins follow the same contract. Register public C# Actions and read-only `SkillHook<T>` fields through their owning Skill. Discovery, binding, dispatch, reads and subscriptions must use that registered contract and recheck the current caller's access. Internal addresses, custom dispatch paths and privileged shortcuts must never bypass registration or authorization. A shortcut must use the same authorized service Stub.
+
 ## Declare a Skill for plugin callers
 
 Edit the `root` record in the `manifest` store of `manifest.library`. The fragment below omits the plugin's identity and entry point. The sample package is `example.reports`.
@@ -89,6 +91,8 @@ await output.ready.emit({ line: "Handover complete" })
 ```
 
 The consuming plugin gets the same Stub through `api.Actions.stub<Reports>(service)` or `await api.Skills.open<Reports>(skill.url)`. Use `async` and `await` to handle Action results and errors.
+
+Read a Hook through its field on that Stub, such as `reports.ready`. Pass the field to a Flow adapter or call `current()` or `next()` on it. Hook URLs identify subscription and documentation targets. For a background task, match the receipt's task ID in the owning Skill's status field.
 
 ```ts
 const reports = api.Actions.stub<Reports>(service)

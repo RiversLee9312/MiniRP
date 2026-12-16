@@ -128,9 +128,6 @@ internal fun LazyListScope.declaredSettingsRows(
             item(setting.listKey, contentType = setting.type) {
                 SettingItem(setting, state, model, onPage, onLink, index, visible.size)
             }
-            if (setting.plugin == "base" && setting.binding == "professional_mode") {
-                item("reading-speed") { ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed) }
-            }
         }
     }
 }
@@ -156,6 +153,9 @@ private fun SettingItem(
             else -> setting.value
         }
     when (setting.type) {
+        "slider" -> if (setting.plugin == "base" && setting.binding == "reading_speed") {
+            ReadingSpeedSetting(state.readingSpeed, model::changeReadingSpeed)
+        }
         "license-text" -> androidx.compose.foundation.text.selection.SelectionContainer {
             Text(setting.markdown, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
         }

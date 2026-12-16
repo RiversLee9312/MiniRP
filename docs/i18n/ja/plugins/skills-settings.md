@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+モデルツールの `names` 配列には `api.Skills.list()` の URL を指定します。プラグインのハンドラーは呼び出し時に渡された `api` を使い、許可された Skill を直接 `api.Skills.open(url)` で開きます。どちらの環境でも `api.Skills.inspect(url)` はアクセス可能な Action と Hook を名前ごとに返します。Action は引数と結果、Hook は状態の型と購読 URL を記述します。Hook を読むには、バインド済み Stub のフィールドに対して `current()` や `next()` または Flow アダプターを使います。共有文書には呼び出し元が読めるメンバーが含まれます。
+
+Harness と組み込みプラグインも、公開 Action と Hook を所有する Skill で登録してバインドします。検出、文書、バインド、実行、購読では同じ登録済みの契約を使います。ホストのショートカットも同じ認可済みバインドを使います。[プラグインと Skill](foundations.md)を参照してください。
+
 <a id="skill-description"></a>
 
 既定で有効な Skill の `description` は、最初のモデルリクエストからシステムプロンプトに含まれます。有効化されていない Skill も、利用可能なら概要が表示されます。個別のツール `activateSkill` で有効にすると、次のモデルリクエストから呼び出せます。
@@ -107,7 +115,7 @@ Android とデスクトップは HarnessCore 組み込みの同じ `minirp.base`
 | `boolean` | `default` は真偽値で、スイッチを表示します。 |
 | `choice` | `options:[{value,title}]`、項目数は 1～20。`default` で既定値を指定できます。 |
 | `text` | `default` は文字列、`multiline:true` で複数行にできます。最大 16000 文字。 |
-| `link` | `url` は Actions Hook URL。クリックすると Action を配信します。 |
+| `link` | `url` はプラグインが宣言した設定操作のハンドラーを指します。クリックするとクライアントが操作を送信します。 |
 | `markdown` | `content` には MIME 型 `text/markdown` の Asset ID を指定します。`markdown` にインラインテキストも指定できます。Android の読み込み上限は 256 KiB。 |
 | `openui` | `assetUrl` は自パッケージが宣言した `text/plain` Asset を指します。静的・動的リソースを読み込み、一覧内に OpenUI を描画します。マニフェストが保持するのはリソースのアドレスのみです。 |
 

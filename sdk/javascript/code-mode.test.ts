@@ -4,10 +4,13 @@ declare const api: CodeModeApi;
 declare const plugin: MiniRPApi;
 declare const service: ActionURL;
 const workers = await api.Skills.open("subagents");
-const { id, run } = await workers.subagentSpawn({ template: "minirp://assets/minirp.base/agent-plugin", name: "Test", message: "Check the draft." });
-const report: string = (await workers.subagentWait({ id, run })).result;
-// @ts-expect-error a run alone cannot select a worker
-await workers.subagentWait({ run });
+const { run } = await workers.subagentSpawn({ template: "minirp://assets/minirp.base/agent-plugin", name: "Test", message: "Check the draft." });
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+    const update = updates.find(item => item.run === run);
+    if (!update) continue;
+    const text: string = update.result;
+    if (update.status !== "running" && update.status !== "message") break;
+}
 const room = await api.Storage.getLibrary("chats", { chat: "current", before: 4, limit: 2 });
 const notes = await api.Storage.getLibrary("memory");
 const db = await api.Library.openDB(notes);
@@ -49,7 +52,15 @@ const client = api.Actions.stub<{ readonly tick: AsyncIterable<number> }>(servic
 await api.Hooks.watch(client.tick);
 await api.Hooks.stateFlow(client.tick).current();
 await api.Hooks.unwatch(client.tick);
-for (const skill of await api.Skills.list()) await api.Skills.inspect(skill.name);
+for (const skill of await api.Skills.list()) if (skill.active) {
+    const member = (await api.Skills.inspect(skill.url)).actions.search;
+    member?.argTypes;
+}
+const catalog = await plugin.Skills.list();
+if (catalog[0]) {
+    const reflected = await plugin.Skills.inspect(catalog[0].url);
+    reflected.hooks.changed?.stateType;
+}
 // @ts-expect-error The Agent does not receive cross-session plugin projections.
 api.Storage.getLibrary("sessions", { view: "presets" });
 // @ts-expect-error A plugin cannot request an Agent's private notes.

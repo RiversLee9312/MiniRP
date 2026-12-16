@@ -6,7 +6,7 @@
 
 每个需要时间的操作都必须提供等待最终结果的 Promise。默认在完成时兑现，失败或取消时拒绝。后台操作若先返回回执，必须同时提供凭任务 ID 等待结果的方法，说明如何取消、重复等待和处理已结束的任务。进度 Hook 只用于展示进度。不要让 Agent 反复查询状态。
 
-在独立插件调用中用 `await api.Sessions.waitForCommand({request})` 等待队列命令。检查返回的 status。工作区命令不能等待自己的队列。取消等待不会撤销命令，过期或撤权后无法再读回执。
+排队操作返回 `request`。在独立插件调用中，从 Sessions 服务 Stub 读取 `commandStatus` 字段。用 `stateFlow` 收集命令快照，或用 `current()` 查看最近状态，再按 `request` 找到回执。工作区命令及其工具回调不能等待自身队列。关闭读取器后命令继续执行。
 
 在 `index.ts` 或 `index.mts` 模块中使用 TypeScript。插件开发工具会在调试和签名时把草稿编译成 JavaScript。相对导入使用 `.js` 或 `.mjs` 扩展名。类型检查是独立的开发步骤。
 

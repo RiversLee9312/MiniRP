@@ -194,7 +194,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   })), [preset, run]);
   const chooseFiles = (files) => run(() => addFiles(files, pluginTypes, attachmentType));
   const roomPaused = workspace.roomPause?.room === chat && workspace.roomPause.paused;
-  const upgradeAvailable = Boolean(workspace.presetUpgrade || workspace.pluginUpgrade);
+  const upgradeAvailable = Boolean(workspace.presetUpgrade);
   const upgradeRequest = useRef(null);
   function upgradePreset(event) {
     const request = crypto.randomUUID();
@@ -265,12 +265,6 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   }) : null;
   const closeDialog = () => setDialog(null);
   const show = (type) => setDialog({ type });
-  const editPrompt = () => setDialog({
-    type: "text", title: t("system_prompt"), label: "system_prompt", multiline: true,
-    value: config.agentTemplateAssets?.[config.agentTemplates?.[role]]?.instructions ?? config[role + "_agent"]?.system_prompt,
-    submit: (text) => send("save_prompt", context({ text, agent: role })),
-    returnTo: "contextSettings",
-  });
   const pluginTypes = pluginAttachmentTypes(workspace.plugins, preset);
   const home = role === "chat" && !chat && !workspace.panes[pane].length;
   const requiresStart = home && (workspace.presetUpgrade || roomPreset || config.copilot?.enabled || Boolean(config.chat_agent?.greeting_system_message?.trim()));
@@ -280,11 +274,9 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
   const joinChat = !roomQuestion && presenceScene && !presenceScene.player_joined;
   const canExportTranscript = role === "preset" || Boolean(chat && !loadedEnsemble);
   const canShareRoom = ensembleRoom && (!conversation || camera);
-  const contextSettingsTitle = role === "chat" ? t("system_prompt") + " · " + t("agentic_search")
-    : t("settings") + " · " + t("world");
   const { roomActions, conversationActions, toolbarActions } = buildWorkspaceMenus({
     t, config, exportType, confirmDelete, canShareRoom, setDialog, chat, role, setRole, home, openPreset, navigationBusy,
-    editChat, contextSettingsTitle, prepareUpgrade,
+    editChat, prepareUpgrade,
     ensembleRoom, conversation, preset, canExportTranscript, presenceScene, presenceUpdating, show, roomPaused, run, context,
     copilotInput, professionalMode, privateChat, subagents, transcriptKey, privateParticipant,
     setPresence, settings, showDetails: () => openDetails(conversationScope(scope, ensembleRoom, camera)),
@@ -335,11 +327,10 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
     <Surface>{link && <Modal title={t("open_menu")} close={() => setLink("")} t={t}>
       <a href={link} target="_blank" rel="noreferrer" onClick={() => setLink("")}>{link}</a>
     </Modal>}</Surface>
-    <WorkspaceDialogs {...{ dialog, workspace, settings, preferences, locale, t, theme, dark, run, closeDialog, setDialog, show,
+    <WorkspaceDialogs {...{ dialog, workspace, settings, preferences, locale, t, theme, dark, run, closeDialog, setDialog,
       conversation, presenceScene, setPresence, transcriptKey, pane, canExportTranscript, runExport, history, scope,
       addHistory, busy, onError, preset, chat, moreButton, privateParticipant, thinking, openScene, canShareRoom,
-      exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, contextSettingsTitle,
-      editPrompt, config, context, role, confirmDelete }} />
+      exportType, copilotInput, loadedEnsemble, branch, subscribeModelHelp, savePreferences, saveSettings, config, confirmDelete }} />
     {Object.values(workspace.interactions).map((item) => <WorkspaceInteraction key={item.id} {...{ item, t, run, theme, dark }} />)}
     <Surface>{ensembleRoom && workspace.roomNetwork && <RoomNetworkRecovery state={workspace.roomNetwork}
       retry={retryNetwork} leave={() => select("home", { preset })} t={t} />}</Surface>

@@ -2,6 +2,7 @@ package com.minirp.app
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.SnackbarDuration
@@ -16,9 +17,11 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -66,31 +69,16 @@ class BottomBarsDeviceTest {
     private fun input() = compose.onNodeWithTag("composer")
     private fun snapshot(name: String) = compose.onRoot().captureBottomBar(name)
 
-    private fun assertAboveKeyboard(tag: String, expectedGapDp: Int) {
-        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
-        val decor = (node.root as ViewRootForTest).view
-        compose.waitUntil(8_000) {
-            val ime = ViewCompat.getRootWindowInsets(decor)
-            ime?.isVisible(WindowInsetsCompat.Type.ime()) == true && ime.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0
-        }
-        compose.waitForIdle()
-        val ime = checkNotNull(ViewCompat.getRootWindowInsets(decor)).getInsets(WindowInsetsCompat.Type.ime()).bottom
-        val keyboardTop = compose.activity.windowManager.currentWindowMetrics.bounds.height() - ime
-        val windowTop = IntArray(2).also { coords -> compose.runOnIdle { decor.getLocationOnScreen(coords) } }[1]
-        val gap = keyboardTop - windowTop - bounds(tag).bottom
-        val expected = with(compose.density) { expectedGapDp.dp.toPx() }
-        assertTrue("$tag must sit $expected px above the IME, actual gap: $gap px", kotlin.math.abs(gap - expected) <= 2f)
-    }
-
-    private fun assertComposerLayout(withModels: Boolean = true) {
+    private fun assertComposerLayout(withModels: Boolean = true, allowInlineActions: Boolean = false) {
         val card = bounds("composer-card")
         val field = bounds("composer")
         val actions = bounds("composer-actions")
         val send = bounds("send")
-        assertTrue("Message field must be above the action row: $field / $actions", field.bottom <= actions.top + 1)
+        assertTrue("The message field and action row must stay separate: $field / $actions",
+            field.bottom <= actions.top + 1 || allowInlineActions && !field.overlaps(actions))
         assertTrue("Send button must remain inside the card: $send / $card",
             send.left >= card.left && send.right <= card.right && send.bottom <= card.bottom)
-        assertTrue("Message field must have a usable height", field.height >= with(compose.density) { 40.dp.toPx() })
+        assertTrue("Message field must have a usable height: $field", field.height >= with(compose.density) { 40.dp.toPx() })
         if (withModels) {
             val models = bounds("agent-models")
             assertTrue("Model pickers must not overlap the input field", models.top >= field.bottom - 1)
@@ -217,16 +205,19 @@ class BottomBarsDeviceTest {
             CopilotChoice("选项 $it", "沿着街道寻找线索。")
         })
         var state by mutableStateOf(chat.copy(copilot = CopilotState(enabled = true)))
+        var direction by mutableStateOf(LayoutDirection.Ltr)
         compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme(darkTheme = true) {
-                PageScaffold(
-                    topBar = { ChatToolbar(state, {}, {}, {}) },
-                    snackbarHost = {},
-                    drawBehindNavigation = true,
-                ) {
-                    AgentConversation(state, AgentRole.Chat, Modifier.fillMaxSize(), {}, { true }, {},
-                        onCopilotAnswer = { _, _, _ -> true })
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    PageScaffold(
+                        topBar = { ChatToolbar(state, {}, {}, {}) },
+                        snackbarHost = {},
+                        drawBehindNavigation = true,
+                    ) {
+                        AgentConversation(state, AgentRole.Chat, Modifier.fillMaxSize(), {}, { true }, {},
+                            onCopilotAnswer = { _, _, _ -> true })
+                    }
                 }
             }
         }
@@ -247,22 +238,37 @@ class BottomBarsDeviceTest {
         assertComposerLayout(withModels = false)
         assertCenteredActivity()
         fun assertQuestionInsideCard() {
-            val panel = bounds("copilot-question")
-            assertTrue("Choices must stay inside the card and above its message field",
-                panel.top >= bounds("composer-card").top && panel.bottom <= bounds("composer").top + 1)
+            val panel = compose.onNodeWithTag("copilot-question").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val card = bounds("composer-card")
+            assertTrue("Choices must stay inside the card and clear of its message field",
+                panel.top >= card.top && panel.bottom <= card.bottom && !panel.overlaps(bounds("composer")))
         }
         assertQuestionInsideCard()
         snapshot("copilot-single-question")
+        val baseline = bounds("composer-card").bottom
         input().performClick()
         val decor = compose.activity.window.decorView
-        compose.waitUntil(8_000) {
-            ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val ime = WindowInsetsCompat.Type.ime()
+        val draft = (1..18).joinToString("\n") { "新线索 $it" }
+        compose.assertComposerAboveIme(compose.activity, "Copilot answer")
+        input().performTextReplacement(draft)
+        for (next in LayoutDirection.entries) {
+            compose.runOnIdle { direction = next }
+            compose.assertComposerAboveIme(compose.activity, "Copilot answer $next")
+            assertComposerLayout(withModels = false, allowInlineActions = true)
+            assertQuestionInsideCard()
+            input().assertIsFocused().assertTextContains(draft)
+            compose.onNodeWithTag("send").assertIsDisplayed().assertIsEnabled()
+            if (next == LayoutDirection.Ltr) snapshot("copilot-keyboard-long-answer")
         }
-        input().performTextReplacement((1..18).joinToString("\n") { "新线索 $it" })
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(8_000) {
+            ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == false &&
+                kotlin.math.abs(bounds("composer-card").bottom - baseline) <= 2f
+        }
         assertComposerLayout(withModels = false)
-        assertAboveKeyboard("composer-card", expectedGapDp = 8)
         assertQuestionInsideCard()
-        snapshot("copilot-keyboard-long-answer")
+        input().assertTextContains(draft)
     }
 
     @Test
@@ -277,7 +283,7 @@ class BottomBarsDeviceTest {
         }
         input().performClick()
         input().performTextReplacement("Editing a preset")
-        assertAboveKeyboard("composer-card", expectedGapDp = 8)
+        compose.assertComposerAboveIme(compose.activity, "preset editor")
         snapshot("preset-editor-keyboard")
     }
 
@@ -303,7 +309,7 @@ class BottomBarsDeviceTest {
         val field = compose.onNodeWithText(compose.activity.getString(R.string.copilot_answer_hint))
         field.performClick()
         field.performTextReplacement("I knock first.")
-        assertAboveKeyboard("composer-card", expectedGapDp = 8)
+        compose.assertComposerAboveIme(compose.activity, "room question")
         compose.runOnIdle { asking = false }
         compose.onNodeWithTag("draft-file").assertIsDisplayed()
     }

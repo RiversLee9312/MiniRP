@@ -16,6 +16,8 @@ Un Skill documentado expone un servicio TypeScript, incluso si solo lo usan otro
 
 Solo el propietario publica eventos. Los suscriptores asignan la URL a un manejador propio en `actions.subscriptions`. Una notificación admite hasta 16 URL de Assets con nombre. La Promise del método comunica los resultados y los errores.
 
+Vincula el Stub con la ActionURL del servicio y lee el Hook como un campo de solo lectura del Stub. La URL del Hook identifica el destino de la suscripción. Harness y los plugins integrados se registran y vinculan del mismo modo. El consumidor vincula su propia Action tipada en `actions.subscriptions`.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

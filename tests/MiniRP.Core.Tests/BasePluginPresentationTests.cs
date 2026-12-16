@@ -7,7 +7,7 @@ namespace MiniRP.Core.Tests;
 public sealed class BasePluginPresentationTests
 {
     [TestMethod]
-    public async Task CodeModeReadsThePackagedSubagentActionAndCompletionHookGuides()
+    public async Task CodeModeReadsThePackagedSubagentRunHookGuideAndReflection()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -21,27 +21,32 @@ public sealed class BasePluginPresentationTests
                 new() { ["names"] = new JsonArray("subagents") });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-                const {documentation} = await api.Skills.inspect("subagents");
+                const {documentation, hooks, actions} = await api.Skills.inspect("subagents");
                 const db = await api.Library.openDB(documentation);
                 try {
                   const root = await db.get("documentation", "root");
-                  const action = await db.get("methods", "subagentWait");
-                  const hook = await db.get("methods", "event:runCompleted");
-                  return {instructions:root.instructions, usage:action.usage, hook};
+                  const hook = await db.get("methods", "event:runUpdates");
+                  const {usage, ...reference} = hook;
+                  return {collect:root.instructions.includes("api.Hooks.stateFlow"), field:usage.includes("workers.runUpdates"),
+                    hook:reference, reflected:hooks.runUpdates, actions:Object.keys(actions)};
                 } finally { await db.close(); }
                 """ });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             var message = JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
                 .Last(item => item.GetString("role") == "tool");
             var guide = JsonValues.ParseObject(message.GetString("content"));
-            StringAssert.Contains(guide.GetString("instructions"), "await subagentWait");
-            StringAssert.Contains(guide.GetString("usage"), "await workers.subagentWait");
-            var completion = guide.GetObject("hook");
-            Assert.AreEqual("event", completion.GetString("kind"));
-            Assert.AreEqual("minirp://hooks/minirp.app/run-{run}", completion.GetString("urlPattern"));
-            StringAssert.Contains(completion.GetString("usage"), "api.Communications.watch");
-            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "event:runCompleted"));
-            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes a completion Hook.");
+            Assert.IsTrue(guide.GetBoolean("collect"));
+            Assert.IsTrue(guide.GetBoolean("field"));
+            var hook = guide.GetObject("hook");
+            Assert.AreEqual("event", hook.GetString("kind"));
+            Assert.AreEqual(SubagentRunSkill.Contract.Url("runUpdates"), hook.GetString("url"));
+            var reflected = guide.GetObject("reflected");
+            Assert.AreEqual(hook.GetString("url"), reflected.GetString("url"));
+            Assert.AreEqual(hook.GetString("description"), reflected.GetString("description"));
+            Assert.IsTrue(JsonNode.DeepEquals(hook["data"], reflected["stateType"]));
+            CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "subagentWait");
+            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "event:runUpdates"));
+            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes the run Hook.");
             await ExtensionTestFixtures.Until(engine, "completed", scripts);
         }
         finally { root.Delete(true); }

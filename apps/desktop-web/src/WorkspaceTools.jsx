@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
 import { assetUrl, download, request, send, upload } from "./api.js";
-import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, Select, SettingToggle, Surface } from "./ui.jsx";
+import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface } from "./ui.jsx";
 import "./workspace-tools.css";
 
 function ToolPane({ title, children }) {
@@ -126,6 +126,7 @@ export function PluginSetting({ item, settings }) {
   const keys = { id: item.plugin, key: item.key };
   const save = binding ? binding.set : (value) => update(keys, value);
   const leading = <SettingLeadingIcon {...settingIcon(item, preset)} />;
+  if (item.plugin === "base" && binding?.render) return binding.render();
   switch (item.type) {
     case "group":
       return <fieldset className="workspace-plugin-group"><legend><span className="setting-field-label">{leading}{title}</span></legend>
@@ -184,11 +185,12 @@ const permissionIds = new Set(["db", "harness.read", "harness.write", "http", "m
 const permissionLabel = (permission, t) => permissionIds.has(permission)
   ? t("permission_" + permission.replace(".", "_")) : permission;
 
-function PluginScopeEditor({ initial, presets, t, disabled, save }) {
+function PluginScopeEditor({ initial, presets, t, disabled, save, cancel }) {
+  const form = useId();
   const [mode, setMode] = useState(initial.mode);
   const [chosen, setChosen] = useState(initial.presets);
   const toggle = (id, checked) => setChosen((previous) => checked ? [...previous, id] : previous.filter((value) => value !== id));
-  return <form className="workspace-tool-pane" onSubmit={(event) => {
+  return <form id={form} className="workspace-tool-pane" onSubmit={(event) => {
     event.preventDefault();
     save({ mode, presets: mode === "global" ? [] : chosen });
   }}>
@@ -207,9 +209,7 @@ function PluginScopeEditor({ initial, presets, t, disabled, save }) {
         </label>)}
       </div>
     </fieldset>}
-    <footer className="settings-save">
-      <button type="submit" className="filled" disabled={disabled || mode === "include" && chosen.length === 0}>{t("save")}</button>
-    </footer>
+    <SaveBar t={t} form={form} cancel={cancel} saving={disabled} changed={mode !== "include" || chosen.length > 0} />
   </form>;
 }
 
@@ -390,8 +390,9 @@ export function Plugins({ workspace, locale, t, close }) {
   return <Modal title={title} close={close} back={back} t={t} className="settings-modal workspace-tools"
     pageKey={pane} pageDirection={direction}>
     <ToolPane key={pane} title={title}>
+      {!plugin && workspace.pluginUpgrade && <p role="status">{t("plugin_upgrade_detail")}</p>}
       {problem && !confirm && <p className="setting-error" role="alert">{problem}</p>}
-      {editingScope ? <PluginScopeEditor initial={plugin.scope || globalScope} presets={workspace.presets} {...{ t, disabled }}
+      {editingScope ? <PluginScopeEditor cancel={back} initial={plugin.scope || globalScope} presets={workspace.presets} {...{ t, disabled }}
         save={(scope) => work(async () => {
           await send("plugin_scope", { id: plugin.id, scope });
           setDirection("back");

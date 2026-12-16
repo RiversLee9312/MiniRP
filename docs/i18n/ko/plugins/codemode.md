@@ -8,15 +8,21 @@ Code Mode는 PsychoScript 안에서 실행됩니다. 브라우저 DOM, Node.js �
 
 `exec` 본문에는 JavaScript 또는 타입 구문을 제거하면 JavaScript가 되는 TypeScript를 씁니다. 최상위 `await`로 Promise를 기다리고 `return`으로 결과를 반환하세요. `console.log`만 쓰면 유용한 결과가 반환되지 않습니다. 타입 표기로는 입력을 검증할 수 없습니다. 호출 사이에 값을 재사용하고, 반환 전에 사용 중인 리소스를 닫으세요.
 
-같은 `exec`에서 `return await`로 기다리세요. 독립적인 작업은 `Promise.all`로 함께 기다릴 수 있습니다. PresetAgent는 `subagents` 활성화 후 시작 시 받은 `id`와 `run`으로 특정 실행을 기다립니다. 목록을 반복 조회하지 말고 반환된 `status`와 `result`를 확인하세요.
+같은 `exec`에서 `return await`로 기다리세요. 독립적인 작업은 `Promise.all`로 함께 기다릴 수 있습니다. PresetAgent는 `subagents`를 활성화한 뒤 서비스의 Hook으로 최종 보고서를 기다릴 수 있습니다.
+
+`subagentSpawn`은 `run`을 반환합니다. `api.Hooks.stateFlow`로 `workers.runUpdates` 읽기 전용 필드를 수집하고 실행 ID로 필터링하세요. 최신 상태는 `workers.runUpdates.current()`로 읽을 수 있습니다.
 
 ```js
-const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const workers = await api.Skills.open("minirp://skills/minirp.base/subagents")
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+const terminal = ["finished", "failed", "interrupted", "cancelled", "archived"]
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && terminal.includes(item.status))
+  if (update) return update
+}
 ```
 
 ## Skill을 찾고 API 읽기
@@ -24,26 +30,26 @@ return await workers.subagentWait({ id, run })
 할 일과 활성 기능을 이미 알고 있다면 바로 작업을 시작하세요. 기능을 찾아야 할 때는 `exec`에서 다음 중 하나를 사용합니다.
 
 ```js
-return (await api.Skills.list()).map(s => [s.name, s.active, s.description])
+return (await api.Skills.list()).map(s => [s.url, s.active, s.description])
 ```
 
 ```js
 return (await api.Skills.listActive()).filter(s => s.callable).map(s => s.name)
 ```
 
-`inspect(name)`에는 이름을 명시하세요. `callable: true`인 서비스만 엽니다. 모델 도구와 문서만 제공하는 Skill에는 RPC 클라이언트가 없습니다.
+`list()`가 반환하는 `url`을 `inspect(url)`에 전달합니다. 접근 가능한 `actions`와 `hooks`가 camelCase 멤버 이름으로 색인된 레코드로 반환됩니다. `callable: true`인 서비스는 `open(url)`로 엽니다. 기존 프로그램은 정확한 짧은 이름도 계속 사용할 수 있습니다.
 
-비활성 Skill의 정확한 `name`을 별도의 모델 도구 `activateSkill`에 전달합니다. 예를 들어 `{"names":["library"]}`를 전달한 후 다음 호출에서 사용하세요. 활성화 결과에는 요약과 문서 참조가 들어 있습니다. 접근 권한은 별도로 부여됩니다.
+비활성 Skill의 URL을 별도의 모델 도구 `activateSkill`에 전달합니다. 예를 들어 `{"names":["minirp://skills/minirp.base/library"]}`를 사용합니다. 활성화 결과에 요약과 문서 참조가 들어 있으며, 다음 모델 요청부터 기존 권한으로 사용할 수 있습니다.
 
 ```js
-const info = await api.Skills.inspect("library")
+const info = await api.Skills.inspect("minirp://skills/minirp.base/library")
 const db = await api.Library.openDB(info.documentation)
 try {
   return await db.get("documentation", "root")
 } finally { await db.close() }
 ```
 
-메서드 시그니처는 `methods` 스토어에서 메서드 이름으로 찾습니다. 호출할 수 있는 Skill은 `const service = await api.Skills.open(id)`로 열고 `await service[method](args)`로 Action을 호출합니다. 기본 제공 기능에는 문서에 나온 직접 API를 사용하세요. Skill ID와 JavaScript 속성의 이름은 다를 수 있습니다.
+메서드 시그니처는 `methods` 스토어에서 메서드 이름으로 찾습니다. 호출할 수 있는 Skill은 `const service = await api.Skills.open(url)`로 열고 `await service[method](args)`로 Action을 호출합니다. 기본 제공 기능에는 문서에 나온 직접 API를 사용하세요. Skill ID와 JavaScript 속성의 이름은 다를 수 있습니다.
 
 ## 매뉴얼 주제 읽기
 
@@ -127,7 +133,7 @@ return hits.total ? await api.Ripgrep.search({asset, pattern: "execution", befor
 ```js
 const [assets, library] = await Promise.all([
   api.Skills.inspect("assets"),
-  api.Skills.inspect("library")
+  api.Skills.inspect("minirp://skills/minirp.base/library")
 ]);
 return [assets.documentation, library.documentation];
 ```

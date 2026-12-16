@@ -41,7 +41,8 @@ internal sealed partial class PluginRuntime
             if (!package.Has("model")) throw new UnauthorizedAccessException("Embedding requires model access.");
             return await Embed(args.GetString("text"), ct);
         }
-        if (method == "skills.list") return DiscoverSkills(package, ctx, invocation.SkillSource);
+        if (method == "skills.list") return DiscoverSkills(invocation);
+        if (method == "skills.inspect") return InspectSkill(invocation, args.GetString("url"));
         if (method is "Ripgrep.search" or "Ripgrep.replace" or "storage.plugin" or "assets.grant" or "assets.revoke" ||
             method.StartsWith("containerFS.", StringComparison.Ordinal) || method.StartsWith("library.", StringComparison.Ordinal) ||
             method.StartsWith("assets.write", StringComparison.Ordinal))
@@ -61,14 +62,13 @@ internal sealed partial class PluginRuntime
             method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
             method.StartsWith("codecs.", StringComparison.Ordinal) || method is "ffmpeg.run" or "ffprobe.run"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
-        if (method is "storage.workspace" or "workspace.shell" or "workspace.waitShell")
+        if (method is "storage.workspace" or "workspace.shell")
         {
             Require(package, "workspace.execute");
-            if (!package.Signed || invocation.Workspace is not { } workspace)
+            if (ActiveWorkspace(invocation) is not { } workspace)
                 throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
             if (method == "storage.workspace") return session.AttachWorkspace(workspace);
-            var shellAction = method == "workspace.shell" ? workspace.Shell : workspace.WaitShell;
-            return await shellAction.Execute(args, ct);
+            return await workspace.Shell.Execute(args, ct);
         }
         if (HarnessActions.ContainsKey(method))
             return await InvokeHarnessAction(package, invocation.SkillSource, method, invocation.Environment, args, ct);
@@ -149,12 +149,14 @@ internal sealed partial class PluginRuntime
         {
             RequireScope(package, ctx.GetString("preset"));
             // Recheck generated Skill documentation without rebuilding the SQLite document.
-            if (url.StartsWith(HostSkillAsset, StringComparison.Ordinal)) RequireHostReference(package, url, invocation.SkillSource);
+            if (url.StartsWith(HostSkillAsset, StringComparison.Ordinal))
+                RequireHostReference(package, url, invocation.SkillSource, ActiveWorkspace(invocation));
             else _ = ResolveAsset(url, new());
         }
 
         AssetContent ResolveAsset(string url, JsonObject options) =>
-            url.StartsWith(HostSkillAsset, StringComparison.Ordinal) ? HostSkillReference(package, url, invocation.SkillSource) : StorageSession.Owns(url)
+            url.StartsWith(HostSkillAsset, StringComparison.Ordinal)
+                ? HostSkillReference(package, url, invocation.SkillSource, ActiveWorkspace(invocation)) : StorageSession.Owns(url)
             ? session.Read(url) : invocation.OpenSuppliedAsset?.Invoke(url, options) ??
             (invocation.PresentAsset is not null
                 ? throw new UnauthorizedAccessException(

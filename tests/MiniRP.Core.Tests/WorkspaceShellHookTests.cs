@@ -7,10 +7,10 @@ using MiniRP.Desktop;
 namespace MiniRP.Core.Tests;
 
 [TestClass]
-public sealed class WorkspaceShellWaitTests
+public sealed class WorkspaceShellHookTests
 {
     [TestMethod]
-    public async Task AgentActivatesWorkspaceAndAwaitsTheFailedJobFromCodeMode()
+    public async Task AgentActivatesWorkspaceAndObservesTheFailedJobFromCodeMode()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -22,13 +22,19 @@ public sealed class WorkspaceShellWaitTests
             await ExtensionTestFixtures.Until(engine, "loaded", scripts);
             engine.Dispatch(new() { ["op"] = "message", ["text"] = "Check whether the example command can run." });
             var request = await ExtensionTestFixtures.NextModel(engine, scripts);
-            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "waitShell"));
+            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "shell"));
             ExtensionTestFixtures.ReplyTool(engine, request, AgentSkill.Turn.Activate, new() { ["names"] = new JsonArray("Workspace") });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
-            Assert.IsTrue(ExtensionTestFixtures.Offers(request, "waitShell"));
+            Assert.IsTrue(ExtensionTestFixtures.Offers(request, "shell"));
+            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "waitShell"));
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-                const job = await api.Workspace.shell({command:"printf fixture", async:true});
-                return await api.Workspace.waitShell({dbKey:job.dbKey});
+                const workspace = await api.Skills.open("minirp://skills/minirp.api/workspace");
+                await api.Hooks.watch(workspace.shellJobs);
+                const job = await workspace.shell({command:"printf fixture", async:true});
+                for await (const jobs of api.Hooks.stateFlow(workspace.shellJobs)) {
+                    const state = jobs.find(item => item.dbKey === job.dbKey && item.status !== 'running');
+                    if (state) return state;
+                }
                 """ });
             var probe = await ExtensionTestFixtures.Until(engine, "container_runtime", scripts);
             engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = probe.GetString("id"), ["result"] = new JsonObject() });
@@ -38,6 +44,7 @@ public sealed class WorkspaceShellWaitTests
             Assert.AreEqual("failed", result.GetString("status"));
             StringAssert.Contains(result.GetString("error"), "compatible MiniRP container image");
             StringAssert.StartsWith(result.GetString("dbKey"), AgentContainer.JobPrefix);
+            Assert.IsTrue(history.Any(item => item.GetString("content").Contains("Shell job completed.", StringComparison.Ordinal)));
             ExtensionTestFixtures.Reply(engine, request, "The container image is unavailable.");
             await ExtensionTestFixtures.Until(engine, "completed", scripts);
         }
@@ -45,7 +52,7 @@ public sealed class WorkspaceShellWaitTests
     }
 
     [TestMethod]
-    public async Task CancelledWaitLeavesTheJobRunningAndAnotherWaitReadsItsPersistedResult()
+    public async Task CancellingAReadLeavesTheJobRunningAndReopenedSessionsObserveItsCompletion()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -69,28 +76,60 @@ public sealed class WorkspaceShellWaitTests
                     (_, _, _, _, _) => throw new AssertFailedException());
                 var assets = new AgentAssets(runtime, db, root.FullName, () => new());
                 var container = new AgentContainer(rooms, assets, db, preset, room);
+                const string oldId = "0123456789ab";
+                var legacyKey = AgentContainer.JobPrefix + oldId;
+                db.Write(legacyKey, """{"status":"running"}""", internalWrite: true);
+                using var ownership = HarnessExecution.Agent(WorkspaceIds.New(), "chat").Enter();
                 var turn = ExtensionTestFixtures.ActivatedTurn([container.Skill("chat")], ["Workspace"]);
-                Task<JsonNode?> Run(string code, CancellationToken token) => CodeMode.Run(port, code, turn.CodeSkills(),
-                    (skill, name, args, _, ct) => turn.Invoke(name, args, ct, skill), token, turn);
+                Task<JsonNode?> Run(string code, CancellationToken token, AgentSkill.Turn? active = null)
+                {
+                    active ??= turn;
+                    return CodeMode.Run(port, code, active.CodeSkills(),
+                        (skill, name, args, _, ct) => active.Invoke(name, args, ct, skill), token, active);
+                }
 
                 var started = await Run("return await api.Workspace.shell({command:'printf fixture', async:true});", timeout.Token);
                 Assert.AreEqual("running", started.GetString("status"));
                 var key = started.GetString("dbKey");
-                var wait = $"return await api.Workspace.waitShell({{dbKey:{JsonSerializer.Serialize(key)}}});";
+                var url = AgentContainer.ShellJobsHook;
+                var observe = $$"""
+                    const {shellJobs} = await api.Skills.open('minirp://skills/minirp.api/workspace');
+                    for await (const jobs of api.Hooks.stateFlow(shellJobs)) {
+                        const result = jobs.find(job => job.dbKey === {{JsonSerializer.Serialize(key)}} && job.status !== 'running');
+                        if (result) return result;
+                    }
+                    """;
 
                 var probe = await requests.Reader.ReadAsync(timeout.Token);
                 Assert.AreEqual("container_runtime", probe.GetString("kind"));
                 using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                var waiting = container.Workspace.WaitShell.Execute(new() { ["dbKey"] = key }, cancelled.Token);
-                Assert.IsFalse(waiting.IsCompleted);
-                cancelled.Cancel();
-                await Assert.ThrowsAsync<OperationCanceledException>(() => waiting);
+                using (var flow = new FlowSession(_ => container.Workspace.OpenShellJobs()))
+                {
+                    var replies = flow.Register(new(new JsonObject
+                        { ["id"] = 1, ["reader"] = 1, ["mode"] = "next", ["url"] = url }));
+                    var waiting = flow.Drain(replies, cancelled.Token);
+                    Assert.IsFalse(waiting.IsCompleted);
+                    cancelled.Cancel();
+                    await Assert.ThrowsAsync<OperationCanceledException>(() => waiting);
+                }
                 using var unrelated = new MemoryDb(Path.Combine(root.FullName, "other.sqlite"));
                 var other = new AgentContainer(rooms, assets, unrelated, preset, room);
-                await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
-                    other.Workspace.WaitShell.Execute(new() { ["dbKey"] = key }, timeout.Token));
+                using (var reader = other.Workspace.OpenShellJobs().Topic.Open("current", () => { }, _ => { }))
+                {
+                    Assert.IsTrue(reader.Read(out var state));
+                    Assert.IsEmpty(state!.Value!.AsArray());
+                }
+                using (HarnessExecution.Agent(WorkspaceIds.New(), "chat").Enter())
+                using (var reader = container.Workspace.OpenShellJobs().Topic.Open("current", () => { }, _ => { }))
+                {
+                    Assert.IsTrue(reader.Read(out var state));
+                    Assert.IsFalse(state!.Value!.AsArray().Any(job => job.GetString("dbKey") == key));
+                }
 
-                var resultTask = Run(wait, timeout.Token);
+                using var reopenedDb = new MemoryDb(db.Path);
+                var reopened = new AgentContainer(rooms, assets, reopenedDb, preset, room);
+                var reopenedTurn = ExtensionTestFixtures.ActivatedTurn([reopened.Skill("chat")], ["Workspace"]);
+                var resultTask = Run(observe, timeout.Token, reopenedTurn);
                 port.Reply(new() { ["id"] = probe.GetString("id"), ["result"] = new JsonObject
                     { ["image"] = new string('1', 64), ["room_vm"] = true } });
                 var boot = await requests.Reader.ReadAsync(timeout.Token);
@@ -108,7 +147,14 @@ public sealed class WorkspaceShellWaitTests
                 Assert.AreEqual(key, finished.GetString("dbKey"));
                 Assert.AreEqual(started.GetString("assetUrl"), finished.GetString("assetUrl"));
                 Assert.AreEqual("success", JsonValues.ParseObject(db.Get(key)!).GetString("status"));
-                Assert.IsTrue(JsonNode.DeepEquals(finished, await Run(wait, timeout.Token)));
+                Assert.IsTrue(JsonNode.DeepEquals(finished, await Run(observe, timeout.Token)));
+                Assert.IsTrue(JsonNode.DeepEquals(finished,
+                    await Run($"return (await (await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs.current()).find(job => job.dbKey === {JsonSerializer.Serialize(key)});", timeout.Token)));
+
+                var restored = await Run($"return (await (await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs.current()).find(job => job.dbKey === {JsonSerializer.Serialize(legacyKey)});", timeout.Token);
+                Assert.AreEqual(legacyKey, restored.GetString("dbKey"));
+                Assert.AreEqual("failed", restored.GetString("status"));
+                StringAssert.Contains(restored.GetString("error"), "interrupted");
             }
             finally
             {

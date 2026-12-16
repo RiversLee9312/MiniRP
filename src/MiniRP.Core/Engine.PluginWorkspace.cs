@@ -6,12 +6,6 @@ public sealed partial class Engine
 {
     private async Task<JsonNode?> PluginApi(PluginPackage package, JsonObject context, string op, JsonObject args, CancellationToken ct)
     {
-        if (op == "waitForCommand")
-        {
-            var active = commands.Active;
-            var blocked = active is not null && context.GetString("_workspace_command") == active.Id;
-            return await plugins.WaitForCommand(package, context.GetString("preset"), args, blocked, ct);
-        }
         foreach (var name in new[] { "preset", "room", "chat" })
         {
             if (!args.TryGetPropertyValue(name, out var value)) continue;

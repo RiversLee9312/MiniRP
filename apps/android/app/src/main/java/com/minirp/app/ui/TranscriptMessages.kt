@@ -210,14 +210,15 @@ internal fun UserMessage(
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.large,
-                modifier =
-                    if (canCopy || canBranch)
+                modifier = Modifier.testTag("user-message:${block.id}").then(
+                    if (canCopy || canBranch) {
                         Modifier.combinedClickable(
                             onClick = {},
                             onLongClickLabel = menuLabel,
                             onLongClick = { menu = true },
                         )
-                    else Modifier,
+                    } else Modifier,
+                ),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     val speaker = block.speaker.ifBlank { if (block.system) stringResource(R.string.system_message) else "" }

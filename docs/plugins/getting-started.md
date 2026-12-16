@@ -109,13 +109,18 @@
 
 在同一次 `exec` 中用 `return await` 等到结果。独立任务可用 `Promise.all` 并行等待。预设 Agent 激活 `subagents` 后，可用启动回执中的 `id` 和 `run` 等待指定任务。检查返回的 `status` 和 `result`，无需轮询列表。
 
+`subagentSpawn` 返回 `run`。从 `workers.runUpdates` 取得只读 Hook 字段，以 `api.Hooks.stateFlow` 收集状态、普通消息和终态报告，并按 `run` 匹配。这次执行只需读取快照时，调用 `workers.runUpdates.current()`。
+
 ```js
 const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && item.status !== "running")
+  if (update) return update
+}
 ```
 
 PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。编辑 `templates/<role>.library` 中的 `template/root` 时，宿主在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `library` 的 `api.Storage.getLibrary("manual")` 阅读同一本文档。子代理完成后，报告送达父代理的 Inbox。

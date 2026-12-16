@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | Chemin du point d’entrée UTF-8 dans le ZIP. `.js` est un script unique limité à 2 MiB. `.mjs` est une entrée de module ES ; ensemble, les fichiers `.js` et `.mjs` du paquet ne peuvent dépasser 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Pour HTTP, énumérez les origines HTTP(S) exactes, par exemple `https://example.com`. Les chemins, jokers et redirections automatiques n’accordent pas de droits. |
-| `actions` | `handlers` associe les identifiants de Hook aux noms exportés JS ; `events` déclare les sources d’événements du paquet ; `subscriptions` associe les URL sources aux Actions du paquet avec `{service, method}`. |
-| `hooks` | Association de noms d’événements hôte aux Hook URL du paquet. |
+| `actions` | `services` enregistre les services typés exportés par les Skills. `subscriptions` associe les URL d’abonnement aux Hooks à une Action locale `{service, method}`. Les anciens manifestes utilisent `handlers` pour lier des gestionnaires et `events` pour déclarer des sources d’événements. |
+| `hooks` | Anciens liens vers des gestionnaires d’événements de l’hôte. Lisez les Hooks du Skill dans les champs du Stub du service propriétaire. |
 | `roomLoading` | Facultatif. Déclare le maximum de progression de préparation des personnages d’une distribution. |
 | `assets` | Tableau de déclarations de ressources. Voir Assets. |
 | `skills` | Tableau de compétences d’agents. Voir Skills. |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Tableau des nœuds de réglages. |
 | `i18n` | Facultatif. Remplace par langue les textes traduisibles déjà déclarés. |
 
-L’hôte appelle les gestionnaires locaux avec `handlers[exportName](event, api)`. Ils peuvent renvoyer une Promise. `actions.handlers` associe les identifiants de Hook du paquet à des exports JavaScript pour les callbacks locaux des événements hôte, des pièces jointes et des Assets dynamiques. Les abonnements statiques appellent une Action typée exportée par un Skill du paquet récepteur. Les Hooks publics d’un Skill sont des champs d’événement en lecture seule du service typé. Voir [Extensions et Skills](foundations.md).
+L’hôte appelle les callbacks locaux avec `handlers[exportName](event, api)`. Ils peuvent renvoyer une Promise. Les enregistrements locaux incluent les gestionnaires de pièces jointes et d’Assets dynamiques. Un abonnement statique appelle une Action typée exportée par un Skill du paquet récepteur.
 
-La clé de `actions.handlers` est l’identifiant de Hook dans l’URL, par exemple `show-count`. La valeur est le nom JS dans `globalThis.handlers`, par exemple `showCount`. Limitez ce nom à 64 caractères, parmi lettres ASCII, chiffres, `_` et `$`. Les gestionnaires utilisant les API hôte reçoivent `api` en deuxième argument et peuvent le transmettre aux modules auxiliaires.
+Dans l’ancien format, `actions.handlers` relie un identifiant comme `show-count` à son nom JavaScript dans `globalThis.handlers`, par exemple `showCount`. Ce nom accepte au plus 64 caractères parmi les lettres ASCII, les chiffres, `_` et `$`. Le gestionnaire reçoit `api` en second argument. Voir [Extensions et Skills](foundations.md) pour les services typés et les champs Hook.
 
 Les modules sont chargés par chemin interne au paquet dans chaque isolate. Un fichier n’y est évalué qu’une fois. L’entrée enregistre les rappels dans `globalThis.handlers`. Utilisez les formes statiques `import` et `export` et des chemins `./` ou `../` vers des fichiers `.js` ou `.mjs` du même paquet signé, avec extension et casse exactes. Vous pouvez intégrer les dépendances externes dans la sortie lors de l’empaquetage local. L’initialisation de premier niveau est synchrone ; appelez les API hôte asynchrones dans les rappels. Voir [JavaScript en plusieurs fichiers](getting-started.md#topic-4).
 

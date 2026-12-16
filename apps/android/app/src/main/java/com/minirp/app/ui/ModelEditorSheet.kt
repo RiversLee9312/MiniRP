@@ -140,12 +140,8 @@ internal fun ModelSettingsSheet(
                 }
             }
         }
-        HorizontalDivider()
-        FlowRow(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = ModelSettingsWidth)
-                .fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("model-editor-actions"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        ) {
+        EditorActions(Modifier.align(Alignment.CenterHorizontally).widthIn(max = ModelSettingsWidth)
+            .testTag("model-editor-actions")) {
             TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
             Button(
                 onClick = {

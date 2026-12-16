@@ -5,7 +5,8 @@ namespace MiniRP.Core;
 
 public sealed partial class AgentSkill
 {
-    internal Func<PluginRuntime.AssetContent>? OpenDocumentation { get; init; }
+    internal Func<Func<string, bool>, PluginRuntime.AssetContent>? OpenDocumentation { get; init; }
+    internal string? DocumentationMemberOwner { get; init; }
     private const string ReferencePrefix = "minirp://assets/minirp.skills/";
     private readonly string important = Important;
 
@@ -18,6 +19,8 @@ public sealed partial class AgentSkill
     }
 
     internal IReadOnlyList<JsonObject> HookReferences { get; init; } = [];
+    private IEnumerable<JsonObject> RegisteredHooks =>
+        HookReferences.Where(hook => HookUrls?.Any(entry => JsonValues.GetText(entry.Value) == hook.GetString("url")) == true);
 
     private static readonly Lazy<byte[]> LibraryGuide = new(() =>
     {
@@ -38,9 +41,9 @@ public sealed partial class AgentSkill
         return db.Image();
     }
 
-    private PluginRuntime.AssetContent Reference()
+    private PluginRuntime.AssetContent Reference(Func<string, bool> activeSkill)
     {
-        if (OpenDocumentation is not null) return OpenDocumentation();
+        if (OpenDocumentation is not null) return OpenDocumentation(activeSkill);
         var summary = new JsonObject
         {
             ["name"] = Name, ["description"] = description, ["important"] = important, ["instructions"] = instructions

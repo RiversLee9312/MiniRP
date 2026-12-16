@@ -93,7 +93,8 @@ public sealed partial class Engine : IAsyncDisposable
         plugins = new(Workspace.Root, Port, Emit, PluginApi, stateChanged: change =>
             Dispatch(new() { ["op"] = "_plugin_state_changed", ["change"] = change.DeepClone() }), clock: clock)
         {
-            EmbeddingProvider = () => Volatile.Read(ref routing).Optional("embedding")
+            EmbeddingProvider = () => Volatile.Read(ref routing).Optional("embedding"),
+            WorkspaceQueueBlocked = context => commands.Active is { } active && context.GetString("_workspace_command") == active.Id
         };
         Workspace.UpgradePlugins = plugins;
         displayAssets = new(plugins);
@@ -127,6 +128,7 @@ public sealed partial class Engine : IAsyncDisposable
                 pluginCommands.EmitPluginSettings();
             }, SubagentCompleted,
             lifetime.Token);
+        plugins.OpenSubagentRunUpdates = subagents.OpenRunUpdates;
         Model = new(Port, () => Volatile.Read(ref routing).Default);
         Dispatch(new() { ["op"] = "plugins_start" });
         commands.RequestMaintenance();
@@ -293,7 +295,7 @@ public sealed partial class Engine : IAsyncDisposable
 
     private async Task EmitConfig()
     {
-        Emit(new() { ["kind"] = "preset_config", ["upgrade_required"] = Workspace.UpgradeRequired, ["config"] = Workspace.Config.DeepClone() });
+        Emit(new() { ["kind"] = "preset_config", ["preset"] = Workspace.PresetId, ["upgrade_required"] = Workspace.UpgradeRequired, ["config"] = Workspace.Config.DeepClone() });
         await SyncCopilot();
     }
 

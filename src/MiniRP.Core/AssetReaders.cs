@@ -11,6 +11,7 @@ internal sealed class AssetReaders(TimeProvider clock) : IAsyncDisposable
 
     public JsonObject Open(AssetContent content)
     {
+        content.Authorize?.Invoke();
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -39,7 +40,10 @@ internal sealed class AssetReaders(TimeProvider clock) : IAsyncDisposable
         lock (gate) reader = readers.GetValueOrDefault(id) ?? throw new IOException("Asset stream is closed.");
         try
         {
-            if (await reader.Pull(ct) is { } bytes) return bytes;
+            reader.Content.Authorize?.Invoke();
+            var bytes = await reader.Pull(ct);
+            reader.Content.Authorize?.Invoke();
+            if (bytes is not null) return bytes;
             await Close(id);
             return null;
         }

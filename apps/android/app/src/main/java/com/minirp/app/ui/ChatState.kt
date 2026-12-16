@@ -343,7 +343,6 @@ data class ChatState(
     val professionalMode: Boolean = false,
     val fetchMode: String = "api_then_local",
     val research: ResearchSettings = ResearchSettings(),
-    val agenticSearch: Boolean = true,
     val error: String? = null,
     val replyError: ReplyError? = null,
     val pluginSettings: List<PluginSetting> = emptyList(),
@@ -354,7 +353,7 @@ data class ChatState(
     internal fun canOpenChatIn(target: String) = target != preset || !presetUpgradeRequired
 
     internal val hasPresetUpgrade
-        get() = ready && preset.isNotBlank() && (presetUpgradeRequired || legacyPluginsDisabled)
+        get() = ready && preset.isNotBlank() && presetUpgradeRequired
 
     // Viewing a session does not start a turn. Never gate navigation on historical tool rows.
     internal val canEnterPresetEditor

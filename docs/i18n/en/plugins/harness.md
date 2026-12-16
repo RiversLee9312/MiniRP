@@ -24,7 +24,7 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 
 | API | Permission | Arguments and result |
 | --- | --- | --- |
-| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}`, with `completed`, `failed` or `cancelled`. Only the current plugin installation and originating preset can read the receipt. Wait in a separate invocation from workspace commands and their tool callbacks. Cancelling the wait leaves the command running. |
+| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`, with `queued`, `completed`, `failed` or `cancelled`. Only the current plugin installation and originating preset can read the receipt. Wait in a separate invocation from workspace commands and their tool callbacks. Cancelling the wait leaves the command running. |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Returns `{model,provider,contextWindow,usedTokens,remainingTokens}` when the current callback is bound to a model session, or `null` when no session with a calculated context is available. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → create and select a chat in an ordinary preset. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → create an ensemble Room and initialize its characters and Chats from the preset. EnvAgent can create, edit and archive group chats in the Room. |

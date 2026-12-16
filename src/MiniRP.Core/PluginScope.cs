@@ -105,10 +105,13 @@ internal sealed partial class PluginRuntime
             foreach (var receipt in commandReceipts.Values)
                 if (receipt.Generation == package.Generation &&
                     (!scope.Allows(receipt.Origin) || !scope.Allows(receipt.Target)))
-                {
-                    receipt.Revoked = true;
-                    receipt.Completion.TrySetResult("cancelled");
-                }
+                    RevokeCommandReceipt(receipt);
+            foreach (var key in commandUpdates.Keys.Where(key => key.Generation == package.Generation).ToArray())
+            {
+                commandUpdates[key].Source.Binding.Topic.Retire();
+                commandUpdates.Remove(key);
+            }
+            PruneCommandReceipts();
             RetireTopics(catalog.Current);
         }
     }
@@ -174,10 +177,10 @@ internal sealed partial class PluginRuntime
             RequireScope(package, origin);
             RequireScope(package, target);
             PruneCommandReceipts();
-            if (commandReceipts.Values.Count(r => r.Generation == package.Generation && !r.Completion.Task.IsCompleted) >= 256)
+            if (commandReceipts.Values.Count(r => r.Generation == package.Generation && r.CompletedAt == 0) >= 256)
                 throw new InvalidOperationException("Too many pending workspace commands.");
             var request = WorkspaceIds.Require(command.GetString("request"));
-            var receipt = new CommandReceipt(package.Generation, origin, target);
+            var receipt = new CommandReceipt(request, package.Generation, origin, target);
             commandReceipts.Add(request, receipt);
             receiptCommands.Add(command, receipt);
             queuedMutations.Add(command, new(package.Generation, origin, target));
@@ -189,6 +192,7 @@ internal sealed partial class PluginRuntime
                 commandReceipts.Remove(request);
                 throw;
             }
+            PublishCommands(package.Generation, origin);
         }
     }
 

@@ -10,6 +10,14 @@
 
 ## Skills
 
+```js
+return (await api.Skills.list()).map(({url, active}) => ({url, active}))
+```
+
+Passez l’URL fournie par `api.Skills.list()` dans le tableau `names` de l’outil du modèle. Les gestionnaires d’extension utilisent l’`api` reçue pour leur appel et ouvrent les Skills autorisés directement avec `api.Skills.open(url)`. Dans les deux contextes, `api.Skills.inspect(url)` renvoie les Actions et les Hooks autorisés par nom. Les Actions décrivent les paramètres et résultats. Les Hooks décrivent le type d’état et l’URL d’abonnement. Lisez le champ Hook du Stub lié avec `current()`, `next()` ou un adaptateur Flow. La documentation partagée contient les membres que l’appelant peut lire.
+
+Harness et les extensions intégrées passent par le Skill propriétaire pour enregistrer et lier les Actions et les Hooks publics. La découverte, la documentation, la liaison, l’exécution et les abonnements utilisent le même contrat enregistré. Les raccourcis de l’hôte utilisent la même liaison autorisée. Voir [Extensions et Skills](foundations.md).
+
 <a id="skill-description"></a>
 
 La `description` des Skills activés par défaut figure dans les instructions système dès la première requête au modèle. Les Skills visibles encore inactifs fournissent un résumé. Utilisez l’outil distinct `activateSkill` pour les activer à partir de la requête suivante.
@@ -107,7 +115,7 @@ Android et le bureau partagent la déclaration de réglages `minirp.base` intég
 | `boolean` | `default` est un booléen affiché sous forme d’interrupteur. |
 | `choice` | `options:[{value,title}]`, de 1 à 20 entrées. `default` peut définir la valeur par défaut. |
 | `text` | `default` est une chaîne ; `multiline:true` active le multiligne. Maximum 16 000 caractères. |
-| `link` | `url` est une Actions Hook URL. Un clic livre l’Action. |
+| `link` | `url` désigne un gestionnaire d’interactions de réglages déclaré par l’extension. Le client soumet l’interaction au clic. |
 | `markdown` | `content` désigne un identifiant d’Asset de type MIME `text/markdown` ; `markdown` permet aussi du texte en ligne. Chargement limité à 256 KiB sur Android. |
 | `openui` | `assetUrl` désigne un Asset `text/plain` déclaré par ce paquet. L’hôte lit la ressource statique ou dynamique et affiche OpenUI directement dans la liste. Le manifeste conserve uniquement l’adresse de la ressource. |
 

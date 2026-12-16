@@ -48,7 +48,7 @@ case "$platform" in
         mingw_notice=${MINIRP_MINGW_LICENSE:-/usr/share/doc/mingw-w64-x86-64-dev/copyright}
         test -f "$mingw_notice" || { echo "Set MINIRP_MINGW_LICENSE to the toolchain's runtime license notices." >&2; exit 2; }
         set -- --enable-cross-compile --arch=x86_64 --target-os=mingw32 --cross-prefix="$cross" \
-            --ld="${cross}g++" --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs=-lws2_32 --enable-d3d11va --enable-dxva2 --enable-mediafoundation
+            --ld="${cross}g++" --extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs=-lws2_32 --enable-zlib --enable-d3d11va --enable-dxva2 --enable-mediafoundation
         ;;
     linux)
         x264_host="$(uname -m)-linux-gnu"
@@ -91,6 +91,11 @@ cd "$work/build"
 filters=firequalizer,asendcmd,sendcmd,fieldhint,haldclut,haldclutsrc,nnedi,signature,ssim360,vmafmotion,xpsnr,cellauto,life
 required_filters=loudnorm,paletteuse,drawtext,subtitles,ass,quirc,qrencode,qrencodesrc,deshake,arnndn,rubberband,whisper,ocr,curves,selectivecolor,lut3d,psnr,ssim
 deps=${MINIRP_FFMPEG_DEPS:?set to the target prefix containing filter dependencies}
+# MinGW zlib installs the static archive as libzs.a. FFmpeg probes -lz.
+if [ "$platform" = windows ] && [ -f "$deps/lib/libzs.a" ]; then
+    ln -sf "$deps/lib/libzs.a" "$work/x264/lib/libz.a"
+    LDFLAGS="${LDFLAGS:-} -L$work/x264/lib"
+fi
 pkgdirs="$work/x264/lib/pkgconfig:$deps/lib/pkgconfig:$deps/share/pkgconfig"
 if [ "$platform" = linux ]; then pkgdirs="$pkgdirs:$(pkg-config --variable pc_path pkg-config)"; fi
 # FFmpeg publishes its configure arguments at runtime. Keep build paths out
@@ -100,7 +105,7 @@ LDFLAGS="${LDFLAGS:-} -L$deps/lib" \
 PKG_CONFIG_LIBDIR="$pkgdirs" PKG_CONFIG_PATH="" "$work/source/configure" "$@" \
     --pkg-config=pkg-config --pkg-config-flags=--static --enable-version3 --enable-gpl --enable-libx264 --enable-shared --disable-static --enable-pic \
     --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-network \
-    --enable-libass --enable-libfribidi --enable-libfreetype --enable-libharfbuzz --enable-libquirc --enable-libqrencode \
+    --enable-libwebp --enable-libass --enable-libfribidi --enable-libfreetype --enable-libharfbuzz --enable-libquirc --enable-libqrencode \
     --enable-librubberband --enable-whisper --enable-libtesseract --enable-filter="$required_filters" \
     --enable-demuxer=image2 --enable-muxer=image2 --disable-devices --enable-indev=lavfi --disable-protocols --enable-protocol=pipe \
     --disable-muxer=hds,hls,smoothstreaming \
@@ -110,7 +115,7 @@ for filter in $(echo "$required_filters" | tr ',' ' '); do
     symbol=$(echo "$filter" | tr 'a-z' 'A-Z')
     grep -qx "CONFIG_${symbol}_FILTER=yes" ffbuild/config.mak || { echo "Missing filter: $filter" >&2; exit 1; }
 done
-for symbol in IMAGE2_DEMUXER IMAGE2_MUXER LAVFI_INDEV; do
+for symbol in PNG_DECODER PNG_ENCODER LIBWEBP_ENCODER IMAGE2_DEMUXER IMAGE2_MUXER LAVFI_INDEV; do
     grep -qx "CONFIG_$symbol=yes" ffbuild/config.mak || { echo "Missing component: $symbol" >&2; exit 1; }
 done
 # Invalidate the previous release before replacing any runtime files. If

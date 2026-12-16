@@ -34,6 +34,7 @@
     <EmbeddedResource Include="Flows.js" LogicalName="MiniRP.Flows.js" />
     <EmbeddedResource Include="Patch.js" LogicalName="MiniRP.Patch.js" />
     <EmbeddedResource Include="PluginBootstrap.js" LogicalName="MiniRP.PluginBootstrap.js" />
+    <EmbeddedResource Include="SkillClient.js" LogicalName="MiniRP.SkillClient.js" />
     <EmbeddedResource Include="CodeModeBootstrap.js" LogicalName="MiniRP.CodeModeBootstrap.js" />
     <EmbeddedResource Include="Vendor/psychoscript.js.br" LogicalName="MiniRP.PsychoScript.br" />
     <EmbeddedResource Include="Vendor/plugin-compiler.js.br" LogicalName="MiniRP.PluginCompiler.br" />

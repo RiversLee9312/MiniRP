@@ -689,16 +689,25 @@ public sealed class PluginRpcTests
                     """, """
                     globalThis.handlers = { async call(_, api) {
                         const url = "minirp://actions/test.report/report";
-                        const guide = await api.Library.openDB("minirp://assets/test.report/docs");
-                        const root = await guide.get("documentation", "root");
-                        if (root.text !== "Report") throw new Error("Missing guide");
-                        let refused = false;
-                        try { await guide.transaction(["documentation"], "readwrite").done; }
-                        catch { refused = true; }
-                        if (!refused) throw new Error("Writable signed guide");
-                        await guide.close();
-                        const visible = (await api.Skills.list()).find(s => s.service === url);
+                        const guideUrl = "minirp://assets/test.report/docs";
                         const allowed = api.environment.caller === "allowed";
+                        if (allowed) {
+                            const guide = await api.Library.openDB(guideUrl);
+                            const root = await guide.get("documentation", "root");
+                            if (root.text !== "Report") throw new Error("Missing guide");
+                            let refused = false;
+                            try { await guide.transaction(["documentation"], "readwrite").done; }
+                            catch { refused = true; }
+                            if (!refused) throw new Error("Writable signed guide");
+                            await guide.close();
+                        } else {
+                            for (const open of [() => api.Library.openDB(guideUrl), () => api.Assets.open(guideUrl)]) {
+                                let refused = false;
+                                try { await open(); } catch (error) { refused = error.message.includes("unavailable"); }
+                                if (!refused) throw new Error("Unauthorized access to the signed guide");
+                            }
+                        }
+                        const visible = (await api.Skills.list()).find(s => s.service === url);
                         if (Boolean(visible) !== allowed) throw new Error("Discovery policy mismatch.");
                         try {
                             const dynamic = visible ? await api.Skills.open(visible.url) : api.Actions.stub(url);
@@ -735,7 +744,8 @@ public sealed class PluginRpcTests
                 else StringAssert.Contains(result, "unavailable");
             }
             runtime.SetScope("report", PluginScope.Include(WorkspaceIds.New()));
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => turn.Invoke("echo", args, default, "minirp://skills/test.report/reports"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("echo", args, default, "minirp://skills/test.report/reports"));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => reference.Authorize!());
         }
         finally { root.Delete(true); }
     }
@@ -760,6 +770,19 @@ public sealed class PluginRpcTests
                 globalThis.services = {workspace: {
                     async run(input, api) {
                         try {
+                            if (input.scenario === "reflect") {
+                                const url = "minirp://skills/minirp.api/workspace";
+                                const listed = (await api.Skills.list()).some(skill => skill.url === url);
+                                const info = await api.Skills.inspect(url).catch(() => null);
+                                const client = await api.Skills.open(url).catch(() => null);
+                                const guide = await api.Library.openDB("minirp://assets/minirp.api/workspace").catch(() => null);
+                                try {
+                                    return JSON.stringify({listed, inspected: !!info, bound: typeof client?.shell === "function",
+                                        direct: typeof api.Workspace?.shell === "function", hook: !!info?.hooks.shellJobs,
+                                        field: typeof client?.shellJobs?.current === "function", guide: !!guide,
+                                        documented: !!(await guide?.get("methods", "event:shellJobs"))});
+                                } finally { await guide?.close(); }
+                            }
                             const shell = api.Workspace.shell;
                             const command = "pwd";
                             switch (input.scenario) {
@@ -775,8 +798,8 @@ public sealed class PluginRpcTests
                                 case "type": await shell({command, async:"true"}); break;
                                 case "fraction": await shell({command, memoryMiB:256.5}); break;
                                 case "missing": await shell({}); break;
-                                case "waitInvalid": await api.Workspace.waitShell({db_key:"job-key"}); break;
-                                case "wait": return JSON.stringify(await api.Workspace.waitShell({dbKey:"job-key"}));
+                                case "waitInvalid": await api.Hooks.stateFlow("minirp://hooks/minirp.app/workspace-shell-jobs")[Symbol.asyncIterator]().next(); break;
+                                case "wait": return JSON.stringify((await api.Actions.stub("minirp://actions/minirp.app/workspace").shellJobs.current())[0]);
                                 case "run":
                                 case "job":
                                     return JSON.stringify(await shell({command,seconds:10,memoryMiB:512,async:input.scenario === "job"}));
@@ -797,11 +820,12 @@ public sealed class PluginRpcTests
                 return Task.FromResult(args.Async == true
                     ? new ShellResult(null, null, null, null, "running", "job-key", null, null, null, null, null)
                     : new ShellResult(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
-            }, waitShell: (input, _) =>
+            }, shellJobs: () =>
             {
-                Assert.AreEqual("job-key", input.DbKey);
-                return Task.FromResult(new ShellResult(0, null, null, null, "success", input.DbKey,
-                    new AssetURL("minirp://assets/test.workspace/output"), null, false, null, null));
+                var sourceHook = WorkspaceSkill.NewShellJobs();
+                sourceHook.Publish([new(0, null, null, null, "success", "job-key",
+                    new AssetURL("minirp://assets/test.workspace/output"), null, false, null, null)]);
+                return sourceHook.Source.Binding;
             });
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
@@ -826,6 +850,16 @@ public sealed class PluginRpcTests
                         workspace: current), ["minirp://skills/test.workspace/workspace"]);
                     return JsonValues.GetText(await turn.Invoke("run", new() { ["scenario"] = scenario }, default, "minirp://skills/test.workspace/workspace"));
                 }
+                async Task CheckReflection(AgentWorkspace? current, bool available, bool hook)
+                {
+                    var observed = JsonValues.ParseObject(await Run(current, "reflect"));
+                    foreach (var key in new[] { "listed", "inspected", "bound", "direct", "guide" })
+                        Assert.AreEqual(available, observed.GetBoolean(key, !available), key);
+                    foreach (var key in new[] { "hook", "field", "documented" })
+                        Assert.AreEqual(hook, observed.GetBoolean(key, !hook), key);
+                }
+                await CheckReflection(null, false, false);
+                await CheckReflection(workspace, permission, permission);
                 Assert.AreEqual("denied", await Run(null, "run"));
                 Assert.AreEqual("denied", await Run(null, "wait"));
                 if (!permission)
@@ -834,6 +868,7 @@ public sealed class PluginRpcTests
                     Assert.AreEqual("denied", await Run(workspace, "wait"));
                     continue;
                 }
+                await CheckReflection(new AgentWorkspace((_, _) => throw new AssertFailedException()), true, false);
                 foreach (var scenario in new[] { "private", "active", "legacy", "foreign", "snake", "array", "empty",
                     "tooLong", "negative", "type", "fraction", "missing", "waitInvalid" })
                     Assert.AreEqual("denied", await Run(workspace, scenario), scenario);

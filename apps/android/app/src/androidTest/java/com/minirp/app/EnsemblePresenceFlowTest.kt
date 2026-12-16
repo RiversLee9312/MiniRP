@@ -234,17 +234,18 @@ class EnsemblePresenceFlowTest {
                 compose.runOnIdle { enlarged.value = true }
                 field.performScrollTo().performClick()
                 field.performTextReplacement("Bridge".repeat(20))
-                compose.onNodeWithText(label(R.string.cancel)).performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("chat-settings-actions").assertIsDisplayed()
+                compose.onNodeWithText(label(R.string.cancel)).assertIsDisplayed()
                 compose.onNode(isDialog()).captureBottomBar("chat-picture-large")
                 compose.onNodeWithText(label(R.string.cancel)).performClick()
                 compose.runOnIdle { enlarged.value = false }
                 open("Bridge")
                 field.assertTextContains("Bridge")
                 field.performTextReplacement("Bridge test")
-                compose.onNodeWithText(label(R.string.save)).performScrollTo().performClick()
+                compose.onNodeWithText(label(R.string.save)).assertIsDisplayed().performClick()
                 open("Bridge test")
                 field.performTextReplacement("Bridge")
-                compose.onNodeWithText(label(R.string.save)).performScrollTo().performClick()
+                compose.onNodeWithText(label(R.string.save)).assertIsDisplayed().performClick()
                 waitFor { compose.onNodeWithText("Bridge").isDisplayed() }
                 compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                 compose.onNodeWithText(label(R.string.share_room)).assertDoesNotExist()

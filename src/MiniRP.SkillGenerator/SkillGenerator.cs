@@ -31,7 +31,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
                         throw new InvalidDataException($"The {id} host namespace is already registered.");
                     output.AddSource(id + "Skill.g.cs", Emit(type, skill, id!));
                     var generated = $"global::{type.ContainingNamespace}.{id}Skill";
-                    entries.Add($"({Quote(id!)}, {generated}.ActionNames, {generated}.Visibility, {generated}.DescribeActions)");
+                    entries.Add($"({Quote(id!)}, {generated}.ActionNames, {generated}.Contract, {generated}.DescribeActions, {generated}.DescribeHooks)");
                 }
                 catch (InvalidDataException problem)
                 {
@@ -48,8 +48,9 @@ public sealed class SkillGenerator : IIncrementalGenerator
 
                     internal static class NativeSkillDirectory
                     {
-                        internal static readonly (string Id, string[] Actions, string Visibility,
-                            global::System.Func<global::System.Text.Json.Nodes.JsonObject[]> Describe)[] Entries = [{{string.Join(", ", entries)}}];
+                        internal static readonly (string Id, string[] Actions, NativeSkillContract Contract,
+                            global::System.Func<global::System.Text.Json.Nodes.JsonObject[]> Describe,
+                            global::System.Func<global::System.Text.Json.Nodes.JsonObject[]> DescribeHooks)[] Entries = [{{string.Join(", ", entries)}}];
                     }
                     """);
             }
@@ -88,6 +89,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
         var actionNames = new List<string>();
         var definitions = new List<string>();
         var hooks = new List<string>();
+        var hookDefinitions = new List<string>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in type.GetMembers().Where(m => m is not IMethodSymbol { MethodKind: MethodKind.PropertyGet }))
         {
@@ -124,14 +126,18 @@ public sealed class SkillGenerator : IIncrementalGenerator
             }
             else if (member is IPropertySymbol { SetMethod: null, IsIndexer: false, Type: INamedTypeSymbol { TypeArguments: [var data] } hook }
                 && hook.ConstructedFrom.ToDisplayString() == "MiniRP.Core.SkillHook<T>"
-                && attrs.Any(a => a.AttributeClass?.ToDisplayString() == "MiniRP.Core.HookAttribute"))
+                && attrs.FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "MiniRP.Core.HookAttribute") is { } hookAttribute)
             {
                 if (AddressLength(id) + 1 + AddressLength(name) > 48)
                     throw new InvalidDataException("The Skill and Hook names exceed the event address limit.");
+                var permission = hookAttribute.NamedArguments.FirstOrDefault(p => p.Key == "Permission").Value.Value as string;
                 var t = TypeName(data);
                 metadata.AppendLine($"    private static readonly SkillValue<{t}> Value{member.Name} = {SkillShape.Create(data).Codec()};");
                 metadata.AppendLine($"    internal static SkillHook<{t}> New{member.Name}() => new(Value{member.Name}, new(new FlowTopic(), _ => {{ }}), true);");
-                hooks.Add($"[{Quote(name)}] = service.@{member.Name}.Source");
+                var explanation = hookAttribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
+                var describe = $"Contract.DescribeHook({Quote(name)}, {Quote(explanation)}, Value{member.Name}.Schema, {(permission is null ? "null" : Quote(permission))})";
+                hookDefinitions.Add(describe);
+                hooks.Add($"[{Quote(name)}] = (service.@{member.Name}.Source.Binding, {describe})");
                 stub.AppendLine($"        public SkillHook<{t}> @{member.Name} => new(Value{member.Name}, turn.ResolveFlow(Contract.Url({Quote(name)})), false);");
             }
             else throw new InvalidDataException($"{member.Name}: expected [Action] method or [Hook] read-only SkillHook<T>.");
@@ -153,6 +159,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 internal static string[] ActionNames => [{{string.Join(", ", actionNames)}}];
                 internal const string Visibility = "{{access}}";
                 internal static JsonObject[] DescribeActions() => [{{string.Join(", ", definitions)}}];
+                internal static JsonObject[] DescribeHooks() => [{{string.Join(", ", hookDefinitions)}}];
                 internal static readonly NativeSkillContract Contract = new({{Quote(id)}}, {{Quote(desc)}}, Visibility{{string.Concat(roles.Select(role => ", " + Quote(role!)))}});
             {{metadata}}
                 internal static AgentSkill Bind({{TypeName(type)}} service, string role, bool required = false,

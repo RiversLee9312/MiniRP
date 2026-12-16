@@ -39,8 +39,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | ZIP 内的 UTF-8 入口路径。`.js` 是单脚本，最大 2 MiB。`.mjs` 是 ES 模块入口，包内 `.js` 和 `.mjs` 文件合计至多 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | 使用 HTTP 时列出精确 HTTP(S) origin，例如 `https://example.com`。路径、通配符和自动重定向不参与授权。 |
-| `actions` | `handlers` 把 Hook ID 映射到 JS 导出名，`events` 声明本包的事件源 ID，`subscriptions` 将事件源 URL 映射到本包 Action 的 `{service, method}` 对象。 |
-| `hooks` | 宿主事件名到本包 Hook URL 的映射。 |
+| `actions` | `services` 注册 Skill 的类型化服务，`subscriptions` 将 Hook 订阅地址映射到本包 Action 的 `{service, method}` 对象。旧清单的 `handlers` 和 `events` 分别描述处理器绑定和事件源。 |
+| `hooks` | 旧清单的宿主事件处理器绑定。消费 Skill 的值流请使用服务 Stub 上的字段。 |
 | `roomLoading` | 可选。声明群像角色的准备进度上限。 |
 | `assets` | 资源声明数组，详见 Assets。 |
 | `skills` | 智能体技能声明数组，详见 Skills。 |
@@ -52,7 +52,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 
 宿主的本地回调以 `handlers[导出名](event, api)` 被调用，可返回 Promise。`actions.handlers` 记录本包的 JS 导出名，用于兼容宿主事件和注册附件、动态 Asset 等本地处理器。静态订阅调用本包在 Skill 中声明的 Action。
 
-`actions.handlers` 的键是 URL 里的 Hook ID，例如 `show-count`。值是 `globalThis.handlers` 里的 JS 名，例如 `showCount`。JS 名最多 64 字符，可用 ASCII 字母、数字、`_` 和 `$`。需要宿主 API 的处理器在第二个参数接收 `api`，再按需传给其他模块。
+旧式 `actions.handlers` 将处理器 ID（例如 `show-count`）映射到 `globalThis.handlers` 中的 JS 名（例如 `showCount`）。JS 名最多 64 字符，可用 ASCII 字母、数字、`_` 和 `$`。处理器在第二个参数接收 `api`。类型化服务的注册与 Hook 字段见[基础概念](foundations.md)。
 
 模块在各自的 isolate 中按包内路径加载。同一文件在一个 isolate 中只求值一次，入口负责将回调登记到 `globalThis.handlers`。使用静态 `import` 和 `export`，用 `./` 或 `../` 指向同一签名包内的 `.js` 或 `.mjs` 文件，保留扩展名和大小写。包外依赖可在本地打包进输出。模块顶层用于同步初始化，异步宿主 API 放在回调里调用。见[多文件 JavaScript](getting-started.md#多文件-javascript)。
 

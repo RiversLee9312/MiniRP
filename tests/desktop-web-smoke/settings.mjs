@@ -138,13 +138,7 @@ export async function verifyDesktopSettings(page) {
   await modelGroup.getByRole("button", { name: "Models", exact: true }).click();
   const models = page.getByRole("dialog", { name: "Models", exact: true });
   assert.equal(await models.getByRole("button", { name: "Browser subagent", exact: true }).isVisible(), false);
-  const agentModels = models.locator("details").filter({ has: page.getByText("Agent models", { exact: true }) });
-  const agentModelsSummary = agentModels.locator(":scope > summary");
-  const corner = await agentModels.evaluate((details) => getComputedStyle(details).borderStartStartRadius);
-  await agentModelsSummary.click();
-  await models.getByRole("button", { name: "Browser subagent", exact: true }).waitFor();
-  assert.ok(parseFloat(corner) >= 16);
-  assert.equal(await agentModels.evaluate((details) => getComputedStyle(details.querySelector("summary")).borderStartStartRadius), corner);
+  const agents = page.getByRole("dialog", { name: "Agents", exact: true });
   await models.getByRole("button", { name: "Back", exact: true }).click();
   await modelGroup.getByRole("button", { name: "Providers", exact: true }).click();
   const providers = page.getByRole("dialog", { name: "Providers" });
@@ -205,8 +199,11 @@ export async function verifyDesktopSettings(page) {
   assert.equal(await modelOptions.getByRole("button", { name: "Save", exact: true }).isEnabled(), false);
   await backgroundLimit.fill("65");
   await modelOptions.getByRole("button", { name: "Save", exact: true }).click();
-  await agentModelsSummary.click();
-  await models.getByRole("button", { name: "Browser subagent", exact: true }).click();
+  await models.getByRole("button", { name: "Save", exact: true }).click();
+  await modelGroup.getByRole("button", { name: "Back", exact: true }).click();
+  await preferences.getByRole("button", { name: "Agents", exact: true }).click();
+  await agents.getByText("Agent models", { exact: true }).click();
+  await agents.getByRole("button", { name: "Browser subagent", exact: true }).click();
   const assignment = page.getByRole("dialog", { name: "Browser subagent", exact: true });
   const modelSearch = assignment.getByRole("searchbox", { name: "Search models" });
   await modelSearch.fill("not a fixture model");
@@ -215,21 +212,21 @@ export async function verifyDesktopSettings(page) {
   const candidate = assignment.getByRole("button", { name: new RegExp("^" + longModelName) });
   await candidate.click();
   await assignment.waitFor({ state: "hidden" });
-  assert.equal(await models.getByRole("button", { name: "Browser subagent", exact: true })
+  assert.equal(await agents.getByRole("button", { name: "Browser subagent", exact: true })
     .locator(".model-assignment-value").textContent(), longModelName);
   for (const [label, modelId, otherId] of [
     ["Image description model", "fixture-vision", "fixture-audio"],
     ["Audio description model", "fixture-audio", "fixture-vision"],
   ]) {
-    await models.getByRole("button", { name: label, exact: true }).click();
+    await agents.getByRole("button", { name: label, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: label, exact: true });
     await dialog.getByRole("button", { name: "Off", exact: true, pressed: true }).waitFor();
     assert.equal(await dialog.getByRole("button", { name: new RegExp("^" + otherId) }).count(), 0);
     await dialog.getByRole("button", { name: new RegExp("^" + modelId) }).click();
     await dialog.waitFor({ state: "hidden" });
   }
-  await models.getByRole("button", { name: "Save", exact: true }).click();
-  await modelGroup.waitFor();
+  await agents.getByRole("button", { name: "Save", exact: true }).click();
+  await preferences.waitFor();
   const savedAssignments = await (await page.request.get("/api/settings")).json();
   const savedProvider = savedAssignments.providers.find((item) => item.name === longProvider);
   assert.deepEqual(savedAssignments.agents.plugin.options, { compact_at_percent: 60 });
@@ -240,28 +237,27 @@ export async function verifyDesktopSettings(page) {
   assert.equal(savedProvider.model_options[longModel].context_window_override, 28672);
   assert.equal(savedProvider.model_options[longModel].background_compact_at_percent, 65);
   assert.deepEqual(savedProvider.model_options[longModel].effort_levels, ["high", "low"]);
-  await modelGroup.getByRole("button", { name: "Models", exact: true }).click();
-  await agentModelsSummary.click();
-  await models.getByRole("button", { name: "Plugin subagent", exact: true }).click();
+  await preferences.getByRole("button", { name: "Agents", exact: true }).click();
+  await agents.getByText("Agent models", { exact: true }).click();
+  await agents.getByRole("button", { name: "Plugin subagent", exact: true }).click();
   await page.getByRole("dialog", { name: "Plugin subagent", exact: true })
     .getByRole("button", { name: "Use preset model", exact: true }).click();
-  await models.getByRole("button", { name: "Browser subagent", exact: true }).click();
+  await agents.getByRole("button", { name: "Browser subagent", exact: true }).click();
   await assignment.getByRole("button", { name: new RegExp("^" + longModelName), pressed: true }).waitFor();
   await assignment.getByRole("button", { name: "Use chat model", exact: true }).click();
-  await models.getByRole("button", { name: "Chat", exact: true }).click();
+  await agents.getByRole("button", { name: "Chat", exact: true }).click();
   const chatAssignment = page.getByRole("dialog", { name: "Chat", exact: true });
   await chatAssignment.getByRole("searchbox", { name: "Search models" }).fill(longModel);
   await chatAssignment.getByRole("button", { name: new RegExp("^" + longModelName) }).click();
-  assert.equal(await models.getByRole("button", { name: "Title generation", exact: true }).count(), 0);
-  await models.getByRole("button", { name: "World", exact: true }).click();
+  assert.equal(await agents.getByRole("button", { name: "Title generation", exact: true }).count(), 0);
+  await agents.getByRole("button", { name: "World", exact: true }).click();
   await page.getByRole("dialog", { name: "World", exact: true }).getByRole("button", { name: /^fixture-model/ })
     .filter({ hasText: longProvider }).click();
-  await models.getByRole("button", { name: "Save", exact: true }).click();
-  await modelGroup.waitFor();
+  await agents.getByRole("button", { name: "Save", exact: true }).click();
+  await preferences.waitFor();
   assert.equal((await (await page.request.get("/api/settings")).json()).agents.fetch, undefined);
   assert.deepEqual((await (await page.request.get("/api/settings")).json()).agents.env,
     { provider: savedProvider.id, model: "fixture-model" });
-  await modelGroup.getByRole("button", { name: "Back", exact: true }).click();
   await preferences.getByRole("button", { name: "Plugins", exact: true }).click();
   const plugins = page.getByRole("dialog", { name: "Plugins", exact: true });
   await plugins.getByRole("button", { name: /Built in/ }).first().click();

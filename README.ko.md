@@ -110,7 +110,7 @@ sh eng/package-linux.sh rpm
 
 ### 소스에서 직접 실행
 
-데스크톱의 이미지·오디오·동영상 변환에는 PATH의 `ffmpeg` 및 `ffprobe`, PDF 메타데이터와 페이지 렌더링에는 `pdfinfo` 및 `pdftoppm`, 이미지로 PDF를 만들 때는 `img2pdf`를 사용합니다. 텍스트 읽기와 Asset URL 전달은 독립적으로 사용할 수 있습니다.
+데스크톱의 이미지·오디오·동영상 변환에는 앱에 포함된 `ffmpeg` 및 `ffprobe`, PDF 메타데이터와 페이지 렌더링에는 `pdfinfo` 및 `pdftoppm`, 이미지로 PDF를 만들 때는 `img2pdf`를 사용합니다. 텍스트 읽기와 Asset URL 전달은 독립적으로 사용할 수 있습니다.
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Android는 문자열 리소스를 사용하고 AGP가 언어 목록을 자동 �
 
 Android 제공자 설정 및 데스크톱 WebUI의 제공자 설정에서 [Coding Plan, Agent Plan 및 모델 구독 템플릿](docs/i18n/ko/project/provider-plans.md)을 선택할 수 있습니다.
 
-Android 또는 데스크톱 WebUI에서 설정 → 모델 및 제공자 → 모델로 이동해 이미지와 오디오 설명 모델을 각각 선택합니다. MiniRP는 대화 모델의 알려진 입력 기능과 프로토콜에 따라 지원하지 않는 미디어 유형의 설명을 기본으로 켭니다. 해당 설명 모델을 선택하면 대화 모델에 설명문과 원본 첨부 링크가 전달됩니다.
+Android 또는 데스크톱 WebUI에서 설정 → 에이전트로 이동해 이미지와 오디오 설명 모델을 각각 선택합니다. MiniRP는 대화 모델의 알려진 입력 기능과 프로토콜에 따라 지원하지 않는 미디어 유형의 설명을 기본으로 켭니다. 해당 설명 모델을 선택하면 대화 모델에 설명문과 원본 첨부 링크가 전달됩니다.
 
 오디오 설명에는 알아들을 수 있는 말과 관련 소리가 포함됩니다. Gemini 또는 오디오 입력을 지원하는 OpenAI Chat Completions 호환 API를 사용합니다. 변환이 필요하면 처음 최대 30초만 설명할 수 있으며 모델에는 해당 구간을 알려 줍니다.
 

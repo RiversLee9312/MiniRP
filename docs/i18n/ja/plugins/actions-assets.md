@@ -16,6 +16,8 @@
 
 イベントを発行できるのは所有者だけです。購読側は `actions.subscriptions` で URL を自分のハンドラーに対応付けます。通知には名前付きの Asset URL を 16 件まで含められます。結果とエラーはメソッドの Promise で受け取ります。
 
+サービスの ActionURL で Stub を取得し、その読み取り専用フィールドから Hook を読み取ります。Hook の URL は購読先を示します。Harness と組み込みプラグインも同じ登録・バインドの規則に従います。購読側は `actions.subscriptions` で自身の型付き Action をバインドします。
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

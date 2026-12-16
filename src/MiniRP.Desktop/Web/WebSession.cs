@@ -25,7 +25,14 @@ internal sealed class WebSession : IAsyncDisposable
     private Task pump = Task.CompletedTask;
     public readonly EnvironmentSettings Settings;
     public readonly string Root;
-    public readonly DirectoryInfo Staging = Directory.CreateTempSubdirectory("minirp-web-");
+    private readonly DirectoryInfo staging = Directory.CreateTempSubdirectory("minirp-web-");
+
+    public string StagingPath(string filename)
+    {
+        // A temporary directory can be reclaimed while the window remains open.
+        staging.Create();
+        return Path.Combine(staging.FullName, filename);
+    }
     public static string StaticRoot => Path.Combine(AppContext.BaseDirectory, "wwwroot");
 
     public WebSession(DesktopBackend backend, EnvironmentSettings settings, string root)
@@ -357,6 +364,7 @@ internal sealed class WebSession : IAsyncDisposable
         foreach (var item in interactions.Values) item.TrySetCanceled();
         await pump;
         stop.Dispose();
-        Staging.Delete(recursive: true);
+        try { staging.Delete(recursive: true); }
+        catch (DirectoryNotFoundException) { }
     }
 }

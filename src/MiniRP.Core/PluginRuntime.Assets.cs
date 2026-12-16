@@ -7,7 +7,7 @@ internal sealed partial class PluginRuntime
 {
     internal sealed record AssetContent(string MimeType, long? Length, Func<CancellationToken, IAsyncEnumerable<byte[]>> Chunks,
         string Generation = "", string Name = "", string Text = "", bool Writable = false, string ChangeEvent = "",
-        bool LibraryFile = false)
+        bool LibraryFile = false, Action? Authorize = null)
     {
         internal bool IsLibrary => LibraryFile || Name.EndsWith(".library", StringComparison.OrdinalIgnoreCase) ||
             MimeType.Equals("application/vnd.sqlite3", StringComparison.OrdinalIgnoreCase);
@@ -37,8 +37,9 @@ internal sealed partial class PluginRuntime
 
     internal JsonObject OpenDisplayAsset(AssetContent content, string url) => assets.OpenDisplayAsset(content, url);
 
-    internal AssetContent OpenAgentAsset(string url, string publisher, string signer, JsonObject environment, JsonObject? options = null) =>
-        assets.OpenAgentAsset(url, publisher, signer, environment, options);
+    internal AssetContent OpenAgentAsset(string url, string publisher, string signer, JsonObject environment, JsonObject? options = null,
+        Func<string, bool>? activeSkill = null) =>
+        assets.OpenAgentAsset(url, publisher, signer, environment, options, activeSkill);
 
     internal AssetContent OpenAttachmentAsset(JsonObject attachment) => assets.OpenAttachmentAsset(attachment);
 

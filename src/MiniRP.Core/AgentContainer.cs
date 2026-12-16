@@ -7,17 +7,18 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAssets assets, MemoryDb db, string preset, string room,
-    string? presetDatabase = null)
+    string? presetDatabase = null, Action? notificationQueued = null)
 {
     internal const string StateKey = "_context/container";
     internal const string Storage = "containers";
     internal const string JobPrefix = "_context/shell-job/";
+    internal static string ShellJobsHook => WorkspaceSkill.Contract.Url("shellJobs");
     private const int HeaderSize = 64 * 1024;
     private const int LegacyChunk = 4 * 1024 * 1024;
     internal const int Chunk = 256 * 1024;
     private const long LegacyCapacity = 512L * 1024 * 1024;
     private const int MaxSynchronousOutput = 1024 * 1024;
-    private static readonly ConcurrentDictionary<(string Database, string Key), TaskCompletionSource> Jobs = new();
+    private static readonly ConcurrentDictionary<(string Database, string Key), byte> Jobs = new();
     private static readonly ConcurrentDictionary<string, byte> ActiveRuns = new();
     internal static bool ActiveRun(string directory) => ActiveRuns.ContainsKey(directory);
 
@@ -44,7 +45,51 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     }
 
     internal AgentWorkspace Workspace => new(RunTyped, WorkspaceFile,
-        presetDatabase ?? preset + "/" + room, WaitShell);
+        presetDatabase ?? preset + "/" + room, () => rooms.ShellJobs.Open(db, HarnessExecution.Current));
+
+    private static string JobDatabase(MemoryDb db) => Path.GetFullPath(db.Path);
+
+    internal sealed class JobHooks
+    {
+        private readonly Lock gate = new();
+        private readonly Dictionary<(string Database, string Owner), WeakReference<SkillHook<ShellResult[]>>> sources = new();
+
+        internal FlowSession.Binding Open(MemoryDb db, HarnessExecution? caller)
+        {
+            var owner = caller?.Subject ?? "";
+            var key = (JobDatabase(db), owner);
+            lock (gate)
+            {
+                if (!sources.TryGetValue(key, out var reference) || !reference.TryGetTarget(out var source))
+                {
+                    foreach (var dead in sources.Where(pair => !pair.Value.TryGetTarget(out _)).Select(pair => pair.Key).ToArray())
+                        sources.Remove(dead);
+                    RecoverJobs(db);
+                    source = WorkspaceSkill.NewShellJobs();
+                    sources[key] = new(source);
+                    Publish(db, caller);
+                }
+                // An active binding keeps its source alive across session replacements.
+                return source.Source.Binding with { Authorize = asset => source.Source.Binding.Authorize(asset) };
+            }
+        }
+
+        internal void Publish(MemoryDb db, HarnessExecution? caller)
+        {
+            lock (gate)
+            {
+                var owner = caller?.Subject ?? "";
+                if (!sources.TryGetValue((JobDatabase(db), owner), out var reference) || !reference.TryGetTarget(out var source)) return;
+                source.Publish(db.Query("""
+                    SELECT key,content FROM entries WHERE key GLOB ? AND
+                        (json_extract(content, '$.owner') = ? OR
+                         (? = 1 AND coalesce(json_extract(content, '$.owner'), '') = ''))
+                    ORDER BY updated_at DESC, rowid DESC LIMIT 128
+                    """, JobPrefix + "*", owner, caller?.Kind == "plugin" ? 0 : 1)
+                    .Select(row => ReadShellResult(JsonValues.ParseObject(row["content"]), row["key"])).ToArray());
+            }
+        }
+    }
 
     private Task<JsonObject> WorkspaceFile(JsonObject request, string? staging, CancellationToken ct) =>
         rooms.Use(preset, room, presetDatabase, async vm =>
@@ -75,14 +120,13 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     {
         var workspace = Workspace;
         var shell = workspace.Shell;
-        var wait = workspace.WaitShell;
         return WorkspaceSkill.Contract.Bind(role, false,
-            [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } },
-             wait with { Behavior = wait.Behavior with { SkipPacing = true } }], new(), linuxFiles: workspace,
+            [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } }],
+            new() { ["shellJobs"] = (workspace.OpenShellJobs(), WorkspaceSkill.DescribeHooks().Single()) }, linuxFiles: workspace,
             important: "Prefer FFmpeg and Curl for media and network operations when available.",
             instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
                 "Background processes remain active while the workspace is open. " +
-                "Use await api.Workspace.waitShell({dbKey:job.dbKey}) for the final status and output Asset. " +
+                "Collect api.Hooks.stateFlow((await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs) and match dbKey. " +
                 "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.");
     }
 
@@ -90,10 +134,9 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     {
         var seconds = input.Seconds ?? 0;
         var memory = Math.Clamp(input.MemoryMiB ?? 2048, 256, 2048);
-        var result = input.Async == true
+        return input.Async == true
             ? await StartShell(input.Command, seconds, memory, ct)
-            : await Run(input.Command, seconds, memory, assets.Output, null, ct);
-        return ReadShellResult(result);
+            : ReadShellResult(await Run(input.Command, seconds, memory, assets.Output, null, ct));
     }
 
     private static ShellResult ReadShellResult(JsonObject? result, string? jobKey = null) =>
@@ -104,48 +147,43 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             result?["error"]?.GetValue<string>(), result?["timed_out"]?.GetValue<bool>(),
             result?["size"]?.GetValue<int>(), result?["instruction"]?.GetValue<string>());
 
-    private async Task<ShellResult> WaitShell(ShellWaitInput input, CancellationToken ct)
+    internal static JsonObject? ReadOwnedShellJob(MemoryDb db, string key, HarnessExecution? caller)
     {
-        var key = input.DbKey;
-        if (!IsJobKey(key)) throw new ArgumentException("Expected the dbKey of a shell job.");
-        // Check before reading the database. The worker commits its terminal state
-        // before removing the in-memory waiter, including on a fast exit.
-        if (Jobs.TryGetValue((db.Path, key), out var completion)) await completion.Task.WaitAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        var record = db.Get(key) ?? throw new ArgumentException("This session has no shell job with that key.");
-        var result = JsonValues.ParseObject(record);
-        if (result.GetString("status") == "running") MarkInterrupted(db, key, result);
-        else if (result.GetString("status") is not ("success" or "failed"))
-            throw new InvalidDataException("Invalid shell job status.");
-        return ReadShellResult(result, key);
+        if (db.Get(key) is not { } text) return null;
+        var state = JsonValues.ParseObject(text);
+        var owner = state.GetString("owner");
+        return (owner.Length > 0 ? caller?.Subject != owner : caller?.Kind == "plugin") ? null : state;
     }
 
-    private async Task<JsonObject> StartShell(string command, int seconds, int memory, CancellationToken ct)
+    private async Task<ShellResult> StartShell(string command, int seconds, int memory, CancellationToken ct)
     {
         var output = await assets.Output.Store("", "shell-output.txt", "text/plain", null, ct);
         var url = output.GetString("asset_url");
-        var key = JobPrefix + JsonValues.NewId();
+        var key = JobPrefix + WorkspaceIds.New();
         var connection = MemoryDb.OpenScratch(db.Path);
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Jobs[(db.Path, key)] = completion;
-        var status = new JsonObject { ["db_key"] = key, ["asset_url"] = url, ["status"] = "running" };
+        var caller = HarnessExecution.Current;
+        var owner = caller?.Subject ?? "";
+        Jobs[(JobDatabase(db), key)] = 0;
+        var status = new JsonObject { ["db_key"] = key, ["asset_url"] = url, ["status"] = "running", ["owner"] = owner };
         try { db.Write(key, JsonValues.Serialize(status), internalWrite: true); }
         catch
         {
-            Jobs.TryRemove((db.Path, key), out _);
+            Jobs.TryRemove((JobDatabase(db), key), out _);
             connection.Dispose();
             throw;
         }
-        _ = Task.Run(() => CompleteShell(command, seconds, memory, connection, key, url, completion));
-        return status;
+        var started = ReadShellResult(status, key);
+        rooms.ShellJobs.Publish(db, caller);
+        _ = Task.Run(() => CompleteShell(command, seconds, memory, connection, key, url, caller));
+        return started;
     }
 
     private async Task CompleteShell(string command, int seconds, int memory, MemoryDb connection, string key, string url,
-        TaskCompletionSource completion)
+        HarnessExecution? caller)
     {
         using (connection)
         {
-            var status = new JsonObject { ["asset_url"] = url, ["status"] = "failed" };
+            var status = new JsonObject { ["asset_url"] = url, ["status"] = "failed", ["owner"] = caller?.Subject ?? "" };
             try
             {
                 using var assetConnection = assets.DatabasePath == connection.Path ? null : MemoryDb.OpenScratch(assets.DatabasePath);
@@ -160,13 +198,18 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             { status["error"] = "The shell job was interrupted before it finished."; }
             catch (Exception error) { status["error"] = error.Message; }
             ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
-            try { connection.Write(key, JsonValues.Serialize(status), internalWrite: true); }
-            catch (InvalidOperationException error) { System.Diagnostics.Trace.TraceError("Could not update shell job {0}: {1}", key, error.Message); }
-            finally
+            try
             {
-                Jobs.TryRemove((db.Path, key), out _);
-                completion.TrySetResult();
+                connection.Write(key, JsonValues.Serialize(status), internalWrite: true);
+                var queued = AgentRun.QueueShellUpdate(connection, key, status);
+                rooms.ShellJobs.Publish(connection, caller);
+                if (queued) notificationQueued?.Invoke();
             }
+            catch (Exception error) when (error is InvalidOperationException or IOException)
+            {
+                System.Diagnostics.Trace.TraceError("Could not update shell job {0}: {1}", key, error.Message);
+            }
+            finally { Jobs.TryRemove((JobDatabase(connection), key), out _); }
         }
     }
 
@@ -174,10 +217,11 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
 
     internal static void RecoverJobs(MemoryDb db)
     {
+        var database = JobDatabase(db);
         foreach (var row in db.Query("SELECT key, content FROM entries WHERE key GLOB '_context/shell-job/*'"))
         {
             var key = row["key"];
-            if (Jobs.ContainsKey((db.Path, key))) continue;
+            if (Jobs.ContainsKey((database, key))) continue;
             var status = JsonValues.ParseObject(db.Get(key) ?? "{}");
             if (status.GetString("status") != "running") continue;
             MarkInterrupted(db, key, status);
@@ -190,6 +234,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         status["error"] = "The shell job was interrupted before it finished.";
         ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
         db.Write(key, JsonValues.Serialize(status), internalWrite: true);
+        AgentRun.QueueShellUpdate(db, key, status);
     }
 
     private Task<JsonObject> Run(string command, int seconds, int memory,

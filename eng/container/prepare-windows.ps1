@@ -26,12 +26,18 @@ while ($queue.Count) {
     foreach ($line in $result) {
         if ($line -notmatch '^\s+([\w.+-]+\.dll)\s*$') { continue }
         $library = $Matches[1]
+        $resolved = $false
         foreach ($directory in $search) {
             $dependency = Join-Path $directory $library
             if (Test-Path -LiteralPath $dependency -PathType Leaf) {
+                $resolved = $true
                 $queue.Enqueue($dependency)
                 break
             }
+        }
+        if (!$resolved -and $library -notmatch '^(api|ext)-ms-' -and
+            !(Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) $library) -PathType Leaf)) {
+            throw "Missing QEMU dependency $library required by $name. Check -DependencyDirectory."
         }
     }
 }

@@ -113,13 +113,18 @@ Every operation that takes time must expose a Promise for its final result. By d
 
 Use `return await` in the same `exec`. Await independent tasks together with `Promise.all`. After activating `subagents`, PresetAgent can wait for a specific run using the `id` and `run` from its start receipt. Check the returned `status` and `result` without polling the list.
 
+`subagentSpawn` returns `run`. Collect the read-only field `workers.runUpdates` with `api.Hooks.stateFlow` and match the run ID to receive updates, messages and terminal reports. Use `workers.runUpdates.current()` for a snapshot.
+
 ```js
 const workers = await api.Skills.open("subagents")
-const { id, run } = await workers.subagentSpawn({
+const { run } = await workers.subagentSpawn({
   template: "minirp://assets/minirp.base/agent-plugin",
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-return await workers.subagentWait({ id, run })
+for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
+  const update = updates.find(item => item.run === run && item.status !== "running")
+  if (update) return update
+}
 ```
 
 PresetAgent calls `api.Storage.getContainer("preset")` to obtain the preset container. Read `catalog/root` in `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. When editing `template/root` in `templates/<role>.library`, the host saves a copy in the current preset. Both agents use `api.Storage.getLibrary("manual")` from `library`. The completed run sends a report to the parent Inbox.

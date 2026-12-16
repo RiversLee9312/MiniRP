@@ -110,7 +110,7 @@ Vor dem Paketbau wird der freie Speicher auf den Volumes für temporäre Dateien
 
 ### Aus dem Quellcode starten
 
-Die Desktop-Konvertierung von Bildern, Ton und Video verwendet `ffmpeg` und `ffprobe` aus PATH. Für PDF-Metadaten und Seitenrendering dienen `pdfinfo` und `pdftoppm`, zur PDF-Erstellung aus Bildern `img2pdf`. Textlesen und Übergabe von Asset-URLs funktionieren unabhängig davon.
+Die Desktop-Konvertierung von Bildern, Ton und Video verwendet `ffmpeg` und `ffprobe` aus dem Lieferumfang der App. Für PDF-Metadaten und Seitenrendering dienen `pdfinfo` und `pdftoppm`, zur PDF-Erstellung aus Bildern `img2pdf`. Textlesen und Übergabe von Asset-URLs funktionieren unabhängig davon.
 
 ```powershell
 pwsh -File eng/build-desktop.ps1
@@ -174,7 +174,7 @@ Native Protokolle sind OpenAI Responses, OpenAI Chat Completions, Anthropic Mess
 
 In den Android-Anbietereinstellungen und in der Desktop-WebUI gibt es [Vorlagen für Coding Plans, Agent Plans und Modellabonnements](docs/i18n/de/project/provider-plans.md).
 
-Wähle unter Android oder in der Desktop-WebUI unter Einstellungen → Modelle und Anbieter → Modelle die Modelle für Bild- und Audiobeschreibungen. MiniRP aktiviert Beschreibungen standardmäßig für Medientypen, die das Chatmodell laut Eingabefähigkeiten und Protokoll nicht unterstützt. Sobald ein passendes Beschreibungsmodell ausgewählt ist, erhält das Chatmodell den Beschreibungstext und einen Link zum ursprünglichen Anhang.
+Wähle unter Android oder in der Desktop-WebUI unter Einstellungen → Agenten die Modelle für Bild- und Audiobeschreibungen. MiniRP aktiviert Beschreibungen standardmäßig für Medientypen, die das Chatmodell laut Eingabefähigkeiten und Protokoll nicht unterstützt. Sobald ein passendes Beschreibungsmodell ausgewählt ist, erhält das Chatmodell den Beschreibungstext und einen Link zum ursprünglichen Anhang.
 
 Audiobeschreibungen erfassen verständliche Sprache und relevante Geräusche. Nutze Gemini oder einen OpenAI-Chat-Completions-kompatiblen Endpunkt mit Audioeingabe. Bei nötiger Konvertierung kann die Beschreibung auf höchstens die ersten 30 Sekunden begrenzt sein. Das Modell erhält die Zeitspanne.
 

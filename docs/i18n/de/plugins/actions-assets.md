@@ -16,6 +16,8 @@ Ein dokumentierter Skill stellt einen TypeScript-Dienst bereit. Das gilt auch f�
 
 Nur der Eigentümer darf Ereignisse veröffentlichen. Abonnenten ordnen die URL in `actions.subscriptions` einem eigenen Handler zu. Eine Benachrichtigung kann bis zu 16 benannte Asset-URLs enthalten. Ergebnisse und Fehler liefert das Promise der Methode.
 
+Binde den Stub über die ActionURL des Dienstes und lies den Hook als schreibgeschütztes Feld am Stub. Die Hook-URL bezeichnet das Abonnementziel. Für Harness und integrierte Plugins gelten dieselben Regeln zur Registrierung und Bindung. Empfänger binden in `actions.subscriptions` eine eigene typisierte Action.
+
 ```ts
 import type { AsyncIterable } from "@minirp/plugin-sdk"
 

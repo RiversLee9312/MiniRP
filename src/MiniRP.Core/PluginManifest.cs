@@ -33,6 +33,18 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     public string PresetId => Manifest.GetString("presetId");
     public bool Signed => Signer.Length > 0;
+    internal IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> SkillDescriptions { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+
+    internal string MemberDescription(string documentation, string member, JsonObject contract)
+    {
+        var (_, id) = PluginRuntime.ParseAssetUrl(documentation);
+        if (Assets?.GetValueOrDefault(id) is { } asset && SkillDescriptions.TryGetValue(asset.Path, out var descriptions) &&
+            descriptions.TryGetValue(member, out var description))
+            return description;
+        return contract.GetString("description");
+    }
+
     internal string Generation { get; init; } = JsonValues.NewId();
     internal bool Enabled { get; init; } = true;
     internal PluginManifestLocalization? Localization { get; } = PluginManifestLocalization.Read(Manifest);
@@ -134,6 +146,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
         ValidateSkills(manifest);
+        var skillDescriptions = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         foreach (var (path, methods) in SkillDocumentation.References(manifest))
         {
             var entryFileDocs = archive.GetEntry(path) ?? throw new InvalidDataException("Missing Skill documentation.");
@@ -142,14 +155,19 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             input.ReadExactly(bytes);
             using var docs = LibraryDb.ReadImage(bytes);
             docs.BeginSkillReference();
+            var descriptions = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var method in methods)
             {
-                var reference = docs.Get("methods", method.GetString("name")) as JsonObject;
+                var member = method.GetString("name");
+                var reference = docs.Get("methods", member) as JsonObject;
+                var description = reference.GetString("description");
+                if (description.Length > 0) descriptions.Add(member, description);
                 if (!method.ContainsKey("description")) reference?.Remove("description");
                 if (!JsonNode.DeepEquals(method, reference))
                     throw new InvalidDataException("The Skill documentation does not match its RPC contract.");
             }
             docs.Commit();
+            skillDescriptions.Add(path, descriptions);
         }
         ValidateAttachments(manifest, assets, signed);
         ValidateAccess(manifest);
@@ -162,7 +180,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         }
         var modules = isModule ? ReadModules(archive, entry) : null;
         return new(id, name, isModule ? "" : ReadEntry(archive, entry, MaxScriptBytes), manifest, Pages: pages,
-            Signer: certificate, ArchivePath: archivePath, Hashes: hashes, Assets: assets, Modules: modules);
+            Signer: certificate, ArchivePath: archivePath, Hashes: hashes, Assets: assets, Modules: modules)
+            { SkillDescriptions = skillDescriptions };
     }
 
     private static ZipArchive OpenArchive(Stream stream)

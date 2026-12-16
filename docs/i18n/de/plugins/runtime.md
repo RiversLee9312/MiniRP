@@ -51,8 +51,8 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `entry` | UTF-8-Pfad zum Einstieg im ZIP. `.js` ist ein einzelnes Skript bis 2 MiB. `.mjs` ist ein ES-Modul-Einstieg. Paketinterne Dateien mit `.js` und `.mjs` dürfen zusammen höchstens 2 MiB umfassen. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
 | `network` | Für HTTP-Zugriff die genauen HTTP(S)-Origins aufführen, etwa `https://example.com`. Pfade, Wildcards und automatische Weiterleitungen gewähren keine Freigabe. |
-| `actions` | `handlers` ordnet Hook-IDs JS-Exportnamen zu. `events` deklariert die Ereignisquellen-IDs dieses Pakets. `subscriptions` ordnet Quell-URLs einem lokalen Action-Objekt `{service, method}` zu. |
-| `hooks` | Ordnet Host-Ereignisnamen Hook-URLs des Pakets zu. |
+| `actions` | `services` registriert typisierte Dienste, die Skills exportieren. `subscriptions` ordnet Hook-Abonnement-URLs einer lokalen Action `{service, method}` zu. Ältere Manifeste verwenden `handlers` für Handler-Bindungen und `events` für Ereignisquellen. |
+| `hooks` | Ältere Bindungen für Host-Ereignisse. Lies Skill-Hooks als Felder am Stub des zuständigen Dienstes. |
 | `roomLoading` | Optional. Deklariert Höchstwerte für den Vorbereitungsfortschritt von Ensemble-Figuren. |
 | `assets` | Liste der Ressourcendeklarationen, siehe Assets. |
 | `skills` | Liste der Agenten-Skill-Deklarationen, siehe Skills. |
@@ -62,9 +62,9 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `settings` | Liste der Einstellungsknoten. |
 | `i18n` | Optional. Überschreibt deklarierte übersetzbare Manifesttexte je Sprache. |
 
-Der Host ruft lokale Handler als `handlers[exportName](event, api)` auf. Sie können ein Promise zurückgeben. `actions.handlers` ordnet paketeigene Hook-IDs den JS-Exporten für lokale Host-Callbacks, Anhanghandler und dynamische Asset-Handler zu. Statische Abonnements rufen eine typisierte Action auf, die ein Skill des Empfängerpakets exportiert. Öffentliche Skill-Hooks sind schreibgeschützte Ereignisfelder des typisierten Dienstes. Siehe [Plugins und Skills](foundations.md).
+Der Host ruft lokale Callbacks mit `handlers[exportName](event, api)` auf. Sie können ein Promise zurückgeben. Zu den lokalen Registrierungen zählen die Verarbeitung von Anhängen und dynamischen Assets. Statische Abonnements rufen eine typisierte Action eines Skills im Empfängerpaket auf.
 
-Schlüssel in `actions.handlers` sind Hook-IDs aus URLs, etwa `show-count`. Werte sind JS-Namen aus `globalThis.handlers`, beispielsweise `showCount`. JS-Namen erlauben ASCII-Buchstaben, Ziffern, `_` und `$` bis 64 Zeichen. Handler erhalten die Host-API `api` als zweites Argument und können sie an andere Module weiterreichen.
+Im älteren `actions.handlers` verweist eine Handler-ID wie `show-count` auf ihren JavaScript-Namen in `globalThis.handlers`, etwa `showCount`. Der Name umfasst höchstens 64 ASCII-Buchstaben, Ziffern, `_` oder `$`. Der Handler erhält `api` als zweites Argument. Typisierte Dienste und Hook-Felder sind unter [Plugins und Skills](foundations.md) beschrieben.
 
 Module werden im jeweiligen Isolate nach Paketpfad geladen. Jede Datei wird je Isolate einmal ausgewertet, der Einstieg registriert Callbacks in `globalThis.handlers`. Verwende statisches `import` und `export` und verweise mit `./` oder `../` auf `.js`- oder `.mjs`-Dateien desselben signierten Pakets. Behalte Endungen und Groß- und Kleinschreibung bei. Externe Abhängigkeiten können lokal eingebündelt werden. Die Modulebene dient zur synchronen Initialisierung, asynchrone Host-APIs gehören in Callbacks. Siehe [JavaScript mit mehreren Dateien](getting-started.md#topic-4).
 

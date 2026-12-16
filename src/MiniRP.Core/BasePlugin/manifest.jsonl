@@ -77,7 +77,6 @@
 {"path":["actions","services","subagents","methods","subagentList"],"value":{"hostAction":"subagents.subagentList"}}
 {"path":["actions","services","subagents","methods","subagentArchive"],"value":{"hostAction":"subagents.subagentArchive"}}
 {"path":["actions","services","subagents","methods","subagentResume"],"value":{"hostAction":"subagents.subagentResume"}}
-{"path":["actions","services","subagents","methods","subagentWait"],"value":{"hostAction":"subagents.subagentWait"}}
 {"path":["actions","services","plugin-dev"],"value":{}}
 {"path":["actions","services","plugin-dev","methods"],"value":{}}
 {"path":["actions","services","plugin-dev","methods","pluginDebug"],"value":{"hostAction":"development.pluginDebug"}}
@@ -327,7 +326,6 @@
 {"path":["i18n","locales","ar","/skills/2/display/subagentList/title"],"value":"اعرض قائمة الوكلاء الفرعيين"}
 {"path":["i18n","locales","ar","/skills/2/display/subagentArchive/title"],"value":"أرشف وكيلًا فرعيًا"}
 {"path":["i18n","locales","ar","/skills/2/display/subagentResume/title"],"value":"استأنف عمل وكيل فرعي"}
-{"path":["i18n","locales","ar","/skills/2/display/subagentWait/title"],"value":"انتظر الوكيل الفرعي"}
 {"path":["i18n","locales","ar","/skills/3/display/pluginDebug/title"],"value":"صحّح أخطاء مشروع الإضافة"}
 {"path":["i18n","locales","ar","/skills/3/display/pluginPublish/title"],"value":"انشر مشروع الإضافة"}
 {"path":["i18n","locales","ar","/skills/3/display/pluginVerify/title"],"value":"تحقّق من الإضافة المثبتة"}
@@ -465,7 +463,6 @@
 {"path":["i18n","locales","bg","/skills/2/display/subagentList/title"],"value":"Показване на подагентите"}
 {"path":["i18n","locales","bg","/skills/2/display/subagentArchive/title"],"value":"Архивиране на подагент"}
 {"path":["i18n","locales","bg","/skills/2/display/subagentResume/title"],"value":"Възобновяване на работата на подагент"}
-{"path":["i18n","locales","bg","/skills/2/display/subagentWait/title"],"value":"Изчакайте подагента"}
 {"path":["i18n","locales","bg","/skills/3/display/pluginDebug/title"],"value":"Отстраняване на грешки в проект за приставка"}
 {"path":["i18n","locales","bg","/skills/3/display/pluginPublish/title"],"value":"Публикуване на проект за приставка"}
 {"path":["i18n","locales","bg","/skills/3/display/pluginVerify/title"],"value":"Проверка на инсталирана приставка"}
@@ -603,7 +600,6 @@
 {"path":["i18n","locales","bn","/skills/2/display/subagentList/title"],"value":"উপ-এজেন্টের তালিকা দেখুন"}
 {"path":["i18n","locales","bn","/skills/2/display/subagentArchive/title"],"value":"উপ-এজেন্ট আর্কাইভ করুন"}
 {"path":["i18n","locales","bn","/skills/2/display/subagentResume/title"],"value":"উপ-এজেন্টের কাজ আবার শুরু করুন"}
-{"path":["i18n","locales","bn","/skills/2/display/subagentWait/title"],"value":"উপ-এজেন্টের জন্য অপেক্ষা করুন"}
 {"path":["i18n","locales","bn","/skills/3/display/pluginDebug/title"],"value":"প্লাগইন প্রকল্প ডিবাগ করুন"}
 {"path":["i18n","locales","bn","/skills/3/display/pluginPublish/title"],"value":"প্লাগইন প্রকল্প প্রকাশ করুন"}
 {"path":["i18n","locales","bn","/skills/3/display/pluginVerify/title"],"value":"ইনস্টল করা প্লাগইন যাচাই করুন"}
@@ -741,7 +737,6 @@
 {"path":["i18n","locales","ca","/skills/2/display/subagentList/title"],"value":"Mostra els subagents"}
 {"path":["i18n","locales","ca","/skills/2/display/subagentArchive/title"],"value":"Arxiva el subagent"}
 {"path":["i18n","locales","ca","/skills/2/display/subagentResume/title"],"value":"Reprèn el subagent"}
-{"path":["i18n","locales","ca","/skills/2/display/subagentWait/title"],"value":"Espera el subagent"}
 {"path":["i18n","locales","ca","/skills/3/display/pluginDebug/title"],"value":"Depura el projecte del connector"}
 {"path":["i18n","locales","ca","/skills/3/display/pluginPublish/title"],"value":"Publica el projecte del connector"}
 {"path":["i18n","locales","ca","/skills/3/display/pluginVerify/title"],"value":"Verifica el connector instal·lat"}
@@ -879,7 +874,6 @@
 {"path":["i18n","locales","cs","/skills/2/display/subagentList/title"],"value":"Vypsat subagenty"}
 {"path":["i18n","locales","cs","/skills/2/display/subagentArchive/title"],"value":"Archivovat subagenta"}
 {"path":["i18n","locales","cs","/skills/2/display/subagentResume/title"],"value":"Obnovit práci subagenta"}
-{"path":["i18n","locales","cs","/skills/2/display/subagentWait/title"],"value":"Počkat na subagenta"}
 {"path":["i18n","locales","cs","/skills/3/display/pluginDebug/title"],"value":"Ladit projekt pluginu"}
 {"path":["i18n","locales","cs","/skills/3/display/pluginPublish/title"],"value":"Publikovat projekt pluginu"}
 {"path":["i18n","locales","cs","/skills/3/display/pluginVerify/title"],"value":"Ověřit nainstalovaný plugin"}
@@ -1017,7 +1011,6 @@
 {"path":["i18n","locales","da","/skills/2/display/subagentList/title"],"value":"Vis underagenter"}
 {"path":["i18n","locales","da","/skills/2/display/subagentArchive/title"],"value":"Arkivér underagent"}
 {"path":["i18n","locales","da","/skills/2/display/subagentResume/title"],"value":"Genoptag underagentens arbejde"}
-{"path":["i18n","locales","da","/skills/2/display/subagentWait/title"],"value":"Vent på underagenten"}
 {"path":["i18n","locales","da","/skills/3/display/pluginDebug/title"],"value":"Fejlfind pluginprojekt"}
 {"path":["i18n","locales","da","/skills/3/display/pluginPublish/title"],"value":"Udgiv pluginprojekt"}
 {"path":["i18n","locales","da","/skills/3/display/pluginVerify/title"],"value":"Verificer installeret plugin"}
@@ -1155,7 +1148,6 @@
 {"path":["i18n","locales","de","/skills/2/display/subagentList/title"],"value":"Unteragenten auflisten"}
 {"path":["i18n","locales","de","/skills/2/display/subagentArchive/title"],"value":"Unteragenten archivieren"}
 {"path":["i18n","locales","de","/skills/2/display/subagentResume/title"],"value":"Arbeit des Unteragenten fortsetzen"}
-{"path":["i18n","locales","de","/skills/2/display/subagentWait/title"],"value":"Auf Unteragenten warten"}
 {"path":["i18n","locales","de","/skills/3/display/pluginDebug/title"],"value":"Plug-in-Projekt debuggen"}
 {"path":["i18n","locales","de","/skills/3/display/pluginPublish/title"],"value":"Plug-in-Projekt veröffentlichen"}
 {"path":["i18n","locales","de","/skills/3/display/pluginVerify/title"],"value":"Installiertes Plug-in prüfen"}
@@ -1293,7 +1285,6 @@
 {"path":["i18n","locales","el","/skills/2/display/subagentList/title"],"value":"Εμφάνιση υποπρακτόρων"}
 {"path":["i18n","locales","el","/skills/2/display/subagentArchive/title"],"value":"Αρχειοθέτηση υποπράκτορα"}
 {"path":["i18n","locales","el","/skills/2/display/subagentResume/title"],"value":"Συνέχιση εργασίας υποπράκτορα"}
-{"path":["i18n","locales","el","/skills/2/display/subagentWait/title"],"value":"Αναμονή υποπράκτορα"}
 {"path":["i18n","locales","el","/skills/3/display/pluginDebug/title"],"value":"Εντοπισμός σφαλμάτων στο έργο προσθέτου"}
 {"path":["i18n","locales","el","/skills/3/display/pluginPublish/title"],"value":"Δημοσίευση έργου προσθέτου"}
 {"path":["i18n","locales","el","/skills/3/display/pluginVerify/title"],"value":"Επαλήθευση εγκατεστημένου προσθέτου"}
@@ -1431,7 +1422,6 @@
 {"path":["i18n","locales","es","/skills/2/display/subagentList/title"],"value":"Listar subagentes"}
 {"path":["i18n","locales","es","/skills/2/display/subagentArchive/title"],"value":"Archivar el subagente"}
 {"path":["i18n","locales","es","/skills/2/display/subagentResume/title"],"value":"Reanudar el trabajo del subagente"}
-{"path":["i18n","locales","es","/skills/2/display/subagentWait/title"],"value":"Esperar al subagente"}
 {"path":["i18n","locales","es","/skills/3/display/pluginDebug/title"],"value":"Depurar proyecto del complemento"}
 {"path":["i18n","locales","es","/skills/3/display/pluginPublish/title"],"value":"Publicar proyecto del complemento"}
 {"path":["i18n","locales","es","/skills/3/display/pluginVerify/title"],"value":"Verificar complemento instalado"}
@@ -1569,7 +1559,6 @@
 {"path":["i18n","locales","fa","/skills/2/display/subagentList/title"],"value":"نمایش فهرست عامل‌های فرعی"}
 {"path":["i18n","locales","fa","/skills/2/display/subagentArchive/title"],"value":"بایگانی عامل فرعی"}
 {"path":["i18n","locales","fa","/skills/2/display/subagentResume/title"],"value":"ازسرگیری کار عامل فرعی"}
-{"path":["i18n","locales","fa","/skills/2/display/subagentWait/title"],"value":"منتظر عامل فرعی بمانید"}
 {"path":["i18n","locales","fa","/skills/3/display/pluginDebug/title"],"value":"اشکال‌زدایی پروژهٔ افزونه"}
 {"path":["i18n","locales","fa","/skills/3/display/pluginPublish/title"],"value":"انتشار پروژهٔ افزونه"}
 {"path":["i18n","locales","fa","/skills/3/display/pluginVerify/title"],"value":"تأیید افزونهٔ نصب‌شده"}
@@ -1707,7 +1696,6 @@
 {"path":["i18n","locales","fi","/skills/2/display/subagentList/title"],"value":"Luettele aliagentit"}
 {"path":["i18n","locales","fi","/skills/2/display/subagentArchive/title"],"value":"Arkistoi aliagentti"}
 {"path":["i18n","locales","fi","/skills/2/display/subagentResume/title"],"value":"Jatka aliagentin työtä"}
-{"path":["i18n","locales","fi","/skills/2/display/subagentWait/title"],"value":"Odota aliagenttia"}
 {"path":["i18n","locales","fi","/skills/3/display/pluginDebug/title"],"value":"Etsi virheitä lisäosaprojektista"}
 {"path":["i18n","locales","fi","/skills/3/display/pluginPublish/title"],"value":"Julkaise lisäosaprojekti"}
 {"path":["i18n","locales","fi","/skills/3/display/pluginVerify/title"],"value":"Vahvista asennettu lisäosa"}
@@ -1845,7 +1833,6 @@
 {"path":["i18n","locales","fil","/skills/2/display/subagentList/title"],"value":"Ilista ang mga subahente"}
 {"path":["i18n","locales","fil","/skills/2/display/subagentArchive/title"],"value":"I-archive ang subahente"}
 {"path":["i18n","locales","fil","/skills/2/display/subagentResume/title"],"value":"Ipagpatuloy ang gawain ng subahente"}
-{"path":["i18n","locales","fil","/skills/2/display/subagentWait/title"],"value":"Hintayin ang subagent"}
 {"path":["i18n","locales","fil","/skills/3/display/pluginDebug/title"],"value":"I-debug ang proyekto ng plugin"}
 {"path":["i18n","locales","fil","/skills/3/display/pluginPublish/title"],"value":"I-publish ang proyekto ng plugin"}
 {"path":["i18n","locales","fil","/skills/3/display/pluginVerify/title"],"value":"Beripikahin ang naka-install na plugin"}
@@ -1983,7 +1970,6 @@
 {"path":["i18n","locales","fr","/skills/2/display/subagentList/title"],"value":"Lister les sous-agents"}
 {"path":["i18n","locales","fr","/skills/2/display/subagentArchive/title"],"value":"Archiver le sous-agent"}
 {"path":["i18n","locales","fr","/skills/2/display/subagentResume/title"],"value":"Reprendre le travail du sous-agent"}
-{"path":["i18n","locales","fr","/skills/2/display/subagentWait/title"],"value":"Attendre le sous-agent"}
 {"path":["i18n","locales","fr","/skills/3/display/pluginDebug/title"],"value":"Déboguer le projet d’extension"}
 {"path":["i18n","locales","fr","/skills/3/display/pluginPublish/title"],"value":"Publier le projet d’extension"}
 {"path":["i18n","locales","fr","/skills/3/display/pluginVerify/title"],"value":"Vérifier l’extension installée"}
@@ -2121,7 +2107,6 @@
 {"path":["i18n","locales","gu","/skills/2/display/subagentList/title"],"value":"ઉપ-એજન્ટોની સૂચિ જુઓ"}
 {"path":["i18n","locales","gu","/skills/2/display/subagentArchive/title"],"value":"ઉપ-એજન્ટને આર્કાઇવમાં મૂકો"}
 {"path":["i18n","locales","gu","/skills/2/display/subagentResume/title"],"value":"ઉપ-એજન્ટનું કામ ફરી શરૂ કરો"}
-{"path":["i18n","locales","gu","/skills/2/display/subagentWait/title"],"value":"ઉપ-એજન્ટની રાહ જુઓ"}
 {"path":["i18n","locales","gu","/skills/3/display/pluginDebug/title"],"value":"પ્લગઇન પ્રોજેક્ટ ડિબગ કરો"}
 {"path":["i18n","locales","gu","/skills/3/display/pluginPublish/title"],"value":"પ્લગઇન પ્રોજેક્ટ પ્રકાશિત કરો"}
 {"path":["i18n","locales","gu","/skills/3/display/pluginVerify/title"],"value":"ઇન્સ્ટૉલ કરેલો પ્લગઇન ચકાસો"}
@@ -2259,7 +2244,6 @@
 {"path":["i18n","locales","he","/skills/2/display/subagentList/title"],"value":"הצגת סוכני משנה"}
 {"path":["i18n","locales","he","/skills/2/display/subagentArchive/title"],"value":"העברת סוכן משנה לארכיון"}
 {"path":["i18n","locales","he","/skills/2/display/subagentResume/title"],"value":"חידוש עבודת סוכן המשנה"}
-{"path":["i18n","locales","he","/skills/2/display/subagentWait/title"],"value":"המתנה לסוכן המשנה"}
 {"path":["i18n","locales","he","/skills/3/display/pluginDebug/title"],"value":"איתור שגיאות בפרויקט תוסף"}
 {"path":["i18n","locales","he","/skills/3/display/pluginPublish/title"],"value":"פרסום פרויקט תוסף"}
 {"path":["i18n","locales","he","/skills/3/display/pluginVerify/title"],"value":"אימות תוסף מותקן"}
@@ -2397,7 +2381,6 @@
 {"path":["i18n","locales","hi","/skills/2/display/subagentList/title"],"value":"उप-एजेंटों की सूची देखें"}
 {"path":["i18n","locales","hi","/skills/2/display/subagentArchive/title"],"value":"उप-एजेंट आर्काइव करें"}
 {"path":["i18n","locales","hi","/skills/2/display/subagentResume/title"],"value":"उप-एजेंट का काम फिर शुरू करें"}
-{"path":["i18n","locales","hi","/skills/2/display/subagentWait/title"],"value":"उप-एजेंट की प्रतीक्षा करें"}
 {"path":["i18n","locales","hi","/skills/3/display/pluginDebug/title"],"value":"प्लगइन प्रोजेक्ट डीबग करें"}
 {"path":["i18n","locales","hi","/skills/3/display/pluginPublish/title"],"value":"प्लगइन प्रोजेक्ट प्रकाशित करें"}
 {"path":["i18n","locales","hi","/skills/3/display/pluginVerify/title"],"value":"इंस्टॉल किए गए प्लगइन को सत्यापित करें"}
@@ -2535,7 +2518,6 @@
 {"path":["i18n","locales","hr","/skills/2/display/subagentList/title"],"value":"Prikaži podagente"}
 {"path":["i18n","locales","hr","/skills/2/display/subagentArchive/title"],"value":"Arhiviraj podagenta"}
 {"path":["i18n","locales","hr","/skills/2/display/subagentResume/title"],"value":"Nastavi rad podagenta"}
-{"path":["i18n","locales","hr","/skills/2/display/subagentWait/title"],"value":"Pričekaj podagenta"}
 {"path":["i18n","locales","hr","/skills/3/display/pluginDebug/title"],"value":"Otkloni pogreške u projektu dodatka"}
 {"path":["i18n","locales","hr","/skills/3/display/pluginPublish/title"],"value":"Objavi projekt dodatka"}
 {"path":["i18n","locales","hr","/skills/3/display/pluginVerify/title"],"value":"Provjeri instalirani dodatak"}
@@ -2673,7 +2655,6 @@
 {"path":["i18n","locales","hu","/skills/2/display/subagentList/title"],"value":"Alügynökök listázása"}
 {"path":["i18n","locales","hu","/skills/2/display/subagentArchive/title"],"value":"Alügynök archiválása"}
 {"path":["i18n","locales","hu","/skills/2/display/subagentResume/title"],"value":"Alügynök munkájának folytatása"}
-{"path":["i18n","locales","hu","/skills/2/display/subagentWait/title"],"value":"Várakozás az alügynökre"}
 {"path":["i18n","locales","hu","/skills/3/display/pluginDebug/title"],"value":"Bővítményprojekt hibakeresése"}
 {"path":["i18n","locales","hu","/skills/3/display/pluginPublish/title"],"value":"Bővítményprojekt közzététele"}
 {"path":["i18n","locales","hu","/skills/3/display/pluginVerify/title"],"value":"Telepített bővítmény ellenőrzése"}
@@ -2811,7 +2792,6 @@
 {"path":["i18n","locales","id","/skills/2/display/subagentList/title"],"value":"Tampilkan daftar subagen"}
 {"path":["i18n","locales","id","/skills/2/display/subagentArchive/title"],"value":"Arsipkan subagen"}
 {"path":["i18n","locales","id","/skills/2/display/subagentResume/title"],"value":"Lanjutkan tugas subagen"}
-{"path":["i18n","locales","id","/skills/2/display/subagentWait/title"],"value":"Tunggu subagen"}
 {"path":["i18n","locales","id","/skills/3/display/pluginDebug/title"],"value":"Debug proyek plugin"}
 {"path":["i18n","locales","id","/skills/3/display/pluginPublish/title"],"value":"Publikasikan proyek plugin"}
 {"path":["i18n","locales","id","/skills/3/display/pluginVerify/title"],"value":"Verifikasi plugin terpasang"}
@@ -2949,7 +2929,6 @@
 {"path":["i18n","locales","it","/skills/2/display/subagentList/title"],"value":"Elenca i sottoagenti"}
 {"path":["i18n","locales","it","/skills/2/display/subagentArchive/title"],"value":"Archivia il sottoagente"}
 {"path":["i18n","locales","it","/skills/2/display/subagentResume/title"],"value":"Riprendi il lavoro del sottoagente"}
-{"path":["i18n","locales","it","/skills/2/display/subagentWait/title"],"value":"Attendi il sottoagente"}
 {"path":["i18n","locales","it","/skills/3/display/pluginDebug/title"],"value":"Esegui il debug del progetto del plugin"}
 {"path":["i18n","locales","it","/skills/3/display/pluginPublish/title"],"value":"Pubblica il progetto del plugin"}
 {"path":["i18n","locales","it","/skills/3/display/pluginVerify/title"],"value":"Verifica il plugin installato"}
@@ -3087,7 +3066,6 @@
 {"path":["i18n","locales","ja","/skills/2/display/subagentList/title"],"value":"サブエージェントを一覧表示"}
 {"path":["i18n","locales","ja","/skills/2/display/subagentArchive/title"],"value":"サブエージェントをアーカイブ"}
 {"path":["i18n","locales","ja","/skills/2/display/subagentResume/title"],"value":"サブエージェントの作業を再開"}
-{"path":["i18n","locales","ja","/skills/2/display/subagentWait/title"],"value":"サブエージェントの完了を待つ"}
 {"path":["i18n","locales","ja","/skills/3/display/pluginDebug/title"],"value":"プラグインプロジェクトをデバッグ"}
 {"path":["i18n","locales","ja","/skills/3/display/pluginPublish/title"],"value":"プラグインプロジェクトを公開"}
 {"path":["i18n","locales","ja","/skills/3/display/pluginVerify/title"],"value":"インストール済みのプラグインを検証"}
@@ -3225,7 +3203,6 @@
 {"path":["i18n","locales","kn","/skills/2/display/subagentList/title"],"value":"ಉಪ-ಏಜೆಂಟ್‌ಗಳ ಪಟ್ಟಿಯನ್ನು ನೋಡಿ"}
 {"path":["i18n","locales","kn","/skills/2/display/subagentArchive/title"],"value":"ಉಪ-ಏಜೆಂಟ್ ಅನ್ನು ಸಂಗ್ರಹಿಸಿ"}
 {"path":["i18n","locales","kn","/skills/2/display/subagentResume/title"],"value":"ಉಪ-ಏಜೆಂಟ್‌ನ ಕೆಲಸ ಮುಂದುವರಿಸಿ"}
-{"path":["i18n","locales","kn","/skills/2/display/subagentWait/title"],"value":"ಉಪ-ಏಜೆಂಟ್‌ಗಾಗಿ ಕಾಯಿರಿ"}
 {"path":["i18n","locales","kn","/skills/3/display/pluginDebug/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಡೀಬಗ್ ಮಾಡಿ"}
 {"path":["i18n","locales","kn","/skills/3/display/pluginPublish/title"],"value":"ಪ್ಲಗಿನ್ ಪ್ರಾಜೆಕ್ಟ್ ಪ್ರಕಟಿಸಿ"}
 {"path":["i18n","locales","kn","/skills/3/display/pluginVerify/title"],"value":"ಸ್ಥಾಪಿಸಿದ ಪ್ಲಗಿನ್ ಪರಿಶೀಲಿಸಿ"}
@@ -3363,7 +3340,6 @@
 {"path":["i18n","locales","ko","/skills/2/display/subagentList/title"],"value":"하위 에이전트 목록 보기"}
 {"path":["i18n","locales","ko","/skills/2/display/subagentArchive/title"],"value":"하위 에이전트 보관"}
 {"path":["i18n","locales","ko","/skills/2/display/subagentResume/title"],"value":"하위 에이전트 작업 재개"}
-{"path":["i18n","locales","ko","/skills/2/display/subagentWait/title"],"value":"하위 에이전트 완료 대기"}
 {"path":["i18n","locales","ko","/skills/3/display/pluginDebug/title"],"value":"플러그인 프로젝트 디버그"}
 {"path":["i18n","locales","ko","/skills/3/display/pluginPublish/title"],"value":"플러그인 프로젝트 게시"}
 {"path":["i18n","locales","ko","/skills/3/display/pluginVerify/title"],"value":"설치된 플러그인 확인"}
@@ -3501,7 +3477,6 @@
 {"path":["i18n","locales","lt","/skills/2/display/subagentList/title"],"value":"Rodyti pagalbinius agentus"}
 {"path":["i18n","locales","lt","/skills/2/display/subagentArchive/title"],"value":"Archyvuoti pagalbinį agentą"}
 {"path":["i18n","locales","lt","/skills/2/display/subagentResume/title"],"value":"Tęsti pagalbinio agento darbą"}
-{"path":["i18n","locales","lt","/skills/2/display/subagentWait/title"],"value":"Laukti antrinio agento"}
 {"path":["i18n","locales","lt","/skills/3/display/pluginDebug/title"],"value":"Derinti papildinio projektą"}
 {"path":["i18n","locales","lt","/skills/3/display/pluginPublish/title"],"value":"Paskelbti papildinio projektą"}
 {"path":["i18n","locales","lt","/skills/3/display/pluginVerify/title"],"value":"Patikrinti įdiegtą papildinį"}
@@ -3639,7 +3614,6 @@
 {"path":["i18n","locales","lv","/skills/2/display/subagentList/title"],"value":"Rādīt apakšaģentus"}
 {"path":["i18n","locales","lv","/skills/2/display/subagentArchive/title"],"value":"Arhivēt apakšaģentu"}
 {"path":["i18n","locales","lv","/skills/2/display/subagentResume/title"],"value":"Atsākt apakšaģenta darbību"}
-{"path":["i18n","locales","lv","/skills/2/display/subagentWait/title"],"value":"Gaidīt apakšaģentu"}
 {"path":["i18n","locales","lv","/skills/3/display/pluginDebug/title"],"value":"Atkļūdot spraudņa projektu"}
 {"path":["i18n","locales","lv","/skills/3/display/pluginPublish/title"],"value":"Publicēt spraudņa projektu"}
 {"path":["i18n","locales","lv","/skills/3/display/pluginVerify/title"],"value":"Pārbaudīt instalēto spraudni"}
@@ -3777,7 +3751,6 @@
 {"path":["i18n","locales","ml","/skills/2/display/subagentList/title"],"value":"സബ്‌ഏജന്റുകളുടെ പട്ടിക കാണുക"}
 {"path":["i18n","locales","ml","/skills/2/display/subagentArchive/title"],"value":"സബ്‌ഏജന്റിനെ ആർക്കൈവ് ചെയ്യുക"}
 {"path":["i18n","locales","ml","/skills/2/display/subagentResume/title"],"value":"സബ്‌ഏജന്റിന്റെ ജോലി പുനരാരംഭിക്കുക"}
-{"path":["i18n","locales","ml","/skills/2/display/subagentWait/title"],"value":"ഉപ-ഏജന്റിനായി കാത്തിരിക്കുക"}
 {"path":["i18n","locales","ml","/skills/3/display/pluginDebug/title"],"value":"പ്ലഗിൻ പദ്ധതി ഡീബഗ് ചെയ്യുക"}
 {"path":["i18n","locales","ml","/skills/3/display/pluginPublish/title"],"value":"പ്ലഗിൻ പദ്ധതി പ്രസിദ്ധീകരിക്കുക"}
 {"path":["i18n","locales","ml","/skills/3/display/pluginVerify/title"],"value":"ഇൻസ്റ്റാൾ ചെയ്ത പ്ലഗിൻ പരിശോധിക്കുക"}
@@ -3915,7 +3888,6 @@
 {"path":["i18n","locales","mr","/skills/2/display/subagentList/title"],"value":"उप-एजंटची यादी पाहा"}
 {"path":["i18n","locales","mr","/skills/2/display/subagentArchive/title"],"value":"उप-एजंट संग्रहित करा"}
 {"path":["i18n","locales","mr","/skills/2/display/subagentResume/title"],"value":"उप-एजंटचे काम पुन्हा सुरू करा"}
-{"path":["i18n","locales","mr","/skills/2/display/subagentWait/title"],"value":"उप-एजंटची वाट पाहा"}
 {"path":["i18n","locales","mr","/skills/3/display/pluginDebug/title"],"value":"प्लगइन प्रकल्प डीबग करा"}
 {"path":["i18n","locales","mr","/skills/3/display/pluginPublish/title"],"value":"प्लगइन प्रकल्प प्रकाशित करा"}
 {"path":["i18n","locales","mr","/skills/3/display/pluginVerify/title"],"value":"स्थापित प्लगइनची पडताळणी करा"}
@@ -4053,7 +4025,6 @@
 {"path":["i18n","locales","ms","/skills/2/display/subagentList/title"],"value":"Senaraikan subejen"}
 {"path":["i18n","locales","ms","/skills/2/display/subagentArchive/title"],"value":"Arkibkan subejen"}
 {"path":["i18n","locales","ms","/skills/2/display/subagentResume/title"],"value":"Sambung semula tugas subejen"}
-{"path":["i18n","locales","ms","/skills/2/display/subagentWait/title"],"value":"Tunggu subejen"}
 {"path":["i18n","locales","ms","/skills/3/display/pluginDebug/title"],"value":"Nyahpepijat projek pemalam"}
 {"path":["i18n","locales","ms","/skills/3/display/pluginPublish/title"],"value":"Terbitkan projek pemalam"}
 {"path":["i18n","locales","ms","/skills/3/display/pluginVerify/title"],"value":"Sahkan pemalam yang dipasang"}
@@ -4191,7 +4162,6 @@
 {"path":["i18n","locales","nb","/skills/2/display/subagentList/title"],"value":"Vis underagenter"}
 {"path":["i18n","locales","nb","/skills/2/display/subagentArchive/title"],"value":"Arkiver underagent"}
 {"path":["i18n","locales","nb","/skills/2/display/subagentResume/title"],"value":"Gjenoppta underagentens arbeid"}
-{"path":["i18n","locales","nb","/skills/2/display/subagentWait/title"],"value":"Vent på underagenten"}
 {"path":["i18n","locales","nb","/skills/3/display/pluginDebug/title"],"value":"Feilsøk programtilleggsprosjekt"}
 {"path":["i18n","locales","nb","/skills/3/display/pluginPublish/title"],"value":"Publiser programtilleggsprosjekt"}
 {"path":["i18n","locales","nb","/skills/3/display/pluginVerify/title"],"value":"Verifiser installert programtillegg"}
@@ -4329,7 +4299,6 @@
 {"path":["i18n","locales","nl","/skills/2/display/subagentList/title"],"value":"Toon subagenten"}
 {"path":["i18n","locales","nl","/skills/2/display/subagentArchive/title"],"value":"Archiveer de subagent"}
 {"path":["i18n","locales","nl","/skills/2/display/subagentResume/title"],"value":"Hervat het werk van de subagent"}
-{"path":["i18n","locales","nl","/skills/2/display/subagentWait/title"],"value":"Wacht op de subagent"}
 {"path":["i18n","locales","nl","/skills/3/display/pluginDebug/title"],"value":"Debug plug-inproject"}
 {"path":["i18n","locales","nl","/skills/3/display/pluginPublish/title"],"value":"Publiceer plug-inproject"}
 {"path":["i18n","locales","nl","/skills/3/display/pluginVerify/title"],"value":"Verifieer geïnstalleerde plug-in"}
@@ -4467,7 +4436,6 @@
 {"path":["i18n","locales","pa","/skills/2/display/subagentList/title"],"value":"ਉਪ-ਏਜੰਟਾਂ ਦੀ ਸੂਚੀ ਵੇਖੋ"}
 {"path":["i18n","locales","pa","/skills/2/display/subagentArchive/title"],"value":"ਉਪ-ਏਜੰਟ ਨੂੰ ਪੁਰਾਲੇਖ ਵਿੱਚ ਰੱਖੋ"}
 {"path":["i18n","locales","pa","/skills/2/display/subagentResume/title"],"value":"ਉਪ-ਏਜੰਟ ਦਾ ਕੰਮ ਮੁੜ ਸ਼ੁਰੂ ਕਰੋ"}
-{"path":["i18n","locales","pa","/skills/2/display/subagentWait/title"],"value":"ਉਪ-ਏਜੰਟ ਦੀ ਉਡੀਕ ਕਰੋ"}
 {"path":["i18n","locales","pa","/skills/3/display/pluginDebug/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਡੀਬੱਗ ਕਰੋ"}
 {"path":["i18n","locales","pa","/skills/3/display/pluginPublish/title"],"value":"ਪਲੱਗਇਨ ਪ੍ਰੋਜੈਕਟ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰੋ"}
 {"path":["i18n","locales","pa","/skills/3/display/pluginVerify/title"],"value":"ਸਥਾਪਤ ਪਲੱਗਇਨ ਦੀ ਤਸਦੀਕ ਕਰੋ"}
@@ -4605,7 +4573,6 @@
 {"path":["i18n","locales","pl","/skills/2/display/subagentList/title"],"value":"Wyświetl listę subagentów"}
 {"path":["i18n","locales","pl","/skills/2/display/subagentArchive/title"],"value":"Zarchiwizuj subagenta"}
 {"path":["i18n","locales","pl","/skills/2/display/subagentResume/title"],"value":"Wznów pracę subagenta"}
-{"path":["i18n","locales","pl","/skills/2/display/subagentWait/title"],"value":"Czekaj na podagenta"}
 {"path":["i18n","locales","pl","/skills/3/display/pluginDebug/title"],"value":"Debuguj projekt wtyczki"}
 {"path":["i18n","locales","pl","/skills/3/display/pluginPublish/title"],"value":"Opublikuj projekt wtyczki"}
 {"path":["i18n","locales","pl","/skills/3/display/pluginVerify/title"],"value":"Zweryfikuj zainstalowaną wtyczkę"}
@@ -4743,7 +4710,6 @@
 {"path":["i18n","locales","pt-BR","/skills/2/display/subagentList/title"],"value":"Listar subagentes"}
 {"path":["i18n","locales","pt-BR","/skills/2/display/subagentArchive/title"],"value":"Arquivar o subagente"}
 {"path":["i18n","locales","pt-BR","/skills/2/display/subagentResume/title"],"value":"Retomar o trabalho do subagente"}
-{"path":["i18n","locales","pt-BR","/skills/2/display/subagentWait/title"],"value":"Aguardar o subagente"}
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginDebug/title"],"value":"Depurar projeto do plug-in"}
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginPublish/title"],"value":"Publicar projeto do plug-in"}
 {"path":["i18n","locales","pt-BR","/skills/3/display/pluginVerify/title"],"value":"Verificar plug-in instalado"}
@@ -4881,7 +4847,6 @@
 {"path":["i18n","locales","ro","/skills/2/display/subagentList/title"],"value":"Listează subagenții"}
 {"path":["i18n","locales","ro","/skills/2/display/subagentArchive/title"],"value":"Arhivează subagentul"}
 {"path":["i18n","locales","ro","/skills/2/display/subagentResume/title"],"value":"Reia activitatea subagentului"}
-{"path":["i18n","locales","ro","/skills/2/display/subagentWait/title"],"value":"Așteaptă subagentul"}
 {"path":["i18n","locales","ro","/skills/3/display/pluginDebug/title"],"value":"Depanează proiectul de plugin"}
 {"path":["i18n","locales","ro","/skills/3/display/pluginPublish/title"],"value":"Publică proiectul de plugin"}
 {"path":["i18n","locales","ro","/skills/3/display/pluginVerify/title"],"value":"Verifică pluginul instalat"}
@@ -5019,7 +4984,6 @@
 {"path":["i18n","locales","ru","/skills/2/display/subagentList/title"],"value":"Показать список субагентов"}
 {"path":["i18n","locales","ru","/skills/2/display/subagentArchive/title"],"value":"Архивировать субагента"}
 {"path":["i18n","locales","ru","/skills/2/display/subagentResume/title"],"value":"Возобновить работу субагента"}
-{"path":["i18n","locales","ru","/skills/2/display/subagentWait/title"],"value":"Дождаться субагента"}
 {"path":["i18n","locales","ru","/skills/3/display/pluginDebug/title"],"value":"Отладить проект плагина"}
 {"path":["i18n","locales","ru","/skills/3/display/pluginPublish/title"],"value":"Опубликовать проект плагина"}
 {"path":["i18n","locales","ru","/skills/3/display/pluginVerify/title"],"value":"Проверить установленный плагин"}
@@ -5157,7 +5121,6 @@
 {"path":["i18n","locales","sk","/skills/2/display/subagentList/title"],"value":"Zobraziť podagentov"}
 {"path":["i18n","locales","sk","/skills/2/display/subagentArchive/title"],"value":"Archivovať podagenta"}
 {"path":["i18n","locales","sk","/skills/2/display/subagentResume/title"],"value":"Obnoviť činnosť podagenta"}
-{"path":["i18n","locales","sk","/skills/2/display/subagentWait/title"],"value":"Počkať na subagenta"}
 {"path":["i18n","locales","sk","/skills/3/display/pluginDebug/title"],"value":"Ladiť projekt doplnku"}
 {"path":["i18n","locales","sk","/skills/3/display/pluginPublish/title"],"value":"Zverejniť projekt doplnku"}
 {"path":["i18n","locales","sk","/skills/3/display/pluginVerify/title"],"value":"Overiť nainštalovaný doplnok"}
@@ -5295,7 +5258,6 @@
 {"path":["i18n","locales","sl","/skills/2/display/subagentList/title"],"value":"Prikaži podagente"}
 {"path":["i18n","locales","sl","/skills/2/display/subagentArchive/title"],"value":"Arhiviraj podagenta"}
 {"path":["i18n","locales","sl","/skills/2/display/subagentResume/title"],"value":"Nadaljuj delo podagenta"}
-{"path":["i18n","locales","sl","/skills/2/display/subagentWait/title"],"value":"Počakaj na podagenta"}
 {"path":["i18n","locales","sl","/skills/3/display/pluginDebug/title"],"value":"Odpravi napake v projektu vtičnika"}
 {"path":["i18n","locales","sl","/skills/3/display/pluginPublish/title"],"value":"Objavi projekt vtičnika"}
 {"path":["i18n","locales","sl","/skills/3/display/pluginVerify/title"],"value":"Preveri nameščeni vtičnik"}
@@ -5433,7 +5395,6 @@
 {"path":["i18n","locales","sr","/skills/2/display/subagentList/title"],"value":"Прикажи подагенте"}
 {"path":["i18n","locales","sr","/skills/2/display/subagentArchive/title"],"value":"Архивирај подагента"}
 {"path":["i18n","locales","sr","/skills/2/display/subagentResume/title"],"value":"Настави рад подагента"}
-{"path":["i18n","locales","sr","/skills/2/display/subagentWait/title"],"value":"Сачекај подагента"}
 {"path":["i18n","locales","sr","/skills/3/display/pluginDebug/title"],"value":"Отклони грешке у пројекту додатка"}
 {"path":["i18n","locales","sr","/skills/3/display/pluginPublish/title"],"value":"Објави пројекат додатка"}
 {"path":["i18n","locales","sr","/skills/3/display/pluginVerify/title"],"value":"Провери инсталирани додатак"}
@@ -5571,7 +5532,6 @@
 {"path":["i18n","locales","sv","/skills/2/display/subagentList/title"],"value":"Lista underagenter"}
 {"path":["i18n","locales","sv","/skills/2/display/subagentArchive/title"],"value":"Arkivera underagent"}
 {"path":["i18n","locales","sv","/skills/2/display/subagentResume/title"],"value":"Återuppta underagentens arbete"}
-{"path":["i18n","locales","sv","/skills/2/display/subagentWait/title"],"value":"Vänta på underagenten"}
 {"path":["i18n","locales","sv","/skills/3/display/pluginDebug/title"],"value":"Felsök tilläggsprojekt"}
 {"path":["i18n","locales","sv","/skills/3/display/pluginPublish/title"],"value":"Publicera tilläggsprojekt"}
 {"path":["i18n","locales","sv","/skills/3/display/pluginVerify/title"],"value":"Verifiera installerat tillägg"}
@@ -5709,7 +5669,6 @@
 {"path":["i18n","locales","sw","/skills/2/display/subagentList/title"],"value":"Orodhesha mawakala wasaidizi"}
 {"path":["i18n","locales","sw","/skills/2/display/subagentArchive/title"],"value":"Weka wakala msaidizi kwenye kumbukumbu"}
 {"path":["i18n","locales","sw","/skills/2/display/subagentResume/title"],"value":"Endeleza kazi ya wakala msaidizi"}
-{"path":["i18n","locales","sw","/skills/2/display/subagentWait/title"],"value":"Subiri wakala msaidizi"}
 {"path":["i18n","locales","sw","/skills/3/display/pluginDebug/title"],"value":"Tatua hitilafu za mradi wa programu jalizi"}
 {"path":["i18n","locales","sw","/skills/3/display/pluginPublish/title"],"value":"Chapisha mradi wa programu jalizi"}
 {"path":["i18n","locales","sw","/skills/3/display/pluginVerify/title"],"value":"Thibitisha programu jalizi iliyosakinishwa"}
@@ -5847,7 +5806,6 @@
 {"path":["i18n","locales","ta","/skills/2/display/subagentList/title"],"value":"துணை முகவர்களைப் பட்டியலிடு"}
 {"path":["i18n","locales","ta","/skills/2/display/subagentArchive/title"],"value":"துணை முகவரைக் காப்பகப்படுத்து"}
 {"path":["i18n","locales","ta","/skills/2/display/subagentResume/title"],"value":"துணை முகவரின் பணியைத் தொடர்"}
-{"path":["i18n","locales","ta","/skills/2/display/subagentWait/title"],"value":"துணை முகவருக்காகக் காத்திருக்கவும்"}
 {"path":["i18n","locales","ta","/skills/3/display/pluginDebug/title"],"value":"செருகுநிரல் திட்டத்தின் பிழைகளைக் கண்டறி"}
 {"path":["i18n","locales","ta","/skills/3/display/pluginPublish/title"],"value":"செருகுநிரல் திட்டத்தை வெளியிடு"}
 {"path":["i18n","locales","ta","/skills/3/display/pluginVerify/title"],"value":"நிறுவிய செருகுநிரலைச் சரிபார்"}
@@ -5985,7 +5943,6 @@
 {"path":["i18n","locales","te","/skills/2/display/subagentList/title"],"value":"ఉప ఏజెంట్లను జాబితా చేయండి"}
 {"path":["i18n","locales","te","/skills/2/display/subagentArchive/title"],"value":"ఉప ఏజెంట్‌ను ఆర్కైవ్ చేయండి"}
 {"path":["i18n","locales","te","/skills/2/display/subagentResume/title"],"value":"ఉప ఏజెంట్ పనిని కొనసాగించండి"}
-{"path":["i18n","locales","te","/skills/2/display/subagentWait/title"],"value":"ఉప-ఏజెంట్ కోసం వేచి ఉండండి"}
 {"path":["i18n","locales","te","/skills/3/display/pluginDebug/title"],"value":"ప్లగిన్ ప్రాజెక్ట్ లోపాలను గుర్తించండి"}
 {"path":["i18n","locales","te","/skills/3/display/pluginPublish/title"],"value":"ప్లగిన్ ప్రాజెక్ట్‌ను ప్రచురించండి"}
 {"path":["i18n","locales","te","/skills/3/display/pluginVerify/title"],"value":"ఇన్‌స్టాల్ చేసిన ప్లగిన్‌ను ధృవీకరించండి"}
@@ -6123,7 +6080,6 @@
 {"path":["i18n","locales","th","/skills/2/display/subagentList/title"],"value":"ดูรายชื่อเอเจนต์ย่อย"}
 {"path":["i18n","locales","th","/skills/2/display/subagentArchive/title"],"value":"เก็บเอเจนต์ย่อยในคลัง"}
 {"path":["i18n","locales","th","/skills/2/display/subagentResume/title"],"value":"ให้เอเจนต์ย่อยทำงานต่อ"}
-{"path":["i18n","locales","th","/skills/2/display/subagentWait/title"],"value":"รอเอเจนต์ย่อย"}
 {"path":["i18n","locales","th","/skills/3/display/pluginDebug/title"],"value":"ดีบักโปรเจ็กต์ปลั๊กอิน"}
 {"path":["i18n","locales","th","/skills/3/display/pluginPublish/title"],"value":"เผยแพร่โปรเจ็กต์ปลั๊กอิน"}
 {"path":["i18n","locales","th","/skills/3/display/pluginVerify/title"],"value":"ตรวจสอบปลั๊กอินที่ติดตั้ง"}
@@ -6261,7 +6217,6 @@
 {"path":["i18n","locales","tr","/skills/2/display/subagentList/title"],"value":"Alt ajanları listele"}
 {"path":["i18n","locales","tr","/skills/2/display/subagentArchive/title"],"value":"Alt ajanı arşivle"}
 {"path":["i18n","locales","tr","/skills/2/display/subagentResume/title"],"value":"Alt ajanın çalışmasını sürdür"}
-{"path":["i18n","locales","tr","/skills/2/display/subagentWait/title"],"value":"Alt ajanı bekle"}
 {"path":["i18n","locales","tr","/skills/3/display/pluginDebug/title"],"value":"Eklenti projesinde hata ayıkla"}
 {"path":["i18n","locales","tr","/skills/3/display/pluginPublish/title"],"value":"Eklenti projesini yayımla"}
 {"path":["i18n","locales","tr","/skills/3/display/pluginVerify/title"],"value":"Yüklü eklentiyi doğrula"}
@@ -6399,7 +6354,6 @@
 {"path":["i18n","locales","uk","/skills/2/display/subagentList/title"],"value":"Показати список субагентів"}
 {"path":["i18n","locales","uk","/skills/2/display/subagentArchive/title"],"value":"Архівувати субагента"}
 {"path":["i18n","locales","uk","/skills/2/display/subagentResume/title"],"value":"Відновити роботу субагента"}
-{"path":["i18n","locales","uk","/skills/2/display/subagentWait/title"],"value":"Дочекатися підагента"}
 {"path":["i18n","locales","uk","/skills/3/display/pluginDebug/title"],"value":"Налагодити проєкт плагіна"}
 {"path":["i18n","locales","uk","/skills/3/display/pluginPublish/title"],"value":"Опублікувати проєкт плагіна"}
 {"path":["i18n","locales","uk","/skills/3/display/pluginVerify/title"],"value":"Перевірити встановлений плагін"}
@@ -6537,7 +6491,6 @@
 {"path":["i18n","locales","ur","/skills/2/display/subagentList/title"],"value":"ذیلی ایجنٹس کی فہرست دکھائیں"}
 {"path":["i18n","locales","ur","/skills/2/display/subagentArchive/title"],"value":"ذیلی ایجنٹ کو محفوظ کریں"}
 {"path":["i18n","locales","ur","/skills/2/display/subagentResume/title"],"value":"ذیلی ایجنٹ کا کام بحال کریں"}
-{"path":["i18n","locales","ur","/skills/2/display/subagentWait/title"],"value":"ذیلی ایجنٹ کا انتظار کریں"}
 {"path":["i18n","locales","ur","/skills/3/display/pluginDebug/title"],"value":"پلگ اِن منصوبے میں خرابی تلاش کریں"}
 {"path":["i18n","locales","ur","/skills/3/display/pluginPublish/title"],"value":"پلگ اِن منصوبہ شائع کریں"}
 {"path":["i18n","locales","ur","/skills/3/display/pluginVerify/title"],"value":"نصب شدہ پلگ اِن کی تصدیق کریں"}
@@ -6675,7 +6628,6 @@
 {"path":["i18n","locales","vi","/skills/2/display/subagentList/title"],"value":"Liệt kê các tác nhân phụ"}
 {"path":["i18n","locales","vi","/skills/2/display/subagentArchive/title"],"value":"Lưu trữ tác nhân phụ"}
 {"path":["i18n","locales","vi","/skills/2/display/subagentResume/title"],"value":"Tiếp tục công việc của tác nhân phụ"}
-{"path":["i18n","locales","vi","/skills/2/display/subagentWait/title"],"value":"Chờ tác nhân phụ"}
 {"path":["i18n","locales","vi","/skills/3/display/pluginDebug/title"],"value":"Gỡ lỗi dự án plugin"}
 {"path":["i18n","locales","vi","/skills/3/display/pluginPublish/title"],"value":"Phát hành dự án plugin"}
 {"path":["i18n","locales","vi","/skills/3/display/pluginVerify/title"],"value":"Xác minh plugin đã cài đặt"}
@@ -6813,7 +6765,6 @@
 {"path":["i18n","locales","zh-Hans","/skills/2/display/subagentList/title"],"value":"列出子智能体"}
 {"path":["i18n","locales","zh-Hans","/skills/2/display/subagentArchive/title"],"value":"归档子智能体"}
 {"path":["i18n","locales","zh-Hans","/skills/2/display/subagentResume/title"],"value":"恢复子智能体"}
-{"path":["i18n","locales","zh-Hans","/skills/2/display/subagentWait/title"],"value":"等待子智能体完成"}
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginDebug/title"],"value":"调试插件项目"}
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginPublish/title"],"value":"发布插件项目"}
 {"path":["i18n","locales","zh-Hans","/skills/3/display/pluginVerify/title"],"value":"验证已安装插件"}
@@ -6951,7 +6902,6 @@
 {"path":["i18n","locales","zh-Hant","/skills/2/display/subagentList/title"],"value":"列出子智慧體"}
 {"path":["i18n","locales","zh-Hant","/skills/2/display/subagentArchive/title"],"value":"封存子智慧體"}
 {"path":["i18n","locales","zh-Hant","/skills/2/display/subagentResume/title"],"value":"恢復子智慧體"}
-{"path":["i18n","locales","zh-Hant","/skills/2/display/subagentWait/title"],"value":"等待子代理程式完成"}
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginDebug/title"],"value":"偵錯外掛專案"}
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginPublish/title"],"value":"發佈外掛專案"}
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginVerify/title"],"value":"驗證已安裝的外掛"}
@@ -6988,7 +6938,7 @@
 {"path":["skills",2],"value":{}}
 {"path":["skills",2,"name"],"value":"subagents"}
 {"path":["skills",2,"title"],"value":"Subagents"}
-{"path":["skills",2,"description"],"value":"Create and manage delegated agents from template Asset URLs. Await subagentWait({id, run}) for the final report instead of polling subagentList."}
+{"path":["skills",2,"description"],"value":"Create and manage delegated agents from template Asset URLs. Read the runUpdates field for progress and results."}
 {"path":["skills",2,"access"],"value":{"agents":["preset"]}}
 {"path":["skills",2,"service"],"value":"minirp://actions/minirp.base/subagents"}
 {"path":["skills",2,"documentation"],"value":"minirp://assets/minirp.base/guide-subagents"}
@@ -6997,7 +6947,6 @@
 {"path":["skills",2,"display","subagentList"],"value":{"title":"List subagents","presentation":{"arguments":"trace-current-scope","result":"trace-workers"}}}
 {"path":["skills",2,"display","subagentArchive"],"value":{"title":"Archive subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
 {"path":["skills",2,"display","subagentResume"],"value":{"title":"Resume subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
-{"path":["skills",2,"display","subagentWait"],"value":{"title":"Wait for subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
 {"path":["skills",3],"value":{}}
 {"path":["skills",3,"name"],"value":"plugin-dev"}
 {"path":["skills",3,"title"],"value":"Plugin development"}
@@ -7040,6 +6989,7 @@
 {"path":["settings",2,"items",2],"value":{"key":"thoughts","type":"boolean","title":"Expand reasoning","label":"expand_thoughts","icon":"visibility","binding":"thoughts"}}
 {"path":["settings",2,"items",3],"value":{"key":"professional-mode","type":"boolean","title":"Professional mode","label":"professional_mode","icon":"tune","binding":"professional_mode"}}
 {"path":["settings",2,"items",4],"value":{"key":"background-turns","type":"link","title":"Background replies","label":"background_turns","icon":"schedule","url":"minirp://hooks/minirp.app/background-turns"}}
+{"path":["settings",2,"items",5],"value":{"key":"reading-speed","type":"slider","title":"Reading speed","label":"room_reading_speed","binding":"reading_speed"}}
 {"path":["settings",3],"value":{}}
 {"path":["settings",3,"key"],"value":"research"}
 {"path":["settings",3,"type"],"value":"page"}
