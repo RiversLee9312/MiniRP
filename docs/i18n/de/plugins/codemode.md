@@ -8,6 +8,17 @@ Code Mode läuft in PsychoScript. Die Umgebung bietet kein Browser-DOM, keine No
 
 Verwende einfaches JavaScript oder TypeScript ohne Laufzeitkonstrukte als Inhalt von `exec`. Nutze oben im Skript `await` für Promises und `return` für das Ergebnis. Ein Skript, das nur `console.log` verwendet, liefert keinen brauchbaren Rückgabewert. Typannotationen prüfen keine Eingaben. Verwende Werte über Aufrufe hinweg wieder und schließe offene Ressourcen vor der Rückgabe.
 
+Verwenden Sie `return await` im selben `exec` und `Promise.all` für unabhängige Aufgaben. Nach Aktivierung von `subagents` kann PresetAgent mit `id` und `run` aus der Startbestätigung auf einen bestimmten Lauf warten. Prüfen Sie `status` und `result`, ohne die Liste wiederholt abzufragen.
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
+
 ## Einen Skill finden und seine API lesen
 
 Wenn Aufgabe und aktive Funktionen feststehen, führe die Operation direkt aus. Verwende sonst in `exec` einen der folgenden Aufrufe.

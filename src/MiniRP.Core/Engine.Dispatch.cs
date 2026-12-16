@@ -195,7 +195,7 @@ public sealed partial class Engine
         var updated = new Routing(Provider.From(command.GetObject("provider")), command.GetObject("agents"), command.GetObject("settings"));
         var previous = Interlocked.Exchange(ref routing, updated);
         Volatile.Read(ref roomAgentMail)?.WakeAll();
-        Volatile.Read(ref roomActivity)?.WakeAll();
+        Volatile.Read(ref roomActivity)?.RefreshRouting();
         Volatile.Read(ref copilot)?.Wake();
         if (PresetConnection(previous.For("preset")) != PresetConnection(updated.For("preset")))
             QueuePresetNotifications("");

@@ -133,6 +133,34 @@ Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저�
 
 프리셋은 `appearance`에 저장됩니다. `background_url`는 선언된 Asset URL, `background_blur`는 기본적으로 켜져 있으며 `theme_color`는 `#RRGGBB`로 배경에서 추출한 테마 색을 덮어쓸 수 있습니다. 움짤과 동영상은 미리보기 프레임에서 색을 추출해 재생 중에는 유지합니다. `background_url` 또는 `theme_color`에 빈 문자열을 전달하면 해당 설정을 지웁니다. Android 12 이상은 배경 흐림을 지원합니다. 채팅은 밝은·어두운 테마에 따라 배경 밝기도 조절합니다. 배경 리소스는 소유 플러그인과 함께 내보냅니다.
 
+**HEIF → JPEG** 배경 전용 새 초안에서 FFmpeg, plugin-dev, library, assets를 활성화하고 첨부 파일의 실제 AssetURL을 입력하세요. 디버깅 후 허가를 받아 게시하고 프리셋 카탈로그에서 URL을 확인하세요.
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 기본 Asset에 `backgroundVariants`를 추가하고 `square`, `landscape`, `portrait`에 같은 플러그인의 Asset ID를 지정해 화면 비율별 배경을 설정할 수 있습니다. 세 비율은 필요에 따라 지정합니다. 사용 가능한 영역에 따라 전환하고 가로·세로가 비슷하면 정사각형, 해당 항목이 없으면 기본 Asset을 사용합니다. `catalog.library`는 기본 Asset 아래 `variants`에 비율별 URL을 나열합니다. `background_url`에는 항상 기본 Asset URL을 저장하고 참조 파일은 플러그인에 포함합니다.
 
 ```json

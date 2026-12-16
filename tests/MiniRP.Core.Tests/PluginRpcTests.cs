@@ -775,6 +775,8 @@ public sealed class PluginRpcTests
                                 case "type": await shell({command, async:"true"}); break;
                                 case "fraction": await shell({command, memoryMiB:256.5}); break;
                                 case "missing": await shell({}); break;
+                                case "waitInvalid": await api.Workspace.waitShell({db_key:"job-key"}); break;
+                                case "wait": return JSON.stringify(await api.Workspace.waitShell({dbKey:"job-key"}));
                                 case "run":
                                 case "job":
                                     return JSON.stringify(await shell({command,seconds:10,memoryMiB:512,async:input.scenario === "job"}));
@@ -795,6 +797,11 @@ public sealed class PluginRpcTests
                 return Task.FromResult(args.Async == true
                     ? new ShellResult(null, null, null, null, "running", "job-key", null, null, null, null, null)
                     : new ShellResult(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
+            }, waitShell: (input, _) =>
+            {
+                Assert.AreEqual("job-key", input.DbKey);
+                return Task.FromResult(new ShellResult(0, null, null, null, "success", input.DbKey,
+                    new AssetURL("minirp://assets/test.workspace/output"), null, false, null, null));
             });
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
@@ -820,14 +827,20 @@ public sealed class PluginRpcTests
                     return JsonValues.GetText(await turn.Invoke("run", new() { ["scenario"] = scenario }, default, "minirp://skills/test.workspace/workspace"));
                 }
                 Assert.AreEqual("denied", await Run(null, "run"));
+                Assert.AreEqual("denied", await Run(null, "wait"));
                 if (!permission)
                 {
                     Assert.AreEqual("denied", await Run(workspace, "run"));
+                    Assert.AreEqual("denied", await Run(workspace, "wait"));
                     continue;
                 }
                 foreach (var scenario in new[] { "private", "active", "legacy", "foreign", "snake", "array", "empty",
-                    "tooLong", "negative", "type", "fraction", "missing" })
+                    "tooLong", "negative", "type", "fraction", "missing", "waitInvalid" })
                     Assert.AreEqual("denied", await Run(workspace, scenario), scenario);
+                var finished = JsonValues.ParseObject(await Run(workspace, "wait"));
+                Assert.AreEqual("success", finished.GetString("status"));
+                Assert.AreEqual("job-key", finished.GetString("dbKey"));
+                Assert.AreEqual("minirp://assets/test.workspace/output", finished.GetString("assetUrl"));
                 Assert.AreEqual(0, calls);
                 foreach (var scenario in new[] { "run", "job" })
                 {

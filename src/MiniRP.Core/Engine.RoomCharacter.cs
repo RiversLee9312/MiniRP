@@ -154,7 +154,7 @@ public sealed partial class Engine
                     catch (OperationCanceledException) when (token.IsCancellationRequested || stopping.IsCancellationRequested || engine.agentSessions.ForegroundToken().IsCancellationRequested) { break; }
                     catch (Exception error)
                     {
-                        if (controls is not null) FailLifecycle(controls);
+                        if (controls is not null) FailLifecycle(controls, error.Message);
                         else Volatile.Read(ref engine.copilot)?.MarkReadinessStalled(workspace, Id);
                         engine.Emit(new() { ["kind"] = "error", ["agent"] = "chat", ["model_turn"] = true,
                             ["preset"] = workspace.PresetId, ["chat"] = workspace.ChatId, ["conversation"] = scene, ["participant"] = Id,

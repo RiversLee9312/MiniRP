@@ -10,12 +10,22 @@
 
 ## Skills
 
-スキルには概要、重要な注意事項、公開ドキュメント Library の URL だけを記載します。メソッドの説明は JSDoc、使用例は Library に記載します。公開時に署名済みコピーの methods ストアに説明、シグネチャ、引数、戻り値の型が保存されます。
+<a id="skill-description"></a>
+
+既定で有効な Skill の `description` は、最初のモデルリクエストからシステムプロンプトに含まれます。有効化されていない Skill も、利用可能なら概要が表示されます。個別のツール `activateSkill` で有効にすると、次のモデルリクエストから呼び出せます。
+
+`description` の一文で、Skill をいつ使うか説明します。補足が必要なら、次の項目を短い箇条書きにします。
+
+- 最初の Action とその次の手順を含む、主な呼び出しの流れ。
+- リクエストの受理と処理の完了の違いなど、誤解しやすい挙動。
+- スコープ、副作用、権限など、操作に影響する制約。必ず守る事項は `important` で強調できます。
+
+公開ドキュメント Library の AssetURL を `documentation` に指定します。ホストは有効な Skill とともに参照先を提示します。個々の Action と Hook のシグネチャ、入力、戻り値またはイベントデータ、使用例は Library に記載します。メンバーの説明は TypeScript の JSDoc に書きます。公開時に生成される `methods` では、Action は名前、Hook は `event:<フィールド名>` で参照します。
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -23,15 +33,14 @@
 }
 ```
 
-有効化後、次の exec で必要な情報を取得します。
+Agent の Code Mode では、`{"names":["minirp://skills/example.reports/reports"]}` を指定して `activateSkill` を呼び出します。次の `exec` で必要な項目を読みます。
 
 ```js
-const {documentation: url} = await api.Skills.inspect("reports-reports")
+const skill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(skill)
 const db = await api.Library.openDB(url)
-const tx = db.transaction("methods")
-const method = await tx.store.get("report")
-await tx.done; await db.close()
-return method
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
@@ -85,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base の検索・取得設定も同じストレージを使い、サービス名を鍵 ID にします。Windows は現在のユーザーの DPAPI、Android は Android Keystore、Linux はユーザー専用設定ディレクトリ内の鍵による暗号化を使います。
 

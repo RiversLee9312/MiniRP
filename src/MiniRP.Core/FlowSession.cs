@@ -162,13 +162,41 @@ internal sealed class FlowSession(Func<string, FlowSession.Binding> resolve) : I
         }
     }
 
-    internal async Task Drain(JsonArray replies, CancellationToken ct)
+    internal async Task Drain(JsonArray replies, CancellationToken ct, List<Task<JsonNode?>>? actions = null)
     {
         while (true)
         {
             foreach (var (key, cursor) in cursors) Collect(key, cursor, replies);
-            if (replies.Count != 0 || !cursors.Values.Any(c => c.Waiting.HasValue)) return;
-            await changed.Reader.ReadAsync(ct);
+            if (actions is not null)
+            {
+                var retained = 0;
+                for (var i = 0; i < actions.Count; i++)
+                {
+                    var action = actions[i];
+                    if (action.IsCompleted) replies.Add(await action);
+                    else actions[retained++] = action;
+                }
+                actions.RemoveRange(retained, actions.Count - retained);
+            }
+            if (replies.Count != 0) return;
+            var reading = cursors.Values.Any(c => c.Waiting.HasValue);
+            if (actions is not { Count: > 0 })
+            {
+                if (!reading) return;
+                await changed.Reader.ReadAsync(ct);
+                continue;
+            }
+            // Resume a ready Promise even if another one depends on its continuation.
+            // Never leave a competing reader behind when the action wins.
+            if (!reading) await Task.WhenAny(actions).WaitAsync(ct);
+            else
+            {
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var signal = changed.Reader.ReadAsync(read.Token).AsTask();
+                await Task.WhenAny(actions.Cast<Task>().Append(signal));
+                await read.CancelAsync();
+                ct.ThrowIfCancellationRequested();
+            }
         }
     }
 

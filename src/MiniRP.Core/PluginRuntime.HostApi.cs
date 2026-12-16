@@ -61,13 +61,14 @@ internal sealed partial class PluginRuntime
             method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
             method.StartsWith("codecs.", StringComparison.Ordinal) || method is "ffmpeg.run" or "ffprobe.run"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
-        if (method is "storage.workspace" or "workspace.shell")
+        if (method is "storage.workspace" or "workspace.shell" or "workspace.waitShell")
         {
             Require(package, "workspace.execute");
             if (!package.Signed || invocation.Workspace is not { } workspace)
                 throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
             if (method == "storage.workspace") return session.AttachWorkspace(workspace);
-            return await workspace.Shell.Execute(args, ct);
+            var shellAction = method == "workspace.shell" ? workspace.Shell : workspace.WaitShell;
+            return await shellAction.Execute(args, ct);
         }
         if (HarnessActions.ContainsKey(method))
             return await InvokeHarnessAction(package, invocation.SkillSource, method, invocation.Environment, args, ct);

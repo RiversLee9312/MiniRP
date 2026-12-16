@@ -34,6 +34,7 @@ internal static partial class PluginSecrets
             interval = data.GetInt32("interval", 5);
             if (expires <= 0 || interval <= 0) throw new InvalidDataException();
             record["deviceCode"] = Token(data.GetString("device_code"));
+            record["authorizationId"] = WorkspaceIds.New();
             record["deadline"] = now + expires;
             record["interval"] = interval;
             record["next"] = now + interval;

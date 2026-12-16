@@ -35,6 +35,8 @@ public sealed partial class Engine
         operationLocale.Value = command.Locale ?? webPresentation.LocaleFor(command.WebClient);
         operationWebClient.Value = command.WebClient;
         commands.BeginExecution(operation);
+        workspaceOperation.Value = operation;
+        var outcome = "completed";
         if (showsBusy) Emit(new() { ["kind"] = "busy", ["value"] = true });
 
         try
@@ -43,21 +45,25 @@ public sealed partial class Engine
         }
         catch (OperationCanceledException)
         {
+            outcome = "cancelled";
             FinishPendingTrace("Cancelled.", command.Agent);
             Emit(new() { ["kind"] = "cancelled", ["request"] = command.Request });
         }
         catch (Exception error)
         {
+            outcome = "failed";
             FinishPendingTrace(error.Message, command.Agent);
             Emit(command.Failure(error));
         }
         finally
         {
             commands.FinishExecution();
+            workspaceOperation.Value = null;
             operationEnsembleChat = "";
             operationLocale.Value = null;
             operationWebClient.Value = null;
             await PersistCommand(command, operation.TranscriptSaved);
+            plugins.CompleteMutation(input, outcome);
             if (showsBusy) Emit(new() { ["kind"] = "busy", ["value"] = false });
         }
     }

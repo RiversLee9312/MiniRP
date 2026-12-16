@@ -1,5 +1,9 @@
 # Bundled MiniRP plugin SDK
 
+Every operation that takes time must expose a Promise for its final result. By default, resolve on completion and reject on failure or cancellation. If a background operation returns a start receipt, also provide a wait method keyed by task ID. Document cancellation, repeated waits and already completed tasks. Progress Hooks are for updates only. Never require an agent to poll for completion.
+
+Use `await api.Sessions.waitForCommand({request})` in an independent plugin invocation and check status. A workspace command cannot wait on its own queue. Cancelling a wait leaves the command intact. Expired or revoked receipts cannot be read.
+
 Use TypeScript in index.ts or an index.mts module. The plugin-dev tools compile the draft to JavaScript
 for debugging and signing. Use .js or .mjs in relative imports. Type checking is a separate development step.
 

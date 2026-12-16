@@ -7,6 +7,37 @@ namespace MiniRP.Core.Tests;
 public sealed class CodeModeTests
 {
     [TestMethod]
+    public async Task IndependentPromiseCanResumeAndReleaseAnotherWaitInOneExec()
+    {
+        using var scripts = new PluginScripts();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        HostPort? port = null;
+        port = new(item => Assert.IsTrue(ExtensionTestFixtures.Script(port!, scripts, item, timeout.Token)));
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<string>();
+        var skill = new AgentSkill("fixture", "Test", new JsonArray(Tools.Define("step", "Run a step")),
+            (_, _, _) => Task.FromResult<JsonNode?>(null));
+        var turn = new AgentSkill.Turn([skill], ["fixture"]);
+        var value = await CodeMode.Run(port, """
+            const worker = await api.Skills.open("fixture");
+            const report = worker.step({op: "wait"});
+            const ticket = await worker.step({op: "start"});
+            await worker.step({op: ticket});
+            return await report;
+            """, turn.CodeSkills(), async (_, _, input, _, ct) =>
+        {
+            var op = input.GetString("op");
+            calls.Add(op);
+            if (op == "start") return JsonValue.Create("finish");
+            if (op == "finish") finish.SetResult();
+            if (op == "wait") await finish.Task.WaitAsync(ct);
+            return JsonValue.Create("done");
+        }, timeout.Token);
+        Assert.AreEqual("done", value!.GetValue<string>());
+        CollectionAssert.AreEqual(new[] { "wait", "start", "finish" }, calls);
+    }
+
+    [TestMethod]
     public async Task ReplacingSignerCannotRetargetSavedClosuresOrActivation()
     {
         using var scripts = new PluginScripts();
@@ -336,6 +367,22 @@ public sealed class CodeModeTests
         var prompt = turn.Prompt;
         StringAssert.Contains(prompt, "No globalThis");
         Assert.IsFalse(prompt.Contains("```js", StringComparison.Ordinal));
+        var code = turn.CodeSkills().GetObject(CodeMode.Skill).GetString("description");
+        foreach (var term in new[] { "api.Ripgrep.search", "api.Ripgrep.replace", "exactly one", "SQLite", "polling" })
+            StringAssert.Contains(code, term);
+        var storage = turn.CodeSkills().GetObject("library").GetString("description");
+        foreach (var term in new[] { "AssetURL", "api.Library.openDB", "db.get(", "tx.done", "read-only" })
+            StringAssert.Contains(storage, term);
+        var bulletin = turn.CodeSkills().GetObject("skill-management").GetString("description");
+        foreach (var term in new[] { "activateSkill", "api.Library.openDB", "db.get('documentation','root')", "db.get('methods'", "finally", "db.close()" })
+            StringAssert.Contains(bulletin, term);
+        Assert.IsFalse(turn.ModelDefinitions().ToJsonString().Contains("api.Library.openDB", StringComparison.Ordinal));
+        var reference = turn.CodeSkills().GetObject("library").GetString("documentation");
+        using var library = LibraryDb.ReadImage(await LibraryDb.ReadBytes(turn.LibraryReference(reference)!, MessageAttachments.MaxAssetBytes, default));
+        library.BeginSkillReference();
+        foreach (var method in new[] { "openDB", "embed" })
+            Assert.IsFalse(string.IsNullOrWhiteSpace(library.Get("methods", method).GetString("usage")));
+        library.Commit();
         foreach (var id in new[] { "codemode", "skill-management" })
         {
             var item = turn.CodeSkills().GetObject(id);

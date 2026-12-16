@@ -123,6 +123,7 @@
                                 throw new TypeError("Workspace.shell expects one command object.");
                             return call("workspace.shell", args[0]);
                         },
+                        waitShell: args => call("workspace.waitShell", args),
                     }),
                     containerFS: storage.containerFS,
                     library: freeze({

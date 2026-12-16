@@ -24,6 +24,7 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 
 | API | 권한 | 인수 및 결과 |
 | --- | --- | --- |
+| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}`. 상태는 `completed`, `failed`, `cancelled` 중 하나입니다. 현재 플러그인 설치와 원래 프리셋만 영수증을 읽을 수 있습니다. 작업 공간 명령이나 해당 도구 콜백과는 별도의 플러그인 호출에서 기다리세요. 대기를 취소해도 명령은 취소되지 않습니다. |
 | `api.Sessions.getSessionInfo()` | `harness.read` | 현재 콜백이 모델 세션에 연결되어 있으면 `{model,provider,contextWindow,usedTokens,remainingTokens}`를 반환합니다. 계산된 컨텍스트가 있는 세션이 없으면 `null`를 반환합니다. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 일반 프리셋에서 채팅을 만들고 선택합니다. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 군상극 프리셋에서 Room을 만들고 정의에 따라 인물과 Chat을 초기화합니다. EnvAgent가 Room 안의 그룹 채팅을 만들거나 조정하거나 보관할 수 있습니다. |

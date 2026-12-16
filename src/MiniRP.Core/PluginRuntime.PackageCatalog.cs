@@ -48,7 +48,8 @@ internal sealed partial class PluginRuntime
             Assets: assets, Resources: resources);
     });
 
-    private sealed record BaseGuide(string Context, string Instructions, Dictionary<string, JsonObject> Methods);
+    private sealed record BaseGuide(string Context, string Instructions, Dictionary<string, JsonObject> Methods,
+        JsonObject[] HookReferences);
 
     // The packaged reference is the only source for method signatures and documentation.
     // Sessions project it to the methods available in the current role and turn.
@@ -93,8 +94,15 @@ internal sealed partial class PluginRuntime
             if (root.GetString("context") == "development")
                 methods.Add("preview", library.Get("methods", "preview") as JsonObject ??
                     throw new InvalidDataException("Missing OpenUI preview declaration."));
+            // A documented dynamic Hook can be returned by an Action without adding
+            // a callable event source to the service manifest.
+            var hooks = library.Scan("methods", new() { ["lower"] = "event:", ["upper"] = "event;", ["upperOpen"] = true })
+                .Select(row => row?["value"] is JsonObject hook && hook.GetString("kind") == "event" &&
+                    hook.GetString("name") == row.GetString("key") ? hook.DeepClone().AsObject() :
+                    throw new InvalidDataException($"Invalid built-in Skill Hook reference for {id}."))
+                .ToArray();
             library.Commit();
-            guides.Add(id, new(root.GetString("context"), root.GetString("instructions"), methods));
+            guides.Add(id, new(root.GetString("context"), root.GetString("instructions"), methods, hooks));
         }
         return guides;
     });

@@ -17,6 +17,7 @@ public sealed partial class Engine
         private (string Id, JsonObject Input)? inFlight;
         private TurnInbox? activeInbox;
         private string confirmedLifecycle = "";
+        private (JsonObject Change, TaskCompletionSource<(bool Deferred, string? Error)> Completion)? lifecycleWait;
         public bool HasWork => room.CharacterState(Id) switch
         {
             "starting" or "stopping" => true,
@@ -32,19 +33,64 @@ public sealed partial class Engine
 
         public void Wake() => wake.Writer.TryWrite(true);
 
-        public JsonObject RequestLifecycle(bool enable, string message)
+        public Task<LifecycleRequestReceipt> RequestLifecycle(bool enable, string message, bool wait, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var state = room.CharacterState(Id);
             if (state != (enable ? "disabled" : "enabled"))
                 throw new InvalidOperationException($"The character is {state} and cannot be {(enable ? "enabled" : "disabled")} now.");
             if (enable) BeginEnable(message);
             else BeginStop();
-            Wake();
-            return new()
+            var receipt = new LifecycleRequestReceipt(Id, true, room.CharacterState(Id), enable ? "enabled" : "disabled");
+            Task<LifecycleRequestReceipt> result = Task.FromResult(receipt);
+            if (wait)
             {
-                ["participant"] = Id, ["accepted"] = true, ["lifecycle"] = room.CharacterState(Id),
-                ["requested"] = enable ? "enabled" : "disabled"
-            };
+                var completion = new TaskCompletionSource<(bool Deferred, string? Error)>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lifecycleWait = (room.Lifecycle(Id), completion);
+                result = AwaitLifecycle(receipt, completion.Task, token);
+            }
+            Wake();
+            return result;
+        }
+
+        private async Task<LifecycleRequestReceipt> AwaitLifecycle(LifecycleRequestReceipt receipt,
+            Task<(bool Deferred, string? Error)> completion, CancellationToken token)
+        {
+            using var pauseLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var pause = workspace.Pacing.WaitUntilPaused(pauseLifetime.Token);
+            try
+            {
+                await Task.WhenAny(completion, pause);
+                token.ThrowIfCancellationRequested();
+                if (!completion.IsCompleted)
+                {
+                    await pause;
+                    return receipt;
+                }
+                var (deferred, error) = await completion;
+                if (error is not null) throw new InvalidOperationException(error);
+                return deferred ? receipt : receipt with { Lifecycle = receipt.Requested };
+            }
+            finally { await pauseLifetime.CancelAsync(); }
+        }
+
+        private void ResolveLifecycleWait(JsonObject change, string? error, bool deferred = false)
+        {
+            if (lifecycleWait is not { } pending || !ReferenceEquals(pending.Change, change)) return;
+            lifecycleWait = null;
+            pending.Completion.TrySetResult((deferred, error));
+        }
+
+        public void DeferLifecycleWait()
+        {
+            if (lifecycleWait is { } pending)
+                ResolveLifecycleWait(pending.Change, null, deferred: true);
+        }
+
+        public void EndLifecycleWait()
+        {
+            if (lifecycleWait is { } pending)
+                ResolveLifecycleWait(pending.Change, "The room closed before the character confirmed its lifecycle change.");
         }
 
         private void BeginStop()
@@ -113,28 +159,42 @@ public sealed partial class Engine
         private void CompleteLifecycle()
         {
             var change = room.Lifecycle(Id);
-            if (confirmedLifecycle == "stopping")
+            try
             {
-                foreach (var (delivery, _) in Session.PendingSteers()) Session.DiscardSteer(delivery);
-                room.SaveLifecycle(Id, new() { ["state"] = "disabled" });
-                return;
+                if (confirmedLifecycle == "stopping")
+                {
+                    foreach (var (delivery, _) in Session.PendingSteers()) Session.DiscardSteer(delivery);
+                    room.SaveLifecycle(Id, new() { ["state"] = "disabled" });
+                }
+                else
+                {
+                    room.SaveLifecycle(Id, new() { ["state"] = "enabled" });
+                    var id = "lifecycle-" + change.GetString("id");
+                    var notification = "EnvAgent has enabled your ChatAgent in this room." +
+                        (change.GetString("message") is { Length: > 0 } message ? "\n\n" + message : "");
+                    Steer(id, new() { ["role"] = "system", ["content"] = notification, ["_harness_hidden"] = true });
+                }
+                ResolveLifecycleWait(change, null);
             }
-
-            room.SaveLifecycle(Id, new() { ["state"] = "enabled" });
-            var id = "lifecycle-" + change.GetString("id");
-            var notification = "EnvAgent has enabled your ChatAgent in this room." +
-                (change.GetString("message") is { Length: > 0 } message ? "\n\n" + message : "");
-            Steer(id, new() { ["role"] = "system", ["content"] = notification, ["_harness_hidden"] = true });
+            catch (Exception error)
+            {
+                ResolveLifecycleWait(change, error.Message);
+                throw;
+            }
         }
 
-        private void FailLifecycle(JsonObject change)
+        private void FailLifecycle(JsonObject change, string error)
         {
             lock (room.SyncRoot)
             {
                 if (!ReferenceEquals(room.Lifecycle(Id), change)) return;
                 var starting = change.GetString("state") == "starting";
-                room.SaveLifecycle(Id, new() { ["state"] = starting ? "disabled" : "enabled" });
-                if (!starting) Wake();
+                try
+                {
+                    room.SaveLifecycle(Id, new() { ["state"] = starting ? "disabled" : "enabled" });
+                    if (!starting) Wake();
+                }
+                finally { ResolveLifecycleWait(change, error); }
             }
         }
 
@@ -142,9 +202,13 @@ public sealed partial class Engine
         {
             lock (room.SyncRoot)
             {
-                var state = room.CharacterState(Id);
+                var change = room.Lifecycle(Id);
+                var state = change.GetString("state");
                 if (state is "starting" or "stopping")
-                    room.SaveLifecycle(Id, new() { ["state"] = state == "starting" ? "disabled" : "enabled" });
+                {
+                    try { room.SaveLifecycle(Id, new() { ["state"] = state == "starting" ? "disabled" : "enabled" }); }
+                    finally { ResolveLifecycleWait(change, "The character lifecycle request was cancelled."); }
+                }
             }
         }
     }

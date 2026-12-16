@@ -74,6 +74,7 @@ internal sealed class WorkspaceCommandQueue(CancellationToken stopping)
 
     internal sealed class Operation(CancellationToken stopping) : IDisposable
     {
+        internal string Id { get; } = WorkspaceIds.New();
         private readonly CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
 
         public CancellationToken Token => cancellation.Token;

@@ -28,12 +28,12 @@
       "getCaller": {
         "name": "getCaller",
         "signature": "getCaller(): Promise<ExecutionInfo>;",
-        "description": "Describe the direct caller without inheriting its permissions."
+        "description": "Describe the direct caller's UUID, execution, kind and name. Caller permissions are never inherited."
       },
       "getExecution": {
         "name": "getExecution",
         "signature": "getExecution(id?: string): Promise<ExecutionInfo>;",
-        "description": "Describe the current or direct upstream execution."
+        "description": "Describe the current or direct upstream execution. Omit id for the current execution.\nOther execution IDs are rejected."
       }
     },
     "types": {
@@ -49,12 +49,12 @@
       "search": {
         "name": "search",
         "signature": "search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean; before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number; mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{ matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;",
-        "description": "Search one source with optional pagination and context."
+        "description": "Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression\nand caseSensitive to control matching. before and after add context. Directory paths\nare searched recursively, with include/exclude filters. Use limit and offset with\nnextOffset to page results. mode selects matches, files or counts.\nLibraries are searched as authorized records; restrict stores and JSON pointers as needed.\nMatch offsets are UTF-16 for text and byte offsets for binary input."
       },
       "replace": {
         "name": "replace",
         "signature": "replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;\nreplace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;\nreplace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) & {string?:never;blob?:never} & RipgrepReplaceOptions<string | RipgrepBytes>): Promise<{value?:string | RipgrepBytes;changes:number}>;",
-        "description": "Apply validated edits against original offsets. File commits are atomic per file."
+        "description": "Apply edits to the original input. A find must match once unless all is true.\nRange edits use start-inclusive, end-exclusive offsets and can check expect.\nOverlaps, mismatches and stale versions reject the batch. Use dryRun to validate\nwithout writing. Strings and blobs return a new value; authorized files and Library\nrecords are updated in place. File commits are atomic per file."
       }
     },
     "types": {
@@ -79,17 +79,17 @@
       "list": {
         "name": "list",
         "signature": "list(): Promise<AvailableSkill[]>;",
-        "description": "List Skills visible in this preset, with their documentation Asset URLs."
+        "description": "List Skills visible in this preset, with their URLs and documentation references.\nVisibility can change with the preset or permissions."
       },
       "inspect": {
         "name": "inspect",
         "signature": "inspect(url: SkillURL): Promise<AvailableSkill>;",
-        "description": "Return the public description of one authorized Skill by its stable URL."
+        "description": "Read the description and documentation reference for a Skill URL. Rejects if unavailable."
       },
       "open": {
         "name": "open",
         "signature": "open<K extends keyof HostSkillMap>(url: `minirp://skills/minirp.api/${K}`): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
-        "description": "Resolve a visible Skill to its bound API. The host checks access again on each call."
+        "description": "Resolve a visible Skill URL to its bound API. The host checks access again on each call.\nAwait methods as Promises and consume Hook fields with stateFlow or sharedFlow."
       }
     },
     "types": {
@@ -101,7 +101,7 @@
       "SkillURL": "export type SkillURL = `minirp://skills/${string}/${string}`;",
       "HostSkillMap": "type HostSkillMap = {\n    [K in Exclude<keyof MiniRPApi, \"environment\"> as K extends \"Sessions\" ? \"harness\" :\n        K extends \"Harness\" | \"Ripgrep\" ? K :\n        K extends \"FFmpeg\" | \"FFprobe\" ? Lowercase<K> : Uncapitalize<K>]: MiniRPApi[K]\n};",
       "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}",
+      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
       "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
       "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
     }
@@ -115,12 +115,12 @@
       "getContainer": {
         "name": "getContainer",
         "signature": "getContainer(kind: \"plugin\", scope?: Scope): Promise<ContainerURL>;\ngetContainer(kind: \"workspace\"): Promise<ContainerURL>;",
-        "description": "Locate this signed plugin’s private files or the state Library in the selected scope."
+        "description": "Locate this signed plugin's private container or the workspace. A plugin scope\nselects session, chat, room or preset storage. The workspace requires workspace.execute\nand an active Linux workspace. Returns a ContainerURL."
       },
       "getLibrary": {
         "name": "getLibrary",
         "signature": "getLibrary(kind: \"state\", scope: Scope): Promise<AssetURL>;\ngetLibrary(kind: \"sessions\", scope: Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;",
-        "description": "Open the declared state Library for this scope. Close the handle through ContainerFS."
+        "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nOpen the returned AssetURL with Library.openDB and close the handle with ContainerFS."
       }
     },
     "types": {
@@ -147,11 +147,16 @@
       "shell": {
         "name": "shell",
         "signature": "shell(input: ShellInput): Promise<ShellResult>;",
-        "description": "Requires workspace.execute and an active Linux workspace selected by the host."
+        "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nSet async to return a job key immediately, then use waitShell for the result.\nseconds and memoryMiB limit the command; output may be truncated."
+      },
+      "waitShell": {
+        "name": "waitShell",
+        "signature": "waitShell(input: { dbKey: string }): Promise<ShellResult>;",
+        "description": "Wait for this session's asynchronous job by dbKey. Returns its terminal status,\nexit code and available output or output Asset. Cancelling the wait leaves the job running."
       }
     },
     "types": {
-      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return the running job immediately. */\n    async?: boolean;\n}",
+      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return the running job immediately. Use waitShell with the returned dbKey. */\n    async?: boolean;\n}",
       "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
       "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
@@ -166,42 +171,42 @@
       "getFile": {
         "name": "getFile",
         "signature": "getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
-        "description": "Resolve a file relative to the container root. Set create to create a missing file."
+        "description": "Resolve a file relative to the container root. Set create to create a missing file.\nReturns a PathURL for stat, open or rename. Invalid paths and denied access reject."
       },
       "getDirectory": {
         "name": "getDirectory",
         "signature": "getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;",
-        "description": "Resolve or create a directory relative to the container root."
+        "description": "Resolve a directory relative to the container root. Set create to create it if missing.\nReturns a PathURL that can be passed to stat or used in file operations."
       },
       "entries": {
         "name": "entries",
         "signature": "entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: \"file\" | \"directory\"}[]>;",
-        "description": "List immediate children of the selected directory."
+        "description": "List immediate children of the selected directory. Omit path to list the container root.\nEach entry includes its PathURL, name and file/directory kind."
       },
       "stat": {
         "name": "stat",
         "signature": "stat(file: PathURL): Promise<{path: string; size: number; kind: \"file\" | \"directory\"}>;",
-        "description": "Inspect a file or directory without opening its contents."
+        "description": "Inspect a file or directory without opening its contents. Returns its path, size and kind."
       },
       "move": {
         "name": "move",
         "signature": "move(file: PathURL, path: string): Promise<void>;",
-        "description": "Move an entry to another relative path in this container."
+        "description": "Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move."
       },
       "rename": {
         "name": "rename",
         "signature": "rename(file: PathURL, newName: string): Promise<void>;",
-        "description": "Rename an entry within its current parent directory."
+        "description": "Rename an entry within its current parent directory. newName is a single name, without path separators."
       },
       "remove": {
         "name": "remove",
         "signature": "remove(file: PathURL): Promise<void>;",
-        "description": "Remove an entry from its container."
+        "description": "Remove an entry from its container. Requires write access and can fail while the entry is open."
       },
       "open": {
         "name": "open",
         "signature": "open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;",
-        "description": "Open a file as a scoped Asset handle. Use Assets for bytes or Library for transactions."
+        "description": "Open a file as a scoped Asset handle. Access defaults to read.\nUse Assets for bytes or Library for transactions. Requested rights must be authorized."
       },
       "close": {
         "name": "close",
@@ -232,20 +237,20 @@
       "openDB": {
         "name": "openDB",
         "signature": "openDB(url: AssetURL, version?: number, options?: {upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;",
-        "description": "Open one SQLite file. Increase version to change stores and indexes in an atomic upgrade."
+        "description": "Open one authorized SQLite Asset. Omit version to open the current schema.\nIncrease it to run upgrade with a transaction and the old and new versions.\nAwait upgrade operations, then use transactions for reads and writes. Close the\ndatabase before closing its Asset handle. Failed upgrades roll back."
       }
     },
     "types": {
       "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
       "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "LibraryUpgrade": "export interface LibraryUpgrade extends LibraryTransaction {\n    createObjectStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStore<T>>;\n    deleteObjectStore(name: string): Promise<void>;\n}",
-      "LibraryTransaction": "export interface LibraryTransaction {\n    readonly store: LibraryStore<unknown> | undefined;\n    readonly done: Promise<void>;\n    abort(): void;\n    objectStore<T = unknown>(name: string): LibraryStore<T>;\n}",
-      "LibraryStore": "export interface LibraryStore<T> extends LibraryIndex<T> {\n    add(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(key: LibraryKey): Promise<void>;\n    clear(): Promise<void>;\n    index(name: string): LibraryIndex<T>;\n    createIndex(name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;\n    deleteIndex(name: string): Promise<void>;\n}",
-      "LibraryIndex": "export interface LibraryIndex<T> {\n    get(key: LibraryKey): Promise<T | undefined>;\n    getKey(key: LibraryKey): Promise<LibraryKey | undefined>;\n    count(query?: LibraryRange): Promise<number>;\n    getAll(query?: LibraryRange, count?: number): Promise<T[]>;\n    openCursor(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    iterate(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;\n    nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;\n}",
+      "LibraryUpgrade": "export interface LibraryUpgrade extends LibraryTransaction {\n    /** Create a store during the openDB upgrade callback. keyPath selects the record key. */\n    createObjectStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStore<T>>;\n    /** Delete a store and its records during an upgrade. */\n    deleteObjectStore(name: string): Promise<void>;\n}",
+      "LibraryTransaction": "export interface LibraryTransaction {\n    /** The sole store when the transaction names one store, otherwise undefined. */\n    readonly store: LibraryStore<unknown> | undefined;\n    /** Await commit or rejection before closing the database. */\n    readonly done: Promise<void>;\n    /** Roll back uncommitted changes. */\n    abort(): void;\n    /** Access a store included in this transaction. */\n    objectStore<T = unknown>(name: string): LibraryStore<T>;\n}",
+      "LibraryStore": "export interface LibraryStore<T> extends LibraryIndex<T> {\n    /** Insert a new record. Duplicate keys reject the transaction. */\n    add(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Insert or replace a record. Supply a key unless the store derives one. */\n    put(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Delete the record with this primary key. */\n    delete(key: LibraryKey): Promise<void>;\n    /** Delete all records in this store. */\n    clear(): Promise<void>;\n    /** Open a named index in the current transaction. */\n    index(name: string): LibraryIndex<T>;\n    /** Create an index during a version upgrade. dimensions configures a vector index. */\n    createIndex(name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;\n    /** Remove a named index during a version upgrade. */\n    deleteIndex(name: string): Promise<void>;\n}",
+      "LibraryIndex": "export interface LibraryIndex<T> {\n    /** Read the first matching record by primary or index key. Missing keys return undefined. */\n    get(key: LibraryKey): Promise<T | undefined>;\n    /** Resolve a matching primary key without reading the record. */\n    getKey(key: LibraryKey): Promise<LibraryKey | undefined>;\n    /** Count records in the optional key range. */\n    count(query?: LibraryRange): Promise<number>;\n    /** Read matching records. count limits the number returned. */\n    getAll(query?: LibraryRange, count?: number): Promise<T[]>;\n    /** Iterate matching rows in key order. Break to release the cursor. */\n    openCursor(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    /** Iterate matching rows in key order, retaining primary keys for indexed results. */\n    iterate(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    /** Search the store's full-text index. Use offset and limit to page results. */\n    search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;\n    /** Find up to limit nearest vectors in a vector-indexed store. */\n    nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;\n}",
       "LibraryKey": "export type LibraryKey = string | number | readonly LibraryKey[];",
       "LibraryRange": "export type LibraryRange = LibraryKey | {only?: LibraryKey; lower?: LibraryKey; upper?: LibraryKey; lowerOpen?: boolean; upperOpen?: boolean};",
       "LibraryRow": "export interface LibraryRow<T> { key: LibraryKey; primaryKey: LibraryKey; value: T }",
-      "Library": "export interface Library {\n    /** Latest validation issue on a saved working document. Committed edits remain available for repair. */\n    readonly diagnostic?: string;\n    get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;\n    getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;\n    getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;\n    count(store: string, query?: LibraryRange): Promise<number>;\n    add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(store: string, key: LibraryKey): Promise<void>;\n    clear(store: string): Promise<void>;\n    readonly version: number;\n    readonly objectStoreNames: string[];\n    transaction(stores: string | string[], mode?: \"readonly\" | \"readwrite\"): LibraryTransaction;\n    close(): Promise<void>;\n}"
+      "Library": "export interface Library {\n    /** Latest validation issue on a saved working document. Committed edits remain available for repair. */\n    readonly diagnostic?: string;\n    /** Read a record by primary key. Missing records return undefined. */\n    get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;\n    /** Resolve a matching primary key. */\n    getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;\n    /** Read records from a store, optionally restricting the key range and count. */\n    getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;\n    /** Count records in a store or key range. */\n    count(store: string, query?: LibraryRange): Promise<number>;\n    /** Insert a record. An existing key causes rejection. */\n    add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Insert or replace a record, using its key or the store's key path. */\n    put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Delete a record by primary key. */\n    delete(store: string, key: LibraryKey): Promise<void>;\n    /** Delete all records in the named store. */\n    clear(store: string): Promise<void>;\n    /** Current database schema version. */\n    readonly version: number;\n    /** Names of stores in this database. */\n    readonly objectStoreNames: string[];\n    /** Start a transaction over the named stores. Use readwrite for edits and await done to commit. */\n    transaction(stores: string | string[], mode?: \"readonly\" | \"readwrite\"): LibraryTransaction;\n    /** Close this connection after finishing transactions. */\n    close(): Promise<void>;\n}"
     }
   },
   "assets": {
@@ -257,42 +262,42 @@
       "url": {
         "name": "url",
         "signature": "url(id: string): AssetURL;",
-        "description": "Resolve an Asset declared in this package by its manifest id."
+        "description": "Resolve an Asset declared in this package by its manifest id. Returns an AssetURL;\nopening it still requires the appropriate access."
       },
       "write": {
         "name": "write",
         "signature": "write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<void>;",
-        "description": "Replace the content of a writable Asset from bytes or a byte stream."
+        "description": "Replace the content of a writable Asset from a Blob, bytes or byte stream.\nAwait completion before reading the new content. A failed write is aborted."
       },
       "grant": {
         "name": "grant",
         "signature": "grant(url: AssetURL, recipient: string, access: readonly AssetRight[]): Promise<AssetURL>;",
-        "description": "Grant a subset of held rights to the recipient. Requires ownership."
+        "description": "Grant a subset of held rights to the recipient. Requires ownership and each\nrequested right. Returns the granted AssetURL."
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(url: AssetURL, grant: AssetURL): Promise<void>;",
-        "description": "Withdraw a previously issued grant using the owner handle."
+        "description": "Withdraw a previously issued grant using the owner URL and the granted URL."
       },
       "open": {
         "name": "open",
         "signature": "open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Open authorized Assets, including URLs supplied as Agent RPC arguments for this invocation."
+        "description": "Open an authorized Asset, including URLs supplied as Agent RPC arguments for this\ninvocation. Read the returned body stream and cancel it when done early."
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;",
-        "description": "Read an Asset into memory. Use open for large resources."
+        "description": "Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;\nuse open for larger resources."
       },
       "describe": {
         "name": "describe",
         "signature": "describe(url: AssetURL): Promise<AssetMetadata>;",
-        "description": "Inspect content type, size and available change notifications."
+        "description": "Inspect content type, size, write access and available change notifications."
       },
       "notifyChanged": {
         "name": "notifyChanged",
         "signature": "notifyChanged(url: AssetURL): Promise<Accepted & { subscribers: number }>;",
-        "description": "Notifies subscribers of a change to a listenable dynamic Asset owned by this plugin."
+        "description": "Notify subscribers of a change to a listenable dynamic Asset owned by this plugin.\nReturns the number of subscribers reached."
       }
     },
     "types": {
@@ -318,17 +323,17 @@
       "encode": {
         "name": "encode",
         "signature": "encode(text: string, options?: { encoding?: TextEncoding }): Promise<Uint8Array>;",
-        "description": "Encode text as bytes using the specified encoding."
+        "description": "Encode text as bytes. Defaults to UTF-8 and rejects output over 64 KiB."
       },
       "decode": {
         "name": "decode",
         "signature": "decode(bytes: Uint8Array, options?: { encoding?: TextEncoding }): Promise<string>;",
-        "description": "Decode bytes to text using the specified encoding."
+        "description": "Decode bytes to text using the specified encoding, or UTF-8 by default."
       },
       "read": {
         "name": "read",
         "signature": "read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;",
-        "description": "Read text regardless of MIME. Detect the encoding unless explicitly supplied."
+        "description": "Read text regardless of MIME. Detect encoding unless explicitly supplied.\nUse offset and nextOffset to page through text; nextOffset is null at the end."
       }
     },
     "types": {
@@ -347,7 +352,7 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Run host FFmpeg. List authorized inputs in readAssets and destinations in writeAssets."
+        "description": "Run host FFmpeg with argument tokens. List authorized inputs in readAssets and\ndestinations in writeAssets. Await the exit code and written Asset URLs."
       }
     },
     "types": {
@@ -366,7 +371,7 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Inspect media with host ffprobe. Include the input URL in readAssets."
+        "description": "Inspect media with host ffprobe. Include the input URL in readAssets.\nReturns the exit code and probe output when small enough."
       }
     },
     "types": {
@@ -387,7 +392,7 @@
       "run": {
         "name": "run",
         "signature": "run(command: NativeCommand): Promise<CommandResult>;",
-        "description": "Requires http and one declared origin. Use Secrets for authenticated requests."
+        "description": "Run host cURL with argument tokens. Requires http and one declared origin.\nUse Secrets for authenticated requests. Inspect the exit code and stderr on failure."
       }
     },
     "types": {
@@ -411,12 +416,12 @@
       "renderPage": {
         "name": "renderPage",
         "signature": "renderPage(url: AssetURL, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;",
-        "description": "Render one page at the requested viewport."
+        "description": "Render a page at the requested viewport in PDF points. Returns image dimensions\nand a byte stream. Cancel the stream if you stop reading early."
       },
       "createPage": {
         "name": "createPage",
         "signature": "createPage(url: AssetURL): Promise<AssetBody>;",
-        "description": "Create a single-page PDF from an image Asset."
+        "description": "Create a single-page PDF from an image Asset. Read the returned byte stream."
       }
     },
     "types": {
@@ -438,25 +443,25 @@
       "source": {
         "name": "source",
         "signature": "source<T>(service: ActionURL): StateSources<T>;",
-        "description": "Open the write-only fields of a Skill service owned by this plugin."
+        "description": "Open the write-only Hook fields of a Skill service owned by this plugin.\nEmit typed values through the returned fields. Other plugins cannot emit to them."
       },
       "stateFlow": {
         "name": "stateFlow",
         "signature": "stateFlow<T>(field: AsyncIterable<T>): StateFlow<T>;",
-        "description": "Replay the latest value, conflate equal updates and skip superseded states."
+        "description": "Replay the latest value, conflate equal updates and skip superseded states.\nIterate the returned flow with for await and break when enough data has arrived."
       },
       "sharedFlow": {
         "name": "sharedFlow",
         "signature": "sharedFlow<T>(field: AsyncIterable<T>): SharedFlow<T>;",
-        "description": "Collect only new emissions with an independent bounded buffer."
+        "description": "Collect only new emissions with an independent bounded buffer.\nIterate with for await. Breaking the loop releases the collector."
       }
     },
     "types": {
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
       "StateSources": "export type StateSources<T> = {\n    readonly [K in keyof T as T[K] extends AsyncIterable<unknown> ? K : never]:\n        T[K] extends AsyncIterable<infer S> ? StateSource<S> : never\n};",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}",
-      "StateSource": "export interface StateSource<T> { emit(value: T): Promise<void> }",
-      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> { current(): Promise<T | undefined> }",
+      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
+      "StateSource": "export interface StateSource<T> {\n    /** Publish a value to this plugin's Hook field. The host checks ownership and delivery permissions. */\n    emit(value: T): Promise<void>\n}",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
       "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }"
     },
     "events": [
@@ -653,12 +658,12 @@
       "stub": {
         "name": "stub",
         "signature": "stub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
-        "description": "Bind a Skill service URL to Promise methods and readonly event sources. Each invocation checks the caller and contract."
+        "description": "Bind a Skill service URL to Promise methods and readonly Hook sources.\nEach invocation checks the caller and contract. Use the service's declared types\nfor arguments and results. The host rejects unavailable services and invalid calls."
       },
       "publishOutput": {
         "name": "publishOutput",
         "signature": "publishOutput(args: { text: string; name?: string; mime?: string }): Promise< { output: string } | { assetUrl: AssetURL; size: number; instruction: string } >;",
-        "description": "Return short text inline or store large output as an Asset for the Agent."
+        "description": "Return short text inline or store large output as an Asset for the Agent.\nSupply name and MIME type for the stored output. Requires an active Agent Skill Action."
       }
     },
     "types": {
@@ -666,7 +671,7 @@
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
       "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    current(): Promise<T | undefined>;\n    next(): Promise<T>;\n}",
+      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
       "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
       "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
       "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
@@ -682,7 +687,7 @@
       "open": {
         "name": "open",
         "signature": "open(args: { id: string }): Promise<AssetBody>;",
-        "description": "Open the attachment supplied to the current invocation by id."
+        "description": "Open the attachment supplied to the current invocation by id. Other IDs are rejected.\nRead the returned body stream or cancel it when no longer needed."
       }
     },
     "types": {
@@ -700,12 +705,12 @@
       "media": {
         "name": "media",
         "signature": "media(args?: { type?: \"image\" | \"video\" | \"both\" }): Promise<{ files: SelectedFile[] }>;",
-        "description": "Ask the user to select images or videos with the system picker."
+        "description": "Ask the user to select images or videos with the system picker. Choose a type to\nrestrict the selection. Returns files granted to this invocation."
       },
       "file": {
         "name": "file",
         "signature": "file(args?: { mimeTypes?: string[] }): Promise<{ files: SelectedFile[] }>;",
-        "description": "Ask the user to choose files matching the requested MIME types."
+        "description": "Ask the user to choose files matching the requested MIME types. Returns selected file IDs."
       }
     },
     "types": {
@@ -723,32 +728,37 @@
       "status": {
         "name": "status",
         "signature": "status(args: { id: string }): Promise<{ configured: boolean; authorized: boolean }>;",
-        "description": "Check whether the credential has been configured and authorized without retrieving it."
+        "description": "Check whether the named credential is configured and authorized. Returns flags only."
       },
       "authorize": {
         "name": "authorize",
         "signature": "authorize(args: { id: string }): Promise<{ verificationUri: string; userCode: string; interval: number; expiresIn: number }>;",
-        "description": "Start OAuth device authorization. Show the returned verification URI and user code to the user."
+        "description": "Start OAuth device authorization. Show the verification URI and user code to the user,\nthen await waitForAuthorization or poll at the returned interval."
       },
       "poll": {
         "name": "poll",
         "signature": "poll(args: { id: string }): Promise<{ authorized: boolean; interval?: number }>;",
-        "description": "Check device authorization after the indicated polling interval."
+        "description": "Check device authorization after the indicated polling interval. Returns whether it succeeded\nand the next interval when authorization is still pending."
+      },
+      "waitForAuthorization": {
+        "name": "waitForAuthorization",
+        "signature": "waitForAuthorization(args: { id: string }): Promise<{ authorized: true }>;",
+        "description": "Await device authorization. The host observes provider intervals and stops on cancellation, expiry or replacement."
       },
       "refresh": {
         "name": "refresh",
         "signature": "refresh(args: { id: string }): Promise<{ authorized: true }>;",
-        "description": "Renew authorization using the host-held refresh token."
+        "description": "Renew authorization using the host-held refresh token. Rejects if renewal fails."
       },
       "request": {
         "name": "request",
         "signature": "request(args: { id: string; body?: string }): Promise<{ status: number; body: string }>;",
-        "description": "Send a request to the configured endpoint with credentials attached by the host."
+        "description": "Send a request to the configured endpoint with credentials attached by the host.\nSupply an optional body. Returns the response status and body without exposing credentials."
       },
       "revoke": {
         "name": "revoke",
         "signature": "revoke(args: { id: string }): Promise<void>;",
-        "description": "Revoke authorization and clear stored credentials."
+        "description": "Revoke authorization and clear stored credentials for the given ID."
       }
     },
     "types": {},
@@ -766,82 +776,88 @@
     ],
     "visibility": "public",
     "methods": {
+      "waitForCommand": {
+        "name": "waitForCommand",
+        "signature": "waitForCommand(args: { request: string }): Promise<{ request: string; status: \"completed\" | \"failed\" | \"cancelled\" }>;",
+        "description": "Wait for a queued command from this plugin installation and preset. Cancelling the wait leaves the command running.\nA workspace command or its tool callback cannot wait on the queue. Use a separate invocation.",
+        "permission": "harness.write"
+      },
       "getSessionInfo": {
         "name": "getSessionInfo",
         "signature": "getSessionInfo(): Promise<{ model: string; provider: string; contextWindow: number; usedTokens: number; remainingTokens: number; } | null>;",
-        "description": "Read the model context budget for this invocation.",
+        "description": "Read the model context budget for this invocation. Returns null without a calculated\nmodel context. The remaining token count excludes current usage.",
         "permission": "harness.read"
       },
       "createChat": {
         "name": "createChat",
         "signature": "createChat(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a chat in the selected preset.",
+        "description": "Queue creation and selection of a chat in the selected regular preset.\nReturns a request ID for waitForCommand.",
         "permission": "harness.write"
       },
       "createRoom": {
         "name": "createRoom",
         "signature": "createRoom(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a room in the selected preset.",
+        "description": "Queue creation of a room in the selected ensemble preset.\nReturns a request ID for waitForCommand.",
         "permission": "harness.write"
       },
       "createPreset": {
         "name": "createPreset",
         "signature": "createPreset(args?: { name?: string }): Promise<Queued>;",
-        "description": "Queue creation of a named preset.",
+        "description": "Queue creation of a named preset draft. Omit name for the default.",
         "permission": "harness.write"
       },
       "send": {
         "name": "send",
         "signature": "send(args: ChatTarget & { text?: string; stage?: boolean; role?: \"user\" | \"system\"; attachments?: Array<SelectedFile & { type?: string }>; }): Promise<Queued>;",
-        "description": "Submit a message to the selected chat and Agent.",
+        "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nThe returned request can be awaited from an independent invocation.",
         "permission": "harness.write"
       },
       "steer": {
         "name": "steer",
         "signature": "steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;",
-        "description": "Steer an active room through its durable inbox. Preset sessions must already be generating.",
+        "description": "Steer an active room through its durable inbox. Set system for a system message.\nReturns accepted when queued. Preset sessions must already be generating.",
         "permission": "harness.write"
       },
       "insertSystemMessage": {
         "name": "insertSystemMessage",
         "signature": "insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;",
-        "description": "Insert a system message into a conversation.",
+        "description": "Insert a system message into a conversation. In an ensemble, participant targets\none character. Returns accepted for immediate inbox delivery or a queued request.",
         "permission": "harness.write"
       },
       "generateTitle": {
         "name": "generateTitle",
         "signature": "generateTitle(args?: ReadTarget): Promise<Queued>;",
-        "description": "Ask the title model to name a chat.",
+        "description": "Queue a title request for the selected chat. In ensembles, use the world Library\nto update the room title through EnvAgent.",
         "permission": "harness.write"
       },
       "branchChat": {
         "name": "branchChat",
         "signature": "branchChat(args: ReadTarget & { block: string }): Promise<Queued>;",
-        "description": "Branch from the selected conversation block.",
+        "description": "Queue a branch from a checkpointed user block and replay that input.\nReturns a request ID. An unavailable checkpoint rejects the command.",
         "permission": "harness.write"
       },
       "createTemporarySession": {
         "name": "createTemporarySession",
         "signature": "createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;",
-        "description": "Create a temporary model session. Close it when finished.",
+        "description": "Create a plugin-owned in-memory model session. Returns its ID.\nClose it when finished. The host limits the number of open sessions.",
         "permission": "harness.write"
       },
       "runTemporary": {
         "name": "runTemporary",
         "signature": "runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;",
-        "description": "Run a turn in a temporary model session.",
+        "description": "Run a turn in this plugin's temporary session. Supply text and optional system\ninstructions. Returns the generated text and retains the session's prior context.",
         "permission": "harness.write"
       },
       "closeTemporary": {
         "name": "closeTemporary",
         "signature": "closeTemporary(args: { id: string }): Promise<{ closed: true }>;",
-        "description": "Release the selected temporary session.",
+        "description": "Release the selected temporary session. The ID cannot be used after closing.",
         "permission": "harness.write"
       },
       "generate": {
         "name": "generate",
         "signature": "generate(args: { text: string; system?: string }): Promise<{ text: string }>;",
-        "description": "Generate a one-off response with the configured model.",
+        "description": "Generate a one-off response with the configured model. Supply text and optional\nsystem instructions. Returns text without retaining a session. Requires model permission.",
         "permission": "model"
       }
     },
@@ -866,7 +882,7 @@
       "pluginDebug": {
         "name": "pluginDebug",
         "signature": "pluginDebug(input: PluginCheck): Promise<Json>;",
-        "description": "Run checks on the current project without publishing.",
+        "description": "Run checks on the current project without publishing. Supply a handler and event\nto test a specific invocation, or expectedResult to compare its output.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -889,7 +905,7 @@
       "pluginPublish": {
         "name": "pluginPublish",
         "signature": "pluginPublish(input: PluginCheck): Promise<Json>;",
-        "description": "Sign and publish the verified project.",
+        "description": "Sign and publish the verified project. Inspect the returned diagnostics before retrying.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -912,7 +928,7 @@
       "pluginVerify": {
         "name": "pluginVerify",
         "signature": "pluginVerify(input: PluginCheck): Promise<Json>;",
-        "description": "Verify the installed deployment.",
+        "description": "Verify the installed deployment using the supplied test event. Returns the check result.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -935,7 +951,7 @@
       "pluginUninstall": {
         "name": "pluginUninstall",
         "signature": "pluginUninstall(): Promise<Json>;",
-        "description": "Remove the current deployment.",
+        "description": "Remove the current deployment. The project draft remains available for repair.",
         "parameters": {
           "type": "object",
           "properties": {},
@@ -947,7 +963,7 @@
       "openUiPreview": {
         "name": "openUiPreview",
         "signature": "openUiPreview(input: { id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number; dark?: boolean; screenshot?: boolean; viewport?: { x: number; y: number; width: number; height: number }; steps?: { control: string; value?: string }[]; }): Promise<Json>;",
-        "description": "Render a project card using the active preview context.",
+        "description": "Render a project card using the active preview context. Supply its ID and optional\nviewport, theme and interaction steps. A requested screenshot may return an AssetURL.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1038,8 +1054,8 @@
     "methods": {
       "subagentSpawn": {
         "name": "subagentSpawn",
-        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<Json>;",
-        "description": "Create a worker from an authorized template.",
+        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<{ id: string; run: string; hook: string; name: string; status: string; task: string; template: string; role: string; templateName: string; }>;",
+        "description": "Start a worker from an authorized template with a name and task message.\nSave both id and run from the result to await this specific execution.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1060,12 +1076,55 @@
           ],
           "additionalProperties": false
         },
-        "returns": {}
+        "returns": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            },
+            "hook": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "task": {
+              "type": "string"
+            },
+            "template": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "templateName": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "run",
+            "hook",
+            "name",
+            "status",
+            "task",
+            "template",
+            "role",
+            "templateName"
+          ],
+          "additionalProperties": false
+        }
       },
       "subagentList": {
         "name": "subagentList",
         "signature": "subagentList(): Promise<Json>;",
-        "description": "List the editor's workers.",
+        "description": "List the current preset's workers and their latest statuses.",
         "parameters": {
           "type": "object",
           "properties": {},
@@ -1077,7 +1136,7 @@
       "subagentArchive": {
         "name": "subagentArchive",
         "signature": "subagentArchive(input: { id: string }): Promise<Json>;",
-        "description": "Archive a worker.",
+        "description": "Archive a worker by ID. An active run is cancelled before the result is returned.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1095,7 +1154,7 @@
       "subagentResume": {
         "name": "subagentResume",
         "signature": "subagentResume(input: { id: string }): Promise<Json>;",
-        "description": "Resume a worker.",
+        "description": "Restore an archived worker by ID so it can be used again.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1109,6 +1168,54 @@
           "additionalProperties": false
         },
         "returns": {}
+      },
+      "subagentWait": {
+        "name": "subagentWait",
+        "signature": "subagentWait(input: { id: string; run?: string }): Promise<{ id: string; run: string; name: string; status: string; result: string }>;",
+        "description": "Await the final report for the specified run, or the latest run at call time.\nReturns the worker ID, run ID, name, status and result. Cancelling the wait does\nnot cancel the worker. Unknown runs reject.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "result": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "run",
+            "name",
+            "status",
+            "result"
+          ],
+          "additionalProperties": false
+        }
       }
     },
     "types": {
@@ -1125,7 +1232,7 @@
       "request": {
         "name": "request",
         "signature": "request(input: | { operation: \"fetch\"; input: { url: string } } | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } } ): Promise<JsonObject>;",
-        "description": "Request search results or a page.",
+        "description": "Request a search with query, count and browserFallback, or fetch a page by URL.\nThe active research context controls access. Returns the resulting document data.",
         "parameters": {
           "oneOf": [
             {
@@ -1197,7 +1304,7 @@
       "local": {
         "name": "local",
         "signature": "local(input: { url: string }): Promise<JsonObject>;",
-        "description": "Fetch with the local browser.",
+        "description": "Fetch a URL with the local browser and return the page document.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1217,7 +1324,7 @@
       "normalize": {
         "name": "normalize",
         "signature": "normalize(input: { url: string; document: JsonObject }): Promise<JsonObject>;",
-        "description": "Normalize a page.",
+        "description": "Normalize a page document for the supplied URL. Returns the normalized document.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1241,7 +1348,7 @@
       "backend": {
         "name": "backend",
         "signature": "backend(): Promise<string>;",
-        "description": "Read the selected backend.",
+        "description": "Read the selected research backend name.",
         "parameters": {
           "type": "object",
           "properties": {},
@@ -1255,7 +1362,7 @@
       "register": {
         "name": "register",
         "signature": "register(input: { document: JsonObject; page: boolean }): Promise<JsonObject>;",
-        "description": "Register a document.",
+        "description": "Register a document in the current research context. Set page for page content.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1279,7 +1386,7 @@
       "registerAll": {
         "name": "registerAll",
         "signature": "registerAll(input: { documents: JsonObject[] }): Promise<JsonObject[]>;",
-        "description": "Register search results.",
+        "description": "Register the supplied search documents in order and return their references.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1305,7 +1412,7 @@
       "cached": {
         "name": "cached",
         "signature": "cached(input: { url: string } | { query: string }): Promise<JsonObject | null>;",
-        "description": "Look up a cached document.",
+        "description": "Look up a cached page by URL or search by query. Returns null when unavailable.",
         "parameters": {
           "oneOf": [
             {
@@ -1344,7 +1451,7 @@
       "retain": {
         "name": "retain",
         "signature": "retain(input: { key: string; page: boolean; urls: string[] }): Promise<JsonObject>;",
-        "description": "Keep selected results.",
+        "description": "Keep the selected URLs under the supplied key. Set page for a page entry.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1388,7 +1495,7 @@
       "present": {
         "name": "present",
         "signature": "present(input: { url: AssetURL; resource?: AssetBody }): Promise<JsonObject>;",
-        "description": "Present an authorized resource to the current Agent.",
+        "description": "Present an authorized resource to the current Agent. Supply an AssetURL or a\ncodec-produced resource from this invocation. Returns presentation metadata.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -1427,12 +1534,12 @@
       "metadata": {
         "name": "metadata",
         "signature": "metadata(url: AssetURL): Promise<Json>;",
-        "description": "Inspect an image."
+        "description": "Inspect an authorized image URL and return its metadata."
       },
       "preview": {
         "name": "preview",
         "signature": "preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Render an image preview."
+        "description": "Render an image preview from an authorized URL. Read or cancel the returned byte stream."
       }
     },
     "types": {
@@ -1452,17 +1559,17 @@
       "videoMetadata": {
         "name": "videoMetadata",
         "signature": "videoMetadata(url: AssetURL): Promise<Json>;",
-        "description": "Inspect a video."
+        "description": "Inspect an authorized video URL and return its metadata."
       },
       "decodeFrame": {
         "name": "decodeFrame",
         "signature": "decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Extract a video frame."
+        "description": "Extract a video frame from an authorized URL using the supplied options.\nRead or cancel the returned image stream."
       },
       "decodeAudio": {
         "name": "decodeAudio",
         "signature": "decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;",
-        "description": "Decode an audio sample."
+        "description": "Decode an audio sample from an authorized video URL using the supplied options.\nRead or cancel the returned audio stream."
       }
     },
     "types": {

@@ -6,6 +6,12 @@ public sealed partial class Engine
 {
     private async Task<JsonNode?> PluginApi(PluginPackage package, JsonObject context, string op, JsonObject args, CancellationToken ct)
     {
+        if (op == "waitForCommand")
+        {
+            var active = commands.Active;
+            var blocked = active is not null && context.GetString("_workspace_command") == active.Id;
+            return await plugins.WaitForCommand(package, context.GetString("preset"), args, blocked, ct);
+        }
         foreach (var name in new[] { "preset", "room", "chat" })
         {
             if (!args.TryGetPropertyValue(name, out var value)) continue;
@@ -152,7 +158,7 @@ public sealed partial class Engine
         command["agent"] = agent;
         command["action"] = op;
         command["op"] = operation;
-        command["request"] = JsonValues.NewId();
+        command["request"] = WorkspaceIds.New();
         if (op == "insertSystemMessage") command["_hidden_notice"] = true;
         if (op == "send")
         {

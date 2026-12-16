@@ -14,7 +14,10 @@ namespace MiniRP.Desktop;
 
 internal static partial class WebDesktop
 {
-    private static readonly FileExtensionContentTypeProvider Types = new();
+    private static readonly FileExtensionContentTypeProvider Types = new()
+    {
+        Mappings = { [".heic"] = "image/heic", [".heif"] = "image/heif" }
+    };
     private static readonly HashSet<string> Operations = new(StringComparer.Ordinal)
     {
         "home", "list_presets", "list_chats", "library_page", "select_chat", "start_chat", "search_chats", "create_preset", "open_preset",
@@ -237,24 +240,52 @@ internal static partial class WebDesktop
         finally { if (handle.Length > 0) session.Send(new() { ["op"] = "asset_close", ["handle"] = handle }); }
     }
 
-    private static Task Attachment(WebSession session, HttpContext context, string id)
+    private static async Task Attachment(WebSession session, HttpContext context, string id)
     {
         if (!(id.Length == 12 && id.All(Uri.IsHexDigit)) && !Guid.TryParseExact(id, "D", out _))
-            return Results.NotFound().ExecuteAsync(context);
+        {
+            await Results.NotFound().ExecuteAsync(context);
+            return;
+        }
         var name = SafeName(context.Request.Query["name"].ToString(), "attachment");
         var type = ContentType(name);
         if (type == "application/octet-stream" && context.Request.Query["mime"] is { Count: 1 } hint)
             type = hint.ToString();
         var path = Path.Combine(session.Root, "attachments", id);
-        if (!File.Exists(path)) return Results.NotFound().ExecuteAsync(context);
+        if (!File.Exists(path))
+        {
+            await Results.NotFound().ExecuteAsync(context);
+            return;
+        }
         if (context.Request.Query["inline"] == "1")
         {
+            if (type is "image/heic" or "image/heif")
+            {
+                var preview = Path.Combine(Path.GetDirectoryName(path)!, "asset-sample-" + JsonValues.NewId());
+                try
+                {
+                    await AgentMediaSampler.PreviewHeif(path, preview, context.RequestAborted);
+                    await Results.File(preview, "image/jpeg").ExecuteAsync(context);
+                }
+                catch (IOException) when (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+                }
+                finally { File.Delete(preview); }
+                return;
+            }
             if (type == "application/pdf" || IsMedia(type))
-                return Results.File(path, type, enableRangeProcessing: true).ExecuteAsync(context);
+            {
+                await Results.File(path, type, enableRangeProcessing: true).ExecuteAsync(context);
+                return;
+            }
             if (type.StartsWith("text/", StringComparison.Ordinal) || type is "application/json" or "application/xml")
-                return Results.File(path, "text/plain; charset=utf-8", enableRangeProcessing: true).ExecuteAsync(context);
+            {
+                await Results.File(path, "text/plain; charset=utf-8", enableRangeProcessing: true).ExecuteAsync(context);
+                return;
+            }
         }
-        return Results.File(path, "application/octet-stream", name).ExecuteAsync(context);
+        await Results.File(path, "application/octet-stream", name).ExecuteAsync(context);
     }
 
     private static bool IsMedia(string mime) => mime is "image/png" or "image/jpeg" or "image/gif" or "image/webp" or "image/avif" or "image/bmp" or "image/x-icon" or "image/vnd.microsoft.icon" ||

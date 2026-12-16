@@ -21,6 +21,8 @@ public sealed partial class Engine
             ["chat"] = chat.Length == 0 ? null : chat,
             ["room"] = container.Length == 0 ? null : container,
             ["_ensemble"] = ensemble is not null,
+            ["_workspace_command"] = workspaceOperation.Value is { } operation && ReferenceEquals(commands.Active, operation)
+                ? operation.Id : null,
             ["preset"] = workspace.PresetId.Length == 0 ? null : workspace.PresetId
         };
     }

@@ -29,7 +29,7 @@ Suppose PresetAgent asks you to let a character report duty status. Start with a
    return {files,manifest}
    ```
 
-3. **Write the service.** Declare the interface in `index.ts`, document each method with JSDoc, and register the implementation.
+3. **Write the service.** Declare the interface in `index.ts`, document each method with JSDoc, and register the implementation. See [Writing a Skill description](skills-settings.md#skill-description) for the manifest summary.
 
    ```ts
    interface Reports {
@@ -108,6 +108,19 @@ In an `index.mts` entry, import `format.ts` as `import {format} from "./format.j
 ## Delegate plugin development in a preset
 
 In a preset conversation, PresetAgent uses `subagentSpawn` from `subagents`. The required `template` is an Asset URL for a SQLite Library template. Built-in agents use the same template records. The role determines available access. Changing the name or instructions cannot widen it. Copilot uses the `copilot` role. In `agentTemplates`, declare public Assets from the package with MIME type `application/vnd.sqlite3`. Each template provides `role`, `name` and `instructions` in the `template` store’s `root` record. The built-in PluginAgent template is `minirp://assets/minirp.base/agent-plugin`.
+
+Every operation that takes time must expose a Promise for its final result. By default, resolve on completion and reject on failure or cancellation. If a background operation returns a start receipt, also provide a wait method keyed by task ID. Document cancellation, repeated waits and already completed tasks. Progress Hooks are for updates only. Never require an agent to poll for completion.
+
+Use `return await` in the same `exec`. Await independent tasks together with `Promise.all`. After activating `subagents`, PresetAgent can wait for a specific run using the `id` and `run` from its start receipt. Check the returned `status` and `result` without polling the list.
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
 
 PresetAgent calls `api.Storage.getContainer("preset")` to obtain the preset container. Read `catalog/root` in `catalog.library` for available templates. Write the selected URL in `agentTemplates[role]` in the `preset/root` record of `preset.library`. When editing `template/root` in `templates/<role>.library`, the host saves a copy in the current preset. Both agents use `api.Storage.getLibrary("manual")` from `library`. The completed run sends a report to the parent Inbox.
 

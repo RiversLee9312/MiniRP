@@ -8,6 +8,17 @@ Code Mode は PsychoScript 内で動作します。ブラウザの DOM、Node.js
 
 `exec` の本体には JavaScript、または型注釈を取り除けば JavaScript として動く TypeScript を使います。Promise はトップレベルの `await` で待ち、結果は `return` で返します。`console.log` だけでは有用な結果を返せません。型注釈で入力は検証されません。値は呼び出し間で再利用し、開いているリソースは戻る前に閉じます。
 
+同じ `exec` 内で `return await` を使います。独立した処理は `Promise.all` でまとめて待てます。PresetAgent は `subagents` を有効にした後、開始時の `id` と `run` で特定の実行を待てます。一覧を繰り返し取得せず、戻り値の `status` と `result` を確認します。
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
+
 ## Skill を探して API を読む
 
 作業内容と有効な機能が分かっていれば、その操作を直接実行します。探す必要があれば、`exec` で次のいずれかを使います。

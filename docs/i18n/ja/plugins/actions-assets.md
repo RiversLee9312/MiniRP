@@ -133,6 +133,34 @@ globalThis.handlers = {
 
 プリセットは `appearance` に保存されます。`background_url` は宣言済み Asset URL、`background_blur` は既定で有効、`theme_color` は `#RRGGBB` で背景由来のテーマ色を上書きできます。アニメーション画像と動画はプレビューのフレームから色を取得し、再生中は色を維持します。`background_url` または `theme_color` に空文字列を渡すと対応する値を消去します。背景のぼかしは Android 12 以降に対応します。チャットは明暗テーマに応じて背景の明るさも調整します。背景リソースは所有プラグインと一緒にエクスポートされます。
 
+**HEIF → JPEG** 背景専用の新規下書きで FFmpeg、plugin-dev、library、assets を有効にし、添付ファイルの実際の AssetURL を指定します。デバッグ後に許可を得て公開し、プリセットのカタログで URL を確認します。
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 メインの Asset に `backgroundVariants` を追加し、`square`、`landscape`、`portrait` に同じプラグイン内の Asset ID を指定して画面比率ごとの背景を用意できます。三つは任意です。表示領域に合わせて切り替え、縦横が近ければ正方形、該当なしならメインを使います。`catalog.library` はメイン Asset の `variants` に各 URL を列挙します。`background_url` は常にメイン Asset URL を保存し、参照する画像もプラグインに同梱します。
 
 ```json

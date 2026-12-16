@@ -133,6 +133,34 @@ Declare an image, GIF or short video Asset in a signed plugin belonging to the p
 
 The preset stores these settings in `appearance`. `background_url` is the declared Asset URL. `background_blur` defaults to enabled. `theme_color` can override the theme color sampled from the background using `#RRGGBB`. Animated images and videos use a preview frame to keep the theme color stable during playback. Passing an empty string for `background_url` or `theme_color` clears the corresponding setting. Android 12 and later support background blur. The chat adjusts background brightness for light or dark mode. The background resource is exported with the owning plugin.
 
+**HEIF → JPEG** Use a new background-only draft. Activate FFmpeg, plugin-dev, library and assets. Substitute the actual attachment AssetURL. Debug before publishing with permission and verify the installed URL in the preset catalog.
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 Add `backgroundVariants` to the main background Asset and use `square`, `landscape` and `portrait` to reference Asset IDs in the same plugin. Supply any of the three aspect ratios as needed. The app chooses based on the available display area, preferring square when width and height are close. Missing matches fall back to the main Asset. `catalog.library` lists variant URLs in the main Asset’s `variants` field. `background_url` always stores the main Asset URL. The variant files are packaged with the plugin.
 
 ```json

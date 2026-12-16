@@ -32,7 +32,7 @@
    return {identity, files: (await fs.entries(project)).map(f => f.name), sections}
    ```
 
-3. **写服务。** 在 `index.ts` 声明接口，给每个方法写 JSDoc，并注册实现。
+3. **写服务。** 在 `index.ts` 声明接口，给每个方法写 JSDoc，并注册实现。 清单描述的写法见 [Skill 描述](skills-settings.md#skill-description)。
 
    ```ts
    interface Reports {
@@ -104,6 +104,19 @@
 ## 在预设中委派插件开发
 
 在预设对话里，PresetAgent 用 `subagents` 的 `subagentSpawn` 创建子代理。必填的 `template` 是 SQLite Library 模板的 Asset URL。内置 Agent 也由相同的模板记录构造。角色决定可用权限，名称与指令不能扩大权限。Copilot 使用独立的 `copilot` 角色。插件在清单的 `agentTemplates` 数组列出本包公开的 `application/vnd.sqlite3` Assets，模板包含 `role`、`name` 和 `instructions`。内置插件开发模板是 `minirp://assets/minirp.base/agent-plugin`。 (`*.library`, `store = "template"`, `key = "root"`)
+
+每个需要时间的操作都必须提供等待最终结果的 Promise。默认在完成时兑现，失败或取消时拒绝。后台操作若先返回回执，必须同时提供凭任务 ID 等待结果的方法，说明如何取消、重复等待和处理已结束的任务。进度 Hook 只用于展示进度。不要让 Agent 反复查询状态。
+
+在同一次 `exec` 中用 `return await` 等到结果。独立任务可用 `Promise.all` 并行等待。预设 Agent 激活 `subagents` 后，可用启动回执中的 `id` 和 `run` 等待指定任务。检查返回的 `status` 和 `result`，无需轮询列表。
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
 
 PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。编辑 `templates/<role>.library` 中的 `template/root` 时，宿主在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `library` 的 `api.Storage.getLibrary("manual")` 阅读同一本文档。子代理完成后，报告送达父代理的 Inbox。
 

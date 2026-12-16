@@ -167,6 +167,21 @@ internal sealed class RoomPacing
     internal Task WaitForRoom(CancellationToken token, bool copilotResponse = false, bool environment = false,
         Action? onReleased = null) => Wait(token, copilotResponse, environment, onReleased: onReleased);
 
+    internal async Task WaitUntilPaused(CancellationToken token)
+    {
+        while (true)
+        {
+            Task signal;
+            lock (world.RoomGate)
+            {
+                token.ThrowIfCancellationRequested();
+                if (Paused(copilotResponse: false) || network.PausesRoom) return;
+                signal = changed.Task;
+            }
+            await signal.WaitAsync(token);
+        }
+    }
+
     private bool Paused(bool copilotResponse) => PauseRemaining(copilotResponse) != 0;
 
     private long PauseRemaining(bool copilotResponse)

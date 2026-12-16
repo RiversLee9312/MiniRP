@@ -64,13 +64,23 @@ public sealed class PluginCredentialTests
         Assert.AreEqual("USER", start.GetString("userCode"));
         Assert.IsFalse(start!.ToJsonString().Contains("device-fixture"));
         Assert.AreEqual(2, (await Invoke("poll")).GetInt32("interval"));
+        using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            var waiting = PluginSecrets.Access(port, package, "waitForAuthorization", new() { ["id"] = "reports" },
+                stop.Token, clock);
+            Assert.IsFalse(waiting.IsCompleted);
+            Assert.IsFalse((await Invoke("status").WaitAsync(stop.Token)).GetBoolean("authorized"));
+            stop.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => waiting);
+        }
         Assert.HasCount(1, requests);
         clock.Seconds = 2;
         answers.Enqueue((400, """{"error":"slow_down"}"""));
         Assert.AreEqual(7, (await Invoke("poll")).GetInt32("interval"));
         clock.Seconds = 9;
         answers.Enqueue((200, """{"access_token":"first","token_type":"Bearer","refresh_token":"old","expires_in":2}"""));
-        Assert.AreEqual("""{"authorized":true}""", (await Invoke("poll"))!.ToJsonString());
+        Assert.AreEqual("""{"authorized":true}""", (await Invoke("waitForAuthorization"))!.ToJsonString());
+        Assert.AreEqual("""{"authorized":true}""", (await Invoke("waitForAuthorization"))!.ToJsonString());
         clock.Seconds = 11;
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Invoke("request"));
         answers.Enqueue((200, """{"access_token":"second","token_type":"bearer","refresh_token":"new"}"""));

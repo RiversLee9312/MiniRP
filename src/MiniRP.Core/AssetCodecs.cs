@@ -61,7 +61,7 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
         {
             var response = await port.CallHost("agent_asset_sample", new()
             {
-                ["source"] = Path.GetFileName(source), ["output"] = Path.GetFileName(output), ["mode"] = mode,
+                ["source"] = Path.GetFileName(source), ["output"] = Path.GetFileName(output), ["mode"] = mode, ["mime"] = mime,
                 ["format"] = format, ["quality"] = Math.Clamp(args.GetInt32("quality", 90), 1, 100),
                 ["max_side"] = imageMaxSide,
                 ["page"] = Math.Max(1, args.GetInt32("page", 1)),

@@ -7,6 +7,15 @@ namespace MiniRP.Core.Tests;
 public sealed class MediaDescriptionTests
 {
     [TestMethod]
+    [DataRow("postcard.HEIC", "image/heic")]
+    [DataRow("postcard.HeIf", "image/heif")]
+    public void DesktopRecognizesHeifByExtension(string name, string mime)
+    {
+        Assert.AreEqual(mime, WebDesktop.ContentType(name));
+        Assert.AreEqual(mime, MessageAttachments.Mime(new JsonObject { ["name"] = name, ["mime"] = "application/octet-stream" }));
+    }
+
+    [TestMethod]
     public void DesktopDescriptionModelsUseDesktopAssignments()
     {
         var root = Directory.CreateTempSubdirectory("minirp-description-settings-").FullName;
@@ -132,6 +141,84 @@ public sealed class MediaDescriptionTests
             Assert.HasCount(2, Directory.GetFiles(directory));
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [TestMethod]
+    [DataRow("no-description-model", "image/heic")]
+    [DataRow("converted", "image/heif")]
+    [DataRow("conversion-failed", "application/octet-stream")]
+    public async Task TextOnlyModelKeepsTheOriginalHeifAsset(string mode, string mime)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var directory = root.CreateSubdirectory("attachments").FullName;
+            var photo = WorkspaceIds.New();
+            var original = Path.Combine(directory, photo);
+            var originalBytes = "opaque HEIF fixture"u8.ToArray();
+            var jpeg = "opaque JPEG result"u8.ToArray();
+            File.WriteAllBytes(original, originalBytes);
+            var requests = new List<JsonObject>();
+            var conversions = 0;
+            HostPort? port = null;
+            port = new(request =>
+            {
+                var id = request.GetString("id");
+                if (request.GetString("kind") == "agent_asset_sample")
+                {
+                    conversions++;
+                    Assert.AreEqual("image_encode", request.GetString("mode"));
+                    Assert.AreEqual(mime == "image/heif" ? "image/heif" : "image/heic", request.GetString("mime"));
+                    Assert.AreEqual("jpeg", request.GetString("format"));
+                    CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(Path.Combine(directory, request.GetString("source"))));
+                    if (mode == "conversion-failed")
+                        port!.Reply(new() { ["id"] = id, ["error"] = "Fixture codec could not read the file." });
+                    else
+                    {
+                        File.WriteAllBytes(Path.Combine(directory, request.GetString("output")), jpeg);
+                        port!.Reply(new() { ["id"] = id, ["result"] = new JsonObject { ["mime"] = "image/jpeg" } });
+                    }
+                    return;
+                }
+                if (request.GetString("kind") != "http_request") return;
+                var payload = JsonValues.ParseObject(request.GetString("body"));
+                requests.Add(payload);
+                var answer = payload.GetString("model") == "vision" ? "The postcard shows a harbor." : "Ready.";
+                var response = new JsonObject { ["choices"] = new JsonArray(new JsonObject
+                    { ["delta"] = new JsonObject { ["content"] = answer } }) };
+                port!.Reply(new() { ["id"] = id, ["done"] = true, ["data"] = $"data: {response.ToJsonString()}\n\n" });
+            });
+            var target = new Provider("chat", "Chat", "openai", "https://fixture.invalid", "", "chat", InputModalities: ["text"]);
+            var vision = target with { Model = "vision", InputModalities = ["image"], DescribeImages = false };
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new InvalidOperationException());
+            runtime.Load();
+            var factory = new AgentSession.Factory(port, runtime, directory, () => "",
+                descriptionModels: () => (mode == "no-description-model" ? null : vision, null));
+            using var session = factory.Open(AgentTemplate.BuiltIn("temporary"), ":memory:", () => target,
+                () => new() { ["agent"] = "temporary" }, _ => { });
+            var filename = mime == "image/heif" ? "postcard.heif" : "postcard.heic";
+            var file = new JsonObject { ["id"] = photo, ["name"] = filename, ["mime"] = mime };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var reply = await session.RunTurn("Act as a chat assistant.", "Review the postcard.", [], timeout.Token,
+                attachments: new(file));
+            Assert.AreEqual("Ready.", reply.GetString("content"));
+
+            var converted = mode == "converted";
+            CollectionAssert.AreEqual(converted ? new[] { "vision", "chat" } : new[] { "chat" },
+                requests.Select(request => request.GetString("model")).ToArray());
+            Assert.AreEqual(mode == "no-description-model" ? 0 : 1, conversions);
+            if (converted)
+                Assert.AreEqual("data:image/jpeg;base64," + Convert.ToBase64String(jpeg),
+                    Media(requests[0]).GetObject("image_url").GetString("url"));
+            var prompt = User(requests[^1]).GetString("content");
+            StringAssert.Contains(prompt, MessageAttachments.AssetPrefix + photo);
+            Assert.AreEqual(converted, prompt.Contains("shows a harbor", StringComparison.Ordinal));
+            Assert.AreEqual(mode == "conversion-failed", prompt.Contains("\"status\":\"unavailable\"", StringComparison.Ordinal));
+            Assert.IsFalse(prompt.Contains("base64,", StringComparison.Ordinal));
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(original));
+            Assert.HasCount(1, Directory.GetFiles(directory));
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     private static JsonNode? User(JsonObject request) =>

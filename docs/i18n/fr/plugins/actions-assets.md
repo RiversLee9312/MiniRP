@@ -133,6 +133,34 @@ Déclarez une image, un GIF ou une courte vidéo comme Asset dans l’extension 
 
 Le scénario stocke ces réglages dans `appearance`. `background_url` est l’Asset URL déclarée ; `background_blur` est activé par défaut. `theme_color` accepte `#RRGGBB` pour remplacer la couleur de thème extraite du fond. Pour les animations et vidéos, la couleur vient de l’image d’aperçu et reste stable pendant la lecture. Une chaîne vide pour `background_url` ou `theme_color` efface le réglage correspondant. Le flou d’arrière-plan exige Android 12 ou ultérieur. Le chat ajuste aussi la luminosité au thème clair ou sombre. La ressource est exportée avec son extension.
 
+**HEIF → JPEG** Dans un nouveau brouillon réservé au fond, activez FFmpeg, plugin-dev, library et assets. Insérez l’AssetURL de la pièce jointe. Testez avant de publier avec autorisation et vérifiez l’URL dans le catalogue du préréglage.
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 Ajoutez `backgroundVariants` à l’Asset principal et utilisez `square`, `landscape` et `portrait` pour référencer les identifiants d’autres Assets de la même extension. Chacun des trois formats est facultatif. L’application choisit selon la zone d’affichage et privilégie le carré lorsque largeur et hauteur sont proches. En l’absence de variante adaptée, elle utilise l’Asset principal. `catalog.library` liste les URL des variantes dans le champ `variants` de l’Asset principal. `background_url` conserve toujours l’URL principale et les variantes référencées sont incluses dans le paquet.
 
 ```json

@@ -4,6 +4,10 @@
 **简体中文** · [繁體中文](../i18n/zh-TW/plugins/sdk.md) · [English](../i18n/en/plugins/sdk.md) · [日本語](../i18n/ja/plugins/sdk.md) · [한국어](../i18n/ko/plugins/sdk.md) · [Español](../i18n/es/plugins/sdk.md) · [Français](../i18n/fr/plugins/sdk.md) · [Deutsch](../i18n/de/plugins/sdk.md)
 <!-- /doc-languages -->
 
+每个需要时间的操作都必须提供等待最终结果的 Promise。默认在完成时兑现，失败或取消时拒绝。后台操作若先返回回执，必须同时提供凭任务 ID 等待结果的方法，说明如何取消、重复等待和处理已结束的任务。进度 Hook 只用于展示进度。不要让 Agent 反复查询状态。
+
+在独立插件调用中用 `await api.Sessions.waitForCommand({request})` 等待队列命令。检查返回的 status。工作区命令不能等待自己的队列。取消等待不会撤销命令，过期或撤权后无法再读回执。
+
 在 `index.ts` 或 `index.mts` 模块中使用 TypeScript。插件开发工具会在调试和签名时把草稿编译成 JavaScript。相对导入使用 `.js` 或 `.mjs` 扩展名。类型检查是独立的开发步骤。
 
 从正在运行的应用读取以下文件，获取类型、清单模板和辅助函数。

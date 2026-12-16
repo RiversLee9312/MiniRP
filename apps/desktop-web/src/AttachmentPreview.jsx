@@ -6,8 +6,8 @@ import { Icon, IconButton, Modal, Surface } from "./ui.jsx";
 const ImagePreview = lazy(() => import("./AttachmentImagePreview.jsx"));
 const PdfPreview = lazy(() => import("./AttachmentPdfPreview.jsx"));
 
-const imageTypes = /^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon))$/;
-const imageNames = /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i;
+const imageTypes = /^(image\/(png|jpeg|gif|webp|avif|heic|heif|bmp|x-icon|vnd\.microsoft\.icon))$/;
+const imageNames = /\.(png|jpe?g|gif|webp|avif|heic|heif|bmp|ico)$/i;
 
 function attachmentKind(file) {
   const mime = file.mime || "";

@@ -2,18 +2,30 @@ export type Json = null | boolean | number | string | Json[] | { [name: string]:
 export type JsonObject = { [name: string]: Json };
 export type PluginUrlScheme = "minirp" | "minichat";
 export type ActionURL = `minirp://actions/${string}/${string}`;
-/** A raw stream field. Peek does not subscribe. Each next waits for a new emission. */
+/** A raw Hook field. current() reads the latest value without subscribing and returns undefined before the first emission.
+ * next() waits for a future emission. Both operations can reject if access is revoked or the invocation ends.
+ */
 export interface AsyncIterable<T> {
+    /** Read the last emitted value, if any. */
     current(): Promise<T | undefined>;
+    /** Wait for the next emission after this call. */
     next(): Promise<T>;
 }
-export interface StateSource<T> { emit(value: T): Promise<void> }
+export interface StateSource<T> {
+    /** Publish a value to this plugin's Hook field. The host checks ownership and delivery permissions. */
+    emit(value: T): Promise<void>
+}
 export type StateSources<T> = {
     readonly [K in keyof T as T[K] extends AsyncIterable<unknown> ? K : never]:
         T[K] extends AsyncIterable<infer S> ? StateSource<S> : never
 };
+/** Collect future Hook emissions, including duplicates. Break the loop to stop collecting. */
 export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }
-export interface StateFlow<T> extends SharedFlow<T> { current(): Promise<T | undefined> }
+/** Replay the current value when available, then collect conflated changes. */
+export interface StateFlow<T> extends SharedFlow<T> {
+    /** Read the latest value without starting a collector. */
+    current(): Promise<T | undefined>
+}
 type VariantKeys<T> = T extends unknown ? keyof T : never;
 /** Object variants are closed. A single call cannot supply selectors from another branch. */
 export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :
@@ -148,11 +160,15 @@ type HostSkillMap = {
         K extends "FFmpeg" | "FFprobe" ? Lowercase<K> : Uncapitalize<K>]: MiniRPApi[K]
 };
 export interface PluginSkills {
-    /** List Skills visible in this preset, with their documentation Asset URLs. */
+    /** List Skills visible in this preset, with their URLs and documentation references.
+     * Visibility can change with the preset or permissions.
+     */
     list(): Promise<AvailableSkill[]>;
-    /** Return the public description of one authorized Skill by its stable URL. */
+    /** Read the description and documentation reference for a Skill URL. Rejects if unavailable. */
     inspect(url: SkillURL): Promise<AvailableSkill>;
-    /** Resolve a visible Skill to its bound API. The host checks access again on each call. */
+    /** Resolve a visible Skill URL to its bound API. The host checks access again on each call.
+     * Await methods as Promises and consume Hook fields with stateFlow or sharedFlow.
+     */
     open<K extends keyof HostSkillMap>(url: `minirp://skills/minirp.api/${K}`): Promise<HostSkillMap[K]>;
     open<T>(url: SkillURL): Promise<ActionStub<T>>;
 }
@@ -217,7 +233,7 @@ export interface ShellInput {
     seconds?: number;
     /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */
     memoryMiB?: number;
-    /** Return the running job immediately. */
+    /** Return the running job immediately. Use waitShell with the returned dbKey. */
     async?: boolean;
 }
 export interface ShellResult {
@@ -265,21 +281,29 @@ export type ContainerURL = `minirp://containers/${string}`;
 export type PathURL = `minirp://files/${string}`;
 export type AssetRight = "read" | "write" | "ownership";
 export interface ContainerFS {
-    /** Resolve a file relative to the container root. Set create to create a missing file. */
+    /** Resolve a file relative to the container root. Set create to create a missing file.
+     * Returns a PathURL for stat, open or rename. Invalid paths and denied access reject.
+     */
     getFile(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;
-    /** Resolve or create a directory relative to the container root. */
+    /** Resolve a directory relative to the container root. Set create to create it if missing.
+     * Returns a PathURL that can be passed to stat or used in file operations.
+     */
     getDirectory(root: ContainerURL, path: string, options?: { create?: boolean }): Promise<PathURL>;
-    /** List immediate children of the selected directory. */
+    /** List immediate children of the selected directory. Omit path to list the container root.
+     * Each entry includes its PathURL, name and file/directory kind.
+     */
     entries(root: ContainerURL, path?: string): Promise<{url: PathURL; name: string; kind: "file" | "directory"}[]>;
-    /** Inspect a file or directory without opening its contents. */
+    /** Inspect a file or directory without opening its contents. Returns its path, size and kind. */
     stat(file: PathURL): Promise<{path: string; size: number; kind: "file" | "directory"}>;
-    /** Move an entry to another relative path in this container. */
+    /** Move an entry to a path relative to the same container root. Existing locks or conflicting paths can reject the move. */
     move(file: PathURL, path: string): Promise<void>;
-    /** Rename an entry within its current parent directory. */
+    /** Rename an entry within its current parent directory. newName is a single name, without path separators. */
     rename(file: PathURL, newName: string): Promise<void>;
-    /** Remove an entry from its container. */
+    /** Remove an entry from its container. Requires write access and can fail while the entry is open. */
     remove(file: PathURL): Promise<void>;
-    /** Open a file as a scoped Asset handle. Use Assets for bytes or Library for transactions. */
+    /** Open a file as a scoped Asset handle. Access defaults to read.
+     * Use Assets for bytes or Library for transactions. Requested rights must be authorized.
+     */
     open(file: PathURL, access?: readonly AssetRight[]): Promise<AssetURL>;
     /** Release the handle after closing readers and Library connections. */
     close(url: AssetURL): Promise<void>;
@@ -289,48 +313,81 @@ export type LibraryKey = string | number | readonly LibraryKey[];
 export type LibraryRange = LibraryKey | {only?: LibraryKey; lower?: LibraryKey; upper?: LibraryKey; lowerOpen?: boolean; upperOpen?: boolean};
 export interface LibraryRow<T> { key: LibraryKey; primaryKey: LibraryKey; value: T }
 export interface LibraryIndex<T> {
+    /** Read the first matching record by primary or index key. Missing keys return undefined. */
     get(key: LibraryKey): Promise<T | undefined>;
+    /** Resolve a matching primary key without reading the record. */
     getKey(key: LibraryKey): Promise<LibraryKey | undefined>;
+    /** Count records in the optional key range. */
     count(query?: LibraryRange): Promise<number>;
+    /** Read matching records. count limits the number returned. */
     getAll(query?: LibraryRange, count?: number): Promise<T[]>;
+    /** Iterate matching rows in key order. Break to release the cursor. */
     openCursor(query?: LibraryRange, direction?: "next" | "prev"): globalThis.AsyncIterable<LibraryRow<T>>;
+    /** Iterate matching rows in key order, retaining primary keys for indexed results. */
     iterate(query?: LibraryRange, direction?: "next" | "prev"): globalThis.AsyncIterable<LibraryRow<T>>;
+    /** Search the store's full-text index. Use offset and limit to page results. */
     search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;
+    /** Find up to limit nearest vectors in a vector-indexed store. */
     nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;
 }
 export interface LibraryStore<T> extends LibraryIndex<T> {
+    /** Insert a new record. Duplicate keys reject the transaction. */
     add(value: T, key?: LibraryKey): Promise<LibraryKey>;
+    /** Insert or replace a record. Supply a key unless the store derives one. */
     put(value: T, key?: LibraryKey): Promise<LibraryKey>;
+    /** Delete the record with this primary key. */
     delete(key: LibraryKey): Promise<void>;
+    /** Delete all records in this store. */
     clear(): Promise<void>;
+    /** Open a named index in the current transaction. */
     index(name: string): LibraryIndex<T>;
+    /** Create an index during a version upgrade. dimensions configures a vector index. */
     createIndex(name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;
+    /** Remove a named index during a version upgrade. */
     deleteIndex(name: string): Promise<void>;
 }
 export interface LibraryTransaction {
+    /** The sole store when the transaction names one store, otherwise undefined. */
     readonly store: LibraryStore<unknown> | undefined;
+    /** Await commit or rejection before closing the database. */
     readonly done: Promise<void>;
+    /** Roll back uncommitted changes. */
     abort(): void;
+    /** Access a store included in this transaction. */
     objectStore<T = unknown>(name: string): LibraryStore<T>;
 }
 export interface LibraryUpgrade extends LibraryTransaction {
+    /** Create a store during the openDB upgrade callback. keyPath selects the record key. */
     createObjectStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStore<T>>;
+    /** Delete a store and its records during an upgrade. */
     deleteObjectStore(name: string): Promise<void>;
 }
 export interface Library {
     /** Latest validation issue on a saved working document. Committed edits remain available for repair. */
     readonly diagnostic?: string;
+    /** Read a record by primary key. Missing records return undefined. */
     get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;
+    /** Resolve a matching primary key. */
     getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;
+    /** Read records from a store, optionally restricting the key range and count. */
     getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;
+    /** Count records in a store or key range. */
     count(store: string, query?: LibraryRange): Promise<number>;
+    /** Insert a record. An existing key causes rejection. */
     add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;
+    /** Insert or replace a record, using its key or the store's key path. */
     put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;
+    /** Delete a record by primary key. */
     delete(store: string, key: LibraryKey): Promise<void>;
+    /** Delete all records in the named store. */
     clear(store: string): Promise<void>;
+    /** Current database schema version. */
     readonly version: number;
+    /** Names of stores in this database. */
     readonly objectStoreNames: string[];
+    /** Start a transaction over the named stores. Use readwrite for edits and await done to commit. */
     transaction(stores: string | string[], mode?: "readonly" | "readwrite"): LibraryTransaction;
+    /** Close this connection after finishing transactions. */
     close(): Promise<void>;
 }
 
@@ -353,12 +410,23 @@ export type RipgrepEdit<T> = (RipgrepRangeEdit<T> | {find:T; regex:true; replace
 export interface RipgrepReplaceOptions<T> { edits:readonly RipgrepEdit<T>[]; dryRun?:boolean;
     stores?:string[]; pointers?:string[]; version?:string; encoding?:string }
 export interface Ripgrep {
-    /** Search one source with optional pagination and context. */
+    /** Search exactly one string, blob, AssetURL or PathURL. Set regex for a regular expression
+     * and caseSensitive to control matching. before and after add context. Directory paths
+     * are searched recursively, with include/exclude filters. Use limit and offset with
+     * nextOffset to page results. mode selects matches, files or counts.
+     * Libraries are searched as authorized records; restrict stores and JSON pointers as needed.
+     * Match offsets are UTF-16 for text and byte offsets for binary input.
+     */
     search(options: RipgrepSource & {pattern:string | RipgrepBytes; regex?:boolean; caseSensitive?:boolean;
         before?:number; after?:number; include?:string[]; exclude?:string[]; limit?:number; offset?:number;
         mode?:'matches' | 'files' | 'count'; stores?:string[]; pointers?:string[]; version?:string; encoding?:string}): Promise<{
             matches:RipgrepMatch[]; total:number; nextOffset?:number; files?:Array<{path?:PathURL;asset?:AssetURL;count:number}>; fileCount?:number}>;
-    /** Apply validated edits against original offsets. File commits are atomic per file. */
+    /** Apply edits to the original input. A find must match once unless all is true.
+     * Range edits use start-inclusive, end-exclusive offsets and can check expect.
+     * Overlaps, mismatches and stale versions reject the batch. Use dryRun to validate
+     * without writing. Strings and blobs return a new value; authorized files and Library
+     * records are updated in place. File commits are atomic per file.
+     */
     replace(options: {string:string;blob?:never;asset?:never;path?:never} & RipgrepReplaceOptions<string>): Promise<{value?:string;changes:number}>;
     replace<T extends RipgrepBytes>(options: {blob:T;string?:never;asset?:never;path?:never} & RipgrepReplaceOptions<RipgrepBytes>): Promise<{value?:T;changes:number}>;
     replace(options: ({asset:AssetURL;path?:never}|{path:PathURL;asset?:never}) &
@@ -379,15 +447,19 @@ export interface ProtectedHostSkills {
      * @harnessActions
      */
     readonly Development: {
-        /** Run checks on the current project without publishing. */
+        /** Run checks on the current project without publishing. Supply a handler and event
+         * to test a specific invocation, or expectedResult to compare its output.
+         */
         pluginDebug(input: PluginCheck): Promise<Json>;
-        /** Sign and publish the verified project. */
+        /** Sign and publish the verified project. Inspect the returned diagnostics before retrying. */
         pluginPublish(input: PluginCheck): Promise<Json>;
-        /** Verify the installed deployment. */
+        /** Verify the installed deployment using the supplied test event. Returns the check result. */
         pluginVerify(input: PluginCheck): Promise<Json>;
-        /** Remove the current deployment. */
+        /** Remove the current deployment. The project draft remains available for repair. */
         pluginUninstall(): Promise<Json>;
-        /** Render a project card using the active preview context. */
+        /** Render a project card using the active preview context. Supply its ID and optional
+         * viewport, theme and interaction steps. A requested screenshot may return an AssetURL.
+         */
         openUiPreview(input: {
             id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number;
             dark?: boolean; screenshot?: boolean;
@@ -400,54 +472,72 @@ export interface ProtectedHostSkills {
      * @harnessActions
      */
     readonly Subagents: {
-        /** Create a worker from an authorized template. */
-        subagentSpawn(input: { template: string; name: string; message: string }): Promise<Json>;
-        /** List the editor's workers. */
+        /** Start a worker from an authorized template with a name and task message.
+         * Save both id and run from the result to await this specific execution.
+         */
+        subagentSpawn(input: { template: string; name: string; message: string }): Promise<{
+            id: string; run: string; hook: string; name: string; status: string; task: string;
+            template: string; role: string; templateName: string;
+        }>;
+        /** List the current preset's workers and their latest statuses. */
         subagentList(): Promise<Json>;
-        /** Archive a worker. */
+        /** Archive a worker by ID. An active run is cancelled before the result is returned. */
         subagentArchive(input: { id: string }): Promise<Json>;
-        /** Resume a worker. */
+        /** Restore an archived worker by ID so it can be used again. */
         subagentResume(input: { id: string }): Promise<Json>;
+        /** Await the final report for the specified run, or the latest run at call time.
+         * Returns the worker ID, run ID, name, status and result. Cancelling the wait does
+         * not cancel the worker. Unknown runs reject.
+         */
+        subagentWait(input: { id: string; run?: string }): Promise<{ id: string; run: string; name: string; status: string; result: string }>;
     };
     /** @agentSkill search-full */
     readonly Research: {
-        /** Request search results or a page. */
+        /** Request a search with query, count and browserFallback, or fetch a page by URL.
+         * The active research context controls access. Returns the resulting document data.
+         */
         request(input:
             | { operation: "fetch"; input: { url: string } }
             | { operation: "search"; input: { query: string; count: number; browserFallback: boolean } }
         ): Promise<JsonObject>;
-        /** Fetch with the local browser. */
+        /** Fetch a URL with the local browser and return the page document. */
         local(input: { url: string }): Promise<JsonObject>;
-        /** Normalize a page. */
+        /** Normalize a page document for the supplied URL. Returns the normalized document. */
         normalize(input: { url: string; document: JsonObject }): Promise<JsonObject>;
-        /** Read the selected backend. */
+        /** Read the selected research backend name. */
         backend(): Promise<string>;
-        /** Register a document. */
+        /** Register a document in the current research context. Set page for page content. */
         register(input: { document: JsonObject; page: boolean }): Promise<JsonObject>;
-        /** Register search results. */
+        /** Register the supplied search documents in order and return their references. */
         registerAll(input: { documents: JsonObject[] }): Promise<JsonObject[]>;
-        /** Look up a cached document. */
+        /** Look up a cached page by URL or search by query. Returns null when unavailable. */
         cached(input: { url: string } | { query: string }): Promise<JsonObject | null>;
-        /** Keep selected results. */
+        /** Keep the selected URLs under the supplied key. Set page for a page entry. */
         retain(input: { key: string; page: boolean; urls: string[] }): Promise<JsonObject>;
     };
     /** @agentSkill assets */
     readonly AssetView: {
-        /** Present an authorized resource to the current Agent. */
+        /** Present an authorized resource to the current Agent. Supply an AssetURL or a
+         * codec-produced resource from this invocation. Returns presentation metadata.
+         */
         present(input: { url: AssetURL; resource?: AssetBody }): Promise<JsonObject>;
     };
     readonly Image: {
-        /** Inspect an image. */
+        /** Inspect an authorized image URL and return its metadata. */
         metadata(url: AssetURL): Promise<Json>;
-        /** Render an image preview. */
+        /** Render an image preview from an authorized URL. Read or cancel the returned byte stream. */
         preview(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
     };
     readonly Viewer: {
-        /** Inspect a video. */
+        /** Inspect an authorized video URL and return its metadata. */
         videoMetadata(url: AssetURL): Promise<Json>;
-        /** Extract a video frame. */
+        /** Extract a video frame from an authorized URL using the supplied options.
+         * Read or cancel the returned image stream.
+         */
         decodeFrame(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
-        /** Decode an audio sample. */
+        /** Decode an audio sample from an authorized video URL using the supplied options.
+         * Read or cancel the returned audio stream.
+         */
         decodeAudio(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
     };
 }
@@ -508,12 +598,20 @@ export interface CodeModeFiles {
 /** Shared Code Mode entry points. Activated native Skills add their own methods to this surface. */
 export interface CodeModeApi extends CodeModeFiles {
     readonly Actions: Pick<MiniRPApi["Actions"], "stub">;
+    /** Available after activating Workspace in a session with a Linux work container. */
+    readonly Workspace?: MiniRPApi["Workspace"];
     readonly Skills: {
         /** All visible Skills. Pass name unchanged to activateSkill. Inactive entries contain summaries only. */
         list(): Promise<(CodeModeSkillInfo & { active: boolean })[]>;
         /** Skills available to the current execution, including required Skills. */
         listActive(): Promise<(CodeModeSkillInfo & { active: true })[]>;
         inspect(id: string): Promise<CodeModeSkillInfo>;
+        open(id: "Workspace"): Promise<MiniRPApi["Workspace"]>;
+        open(id: "subagents"): Promise<ProtectedHostSkills["Subagents"]>;
+        open(id: "EnsembleManagement"): Promise<{
+            enableChatAgent(input: { participant: string; message?: string; waitForCompletion?: boolean }): Promise<ChatAgentLifecycleRequest>;
+            disableChatAgent(input: { participant: string; waitForCompletion?: boolean }): Promise<ChatAgentLifecycleRequest>;
+        }>;
         open<T = Record<string, (input?: JsonObject) => Promise<Json>>>(id: string): Promise<ActionStub<T>>;
     };
     readonly OpenUI: {
@@ -523,6 +621,13 @@ export interface CodeModeApi extends CodeModeFiles {
             Promise<JsonObject & { assetUrl?: AssetURL }>;
     };
 }
+
+export type ChatAgentLifecycleRequest = {
+    participant: string;
+    accepted: boolean;
+    lifecycle: "starting" | "stopping" | "enabled" | "disabled";
+    requested: "enabled" | "disabled";
+};
 
 export interface MiniRPApi {
     readonly Harness: {
@@ -534,26 +639,43 @@ export interface MiniRPApi {
         readonly execution: string;
         /** Unique identifier for the direct upstream execution. */
         readonly callerExecution: string;
-        /** Describe the direct caller without inheriting its permissions. */
+        /** Describe the direct caller's UUID, execution, kind and name. Caller permissions are never inherited. */
         getCaller(): Promise<ExecutionInfo>;
-        /** Describe the current or direct upstream execution. */
+        /** Describe the current or direct upstream execution. Omit id for the current execution.
+         * Other execution IDs are rejected.
+         */
         getExecution(id?: string): Promise<ExecutionInfo>;
     };
     readonly Ripgrep: Ripgrep;
     readonly Skills: PluginSkills;
     readonly Storage: {
-        /** Locate this signed plugin’s private files or the state Library in the selected scope. */
+        /** Locate this signed plugin's private container or the workspace. A plugin scope
+         * selects session, chat, room or preset storage. The workspace requires workspace.execute
+         * and an active Linux workspace. Returns a ContainerURL.
+         */
         getContainer(kind: "plugin", scope?: Scope): Promise<ContainerURL>;
         /** Locate the current Agent’s Linux workspace. Requires workspace.execute and an active workspace. */
         getContainer(kind: "workspace"): Promise<ContainerURL>;
-        /** Open the declared state Library for this scope. Close the handle through ContainerFS. */
+        /** Open the declared state Library or a permission-filtered sessions view. For state,
+         * supply a scope. For sessions, select a view and optional target and paging bounds.
+         * Open the returned AssetURL with Library.openDB and close the handle with ContainerFS.
+         */
         getLibrary(kind: "state", scope: Scope): Promise<AssetURL>;
-        /** Open a bounded, permission-filtered sessions page in the records store. */
+        /** Open a bounded, permission-filtered sessions page in the records store.
+         * Select the view and target; writeOnly permits authorized single-record edits without reading.
+         */
         getLibrary(kind: "sessions", scope: Page & ReadTarget & {view: "presets" | "rooms" | "chats" | "room" | "chat" | "worldDate" | "session"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;
     };
     readonly Workspace: {
-        /** Requires workspace.execute and an active Linux workspace selected by the host. */
+        /** Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.
+         * Set async to return a job key immediately, then use waitShell for the result.
+         * seconds and memoryMiB limit the command; output may be truncated.
+         */
         shell(input: ShellInput): Promise<ShellResult>;
+        /** Wait for this session's asynchronous job by dbKey. Returns its terminal status,
+         * exit code and available output or output Asset. Cancelling the wait leaves the job running.
+         */
+        waitShell(input: { dbKey: string }): Promise<ShellResult>;
     };
     readonly ContainerFS: ContainerFS;
     readonly Library: {
@@ -561,98 +683,153 @@ export interface MiniRPApi {
          * @permission model
          */
         embed(text: string): Promise<number[]>;
-        /** Open one SQLite file. Increase version to change stores and indexes in an atomic upgrade. */
+        /** Open one authorized SQLite Asset. Omit version to open the current schema.
+         * Increase it to run upgrade with a transaction and the old and new versions.
+         * Await upgrade operations, then use transactions for reads and writes. Close the
+         * database before closing its Asset handle. Failed upgrades roll back.
+         */
         openDB(url: AssetURL, version?: number, options?: {upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;
     };
     readonly environment: Environment;
     readonly Assets: {
-        /** Resolve an Asset declared in this package by its manifest id. */
+        /** Resolve an Asset declared in this package by its manifest id. Returns an AssetURL;
+         * opening it still requires the appropriate access.
+         */
         url(id: string): AssetURL;
-        /** Replace the content of a writable Asset from bytes or a byte stream. */
+        /** Replace the content of a writable Asset from a Blob, bytes or byte stream.
+         * Await completion before reading the new content. A failed write is aborted.
+         */
         write(url: AssetURL, source: Blob | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<void>;
-        /** Grant a subset of held rights to the recipient. Requires ownership. */
+        /** Grant a subset of held rights to the recipient. Requires ownership and each
+         * requested right. Returns the granted AssetURL.
+         */
         grant(url: AssetURL, recipient: string, access: readonly AssetRight[]): Promise<AssetURL>;
-        /** Withdraw a previously issued grant using the owner handle. */
+        /** Withdraw a previously issued grant using the owner URL and the granted URL. */
         revoke(url: AssetURL, grant: AssetURL): Promise<void>;
-        /** Open authorized Assets, including URLs supplied as Agent RPC arguments for this invocation. */
+        /** Open an authorized Asset, including URLs supplied as Agent RPC arguments for this
+         * invocation. Read the returned body stream and cancel it when done early.
+         */
         open(url: AssetURL, options?: JsonObject): Promise<AssetBody>;
-        /** Read an Asset into memory. Use open for large resources. */
+        /** Read an Asset into memory as bytes and MIME type. The read is limited to 8 MiB;
+         * use open for larger resources.
+         */
         read(url: AssetURL, options?: JsonObject): Promise<AssetBytes>;
-        /** Inspect content type, size and available change notifications. */
+        /** Inspect content type, size, write access and available change notifications. */
         describe(url: AssetURL): Promise<AssetMetadata>;
-        /** Notifies subscribers of a change to a listenable dynamic Asset owned by this plugin. */
+        /** Notify subscribers of a change to a listenable dynamic Asset owned by this plugin.
+         * Returns the number of subscribers reached.
+         */
         notifyChanged(url: AssetURL): Promise<Accepted & { subscribers: number }>;
     };
     readonly Text: {
-        /** Encode text as bytes using the specified encoding. */
+        /** Encode text as bytes. Defaults to UTF-8 and rejects output over 64 KiB. */
         encode(text: string, options?: { encoding?: TextEncoding }): Promise<Uint8Array>;
-        /** Decode bytes to text using the specified encoding. */
+        /** Decode bytes to text using the specified encoding, or UTF-8 by default. */
         decode(bytes: Uint8Array, options?: { encoding?: TextEncoding }): Promise<string>;
-        /** Read text regardless of MIME. Detect the encoding unless explicitly supplied. */
+        /** Read text regardless of MIME. Detect encoding unless explicitly supplied.
+         * Use offset and nextOffset to page through text; nextOffset is null at the end.
+         */
         read(url: AssetURL, options?: { encoding?: TextEncoding; offset?: number; length?: number }): Promise<TextPage>;
     };
     readonly FFmpeg: {
-        /** Run host FFmpeg. List authorized inputs in readAssets and destinations in writeAssets. */
+        /** Run host FFmpeg with argument tokens. List authorized inputs in readAssets and
+         * destinations in writeAssets. Await the exit code and written Asset URLs.
+         */
         run(command: NativeCommand): Promise<CommandResult>;
     };
     readonly FFprobe: {
-        /** Inspect media with host ffprobe. Include the input URL in readAssets. */
+        /** Inspect media with host ffprobe. Include the input URL in readAssets.
+         * Returns the exit code and probe output when small enough.
+         */
         run(command: NativeCommand): Promise<CommandResult>;
     };
     readonly Curl: {
-        /** Requires http and one declared origin. Use Secrets for authenticated requests. */
+        /** Run host cURL with argument tokens. Requires http and one declared origin.
+         * Use Secrets for authenticated requests. Inspect the exit code and stderr on failure.
+         */
         run(command: NativeCommand): Promise<CommandResult>;
     };
     readonly Pdf: {
         /** Read PDF document metadata from an authorized Asset. */
         metadata(url: AssetURL): Promise<JsonObject>;
-        /** Render one page at the requested viewport. */
+        /** Render a page at the requested viewport in PDF points. Returns image dimensions
+         * and a byte stream. Cancel the stream if you stop reading early.
+         */
         renderPage(url: AssetURL, options?: { page?: number; viewport?: ImageViewport }): Promise<RenderedImage>;
-        /** Create a single-page PDF from an image Asset. */
+        /** Create a single-page PDF from an image Asset. Read the returned byte stream. */
         createPage(url: AssetURL): Promise<AssetBody>;
     };
     readonly Hooks: {
-        /** Open the write-only fields of a Skill service owned by this plugin. */
+        /** Open the write-only Hook fields of a Skill service owned by this plugin.
+         * Emit typed values through the returned fields. Other plugins cannot emit to them.
+         */
         source<T>(service: ActionURL): StateSources<T>;
-        /** Replay the latest value, conflate equal updates and skip superseded states. */
+        /** Replay the latest value, conflate equal updates and skip superseded states.
+         * Iterate the returned flow with for await and break when enough data has arrived.
+         */
         stateFlow<T>(field: AsyncIterable<T>): StateFlow<T>;
-        /** Collect only new emissions with an independent bounded buffer. */
+        /** Collect only new emissions with an independent bounded buffer.
+         * Iterate with for await. Breaking the loop releases the collector.
+         */
         sharedFlow<T>(field: AsyncIterable<T>): SharedFlow<T>;
     };
     readonly Actions: {
-        /** Bind a Skill service URL to Promise methods and readonly event sources. Each invocation checks the caller and contract. */
+        /** Bind a Skill service URL to Promise methods and readonly Hook sources.
+         * Each invocation checks the caller and contract. Use the service's declared types
+         * for arguments and results. The host rejects unavailable services and invalid calls.
+         */
         stub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;
-        /** Return short text inline or store large output as an Asset for the Agent. */
+        /** Return short text inline or store large output as an Asset for the Agent.
+         * Supply name and MIME type for the stored output. Requires an active Agent Skill Action.
+         */
         publishOutput(args: { text: string; name?: string; mime?: string }): Promise<
             { output: string } | { assetUrl: AssetURL; size: number; instruction: string }
         >;
     };
     readonly Attachments: {
-        /** Open the attachment supplied to the current invocation by id. */
+        /** Open the attachment supplied to the current invocation by id. Other IDs are rejected.
+         * Read the returned body stream or cancel it when no longer needed.
+         */
         open(args: { id: string }): Promise<AssetBody>;
     };
     readonly Picker: {
-        /** Ask the user to select images or videos with the system picker. */
+        /** Ask the user to select images or videos with the system picker. Choose a type to
+         * restrict the selection. Returns files granted to this invocation.
+         */
         media(args?: { type?: "image" | "video" | "both" }): Promise<{ files: SelectedFile[] }>;
-        /** Ask the user to choose files matching the requested MIME types. */
+        /** Ask the user to choose files matching the requested MIME types. Returns selected file IDs. */
         file(args?: { mimeTypes?: string[] }): Promise<{ files: SelectedFile[] }>;
     };
     readonly Secrets: {
-        /** Check whether the credential has been configured and authorized without retrieving it. */
+        /** Check whether the named credential is configured and authorized. Returns flags only. */
         status(args: { id: string }): Promise<{ configured: boolean; authorized: boolean }>;
-        /** Start OAuth device authorization. Show the returned verification URI and user code to the user. */
+        /** Start OAuth device authorization. Show the verification URI and user code to the user,
+         * then await waitForAuthorization or poll at the returned interval.
+         */
         authorize(args: { id: string }): Promise<{ verificationUri: string; userCode: string; interval: number; expiresIn: number }>;
-        /** Check device authorization after the indicated polling interval. */
+        /** Check device authorization after the indicated polling interval. Returns whether it succeeded
+         * and the next interval when authorization is still pending.
+         */
         poll(args: { id: string }): Promise<{ authorized: boolean; interval?: number }>;
-        /** Renew authorization using the host-held refresh token. */
+        /** Await device authorization. The host observes provider intervals and stops on cancellation, expiry or replacement. */
+        waitForAuthorization(args: { id: string }): Promise<{ authorized: true }>;
+        /** Renew authorization using the host-held refresh token. Rejects if renewal fails. */
         refresh(args: { id: string }): Promise<{ authorized: true }>;
-        /** Send a request to the configured endpoint with credentials attached by the host. */
+        /** Send a request to the configured endpoint with credentials attached by the host.
+         * Supply an optional body. Returns the response status and body without exposing credentials.
+         */
         request(args: { id: string; body?: string }): Promise<{ status: number; body: string }>;
-        /** Revoke authorization and clear stored credentials. */
+        /** Revoke authorization and clear stored credentials for the given ID. */
         revoke(args: { id: string }): Promise<void>;
     };
     readonly Sessions: {
-        /** Read the model context budget for this invocation.
+        /** Wait for a queued command from this plugin installation and preset. Cancelling the wait leaves the command running.
+         * A workspace command or its tool callback cannot wait on the queue. Use a separate invocation.
+         * @permission harness.write
+         */
+        waitForCommand(args: { request: string }): Promise<{ request: string; status: "completed" | "failed" | "cancelled" }>;
+        /** Read the model context budget for this invocation. Returns null without a calculated
+         * model context. The remaining token count excludes current usage.
          * @permission harness.read
          */
         getSessionInfo(): Promise<{
@@ -662,19 +839,23 @@ export interface MiniRPApi {
             usedTokens: number;
             remainingTokens: number;
         } | null>;
-        /** Queue creation of a chat in the selected preset.
+        /** Queue creation and selection of a chat in the selected regular preset.
+         * Returns a request ID for waitForCommand.
          * @permission harness.write
          */
         createChat(args?: { preset?: UUID }): Promise<Queued>;
-        /** Queue creation of a room in the selected preset.
+        /** Queue creation of a room in the selected ensemble preset.
+         * Returns a request ID for waitForCommand.
          * @permission harness.write
          */
         createRoom(args?: { preset?: UUID }): Promise<Queued>;
-        /** Queue creation of a named preset.
+        /** Queue creation of a named preset draft. Omit name for the default.
          * @permission harness.write
          */
         createPreset(args?: { name?: string }): Promise<Queued>;
-        /** Submit a message to the selected chat and Agent.
+        /** Queue a message to the selected chat and Agent, requesting a model reply.
+         * Supply text or authorized attachments. In ensembles, select the room and chat.
+         * The returned request can be awaited from an independent invocation.
          * @permission harness.write
          */
         send(args: ChatTarget & {
@@ -683,35 +864,42 @@ export interface MiniRPApi {
             role?: "user" | "system";
             attachments?: Array<SelectedFile & { type?: string }>;
         }): Promise<Queued>;
-        /** Steer an active room through its durable inbox. Preset sessions must already be generating.
+        /** Steer an active room through its durable inbox. Set system for a system message.
+         * Returns accepted when queued. Preset sessions must already be generating.
          * @permission harness.write
          */
         steer(args: ChatTarget & { text: string; system?: boolean }): Promise<Accepted>;
-        /** Insert a system message into a conversation.
+        /** Insert a system message into a conversation. In an ensemble, participant targets
+         * one character. Returns accepted for immediate inbox delivery or a queued request.
          * @permission harness.write
          */
         insertSystemMessage(args: ChatTarget & { text: string; participant?: string }): Promise<Accepted | Queued>;
-        /** Ask the title model to name a chat.
+        /** Queue a title request for the selected chat. In ensembles, use the world Library
+         * to update the room title through EnvAgent.
          * @permission harness.write
          */
         generateTitle(args?: ReadTarget): Promise<Queued>;
-        /** Branch from the selected conversation block.
+        /** Queue a branch from a checkpointed user block and replay that input.
+         * Returns a request ID. An unavailable checkpoint rejects the command.
          * @permission harness.write
          */
         branchChat(args: ReadTarget & { block: string }): Promise<Queued>;
-        /** Create a temporary model session. Close it when finished.
+        /** Create a plugin-owned in-memory model session. Returns its ID.
+         * Close it when finished. The host limits the number of open sessions.
          * @permission harness.write
          */
         createTemporarySession(args?: Record<string, never>): Promise<{ id: string }>;
-        /** Run a turn in a temporary model session.
+        /** Run a turn in this plugin's temporary session. Supply text and optional system
+         * instructions. Returns the generated text and retains the session's prior context.
          * @permission harness.write
          */
         runTemporary(args: { id: string; text: string; system?: string }): Promise<{ text: string }>;
-        /** Release the selected temporary session.
+        /** Release the selected temporary session. The ID cannot be used after closing.
          * @permission harness.write
          */
         closeTemporary(args: { id: string }): Promise<{ closed: true }>;
-        /** Generate a one-off response with the configured model.
+        /** Generate a one-off response with the configured model. Supply text and optional
+         * system instructions. Returns text without retaining a session. Requires model permission.
          * @permission model
          */
         generate(args: { text: string; system?: string }): Promise<{ text: string }>;

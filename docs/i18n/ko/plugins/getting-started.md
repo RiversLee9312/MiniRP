@@ -29,7 +29,7 @@
    return {files,manifest}
    ```
 
-3. **서비스 작성.** `index.ts`에 인터페이스를 선언하고 각 메서드의 JSDoc을 작성한 뒤 구현을 등록합니다.
+3. **서비스 작성.** `index.ts`에 인터페이스를 선언하고 각 메서드의 JSDoc을 작성한 뒤 구현을 등록합니다. 매니페스트의 요약은 [Skill 설명 작성법](skills-settings.md#skill-description)을 참고하세요.
 
    ```ts
    interface Reports {
@@ -108,6 +108,19 @@
 ## 프리셋에서 플러그인 개발 위임하기
 
 PresetAgent가 `subagents`의 `subagentSpawn`으로 하위 Agent를 만듭니다. 필수 `template`은 SQLite Library 템플릿의 Asset URL입니다. 기본 제공 Agent도 같은 레코드 형식을 사용합니다. 역할이 권한을 결정하며 이름이나 지침으로 확대할 수 없습니다. Copilot은 `copilot` 역할입니다. 패키지에서 공개하는 `application/vnd.sqlite3` Asset을 `agentTemplates`에 선언합니다. 템플릿의 `template/root`에는 `role`, `name`, `instructions`가 필요합니다. 기본 개발 템플릿은 `minirp://assets/minirp.base/agent-plugin`입니다.
+
+시간이 걸리는 모든 작업은 최종 결과를 기다릴 수 있는 Promise를 제공해야 합니다. 기본적으로 완료 시 이행하고 실패나 취소 시 거부합니다. 백그라운드 작업이 시작 확인을 먼저 반환하면 작업 ID로 기다리는 메서드도 제공하세요. 취소, 반복 대기, 이미 완료된 작업의 동작을 문서화하세요. 진행률 Hook은 진행 상황만 전달하며 에이전트에 폴링을 요구하지 마세요.
+
+같은 `exec`에서 `return await`로 기다리세요. 독립적인 작업은 `Promise.all`로 함께 기다릴 수 있습니다. PresetAgent는 `subagents` 활성화 후 시작 시 받은 `id`와 `run`으로 특정 실행을 기다립니다. 목록을 반복 조회하지 말고 반환된 `status`와 `result`를 확인하세요.
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
 
 PresetAgent는 `api.Storage.getContainer("preset")`로 프리셋 컨테이너를 가져옵니다. `catalog.library`의 `catalog/root`에서 템플릿 목록을 읽고, 선택한 URL을 `preset.library`의 `preset/root` 레코드에 있는 `agentTemplates[role]`에 씁니다. `templates/<role>.library`의 `template/root`를 편집하면 호스트가 현재 프리셋에 사본을 저장합니다. 두 Agent 모두 `library`의 `api.Storage.getLibrary("manual")`을 씁니다. 완료 보고서는 상위 Agent의 Inbox에 도착합니다.
 

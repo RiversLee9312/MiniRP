@@ -53,7 +53,7 @@ Create the index in an upgrade transaction using `store.createIndex("similarity"
 
 A signed plugin declaring `workspace.execute` can access a Linux workspace during an Action invocation from an agent with a workspace. That access covers the entire workspace and command execution. Grant it only to trusted plugins. Previews, ordinary background notifications and sessions without a workspace cannot execute commands. A plugin's private storage ContainerURL cannot be used to execute commands.
 
-The host selects the workspace for the current invocation. Plugins and agents pass one object with `command` and optional `seconds`, `memoryMiB` and `async`. Synchronous results include `exitCode` and `output`. Background jobs return `status`, `dbKey` and `assetUrl`. Obtain a ContainerURL only for file operations.
+The host selects the workspace for the current invocation. Plugins and agents pass one object with `command` and optional `seconds`, `memoryMiB` and `async`. Synchronous results include `exitCode` and `output`. Background jobs return `status`, `dbKey` and `assetUrl`. Obtain a ContainerURL only for file operations. Use `await api.Workspace.waitShell({dbKey: job.dbKey})` to wait for the job in the same session and read its terminal status and output Asset URL.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

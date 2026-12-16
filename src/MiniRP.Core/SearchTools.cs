@@ -9,12 +9,12 @@ internal sealed record SearchFailure(string Error, string Code);
 [Skill("SearchWorkflow", "Submit the selected research or report a failed request.", SkillAccess.Private, "search")]
 internal interface ISearchWorkflow
 {
-    [Action("Submit selected or supplied refs. Ends the request and must be last. An empty list is allowed.", SessionState = true, Terminal = true)]
+    [Action("Submit selected or supplied result refs for the current search request. Returns submitted and ends the request. Call last. An empty refs list is allowed when no results are suitable.", SessionState = true, Terminal = true)]
     Task<SubmissionReceipt> SubmitSearchResults(SearchSelection input, CancellationToken token);
 
-    [Action("Submit the page matching the requested URL. Ends the request and must be last.", SessionState = true, Terminal = true)]
+    [Action("Submit the page ref matching the requested URL. Returns submitted and ends the request. Call last; an unrelated or unknown ref is rejected.", SessionState = true, Terminal = true)]
     Task<SubmissionReceipt> SubmitPage(PageSelection input, CancellationToken token);
 
-    [Action("End this request. Previously committed research stays available.", SessionState = true, Terminal = true)]
+    [Action("End the current research request with a truthful message. Returns error and code. Previously committed research remains available. Call last.", SessionState = true, Terminal = true)]
     Task<SearchFailure> FailRequest(RequestFailure input, CancellationToken token);
 }

@@ -133,6 +133,34 @@ Deklariere ein Bild, GIF oder kurzes Video als Asset in einem signierten Plugin 
 
 Die Vorlage speichert die Einstellungen in `appearance`. `background_url` ist die deklarierte Asset-URL. `background_blur` ist standardmäßig aktiviert. Mit `theme_color` und einem Wert `#RRGGBB` lässt sich die aus dem Hintergrund gewonnene Themenfarbe überschreiben. Bei Animationen und Videos wird ein Vorschaubild ausgewertet, damit die Farbe beim Abspielen stabil bleibt. Eine leere Zeichenfolge für `background_url` oder `theme_color` löscht die jeweilige Einstellung. Hintergrundunschärfe ist ab Android 12 verfügbar. Im Chat wird die Helligkeit an den Hell- oder Dunkelmodus angepasst. Die Ressource wird mit dem zugehörigen Plugin exportiert.
 
+**HEIF → JPEG** Aktivieren Sie FFmpeg, plugin-dev, library und assets in einem neuen Entwurf nur für den Hintergrund. Setzen Sie die AssetURL des Anhangs ein. Testen Sie vor der genehmigten Veröffentlichung und prüfen Sie die URL im Vorlagenkatalog.
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 Ergänze beim Haupt-Asset `backgroundVariants` und verweise mit `square`, `landscape` und `portrait` auf Asset-IDs desselben Plugins. Die drei Seitenverhältnisse sind optional. Die App wählt anhand der verfügbaren Fläche. Bei ähnlicher Breite und Höhe bevorzugt sie die quadratische Variante. Fehlt eine passende Variante, verwendet sie das Haupt-Asset. `catalog.library` führt die Varianten-URLs im Feld `variants` des Haupt-Assets auf. `background_url` speichert stets die Haupt-URL. Die Variantendateien kommen mit ins Plugin-Paket.
 
 ```json

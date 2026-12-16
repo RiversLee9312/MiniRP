@@ -119,9 +119,9 @@ internal sealed partial class EnsembleConversation
     }
 
     public AgentSkill WorldSkill(Action<string, JsonObject> posted, Action<string?> chatsChanged,
-        Func<string, bool, string, JsonObject>? requestLifecycle = null)
+        Func<string, bool, string, bool, CancellationToken, Task<LifecycleRequestReceipt>>? requestLifecycle = null)
     {
-        LifecycleRequestReceipt Request(string member, bool enabled, string message, CancellationToken token)
+        Task<LifecycleRequestReceipt> Request(string member, bool enabled, string message, bool wait, CancellationToken token)
         {
             lock (SyncRoot)
             {
@@ -129,9 +129,8 @@ internal sealed partial class EnsembleConversation
                 if (member == PlayerId) throw new ArgumentException("The player's controller is selected by the player.");
                 _ = Agent(member);
                 if (message.Length > 16000) throw new ArgumentException("Use an enable message of up to 16,000 characters.");
-                var result = requestLifecycle?.Invoke(member, enabled, message) ??
+                return requestLifecycle?.Invoke(member, enabled, message, wait, token) ??
                     throw new InvalidOperationException("The character's room worker is unavailable.");
-                return new(member, result.GetBoolean("accepted"), result.GetString("lifecycle"), result.GetString("requested"));
             }
         }
 
@@ -197,8 +196,8 @@ internal sealed partial class EnsembleConversation
         }
 
         return EnsembleManagementSkill.Contract.Bind("env", true, [
-            EnsembleManagementSkill.MethodDisableChatAgent.BindSync((input, token) => Request(input.Participant, false, "", token)),
-            EnsembleManagementSkill.MethodEnableChatAgent.BindSync((input, token) => Request(input.Participant, true, input.Message?.Trim() ?? "", token))
+            EnsembleManagementSkill.MethodDisableChatAgent.Bind((input, token) => Request(input.Participant, false, "", input.WaitForCompletion == true, token)),
+            EnsembleManagementSkill.MethodEnableChatAgent.Bind((input, token) => Request(input.Participant, true, input.Message?.Trim() ?? "", input.WaitForCompletion == true, token))
         ], new(), (kind, scope, token) => ChatDataLibrary.Open(kind, scope, true, SyncRoot, Data, token,
             validateMutation: ValidateManagementChange));
     }

@@ -29,7 +29,7 @@ Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der 
    return {files,manifest}
    ```
 
-3. **Dienst schreiben.** Deklariere die Schnittstelle in `index.ts`, dokumentiere jede Methode mit JSDoc und registriere die Implementierung.
+3. **Dienst schreiben.** Deklariere die Schnittstelle in `index.ts`, dokumentiere jede Methode mit JSDoc und registriere die Implementierung. Hinweise zur Kurzbeschreibung im Manifest findest du unter [Skill-Beschreibungen schreiben](skills-settings.md#skill-description).
 
    ```ts
    interface Reports {
@@ -108,6 +108,19 @@ Importiere `format.ts` aus `index.mts` über `import {format} from "./format.js"
 ## Plugin-Entwicklung in einer Vorlage delegieren
 
 PresetAgent startet mit `subagentSpawn` aus `subagents` einen Subagent. Der Pflichtparameter `template` ist der Asset-URL einer SQLite-Library-Vorlage. Eingebaute Agents verwenden dieselben Datensätze. Die Rolle bestimmt die Berechtigungen. Namen und Anweisungen erweitern sie nicht. Copilot hat die Rolle `copilot`. Deklariere öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die eingebaute Entwicklungsvorlage ist `minirp://assets/minirp.base/agent-plugin`.
+
+Jeder länger dauernde Vorgang muss ein Promise für das Endergebnis anbieten. Erfüllen Sie es bei Abschluss und lehnen Sie es bei Fehler oder Abbruch ab. Liefert ein Hintergrundauftrag zuerst eine Startbestätigung, bieten Sie zusätzlich eine Wartemethode mit Auftrags-ID an. Dokumentieren Sie Abbruch, wiederholtes Warten und bereits abgeschlossene Aufträge. Fortschritts-Hooks dienen der Anzeige. Agenten dürfen nicht auf wiederholte Statusabfragen angewiesen sein.
+
+Verwenden Sie `return await` im selben `exec` und `Promise.all` für unabhängige Aufgaben. Nach Aktivierung von `subagents` kann PresetAgent mit `id` und `run` aus der Startbestätigung auf einen bestimmten Lauf warten. Prüfen Sie `status` und `result`, ohne die Liste wiederholt abzufragen.
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
 
 PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Beim Bearbeiten von `template/root` in `templates/<role>.library` speichert der Host eine Kopie in der aktuellen Vorlage. Beide Agents lesen `api.Storage.getLibrary("manual")` aus `library`. Der fertige Bericht geht in den Posteingang des übergeordneten Agents.
 

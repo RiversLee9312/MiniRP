@@ -51,6 +51,13 @@ export async function workspace(api: MiniRPApi) {
     result.exitCode?.toFixed()
     result.output?.trim()
     result.dbKey?.trim()
+    if (result.dbKey) {
+        const completed = await api.Workspace.waitShell({ dbKey: result.dbKey })
+        completed.exitCode?.toFixed()
+        completed.assetUrl?.trim()
+    }
+    // @ts-expect-error only a shell job key is accepted
+    await api.Workspace.waitShell({ command: "pwd" })
     // @ts-expect-error only the host can select a workspace
     await api.Workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
     // @ts-expect-error no positional overload

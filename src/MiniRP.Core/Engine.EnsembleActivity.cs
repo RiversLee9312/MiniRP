@@ -68,6 +68,16 @@ public sealed partial class Engine
             if (checkIdle) CheckIdle();
         }
 
+        public void RefreshRouting()
+        {
+            lock (room.SyncRoot)
+            {
+                if (Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 })
+                    foreach (var character in characters.Values) character.DeferLifecycleWait();
+            }
+            WakeAll();
+        }
+
         public void Report(Workspace workspace, string scene, string participant, string name, bool running)
         {
             lock (room.SyncRoot)
@@ -137,13 +147,16 @@ public sealed partial class Engine
                 return (turn ??= CancellationTokenSource.CreateLinkedTokenSource(stopped.Token)).Token;
         }
 
-        public JsonObject RequestLifecycle(string member, bool enable, string message)
+        public Task<LifecycleRequestReceipt> RequestLifecycle(string member, bool enable, string message, bool wait, CancellationToken token)
         {
             lock (room.SyncRoot)
             {
                 if (closing || !characters.TryGetValue(member, out var character))
                     throw new InvalidOperationException("The character's room worker is unavailable.");
-                return character.RequestLifecycle(enable, message);
+                var canConfirm = wait && !world.Pacing.IsPaused &&
+                    !engine.agentSessions.ForegroundToken().IsCancellationRequested &&
+                    Volatile.Read(ref engine.routing).For("chat") is { Url.Length: > 0, Model.Length: > 0 };
+                return character.RequestLifecycle(enable, message, canConfirm, token);
             }
         }
 
@@ -165,7 +178,11 @@ public sealed partial class Engine
 
         public async Task StopAsync()
         {
-            lock (room.SyncRoot) closing = true;
+            lock (room.SyncRoot)
+            {
+                closing = true;
+                foreach (var character in characters.Values) character.EndLifecycleWait();
+            }
             try { await Task.WhenAll(stopped.CancelAsync(), workers); }
             finally
             {

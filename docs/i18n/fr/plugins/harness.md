@@ -24,6 +24,7 @@ Preset, Room et Chat utilisent des UUID standard en minuscules, par exemple `784
 
 | API | Permission | Paramètres et résultat |
 | --- | --- | --- |
+| `api.Sessions.waitForCommand` | `harness.write` | `{request}` → `{request,status}`, avec `completed`, `failed` ou `cancelled`. Seuls l’installation actuelle du plugin et le préréglage d’origine peuvent lire le reçu. Attendez depuis un appel distinct du plugin, en dehors de la commande de l’espace de travail et de ses callbacks d’outil. Annuler l’attente laisse la commande en cours. |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Si le rappel est associé à une session de modèle, renvoie `{model,provider,contextWindow,usedTokens,remainingTokens}`. En l’absence de session dont le contexte a été calculé, renvoie `null`. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → crée et sélectionne une conversation dans un scénario ordinaire. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → crée un Room dans un scénario à plusieurs personnages et initialise les personnages et Chat selon le scénario. EnvAgent peut créer, modifier et archiver les groupes du Room. |

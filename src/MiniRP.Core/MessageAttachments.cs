@@ -26,6 +26,13 @@ internal sealed class MessageAttachments(string root)
     internal static string Mime(JsonNode? file)
     {
         var mime = file.GetString("mime").Split(';', 2)[0].Trim().ToLowerInvariant();
+        if (mime is "" or "application/octet-stream")
+            mime = Path.GetExtension(file.GetString("name")).ToLowerInvariant() switch
+            {
+                ".heic" => "image/heic",
+                ".heif" => "image/heif",
+                _ => "application/octet-stream"
+            };
         var slash = mime.IndexOf('/');
         return mime.Length <= 160 && slash > 0 && slash < mime.Length - 1 &&
             mime.LastIndexOf('/') == slash && mime.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '/' or '+' or '.' or '-' or '_')

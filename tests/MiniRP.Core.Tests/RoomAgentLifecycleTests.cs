@@ -289,6 +289,125 @@ public sealed class RoomAgentLifecycleTests
     }
 
     [TestMethod]
+    [DataRow("confirmed")]
+    [DataRow("failed")]
+    [DataRow("cancelled")]
+    [DataRow("paused")]
+    [DataRow("model-removed")]
+    public async Task EnvAgentCanAwaitACharacterLifecycleRequest(string outcome)
+    {
+        var path = Directory.CreateTempSubdirectory();
+        try
+        {
+            var preset = WriteEnsemblePreset(path.FullName);
+            await using var engine = new Engine(path.FullName, seedDefaultPreset: false);
+            using var scripts = new PluginScripts();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var requests = new Queue<JsonObject>();
+            Configure(engine);
+            engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
+            var loaded = await Until(engine, "loaded", scripts);
+            var room = loaded.GetObject("chat").GetString("id");
+
+            async Task<JsonObject> NextRequest()
+            {
+                while (requests.Count == 0)
+                {
+                    foreach (var item in engine.Poll().OfType<JsonObject>())
+                    {
+                        var kind = item.GetString("kind");
+                        if (kind == "http_request") requests.Enqueue(item);
+                        else if (outcome != "failed" || kind != "error" || item.GetString("participant") != "bryn")
+                            Process(engine, item, scripts, timeout.Token);
+                    }
+                    if (requests.Count == 0) await Task.Delay(8, timeout.Token);
+                }
+                return requests.Dequeue();
+            }
+            void Pause(bool paused) => engine.Dispatch(new()
+            {
+                ["op"] = "set_room_paused", ["chat"] = room, ["preset"] = preset, ["paused"] = paused
+            });
+            string State()
+            {
+                lock (engine.Workspace.RoomGate)
+                    return engine.Workspace.Chat.GetObject("ensemble").GetObject("character_lifecycle")
+                        .GetObject("bryn").GetString("state", "enabled");
+            }
+            void Request(string text) => engine.Dispatch(new()
+            {
+                ["op"] = "message", ["agent"] = "env", ["chat"] = room, ["preset"] = preset, ["text"] = text
+            });
+            static string ToolResult(JsonObject modelRequest) => JsonValues.ParseObject(modelRequest.GetString("body")).GetArray("messages")
+                .Last(message => message.GetString("role") == "tool").GetString("content");
+
+            Request("Disable Bryn and wait for confirmation.");
+            var parent = await NextRequest();
+            ReplyTool(engine, parent, "disableChatAgent", new() { ["participant"] = "bryn", ["waitForCompletion"] = true });
+            var child = await NextRequest();
+            Assert.IsTrue(Offers(child, "confirmChatAgentStopped"), "The character must get its request before the parent continues.");
+            Assert.AreEqual("stopping", State());
+            switch (outcome)
+            {
+                case "failed": Reply(engine, child, "I cannot confirm."); break;
+                case "cancelled": engine.Dispatch(new() { ["op"] = "cancel", ["agent"] = "chat" }); break;
+                case "paused": Pause(true); break;
+                case "model-removed":
+                    engine.Dispatch(new() { ["op"] = "configure",
+                        ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+                        ["agents"] = new JsonObject { ["chat"] = new JsonObject() } });
+                    break;
+                default: ReplyTool(engine, child, "confirmChatAgentStopped", new()); break;
+            }
+            parent = await NextRequest();
+            Assert.IsTrue(Offers(parent, "disableChatAgent"));
+            var result = ToolResult(parent);
+            if (outcome is "failed" or "cancelled")
+            {
+                StringAssert.Contains(result, outcome == "failed" ? "did not confirm" : "was cancelled");
+                Assert.AreEqual("enabled", State());
+                Reply(engine, parent, "The character remains enabled.");
+                return;
+            }
+            var deferred = outcome is "paused" or "model-removed";
+            Assert.AreEqual(deferred ? "stopping" : "disabled", JsonValues.ParseObject(result).GetString("lifecycle"));
+            Reply(engine, parent, "The request was handled.");
+            if (deferred)
+            {
+                Assert.AreEqual("stopping", State());
+                if (outcome == "paused") Pause(false);
+                else Configure(engine);
+                ReplyTool(engine, child, "confirmChatAgentStopped", new());
+                while (State() != "disabled")
+                {
+                    foreach (var item in engine.Poll().OfType<JsonObject>())
+                        Process(engine, item, scripts, timeout.Token);
+                    await Task.Delay(8, timeout.Token);
+                }
+                return;
+            }
+            Assert.AreEqual("disabled", State());
+            Request("Enable Bryn and wait for confirmation.");
+            parent = await NextRequest();
+            ReplyTool(engine, parent, "enableChatAgent", new() { ["participant"] = "bryn", ["waitForCompletion"] = true });
+            child = await NextRequest();
+            Assert.IsTrue(Offers(child, "confirmChatAgentEnabled"));
+            ReplyTool(engine, child, "confirmChatAgentEnabled", new());
+            // Enabling also sends a notification to the character. Either model may receive a request first.
+            parent = await NextRequest();
+            if (!Offers(parent, "enableChatAgent"))
+            {
+                Reply(engine, parent, "");
+                parent = await NextRequest();
+            }
+            Assert.AreEqual("enabled", JsonValues.ParseObject(ToolResult(parent)).GetString("lifecycle"));
+            Assert.AreEqual("enabled", State());
+            Reply(engine, parent, "The character is enabled.");
+        }
+        finally { path.Delete(recursive: true); }
+    }
+
+    [TestMethod]
     public async Task PresetAgentCanSetAndExportACharacterAvatarFromAnAttachment()
     {
         var root = NewRoot();

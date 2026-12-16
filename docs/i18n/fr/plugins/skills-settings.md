@@ -10,12 +10,22 @@
 
 ## Skills
 
-Limitez le texte du Skill au résumé, aux avertissements et à l’URL de la Library publique. Rédigez les descriptions en JSDoc et placez les exemples dans la Library. La publication ajoute à la copie signée un magasin methods contenant les descriptions, signatures, paramètres et types de retour.
+<a id="skill-description"></a>
+
+La `description` des Skills activés par défaut figure dans les instructions système dès la première requête au modèle. Les Skills visibles encore inactifs fournissent un résumé. Utilisez l’outil distinct `activateSkill` pour les activer à partir de la requête suivante.
+
+Indiquez en une phrase dans `description` quand utiliser le Skill. Ajoutez au besoin une courte liste de points.
+
+- La séquence d’appels principale, avec la première Action et l’étape suivante.
+- Le comportement qui prête le plus à confusion, par exemple le moment où une demande acceptée se termine.
+- Les contraintes qui affectent son utilisation, comme la portée, les effets de bord et les droits. Réservez `important` aux rappels critiques.
+
+Indiquez l’AssetURL de la Library publique de documentation dans `documentation`. L’hôte le fournit avec le Skill actif. Documentez chaque Action et chaque Hook dans la Library, avec sa signature, ses entrées, ses valeurs de retour ou ses données d’événement et des exemples. Décrivez les membres dans le JSDoc TypeScript. À la publication, les entrées de `methods` prennent le nom de l’Action ou, pour un Hook, la clé `event:<nomDuChamp>`.
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -23,15 +33,14 @@ Limitez le texte du Skill au résumé, aux avertissements et à l’URL de la Li
 }
 ```
 
-Après activation, consultez la référence au prochain appel exec.
+Dans le Code Mode de l’agent, appelez `activateSkill` avec `{"names":["minirp://skills/example.reports/reports"]}`. Lisez l’entrée voulue au prochain `exec`.
 
 ```js
-const {documentation: url} = await api.Skills.inspect("reports-reports")
+const skill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(skill)
 const db = await api.Library.openDB(url)
-const tx = db.transaction("methods")
-const method = await tx.store.get("report")
-await tx.done; await db.close()
-return method
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
@@ -85,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 La recherche et la récupération Web de Base utilisent le même stockage, avec le nom du service comme identifiant. Windows utilise DPAPI pour l’utilisateur courant, Android utilise Android Keystore et Linux chiffre avec une clé dans le répertoire privé de configuration de l’utilisateur.
 

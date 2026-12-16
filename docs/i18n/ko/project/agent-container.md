@@ -6,9 +6,10 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · [日本語](../../ja/project/agent-container.md) · **한국어** · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android, Windows, Linux는 동일한 x86-64 Alpine 이미지와 플랫폼별 헤드리스 QEMU를 사용한다. ChatAgent, PresetAgent, PluginAgent는 `container`를 활성화할 수 있다. PresetAgent와 소속 PluginAgent는 프리셋 작업 공간과 허가된 Asset을 공유한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
+Android, Windows, Linux는 동일한 x86-64 Alpine 이미지와 플랫폼별 헤드리스 QEMU를 사용한다. ChatAgent, PresetAgent, PluginAgent는 `Workspace`를 활성화할 수 있다. PresetAgent와 소속 PluginAgent는 프리셋 작업 공간과 허가된 Asset을 공유한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})`는 `/workspace`에서 Bash를 실행해 종료 코드와 합친 출력을 반환한다. 동기 호출은 최대 1 MiB의 UTF-8 텍스트를 Code Mode에 반환한다. 잘린 결과에는 `outputTruncated`와 `outputBytes`가 포함된다. `async: true`면 `assetUrl`와 `dbKey`가 즉시 반환되며 종료 후 같은 URL로 결과를 읽는다. `api.Hooks.watch({key})`로 다음 모델 호출 전 갱신을 구독하고 `api.Library.openDB(await api.Storage.getLibrary("memory"))`로 `running`, `failed`, `success` 상태를 확인한다. 0이 아닌 종료 코드, 시간 초과, 128 MiB 출력 한도 도달 또는 중단 시 `failed`로 표시되며 수집한 출력은 남는다.
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})`는 `/workspace`에서 Bash를 실행해 종료 코드와 합친 출력을 반환한다. 동기 호출은 최대 1 MiB의 UTF-8 텍스트를 Code Mode에 반환한다. 잘린 결과에는 `outputTruncated`와 `outputBytes`가 포함된다. `async: true`면 `assetUrl`와 `dbKey`가 즉시 반환되며 종료 후 같은 URL로 결과를 읽는다. 같은 세션에서 `await api.Workspace.waitShell({dbKey: job.dbKey})`를 호출하면 최종 상태, 확인된 종료 코드, 출력 Asset URL을 기다릴 수 있습니다. 대기를 취소해도 작업은 계속됩니다. 같은 `dbKey`로 다시 기다릴 수 있으며 완료된 작업은 즉시 결과를 반환합니다.
+  `api.Hooks.watch({key})`로 다음 모델 호출 전 갱신을 구독하고 `api.Library.openDB(await api.Storage.getLibrary("memory"))`로 `running`, `failed`, `success` 상태를 확인한다. 0이 아닌 종료 코드, 시간 초과, 128 MiB 출력 한도 도달 또는 중단 시 `failed`로 표시되며 수집한 출력은 남는다.
 
 `shell`, `Curl`, `FFmpeg`, `FFprobe`의 `seconds`는 선택적 제한 시간이다. 생략하면 완료되거나 취소될 때까지 실행된다.
 - 이미지에는 Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep(`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd`, GNU diffutils가 있다. 세 플랫폼의 사용자 모드 네트워크와 도구 인수는 같다.

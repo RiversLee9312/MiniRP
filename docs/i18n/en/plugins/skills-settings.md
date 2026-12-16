@@ -10,12 +10,22 @@
 
 ## Skills
 
-Keep only a summary, optional important notices and a public documentation Library URL in the Skill text. Write method descriptions in TypeScript JSDoc and examples in the Library. Publishing adds a methods store to the signed copy with descriptions, signatures, parameters and return schemas keyed by method name.
+<a id="skill-description"></a>
+
+Skills that are active by default contribute their `description` to the system prompt on the first model request. Visible inactive Skills provide a summary. Use the separate `activateSkill` tool to enable them for the next model request.
+
+Use one sentence in `description` to say when the Skill applies. Add a few short bullets when the caller needs them.
+
+- The main call sequence, starting with the first Action and its next step.
+- The behavior most likely to cause confusion, such as when an accepted request completes.
+- Constraints that affect how to use it, such as scope, side effects or permissions. Use `important` for a critical reminder.
+
+Put the public documentation Library’s AssetURL in `documentation`. The host supplies it with the active Skill. Document each Action and Hook in the Library, with signatures, inputs, return values or event payloads, and examples. Write member descriptions in TypeScript JSDoc. Publishing generates `methods` records keyed by Action name or `event:<fieldName>` for a Hook.
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -23,15 +33,14 @@ Keep only a summary, optional important notices and a public documentation Libra
 }
 ```
 
-After activation, read the reference on demand in the next exec call.
+In Agent Code Mode, call `activateSkill` with `{"names":["minirp://skills/example.reports/reports"]}`. Read the required entry in the next `exec`.
 
 ```js
-const {documentation: url} = await api.Skills.inspect("reports-reports")
+const skill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(skill)
 const db = await api.Library.openDB(url)
-const tx = db.transaction("methods")
-const method = await tx.store.get("report")
-await tx.done; await db.close()
-return method
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
@@ -85,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base search and web retrieval settings use the same storage, with service names as key IDs. Windows uses the current user’s DPAPI, Android uses Android Keystore, and Linux encrypts with a key in the user’s private configuration directory.
 

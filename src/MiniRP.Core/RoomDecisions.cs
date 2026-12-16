@@ -7,6 +7,6 @@ internal sealed record DecisionReceipt(bool Waiting, string Id, string? Reminder
 [Skill("RoomDecisions", "Ask the player to decide before the story continues.", SkillAccess.Private, "env", "copilot")]
 internal interface IRoomDecisions
 {
-    [Action("At a consequential story decision, ask the player a question with two to five options. The room pauses until the player chooses or enters an answer." + RoomPacing.QuestionGuidance, Effect = RoomPacing.Effect.Question)]
+    [Action("Ask the player a consequential story question with two to five labeled options and optional descriptions. Returns waiting and the question ID. The room pauses until the player selects an option or supplies an answer." + RoomPacing.QuestionGuidance, Effect = RoomPacing.Effect.Question)]
     Task<DecisionReceipt> AskQuestion(RoomDecision input, CancellationToken token);
 }

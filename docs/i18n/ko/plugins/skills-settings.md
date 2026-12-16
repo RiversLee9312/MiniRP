@@ -10,12 +10,22 @@
 
 ## Skills
 
-스킬에는 개요, 중요 안내 및 공개 문서 Library URL만 기재합니다. 메서드 설명은 JSDoc에, 예제는 문서에 작성합니다. 배포 시 서명된 사본의 methods 저장소에 설명, 시그니처, 매개변수와 반환 형식이 저장됩니다.
+<a id="skill-description"></a>
+
+기본 활성화된 Skill의 `description`은 첫 모델 요청부터 시스템 프롬프트에 들어갑니다. 표시되지만 활성화되지 않은 Skill은 요약을 제공합니다. 별도의 `activateSkill` 도구로 활성화하면 다음 모델 요청부터 호출할 수 있습니다.
+
+`description`에 Skill을 언제 쓰는지 한 문장으로 적으세요. 보충 설명은 필요한 경우 다음 내용을 짧은 목록으로 정리합니다.
+
+- 첫 Action과 그다음 단계를 담은 주요 호출 흐름.
+- 요청 수락과 실제 완료의 차이처럼 오해하기 쉬운 동작.
+- 범위, 부수 효과, 권한처럼 사용에 영향을 주는 제약. 반드시 기억할 내용은 `important`에 강조합니다.
+
+`documentation`에 공개 문서 Library의 AssetURL을 지정합니다. 호스트는 활성화된 Skill과 함께 문서 링크를 제공합니다. 각 Action과 Hook의 시그니처, 입력, 반환값 또는 이벤트 데이터, 예제는 Library에 작성합니다. 구성원 설명은 TypeScript JSDoc에 씁니다. 배포 시 생성되는 `methods` 기록에서 Action은 이름으로, Hook은 `event:<필드명>`으로 찾습니다.
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -23,15 +33,14 @@
 }
 ```
 
-활성화한 뒤 다음 exec 호출에서 필요한 문서를 읽으세요.
+Agent의 Code Mode에서 `{"names":["minirp://skills/example.reports/reports"]}`를 인수로 `activateSkill`을 호출합니다. 다음 `exec`에서 필요한 항목을 읽으세요.
 
 ```js
-const {documentation: url} = await api.Skills.inspect("reports-reports")
+const skill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(skill)
 const db = await api.Library.openDB(url)
-const tx = db.transaction("methods")
-const method = await tx.store.get("report")
-await tx.done; await db.close()
-return method
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
@@ -85,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base의 검색 및 웹 수집 설정도 같은 저장소에 서비스명을 키 ID로 사용합니다. Windows는 현재 사용자의 DPAPI, Android는 Android Keystore, Linux는 사용자 전용 설정 디렉터리의 키로 암호화합니다.
 

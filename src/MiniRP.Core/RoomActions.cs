@@ -11,8 +11,8 @@ internal sealed record CopilotUpdate(string Text, string? ResponseId, string? St
 internal sealed record CopilotResume(string ResponseId);
 internal sealed record ReadinessConfirmation(string BarrierId);
 internal sealed record LifecycleConfirmation();
-internal sealed record StopCharacter(string Participant);
-internal sealed record StartCharacter(string Participant, string? Message);
+internal sealed record StopCharacter(string Participant, bool? WaitForCompletion = null);
+internal sealed record StartCharacter(string Participant, string? Message, bool? WaitForCompletion = null);
 internal sealed record PostReceipt(bool Sent, string? Chat = null, string? Id = null, string? To = null,
     bool? Resumed = null, string? NextAction = null)
 {
@@ -37,58 +37,58 @@ internal sealed record LifecycleRequestReceipt(string Participant, bool Accepted
 [Skill("EnsembleChats", "Read your chats and send messages as your character.", SkillAccess.Private, "chat", "env", "copilot")]
 internal interface IEnsembleChats
 {
-    [Action("Post as yourself to an authorized chat. Include Asset URLs in attachments to share them.", Effect = RoomPacing.Effect.Post, Communication = true, Attachments = true)]
+    [Action("Post your character's text to an authorized chat ID. Include authorized Asset URLs in attachments to share them. Returns sent and available chat or message IDs. Room pacing and membership can reject the post.", Effect = RoomPacing.Effect.Post, Communication = true, Attachments = true)]
     Task<PostReceipt> ChatSend(RoomPost input, CancellationToken token);
 
-    [Action("Send a private message to an authorized agent address. Attachments grant read access. The receipt confirms inbox acceptance.", Effect = RoomPacing.Effect.Story, Communication = true, Attachments = true)]
+    [Action("Send private text to an authorized agent address in to. Optional attachments grant read access to the recipient. Returns accepted, id and to when the inbox accepts the message; delivery may be processed later.", Effect = RoomPacing.Effect.Story, Communication = true, Attachments = true)]
     Task<MailReceipt> SendMessage(AgentMail input, CancellationToken token);
 
-    [Action("Join one chat in a single-threaded group, leaving the previous chat. Optionally describe the action in a note.", Effect = RoomPacing.Effect.Story)]
+    [Action("Join the specified chat in a single-threaded group, leaving the previous chat in that group. Optional note describes the move. Returns changed, chat and an available event ID. Invalid membership changes fail.", Effect = RoomPacing.Effect.Story)]
     Task<MoveReceipt> ChatJoin(ChatMovement input, CancellationToken token);
 
-    [Action("Leave a single-threaded chat you are in. Optionally describe the action in a note.", Effect = RoomPacing.Effect.Story)]
+    [Action("Leave the specified single-threaded chat you currently occupy. Optional note describes the departure. Returns changed, chat and an available event ID.", Effect = RoomPacing.Effect.Story)]
     Task<MoveReceipt> ChatLeave(ChatMovement input, CancellationToken token);
 }
 
 [Skill("PlayerChats", "Play the player character and ask for important decisions.", SkillAccess.Private, "copilot")]
 internal interface IPlayerChats
 {
-    [Action("Speak as the player. Set audience to scene for everyone in chat, or private with one character ID in to. If there is no private route, tell the player privately and keep the message out of the shared chat.", Effect = RoomPacing.Effect.Post, Communication = true, Attachments = true)]
+    [Action("Speak as the player. Set audience to scene and chat to a shared chat ID, or private and to to one character ID. Optional attachments are shared with that audience. Returns sent and available IDs. If no private route exists, keep the message private to the player.", Effect = RoomPacing.Effect.Post, Communication = true, Attachments = true)]
     Task<PostReceipt> ChatSend(PlayerPost input, CancellationToken token);
 
-    [Action("Follow a shared chat where the player is present. Changes the camera without changing membership.", Effect = RoomPacing.Effect.Story)]
+    [Action("Show a shared chat where the player is present. Returns shown and chat. This changes the camera only; membership is unchanged.", Effect = RoomPacing.Effect.Story)]
     Task<CameraReceipt> ShowChat(ChatTarget input, CancellationToken token);
 
-    [Action("Show a private update of up to 1,200 characters. Both styles use the same panel. A temporary update (default) can be replaced immediately. A detailed update finishes appearing first and gives the player reading time. Include responseId while handling input. Outside a response, empty text clears the status.", Effect = RoomPacing.Effect.Status)]
+    [Action("Show a private update of up to 1,200 characters. Include responseId when handling input. Temporary style can be replaced immediately. Detailed style gives the player reading time. Outside a response, empty text clears the status. Returns updated.", Effect = RoomPacing.Effect.Status)]
     Task<StatusReceipt> UpdateCopilotStatus(CopilotUpdate input, CancellationToken token);
 
-    [Action("Finish handling player input after updates and an optional post. No extra reply is required. The room resumes after reading time and enabled characters confirm readiness. Call before waiting or asking another question.", Effect = RoomPacing.Effect.Resume, Terminal = true)]
+    [Action("Finish handling player input with its responseId after any updates and optional post. Returns resumed and waitingForCharacters. The room resumes after reading time and enabled characters confirm readiness. Call before waiting or asking another question.", Effect = RoomPacing.Effect.Resume, Terminal = true)]
     Task<ResumeReceipt> ResumeRoom(CopilotResume input, CancellationToken token);
 }
 
-[Skill("EnsembleManagement", "Manage the cast, chats and memberships.", SkillAccess.Private, "env")]
+[Skill("EnsembleManagement", "Enable or disable a character. Set waitForCompletion:true for confirmation. A paused room can defer the change. Do not poll.", SkillAccess.Private, "env")]
 internal interface IEnsembleManagement
 {
-    [Action("Asynchronously ask a character to handle or set aside pending replies and confirm stopping.")]
+    [Action("Request that the participant finish or set aside pending replies and stop. Set waitForCompletion:true to await confirmation or an error. A deferred request returns a stopping receipt. Returns participant, accepted, lifecycle and requested. Avoid polling.")]
     Task<LifecycleRequestReceipt> DisableChatAgent(StopCharacter input, CancellationToken token);
 
-    [Action("Asynchronously ask a stopped character to confirm enabling. Optionally append an EnvAgent message to the notification.")]
+    [Action("Request that the stopped participant become enabled. An optional message is appended as EnvAgent guidance. Set waitForCompletion:true to await confirmation or an error. A deferred request returns a starting receipt. Returns participant, accepted, lifecycle and requested.")]
     Task<LifecycleRequestReceipt> EnableChatAgent(StartCharacter input, CancellationToken token);
 }
 
 [Skill("CopilotReadiness", "Confirm your character is ready for the player character to continue.", SkillAccess.Private, "chat")]
 internal interface ICopilotReadiness
 {
-    [Action("After optional in-story actions, confirm readiness for the active barrierId, even if your character chose silence.")]
+    [Action("Confirm readiness for the active barrierId after optional in-story actions, even if the character chose silence. Returns ready. Use the barrier ID supplied by the room.")]
     Task<ReadinessReceipt> ReadyForCopilot(ReadinessConfirmation input, CancellationToken token);
 }
 
 [Skill("ChatAgentLifecycle", "Confirm a room request to change your availability.", SkillAccess.Private, "chat")]
 internal interface IChatAgentLifecycle
 {
-    [Action("Confirm you have finished or set aside your work and can stop.", Terminal = true)]
+    [Action("Confirm the pending stop request after finishing or setting aside your work. Returns confirmed and ends this lifecycle turn.", Terminal = true)]
     Task<LifecycleReceipt> ConfirmChatAgentStopped(LifecycleConfirmation input, CancellationToken token);
 
-    [Action("Confirm you are ready to be enabled with an empty reply queue.", Terminal = true)]
+    [Action("Confirm the pending enable request when ready with an empty reply queue. Returns confirmed and ends this lifecycle turn.", Terminal = true)]
     Task<LifecycleReceipt> ConfirmChatAgentEnabled(LifecycleConfirmation input, CancellationToken token);
 }

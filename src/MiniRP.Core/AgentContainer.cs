@@ -17,7 +17,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     internal const int Chunk = 256 * 1024;
     private const long LegacyCapacity = 512L * 1024 * 1024;
     private const int MaxSynchronousOutput = 1024 * 1024;
-    private static readonly ConcurrentDictionary<(string Database, string Key), byte> Jobs = new();
+    private static readonly ConcurrentDictionary<(string Database, string Key), TaskCompletionSource> Jobs = new();
     private static readonly ConcurrentDictionary<string, byte> ActiveRuns = new();
     internal static bool ActiveRun(string directory) => ActiveRuns.ContainsKey(directory);
 
@@ -44,7 +44,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     }
 
     internal AgentWorkspace Workspace => new(RunTyped, WorkspaceFile,
-        presetDatabase ?? preset + "/" + room);
+        presetDatabase ?? preset + "/" + room, WaitShell);
 
     private Task<JsonObject> WorkspaceFile(JsonObject request, string? staging, CancellationToken ct) =>
         rooms.Use(preset, room, presetDatabase, async vm =>
@@ -74,13 +74,15 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     public AgentSkill Skill(string role)
     {
         var workspace = Workspace;
-        var action = workspace.Shell;
-        action = action with { Behavior = action.Behavior with { Result = SkillResult.Shell } };
-        return WorkspaceSkill.Contract.Bind(role, false, [action], new(), linuxFiles: workspace,
+        var shell = workspace.Shell;
+        var wait = workspace.WaitShell;
+        return WorkspaceSkill.Contract.Bind(role, false,
+            [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } },
+             wait with { Behavior = wait.Behavior with { SkipPacing = true } }], new(), linuxFiles: workspace,
             important: "Prefer FFmpeg and Curl for media and network operations when available.",
             instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
                 "Background processes remain active while the workspace is open. " +
-                "Watch with api.Hooks.watch({key:job.dbKey}), reopen the memory Library and read jobs[job.dbKey] for fresh status. " +
+                "Use await api.Workspace.waitShell({dbKey:job.dbKey}) for the final status and output Asset. " +
                 "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.");
     }
 
@@ -91,12 +93,31 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         var result = input.Async == true
             ? await StartShell(input.Command, seconds, memory, ct)
             : await Run(input.Command, seconds, memory, assets.Output, null, ct);
-        return new(result?["exit_code"]?.GetValue<int>(), result?["output"]?.GetValue<string>(),
+        return ReadShellResult(result);
+    }
+
+    private static ShellResult ReadShellResult(JsonObject? result, string? jobKey = null) =>
+        new(result?["exit_code"]?.GetValue<int>(), result?["output"]?.GetValue<string>(),
             result?["output_truncated"]?.GetValue<bool>(), result?["output_bytes"]?.GetValue<int>(),
-            result?["status"]?.GetValue<string>(), result?["db_key"]?.GetValue<string>(),
+            result?["status"]?.GetValue<string>(), jobKey ?? result?["db_key"]?.GetValue<string>(),
             result.GetString("asset_url") is { Length: > 0 } url ? new AssetURL(url) : null,
             result?["error"]?.GetValue<string>(), result?["timed_out"]?.GetValue<bool>(),
             result?["size"]?.GetValue<int>(), result?["instruction"]?.GetValue<string>());
+
+    private async Task<ShellResult> WaitShell(ShellWaitInput input, CancellationToken ct)
+    {
+        var key = input.DbKey;
+        if (!IsJobKey(key)) throw new ArgumentException("Expected the dbKey of a shell job.");
+        // Check before reading the database. The worker commits its terminal state
+        // before removing the in-memory waiter, including on a fast exit.
+        if (Jobs.TryGetValue((db.Path, key), out var completion)) await completion.Task.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        var record = db.Get(key) ?? throw new ArgumentException("This session has no shell job with that key.");
+        var result = JsonValues.ParseObject(record);
+        if (result.GetString("status") == "running") MarkInterrupted(db, key, result);
+        else if (result.GetString("status") is not ("success" or "failed"))
+            throw new InvalidDataException("Invalid shell job status.");
+        return ReadShellResult(result, key);
     }
 
     private async Task<JsonObject> StartShell(string command, int seconds, int memory, CancellationToken ct)
@@ -105,7 +126,8 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         var url = output.GetString("asset_url");
         var key = JobPrefix + JsonValues.NewId();
         var connection = MemoryDb.OpenScratch(db.Path);
-        Jobs[(db.Path, key)] = 0;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Jobs[(db.Path, key)] = completion;
         var status = new JsonObject { ["db_key"] = key, ["asset_url"] = url, ["status"] = "running" };
         try { db.Write(key, JsonValues.Serialize(status), internalWrite: true); }
         catch
@@ -114,11 +136,12 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             connection.Dispose();
             throw;
         }
-        _ = Task.Run(() => CompleteShell(command, seconds, memory, connection, key, url));
+        _ = Task.Run(() => CompleteShell(command, seconds, memory, connection, key, url, completion));
         return status;
     }
 
-    private async Task CompleteShell(string command, int seconds, int memory, MemoryDb connection, string key, string url)
+    private async Task CompleteShell(string command, int seconds, int memory, MemoryDb connection, string key, string url,
+        TaskCompletionSource completion)
     {
         using (connection)
         {
@@ -129,6 +152,7 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
                 var result = await Run(command, seconds, memory,
                     assets.Output.WithDatabase(assetConnection ?? connection), url, rooms.Lifetime);
                 if (result["exit_code"] is { } code) status["exit_code"] = code.DeepClone();
+                if (result["timed_out"] is { } timedOut) status["timed_out"] = timedOut.DeepClone();
                 if (result["error"] is { } error) status["error"] = error.DeepClone();
                 else if (result.GetInt32("exit_code", -1) == 0) status["status"] = "success";
             }
@@ -138,7 +162,11 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
             try { connection.Write(key, JsonValues.Serialize(status), internalWrite: true); }
             catch (InvalidOperationException error) { System.Diagnostics.Trace.TraceError("Could not update shell job {0}: {1}", key, error.Message); }
-            finally { Jobs.TryRemove((db.Path, key), out _); }
+            finally
+            {
+                Jobs.TryRemove((db.Path, key), out _);
+                completion.TrySetResult();
+            }
         }
     }
 
@@ -152,11 +180,16 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
             if (Jobs.ContainsKey((db.Path, key))) continue;
             var status = JsonValues.ParseObject(db.Get(key) ?? "{}");
             if (status.GetString("status") != "running") continue;
-            status["status"] = "failed";
-            status["error"] = "The shell job was interrupted before it finished.";
-            ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
-            db.Write(key, JsonValues.Serialize(status), internalWrite: true);
+            MarkInterrupted(db, key, status);
         }
+    }
+
+    private static void MarkInterrupted(MemoryDb db, string key, JsonObject status)
+    {
+        status["status"] = "failed";
+        status["error"] = "The shell job was interrupted before it finished.";
+        ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
+        db.Write(key, JsonValues.Serialize(status), internalWrite: true);
     }
 
     private Task<JsonObject> Run(string command, int seconds, int memory,

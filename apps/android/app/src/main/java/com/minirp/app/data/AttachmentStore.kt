@@ -42,10 +42,15 @@ internal class AttachmentStore(private val context: Context) {
         return AttachmentFile(Uri.fromFile(context.filesDir.resolve("workspace/attachments").resolve(id)), name, mimeType(name, mime))
     }
 
-    private fun mimeType(name: String, declared: String?): String =
-        declared?.substringBefore(';')?.lowercase()?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-            ?: "application/octet-stream"
+    private fun mimeType(name: String, declared: String?): String {
+        val type = declared?.substringBefore(';')?.trim()?.lowercase()
+        if (!type.isNullOrBlank() && type != "application/octet-stream") return type
+        return when (val extension = name.substringAfterLast('.', "").lowercase()) {
+            "heic" -> "image/heic"
+            "heif" -> "image/heif"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        }
+    }
 
     suspend fun describe(
         values: List<String>,

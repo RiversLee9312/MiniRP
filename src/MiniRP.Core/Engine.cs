@@ -18,6 +18,7 @@ public sealed partial class Engine : IAsyncDisposable
     private string operationEnsembleChat = "";
     private readonly AsyncLocal<string?> operationLocale = new();
     private readonly AsyncLocal<string?> operationWebClient = new();
+    private readonly AsyncLocal<WorkspaceCommandQueue.Operation?> workspaceOperation = new();
     private string activeWebClient = "";
     private sealed record Routing(Provider Default, JsonObject Agents, JsonObject Settings)
     {

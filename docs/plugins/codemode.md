@@ -12,6 +12,17 @@ Code Mode 运行在 PsychoScript 中。没有浏览器 DOM、Node.js 全局变�
 
 `exec` 接受 JavaScript 和可擦除类型的 TypeScript。顶层可以使用 `await`，用 `return` 返回结果。只写 `console.log` 无法返回有效结果。类型注解不能替代输入校验。可以复用值，返回前请关闭活动资源。
 
+在同一次 `exec` 中用 `return await` 等到结果。独立任务可用 `Promise.all` 并行等待。预设 Agent 激活 `subagents` 后，可用启动回执中的 `id` 和 `run` 等待指定任务。检查返回的 `status` 和 `result`，无需轮询列表。
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
+
 ## 查找 Skill 并阅读 API
 
 知道所需方法已激活时可直接操作。需要查询时，在 `exec` 中分别查看可用和已激活的 Skill。

@@ -4,9 +4,10 @@
 **简体中文** · [繁體中文](../i18n/zh-TW/project/agent-container.md) · [English](../i18n/en/project/agent-container.md) · [日本語](../i18n/ja/project/agent-container.md) · [한국어](../i18n/ko/project/agent-container.md) · [Español](../i18n/es/project/agent-container.md) · [Français](../i18n/fr/project/agent-container.md) · [Deutsch](../i18n/de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android、Windows 和 Linux 共用同一份 x86-64 Alpine 镜像，各自使用本机的无界面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以激活 `container`。PresetAgent 和所属 PluginAgent 共享预设的工作目录和已授权的 Asset。声明 `workspace.execute` 的插件可通过 `api.Storage.getContainer("workspace")` 取得当前 Linux 工作容器的 ContainerURL。宿主的 FFmpeg 和 cURL 无需启动虚拟机，通常更快，FFmpeg 也有机会使用硬件加速。
+Android、Windows 和 Linux 共用同一份 x86-64 Alpine 镜像，各自使用本机的无界面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以激活 `Workspace`。PresetAgent 和所属 PluginAgent 共享预设的工作目录和已授权的 Asset。声明 `workspace.execute` 的插件可通过 `api.Storage.getContainer("workspace")` 取得当前 Linux 工作容器的 ContainerURL。宿主的 FFmpeg 和 cURL 无需启动虚拟机，通常更快，FFmpeg 也有机会使用硬件加速。
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 执行 Bash，返回退出码和合并输出。同步调用向 Code Mode 返回最多 1 MiB 的 UTF-8 文本。截断时返回 `outputTruncated` 和 `outputBytes`。`async: true` 立即返回输出的 `assetUrl` 和 `dbKey`，完成后可用同一 URL 读取输出。通过 `api.Hooks.watch({key})` 订阅下一轮模型调用前的更新，用 `api.Library.openDB(await api.Storage.getLibrary("memory"))` 读取 `running`、`failed` 或 `success`。非零退出码、超时、输出达到 128 MiB 上限以及执行中断都会标记为 `failed`，可读取已捕获的输出。
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 执行 Bash，返回退出码和合并输出。同步调用向 Code Mode 返回最多 1 MiB 的 UTF-8 文本。截断时返回 `outputTruncated` 和 `outputBytes`。`async: true` 立即返回输出的 `assetUrl` 和 `dbKey`，完成后可用同一 URL 读取输出。在同一会话中调用 `await api.Workspace.waitShell({dbKey: job.dbKey})`，可直接等待最终状态、退出码（如已知）和输出 Asset URL。取消等待不会终止任务。之后可用同一个 `dbKey` 再次等待。已完成的任务立即返回结果。
+  通过 `api.Hooks.watch({key})` 订阅下一轮模型调用前的更新，用 `api.Library.openDB(await api.Storage.getLibrary("memory"))` 读取 `running`、`failed` 或 `success`。非零退出码、超时、输出达到 128 MiB 上限以及执行中断都会标记为 `failed`，可读取已捕获的输出。
 
 `shell`、`Curl`、`FFmpeg` 和 `FFprobe` 的 `seconds` 参数用于设置可选的执行期限，留空时运行到完成或取消。
 - 镜像内含 Alpine 的 `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd` 和 GNU diffutils。三端提供相同的用户态网络和工具参数。

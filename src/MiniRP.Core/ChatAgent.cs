@@ -100,6 +100,6 @@ internal sealed record LoadingPercent(long Percent) : PreparationReport;
 [Skill("RoomLoading", "Report your preparation progress.", SkillAccess.Private, "chat")]
 internal interface IRoomLoading
 {
-    [Action("Report your own progress. Report the maximum only after finishing all loading work.", SessionState = true)]
+    [Action("Report this character's preparation progress with percent or progress as specified by the room. Report the maximum only after all loading work is finished. The room uses progress to coordinate opening.", SessionState = true)]
     Task<PreparationReport> RoomProgress(PreparationReport input, CancellationToken ct);
 }

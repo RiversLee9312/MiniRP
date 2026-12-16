@@ -278,6 +278,7 @@ public sealed class PluginDevelopmentFlowTests
                         case 10:
                             var blocked = JsonValues.ParseObject(result);
                             Assert.AreEqual("draft_files_open", blocked.GetString("code"), result);
+                            StringAssert.Contains(blocked.ToJsonString(), "api.ContainerFS.close(entry.url)");
                             var openFiles = blocked.GetObject("diagnostic").GetObject("details").GetArray("open_files");
                             Assert.HasCount(2, openFiles);
                             Assert.IsTrue(openFiles.All(entry => entry.GetString("path") == "README.md"));

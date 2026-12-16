@@ -126,6 +126,7 @@ internal sealed partial class PluginRuntime
                 {
                     Visible = Visible,
                     ActionUrl = binding.ServiceUrl,
+                    HookReferences = guide.HookReferences,
                     PreviewDefinition = draft is null ? null : guide.Methods["preview"],
                     OpenCatalog = draft is null ? null : () => CatalogReference(package, environment),
                     Preview = draft is null ? null : (args, ct) => PreviewDraft(package, SessionContext(), args, provider, attach, assets, ct),

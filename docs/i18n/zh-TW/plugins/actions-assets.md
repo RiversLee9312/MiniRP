@@ -133,6 +133,34 @@ globalThis.handlers = {
 
 預設儲存在 `appearance` 中。`background_url` 是已宣告的 Asset URL，`background_blur` 預設開啟，`theme_color` 可用 `#RRGGBB` 覆蓋從背景提取的主題色。動圖和影片使用預覽影格取色，播放時主題色保持穩定。`background_url` 或 `theme_color` 傳空字串可清除對應設定。Android 12 及以上支援背景模糊。聊天頁還會按淺色或深色模式調整背景明暗。背景資源也會隨其所屬外掛一起匯出。
 
+**HEIF → JPEG** 僅適用於新建且只有背景的草稿。啟用 FFmpeg、plugin-dev、library、assets，填入附件的實際 AssetURL。先偵錯，獲授權後再發佈，核對預設目錄中的安裝網址。
+
+```js
+async function installBackgroundFile(src) {
+  const fs = api.ContainerFS
+  const root = await api.Storage.getContainer("pluginDraft")
+  const file = await fs.getFile(root, "postcard.jpg", {create:true, mime:"image/jpeg"})
+  const dst = await fs.open(file, ["read","write"])
+  try {
+    const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
+      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+    if (r.exitCode !== 0) throw new Error(r.stderr)
+  } finally { await fs.close(dst) }
+  const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
+  try {
+    const db = await api.Library.openDB(url)
+    try {
+      const m = await db.get("manifest","root")
+      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+      await db.put("manifest",m,"root")
+      return "minirp://assets/" + m.packageName + "/" + asset.id
+    } finally { await db.close() }
+  } finally { await fs.close(url) }
+}
+return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+```
+
 同一背景可在主 Asset 上加 `backgroundVariants`，用 `square`、`landscape` 和 `portrait` 指向同一外掛內的 Asset ID。三個畫幅可按需填寫。應用根據可用顯示區域切換畫幅，寬高相近時選方形。匹配項缺失時使用主 Asset。`catalog.library` 在主 Asset 下的 `variants` 欄位中列出畫幅 URL。`background_url` 始終儲存主 Asset URL，引用的畫幅檔案隨外掛一起打包。
 
 ```json

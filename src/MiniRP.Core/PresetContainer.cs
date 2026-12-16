@@ -78,7 +78,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
     private static readonly Dictionary<string, string> Templates = AgentTemplate.Roles.ToDictionary(TemplatePath);
     private static readonly string[] Paths = ["preset.library", "catalog.library", .. Templates.Keys];
 
-    internal AgentSkill Editing() => new("preset-editing", "Open the current preset and its templates.", new(),
+    internal AgentSkill Editing() => new("preset-editing", "Edit preset.library (preset/root) and templates/<role>.library (template/root). Start with the guide's editPresetFile helper.\n- Only installed assets in catalog.library (catalog/root.backgrounds) can be used for appearance.background_url. Set appearance.background_blur as a boolean. Delegate missing assets to PluginAgent.", new(),
         (_, _, _) => throw new InvalidOperationException(), Required: true,
         Important: "Use the preset-editing documentation root for file access and a working example. Validate the draft before completing setup.",
         Instructions: """

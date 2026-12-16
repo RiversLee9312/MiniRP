@@ -65,9 +65,11 @@ import androidx.core.view.ViewCompat
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.test.platform.app.InstrumentationRegistry
+import com.minirp.app.core.AgentMediaSampler
 import com.minirp.app.ui.AgentConversation
 import com.minirp.app.ui.AgentRole
 import com.minirp.app.data.AttachmentFile
+import com.minirp.app.data.AttachmentStore
 import com.minirp.app.ui.AttachmentChip
 import com.minirp.app.ui.AttachmentOrigin
 import com.minirp.app.ui.AttachmentPreviewDialog
@@ -81,6 +83,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Rule
@@ -88,12 +91,47 @@ import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 
 class AttachmentPreviewTest {
     private val motion = object : MotionDurationScale { override var scaleFactor = 1f }
     @get:Rule val compose = createComposeRule(effectContext = motion)
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun snapshot(name: String) = compose.onNode(isDialog()).captureBottomBar("attachment-$name")
+
+    @Test
+    fun savedHeifAttachmentsRecoverTheirMimeFromTheFileName() {
+        val store = AttachmentStore(context)
+        val id = UUID.randomUUID().toString()
+        assertEquals("image/heic", store.saved(id, "postcard.HEIC", "application/octet-stream")?.mime)
+        assertEquals("image/heif", store.saved(id, "postcard.heif", "")?.mime)
+        assertEquals("image/heif", store.saved(id, "postcard.heic", "image/heif")?.mime)
+    }
+
+    @Test
+    fun convertsAnOwnerDeviceHeifFixtureThroughTheAndroidSampler() = runBlocking {
+        val fixtureName = InstrumentationRegistry.getArguments().getString("heifFixture")
+        assumeTrue(fixtureName?.matches(Regex("[a-zA-Z0-9_-]+\\.heic")) == true)
+        val fixture = context.cacheDir.resolve(checkNotNull(fixtureName))
+        val staged = context.cacheDir.resolve("heif-test-" + UUID.randomUUID()).apply { mkdir() }
+        try {
+            val source = fixture.copyTo(staged.resolve("asset-source-input"))
+            val output = staged.resolve("asset-sample-output")
+            val metadata = AgentMediaSampler.sample(staged, JSONObject()
+                .put("source", source.name).put("output", output.name)
+                .put("mode", "image_metadata").put("mime", "image/heic"), context)
+            val encoded = AgentMediaSampler.sample(staged, JSONObject()
+                .put("source", source.name).put("output", output.name)
+                .put("mode", "image_encode").put("mime", "image/heic").put("format", "jpeg"), context)
+            assertEquals("image/jpeg", encoded.optString("mime"))
+            val bitmap = checkNotNull(android.graphics.BitmapFactory.decodeFile(output.path))
+            try {
+                assertEquals(metadata.getInt("width"), bitmap.width)
+                assertEquals(metadata.getInt("height"), bitmap.height)
+            } finally { bitmap.recycle() }
+            assertTrue(fixture.readBytes().contentEquals(source.readBytes()))
+        } finally { staged.deleteRecursively() }
+    }
 
     private fun snapshotWindow(name: String) {
         if (InstrumentationRegistry.getArguments().getString("captureBottomBars") != "true") return

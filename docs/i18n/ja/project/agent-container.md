@@ -6,9 +6,10 @@
 [简体中文](../../../project/agent-container.md) · [繁體中文](../../zh-TW/project/agent-container.md) · [English](../../en/project/agent-container.md) · **日本語** · [한국어](../../ko/project/agent-container.md) · [Español](../../es/project/agent-container.md) · [Français](../../fr/project/agent-container.md) · [Deutsch](../../de/project/agent-container.md)
 <!-- /doc-languages -->
 
-Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向けのヘッドレス QEMU を使う。ChatAgent、PresetAgent、PluginAgent は `container` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
+Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向けのヘッドレス QEMU を使う。ChatAgent、PresetAgent、PluginAgent は `Workspace` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `outputTruncated` と `outputBytes` を返す。`async: true` では直ちに `assetUrl` と `dbKey` が返り、終了後も同じ URL から読める。`api.Hooks.watch({key})` で次のモデル呼び出し前の更新を購読し、`api.Library.openDB(await api.Storage.getLibrary("memory"))` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
+- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `outputTruncated` と `outputBytes` を返す。`async: true` では直ちに `assetUrl` と `dbKey` が返り、終了後も同じ URL から読める。同じセッション内で `await api.Workspace.waitShell({dbKey: job.dbKey})` を呼ぶと、最終状態、判明している終了コード、出力の Asset URL を待てます。待機を取り消してもジョブは動き続けます。同じ `dbKey` で再度待機でき、完了済みのジョブはすぐに結果を返します。
+  `api.Hooks.watch({key})` で次のモデル呼び出し前の更新を購読し、`api.Library.openDB(await api.Storage.getLibrary("memory"))` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
 
 `shell`、`Curl`、`FFmpeg`、`FFprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
 - イメージには Alpine の `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd`、GNU diffutils がある。全環境でユーザーモードネットワークとツール引数は共通。

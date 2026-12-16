@@ -462,7 +462,7 @@ public sealed class PluginStateAndScopeTests
             Assert.IsTrue(runtime.Settings(preset).Any(item => item.GetString("plugin") == installed.Id));
             var queue = new WorkspaceCommandQueue(default);
             var other = WorkspaceIds.New();
-            JsonObject Mutation(string target) => new() { ["_plugin"] = installed.Id, ["preset"] = target };
+            JsonObject Mutation(string target) => new() { ["_plugin"] = installed.Id, ["preset"] = target, ["request"] = WorkspaceIds.New() };
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.QueueMutation(installed, preset, Mutation(other), queue));
             runtime.SetScope(installed.Id, PluginScope.Global);
             var retained = Mutation(preset);

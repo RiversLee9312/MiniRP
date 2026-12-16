@@ -92,8 +92,13 @@ public sealed partial class AgentSkill(
             if (CanActivateSkills)
             {
                 all = all.Prepend(new AgentSkill(Management,
-                    "Discover authorized Skills with await api.Skills.list() or listActive() in exec. " +
-                    "Call activateSkill separately with exact names. Use newly activated Skills on the next request.", new JsonArray(
+                    """
+                    Discover and activate Skills.
+                    - In exec, await api.Skills.list() for available Skills or await api.Skills.listActive() for active ones.
+                    - Use the separate activateSkill tool with {names:[name]}. Read the returned description and important notes before use on the next request.
+                    - Look up an active Skill by documentation AssetURL. const db=await api.Library.openDB((await api.Skills.inspect(name)).documentation); try { return await db.get('documentation','root') } finally { await db.close() }
+                    - For one Action or Hook, read db.get('methods',methodName) or db.get('methods','event:'+hookName) instead. For callable services use return await (await api.Skills.open(name)).method(args).
+                    """, new JsonArray(
                     MiniRP.Core.Tools.Define(Activate, "Enable Skills by exact name from api.Skills.list(). Returns summaries and documentation URLs. Use in exec on the next request.",
                         new() { ["names"] = MiniRP.Core.Tools.StringArray() }, "names")), ActivateSkill, Required: true,
                     Instructions: "Use the name from list(). Activation returns description and documentation. Open the documentation AssetURL with await api.Library.openDB(url), read documentation/root or methods by name, and close in finally.")

@@ -16,12 +16,22 @@ return (await api.Skills.list()).map(({name, active}) => ({name, active}))
 
 ### 导出与说明
 
-普通 Skill 的声明仅写基本说明、可选的重要提示和公开文档 Library 的 AssetURL。方法说明写在 TypeScript 接口的 JSDoc 中，示例和详细操作写入文档 Library。发布时宿主会在签名副本中生成 `methods` 仓库，按方法名保存说明、签名、参数和返回值。
+<a id="skill-description"></a>
+
+默认启用的 Skill 从第一次模型请求起就会把 `description` 放进系统提示。
+
+`description` 用一句话说明何时使用。需要补充时，用短项目符号写清以下内容。
+
+- 核心调用路径，点明第一个 Action 和下一步。
+- 最容易误解的行为，例如受理回执与实际完成的区别。
+- 会影响操作的关键约束，例如作用域、副作用或权限。可在 `important` 中强调必须记住的事项。
+
+把公开文档 Library 的 AssetURL 填在 `documentation`，宿主会随已启用 Skill 提供入口。逐个 Action 和 Hook 的签名、参数、返回值或事件数据及使用示例都放进文档 Library。用 TypeScript JSDoc 提供成员说明，发布时生成 `methods` 记录，Action 按名称读取，Hook 按 `event:<字段名>` 读取。
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -84,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base 的搜索和网页抓取设置使用同一存储，以服务名作为密钥 ID。Windows 使用当前用户的 DPAPI，Android 使用 Android Keystore，Linux 使用用户私有配置目录中的密钥加密。
 

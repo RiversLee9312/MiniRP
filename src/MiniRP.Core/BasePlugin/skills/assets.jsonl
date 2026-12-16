@@ -4,12 +4,13 @@
 {"path":["context"],"value":"assets"}
 {"path":["name"],"value":"assets"}
 {"path":["description"],"value":"Inspect, edit, and watch authorized Assets, and manage files in a persistent session."}
-{"path":["instructions"],"value":"Use await api.Ripgrep.search({asset:url, pattern}) or {path:file, pattern} to locate text. For a unique match use await api.Ripgrep.replace({asset:url, edits:[{find, replace}]}) with the authorized writable URL. Use the returned version for conflict checks. For .library files edit logical records only. For copying bytes, use const input = await api.Assets.open(source); try { await api.Assets.write(target, input.body) } finally { await input.close() }. Storage returns URLs. Open Library URLs with await api.Library.openDB(url) after activating library, never as byte streams. Close each URL opened via api.ContainerFS.open with await api.ContainerFS.close(url) in finally. For Linux files activate Workspace and use api.Storage.getContainer(\"workspace\"). Keep handles in this session. Use api.Hooks.watch(url) and api.Hooks.unwatch(url) for listenable Assets. A viewer's mime override applies only to that call."}
+{"path":["instructions"],"value":"Open with const viewer = await api.Skills.open(\"assets\"). Viewers take an authorized AssetURL. Inspect metadata before attaching large media and choose a page, frame, crop, or clip when possible. Use api.Assets for streaming bytes, api.Library.openDB for Library records, and api.Ripgrep for targeted searches and edits. Read the method record for supported coordinates and output details."}
 {"store":"methods","options":{},"indexes":{}}
 {"key":"viewAudio","value":{}}
 {"path":["name"],"value":"viewAudio"}
 {"path":["description"],"value":"Send the complete audio file to an audio-capable model."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized `url` with an audio MIME type. This presents the complete audio file to the model, subject to the active model protocol and media limits. The reply describes the source and presentation mode. It does not return a transcript or the audio bytes. The legacy `mime` option does not override the type check. Use a smaller authorized audio Asset if the original is too large. A video is rejected here. Use `viewVideoAudioClip` for a video's audio track.\n\nExample in Code Mode\n```js\nreturn await viewer.viewAudio({url: recordingUrl});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
@@ -19,6 +20,7 @@
 {"path":["name"],"value":"viewImage"}
 {"path":["description"],"value":"View an image, with a longest side up to 4096 pixels. Crop a viewport using original image pixels."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized image `url` and optionally `viewport: {x, y, width, height}` in original image pixels. The top-left origin uses nonnegative integer offsets and strictly positive integer sizes. Keep the rectangle inside the image. Omit the viewport to view the full image. The renderer crops before resizing and fits the image within a 4096-pixel longest edge. The reply reports source and rendered dimensions when available and supplies the sample to the model pipeline. The sample is not an editable file or a returned byte stream. The legacy `mime` option does not change decoder selection. A corrupt image, invalid crop, absent decoder or incompatible model input can fail.\n\nExample in Code Mode\n```js\nreturn await viewer.viewImage({url: photoUrl, viewport:{x:8, y:12, width:240, height:160}});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -35,6 +37,7 @@
 {"path":["name"],"value":"viewImageMetadata"}
 {"path":["description"],"value":"Inspect image dimensions and available format metadata."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["usage"],"value":"Pass an authorized image `url`. The result combines source Asset metadata with `metadata` from the platform decoder, including dimensions and any available format fields. It reads the media for inspection without attaching an image to the model. The optional legacy `mime` field does not override the resolved Asset MIME type in this method. An unsupported MIME type, corrupt image or unavailable decoder fails. Use the dimensions to select a valid viewport for `viewImage`.\n\nExample in Code Mode\n```js\nconst image = await viewer.viewImageMetadata({url: photoUrl});\nreturn image.metadata;\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
@@ -44,6 +47,7 @@
 {"path":["name"],"value":"viewPdfMetadata"}
 {"path":["description"],"value":"Inspect the PDF document and its page count."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["usage"],"value":"Pass an authorized `application/pdf` Asset `url`. The result adds `metadata` to the Asset description. Read `metadata.pageCount` and, where available, the first-page dimensions in PDF points and other document fields. The optional legacy `mime` option does not override the resolved type. A blank, corrupt, encrypted, unsupported or inaccessible document can fail to decode. Use `viewPdfPage` for a known page number, and use an authorized text source if you need document text rather than an image.\n\nExample in Code Mode\n```js\nconst pdf = await viewer.viewPdfMetadata({url: documentUrl});\nreturn pdf.metadata.pageCount;\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
@@ -53,6 +57,7 @@
 {"path":["name"],"value":"viewPdfPage"}
 {"path":["description"],"value":"Render a PDF page or part of it, with a longest side up to 4096 pixels. Page numbers start at 1. Viewport coordinates are in PDF points."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"page\"?: number, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized PDF `url` and an optional one-based integer `page` (default 1). An optional `viewport: {x, y, width, height}` crops in whole PDF points from the page's top left. Use nonnegative offsets and positive sizes within the page bounds. Omit it to render the full page. The rendered sample fits within a 4096-pixel longest edge and is presented to the model pipeline. The reply includes source and rendered dimensions when available. It does not extract searchable text. The legacy `mime` option does not change decoder selection. A page outside the document, invalid crop, unsupported PDF or unavailable renderer fails.\n\nExample in Code Mode\n```js\nreturn await viewer.viewPdfPage({url: documentUrl, page:2, viewport:{x:32, y:64, width:360, height:220}});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -70,12 +75,14 @@
 {"path":["name"],"value":"viewUrlMetadata"}
 {"path":["description"],"value":"Inspect an authorised Asset URL, MIME type, origin, and known size."}
 {"path":["signature"],"value":"(args: { \"url\": string }) => Promise<AssetMetadata>"}
+{"path":["usage"],"value":"Pass the exact authorized `url` returned by Storage, ContainerFS, an attachment, or an earlier tool. This call describes the resource without attaching its bytes to the model. It returns `url`, `package`, `id`, `source`, `mime`, nullable `length` and `name`, and the `writable` and `listenable` flags. A listenable Asset can include `changeEvent`. A missing, malformed, closed or revoked URL fails. Reopen a known PathURL through ContainerFS when appropriate. Use an authorized listening API for changes and recheck grants before writing.\n\nExample in Code Mode\n```js\nreturn await viewer.viewUrlMetadata({url: attachmentUrl});\n```"}
 {"path":["parameters"],"value":{"type":"object","properties":{"url":{"type":"string","description":"An Asset URL from this session."}},"required":["url"]}}
 {"path":["returns"],"value":{"type":"object","properties":{"url":{"type":"string","format":"asset-url"},"package":{"type":"string"},"id":{"type":"string"},"source":{"type":"string"},"length":{"type":["integer","null"]},"mime":{"type":"string"},"name":{"type":["string","null"]},"writable":{"type":"boolean"},"listenable":{"type":"boolean"},"changeEvent":{"type":"string"}},"required":["url","package","id","source","length","mime","name","writable","listenable"]}}
 {"key":"viewVideo","value":{}}
 {"path":["name"],"value":"viewVideo"}
 {"path":["description"],"value":"Send the complete video to a video-capable model."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized `url` with a video MIME type. This presents the full video, subject to model and transport support and media limits. The reply describes the source and presentation mode. It does not return a video file, transcript or set of frames. The legacy `mime` option does not override the type check. If the model does not take video or the file is too large, inspect `viewVideoMetadata` and choose a frame or audio clip.\n\nExample in Code Mode\n```js\nreturn await viewer.viewVideo({url: clipUrl});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}
@@ -85,6 +92,7 @@
 {"path":["name"],"value":"viewVideoAudioClip"}
 {"path":["description"],"value":"Listen to up to 30 seconds from the video's audio track."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"startMs\"?: number, \"durationMs\"?: number, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized video `url`, optional nonnegative integer `startMs` (default 0) and optional integer `durationMs` (default 10000). Durations from 100 to 30000 milliseconds produce a bounded segment. The result describes the source and attaches a decoded audio sample to the model pipeline. It does not return a transcript. The legacy `mime` option does not override the resolved type. A video without a supported audio track, an out-of-range timestamp, a bad duration or an audio-incompatible model can fail. Inspect `viewVideoMetadata` before choosing the clip.\n\nExample in Code Mode\n```js\nreturn await viewer.viewVideoAudioClip({url: clipUrl, startMs:2400, durationMs:4200});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -98,6 +106,7 @@
 {"path":["name"],"value":"viewVideoFrame"}
 {"path":["description"],"value":"View a video frame at startMs, with a longest side up to 4096 pixels. Crop using pixels of the displayed frame."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"startMs\"?: number, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"mime\"?: string }) => Promise<AssetMetadata & { mode: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number }>"}
+{"path":["usage"],"value":"Pass an authorized video `url` and optional nonnegative integer `startMs`, measured from the start of the video (default 0). An optional `viewport: {x, y, width, height}` uses pixels of the displayed frame, including its orientation. Use nonnegative integer offsets and positive integer sizes within that frame. The frame is presented as an image and its longest edge is at most 4096 pixels. The reply includes the presentation mode and dimensions when available. The legacy `mime` option does not change decoder selection. An out-of-range timestamp, missing frame, invalid crop or unsupported codec can fail.\n\nExample in Code Mode\n```js\nreturn await viewer.viewVideoFrame({url: clipUrl, startMs:1250});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -115,6 +124,7 @@
 {"path":["name"],"value":"viewVideoMetadata"}
 {"path":["description"],"value":"Inspect video dimensions, duration, and audio-track presence."}
 {"path":["signature"],"value":"(args: { \"url\": string, \"mime\"?: string }) => Promise<AssetMetadata & { metadata: JsonObject }>"}
+{"path":["usage"],"value":"Pass an authorized video `url`. The result contains the Asset description and `metadata`, including available frame dimensions, duration and audio-track presence. Extra metadata varies with the container and host. This call does not attach a frame or the full video. The optional legacy `mime` field does not override the resolved type. Unsupported codecs, malformed video and missing authorization fail. Use the duration and dimensions to choose a timestamp and viewport.\n\nExample in Code Mode\n```js\nconst video = await viewer.viewVideoMetadata({url: clipUrl});\nreturn video.metadata;\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{"url":{"type":"string","description":"An Asset URL from this session."},"mime":{"type":"string","description":"Override the source MIME type for this call, e.g. image/png, video/mp4, application/pdf."}}}

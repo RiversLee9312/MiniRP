@@ -58,7 +58,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     internal const string Instructions = """
         Get the project ContainerURL with api.Storage.getContainer("pluginDraft"). Use api.ContainerFS to list, create, open and close files.
         Edit manifest.library with api.Library.openDB using store "manifest" and key "root". Edit TypeScript through assets.
-        Close all open files before debugging, previewing, verifying or publishing.
+        ContainerFS.open returns an AssetURL string. Use try/finally and await api.ContainerFS.close(url) for each open, including reads. Before debugging, previewing, verifying or publishing, close every handle.
         """;
 
     private JsonObject State() => JsonValues.ParseObject(db.Get(Key) ?? "{}");
@@ -273,7 +273,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             var openFiles = OpenFiles();
             if (openFiles.Count > 0)
                 throw new ToolFailure("Close every open draft file before running this operation.", "draft_files_open",
-                    "execution", "Use containerFS.close({url}) or containerFS.close({container,path: \".\"}) to close all open files.",
+                    "execution", "For each entry in diagnostic.details.open_files use await api.ContainerFS.close(entry.url). Pass the URL string directly, then retry.",
                     new() { ["open_files"] = new JsonArray(openFiles.Select(item =>
                         (JsonNode?)FileReference(JsonValues.GetText(item.Value), item.Key)).ToArray()) });
             return await action();

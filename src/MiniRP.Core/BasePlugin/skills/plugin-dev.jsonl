@@ -4,12 +4,13 @@
 {"path":["context"],"value":"development"}
 {"path":["name"],"value":"plugin-dev"}
 {"path":["description"],"value":"Debug, publish and remove the PluginAgent's assigned plugin draft."}
-{"path":["instructions"],"value":"Use const dev = await api.Skills.open(\"plugin-dev\"). Close every draft handle before testing. Run await dev.pluginDebug({handler,event}) with the declared Action URL and fixture. For cards, read (await api.Skills.inspect(\"OpenUI\")).catalog with api.Library.openDB, store catalog, key root. Check rendered text and diagnostics via api.OpenUI.preview. After a change, rerun the affected fixture. Only when authorized, call dev.pluginPublish with the same handler and event and expectedResultJson set to JSON.stringify(debug.result). Check verification.ok and scope. pluginVerify repeats the isolated check. Verify the installed entry point separately. Uninstall keeps the draft."}
+{"path":["instructions"],"value":"Only the PluginAgent assigned to an active draft can use this Skill. Edit through api.Storage.getContainer(\"pluginDraft\"), keep the assigned package identity, and close every draft Asset before building. Debug outside the live deployment. Use api.OpenUI.preview for declared cards and read its catalog to find supported components. Publish or uninstall only when the user explicitly requests that operation."}
 {"store":"methods","options":{},"indexes":{}}
 {"key":"pluginDebug","value":{}}
 {"path":["name"],"value":"pluginDebug"}
 {"path":["description"],"value":"Validate the signed draft. Optionally call a declared Action URL in this draft's isolated environment with a fixture event."}
 {"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["usage"],"value":"Pass `{}` for a compile, signing and isolated load check. To invoke a fixture handler, supply its declared Action URL as `handler` and the event object as `event`; the host fills the URL and defaults the event name to `actions.invoke`. With no expected result, inspect the actual output first. Optionally pass exactly one of `expectedResult` (an actual JSON value) or `expectedResultJson` (serialized JSON) to compare structure, values and array order. The receipt is `{ok:true,result}`, with load details in `result` for a load-only check. It does not install a plugin. Pending draft handles, unsupported preview APIs, a mismatched project identity, compile errors, missing handlers, invalid JSON or mismatched results can fail.\n\nExample in Code Mode\n```js\nconst dev = await api.Skills.open(\"plugin-dev\");\nreturn await dev.pluginDebug({handler:draftReportAction, event:{arguments:{line:\" 已交班 \"}}});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -22,6 +23,7 @@
 {"path":["name"],"value":"pluginPublish"}
 {"path":["description"],"value":"Test and install the signed draft, then check the installed generation in isolation. A new deployment is scoped to this preset."}
 {"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["usage"],"value":"Pass the same fixture used for `pluginDebug`: optional declared `handler`, fixture `event`, and at most one of `expectedResult` or `expectedResultJson`. With no handler, the host checks that the package loads. Publication requires explicit user authorization. It signs and checks the draft, deploys the verified package and checks the installed generation with fresh isolated data. A new deployment is scoped to the current preset, while updates retain existing settings and scope. The response includes the deployment descriptor and `verification`. If the initial draft check fails, publication stops before installing. `verification.ok:false` means installation completed but the post-install check failed. Diagnose and retry verification separately instead of assuming a second publish is necessary. Use a fixture with the installed entry point as a separate functional check.\n\nExample in Code Mode\n```js\nconst dev = await api.Skills.open(\"plugin-dev\");\nreturn await dev.pluginPublish({handler:draftReportAction, event:{arguments:{line:\" 已交班 \"}}, expectedResultJson:JSON.stringify(debugReceipt.result)});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -34,12 +36,14 @@
 {"path":["name"],"value":"pluginUninstall"}
 {"path":["description"],"value":"Uninstall this project's deployment and retain its editable source."}
 {"path":["signature"],"value":"(args: Record<string, unknown>) => Promise<unknown>"}
+{"path":["usage"],"value":"Pass `{}`. The action targets only this PluginAgent's assigned deployment, using the saved package and signer identity. Use it only when the user authorizes removal. A successful receipt is `{removed:true,id}`. The editable draft and project conversation remain available. No ID parameter chooses some other plugin. A missing saved deployment or a mismatched or unavailable installation can fail. Do not use this as a substitute for correcting a debug or verification error.\n\nExample in Code Mode\n```js\nconst dev = await api.Skills.open(\"plugin-dev\");\nreturn await dev.pluginUninstall({});\n```"}
 {"path":["parameters"],"value":{"type":"object","properties":{}}}
 {"path":["returns"],"value":null}
 {"key":"pluginVerify","value":{}}
 {"path":["name"],"value":"pluginVerify"}
 {"path":["description"],"value":"Retest this project's installed generation in isolation, with a fixture or a load check. Leaves the live plugin and its data alone."}
 {"path":["signature"],"value":"(args: { \"handler\"?: string, \"event\"?: Record<string, unknown>, \"expectedResultJson\"?: string, \"expectedResult\"?: unknown }) => Promise<unknown>"}
+{"path":["usage"],"value":"Use this after an installation exists for the assigned project. Pass `{}` for a load check or a declared `handler` with a fixture `event`. To assert a value, provide exactly one of `expectedResult` or `expectedResultJson`. The host opens the current installed generation with preview-only, fresh data and returns `{ok:true,generation,result}`. This does not recompile the current draft, publish it, or use the installed plugin's live state. An absent deployment, changed installed generation, bad fixture, failed handler or wrong expected result can reject the check.\n\nExample in Code Mode\n```js\nconst dev = await api.Skills.open(\"plugin-dev\");\nreturn await dev.pluginVerify({handler:installedReportAction, event:{arguments:{line:\" 已交班 \"}}, expectedResult:{line:\"已交班\"}});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}
@@ -52,6 +56,7 @@
 {"path":["name"],"value":"preview"}
 {"path":["description"],"value":"Render this draft's declared card in the Android OpenUI renderer. Optionally run an Action hook with a fixture event first to seed the isolated state. Use up to six steps, each naming a visible control and an optional value for an input. Linking or replying captures a payload. Each call starts with fresh state."}
 {"path":["signature"],"value":"(args: { \"id\": string, \"handler\"?: string, \"event\"?: Record<string, unknown>, \"ensemble\"?: boolean, \"width\"?: number, \"dark\"?: boolean, \"screenshot\"?: boolean, \"viewport\"?: { \"x\": number, \"y\": number, \"width\": number, \"height\": number }, \"steps\"?: Array<{ \"control\": string, \"value\"?: string }> }) => Promise<JsonObject & { assetUrl?: AssetURL }>"}
+{"path":["usage"],"value":"Call `api.OpenUI.preview` from the assigned PluginAgent. Pass `id` for a declared card. Optionally run a declared `handler` with a fixture `event` first to seed the preview. The `ensemble` flag selects isolated ensemble rather than regular Chat context; `width` sets a 240–768 dp surface and `dark` selects the theme. Use at most six short `steps`, each with a visible `control` and optional text `value`. The renderer can capture link and reply payloads without executing them. `screenshot:true` requests a PNG; an optional integer `viewport` crops the screenshot in source bitmap pixels from its top-left origin. PNG capture requires both an available Android preview and a model accepting image input. The result includes rendering status, text or diagnostics, and can include step outcomes, handler output, screenshot information and a PNG `assetUrl`. Every call starts with fresh isolated state. An undeclared card, open draft handles, invalid steps, a failed handler or no renderer can prevent a successful preview. Inspect `available`, `rendered` and diagnostics before claiming success.\n\nExample in Code Mode\n```js\nreturn await api.OpenUI.preview({id:\"world-summary\", width:360, dark:true});\n```"}
 {"path":["parameters"],"value":{}}
 {"path":["parameters","type"],"value":"object"}
 {"path":["parameters","properties"],"value":{}}

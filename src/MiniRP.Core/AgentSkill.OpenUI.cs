@@ -9,7 +9,7 @@ internal sealed record CardReceipt(bool Shown, string Id);
     "chat", "env", "preset", "copilot", "plugin", "temporary")]
 internal interface IOpenUI
 {
-    [Action("Show a declared card using current authorized state. Inspect the exporting Skill for its cards.")]
+    [Action("Show a card by its exporting Skill name and card ID using the current authorized state. Activate the exporting Skill first. Returns shown and id; unknown cards or denied access fail. Example input: {\"skill\":\"ExampleSkill\",\"id\":\"status\"}.")]
     Task<CardReceipt> Show(CardSelection input, CancellationToken token);
 }
 

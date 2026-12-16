@@ -3,6 +3,11 @@ import type { ActionURL, AssetURL, AsyncIterable, CodeModeApi, MiniRPApi } from 
 declare const api: CodeModeApi;
 declare const plugin: MiniRPApi;
 declare const service: ActionURL;
+const workers = await api.Skills.open("subagents");
+const { id, run } = await workers.subagentSpawn({ template: "minirp://assets/minirp.base/agent-plugin", name: "Test", message: "Check the draft." });
+const report: string = (await workers.subagentWait({ id, run })).result;
+// @ts-expect-error a run alone cannot select a worker
+await workers.subagentWait({ run });
 const room = await api.Storage.getLibrary("chats", { chat: "current", before: 4, limit: 2 });
 const notes = await api.Storage.getLibrary("memory");
 const db = await api.Library.openDB(notes);

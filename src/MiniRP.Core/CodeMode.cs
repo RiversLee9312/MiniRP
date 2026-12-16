@@ -31,10 +31,14 @@ internal static class CodeMode
                 .Select(entry => $"get {entry.Id}() {{ return __clients.{entry.Id}; }},")), StringComparison.Ordinal));
     private const string Guidance = "Run JavaScript or erasable TypeScript in PsychoScript. Use top-level await. Only return sends a value back. console.log gives no result.";
     internal const string PromptMarker = "Code Mode is active by default. Skill API references are in documentation Libraries.";
-    internal const string Description = "PsychoScript runs JavaScript or erasable TypeScript. Use top-level await and return, console.log gives no result. " +
-        "Successful calls retain variables and functions automatically. No globalThis, Node or DOM. Close handles in the same call. " +
-        "Prefer api.Ripgrep.search and api.Ripgrep.replace for focused edits. reset clears variables only. " +
-        "See Execution environment, Find a Skill and read its API, and Handle failures in " + GuideUrl + ".";
+    internal const string Description = """
+        Run JavaScript or erasable TypeScript in PsychoScript.
+        - Search first with api.Ripgrep.search({asset,pattern,limit:5}). Choose exactly one source key: string, blob, asset or path. Return only relevant matches.
+        - Edit locally with api.Ripgrep.replace({asset,edits:[{find,replace}]}). A literal must match once unless all:true. For .library reuse the match store, key, pointer and version. Never edit SQLite bytes.
+        - Plugin SDK examples can use Text.read and Assets.read. In exec use Ripgrep for text or api.Assets.open(url) for a byte stream. Close it in finally.
+        - Use top-level return await for results. Await completion instead of polling. Reuse saved variables across exec calls and close handles within each call.
+        - No globalThis, Node or DOM. reset clears the code environment, not committed edits.
+        """ + "\nSee Execution environment, Find a Skill and read its API, and Handle failures in " + GuideUrl + ".";
 
     private static readonly Lazy<string> Guide = new(() => PluginRuntime.Resource("MiniRP.BasePlugin.codemode.guide"));
 
@@ -55,6 +59,7 @@ internal static class CodeMode
         {
             ["name"] = function.GetString("name"),
             ["description"] = function.GetString("description"),
+            ["usage"] = function["usage"]?.DeepClone(),
             ["signature"] = function.GetString("signature", $"(args: {TypeOf(schema)}) => Promise<{TypeOf(function["returns"])}>"),
             ["parameters"] = schema.DeepClone(), ["returns"] = function["returns"]?.DeepClone()
         };
@@ -112,7 +117,9 @@ internal static class CodeMode
         var isolate = WorkspaceIds.New();
         var run = WorkspaceIds.New();
         using var flows = new FlowSession(url => active?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."));
-        var token = ct;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = lifetime.Token;
+        var pending = new List<Task<JsonNode?>>();
         Task<JsonObject> Send(JsonObject request)
         {
             request["isolate"] = isolate;
@@ -178,11 +185,9 @@ internal static class CodeMode
                 var calls = response.GetArray("requests");
                 var reads = response.GetArray("flows");
                 var batch = flows.Register(reads);
-                var replies = new Task<JsonNode?>[calls.Count];
                 for (var index = 0; index < calls.Count; index++)
-                    replies[index] = Invoke(calls[index], index == calls.Count - 1);
-                foreach (var reply in await Task.WhenAll(replies)) batch.Add(reply);
-                await flows.Drain(batch, token);
+                    pending.Add(Invoke(calls[index], index == calls.Count - 1));
+                await flows.Drain(batch, token, pending);
                 if (batch.Count == 0) throw new InvalidOperationException("The script is waiting without an outstanding tool call.");
                 request = new() { ["action"] = "resume", ["replies"] = batch };
 
@@ -210,6 +215,12 @@ internal static class CodeMode
         finally
         {
             port.CloseScriptIsolate(isolate);
+            if (pending.Count != 0)
+            {
+                await lifetime.CancelAsync();
+                try { await Task.WhenAll(pending); }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            }
         }
     }
 }

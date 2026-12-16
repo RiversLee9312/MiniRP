@@ -17,6 +17,7 @@ internal sealed partial class PluginRuntime
         internal const string SubagentsSubagentList = "subagents.subagentList";
         internal const string SubagentsSubagentArchive = "subagents.subagentArchive";
         internal const string SubagentsSubagentResume = "subagents.subagentResume";
+        internal const string SubagentsSubagentWait = "subagents.subagentWait";
         internal const string ResearchRequest = "research.request";
         internal const string ResearchLocal = "research.local";
         internal const string ResearchNormalize = "research.normalize";
@@ -45,6 +46,7 @@ internal sealed partial class PluginRuntime
             { "storage.getContainer", ("storage", "getContainer") },
             { "storage.getLibrary", ("storage", "getLibrary") },
             { "workspace.shell", ("workspace", "shell") },
+            { "workspace.waitShell", ("workspace", "waitShell") },
             { "containerFS.getFile", ("containerFS", "getFile") },
             { "containerFS.getDirectory", ("containerFS", "getDirectory") },
             { "containerFS.entries", ("containerFS", "entries") },
@@ -84,9 +86,11 @@ internal sealed partial class PluginRuntime
             { "secrets.status", ("secrets", "status") },
             { "secrets.authorize", ("secrets", "authorize") },
             { "secrets.poll", ("secrets", "poll") },
+            { "secrets.waitForAuthorization", ("secrets", "waitForAuthorization") },
             { "secrets.refresh", ("secrets", "refresh") },
             { "secrets.request", ("secrets", "request") },
             { "secrets.revoke", ("secrets", "revoke") },
+            { "harness.waitForCommand", ("harness", "waitForCommand") },
             { "harness.getSessionInfo", ("harness", "getSessionInfo") },
             { "harness.createChat", ("harness", "createChat") },
             { "harness.createRoom", ("harness", "createRoom") },
@@ -109,6 +113,7 @@ internal sealed partial class PluginRuntime
             { "subagents.subagentList", ("subagents", "subagentList") },
             { "subagents.subagentArchive", ("subagents", "subagentArchive") },
             { "subagents.subagentResume", ("subagents", "subagentResume") },
+            { "subagents.subagentWait", ("subagents", "subagentWait") },
             { "research.request", ("research", "request") },
             { "research.local", ("research", "local") },
             { "research.normalize", ("research", "normalize") },
@@ -175,6 +180,7 @@ internal sealed partial class PluginRuntime
             [HostRoute.SubagentsSubagentList] = "subagents",
             [HostRoute.SubagentsSubagentArchive] = "subagents",
             [HostRoute.SubagentsSubagentResume] = "subagents",
+            [HostRoute.SubagentsSubagentWait] = "subagents",
         };
 
     private delegate Task<JsonNode?> HostHandler(HostActions host, JsonObject args, CancellationToken ct);

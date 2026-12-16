@@ -10,12 +10,22 @@
 
 ## Skills
 
-技能只宣告基本說明、重要提示和公開文件 Library 的 AssetURL。方法說明放在 TypeScript 的 JSDoc，範例放在文件庫。發佈時會在簽署副本的 methods 依方法名稱儲存說明、簽章、參數及傳回型別。
+<a id="skill-description"></a>
+
+預設啟用的 Skill 從第一次模型請求起，就會把 `description` 放入系統提示。可見但尚未啟用的 Skill 提供摘要，仍使用獨立工具 `activateSkill` 啟用，並從下一次模型請求起呼叫。
+
+在 `description` 用一句話說明使用時機。需要補充時，用簡短的項目符號寫清以下內容。
+
+- 主要呼叫流程，包括第一個 Action 和下一步。
+- 最容易誤解的行為，例如受理回執與實際完成的差別。
+- 會影響操作的關鍵限制，例如範圍、副作用或權限。必須記住的事項可在 `important` 強調。
+
+把公開文件 Library 的 AssetURL 填在 `documentation`，宿主會隨已啟用的 Skill 提供入口。逐一在文件 Library 說明各 Action 和 Hook 的簽章、參數、回傳值或事件資料，並提供使用範例。用 TypeScript JSDoc 撰寫成員說明，發佈時會產生 `methods` 記錄，Action 依名稱查閱，Hook 依 `event:<欄位名>` 查閱。
 
 ```json
 {
   "name": "reports",
-  "description": "Save a short report.",
+  "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
   "service": "minirp://actions/example.reports/reports",
@@ -23,15 +33,14 @@
 }
 ```
 
-啟用後，在下一次 exec 中按需讀取。
+在 Agent 的 Code Mode 中，使用 `activateSkill` 和 `{"names":["minirp://skills/example.reports/reports"]}`。下一次 `exec` 按需查閱。
 
 ```js
-const {documentation: url} = await api.Skills.inspect("reports-reports")
+const skill = "minirp://skills/example.reports/reports"
+const {documentation: url} = await api.Skills.inspect(skill)
 const db = await api.Library.openDB(url)
-const tx = db.transaction("methods")
-const method = await tx.store.get("report")
-await tx.done; await db.close()
-return method
+try { return await db.get("methods", "report") }
+finally { await db.close() }
 ```
 
 
@@ -85,7 +94,7 @@ if (status.authorized) {
 }
 ```
 
-[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
+[OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) · `api.Secrets.authorize({id})` → `{ verificationUri, userCode, interval, expiresIn }` → `await api.Secrets.waitForAuthorization({id})` → `{ authorized: true }` · `api.Secrets.poll({id})` → `{ authorized, interval? }` · [`api.Secrets.refresh({id})`](https://www.rfc-editor.org/rfc/rfc6749#section-6) · [`api.Secrets.revoke({id})`](https://www.rfc-editor.org/rfc/rfc7009)
 
 Base 的搜尋和網頁抓取設定使用同一儲存，以服務名作為金鑰 ID。Windows 使用目前使用者的 DPAPI，Android 使用 Android Keystore，Linux 使用使用者私有配置目錄中的金鑰加密。
 

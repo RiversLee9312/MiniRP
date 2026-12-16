@@ -8,6 +8,17 @@ Code Mode se ejecuta dentro de PsychoScript, sin DOM del navegador, globales de 
 
 Escribe el cuerpo de `exec` en JavaScript o TypeScript con tipos borrables. Usa `await` en el nivel superior para esperar promesas y `return` para devolver el resultado. Un script que solo llama a `console.log` no devuelve un valor aprovechable. Las anotaciones de tipo no validan las entradas. Reutiliza valores entre llamadas y cierra los recursos abiertos antes de terminar.
 
+Usa `return await` en el mismo `exec` y `Promise.all` para tareas independientes. Tras activar `subagents`, PresetAgent puede esperar una ejecución concreta con los campos `id` y `run` recibidos al inicio. Comprueba `status` y `result` sin consultar la lista en bucle.
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
+
 ## Encuentra un Skill y consulta su API
 
 Si la tarea y las funciones activas están claras, pasa a la operación. De lo contrario, usa uno de estos ejemplos en `exec`.

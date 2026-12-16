@@ -87,45 +87,70 @@ internal static partial class PluginSecrets
         var (owner, id, gate) = Slot(package, args);
         if (args.Any(field => field.Key != "id" && !(method == "request" && field.Key == "body")))
             throw new ArgumentException("Unexpected credential arguments.");
-        await gate.WaitAsync(ct);
-        try
+        string? authorization = null;
+        var time = clock ?? TimeProvider.System;
+        while (true)
         {
-            var stored = (await Call(port, owner, "get", id, null, ct)).GetString("value");
-            var record = stored.Length == 0 ? new JsonObject() : JsonValues.ParseObject(stored);
-            var oauth = record.GetObject("oauth");
-            var now = (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
-            var valid = record.GetString("access").Length > 0 && (!record.ContainsKey("expires") ||
-                record["expires"]!.GetValue<long>() > now);
-            if (method == "status") return new JsonObject { ["configured"] = stored.Length > 0, ["authorized"] = valid };
-            if (stored.Length == 0) throw new InvalidOperationException("Configure this credential in the host.");
-            if (method == "revoke")
-            {
-                if (oauth.Count > 0)
-                    foreach (var key in new[] { "refresh", "access" })
-                        if (record.GetString(key).Length > 0)
-                        {
-                            var result = await Form(port, package, oauth, "revoke", new()
-                            {
-                                ["token"] = record.GetString(key), ["token_type_hint"] = key + "_token"
-                            }, ct);
-                            if (result.GetInt32("status") != 200) throw new InvalidOperationException("Revocation failed.");
-                        }
-                await Call(port, owner, "delete", id, null, ct);
-                return null;
-            }
-            if (method == "request")
-            {
-                if (!valid) throw new InvalidOperationException("Authorize or refresh this credential.");
-                return await Request(port, package, record, args, ct);
-            }
-            if (oauth.Count == 0) throw new InvalidOperationException("OAuth is unavailable.");
-            var response = await OAuth(port, package, method, record, oauth, now, ct);
-            await Call(port, owner, "set", id, JsonValues.Serialize(record), ct);
-            return response;
+            var result = await Step();
+            if (method != "waitForAuthorization" || result.GetBoolean("authorized")) return result;
+            // Release the slot between requests so another invocation can revoke or replace it.
+            await Task.Delay(TimeSpan.FromSeconds(result.GetInt32("interval")), time, ct);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception) { throw new InvalidOperationException("Credential operation failed. Check authorization and the configured endpoint."); }
-        finally { gate.Release(); }
+
+        async Task<JsonNode?> Step()
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var stored = (await Call(port, owner, "get", id, null, ct)).GetString("value");
+                var record = stored.Length == 0 ? new JsonObject() : JsonValues.ParseObject(stored);
+                var oauth = record.GetObject("oauth");
+                var now = time.GetUtcNow().ToUnixTimeSeconds();
+                var valid = record.GetString("access").Length > 0 && (!record.ContainsKey("expires") ||
+                    record["expires"]!.GetValue<long>() > now);
+                if (method == "status") return new JsonObject { ["configured"] = stored.Length > 0, ["authorized"] = valid };
+                if (stored.Length == 0) throw new InvalidOperationException("Configure this credential in the host.");
+                if (method == "revoke")
+                {
+                    if (oauth.Count > 0)
+                        foreach (var key in new[] { "refresh", "access" })
+                            if (record.GetString(key).Length > 0)
+                            {
+                                var result = await Form(port, package, oauth, "revoke", new()
+                                {
+                                    ["token"] = record.GetString(key), ["token_type_hint"] = key + "_token"
+                                }, ct);
+                                if (result.GetInt32("status") != 200) throw new InvalidOperationException("Revocation failed.");
+                            }
+                    await Call(port, owner, "delete", id, null, ct);
+                    return null;
+                }
+                if (method == "request")
+                {
+                    if (!valid) throw new InvalidOperationException("Authorize or refresh this credential.");
+                    return await Request(port, package, record, args, ct);
+                }
+                if (oauth.Count == 0) throw new InvalidOperationException("OAuth is unavailable.");
+                var wait = method == "waitForAuthorization";
+                if (wait)
+                {
+                    record["authorizationId"] ??= WorkspaceIds.New();
+                    var current = record.GetString("authorizationId");
+                    authorization ??= current;
+                    if (current != authorization) throw new InvalidOperationException("Authorization changed.");
+                    if (valid) return new JsonObject { ["authorized"] = true };
+                }
+                var response = await OAuth(port, package, wait ? "poll" : method, record, oauth, now, ct);
+                if (wait && !response.GetBoolean("authorized"))
+                    response["interval"] = (int)Math.Clamp(record["next"]!.GetValue<long>() - now, 1,
+                        Math.Clamp(record["deadline"]!.GetValue<long>() - now, 1, 86400));
+                await Call(port, owner, "set", id, JsonValues.Serialize(record), ct);
+                return response;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { throw new InvalidOperationException("Credential operation failed. Check authorization and the configured endpoint."); }
+            finally { gate.Release(); }
+        }
     }
 
     // The user chooses the trusted resource. Guard against accidental echoes

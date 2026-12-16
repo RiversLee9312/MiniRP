@@ -198,7 +198,7 @@ public sealed partial class Engine
         else if (role == "env" && ensemble is { } hub)
         {
             yield return hub.WorldSkill((conversation, message) => PostEnsembleMessage(conversation, message), EnsembleChatsChanged,
-                (member, enable, message) => Volatile.Read(ref roomActivity)?.RequestLifecycle(member, enable, message)
+                (member, enable, message, wait, token) => Volatile.Read(ref roomActivity)?.RequestLifecycle(member, enable, message, wait, token)
                     ?? throw new InvalidOperationException("The character's room worker is unavailable."));
             yield return hub.CharacterSkill("EnvAgent", "", (chat, message) => PostEnsembleMessage(chat, message),
                 SendRoomAgentMessage, environment: true);

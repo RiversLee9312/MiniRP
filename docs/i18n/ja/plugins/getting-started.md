@@ -29,7 +29,7 @@
    return {files,manifest}
    ```
 
-3. **サービスを書く。** `index.ts` にインターフェースを宣言し、各メソッドに JSDoc を記述して実装を登録します。
+3. **サービスを書く。** `index.ts` にインターフェースを宣言し、各メソッドに JSDoc を記述して実装を登録します。 マニフェストの概要は[Skill の説明の書き方](skills-settings.md#skill-description)を参照してください。
 
    ```ts
    interface Reports {
@@ -108,6 +108,19 @@
 ## プリセット内で開発を委任する
 
 PresetAgent は `subagents` の `subagentSpawn` で子 Agent を作成します。`template` には SQLite Library テンプレートの Asset URL が必要です。組み込み Agent も同じテンプレート形式を使います。権限はロールで決まり、名前や指示では拡大できません。Copilot のロールは `copilot` です。プラグインパッケージが公開する `application/vnd.sqlite3` の Asset を `agentTemplates` に宣言し、`template/root` に `role`、`name`、`instructions` を置きます。開発用の組み込みテンプレートは `minirp://assets/minirp.base/agent-plugin` です。
+
+時間のかかるすべての操作に、最終結果を待てる Promise を用意します。原則として完了時に解決し、失敗やキャンセル時に拒否します。バックグラウンド処理で開始通知を先に返す場合は、タスク ID で待機するメソッドも提供します。キャンセル、再度の待機、完了済みの場合の動作を明記します。進捗 Hook は経過の表示に使い、エージェントにポーリングを求めないでください。
+
+同じ `exec` 内で `return await` を使います。独立した処理は `Promise.all` でまとめて待てます。PresetAgent は `subagents` を有効にした後、開始時の `id` と `run` で特定の実行を待てます。一覧を繰り返し取得せず、戻り値の `status` と `result` を確認します。
+
+```js
+const workers = await api.Skills.open("subagents")
+const { id, run } = await workers.subagentSpawn({
+  template: "minirp://assets/minirp.base/agent-plugin",
+  name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
+})
+return await workers.subagentWait({ id, run })
+```
 
 PresetAgent は `api.Storage.getContainer("preset")` でプリセットコンテナーを開きます。`catalog.library` の `catalog/root` で候補を確認し、選んだ URL を `preset.library` の `preset/root` にある `agentTemplates[role]` に書き込みます。`templates/<role>.library` の `template/root` を編集すると、ホストは現在のプリセットにコピーを保存します。両 Agent は `library` の `api.Storage.getLibrary("manual")` を利用します。完了報告は親 Agent の Inbox に届きます。
 
