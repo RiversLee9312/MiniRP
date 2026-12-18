@@ -2,6 +2,7 @@ package com.minirp.app.core
 
 import android.content.Context
 import android.os.SystemClock
+import com.minirp.app.data.AssetUrl
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
@@ -37,7 +38,7 @@ internal class AssetCommandHost(context: Context, private val workspace: File) {
                 val prefix = if (media) "MINIRP_MEDIA" else "MINIRP_CURL"
                 repeat(files.length()) { index ->
                     val file = files.getJSONObject(index)
-                    env["${prefix}_URL_$index"] = file.getString("url")
+                    env["${prefix}_URL_$index"] = requireNotNull(AssetUrl.read(file.optJSONObject("url"))).href
                     if (media) env["MINIRP_MEDIA_SEQUENCE_$index"] = file.optString("sequence")
                     env["${prefix}_FILE_$index"] = file.getString("name")
                     env["${prefix}_WRITE_$index"] = if (file.getBoolean("write")) "1" else "0"

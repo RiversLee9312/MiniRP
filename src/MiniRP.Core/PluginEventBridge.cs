@@ -20,6 +20,7 @@ internal sealed class PluginEventBridge(PluginRuntime plugins, Func<string> curr
             "turn_start" => "turn.started", "delta" when item.GetString("type") == "content" => "turn.delta",
             "turn_end" => "turn.finished", "cancelled" => "turn.cancelled",
             "tool_start" => "tool.started", "tool_end" => "tool.finished", "compacted" => "context.compacted",
+            "skill_activated" => "skill.activated",
             "world_changed" => "world.changed", "preset_config" => "preset.changed", "home" => "chat.changed",
             _ => ""
         };

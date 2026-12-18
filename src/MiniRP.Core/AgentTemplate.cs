@@ -72,13 +72,14 @@ internal sealed record AgentTemplate
         assets[edited.Url] = edited.Document();
         var roles = config.GetObject("agentTemplates");
         if (roles.Parent is null) config["agentTemplates"] = roles;
-        roles[edited.Role] = edited.Url;
+        roles[edited.Role] = AssetUrlValue.Write(edited.Url);
         return edited;
     }
 
     // Persist customizations in the preset document so branches, exports and imports carry their template Assets.
     internal static void Migrate(JsonObject config)
     {
+        PresetLibrary.NormalizeUrls(config);
         var references = config.GetObject("agentTemplates");
         var assets = config.GetObject("agentTemplateAssets");
         // A preset imported under a new UUID owns its own copies of the embedded template Assets.
@@ -90,20 +91,20 @@ internal sealed record AgentTemplate
             var target = Preset + "agent-" + config.GetString("id").Replace("-", "") + suffix[32..];
             if (target == old) continue;
             assets.Remove(old);
-            entry["url"] = target;
+            entry["url"] = AssetUrlValue.Write(target);
             assets[target] = entry;
-            foreach (var key in references.Where(item => JsonValues.GetText(item.Value) == old).Select(item => item.Key).ToArray())
-                references[key] = target;
+            foreach (var key in references.Where(item => PresetLibrary.AssetReference(references, item.Key) == old).Select(item => item.Key).ToArray())
+                references[key] = AssetUrlValue.Write(target);
         }
         foreach (var role in Roles)
         {
-            if (!references.ContainsKey(role)) references[role] = BaseUrl(role);
+            if (!references.ContainsKey(role)) references[role] = AssetUrlValue.Write(BaseUrl(role));
             if (config[role + "_agent"] is not JsonObject legacy || !legacy.Remove("system_prompt", out var value)) continue;
             var prompt = JsonValues.GetText(value);
-            if (prompt.Length == 0) { references[role] = BaseUrl(role); continue; }
+            if (prompt.Length == 0) { references[role] = AssetUrlValue.Write(BaseUrl(role)); continue; }
             var url = PresetUrl(config, role);
             assets[url] = (BuiltIn(role) with { Url = url, Instructions = prompt }).Document();
-            references[role] = url;
+            references[role] = AssetUrlValue.Write(url);
         }
         if (references.Parent is null) config["agentTemplates"] = references;
         if (assets.Count > 0 && assets.Parent is null) config["agentTemplateAssets"] = assets;
@@ -115,11 +116,11 @@ internal sealed record AgentTemplate
         return new("application/vnd.sqlite3", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct), Name: document.GetString("role") + ".library");
     }
 
-    internal JsonObject Document() => new() { ["url"] = Url, ["role"] = Role, ["name"] = Name, ["instructions"] = Instructions };
+    internal JsonObject Document() => new() { ["url"] = AssetUrlValue.Write(Url), ["role"] = Role, ["name"] = Name, ["instructions"] = Instructions };
 
     internal static async Task<AgentTemplate> Assigned(string role, Workspace world, JsonObject config, PluginRuntime? plugins, CancellationToken ct)
     {
-        var url = config.GetObject("agentTemplates").GetString(role, BaseUrl(role));
+        var url = PresetLibrary.AssetReference(config.GetObject("agentTemplates"), role, BaseUrl(role));
         try
         {
             var selected = await Resolve(url, world, config, plugins, ct);

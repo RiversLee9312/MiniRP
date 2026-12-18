@@ -29,11 +29,16 @@ internal sealed partial class LibraryDb : IDisposable
         }
         catch { library.Dispose(); throw; }
     }
-    private HashSet<string>? scope;
-    private bool writing;
-    internal bool IsWriting => scope is not null && writing;
-    private bool upgrading;
-    private int target;
+    private abstract record Transaction
+    {
+        internal long? StartChanges { get; init; }
+        internal sealed record Data(HashSet<string> Stores, bool Writable) : Transaction;
+        internal sealed record Schema(int Version) : Transaction;
+        internal bool CanWrite => this is not Data { Writable: false };
+    }
+
+    private Transaction? transaction;
+    internal bool IsWriting => transaction?.CanWrite == true;
     internal int Version => int.Parse(db.Query("PRAGMA user_version").Single()["user_version"]);
 
     internal LibraryDb(string file, bool writable) : this(writable ? MemoryDb.OpenScratch(file) : MemoryDb.ReadOnly(file), writable) { }
@@ -166,29 +171,84 @@ internal sealed partial class LibraryDb : IDisposable
         }
         foreach (var row in db.Query("SELECT store,name,options FROM indexes ORDER BY store,name"))
             stores[row["store"]]!["indexes"]![row["name"]] = JsonNode.Parse(row["options"]);
-        return new() { ["version"] = Version, ["stores"] = stores };
+        return new() { ["version"] = transaction is Transaction.Schema schema ? schema.Version : Version, ["stores"] = stores };
     }
 
-    internal void Begin(IEnumerable<string> stores, string mode, int version = 0)
+    internal sealed class Scope(string mode)
     {
-        if (scope is not null) throw new InvalidOperationException("A transaction is already active.");
-        var names = stores.ToHashSet(StringComparer.Ordinal);
-        if (mode is not ("readonly" or "readwrite" or "versionchange")) throw new ArgumentException("Invalid transaction mode.");
-        if (!writable && mode != "readonly") throw new UnauthorizedAccessException("This library is read-only.");
-        upgrading = mode == "versionchange";
-        if (upgrading && version <= Version) throw new ArgumentException("The new version must be greater.");
-        if (!upgrading && (names.Count == 0 || names.Any(n => !HasStore(n)))) throw new ArgumentException("Unknown object store.");
-        writing = mode != "readonly";
-        db.Execute(writing ? "BEGIN IMMEDIATE" : "BEGIN");
-        target = version;
-        scope = names;
-        try { session?.Begin(writing, upgrading); }
+        private enum Phase { Opening, Active, Ended }
+        private Phase phase;
+
+        internal string Id { get; } = WorkspaceIds.New();
+        internal string Mode { get; } = mode;
+        internal bool IsActive => phase == Phase.Active;
+        internal void Require(string method)
+        {
+            if (method is "close" or "abort") return;
+            if (method == "begin" ? phase != Phase.Opening : phase != Phase.Active)
+                throw new InvalidOperationException("The Library scope cannot accept this operation.");
+        }
+        internal void Start() => phase = Phase.Active;
+        internal void End() => phase = Phase.Ended;
+    }
+
+    internal Scope? Invocation { get; set; }
+    internal string? InvocationScope => Invocation?.Id;
+    internal string? InvocationMode => Invocation?.Mode;
+
+    internal JsonObject DescribeInvocation(string mode)
+    {
+        var schema = Schema();
+        if (mode.Length != 0)
+        {
+            if (mode is not ("readonly" or "readwrite")) throw new ArgumentException("Expected a Library read or edit scope.");
+            Invocation = new(mode);
+            schema["scopeId"] = InvocationScope;
+        }
+        return schema;
+    }
+
+    internal void RequireInvocation(JsonObject args, string method)
+    {
+        if ((InvocationScope ?? "") != args.GetString("scopeId"))
+            throw new UnauthorizedAccessException("The Library scope is closed or belongs to another Execution.");
+        Invocation?.Require(method);
+    }
+
+    internal void Begin(IEnumerable<string> stores, string mode, int version = 0, bool allowEmpty = false)
+    {
+        if (transaction is not null) throw new InvalidOperationException("A transaction is already active.");
+        Transaction pending = mode switch
+        {
+            "readonly" or "readwrite" => new Transaction.Data(stores.ToHashSet(StringComparer.Ordinal), mode == "readwrite"),
+            "versionchange" => new Transaction.Schema(version),
+            _ => throw new ArgumentException("Invalid transaction mode.")
+        };
+        if (!writable && pending.CanWrite) throw new UnauthorizedAccessException("This library is read-only.");
+        if (pending is Transaction.Schema schema)
+        {
+            if (schema.Version <= Version) throw new ArgumentException("The new version must be greater.");
+        }
+        else if (pending is Transaction.Data data && (!allowEmpty && data.Stores.Count == 0 || data.Stores.Any(n => !HasStore(n))))
+            throw new ArgumentException("Unknown object store.");
+        db.Execute(pending.CanWrite ? "BEGIN IMMEDIATE" : "BEGIN");
+        transaction = pending with { StartChanges = pending.CanWrite ? ChangeCount() : null };
+        try { session?.Begin(pending.CanWrite, pending is Transaction.Schema); }
         catch { Abort(); throw; }
+    }
+
+    internal void Upgrade(int version)
+    {
+        if (transaction is not { CanWrite: true } active || session is not null)
+            throw new UnauthorizedAccessException("Schema changes require a writable file-backed Library transaction.");
+        if (version <= (active is Transaction.Schema schema ? schema.Version : Version))
+            throw new ArgumentException("The new schema version must be greater.");
+        transaction = new Transaction.Schema(version) { StartChanges = active.StartChanges };
     }
 
     internal void Commit()
     {
-        if (scope is null) throw new InvalidOperationException("No active transaction.");
+        if (transaction is not { } active) throw new InvalidOperationException("No active transaction.");
         if (session is not null)
         {
             // Only the changed public notes go back to the owner. The sort and
@@ -197,22 +257,25 @@ internal sealed partial class LibraryDb : IDisposable
             finally { Abort(); }
             return;
         }
-        if (upgrading) db.Execute($"PRAGMA user_version={target}");
+        if (active is Transaction.Schema schema) db.Execute($"PRAGMA user_version={schema.Version}");
+        var revision = RecordObservation(active);
         db.Execute("COMMIT");
-        scope = null;
+        transaction = null;
+        if (revision is not null) observedCommit!(revision);
     }
 
     internal void Abort()
     {
-        if (scope is null) return;
+        if (transaction is null) return;
         try { db.Execute("ROLLBACK"); }
-        finally { scope = null; session?.Dispose(); }
+        finally { transaction = null; session?.Dispose(); }
     }
 
     private bool HasStore(string store) => db.Query("SELECT 1 FROM stores WHERE name=?", store).Count != 0;
     private void Require(string store, bool write = false, bool schema = false)
     {
-        if (scope is null || write && !writing || schema && !upgrading || !upgrading && !scope.Contains(store))
+        if (transaction is not { } active || write && !active.CanWrite ||
+            active is Transaction.Data data && (schema || !data.Stores.Contains(store)))
             throw new UnauthorizedAccessException("Operation outside transaction scope.");
         if (store.Length is 0 or > 200 || store.Contains('\0')) throw new ArgumentException("Invalid store name.");
     }
@@ -255,6 +318,12 @@ internal sealed partial class LibraryDb : IDisposable
     private static string Key(JsonNode? key)
     {
         if (key is JsonArray array) return "A" + string.Concat(array.Select(item => Key(item) + "!"));
+        if (key is JsonObject address && address["type"] is JsonValue discriminator &&
+            discriminator.TryGetValue<string>(out var kind) && SkillUrlValue.IsKind(kind))
+        {
+            var href = SkillUrlValue.Read(address, kind);
+            return "U" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(kind + "\0" + href));
+        }
         if (key?.GetValueKind() == JsonValueKind.String)
             return "S" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(key.GetValue<string>()));
         if (key?.GetValueKind() == JsonValueKind.Number && double.TryParse(key.ToString(),
@@ -263,7 +332,7 @@ internal sealed partial class LibraryDb : IDisposable
             var bits = BitConverter.DoubleToUInt64Bits(number == 0 ? 0 : number);
             return "0" + (number < 0 ? ~bits : bits ^ (1UL << 63)).ToString("X16");
         }
-        throw new ArgumentException("A key must be a finite number, string or array of keys.");
+        throw new ArgumentException("A key must be a finite number, string, URL object or array of keys.");
     }
 
     internal JsonNode? Get(string store, JsonNode key)

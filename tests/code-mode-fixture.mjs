@@ -15,15 +15,11 @@ export function codeCall(active, name, args, id) {
 export function libraryScript(store, operation, write = true) {
   return `
     const url = await api.Storage.getLibrary("${store}");
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("${store}", "${write ? "readwrite" : "readonly"}");
-      const doc = await tx.store.get("root");
-      ${operation}
-      ${write ? "await tx.store.put(doc,'root');" : ""}
-      await tx.done;
-      return ${write ? "{updated:true}" : "doc.chats"};
-    } finally { await db.close(); }
+    await using db = await api.Library.${write ? "transform" : "read"}(url);
+    const doc = await db.get("${store}", "root");
+    ${operation}
+    ${write ? `await db.put("${store}", doc, "root"); await db.finish();` : ""}
+    return ${write ? "{updated:true}" : "doc.chats"};
   `;
 }
 

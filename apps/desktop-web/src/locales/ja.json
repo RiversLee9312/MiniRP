@@ -1,6 +1,6 @@
 {
   "untitled_preset": "無題のプリセット",
-  "branch_title": "分岐 · %1$s",
+  "branch_title": "%1$sからの分岐",
   "chat_search_failed": "チャットを検索できませんでした。",
   "import_room": "チャットをインポート",
   "import_room_detail": "チャットのアーカイブには、ルームまたは会話が1件と、そのデータが含まれます。",

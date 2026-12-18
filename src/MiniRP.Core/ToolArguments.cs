@@ -40,16 +40,16 @@ internal static class ToolArguments
             throw Invalid(path, type);
         if (schema["const"] is { } literal && !JsonNode.DeepEquals(literal, value))
             throw Invalid(path, literal.ToJsonString());
-        if (schema.GetString("format") is "asset-url" or "path-url" or "container-url" && value is JsonValue url)
+        if (schema.GetString("format") == "typed-url")
         {
-            var format = schema.GetString("format");
-            var host = format switch { "asset-url" => "assets", "path-url" => "files", _ => "containers" };
-            var text = JsonValues.GetText(url);
-            var route = PluginUrls.Route(text, host);
-            if (route.Length == 0 || text.Any(char.IsWhiteSpace) || text.Any(char.IsControl) ||
-                (host == "assets" ? route.IndexOf('/') <= 0 || route.EndsWith('/') : !text.StartsWith("minirp://", StringComparison.Ordinal)))
-                throw Invalid(path, format);
+            var kind = schema.GetString("kind");
+            try { _ = SkillUrlValue.Read(value, kind); }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or UriFormatException)
+            { throw Invalid(path, "a canonical " + kind + " URL object"); }
+            return;
         }
+        if (schema.GetString("format") is "asset-url" or "path-url" or "container-url")
+            throw Invalid(path, "a declared structured URL type");
 
         if (value is JsonObject fields)
         {

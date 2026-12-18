@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Preconfiguració sense títol",
-  "branch_title": "Branca · %1$s",
+  "branch_title": "Branca de %1$s",
   "chat_search_failed": "No s’ha pogut fer la cerca als xats.",
   "import_room": "Importa el xat",
   "import_room_detail": "Un arxiu de xat inclou una sala o una conversa i les seves dades.",

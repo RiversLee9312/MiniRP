@@ -131,7 +131,9 @@ export async function verifyEnsembleNavigation(page, settings, presetSession, co
   assert.deepEqual(openings.slice().sort(), ["Ada", "Bryn"]);
   const roomToolbar = page.locator(".toolbar-actions");
   const roomMore = roomToolbar.getByRole("button", { name: "More options", exact: true });
-  assert.equal(await roomToolbar.locator(":scope > button:visible").count(), 3);
+  const roomActions = roomToolbar.locator(":scope > button:visible");
+  await roomActions.nth(2).waitFor();
+  assert.equal(await roomActions.count(), 3);
   await verifyDetails(page, "room");
   await roomMore.click();
   await page.getByRole("menuitem", { name: "Share room", exact: true }).click();

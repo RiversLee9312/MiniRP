@@ -19,16 +19,13 @@ public sealed class RipgrepPolicyTests
                 opens++;
                 return Task.FromResult(new AgentLibraryBridge.Resource([], ReadOnlyPath: path));
             });
-            var args = new JsonObject { ["url"] = "minirp://assets/local/notes", ["stores"] = new JsonArray("notes"),
-                ["mode"] = "readonly", ["store"] = "notes", ["key"] = "root" };
-            await bridge.Call("open", args, default);
-            await bridge.Call("begin", args, default);
+            var opened = new LibraryProjectionFixture.Invocation(bridge, "minirp://assets/local/notes");
+            await opened.Start("readonly", "notes");
             foreach (var method in new[] { "embed", "openDB", "transaction", "getLibrary" })
-                await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => bridge.Call(method, args, default));
-            Assert.AreEqual("saved", (await bridge.Call("get", args, default)).GetString("label"));
-            await bridge.Call("commit", args, default);
-            await bridge.Call("close", args, default);
-            Assert.AreEqual(1, opens);
+                await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => opened.Call(method));
+            Assert.AreEqual("saved", (await opened.Call("get", new() { ["store"] = "notes", ["key"] = "root" })).GetString("label"));
+            await opened.Finish();
+            Assert.AreEqual(2, opens);
         }
         finally { root.Delete(true); }
     }

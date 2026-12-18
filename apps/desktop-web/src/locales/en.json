@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Untitled preset",
-  "branch_title": "Branch · %1$s",
+  "branch_title": "Branch of %1$s",
   "chat_search_failed": "Could not search chats.",
   "import_room": "Import chat",
   "import_room_detail": "A chat archive includes one room or conversation and its data.",

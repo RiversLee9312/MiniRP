@@ -1,16 +1,16 @@
 namespace MiniRP.Core;
 
 internal sealed record BrowserEmpty();
-internal sealed record BrowserAddress(string Url);
+internal sealed record BrowserAddress(WebURL Url);
 internal sealed record BrowserElement(string Ref);
 internal sealed record BrowserText(string Ref, string Text, bool? Submit);
 internal sealed record BrowserKey(string Key);
 internal sealed record BrowserDirection(string Direction);
 internal sealed record BrowserDelay(int? Seconds);
-internal sealed record BrowserSnapshot(string Snapshot, string? Url, string? Title);
-internal sealed record CaptureReference(string Title, string Url, string ContentKey, string RawAsset, int Revision, int TotalChars, string Preview);
+internal sealed record BrowserSnapshot(string Snapshot, WebURL? Url, string? Title);
+internal sealed record CaptureReference(string Title, WebURL Url, string ContentKey, AssetURL RawAsset, int Revision, int TotalChars, string Preview);
 internal sealed record BrowserDocument(string? ContentKey, string? Summary, bool? Complete);
-internal sealed record BrowserResult(string Url, string Title, string? Snippet);
+internal sealed record BrowserResult(WebURL Url, string Title, string? Snippet);
 internal sealed record BrowserResults(BrowserResult[] Results);
 internal sealed record FailureReceipt(bool Failed);
 

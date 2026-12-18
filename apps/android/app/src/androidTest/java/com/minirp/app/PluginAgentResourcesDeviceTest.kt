@@ -49,8 +49,8 @@ class PluginAgentResourcesDeviceTest {
                     "interview" to false, "name" to "Shared resource fixture")).getString("preset")
                 core.send(obj(
                     "op" to "configure",
-                    "provider" to obj("url" to server.url("/v1").toString(), "model" to "fixture"),
-                    "settings" to obj("search_key" to "test", "search_url" to server.url("/").toString()),
+                    "provider" to obj("url" to obj("type" to "web", "href" to server.url("/v1").toString()), "model" to "fixture"),
+                    "settings" to obj("search_key" to "test", "search_url" to obj("type" to "web", "href" to server.url("/").toString())),
                 ))
                 core.send(obj("op" to "message", "agent" to "preset", "preset" to preset,
                     "text" to "Delegate a task using the shared preset resources."))
@@ -116,7 +116,7 @@ class PluginAgentResourcesDeviceTest {
                     val delta = when {
                         result == null -> obj("content" to "Waiting for the tool result.")
                         prompt.startsWith("You are PluginAgent") -> worker(result, history)
-                        prompt.startsWith("You are PresetAgent") -> parent(result, history)
+                        prompt.startsWith("You are PresetAgent") -> parent(result)
                         prompt.startsWith("You are BrowserAgent") -> browser(result)
                         else -> error("Unexpected model prompt")
                     }
@@ -130,14 +130,8 @@ class PluginAgentResourcesDeviceTest {
             MockResponse.Builder().code(500).body("Unexpected shared resource operation.").build()
         }
 
-        private fun parent(result: String, history: List<JSONObject>): JSONObject {
-            val round = parentRound.get()
-            if (round == 4 || round == 5) {
-                val output = JSONObject(result)
-                if (output.optString("status") == "pending") return pollShell(output.getString("id"))
-            }
-            return when (parentRound.getAndIncrement()) {
-                0 -> tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+        private fun parent(result: String): JSONObject = when (parentRound.getAndIncrement()) {
+                0 -> tools("activateSkill", "names" to JSONArray().put("Assets").put("Workspace"))
                 1 -> tools("exec", "code" to """
                     const root = await api.Storage.getContainer("workspace");
                     const file = await api.ContainerFS.getFile(root, "parent.txt", {create:true,mime:"text/plain"});
@@ -148,7 +142,7 @@ class PluginAgentResourcesDeviceTest {
                 """.trimIndent())
                 2 -> {
                     parentAsset = JSONObject(result).getString("path")
-                    tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+                    tools("activateSkill", "names" to JSONArray().put("Assets").put("Workspace"))
                 }
                 3 -> shellProbe("printf 'Parent guest file' > parent-guest.txt && printf '%09000d' 0 && printf tail")
                 4 -> {
@@ -166,16 +160,22 @@ class PluginAgentResourcesDeviceTest {
                     assertEquals(result, 1_048_583, output.getInt("bytes"))
                     assertTrue(result, output.getBoolean("truncated"))
                     assertFalse(result, output.getBoolean("wrapped"))
-                    tools("activateSkill", "name" to "subagents")
+                    tools("activateSkill", "name" to "Subagents")
                 }
-                6 -> tools("subagentSpawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
-                7 -> obj("content" to "Waiting for the worker report.")
+                6 -> tools("subagentSpawn", "template" to obj("type" to "asset", "href" to "minirp://assets/minirp.base/agent-plugin"),
+                    "name" to "Resource worker", "message" to "Read $parentAsset and the guest file.")
+                7 -> tools("exec", "code" to """
+                    const agent = await api.Skills.open("Subagents");
+                    for await (const report of agent.watchRun({run:${JSONObject.quote(JSONObject(result).getString("run"))}})) {
+                        if (report.status !== "running") return report;
+                    }
+                    throw Error("The worker stream ended without a report.");
+                """.trimIndent())
                 8 -> {
-                    val report = history.last { it.optString("content").startsWith("Agent run completed.") }
-                    val worker = JSONObject(report.getString("content").substringAfter('\n'))
+                    val worker = JSONObject(result)
                     assertEquals(result, "finished", worker.getString("status"))
                     assertTrue(result, worker.getString("result").contains("$curlAsset $pageAsset"))
-                    tools("activateSkill", "name" to "assets")
+                    tools("activateSkill", "name" to "Assets")
                 }
                 9 -> tools("exec", "code" to CodeModeFixture.searchBytes(curlAsset, "Curl download".encodeToByteArray().map { it.toInt() and 255 }).getString("code"))
                 10 -> {
@@ -191,25 +191,13 @@ class PluginAgentResourcesDeviceTest {
                     obj("content" to "Shared preset resources verified.")
                 }
                 else -> error("Unexpected parent request")
-            }
         }
 
         private fun shellProbe(command: String) =
             projectShellResult("const result = await api.Workspace.shell({command: ${JSONObject.quote(command)}});")
 
-        private fun pollShell(id: String): JSONObject {
-            Thread.sleep(250)
-            return projectShellResult("""
-                const job = await api.Communications.outboxStatus({id: ${JSONObject.quote(id)}});
-                if (job.status === "running") return {status: "pending", id: job.id};
-                if (job.status !== "completed") throw Error(job.result);
-                const result = JSON.parse(job.result);
-            """.trimIndent())
-        }
-
         private fun projectShellResult(load: String) = tools("exec", "code" to """
             $load
-            if (result.status === "pending") return {status: "pending", id: result.id};
             return {exit_code: result.exitCode, length: result.output?.length, complete: result.output?.endsWith("tail"),
                 wrapped: Object.hasOwn(result, "assetUrl"), truncated: result.outputTruncated, bytes: result.outputBytes,
                 fields: Object.keys(result)};
@@ -218,7 +206,7 @@ class PluginAgentResourcesDeviceTest {
         private fun worker(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
             0 -> {
                 assertTrue(history.any { it.optString("content").contains(parentAsset) })
-                tools("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+                tools("activateSkill", "names" to JSONArray().put("Assets").put("Workspace"))
             }
             1 -> tools("exec", "code" to """
                 const root = await api.Storage.getContainer("workspace");
@@ -239,28 +227,28 @@ class PluginAgentResourcesDeviceTest {
             5 -> {
                 val curl = JSONObject(result)
                 assertEquals(result, 0, curl.getInt("exitCode"))
-                curlAsset = curl.getString("assetUrl")
+                curlAsset = curl.getJSONObject("assetUrl").getString("href")
                 tools("search", "query" to "shared search fixture")
             }
             6 -> {
                 val hit = JSONObject(result).getJSONArray("results").getJSONObject(0)
                 assertEquals("Shared search result", hit.getString("snippet"))
-                tools("openUrl", "url" to hit.getString("url"), "backend" to "local")
+                tools("openUrl", "url" to hit.getJSONObject("url"), "backend" to "local")
             }
             7 -> {
                 val page = JSONObject(result)
                 assertTrue(result, page.getString("content").contains("Shared browser page"))
-                pageAsset = page.getString("assetUrl")
+                pageAsset = page.getJSONObject("assetUrl").getString("href")
                 obj("content" to "Results: $curlAsset $pageAsset")
             }
             else -> error("Unexpected worker request")
         }
 
         private fun browser(result: String) = when (browserRound.getAndIncrement()) {
-            0 -> tools("realFetch", "url" to server.url("/page").toString(), "backend" to "local")
+            0 -> tools("realFetch", "url" to obj("type" to "web", "href" to server.url("/page").toString()), "backend" to "local")
             1 -> {
                 assertTrue(result, result.contains("Use the browser skill"))
-                tools("browserNavigate", "url" to server.url("/page").toString())
+                tools("browserNavigate", "url" to obj("type" to "web", "href" to server.url("/page").toString()))
             }
             2 -> {
                 assertTrue(result, JSONObject(result).optString("snapshot").contains("Shared browser page"))

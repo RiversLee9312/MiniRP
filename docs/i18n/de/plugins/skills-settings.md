@@ -32,23 +32,22 @@ Hinterlege die AssetURL der öffentlichen Dokumentations-Library unter `document
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-Rufe im Code Mode des Agenten `activateSkill` mit `{"names":["minirp://skills/example.reports/reports"]}` auf. Lies den benötigten Eintrag im nächsten `exec`.
+Rufe im Code Mode des Agenten `activateSkill` mit `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}` auf. Lies den benötigten Eintrag im nächsten `exec`.
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android und Desktop verwenden dieselbe in HarnessCore integrierte Einstellungsde
 | `boolean` | `default` ist ein boolescher Wert mit Schalterdarstellung. |
 | `choice` | `options:[{value,title}]` mit 1–20 Einträgen. `default` kann den voreingestellten Optionswert festlegen. |
 | `text` | `default` ist eine Zeichenfolge. `multiline:true` aktiviert mehrzeilige Eingaben mit bis zu 16.000 Zeichen. |
-| `link` | `url` verweist auf einen vom Plugin deklarierten Handler für Einstellungsinteraktionen. Der Client sendet die Interaktion beim Anklicken. |
+| `link` | `url: {handler:"open-report"}` bindet einen Handler, der in `actions.handlers` dieses Pakets registriert ist. Beim Anklicken sendet der Client Plugin-ID und Einstellungsschlüssel `key`. Der Host prüft die Berechtigung und ruft den Handler auf. |
 | `markdown` | `content` verweist auf eine Asset-ID mit MIME-Typ `text/markdown`. Alternativ enthält `markdown` eingebetteten Text. Android lädt pro Seite höchstens 256 KiB. |
-| `openui` | `assetUrl` verweist auf ein in diesem Paket deklariertes `text/plain`-Asset. Der Host liest die statische oder dynamische Ressource und rendert OpenUI direkt im Listeneintrag. Im Manifest steht nur die Ressourcenadresse. |
+| `openui` | `assetUrl` ist ein AssetURL-Objekt für ein `text/plain`-Asset aus diesem Paket. Der Host liest die statische oder dynamische Ressource und zeigt OpenUI direkt in der Liste an. |
+
+Callback-Bindungen aus Drittanbieter-Plugins bleiben in ihrem Paket. Der Client erhält die zur Interaktion nötigen Kennungen. Der Host stellt integrierte Einstellungslinks als HookURLs bereit. Bei der Migration erkennt der Packager ältere Textfelder `icon` und `assetUrl` sowie ältere Links und schreibt das aktuelle Format ins neue signierte Manifest.
 
 Knoten verwenden ein paketweit eindeutiges `key` und benötigen außer bei Markdown ein `title`. Übersetze Titel, Beschreibungen, eingebettetes Markdown und Optionstitel per [Manifestlokalisierung](runtime.md#topic-6). Bestehende Sprachzuordnungen über `titles` bleiben nutzbar. Pro Gruppe sind 50 Einträge bei höchstens fünf Ebenen zulässig. Interne Einstellungsbindungen des Hosts sind integrierten Plugins vorbehalten.
 
-Android zeigt mit dem optionalen Feld `icon` ein Einstellungssymbol an, etwa `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`. Die URL verweist auf eine unter `assets` im eigenen Paket deklarierte PNG-, JPEG- oder WebP-Ressource. Private Assets sind zulässig. Statische Dateien und dynamische Assets durchlaufen Asset-Stream und Scope-Prüfung des Hosts. Android liest bis zu 256 KiB.
+Android zeigt mit dem optionalen Feld `icon` ein Einstellungssymbol an, etwa `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`. Die URL verweist auf eine unter `Assets` im eigenen Paket deklarierte PNG-, JPEG- oder WebP-Ressource. Private Assets sind zulässig. Statische Dateien und dynamische Assets durchlaufen Asset-Stream und Scope-Prüfung des Hosts. Android liest bis zu 256 KiB.
 
 OpenUI-Einstellungseinträge übernehmen Vorlagen-Scope und Sichtbarkeit des Assets. Der Host stellt der Karte die Zeichenfolgen `$appPlatform` und `$appVersion` für die Anzeige von App-Plattform und Version bereit.

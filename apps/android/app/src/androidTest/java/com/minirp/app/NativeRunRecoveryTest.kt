@@ -100,7 +100,7 @@ class NativeRunRecoveryTest {
 
     private fun configure(core: CoreClient, server: MockWebServer) {
         core.send(JSONObject().put("op", "configure").put("provider", JSONObject()
-            .put("protocol", "openai").put("model", "fixture").put("url", server.url("/v1").toString())))
+            .put("protocol", "openai").put("model", "fixture").put("url", providerEndpoint(server.url("/v1").toString()))))
     }
 
     private fun stream(delta: JSONObject, keepOpen: Boolean = false): MockResponse {

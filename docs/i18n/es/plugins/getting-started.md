@@ -12,21 +12,18 @@
 
 Si la tarea consiste en que un personaje informe del estado de guardia, verifica primero una llamada. La entrada « Relevo completado » debe devolver «Relevo completado». Consulta el contrato, edita el código y prueba esa operación.
 
-1. **Consulta el contrato.** Activa `library` y abre `api.Storage.getLibrary("manual")` en el siguiente `exec`. Lee los temas necesarios en el almacén `topics`, por ejemplo `schema`, `state` o `development`.
-2. **Abre el código fuente asignado.** `plugin-dev` + `assets` + `library`
+1. **Consulta el contrato.** Activa `Library` y abre `api.Storage.getLibrary("manual")` en el siguiente `exec`. Lee los temas necesarios en el almacén `topics`, por ejemplo `schema`, `state` o `development`.
+2. **Abre el código fuente asignado.** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
    const fs = api.ContainerFS
    const files = await fs.entries(container)
-   const file = await fs.getFile(container, "manifest.library")
-   const url = await fs.open(file, ["read", "write"])
-   const db = await api.Library.openDB(url)
-   const tx = db.transaction("manifest")
-   const manifest = await tx.store.get("root")
-   await tx.done; await db.close()
-   await fs.close(url)
-   return {files,manifest}
+   const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
+   try {
+     await using db = await api.Library.read(url)
+     return {files, manifest: await db.get("manifest", "root")}
+   } finally { await fs.close(url) }
    ```
 
 3. **Escribe el servicio.** Declara la interfaz en `index.ts`, documenta cada método con JSDoc y registra la implementación. Consulta [Cómo escribir la descripción de un Skill](skills-settings.md#skill-description) para el resumen del manifiesto.
@@ -49,12 +46,14 @@ Si la tarea consiste en que un personaje informe del estado de guardia, verifica
 4. **Escribe la guía.** Crea el archivo con `api.ContainerFS.getFile(container,"guide.library",{create:true})`, ábrelo y pasa su AssetURL a la siguiente transacción. Crea el almacén únicamente en un archivo nuevo. Edita con `readwrite` y `put` y cierra el acceso al terminar.
 
    ```js
-   const db = await api.Library.openDB(url, 1, {async upgrade(db) { await db.createObjectStore("documentation") }})
-   const tx = db.transaction("documentation", "readwrite")
-   await tx.store.put({
-       body:"Usa report para enviar una línea de estado. Por ejemplo, {line:' Relevo completado '} devuelve {line:'Relevo completado'}."
-   }, "root")
-   await tx.done; await db.close()
+   const file = await fs.getFile(container, "guide.library", {create:true})
+   const url = await fs.open(file, ["read", "write"])
+   try {
+     await using edit = await api.Library.transform(url)
+     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
+     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     await edit.finish()
+   } finally { await fs.close(url) }
    ```
 
 5. **Declara la exportación y el acceso.** Integra estos campos en `manifest/root` sin cambiar identidad ni entrada, y sustituye `example.duty` por el nombre del paquete del borrador. El ejemplo permite plugins del mismo grupo de confianza: el llamador debe declarar el mismo `groupId` en su manifiesto firmado y usar el mismo certificado. Para permitir ChatAgent, añade `"agents":["chat"]` a `access`.
@@ -66,15 +65,15 @@ Si la tarea consiste en que un personaje informe del estado de guardia, verifica
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name":"duty", "description":"Envía el estado de guardia.",
-       "service":"minirp://actions/example.duty/reports",
-       "documentation":"minirp://assets/example.duty/guide",
+       "name":"Reports", "description":"Envía el estado de guardia.",
+       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
+       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
        "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **Verifica la instalación.** Cierra los accesos del proyecto con `api.ContainerFS.close(url)`. `await (await api.Skills.open("plugin-dev")).pluginDebug({})` verifica compilación, manifiesto, documentación y carga de la entrada. Tras publicar, abre `api.Skills.open<Reports>("minirp://skills/example.duty/duty")` desde un plugin autorizado. Llama a `report` en el Stub con una entrada válida y con espacios en blanco. Comprueba que un plugin con otro certificado no puede descubrir ni llamar al Skill. Consulta [empaquetado y despliegue](packaging.md).
+6. **Verifica la instalación.** Cierra los accesos del proyecto con `api.ContainerFS.close(url)`. `await (await api.Skills.open("PluginDev")).pluginDebug({})` verifica compilación, manifiesto, documentación y carga de la entrada. Tras publicar, abre `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` desde un plugin autorizado. Llama a `report` en el Stub con una entrada válida y con espacios en blanco. Comprueba que un plugin con otro certificado no puede descubrir ni llamar al Skill. Consulta [empaquetado y despliegue](packaging.md).
 
 <a id="topic-3"></a>
 
@@ -107,32 +106,29 @@ En `index.mts`, importa `format.ts` con `import {format} from "./format.js"`. El
 
 ## Delegar el desarrollo en un preajuste
 
-PresetAgent invoca `subagentSpawn` en `subagents`. El parámetro obligatorio `template` es el Asset URL de una plantilla SQLite Library. Los agentes integrados usan los mismos registros. El rol determina los permisos, que el nombre o las instrucciones no amplían. Copilot usa el rol `copilot`. Declara en `agentTemplates` los Assets públicos `application/vnd.sqlite3` de tu paquete. En `template/root` incluye `role`, `name` e `instructions`. La plantilla de desarrollo es `minirp://assets/minirp.base/agent-plugin`.
+PresetAgent invoca `subagentSpawn` en `Subagents`. El parámetro obligatorio `template` es el Asset URL de una plantilla SQLite Library. Los agentes integrados usan los mismos registros. El rol determina los permisos, que el nombre o las instrucciones no amplían. Copilot usa el rol `copilot`. Declara en `agentTemplates` los Assets públicos `application/vnd.sqlite3` de tu paquete. En `template/root` incluye `role`, `name` e `instructions`. La plantilla de desarrollo es `minirp://assets/minirp.base/agent-plugin`.
 
 Toda operación que lleve tiempo debe ofrecer una Promise para el resultado final. Por defecto, resuélvela al terminar y recházala si falla o se cancela. Si una tarea en segundo plano devuelve un acuse de inicio, ofrece también un método de espera por ID de tarea. Documenta la cancelación, las esperas repetidas y las tareas ya terminadas. Usa los Hooks de progreso para mostrar avances sin exigir consultas periódicas al agente.
 
-Usa `return await` en el mismo `exec` y `Promise.all` para tareas independientes. Tras activar `subagents`, PresetAgent puede esperar una ejecución concreta con los campos `id` y `run` recibidos al inicio. Comprueba `status` y `result` sin consultar la lista en bucle.
-
-`subagentSpawn` devuelve `run`. Recopila el campo de solo lectura `workers.runUpdates` con `api.Hooks.stateFlow` y filtra por el identificador de ejecución. Usa `workers.runUpdates.current()` para leer el estado actual.
+Espera las promesas en el mismo `exec`. Usa `Promise.all` para tareas independientes. Tras activar `Subagents`, pasa el `run` de `subagentSpawn` a `watchRun({run})`. El Flow reproduce el informe final si ya existe, también al reabrir la misma sesión, y después termina. Terminar la lectura libera el lector. Usa `cancelRun({run})` para cancelar la tarea. Los mensajes ordinarios pueden llegar por separado.
 
 ```js
-const workers = await api.Skills.open("subagents")
+const workers = await api.Skills.open("Subagents")
 const { run } = await workers.subagentSpawn({
-  template: "minirp://assets/minirp.base/agent-plugin",
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
-  const update = updates.find(item => item.run === run && item.status !== "running")
-  if (update) return update
+for await (const update of workers.watchRun({run})) {
+  if (update.status !== "running") return update
 }
 ```
 
-PresetAgent obtiene el contenedor con `api.Storage.getContainer("preset")`. Consulta `catalog/root` de `catalog.library` y escribe la URL elegida en `agentTemplates[role]` del registro `preset/root` de `preset.library`. Cuando editas `template/root` de `templates/<role>.library`, el anfitrión guarda una copia en el preajuste actual. Ambos agentes usan `api.Storage.getLibrary("manual")` en `library`. El agente principal recibe el informe en su bandeja de entrada.
+PresetAgent obtiene el contenedor con `api.Storage.getContainer("preset")`. Consulta `catalog/root` de `catalog.library` y escribe la URL elegida en `agentTemplates[role]` del registro `preset/root` de `preset.library`. Cuando editas `template/root` de `templates/<role>.library`, el anfitrión guarda una copia en el preajuste actual. Ambos agentes usan `api.Storage.getLibrary("manual")` en `Library`. El agente principal puede recibir el informe final en su bandeja de entrada mediante `api.Communications.subscribeFlow({flow: workers.watchRun({run})})`.
 
-Usa `api.Communications.sendMessage` con el ID del subagente como `to` para instrucciones posteriores. Publica mensajes con `api.Communications.chatSend`. `attachments` acepta Asset URLs autorizados y concede lectura al destinatario.
+Envía instrucciones posteriores con `api.Communications.sendMessage` e indica el ID del subagente en `to`. Publica en el chat con la operación `chatSend` autorizada actualmente. El parámetro opcional `attachments` de `chatSend` y `sendMessage` es una lista `AssetURL[]` autorizada, por ejemplo `[assetUrl]`, donde cada elemento es un objeto `{type:"asset",href:...}` y concede lectura al destinatario. El cuerpo `text` sigue siendo textual. Usa `assetUrl.href` para un enlace Markdown en el cuerpo.
 
 Para añadir un archivo, usa `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` y luego `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)`. Abre el PathURL con `api.ContainerFS.open(file,["read","write"])` y cierra el AssetURL con `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` retira el archivo del borrador y conserva el Asset de origen.
 
-Los agentes del mismo preajuste comparten Asset URLs y `/workspace`. PresetAgent puede leer los Assets recibidos y pedir cambios. PluginAgent los implementa y los vuelve a probar. Guarda descargas con `curl` o usa `search` y `openUrl` del Skill `search` con los servicios configurados y el navegador local como alternativa.
+Los agentes del mismo preajuste comparten Asset URLs y `/workspace`. PresetAgent puede leer los Assets recibidos y pedir cambios. PluginAgent los implementa y los vuelve a probar. Guarda descargas con `Curl` o usa `realSearch` y `openUrl` del Skill `SearchFull` con los servicios configurados y el navegador local como alternativa.
 
 La primera instalación se limita al preajuste actual. Las actualizaciones mantienen el ámbito configurado. `pluginUninstall` elimina la copia instalada y deja el borrador editable.

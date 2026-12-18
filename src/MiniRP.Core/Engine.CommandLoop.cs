@@ -41,6 +41,7 @@ public sealed partial class Engine
 
         try
         {
+            plugins.BeginMutation(input, operation);
             await RunQueuedCommand(command, operation.Token);
         }
         catch (OperationCanceledException)
@@ -63,7 +64,8 @@ public sealed partial class Engine
             operationLocale.Value = null;
             operationWebClient.Value = null;
             await PersistCommand(command, operation.TranscriptSaved);
-            plugins.CompleteMutation(input, outcome);
+            try { plugins.CompleteMutation(input, outcome); }
+            catch (Exception error) { Emit(command.Failure(error)); }
             if (showsBusy) Emit(new() { ["kind"] = "busy", ["value"] = false });
         }
     }

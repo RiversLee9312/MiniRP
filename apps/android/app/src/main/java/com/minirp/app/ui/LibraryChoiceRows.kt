@@ -38,7 +38,6 @@ internal fun LibraryChoiceRow(
     onDelete: () -> Unit,
     fallback: Int = R.string.new_chat,
     actions: List<Pair<Int, () -> Unit>> = emptyList(),
-    avatar: (@Composable (Choice) -> Unit)? = null,
 ) {
     val label = choice.name.ifBlank { stringResource(fallback) }
     var menu by remember { mutableStateOf(false) }
@@ -65,10 +64,6 @@ internal fun LibraryChoiceRow(
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (avatar != null) {
-                    avatar(choice)
-                    Spacer(Modifier.width(12.dp))
-                }
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

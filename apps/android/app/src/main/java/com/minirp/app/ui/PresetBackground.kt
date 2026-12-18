@@ -1,5 +1,7 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.AssetUrl
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -57,10 +59,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PresetAppearance(
-    val backgroundUrl: String = "",
+    val backgroundUrl: AssetUrl? = null,
     val blurBackground: Boolean = true,
     val themeColor: Int? = null,
-    val characterAvatars: Map<String, String> = emptyMap(),
+    val characterAvatars: Map<String, AssetUrl> = emptyMap(),
 )
 
 internal data class PresetBackground(val file: File, val mime: String, val poster: Bitmap, val seedColor: Color?) {
@@ -81,7 +83,7 @@ internal data class PresetBackground(val file: File, val mime: String, val poste
     }
 }
 
-internal data class PresetBackgroundKey(val preset: String, val url: String, val generation: String, val frame: String)
+internal data class PresetBackgroundKey(val preset: String, val url: AssetUrl, val generation: String, val frame: String)
 
 internal class PresetBackgroundCache(
     private val directory: File,
@@ -108,7 +110,7 @@ internal class PresetBackgroundCache(
             val source = File.createTempFile("preset-background-", ".media", directory)
             var retained = false
             try {
-                val mime = save(key.preset, key.url, key.frame, source).lowercase()
+                val mime = save(key.preset, key.url.href, key.frame, source).lowercase()
                 val background = decodePresetBackground(source, mime)
                 val mediaBytes = if (background.animated) source.length().toInt() else 0
                 // This weight caps decoded bitmap memory at 32 MiB within the shared budget.
@@ -133,9 +135,9 @@ internal class PresetBackgroundCache(
 
 @Composable
 internal fun rememberPresetBackground(model: ChatViewModel, state: ChatState): PresetBackground? {
-    val url = state.appearance.backgroundUrl
-    if (state.preset.isEmpty() || url.isEmpty()) return null
-    val packageName = url.substringAfter("://assets/", "").substringBefore('/')
+    val url = state.appearance.backgroundUrl ?: return null
+    if (state.preset.isEmpty()) return null
+    val packageName = url.href.substringAfter("://assets/", "").substringBefore('/')
     val owner = state.installedPlugins.firstOrNull {
         it.presetId == state.preset && it.availableIn(state.preset) && it.packageName == packageName
     } ?: return null

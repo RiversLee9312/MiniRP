@@ -1,5 +1,7 @@
 # Plugins und Skills
 
+Öffentliche Fähigkeiten verwenden das Standard-Skill-Modell. Skill-Namen verwenden PascalCase. Actions, Hooks und Parameter verwenden camelCase. Kläre offene Fragen über `api.Skills.list()` und nach der Aktivierung über `inspect(url)`. Öffne einen aufrufbaren Dienst mit `open(url)`. Agents übergeben die SkillURL aus der Liste dem Modellwerkzeug `activateSkill`. Plugins können berechtigte Skills direkt ermitteln. Assets ist für berechtigte Agents standardmäßig aktiv.
+
 ## Ripgrep: Suchen und Bearbeiten
 
 Suchmuster und `find` müssen 1 bis 1.048.576 Einheiten enthalten: UTF-16-Codeeinheiten für Text oder Bytes für Binärdaten.
@@ -32,12 +34,12 @@ Bearbeite den Datensatz `root` im Speicher `manifest` der Datei `manifest.librar
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
   "skills": [{
-    "name": "reports",
+    "name": "Reports",
     "description": "Berichte speichern und aktualisieren.",
     "important": "Keine Zugangsdaten in Berichten hinterlegen.",
-    "documentation": "minirp://assets/example.reports/guide",
+    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
     "access": { "plugins": ["protected"] },
-    "service": "minirp://actions/example.reports/reports"
+    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
   }]
 }
 ```
@@ -46,7 +48,7 @@ Jeder öffentliche Dienst gehört zu genau einem Skill. Ein Dienst, der nur Erei
 
 ## Von einer älteren Version migrieren
 
-Die Veröffentlichung weist die alten Felder `skills[].exports`, `skills[].tools`, `agents` und `instructions` zurück. Überführe Fachoperationen in TypeScript-Dienstmethoden und Rollen in `access.agents`. Beschreibe Abläufe und Parameter in der Dokumentations-Library. Rufe Methoden direkt beim Namen auf, etwa `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Übergabe abgeschlossen"})`. Methodennamen werden innerhalb des aktuellen Skills aufgelöst.
+Die Veröffentlichung weist die alten Felder `skills[].exports`, `skills[].tools`, `agents` und `instructions` zurück. Überführe Fachoperationen in TypeScript-Dienstmethoden und Rollen in `access.agents`. Beschreibe Abläufe und Parameter in der Dokumentations-Library. Rufe Methoden direkt beim Namen auf, etwa `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"Übergabe abgeschlossen"})`. Methodennamen werden innerhalb des aktuellen Skills aufgelöst.
 
 Behalte beim Aktualisieren eines installierten, signierten Pakets seine Kurz-ID, den Paketnamen und das Signaturzertifikat bei. Alte Pakete bleiben bis zum Update deaktiviert. Danach migriert der erste Aufruf von `api.Storage.getContainer("plugin", scope)` für einen Bereich, der die alte `db`-API verwendete, dessen Daten. Öffne `data.library` über `api.ContainerFS` und lies oder aktualisiere mit `api.Library` den Speicher `entries` unter den ursprünglichen Schlüsseln. Migrierte Datensätze enthalten `content`, `revision` und `updatedAt`. Der Host prüft die Migration vor der Umstellung und behält die alte Datenbank zur Wiederherstellung. Der aktuelle Aufrufkontext bestimmt `session`, `chat`, `room` und `preset`. Eine vorhandene `state.library` bleibt separat nutzbar.
 
@@ -65,27 +67,27 @@ Für die Kartenanzeige verwendet `display` Methodennamen als Schlüssel und legt
 
 ## Einen Skill im Plugin finden und verwenden
 
-Der Dienst deklariert Actions als Methoden mit Promise-Rückgabe und Streams als schreibgeschützte Felder. Importiere `AsyncIterable` ausdrücklich aus dem SDK. Es umfasst nur `current()` und `next()`. Die Flow-Adapter des SDK setzen das standardisierte asynchrone Iterationsprotokoll um.
+Der Dienst deklariert Actions als Methoden mit Promise-Rückgabe und Streams als schreibgeschützte Felder. Importiere `HookField` ausdrücklich aus dem SDK. Es umfasst nur `current()` und `next()`. Die Flow-Adapter des SDK setzen das standardisierte asynchrone Iterationsprotokoll um.
 
 Der Host durchsucht Textliterale als Stream mit Groß-/Kleinschreibung, Kontext und Seitennavigation; sehr lange Kontextzeilen bleiben im Speicher. Regex-Suche und Ersetzung unterliegen weiterhin der Größenbegrenzung pro Ressource. Reguläre Ausdrücke verwenden JavaScript-ähnliche Syntax; Randfälle können zwischen Host und lokaler Laufzeit abweichen.
 
 Für Harness und integrierte Plugins gelten dieselben Regeln. Öffentliche C#-Actions und schreibgeschützte `SkillHook<T>`-Felder werden beim zuständigen Skill registriert. Erkennung, Bindung, Ausführung, Lesen und Abonnements verwenden diesen Vertrag mit der aktuellen Berechtigung. Abkürzungen verwenden denselben autorisierten Service-Stub. Interne Adressen oder Sonderrechte dürfen die Registrierung und Prüfung nicht umgehen.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     /** Einen Bericht speichern und den gespeicherten Wert zurückgeben. */
     report(input: { line: string }): Promise<{ line: string }>
     /** Nach dem Speichern den neuesten Bericht ausgeben. */
-    readonly ready: AsyncIterable<{ line: string }>
+    readonly ready: HookField<{ line: string }>
 }
 ```
 
 Das veröffentlichende Plugin implementiert `report` unter `globalThis.services.reports`. Über die URL seines eigenen Dienstes erhält der Produzent eine nur schreibbare `StateSource<T>`. Jedes Feld bietet nur `emit`. Das Promise wird abgeschlossen, sobald der Host den Zustand annimmt, ohne auf Verbraucher zu warten.
 
 ```ts
-const service = "minirp://actions/example.reports/reports"
+const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
 const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Übergabe abgeschlossen" })
 ```
@@ -117,10 +119,10 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 Agents verwenden nach Aktivierung des Skills denselben Stub und dieselben Felder. Verwende im Code Mode `api.Hooks.stateFlow` und `api.Hooks.sharedFlow`. Melde Benachrichtigungen über mehrere Runden hinweg ausdrücklich über den Skill `api.Hooks` an und ab. Benachrichtigungen und aktueller Zustand werden getrennt verwaltet.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
-const reports = api.Actions.stub(info.service)
-await api.Hooks.watch(reports.ready)
-// Zum Abbestellen aufrufen await api.Hooks.unwatch(reports.ready)
+const reports = await api.Skills.open({ type: "skill", href: "minirp://skills/example.reports/Reports" })
+const flow = api.Hooks.sharedFlow(reports.ready)
+const {id} = await api.Communications.subscribeFlow({flow})
+return id
 ```
 
 ## Varianten für Argumente und Rückgabewerte unterscheiden
@@ -142,12 +144,10 @@ Plugins und Code Mode verwenden denselben Vertrag. Fehlende Pflichtfelder, gemis
 Ordne unter `actions.subscriptions` des Empfängers die Feld-URL einer im eigenen Paket deklarierten Action zu. Dienstname und Feld-URL stehen im Speicher `methods` der Dokumentations-Library. Das Beispielfeld hat den Schlüssel `event:ready`. Die Beispielmethode `receive(input: {line: string}): Promise<void>` gehört zum Dienst `archive` des Empfängers. Dieser benötigt einen eigenen Skill, Zugriffsregeln und Dokumentation. Primitive Werte und Arrays werden der Action als `{value: T}` übergeben.
 
 ```json
-{
-  "minirp://hooks/example.reports/ready": {
-    "service": "minirp://actions/example.reader/archive",
-    "method": "receive"
-  }
-}
+[{
+  "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
+  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+}]
 ```
 
 Die Laufzeit verwaltet Zustellwarteschlangen, Zeitlimits und Ausnahmen für jedes Plugin getrennt. Bei voller Warteschlange wird die statische Zustellung übersprungen. Ein Abonnement erteilt dem Herausgeber weder RPC-Berechtigungen noch zusätzliche Asset-Rechte.
@@ -159,18 +159,11 @@ Auch Host-Lebenszyklusereignisse werden unter `actions.subscriptions` einer Acti
 Die Dokumentations-Library benötigt im Speicher `documentation` einen nicht leeren Beschreibungstext im Datensatz `root`, etwa `{"body":"Nach einer Aktualisierung informiert ready die Abonnenten."}`. Nutze die Library auch für Anwendungshinweise, Grenzen und Beispiele. Bei der Veröffentlichung schreibt der Host die TypeScript-Schnittstelle, JSDoc und Hook-Referenzen in den Speicher `methods` der signierten Kopie und behält die übrigen Speicher des Autors bei. Reserviere `methods` für den Compiler. RPC-Einträge werden über den Methodennamen und Hooks über Schlüssel wie `event:ready` abgefragt.
 
 ```ts
-const doc = await api.Library.openDB(skill.documentation)
-try {
-    const tx = doc.transaction("methods", "readonly")
-        const result = await tx.store.get("report")
-        await tx.done
-        return result
-} finally {
-    await doc.close()
-}
+await using doc = await api.Library.read(skill.documentation)
+return await doc.get("methods", "report")
 ```
 
-Der Agent ruft zunächst `activateSkill` auf. Im nächsten `exec` findet er die Dokumentations-URL mit `await api.Skills.inspect(id)`. Nutze `api.Library.openDB` für die benötigten Datensätze. Nur die Meta-Skills skill-management und codemode stellen dem Modell Werkzeuge bereit.
+Verwalte den Library-Scope mit `await using`. Verwende `api.Library.read(url)` zum Lesen und `api.Library.transform(url)` zum Bearbeiten. Rufe zum Speichern `await db.finish()` auf. Ohne diesen Aufruf werden Änderungen beim Verlassen des Scopes zurückgesetzt. Die URL stammt aus `api.Storage.getLibrary(kind, scope)` oder einem Dokumentationsverweis. Der Host prüft den Zugriff bei jeder Verwendung.
 
 Siehe auch das [Verzeichnis eingebauter Skills](host-skills.md), [Dateien und Libraries](library.md) und [Paketierung und Signaturprüfung](packaging.md).
 

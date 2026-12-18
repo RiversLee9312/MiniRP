@@ -34,7 +34,7 @@ public sealed partial class Engine
                 var session = sessions[role];
                 if (InteractiveRun.IsPending(session)) return;
                 session.ReadAgentHooks();
-                if (!AgentSession.HasPendingSteers(session.Db)) return;
+                if (!session.PendingSteers().Any()) return;
             }
             else if (resume is null && !hiddenInput && InteractiveRun.Read(sessions[role]) is { } paused)
             {

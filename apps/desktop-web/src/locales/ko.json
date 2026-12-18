@@ -1,6 +1,6 @@
 {
   "untitled_preset": "제목 없는 프리셋",
-  "branch_title": "분기 · %1$s",
+  "branch_title": "%1$s에서 분기",
   "chat_search_failed": "채팅을 검색할 수 없습니다.",
   "import_room": "채팅 가져오기",
   "import_room_detail": "채팅 아카이브에는 방 또는 대화 하나와 관련 데이터가 들어 있습니다.",

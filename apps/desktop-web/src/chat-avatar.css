@@ -20,7 +20,7 @@
 .chat-avatar img, .room-thinking-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .ensemble-contact .chat-avatar, .ensemble-scene .chat-avatar { --picture-size: 40px; }
 .chip .chat-avatar { --picture-size: 22px; }
-.chip[aria-pressed="true"] .chat-avatar, .room-row[data-current="true"] .chat-avatar {
+.chip[aria-pressed="true"] .chat-avatar {
   outline: 1px solid color-mix(in srgb, currentColor 24%, transparent);
 }
 .bubble-trigger .chat-avatar { --picture-size: 54px; border-radius: inherit; }

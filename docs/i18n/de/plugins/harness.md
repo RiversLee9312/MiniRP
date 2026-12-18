@@ -24,7 +24,9 @@ Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etw
 
 | API | Berechtigung | Argumente und Ergebnis |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]` mit `queued`, `completed`, `failed` oder `cancelled`. Nur die aktuelle Plugin-Installation und die ursprüngliche Vorlage können den Beleg lesen. Warte in einem separaten Plugin-Aufruf außerhalb des Arbeitsbereichsbefehls und seiner Tool-Callbacks. Das Abbrechen des Wartens beendet den Befehl nicht. |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Gibt `{model,provider,contextWindow,usedTokens,remainingTokens}` zurück, wenn der aktuelle Callback an eine Modellsitzung gebunden ist, andernfalls `null`, wenn keine Sitzung mit berechnetem Kontext vorliegt. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → einen Chat in einer gewöhnlichen Vorlage erstellen und auswählen. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → einen Ensemble-Room erstellen und Figuren und Chats aus der Vorlage initialisieren. EnvAgent kann Gruppenchats im Room erstellen, ändern und archivieren. |
@@ -32,8 +34,8 @@ Presets, Rooms und Chats verwenden standardkonforme kleingeschriebene UUIDs, etw
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → Nachricht senden und Modellantwort anfordern. Wählbare Agenten sind `chat`, `env` und `preset`. EnvAgent entscheidet anhand der Anfrage und der Vorlagenregeln, ob die Handlung fortschreitet. Ältere Plugins können EnvAgent weiterhin mit `stage:true` um diese Prüfung bitten. Für `chat` im Ensemble ist der Raum anzugeben oder vom Ereignis zu übernehmen. Anhänge müssen für den aktuellen Aufruf freigegeben sein. |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. Legt die Nachricht im Posteingang des Agenten im aktiven Raum ab. Im Ensemble erhalten sie die anwesenden, aktivierten Figuren des ausgewählten Chats. Ein laufender Modellstream wird unterbrochen. Gestartete Werkzeuge können weiterlaufen. PresetAgent muss bereits eine Antwort generieren. |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → während der Generierung eines gewöhnlichen Agenten eine Systemnachricht einfügen. Ergebnis ist `{accepted:true}`. Im Leerlauf wird die Nachricht zum Schreiben in den Verlauf eingereiht. Bei `chat` im Ensemble mit `participant` eine Figur auswählen oder mit `room` den Raum benachrichtigen. |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Fordert einen Titel für das aktive Gespräch an. In einem normalen Chat liest TitleAgent nur die ChatAgent-Sitzung und verwendet das erste verfügbare Modell in der Reihenfolge Titel, Chat, Welt. Im Ensemble ändert EnvAgent den Room-Titel über das Feld `title` in der `world`-Library. |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → von der ID einer Nutzernachricht mit Checkpoint verzweigen und die Nachricht erneut ausführen. |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Fordert einen Titel für das aktuelle Gespräch an. EnvAgent aktualisiert ihn über die `world`-Library und nutzt das ausgewählte Titelmodell, andernfalls das EnvAgent-Modell. |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → Verzweigt von der ID einer Nutzernachricht mit Checkpoint und führt sie erneut aus. Die Wiederholungsvariante behält den Titel des ursprünglichen Gesprächs, teilt dessen Eintrag in der Seitenleiste und lässt sich an der ursprünglichen Nachricht auswählen. |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`. Erzeugt mit dem aktuellen Chat-Modell eine Sitzung im Arbeitsspeicher ohne Eintrag in der Sitzungsliste. Hostweites Limit: 16. |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Läuft in der temporären Sitzung des Plugins und behält deren bisherigen Kontext. |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`. Gibt die Sitzung frei. Ihre ID ist anschließend nicht mehr verwendbar. |
@@ -66,23 +68,16 @@ Soll eine Figur pausieren oder wieder mitmachen, steuert das Plugin EnvAgent üb
 
 Das Datum wird je Room gespeichert. Lies vor der Datumsänderung für ein Handlungsereignis zunächst das aktuelle Datum und übermittle dann die Aktualisierung. Die wirksamen Änderungen zeigen `world.changed` und dessen Felder `calendar` und `request`.
 
-Öffnen Sie mit `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` eine nach Scope und Berechtigung gefilterte Seite und mit `api.Library.openDB` den Store `records`. Die Ansichten heißen `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` und `session`. Verwenden Sie `getAll()` für Listen und `get("value")` für Einzelwerte. Eine Seite enthält höchstens 100 Einträge. Nur `name` und das Datum `date` sind änderbar; der Host stellt die Änderung in die Warteschlange und prüft sie vor der Ausführung erneut. Veraltete Seiten werden abgewiesen. Mit reiner Schreibberechtigung ermöglicht `writeOnly: true` das Schreiben ohne Lesen des bisherigen Werts. Datenbank und Asset schließen.
+Öffnen Sie mit `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` eine nach Scope und Berechtigung gefilterte Seite und mit `api.Library.read` den Store `records`. Die Ansichten heißen `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` und `session`. Verwenden Sie `getAll()` für Listen und `get("value")` für Einzelwerte. Eine Seite enthält höchstens 100 Einträge. Nur `name` und das Datum `date` sind änderbar; der Host stellt die Änderung in die Warteschlange und prüft sie vor der Ausführung erneut. Veraltete Seiten werden abgewiesen. Mit reiner Schreibberechtigung ermöglicht `writeOnly: true` das Schreiben ohne Lesen des bisherigen Werts. Datenbank und Asset schließen.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```

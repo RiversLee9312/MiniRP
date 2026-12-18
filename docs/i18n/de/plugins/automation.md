@@ -14,11 +14,11 @@ Sagt der Nutzer „Das Tor auf der Brücke könnte gleich schließen“, kann Ch
 
 Nutze zum Einstieg das [Beispiel für den Terminalstatus](../../../../examples/room-status/plugin/). Es verwaltet den Dienststatus innerhalb eines Raums und zeigt folgenden Ablauf.
 
-1. ChatAgent oder EnvAgent aktiviert `minirp://skills/example.minichat.roomstatus/status`, um freigegebene Zustände zu lesen, Karten anzuzeigen und Änderungen mit `report` zu melden.
-2. Der Agent ruft `report` mit einem kurzen neuen Status auf. Der JavaScript-Handler liest die aktuelle Revision, prüft die Eingabe und ruft `db.transaction` auf.
+1. ChatAgent oder EnvAgent aktiviert `minirp://skills/example.minichat.roomstatus/Status`, um freigegebene Zustände zu lesen, Karten anzuzeigen und Änderungen mit `report` zu melden.
+2. Der Agent ruft `report` mit einem kurzen neuen Status auf. Der JavaScript-Handler liest die aktuelle Revision, prüft die Eingabe und ruft `Library.transform` auf.
 3. Nach erfolgreichem Speichern plant der Host `state.changed` ein. Der Handler vergleicht vorherigen und aktuellen Ereigniswert und bittet EnvAgent mit `api.Sessions.send` zu prüfen, ob die Welt fortschreiten soll. Die API bestätigt die Einreihung.
-4. EnvAgent entscheidet anhand der Weltregeln über die Änderung. Aktiviere in gewöhnlichen Gesprächen `minirp://skills/example.minichat.roomstatus/notifications` des Beispiel-Plugins und rufe `notifyStatus` auf. Das Plugin sendet ChatAgent mit `api.Sessions.insertSystemMessage` eine Systemnachricht. Im Ensemble benachrichtigst du einen Chat mit `api.Communications.chatSend` aus `Communications`. Mit `api.Communications.sendMessage` aus `Communications` schreibst du einem Agent im selben Room. Das Beispiel verwendet den Room-Scope, sodass mehrere Chats desselben Rooms den gleichen Terminalstatus lesen.
-5. Der Agent ruft `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})` auf und Android zeigt eine OpenUI-Karte. Spätere Änderungen aktualisieren die geöffnete Karte. Beim erneuten Öffnen eines alten Chats liest sie den aktuellen Zustand vom Plugin.
+4. EnvAgent entscheidet anhand der Weltregeln über die Änderung. Aktiviere in gewöhnlichen Gesprächen `minirp://skills/example.minichat.roomstatus/Notifications` des Beispiel-Plugins und rufe `notifyStatus` auf. Das Plugin sendet ChatAgent mit `api.Sessions.insertSystemMessage` eine Systemnachricht. Im Ensemble benachrichtigst du einen Chat mit `api.Communications.chatSend` aus `Communications`. Mit `api.Communications.sendMessage` aus `Communications` schreibst du einem Agent im selben Room. Das Beispiel verwendet den Room-Scope, sodass mehrere Chats desselben Rooms den gleichen Terminalstatus lesen.
+5. Der Agent ruft `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})` auf und Android zeigt eine OpenUI-Karte. Spätere Änderungen aktualisieren die geöffnete Karte. Beim erneuten Öffnen eines alten Chats liest sie den aktuellen Zustand vom Plugin.
 
 Klappe die Werkzeugspur von `report` aus, um die Meldung und den tatsächlich gespeicherten Wert zu sehen. Zwei schreibgeschützte Karten stellen beides dar. Die ursprünglichen Argumente und Ergebnisse bleiben kopierbar. Jede Karte erhält die Daten dieses Werkzeugaufrufs. Siehe [Darstellung von Werkzeugspuren](skills-settings.md#topic-3).
 
@@ -47,34 +47,26 @@ Jeder Eintrag in `cards` deklariert `id`, `title`, `program` sowie optional `sta
 
 Nutze vom Renderer unterstützte Komponenten. Formulare und Schaltflächen können die Nutzerauswahl über die OpenUI-Aktion zur Gesprächsfortsetzung dem Agenten übergeben. Dieser ruft das Fachwerkzeug des Plugins auf. Der Renderer verwaltet temporäre Formulardaten, das Plugin bestätigt und speichert dauerhaften Zustand.
 
-`skills[].stateEntries` und `skills[].cards` begrenzen die freigegebenen Einträge und Karten. Nach der Aktivierung liefert `api.Skills.inspect` in Code Mode die schreibgeschützte `stateLibrary` und `cards`. Jeder Eintrag in `state` enthält `value`, `revision`, `scope`, `description` und den Benachrichtigungsschlüssel `db_key`. Aktualisiere den Zustand über die von `skills[].service` exportierten Methoden.
+`skills[].stateEntries` und `skills[].cards` begrenzen die freigegebenen Einträge und Karten. Nach der Aktivierung liefert `api.Skills.inspect` in Code Mode die schreibgeschützte `stateLibrary` und `cards`. Jeder Eintrag in `state` enthält `value`, `revision`, `scope`, `description`. Aktualisiere den Zustand über die von `skills[].service` exportierten Methoden.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
-const db = await api.Library.openDB(info.stateLibrary)
-try {
-  const tx = db.transaction("state")
-  const station = await tx.objectStore("state").get("station")
-  await tx.done
-  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
-  return station.value
-} finally {
-  await db.close()
-}
+const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
+await using db = await api.Library.read(info.stateLibrary)
+return await db.get("state", "station")
 ```
 
 <a id="topic-4"></a>
 
 ## Karten im Entwurf debuggen
 
-Nach Aktivierung von `plugin-dev` kann PluginAgent unter Android folgenden Ablauf selbstständig durchlaufen.
+Nach Aktivierung von `PluginDev` kann PluginAgent unter Android folgenden Ablauf selbstständig durchlaufen.
 
 1. Öffne die schreibgeschützte Library unter `(await api.Skills.inspect("OpenUI")).catalog`. Lies `root` im Speicher `catalog`, prüfe `available` und suche in `text` nach Komponentensignaturen des Android-Renderers.
 2. Schreibe die Karte in `manifest.library` des Entwurfs und zeige die deklarierte Karte mit `api.OpenUI.preview({id})` als Vorschau an. Die Vorschau signiert und lädt den Entwurf und liefert OpenUI-Diagnosen, gerenderten Text, Abmessungen, horizontalen Überlauf und Bedienelemente. Mit `width` und `dark` prüfst du verschiedene Layouts und helle oder dunkle Themes.
-3. Mit `handler` und `event` lässt sich zuvor eine eigene Action des Entwurfs ausführen und gebundener Zustand mit Testdaten füllen. Gewöhnliche Sitzungen verwenden dieselbe virtuelle ID für Chat und Room, `ensemble: true` verwendet unterschiedliche IDs. Jede Vorschau beginnt mit eigenem temporärem Speicher.
+3. Übergib als `handler` die HookURL des paketinternen Handlers, zum Beispiel `parseURL("minirp://hooks/<owner>/<handler>", "hook")` mit den tatsächlichen Kennungen, und gib `event` an, um zuerst den Entwurfs-Callback mit Testdaten auszuführen. Gewöhnliche Sitzungen verwenden dieselbe virtuelle ID für Chat und Room, `ensemble: true` verwendet unterschiedliche IDs. Jede Vorschau beginnt mit eigenem temporärem Speicher.
 4. Entnimm der Vorschau die Beschriftungen der Bedienelemente und spiele mit `steps` bis zu sechs Schritte nach. Ohne `value` wird das Element angeklickt. Native Eingabefelder mit direkter Wertzuweisung akzeptieren auch `value`. Prüfe jede Interaktion, Darstellung und Zustandsänderung. Beim Absenden von Formularen und Öffnen von Links zeichnet die Vorschau Aktion und Argumente zur Prüfung der Nutzdaten auf.
 5. Modelle mit Bildeingabe können `screenshot: true` übergeben. Der Host erfasst die Karte nach der Interaktion und hängt das PNG an die nächste Modellanfrage an. Bei langen Karten erfasst er die erste Bildschirmseite. Das Ergebnis enthält `cropped`.
-6. Ermittle mit `plugin-dev` die Asset-URL des Quelltexts, korrigiere ihn über `assets` und wiederhole dieselbe Vorschau. Bei einem Bereitstellungsauftrag übermittle mit `pluginPublish` einen eigenständig ausführbaren Action-Test. Zeige die Karte über den passenden Skill in einem Chat der Zielvorlage und prüfe eine echte Interaktion. Testrollen und Einstiege stehen unter [Ein bereitgestelltes Plugin prüfen](packaging.md#topic-6).
+6. Ermittle mit `PluginDev` die Asset-URL des Quelltexts, korrigiere ihn über `Assets` und wiederhole dieselbe Vorschau. Bei einem Bereitstellungsauftrag übermittle mit `pluginPublish` einen eigenständig ausführbaren Action-Test. Zeige die Karte über den passenden Skill in einem Chat der Zielvorlage und prüfe eine echte Interaktion. Testrollen und Einstiege stehen unter [Ein bereitgestelltes Plugin prüfen](packaging.md#topic-6).
 
 Die Vorschau verwendet dieselbe Android-WebView und dieselben OpenUI-Komponenten wie der Chat. Sie liefert offline strukturierte Ergebnisse. Entfernte Bilder und Kartenkacheln benötigen im tatsächlichen Einsatz Netzwerkzugriff. Die Desktop-WebUI öffnet die interaktive Vorschau im Browser.
 
@@ -82,10 +74,10 @@ Die Vorschau verwendet dieselbe Android-WebView und dieselben OpenUI-Komponenten
 
 ## Lesen, aktualisieren und abonnieren
 
-- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
-- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
+- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
+- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
 - Das optionale `onChange` nutzt eine Hook-URL dieses Pakets. Das Ereignis enthält `name:"state.changed"`, `key`, `scope`, `revision`, `value` und `previous`. Es tritt nach erfolgreicher Speicherung ein. Halte wiederholte Aktionen idempotent und unterdrücke doppelte externe Nebenwirkungen anhand der verarbeiteten Revision oder fachlichen ID.
-- Den Zustand über die schreibgeschützte Library des autorisierten Skills lesen. Änderungen erfolgen über Plugin-Aktionen. Revisionen abonnieren. Änderungen werden vor der nächsten Modellanfrage geliefert und können zur neuesten Revision zusammengefasst werden. `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
+- `current()` liest den letzten Zustand, vor der ersten Ausgabe ist er `undefined`. `next()` wartet auf einen neuen Wert. `api.Hooks.stateFlow(field)` verbindet aktuellen Zustand und zusammengefasste Änderungen. `api.Hooks.sharedFlow(field)` liefert neue Ereignisse einschließlich Duplikaten. Über mehrere Runden hinweg abonniert `api.Communications.subscribeFlow({flow})` einen vom Host unterstützten Flow. Bewahre seine `id` für `unsubscribeFlow({id})` auf. Die Sitzung stellt das Abonnement beim erneuten Öffnen wieder her. Neue Nachrichten fordern einen Agent-Start an, vorbehaltlich Pausen und Zugriffsrechten.
 - Agenten fordern Änderungen über die Fachwerkzeuge des Plugins an. Nach Prüfung der Bedingungen schreibt das Plugin in seinen Speicher. Die Projektion in der Sitzungs-DB dient zum Lesen und Abonnieren. Maßgeblich ist der Plugin-Zustand.
 
 <a id="topic-6"></a>
@@ -101,7 +93,7 @@ Die Vorschau verwendet dieselbe Android-WebView und dieselben OpenUI-Komponenten
 
 Im Ensemble ist `api.environment.room` die ID des umgebenden Rooms, `chat` die ID des aktuellen Chats darin und `participant` die aktuelle Figur. In der Raumliste kann `room` ohne `chat` vorliegen. Figuren sprechen mit `api.Communications.chatSend` in ihren Chats. EnvAgent verwaltet Mitgliedschaften über die `chats`-Library.
 
-Eine Figur behält im Room dieselbe Sitzung, ihr aktueller Chat wechselt mit der Interaktion. Identifiziere Ereignisse und Scopes anhand von Room-, Chat- und Figuren-ID. Das Plugin schreibt gemeinsame strukturierte Fakten revisionsweise. Speichere den Zustand, bevor du berechtigte Chats benachrichtigst. Lokale Chatdaten gehören in den Chat-Scope. Für eine Figur lesbare Felder werden über ihren Skill projiziert. `api.Hooks.watch({key})` meldet Revisionsänderungen vor der nächsten Modellanfrage. Siehe [Figuren und Zustand in Ensemble-Vorlagen](../presets/modes.md#topic-3).
+`current()` liest den letzten Zustand, vor der ersten Ausgabe ist er `undefined`. `next()` wartet auf einen neuen Wert. `api.Hooks.stateFlow(field)` verbindet aktuellen Zustand und zusammengefasste Änderungen. `api.Hooks.sharedFlow(field)` liefert neue Ereignisse einschließlich Duplikaten. Über mehrere Runden hinweg abonniert `api.Communications.subscribeFlow({flow})` einen vom Host unterstützten Flow. Bewahre seine `id` für `unsubscribeFlow({id})` auf. Die Sitzung stellt das Abonnement beim erneuten Öffnen wieder her. Neue Nachrichten fordern einen Agent-Start an, vorbehaltlich Pausen und Zugriffsrechten.
 
 <a id="topic-7"></a>
 
@@ -111,4 +103,4 @@ Benenne Ereignisse nach ihrer fachlichen Bedeutung, etwa „Übergabe bestätigt
 
 Prüfe mindestens eine normale Änderung, doppelte Eingaben, parallele Schreibzugriffe, fehlenden Raumkontext, gleichnamige Schlüssel zweier Chats desselben Rooms, Scope-Entzug und erneutes Öffnen eines bestehenden Chats. Prüfe tatsächlichen Zustand und sichtbares Ergebnis. Die Einreihung bestätigt nur den Eingang in die Warteschlange. Teste Ensemble-Grenzen mit zwei Chats desselben Rooms und mindestens einer Figur, die nur einem davon angehört.
 
-Ensemble-Figuren und ihre optionalen SearchAgents werden parallel vorbereitet. Solange der Room geöffnet ist, verarbeiten Figuren Nachrichten ihrer Szenen und können auch beim Wechsel oder Verlassen der Szenenansicht Werkzeuge auslösen. Deklariere gemeinsamen Vorbereitungs- und Einstiegszustand im Manifest oder initialisiere ihn idempotent beim ersten nutzenden Werkzeug. `room.loaded` wird nach Abschluss der Eröffnung asynchron zugestellt und eignet sich für Vorgänge, die erst dann beginnen sollen. Behandle parallele Änderungen anhand der Revision. Start- und Endereignisse verschiedener Figuren können in unterschiedlicher Reihenfolge eintreffen.
+Ensemble-Figuren und ihre optionalen SearchAgents werden parallel vorbereitet. Solange der Room geöffnet ist, verarbeiten Figuren Nachrichten ihrer Szenen und können auch beim Wechsel oder Verlassen der Szenenansicht Werkzeuge auslösen. Deklariere gemeinsamen Vorbereitungs- und Einstiegszustand im Manifest oder initialisiere ihn idempotent beim ersten nutzenden Werkzeug. `Hooks.onRoomLoaded` wird nach Abschluss der Eröffnung asynchron zugestellt und eignet sich für Vorgänge, die erst dann beginnen sollen. Behandle parallele Änderungen anhand der Revision. Start- und Endereignisse verschiedener Figuren können in unterschiedlicher Reihenfolge eintreffen.

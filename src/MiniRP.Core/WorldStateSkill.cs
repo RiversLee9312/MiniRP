@@ -3,24 +3,11 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 internal sealed partial class WorldStateSkill(Workspace world,
-    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle)
+    Func<string, bool, CancellationToken, Task<JsonNode?>>? updateTitle, bool titleOnly = false)
 {
     public AgentSkill Create() =>
-        new("world-state", "Inspect and edit the current world state.", Definitions(), Apply, Required: true) { Behavior = static _ => new(SessionState: true), DataLibrary = DataLibrary };
-
-    private JsonArray Definitions()
-    {
-        return new JsonArray();
-    }
-
-    private Task<JsonNode?> Apply(string name, JsonObject args, CancellationToken token)
-    {
-        lock (world.RoomGate)
-        {
-            token.ThrowIfCancellationRequested();
-            throw new ArgumentException("Unknown world action.");
-        }
-    }
+        new("WorldState", titleOnly ? "Read and update the current room title." : "Inspect and edit the current world state.", new(),
+            (_, _, _) => throw new InvalidOperationException(), Required: true) { DataLibrary = DataLibrary };
 
     private JsonObject Inspect(JsonObject state) => new()
     {

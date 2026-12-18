@@ -164,7 +164,8 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
     private async Task Http(JsonObject message, CancellationToken token)
     {
         var id = message.GetString("id");
-        using var request = new HttpRequestMessage(new HttpMethod(message.GetString("method", "GET")), message.GetString("url"));
+        var address = ProviderEndpoint.Read(message["url"])?.Url ?? throw new ArgumentException("Expected a WebURL for the HTTP request.");
+        using var request = new HttpRequestMessage(new HttpMethod(message.GetString("method", "GET")), address.Href);
         if (message.ContainsKey("body"))
         {
             request.Content = new StringContent(message.GetString("body"), Encoding.UTF8, "application/json");
@@ -230,7 +231,8 @@ internal sealed class PlatformHost(Action<JsonObject> send, Func<string, byte[]?
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMilliseconds(message.GetInt32("timeout_ms", 15000)));
         var token = timeout.Token;
-        using var request = new HttpRequestMessage(new HttpMethod(message.GetString("method")), message.GetString("url"));
+        var address = ProviderEndpoint.Read(message["url"])?.Url ?? throw new ArgumentException("Expected a WebURL for the HTTP request.");
+        using var request = new HttpRequestMessage(new HttpMethod(message.GetString("method")), address.Href);
         if (message.ContainsKey("body")) request.Content = new StringContent(message.GetString("body"), Encoding.UTF8);
         foreach (var header in message.GetObject("headers"))
         {

@@ -1,6 +1,6 @@
 if (typeof Blob === "undefined") globalThis.Blob = createBinaryBlob();
 
-function createStorageApi(call, transactions) {
+function createStorageApi(call) {
     "use strict";
     const freeze = Object.freeze;
     const containerFS = freeze({
@@ -37,168 +37,192 @@ function createStorageApi(call, transactions) {
     });
 
     const { encode, decode } = createBinaryCodec();
+    const asyncDispose = Symbol.asyncDispose ?? Symbol("Symbol.asyncDispose");
+    if (Symbol.asyncDispose === undefined) Object.defineProperty(Symbol, "asyncDispose", { value: asyncDispose });
 
+    const activeScopes = new Set();
     const library = freeze({
-        embed: text => call("library.embed", { text }),
-        async open(url, { version, upgrade } = {}) {
-            const request = (method, args = {}) => call("library." + method, { ...args, url });
-            let schema = await request("open");
-            let busy = false, closed = false;
-            function transaction(stores, mode, upgrading = false) {
-                if (busy || closed) throw new Error("The library is busy or closed.");
-                busy = true;
-                let active = true, revision = 0, pending = 1, hold = upgrading;
-                let resolveDone, rejectDone;
-                const done = new Promise((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
-                done.catch(() => {});
-                const finish = (error) => {
-                    active = false; busy = false; transactions.delete(idle);
-                    if (error) rejectDone(error); else resolveDone();
-                };
-                const begin = request("begin", { stores: Array.isArray(stores) ? stores : [stores], mode, version });
-                begin.then(() => { pending--; }, finish);
-                function idle() {
-                    if (!active || pending || hold) return;
-                    active = false;
-                    request("commit").then(value => { schema = value; finish(); }, finish);
+        async embed(source, modality) {
+            if (typeof source === "string" && modality === undefined) return call("library.embed", { text: source });
+            if (source?.type !== "asset" || !["text", "image", "video", "audio"].includes(modality))
+                throw new TypeError("Supply text or an Asset URL object and its modality.");
+            return call("library.embed", { asset: source, modality });
+        },
+        read: url => openScope(url, "readonly"),
+        transform: url => openScope(url, "readwrite"),
+    });
+
+    async function openScope(url, mode) {
+        const scope = {};
+        activeScopes.add(scope);
+        let scopeId;
+        const request = (method, args = {}) => call("library." + method, { ...args, url, scopeId });
+        let schema;
+        try {
+            schema = await request("open", { scope: mode });
+            scopeId = schema.scopeId;
+            await request("begin", { stores: Object.keys(schema.stores), mode });
+        }
+        catch (error) {
+            if (scopeId) await request("close").catch(() => {});
+            activeScopes.delete(scope);
+            throw error;
+        }
+
+        const pending = new Set();
+        let revision = 0;
+        let terminal;
+        let failure;
+        const invoke = (method, args) => {
+            if (terminal || failure) return Promise.reject(new Error("The Library scope is inactive."));
+            const operation = Promise.resolve().then(async () => {
+                const values = typeof args === "function" ? await args() : args;
+                return request(method, values);
+            }).then(result => {
+                if (["upgrade", "createStore", "deleteStore", "createIndex", "deleteIndex"].includes(method)) {
+                    schema = { ...schema, ...result };
+                    revision++;
+                    return;
                 }
-                transactions.add(idle);
-                const invoke = (method, args) => {
-                    if (!active) return Promise.reject(new Error("Inactive transaction."));
-                    pending++;
-                    return begin.then(() => request(method, args)).then(result => { pending--; return result; }, error => {
-                        pending--; finish(error); throw error;
-                    });
-                };
-                function objectStore(store) {
-                    const execute = (method, args) => invoke(method, { ...args, store }).then(result => {
-                        if (["add", "put", "delete", "clear", "createIndex", "deleteIndex"].includes(method)) revision++;
-                        return result;
-                    });
-                    function reader(index) {
-                        const exact = key => {
-                            if (key == null || typeof key === "number" && !Number.isFinite(key))
-                                throw new TypeError("Expected a Library key.");
-                            return { only: key };
-                        };
-                        const range = input => input == null ? {} :
-                            typeof input === "object" && !Array.isArray(input) ? input : exact(input);
-                        const copyKey = key => Array.isArray(key) ? key.map(copyKey) : key;
-                        const scan = options => execute("scan", { options: { ...options, index } }).then(decode);
-                        return {
-                            async get(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.value; },
-                            async getKey(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.primaryKey; },
-                            count: query => execute("count", { options: { ...range(query), index } }),
-                            async getAll(query, count) {
-                                const values = [];
-                                for await (const row of this.openCursor(query)) {
-                                    values.push(row.value);
-                                    if (values.length === count) break;
-                                }
-                                return values;
-                            },
-                            async *openCursor(query, direction = "next") {
-                                const bounds = JSON.parse(JSON.stringify(range(query)));
-                                let position, limit = 128;
-                                for (;;) {
-                                    const rows = await scan({ ...bounds, direction, ...position, limit });
-                                    const scannedRevision = revision;
-                                    for (const row of rows) {
-                                        // Keep the continuation independent of objects exposed to callers.
-                                        position = { afterKey: copyKey(row.key), afterPrimaryKey: copyKey(row.primaryKey) };
-                                        yield row;
-                                        if (revision !== scannedRevision) break;
-                                    }
-                                    // Writes invalidate prefetched rows. Read singly during a
-                                    // mutation loop, then grow back to full pages for stable scans.
-                                    if (revision !== scannedRevision) limit = 1;
-                                    else if (rows.length < limit) break;
-                                    else limit = Math.min(128, limit * 2);
-                                }
-                            },
-                            iterate(query, direction) { return this.openCursor(query, direction); },
-                            search: (query, options) => scan({ ...options, query }),
-                            nearest: (vector, limit) => execute("nearest", { index, vector: Array.from(vector), limit }).then(decode),
-                        };
-                    }
-                    return freeze({
-                        ...reader(),
-                        async add(value, key) { return execute("add", { key, value: await encode(value) }); },
-                        async put(value, key) { return execute("put", { key, value: await encode(value) }); },
-                        delete: key => execute("delete", { key }),
-                        clear: () => execute("clear"),
-                        createIndex: (index, keyPath, options) => execute("createIndex", { index, options: { ...options, keyPath } }),
-                        deleteIndex: index => execute("deleteIndex", { index }),
-                        index: name => freeze(reader(name)),
-                    });
-                }
-                const names = Array.isArray(stores) ? stores : [stores];
-                const tx = freeze({
-                    objectStore,
-                    get store() { return names.length === 1 ? objectStore(names[0]) : undefined; },
-                    done,
-                    abort() {
-                        if (!active) throw new Error("Inactive transaction.");
-                        active = false;
-                        begin.then(() => request("abort")).then(() => finish(new Error("Transaction aborted.")), finish);
-                    },
-                    async createObjectStore(store, options) {
-                        await invoke("createStore", { store, options });
-                        return objectStore(store);
-                    },
-                    deleteObjectStore: store => invoke("deleteStore", { store }),
-                });
-                return { tx, release: () => { hold = false; } };
-            }
+                if (["add", "put", "delete", "clear"].includes(method)) revision++;
+                return result;
+            });
+            pending.add(operation);
+            return operation.then(
+                result => { pending.delete(operation); return result; },
+                error => { pending.delete(operation); failure ??= { error }; throw error; }
+            );
+        };
+
+        async function discard() {
+            await Promise.allSettled(pending);
+            try { await request("abort"); }
+            finally { await request("close"); }
+        }
+
+        async function commit() {
             try {
-                version ??= schema.version || 1;
-                if (!Number.isSafeInteger(version) || version < 1 || version > 2147483647 || version < schema.version)
-                    throw new RangeError("Invalid Library version.");
-                if (version > schema.version) {
-                    const { tx, release } = transaction([], "versionchange", true);
-                    try { await upgrade?.(tx, schema.version, version); release(); await tx.done; }
-                    catch (error) { try { tx.abort(); } catch {} await tx.done.catch(() => {}); throw error; }
-                }
+                await Promise.all(pending);
+                if (failure) throw failure.error;
+                schema = await request("commit");
             } catch (error) {
-                await request("close");
+                await discard().catch(() => {});
                 throw error;
             }
-            async function single(store, method, args, mode = "readonly") {
-                if (typeof store !== "string") throw new TypeError("Expected a single store name.");
-                const { tx } = transaction(store, mode);
-                try {
-                    const value = await tx.store[method](...args);
-                    await tx.done;
-                    return value;
-                } catch (error) {
-                    try { tx.abort(); } catch {}
-                    await tx.done.catch(() => {});
-                    throw error;
-                }
+            await request("close");
+        }
+
+        const finish = () => {
+            if (terminal?.operation === "discard") return Promise.reject(new Error("The Library scope was disposed."));
+            if (!terminal) terminal = { operation: "finish", result: commit().finally(() => activeScopes.delete(scope)) };
+            return terminal.result;
+        };
+        const dispose = () => {
+            if (terminal?.operation === "finish") return terminal.result.then(() => {}, () => {});
+            if (!terminal) terminal = { operation: "discard", result: discard().finally(() => activeScopes.delete(scope)) };
+            return terminal.result;
+        };
+
+        function objectStore(store) {
+            const execute = (method, args) => invoke(method, typeof args === "function"
+                ? async () => ({ ...await args(), store }) : { ...args, store });
+            function reader(index) {
+                const exact = key => {
+                    if (key == null || typeof key === "number" && !Number.isFinite(key))
+                        throw new TypeError("Expected a Library key.");
+                    return { only: key };
+                };
+                const range = input => input == null ? {} :
+                    typeof input === "object" && !Array.isArray(input) && !("type" in input) && !("href" in input) ? input : exact(input);
+                const copyKey = key => Array.isArray(key) ? key.map(copyKey) :
+                    key && typeof key === "object" ? { ...key } : key;
+                const scan = options => execute("scan", { options: { ...options, index } }).then(decode);
+                return {
+                    async get(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.value; },
+                    async getKey(key) { return (await scan({ ...exact(key), limit: 1 }))[0]?.primaryKey; },
+                    count: query => execute("count", { options: { ...range(query), index } }),
+                    async getAll(query, count) {
+                        if (count === 0) return [];
+                        const values = [];
+                        for await (const row of this.openCursor(query)) {
+                            values.push(row.value);
+                            if (values.length === count) break;
+                        }
+                        return values;
+                    },
+                    async *openCursor(query, direction = "next") {
+                        const bounds = JSON.parse(JSON.stringify(range(query)));
+                        let position, limit = 128;
+                        for (;;) {
+                            const rows = await scan({ ...bounds, direction, ...position, limit });
+                            const scannedRevision = revision;
+                            for (const row of rows) {
+                                position = { afterKey: copyKey(row.key), afterPrimaryKey: copyKey(row.primaryKey) };
+                                yield row;
+                                if (revision !== scannedRevision) break;
+                            }
+                            if (revision !== scannedRevision) limit = 1;
+                            else if (rows.length < limit) break;
+                            else limit = Math.min(128, limit * 2);
+                        }
+                    },
+                    iterate(query, direction) { return this.openCursor(query, direction); },
+                    search: (query, options) => scan({ ...options, query }),
+                    nearest: (vector, limit) => execute("nearest", { index, vector: Array.from(vector), limit }).then(decode),
+                };
             }
+
+            const writer = mode === "readwrite" ? {
+                add: (value, key) => execute("add", async () => ({ key, value: await encode(value) })),
+                put: (value, key) => execute("put", async () => ({ key, value: await encode(value) })),
+                delete: key => execute("delete", { key }),
+                clear: () => execute("clear", {}),
+            } : {};
             return freeze({
-                get: (store, key) => single(store, "get", [key]),
-                getKey: (store, key) => single(store, "getKey", [key]),
-                getAll: (store, query, count) => single(store, "getAll", [query, count]),
-                count: (store, query) => single(store, "count", [query]),
-                add: (store, value, key) => single(store, "add", [value, key], "readwrite"),
-                put: (store, value, key) => single(store, "put", [value, key], "readwrite"),
-                delete: (store, key) => single(store, "delete", [key], "readwrite"),
-                clear: store => single(store, "clear", [], "readwrite"),
-                get diagnostic() { return schema.diagnostic; },
-                get version() { return schema.version; },
-                get objectStoreNames() { return Object.keys(schema.stores); },
-                transaction(stores, mode = "readonly") {
-                    if (arguments.length > 2) throw new TypeError("Transaction callbacks are not supported.");
-                    if (mode !== "readonly" && mode !== "readwrite") throw new TypeError("Invalid transaction mode.");
-                    return transaction(stores, mode).tx;
-                },
-                async close() {
-                    if (busy) throw new Error("The library has an active transaction.");
-                    if (!closed) { closed = true; await request("close"); }
-                },
+                ...reader(),
+                get indexNames() { return Object.keys(schema.stores[store]?.indexes ?? {}); },
+                index: name => freeze(reader(name)),
+                ...writer,
             });
         }
+
+        const editor = mode === "readwrite" ? {
+            add: (store, value, key) => objectStore(store).add(value, key),
+            put: (store, value, key) => objectStore(store).put(value, key),
+            delete: (store, key) => objectStore(store).delete(key),
+            clear: store => objectStore(store).clear(),
+            async upgrade(version) {
+                if (!Number.isSafeInteger(version) || version <= schema.version || version > 2147483647)
+                    throw new RangeError("Use a schema version greater than the current version.");
+                await invoke("upgrade", { version });
+                return freeze({
+                    createStore: (store, options) => invoke("createStore", { store, options }),
+                    deleteStore: store => invoke("deleteStore", { store }),
+                    createIndex: (store, index, keyPath, options) =>
+                        invoke("createIndex", { store, index, options: { ...options, keyPath } }),
+                    deleteIndex: (store, index) => invoke("deleteIndex", { store, index }),
+                });
+            },
+        } : {};
+        return freeze({
+            get diagnostic() { return schema.diagnostic; },
+            get version() { return schema.version; },
+            get objectStoreNames() { return Object.keys(schema.stores); },
+            store: objectStore,
+            get: (store, key) => objectStore(store).get(key),
+            getKey: (store, key) => objectStore(store).getKey(key),
+            getAll: (store, query, count) => objectStore(store).getAll(query, count),
+            count: (store, query) => objectStore(store).count(query),
+            finish,
+            [asyncDispose]: dispose,
+            ...editor,
+        });
+    }
+
+    return freeze({
+        storage: freeze({ plugin: (scope) => call("storage.plugin", { scope }) }), assets, containerFS, library,
+        assertIdle() {
+            if (activeScopes.size) throw new Error("Release every Library scope with await using or await finish() before returning.");
+        },
     });
-    return freeze({ storage: freeze({ plugin: (scope) => call("storage.plugin", {scope}) }), assets, containerFS, library });
 }

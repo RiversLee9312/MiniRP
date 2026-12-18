@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core;
 
@@ -29,7 +30,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         var config = settings();
         if (method == "search") return await Search(body, config, cancellationToken, turn);
         if (method != "fetch") throw new ArgumentException("Unknown web request.");
-        var url = body.GetString("url");
+        var url = SkillUrlValue.Read(body["url"], "web");
         SearchAgent.ValidateUrl(url);
         var service = config.GetString("fetch_provider", "deepseek");
         var key = await ProviderKey(config, service, cancellationToken);
@@ -51,7 +52,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
     private Task<JsonObject> Post(string url, string header, string key, JsonObject body, CancellationToken ct) =>
         port.Request(new()
         {
-            ["url"] = url,
+            ["url"] = SkillUrlValue.Write(url, "web"),
             ["method"] = "POST",
             ["headers"] = new JsonObject { [header] = key, ["Content-Type"] = "application/json" },
             ["body"] = JsonValues.Serialize(body),
@@ -60,7 +61,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         }, ct);
 
     private Task<JsonObject> DeepSeek(string method, JsonObject body, JsonObject config, string key, CancellationToken ct) =>
-        Post(config.GetString("search_url", "https://api.deepseek.com").TrimEnd('/') + "/v1/tools/" + method,
+        Post((config["search_url"] is { } address ? SkillUrlValue.Read(address, "web") : "https://api.deepseek.com").TrimEnd('/') + "/v1/tools/" + method,
             "Authorization", "Bearer " + key, body, ct);
 
     private async Task<JsonObject> SearchApi(string service, string query, int count, JsonObject config, string key, CancellationToken ct)
@@ -76,8 +77,8 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
                     ["contents"] = new JsonObject { ["highlights"] = new JsonObject { ["maxCharacters"] = 1000 } } }, ct),
             "brave" => await port.Request(new()
             {
-                ["url"] = "https://api.search.brave.com/res/v1/web/search?q=" + Uri.EscapeDataString(query) +
-                    "&count=" + Math.Min(count, 20) + "&text_decorations=false",
+                ["url"] = SkillUrlValue.Write("https://api.search.brave.com/res/v1/web/search?q=" + Uri.EscapeDataString(query) +
+                    "&count=" + Math.Min(count, 20) + "&text_decorations=false", "web"),
                 ["method"] = "GET",
                 ["headers"] = new JsonObject { ["X-Subscription-Token"] = key, ["Accept"] = "application/json" },
                 ["stream"] = false, ["timeout_ms"] = 30000
@@ -102,7 +103,14 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
 
     private async Task<JsonObject> FetchApi(string service, string url, JsonObject config, string key, CancellationToken ct)
     {
-        if (service == "deepseek") return await DeepSeek("fetch", new() { ["url"] = url }, config, key, ct);
+        if (service == "deepseek")
+        {
+            var result = await DeepSeek("fetch", new() { ["url"] = url }, config, key, ct);
+            result["url"] = (WebUrl.Parse(result.GetString("url", url)) ?? WebUrl.Parse(url)!).ToJson();
+            if (result.Remove("resolved_url", out var resolved) && WebUrl.Parse(JsonValues.GetText(resolved)) is { } address)
+                result["resolved_url"] = address.ToJson();
+            return result;
+        }
         var response = service switch
         {
             "tavily" => await Post("https://api.tavily.com/extract", "Authorization", "Bearer " + key,
@@ -114,7 +122,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
         var document = response.GetArray("results").FirstOrDefault();
         var content = document.GetString(service == "tavily" ? "raw_content" : "text");
         if (string.IsNullOrWhiteSpace(content)) throw new IOException("The page fetch API returned no readable content.");
-        return new() { ["url"] = document.GetString("url", url), ["title"] = document.GetString("title"), ["content"] = content };
+        return new() { ["url"] = (WebUrl.Parse(document.GetString("url", url)) ?? WebUrl.Parse(url)!).ToJson(), ["title"] = document.GetString("title"), ["content"] = content };
     }
 
     private async Task<JsonObject> Search(JsonObject body, JsonObject config, CancellationToken ct, SearchTurn? turn)
@@ -136,17 +144,23 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
                 if (response["results"] is not JsonArray documents)
                     throw new IOException("The search service did not return search results.");
                 var seen = new HashSet<string>(StringComparer.Ordinal);
-                var results = new JsonArray(documents.OfType<JsonObject>()
-                    .Where(item => Uri.TryCreate(item.GetString("url"), UriKind.Absolute, out var url) &&
-                        url.Scheme is "https" or "http" && seen.Add(url.AbsoluteUri))
-                    .Take(count)
-                    .Select(item =>
-                    {
-                        var result = (JsonObject)item.DeepClone();
-                        if (snippetField != "snippet") result.Remove(snippetField);
-                        result["snippet"] = item.GetString(snippetField);
-                        return result;
-                    }).ToArray());
+                var results = new JsonArray();
+                foreach (var item in documents.OfType<JsonObject>())
+                {
+                    // Provider wire data has textual URL fields; local browser results are already typed.
+                    var url = WebUrl.Read(item["url"]) ??
+                        (item["url"] is JsonValue value && value.TryGetValue<string>(out var href) ? WebUrl.Parse(href) : null);
+                    if (url is null || !seen.Add(url.Href)) continue;
+                    var result = (JsonObject)item.DeepClone();
+                    result["url"] = url.ToJson();
+                    if (result.Remove("resolved_url", out var resolved) &&
+                        (WebUrl.Read(resolved) ?? WebUrl.Parse(JsonValues.GetText(resolved))) is { } address)
+                        result["resolved_url"] = address.ToJson();
+                    if (snippetField != "snippet") result.Remove(snippetField);
+                    result["snippet"] = item.GetString(snippetField);
+                    results.AddNode(result);
+                    if (results.Count == count) break;
+                }
                 received |= documents.Count == 0 || results.Count > 0;
                 return results.Count > 0 ? new JsonObject { ["results"] = results } : null;
             }
@@ -163,7 +177,7 @@ public sealed class PageSource(HostPort port, BrowserAgent? browser, Func<JsonOb
             return paid;
         if (await TrySearch(() => port.Request(new()
         {
-            ["url"] = "https://api.mwmbl.org/api/v2/search/?q=" + escaped,
+            ["url"] = SkillUrlValue.Write("https://api.mwmbl.org/api/v2/search/?q=" + escaped, "web"),
             ["method"] = "GET",
             ["headers"] = new JsonObject { ["Accept"] = "application/json" },
             ["stream"] = false,

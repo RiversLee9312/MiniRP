@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core.Tests;
 
@@ -48,10 +49,21 @@ public sealed class PluginCredentialTests
             {"id":"reports","resource":"https://api.example/reports","oauth":{"device":"https://auth.example/device",
             "token":"https://auth.example/token","revoke":"https://auth.example/revoke","clientId":"app","scope":"reports read"}}
             """);
+        var original = binding.ToJsonString();
+        binding["resource"] = WebUrl.Parse(binding.GetString("resource"))!.ToJson();
+        foreach (var field in new[] { "device", "token", "revoke" })
+            binding.GetObject("oauth")[field] = WebUrl.Parse(binding.GetObject("oauth").GetString(field))!.ToJson();
         Task<JsonNode?> Invoke(string name, PluginPackage? caller = null, JsonObject? args = null) =>
             PluginSecrets.Access(port, caller ?? package, name, args ?? new() { ["id"] = "reports" }, default, clock);
 
         await PluginSecrets.Configure(port, package, binding, default);
+        var slot = vault.Keys.Single();
+        var configured = JsonValues.ParseObject(vault[slot]);
+        Assert.AreEqual("https://api.example/reports", configured.GetObject("resource").GetString("href"));
+        vault[slot] = original;
+        Assert.IsTrue((await Invoke("status")).GetBoolean("configured"));
+        Assert.AreEqual(original, vault["legacy-url-" + slot]);
+        Assert.AreEqual("web", JsonValues.ParseObject(vault[slot]).GetObject("oauth").GetObject("device").GetString("type"));
         Assert.IsFalse((await Invoke("status", package with { Signer = "other" })).GetBoolean("configured"));
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Invoke("get"));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => Invoke("request", args: new()
@@ -62,6 +74,7 @@ public sealed class PluginCredentialTests
             """));
         var start = await Invoke("authorize");
         Assert.AreEqual("USER", start.GetString("userCode"));
+        Assert.AreEqual("https://auth.example/confirm", start.GetObject("verificationUri").GetString("href"));
         Assert.IsFalse(start!.ToJsonString().Contains("device-fixture"));
         Assert.AreEqual(2, (await Invoke("poll")).GetInt32("interval"));
         using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
@@ -88,7 +101,7 @@ public sealed class PluginCredentialTests
         StringAssert.Contains(requests.Last().GetString("body"), "refresh_token=old");
         answers.Enqueue((200, "ok"));
         Assert.AreEqual("ok", (await Invoke("request")).GetString("body"));
-        Assert.AreEqual("https://api.example/reports", requests.Last().GetString("url"));
+        Assert.AreEqual("https://api.example/reports", SkillUrlValue.Read(requests.Last()["url"], "web"));
         Assert.AreEqual("Bearer second", requests.Last().GetObject("headers").GetString("authorization"));
         foreach (var reflected in new[] { "Bearer second", "new", "%73econd", "c2Vjb25k", """{"value":"se\u0063ond"}""" })
         {

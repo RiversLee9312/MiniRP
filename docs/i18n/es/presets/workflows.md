@@ -16,6 +16,8 @@ En Android, al configurar una apertura aparece «Nueva conversación» en el ini
 
 <a id="topic-3"></a>
 
+Para dar a las conversaciones nuevas un mismo nombre inicial, diga a PresetAgent, por ejemplo: «Cada sala nueva debe empezar con el título Puerto». Lo guarda en `default_room_name`. Si se deja vacío, se conserva el nombre automático. EnvAgent puede cambiar después el título de la Room actual.
+
 ## Elegir el origen de la fecha
 
 En la conversación del escenario, indique a PresetAgent cómo debe avanzar la fecha. Por ejemplo: «Sigue la fecha real» o «Empieza el 29 de febrero de 2032 y haz que el complemento avance un día al terminar cada escena». PresetAgent usa `date_mode` para guardar el origen de la fecha y la fecha inicial de los Room nuevos.

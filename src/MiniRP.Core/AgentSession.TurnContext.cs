@@ -21,7 +21,6 @@ public sealed partial class AgentSession
         private readonly CancellationToken ct;
         private readonly SessionInstructions instructions;
         private readonly TurnMessages messagesInTurn;
-        private readonly SessionStateWatches watches;
         private HashSet<JsonObject> committed;
         private string summary;
         private bool summaryCommitted = true;
@@ -54,8 +53,6 @@ public sealed partial class AgentSession
             Budget = new ContextBudget(Model.SelectedProvider, session.profile.DeferCheckpoint);
             instructions = new SessionInstructions(session.instructionState);
             messagesInTurn = new TurnMessages(session, Working, messageInput, inputId, interaction, checkpointBranch);
-            watches = new SessionStateWatches(session.Db, session.bindings.State);
-            AssetWatches = session.bindings.Assets is { } assets ? new AgentAssetWatches(session.Db, assets) : null;
             Working.AddNode(messageInput);
             if (session.bindings.Assets is { } turnAssets)
                 foreach (var entry in Working.OfType<JsonObject>()) turnAssets.RegisterMessage(entry);
@@ -76,7 +73,6 @@ public sealed partial class AgentSession
         public ContextBudget Budget { get; }
         public string Locale { get; }
         public MediaDescriptions? Descriptions { get; }
-        public AgentAssetWatches? AssetWatches { get; }
         public IEnumerable<string> ActiveSkills => instructions.ActiveSkills;
 
         public async Task DescribeInput()
@@ -88,7 +84,6 @@ public sealed partial class AgentSession
         public async Task DrainSteers()
         {
             messagesInTurn.AppendSteers();
-            session.Inbox?.Drain(messagesInTurn.Append);
             if (Descriptions is not null && session.bindings.Assets is { } steerAssets)
                 while (describedSteers < messagesInTurn.Interruptions.Count)
                     await Descriptions.DescribeMessage(messagesInTurn.Interruptions[describedSteers++].Input, steerAssets, ct);
@@ -112,7 +107,7 @@ public sealed partial class AgentSession
             foreach (var interruption in messagesInTurn.CompactionProtection()) yield return interruption;
         }
 
-        public bool AcceptSteersBeforeFinish() => messagesInTurn.AppendSteers() || session.Inbox?.Drain(messagesInTurn.Append, finish: true) == true;
+        public bool AcceptSteersBeforeFinish() => messagesInTurn.AppendSteers() || session.Inbox?.TryFinish() == false;
 
         public void RequestSubmission() =>
             Working.AddNode(new JsonObject { ["role"] = "user", ["content"] = SessionHistory.RetrySubmission, ["_harness_hidden"] = true });
@@ -132,11 +127,6 @@ public sealed partial class AgentSession
             {
                 if (firstRequest) Working.Insert(Working.IndexOf(messageInput), update);
                 else Working.AddNode(update);
-            }
-            if (!checkpointBranch)
-            {
-                watches.AppendUpdates(Working);
-                AssetWatches?.AppendUpdates(Working, firstRequest ? messageInput : null);
             }
             var messages = Prompt(Working, summary);
             var estimatedInput = Model.EstimateInput(messages, definitions);
@@ -255,11 +245,13 @@ public sealed partial class AgentSession
         }
         private void RecordAccepted()
         {
+            var historyTriggered = messagesInTurn.RespondingToHistoryChange;
             foreach (var item in messagesInTurn.Accepted)
             {
                 if (item.GetBoolean("_harness_hidden") || !messagesInTurn.Processed(item)) continue;
                 var original = ReferenceEquals(item, messageInput) ? historyInput ?? input : null;
-                session.transcript.Record(item.GetString("role"), MessageAttachments.Text(item, original));
+                var role = item.GetString("role");
+                session.RecordTranscript(role, MessageAttachments.Text(item, original), !historyTriggered || role != "assistant");
             }
         }
         public async Task Commit(JsonArray definitions, IEnumerable<string> activeSkills, JsonObject? response = null)
@@ -269,17 +261,16 @@ public sealed partial class AgentSession
             instructions.RememberActiveSkills(activeSkills);
             var recoverableAnswer = response is not null && (session.Name != "PresetAgent" || !string.IsNullOrWhiteSpace(response.GetString("content")));
             session.Save(Working, summary, instructions.State, messagesInTurn.Deliveries(), Locale,
-                AssetWatches?.Acknowledgements(), finalResponse: recoverableAnswer ? interaction?.Final(response!) : null,
+                finalResponse: recoverableAnswer ? interaction?.Final(response!) : null,
                 inputCoveredByCheckpoint: InputCoveredByCheckpoint);
             historyCommitted = true;
             session.history = Working;
             session.Summary = summary;
             session.instructionState = instructions.State;
-            watches.Save();
             RecordAccepted();
             if (response is not null && session.Inbox?.HideReplies != true && historySubmission?.Invoke() is { } submission)
             {
-                session.transcript.Record("assistant", submission);
+                session.RecordTranscript("assistant", submission, !messagesInTurn.RespondingToHistoryChange);
             }
             if (response is not null && session.profile.FollowUp) await Compact(definitions, prepareOnly: true);
         }
@@ -333,7 +324,6 @@ public sealed partial class AgentSession
             var processed = messagesInTurn.Deliveries().ToArray();
             var capturedSummary = summary;
             var capturedInstructions = (JsonObject)instructions.State.DeepClone();
-            var capturedAssets = AssetWatches?.Acknowledgements();
             var coveredInput = InputCoveredByCheckpoint;
             return (scene, block) => new(session.Db.Path, database =>
             {
@@ -341,13 +331,11 @@ public sealed partial class AgentSession
                 var receipt = new JsonObject { ["sent"] = true, ["chat"] = scene, ["id"] = block };
                 historyAtReply.AddNode(new JsonObject { ["role"] = "tool", ["tool_call_id"] = id,
                     ["name"] = modelTool, ["content"] = JsonValues.Serialize(receipt) });
-                session.Save(historyAtReply, capturedSummary, capturedInstructions, processed, Locale, capturedAssets, database,
+                session.Save(historyAtReply, capturedSummary, capturedInstructions, processed, Locale, target: database,
                     inputCoveredByCheckpoint: coveredInput);
                 database.WriteInternal((RoomReplyCheckpointKey, block));
             });
         }
-
-        public JsonObject WatchKey(JsonObject args) => watches.Set(args);
 
     }
 }

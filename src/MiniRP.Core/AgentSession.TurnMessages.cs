@@ -15,6 +15,11 @@ public sealed partial class AgentSession
 
         public bool Processed(JsonObject input) => !unprocessedSteers.Contains(input.GetString("_inbox_id"));
 
+        // A reply caused by this history subscription remains readable and live
+        // observers see it. Feeding it back to its Inbox would start another run.
+        public bool RespondingToHistoryChange => Accepted.Any(input =>
+            input.GetBoolean(AgentHookJournal.HistoryNotification) && Processed(input));
+
         public void MarkInterruptionsProcessed()
         {
             unprocessedSteers.Clear();
@@ -40,7 +45,7 @@ public sealed partial class AgentSession
         public bool AppendSteers()
         {
             if (checkpointBranch) return false;
-            session.Inbox?.ClearSystemMessageSignal();
+            session.Inbox?.ClearInputSignal();
             session.ReadAgentHooks();
             var added = false;
             foreach (var (id, input) in session.PendingSteers())

@@ -7,8 +7,11 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
 {
     private const int MaxManifestBytes = 2 * 1024 * 1024;
     private string PackageId => "draft-" + id;
-    private string PackageName => "local.minirp.p" + id;
-    private string LegacyPackageName => "local.minichat.p" + id;
+    private string PackageName => DraftPackageName(id);
+    private string LegacyPackageName => DraftPackageName(id, legacy: true);
+
+    internal static string DraftPackageName(string worker, bool legacy = false) =>
+        (legacy ? "local.minichat.p" : "local.minirp.p") + worker.Replace("-", "", StringComparison.Ordinal);
 
     internal PluginRuntime.AssetContent? OpenPublicAsset(string url, JsonObject options)
     {
@@ -48,6 +51,7 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
     private async Task<JsonNode?> Build(PluginProjectAssets draft, bool publish, JsonObject args, CancellationToken ct,
         string? card = null, string imageOutput = "")
     {
+        var handler = args.ContainsKey("handler") ? SkillUrlValue.Read(args["handler"], "hook") : "";
         var build = Path.Combine(root, ".build-" + WorkspaceIds.New());
         var source = Path.Combine(build, "source");
         var artifact = Path.Combine(build, "draft.plugin");
@@ -70,7 +74,7 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
             if (manifest.GetString("presetId") != preset)
                 throw new InvalidDataException("Keep the draft's assigned presetId.");
             var fingerprint = await runtime.PackDevelopment(source, artifact, Path.Combine(root, "signer.json"), ct);
-            var tested = await runtime.Debug(artifact, preview, preset, args.GetString("handler"),
+            var tested = await runtime.Debug(artifact, preview, preset, handler,
                 args.GetObject("event"), ct, card, args, imageOutput);
             if (card is not null) return tested;
             RequireExpectedResult(args, tested, publish ? "Draft check before installation" : "Draft Action check");
@@ -109,7 +113,8 @@ internal sealed class PluginDevelopmentProject(string root, string id, string pr
 
     private async Task<JsonObject> Verify(PluginPackage package, string workspace, JsonObject args, CancellationToken ct)
     {
-        var result = await runtime.VerifyDeployment(package, workspace, preset, args.GetString("handler"),
+        var handler = args.ContainsKey("handler") ? SkillUrlValue.Read(args["handler"], "hook") : "";
+        var result = await runtime.VerifyDeployment(package, workspace, preset, handler,
             args.GetObject("event"), ct);
         RequireExpectedResult(args, result, "Installed Action check");
         return new() { ["ok"] = true, ["generation"] = package.Generation, ["result"] = result };

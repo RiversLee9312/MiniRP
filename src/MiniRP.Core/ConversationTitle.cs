@@ -5,6 +5,26 @@ namespace MiniRP.Core;
 
 internal static class ConversationTitle
 {
+    private static readonly Lazy<JsonObject> Labels = new(() => AgentLanguage.ReadLabels("ConversationLabels"));
+
+    internal const string Brevity = "Use a concise title in the conversation's language: roughly 4–12 Chinese or Japanese characters, " +
+        "3–8 Korean syllables or 2–5 short words in space-separated languages. Adapt naturally for other writing systems, " +
+        "including Thai and languages with long compound words. Prefer a precise topic phrase; omit filler, summaries and punctuation.";
+
+    internal static string Branch(string name, string? locale, bool ensemble = false)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            name = AgentLanguage.Localized(Labels.Value.GetObject(ensemble ? "new_room" : "new_chat"), locale);
+        var language = locale?.Split('-')[0].ToLowerInvariant();
+        if (language is "ar" or "fa" or "he" or "iw" or "ur" || name.Any(IsRightToLeft))
+            name = "\u2068" + name + "\u2069";
+        return AgentLanguage.Localized(Labels.Value.GetObject("branch_title"), locale, "Branch of %1$s")
+            .Replace("%1$s", name, StringComparison.Ordinal);
+    }
+
+    private static bool IsRightToLeft(char character) => character is >= '\u0590' and <= '\u08ff' or
+        >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufefc';
+
     public static void ClearLegacyTitle(JsonObject chat)
     {
         if (chat.ContainsKey("title_source") || chat.GetArray("messages").FirstOrDefault() is not JsonObject first)

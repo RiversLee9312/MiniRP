@@ -198,8 +198,11 @@ public sealed partial class Engine
         else if (role == "env" && ensemble is { } hub)
         {
             yield return hub.WorldSkill((conversation, message) => PostEnsembleMessage(conversation, message), EnsembleChatsChanged,
-                (member, enable, message, wait, token) => Volatile.Read(ref roomActivity)?.RequestLifecycle(member, enable, message, wait, token)
-                    ?? throw new InvalidOperationException("The character's room worker is unavailable."));
+                (member, enable, message, token) => Activity().RequestLifecycle(member, enable, message, token),
+                (request, token) => Activity().WaitLifecycle(request, token),
+                (request, token) => Activity().CancelLifecycle(request, token));
+            RoomActivity Activity() => Volatile.Read(ref roomActivity) ??
+                throw new InvalidOperationException("The character's room worker is unavailable.");
             yield return hub.CharacterSkill("EnvAgent", "", (chat, message) => PostEnsembleMessage(chat, message),
                 SendRoomAgentMessage, environment: true);
             if (Workspace.EnvironmentChatIdentity.Length > 0)
@@ -214,11 +217,12 @@ public sealed partial class Engine
                 yield return readiness;
             JsonNode? Read(ChatProjection operation, JsonObject args, CancellationToken token)
             {
-                token.ThrowIfCancellationRequested();
-                if (operation == ChatProjection.History) return ReadSingleChatHistory(workspace, room, args, token);
-                if (operation is not (ChatProjection.Chats or ChatProjection.Participation)) throw new ArgumentException("Unknown chat projection.");
-                return new JsonArray(new JsonObject { ["id"] = room,
-                    ["name"] = workspace.RoomInfo.GetString("name"), ["current"] = true });
+                lock (workspace.RoomGate)
+                {
+                    if (workspace.ChatId != room) throw new UnauthorizedAccessException("This chat is unavailable.");
+                    return new RoomChatProjection(operation == ChatProjection.History ? workspace.Chat : workspace.RoomInfo,
+                        room, ChatAudience.Single).Read(operation, args, token);
+                }
             }
             var actions = new List<SkillAction>
             {
@@ -235,24 +239,13 @@ public sealed partial class Engine
                     return PostReceipt.From(SendSingleChatMessage(role, input.Chat, AgentMessageAttachments.PublicText(input.Text)));
                 }));
             yield return EnsembleChatsSkill.Contract.Bind(role, true, [..actions], new(),
-                (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token));
-        }
-    }
-
-    private static JsonObject ReadSingleChatHistory(Workspace workspace, string room, JsonObject args, CancellationToken ct)
-    {
-        lock (workspace.RoomGate)
-        {
-            if (room.Length == 0 || workspace.ChatId != room || args.GetString("chat", room) != room)
-                throw new UnauthorizedAccessException("This agent is not a member of the chat.");
-            var messages = workspace.Chat.GetArray("messages").OfType<JsonObject>()
-                .Where(message => ToolTrace.Role(message.GetString("agent")) is "" or "chat");
-            return ChatHistory.Read(room, messages, args, ct);
+                (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, workspace.RoomGate, Read, token, roomPath: workspace.ChatRoot, audience: ChatAudience.Single));
         }
     }
 
     private JsonObject SendSingleChatMessage(string role, string target, string text)
     {
+        WorkspaceIds.Require(target);
         var workspace = Workspace;
         lock (workspace.RoomGate)
         {

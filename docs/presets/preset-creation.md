@@ -39,29 +39,28 @@
 
 持久提示词保持简短。把世界观、历史、地点和长规则写入 `await api.Storage.getLibrary("knowledge")` 对应库的 `entries`。使用小写 UUID 键及 `title`、`category`、`body` 字段。复用已有键，按用户语言统一分类。用 `api.Ripgrep.search` 定位段落，告诉角色需要在何时查资料。
 
-打开 `await api.Library.openDB(await api.Storage.getLibrary("manual"))`，读取 `(await db.get("topics", "roleplay-dialogue")).text` 后关闭数据库。按[自然对白指南](roleplay-dialogue.md)设计角色、主持人和开场。给出具体语气提示和玩家语言的短例子，检查套话、无意义的复述和雷同声线。保留用户指定的风格及导入素材原有的语气。
+获准观察当前预设的知识库时，也可用 `api.Library.watch(url)` 和 `Communications.subscribeFlow({flow})` 在提交后收到变更通知，并在同一会话重开后继续接收。
+
+用 `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` 管理读取作用域，再读取 `(await db.get("topics", "roleplay-dialogue")).text`。按[自然对白指南](roleplay-dialogue.md)设计角色、主持人和开场。给出具体语气提示和玩家语言的短例子，检查套话、无意义的复述和雷同声线。保留用户指定的风格及导入素材原有的语气。
 
 ## 编辑与完成
 
-如果 `library` 已激活，直接使用 `exec`。预设是容器。取得文件后再打开 Asset 和数据库。每个托管文件使用一条键为 `"root"` 的记录。每次编辑重新打开文件，不要跨调用保留活动事务或句柄。
+如果 `Library` 已激活，直接使用 `exec`。预设是容器。取得文件后再打开 Asset 和数据库。每个托管文件使用一条键为 `"root"` 的记录。每次编辑重新打开文件，不要跨调用保留活动事务或句柄。
 
 下面的用户选择了单角色和智能体搜索，实际写入时按用户选择修改。
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - 以 `["read"]` 打开 `catalog.library` 的 `catalog`，按角色选取其中的模板和背景 URL。
 - `templates/<role>.library` 的 `template` 仓库保存 `instructions`。保留 `role`、`url` 和其他字段。编辑会生成预设自己的副本，编辑后要重新打开预设。已有会话在安全边界重新加载。聊天指令支持 `{date}`。
+- 可选的 `default_room_name` 是 `preset.library` 的 `preset/root` 记录中的字符串。新建 Room 时用它作初始标题，留空或省略时沿用自动命名。它只影响新建 Room，EnvAgent 可继续按剧情修改标题。宿主会去除首尾空白，非空名称必须为单行、最多 120 个 UTF-16 代码单元。
 - `chat_agent.greeting_system_message` 存放私有的开场和声线指令，留空即可等待玩家先发言。用 `env_agent.chat_identity` 指定本地化的旁白或 GM 名称，幕后工作可留空。系统提示词放在模板中。
 - `copilot.enabled` 控制自动扮演。`copilot.player_prompt` 写玩家身份、偏好、开局目标和已知事实。不要泄露其他角色的秘密和未来结果。
 - `appearance.background_url` 必须来自本预设拥有且已安装的插件所声明的背景。除非用户另有要求，保留背景模糊。用 `theme_color` 覆盖主题色。角色头像 `appearance.character_avatars[characterId]` 只用获准使用的图片 Asset URL。个人照片用途不明确时先询问。

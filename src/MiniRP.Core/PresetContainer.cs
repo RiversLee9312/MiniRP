@@ -78,9 +78,9 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
     private static readonly Dictionary<string, string> Templates = AgentTemplate.Roles.ToDictionary(TemplatePath);
     private static readonly string[] Paths = ["preset.library", "catalog.library", .. Templates.Keys];
 
-    internal AgentSkill Editing() => new("preset-editing", "Edit preset.library (preset/root) and templates/<role>.library (template/root). Start with the guide's editPresetFile helper.\n- Only installed assets in catalog.library (catalog/root.backgrounds) can be used for appearance.background_url. Set appearance.background_blur as a boolean. Delegate missing assets to PluginAgent.", new(),
+    internal AgentSkill Editing() => new("PresetEditing", "Edit preset.library (preset/root) and templates/<role>.library (template/root). Start with the guide's editPresetFile helper.\n- Only installed assets in catalog.library (catalog/root.backgrounds) can be used for appearance.background_url. Set appearance.background_blur as a boolean. Delegate missing assets to PluginAgent.", new(),
         (_, _, _) => throw new InvalidOperationException(), Required: true,
-        Important: "Use the preset-editing documentation root for file access and a working example. Validate the draft before completing setup.",
+        Important: "Use the PresetEditing documentation root for file access and a working example. Validate the draft before completing setup.",
         Instructions: """
             Character setup. You need only preset.library and templates/chat.library. Both use key root. File listing is optional via await api.ContainerFS.entries(dir). Store names are in db.objectStoreNames.
             First exec: copy and run the entire block below. editPresetFile is example code you define here. The top-level function persists automatically on success. No globalThis. The first call only reads.
@@ -89,13 +89,14 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
               const fs = api.ContainerFS, dir = await api.Storage.getContainer("preset")
               const url = await fs.open(await fs.getFile(dir, path), change ? ["read","write"] : ["read"])
               try {
-                const db = await api.Library.openDB(url)
+                const db = await (change ? api.Library.transform(url) : api.Library.read(url))
                 try {
                   const doc = await db.get(store, "root")
                   if (change) { change(doc); await db.put(store, doc, "root") }
                   const saved = await db.get(store, "root")
+                  await db.finish()
                   return {name:saved.name, mode:saved.chat_mode, search:saved.agentic_search, setup:saved.setup_status, instructions:saved.instructions, diagnostic:db.diagnostic}
-                } finally { await db.close() }
+                } finally { await db[Symbol.asyncDispose]() }
               } finally { await fs.close(url) }
             }
             return await editPresetFile("preset.library","preset")
@@ -172,7 +173,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
         ["templates"] = new JsonArray(AgentTemplate.Roles.Select(AgentTemplate.BaseUrl)
             .Concat(plugins?.TemplateUrls(world.PresetId) ?? [])
             .Concat(config.GetObject("agentTemplateAssets").Select(entry => entry.Key)).Distinct()
-            .Select(url => (JsonNode?)JsonValue.Create(url)).ToArray()),
+            .Select(url => (JsonNode?)AssetUrlValue.Write(url)).ToArray()),
         ["backgrounds"] = plugins?.PresetBackgroundAssets(world.PresetId) ?? new JsonArray()
     };
 
@@ -191,7 +192,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
         else
         {
             var updated = AgentTemplate.Parse(template.Url, next);
-            if (updated.Role != template.Role || next.GetString("url") != template.Url)
+            if (updated.Role != template.Role || AssetUrlValue.Read(next["url"]) != template.Url)
                 throw new ArgumentException("Keep the assigned template identity and role.");
             var assigned = Runnable.DeepClone().AsObject();
             AgentTemplate.Save(assigned, updated, updated.Instructions);
@@ -253,7 +254,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
         foreach (var field in next.Select(p => p.Key).Concat(config.Select(p => p.Key)).Distinct())
         {
             if (!Changed(field)) continue;
-            if (field is not ("groupId" or "name" or "subtitle" or "world" or "phase" or "canon" or "chat_mode" or "agentic_search"
+            if (field is not ("groupId" or "name" or "default_room_name" or "subtitle" or "world" or "phase" or "canon" or "chat_mode" or "agentic_search"
                 or "ensemble" or "date_mode" or "sim_date" or "appearance" or "copilot" or "chat_agent" or "env_agent"
                 or "agentTemplates" or "search_editor" or "page_editor" or "page_generator" or "stage" or "setup_status"))
                 throw new UnauthorizedAccessException("Cannot edit this field in the preset document: " + field);
@@ -270,6 +271,12 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
             catch (InvalidDataException error) { throw new ArgumentException("Invalid preset groupId.", error); }
         }
         if (Changed("name")) next["name"] = PresetDesign.Name(next.GetString("name"));
+        if (Changed("default_room_name") && next.ContainsKey("default_room_name"))
+        {
+            if (next["default_room_name"] is not JsonValue roomName || !roomName.TryGetValue<string>(out var value))
+                throw new ArgumentException("Use a string for default_room_name.");
+            next["default_room_name"] = value.Trim().Length == 0 ? "" : PresetDesign.Name(value);
+        }
         if (Changed("agentic_search") && (next["agentic_search"] is not JsonValue search || !search.TryGetValue<bool>(out _)))
             throw new ArgumentException("Use a boolean for agentic_search.");
         if (Changed("chat_mode") || Changed("ensemble"))
@@ -310,8 +317,8 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
             if (roles.Count != AgentTemplate.Roles.Length) throw new ArgumentException("Keep all Agent roles.");
             foreach (var role in AgentTemplate.Roles)
             {
-                var url = roles.GetString(role);
-                if (url == config.GetObject("agentTemplates").GetString(role)) continue;
+                var url = AssetUrlValue.Read(roles[role]);
+                if (url == PresetLibrary.AssetReference(config.GetObject("agentTemplates"), role)) continue;
                 if ((await AgentTemplate.Resolve(url, world, next, plugins, ct)).Role != role)
                     throw new ArgumentException("Choose a declared template with the matching role.");
             }
@@ -325,9 +332,8 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
     {
         var config = Runnable;
         var value = next["appearance"] as JsonObject ?? throw new ArgumentException("Expected appearance settings.");
-        var background = value.GetString("background_url");
-        if (background.Length == 0) value.Remove("background_url");
-        else if (background != Runnable.GetObject("appearance").GetString("background_url"))
+        var background = PresetLibrary.AssetReference(value, "background_url");
+        if (background != "" && background != PresetLibrary.AssetReference(config.GetObject("appearance"), "background_url"))
             (plugins ?? throw new InvalidOperationException("Preset assets are unavailable.")).RequirePresetBackground(background, world.PresetId);
         if (value.ContainsKey("background_blur") &&
             (value["background_blur"] is not JsonValue blur || !blur.TryGetValue<bool>(out _)))
@@ -341,8 +347,7 @@ internal sealed class PresetContainer(Workspace world, AgentSession? session, Pl
         foreach (var (character, avatar) in PresetAvatars.Entries(next).ToArray())
         {
             if (JsonNode.DeepEquals(avatar, previous[character])) continue;
-            if (avatar is not JsonValue data || !data.TryGetValue<string>(out var url))
-                throw new ArgumentException("Use a granted image Asset URL for a new avatar.");
+            var url = AssetUrlValue.Read(avatar);
             await PresetAvatars.Set(world, next, character, url,
                 source => (session?.Assets ?? throw new InvalidOperationException("Preset assets are unavailable.")).Open(source, new()), ct);
         }

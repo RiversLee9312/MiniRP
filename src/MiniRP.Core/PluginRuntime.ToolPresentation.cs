@@ -75,7 +75,7 @@ internal sealed partial class PluginRuntime
         var skillId = reference.GetString("skill");
         if (package.BuiltIn)
         {
-            skillId = skillId is "research" or "search" ? "search-full" : BuiltInSkillIds.Current(skillId);
+            skillId = BuiltInSkillIds.Current(skillId);
             tool = BuiltInSkillIds.Tool(tool);
         }
         var skill = package.Manifest.GetArray("skills").OfType<JsonObject>().FirstOrDefault(item => item.GetString("name") == skillId);
@@ -105,7 +105,7 @@ internal sealed partial class PluginRuntime
             if (ResolveToolTrace(origin, preset, tool, agent) is not { } resolved) return null;
             var (package, skill, declaration, nativeAlias) = resolved;
             var title = declaration is null ? "" : package.Localization?.Text(declaration, "title", locale) ?? declaration.GetString("title");
-            var skillTitle = package.BuiltIn && skill.GetString("name") == "search-full"
+            var skillTitle = package.BuiltIn && skill.GetString("name") == "SearchFull"
                 ? AgentLanguage.SkillName(origin.GetString("skill"), locale ?? AgentLanguage.Default)
                 : package.Localization?.Text(skill, "title", locale) ?? skill.GetString("title");
             if (skillTitle.Length == 0 && package.BuiltIn)

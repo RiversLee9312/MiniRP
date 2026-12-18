@@ -26,10 +26,7 @@ internal static class ChatHistory
                 nextBefore = index + 1;
                 break;
             }
-            var item = new JsonObject { ["role"] = message.GetString("role"), ["content"] = content };
-            foreach (var key in new[] { "id", "participant", "speaker", "sent_at_ms", "asset_urls" })
-                if (message[key] is { } value) item[key] = value.DeepClone();
-            matches.Add(item);
+            matches.Add(Entry(message));
         }
         matches.Reverse();
         return new()
@@ -38,5 +35,13 @@ internal static class ChatHistory
             ["messages"] = new JsonArray(matches.ToArray()),
             ["next_before"] = nextBefore
         };
+    }
+
+    internal static JsonObject Entry(JsonObject message)
+    {
+        var item = new JsonObject { ["role"] = message.GetString("role"), ["content"] = message.GetString("content") };
+        foreach (var key in new[] { "id", "participant", "speaker", "sent_at_ms", "asset_urls" })
+            if (message[key] is { } value) item[key] = value.DeepClone();
+        return item;
     }
 }

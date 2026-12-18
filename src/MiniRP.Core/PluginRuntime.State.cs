@@ -56,36 +56,6 @@ internal sealed partial class PluginRuntime
         package.Manifest.GetArray(kind).FirstOrDefault(item => item.GetString(key) == id) ??
         throw new ArgumentException("The plugin does not declare this " + kind + " entry.");
 
-    internal const string StateProjectionPrefix = "_state/";
-    private static string ProjectionKey(PluginPackage package, JsonObject state, JsonObject environment) =>
-        StateProjectionPrefix + package.Id + "/" + state.GetString("key") +
-        (state.GetString("scope") == "chat" && environment.GetBoolean("_ensemble") ? "/" + environment.GetString("chat") : "");
-
-    internal JsonObject? ReadStateProjection(string agent, JsonObject environment, string key, Func<string, bool>? canReadChat)
-    {
-        if (!key.StartsWith(StateProjectionPrefix, StringComparison.Ordinal)) return null;
-        var parts = key[StateProjectionPrefix.Length..].Split('/');
-        if (parts.Length is not (2 or 3)) return null;
-        var entry = parts[1];
-        var package = catalog.Current.FirstOrDefault(item => item.Id == parts[0]);
-        if (package is null || !Available(package, environment.GetString("preset")) ||
-            !package.Manifest.GetArray("skills").Any(skill =>
-                PluginRpc.AllowsAgent(skill.GetObject("access"), agent, package, HarnessExecution.AgentGroup) &&
-                skill.GetArray("stateEntries").Any(item => JsonValues.GetText(item) == entry))) return null;
-        var declaration = FindDeclaration(package, "stateEntries", "key", entry);
-        var scope = declaration.GetString("scope");
-        if (scope == "chat" && environment.GetBoolean("_ensemble"))
-        {
-            if (parts.Length != 3 || !WorkspaceIds.IsValid(parts[2]) ||
-                (canReadChat is not null ? !canReadChat(parts[2]) : parts[2] != environment.GetString("chat"))) return null;
-            environment = (JsonObject)environment.DeepClone();
-            environment["chat"] = parts[2];
-        }
-        else if (parts.Length != 2) return null;
-        if (DatabaseScope(environment, scope).Length == 0) return null;
-        return State(package, environment, new() { ["key"] = entry });
-    }
-
     private JsonObject Card(PluginPackage package, string id, JsonObject environment, string? locale = null)
     {
         var card = FindDeclaration(package, "cards", "id", id);
@@ -144,7 +114,6 @@ internal sealed partial class PluginRuntime
                     var entry = FindDeclaration(package, "stateEntries", "key", key);
                     if (DatabaseScope(environment, entry.GetString("scope")).Length == 0) continue;
                     var state = State(package, environment, new() { ["key"] = key });
-                    state["db_key"] = ProjectionKey(package, state, environment);
                     state["description"] = package.Localization?.Text(entry, "description", locale) ?? entry.GetString("description");
                     db.Put(StateStore, key, state);
                 }

@@ -24,38 +24,19 @@ internal sealed partial class EnsembleConversation
                 throw new UnauthorizedAccessException("This character is not a member of the chat.");
         }
 
+        var audience = environment ? ChatAudience.Environment : ChatAudience.Character;
         JsonNode? Read(ChatProjection tool, JsonObject args, CancellationToken token) => Run<JsonNode?>(token, () =>
-        {
-            if (tool == ChatProjection.Participation) return Participation(member);
-            var available = ActiveChats.Where(chat => !environment || chat.GetString("group") != PrivateGroup);
-            if (tool == ChatProjection.Chats)
-                return new JsonArray(available.Where(chat => environment || chat.GetObject("members").ContainsKey(member))
-                    .Select(chat => (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"),
-                        ["name"] = chat.GetString("name"), ["current"] = chat.GetString("id") == currentChat,
-                        ["group"] = chat.GetString("group"), ["group_name"] = Group(chat).GetString("name"),
-                        ["singleThreaded"] = IsSingleThreaded(chat), ["joined"] = environment || IsPresent(chat, member) }).ToArray());
-            var chat = args.GetString("chat");
-            RequireChat(chat);
-            if (tool == ChatProjection.History)
-            {
-                var target = Chat(chat);
-                var joinedAfter = environment ? 0 : target.GetObject("members").GetInt32(member);
-                var messages = target.GetArray("messages").OfType<JsonObject>()
-                    .Where(message => joinedAfter == 0 || message.GetInt32("sequence") > joinedAfter);
-                return ChatHistory.Read(chat, messages, args, token);
-            }
-            throw new ArgumentException("Unknown chat projection.");
-        });
+            new RoomChatProjection(world.RoomInfo, world.ChatId, audience, member, currentChat).Read(tool, args, token));
 
         PostReceipt Send(RoomPost input, CancellationToken token) => Run(token, () =>
         {
-            var chat = input.Chat;
+            var chat = WorkspaceIds.Require(input.Chat);
             RequireChat(chat);
             var text = AgentMessageAttachments.PublicText(input.Text);
             if (environment)
             {
                 var identity = world.RequireEnvironmentChatIdentity();
-                _ = Find(Chats, WorkspaceIds.Require(chat), "public chat");
+                _ = Find(Chats, chat, "public chat");
                 var announcement = Post(chat, "", "system", text, speaker: identity);
                 posted(chat, announcement);
                 return new PostReceipt(true, chat, announcement.GetString("id"));
@@ -87,7 +68,7 @@ internal sealed partial class EnsembleConversation
         }
         return EnsembleChatsSkill.Contract.Bind(environment ? "env" : "chat", true, [..actions], new(),
             (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, SyncRoot, Read, token, includeParticipation: !environment,
-                historyStart: environment ? null : id => Chat(id).GetObject("members").GetInt32(member)));
+                historyStart: environment ? null : id => Chat(id).GetObject("members").GetInt32(member), roomPath: world.ChatRoot, audience: audience, member: environment ? "" : member));
     }
 
 
@@ -119,9 +100,11 @@ internal sealed partial class EnsembleConversation
     }
 
     public AgentSkill WorldSkill(Action<string, JsonObject> posted, Action<string?> chatsChanged,
-        Func<string, bool, string, bool, CancellationToken, Task<LifecycleRequestReceipt>>? requestLifecycle = null)
+        Func<string, bool, string, CancellationToken, LifecycleRequestReceipt>? requestLifecycle = null,
+        Func<LifecycleRequest, CancellationToken, Task<LifecycleRequestReceipt>>? waitLifecycle = null,
+        Func<LifecycleRequest, CancellationToken, CancelReceipt>? cancelLifecycle = null)
     {
-        Task<LifecycleRequestReceipt> Request(string member, bool enabled, string message, bool wait, CancellationToken token)
+        LifecycleRequestReceipt Request(string member, bool enabled, string message, CancellationToken token)
         {
             lock (SyncRoot)
             {
@@ -129,7 +112,7 @@ internal sealed partial class EnsembleConversation
                 if (member == PlayerId) throw new ArgumentException("The player's controller is selected by the player.");
                 _ = Agent(member);
                 if (message.Length > 16000) throw new ArgumentException("Use an enable message of up to 16,000 characters.");
-                return requestLifecycle?.Invoke(member, enabled, message, wait, token) ??
+                return requestLifecycle?.Invoke(member, enabled, message, token) ??
                     throw new InvalidOperationException("The character's room worker is unavailable.");
             }
         }
@@ -144,18 +127,7 @@ internal sealed partial class EnsembleConversation
                 switch (tool)
                 {
                     case ChatProjection.Directory:
-                        var agents = new JsonArray(Agents.Append(Player).Select(JsonValues.Clone).ToArray());
-                        foreach (var agent in agents.OfType<JsonObject>())
-                        {
-                            var state = CharacterState(agent.GetString("id"));
-                            agent["enabled"] = state is "enabled" or "stopping";
-                            agent["lifecycle"] = state;
-                        }
-                        return new JsonObject { ["agents"] = agents, ["groups"] = Groups.DeepClone(), ["chats"] = new JsonArray(ActiveChats.Select(chat =>
-                            (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"), ["name"] = chat.GetString("name"),
-                                ["group"] = chat.GetString("group"), ["player_joined"] = IsPresent(chat, PlayerId),
-                                ["present_members"] = new JsonArray(PresentMembers(chat).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
-                                ["members"] = new JsonArray(Members(chat.GetString("id")).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }).ToArray()) };
+                        return new RoomChatProjection(world.RoomInfo, world.ChatId, ChatAudience.Management).Read(tool, args, token);
                     case ChatProjection.Create:
                         createdId = WorkspaceIds.New();
                         var publicGroups = Groups.Where(group => group.GetString("id") != PrivateGroup).ToArray();
@@ -196,9 +168,14 @@ internal sealed partial class EnsembleConversation
         }
 
         return EnsembleManagementSkill.Contract.Bind("env", true, [
-            EnsembleManagementSkill.MethodDisableChatAgent.Bind((input, token) => Request(input.Participant, false, "", input.WaitForCompletion == true, token)),
-            EnsembleManagementSkill.MethodEnableChatAgent.Bind((input, token) => Request(input.Participant, true, input.Message?.Trim() ?? "", input.WaitForCompletion == true, token))
+            EnsembleManagementSkill.MethodDisableChatAgent.BindSync((input, token) => Request(input.Participant, false, "", token)),
+            EnsembleManagementSkill.MethodEnableChatAgent.BindSync((input, token) => Request(input.Participant, true, input.Message?.Trim() ?? "", token)),
+            EnsembleManagementSkill.MethodWaitLifecycle.Bind((input, token) => waitLifecycle?.Invoke(input, token) ??
+                throw new InvalidOperationException("The room worker is unavailable.")),
+            EnsembleManagementSkill.MethodCancelLifecycle.BindSync((input, token) => cancelLifecycle?.Invoke(input, token) ??
+                throw new InvalidOperationException("The room worker is unavailable."))
         ], new(), (kind, scope, token) => ChatDataLibrary.Open(kind, scope, true, SyncRoot, Data, token,
-            validateMutation: ValidateManagementChange));
+            validateMutation: ValidateManagementChange, roomPath: world.ChatRoot, audience: ChatAudience.Management),
+            streams: [EnsembleManagementSkill.MethodWatchLifecycle.Bind(ReadLifecycle)], lifecycleFlow: WatchLifecycle);
     }
 }

@@ -37,31 +37,30 @@
 
 프롬프트는 짧게 유지합니다. 정식 설정, 연혁, 장소, 긴 규칙은 `await api.Storage.getLibrary("knowledge")`로 얻은 Library의 `entries` 스토어에 둡니다. 키는 소문자 UUID를 쓰고 레코드는 `title`, `category`, `body`를 포함합니다. 기존 키와 사용자의 언어로 일관된 분류를 재사용합니다. 특정 구절은 `api.Ripgrep.search`로 찾으세요. 관련 사실을 언제 조회해야 하는지 인물에게 알려 주세요.
 
-말투와 대화의 예시는 `await api.Library.openDB(await api.Storage.getLibrary("manual"))`로 매뉴얼을 열고 `(await db.get("topics", "roleplay-dialogue")).text`를 읽은 뒤 데이터베이스를 닫습니다. [자연스러운 역할극 대화 가이드](roleplay-dialogue.md)를 인물과 게임 마스터 지침, 첫 인사, 대화와 내레이션을 만드는 지침에 적용하세요. 화자마다 구체적인 말투 특징을 주고, 도움이 된다면 플레이어의 언어로 짧은 예시를 넣으세요. 뻔한 표현과 불필요한 요약, 서로 닮은 말투가 없는지 검토합니다. 사용자가 고른 분위기를 따르고 가져온 자료의 말투를 보존하세요.
+현재 프리셋 지식 Library를 관찰할 권한이 있으면 `api.Library.watch(url)`와 `Communications.subscribeFlow({flow})`로 확정된 변경을 받고 같은 세션을 다시 열어도 알림을 받을 수 있습니다.
+
+말투와 대화의 예시는 `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`로 범위를 관리하고 `(await db.get("topics", "roleplay-dialogue")).text`를 읽습니다. [자연스러운 역할극 대화 가이드](roleplay-dialogue.md)를 인물과 게임 마스터 지침, 첫 인사, 대화와 내레이션을 만드는 지침에 적용하세요. 화자마다 구체적인 말투 특징을 주고, 도움이 된다면 플레이어의 언어로 짧은 예시를 넣으세요. 뻔한 표현과 불필요한 요약, 서로 닮은 말투가 없는지 검토합니다. 사용자가 고른 분위기를 따르고 가져온 자료의 말투를 보존하세요.
 
 ## 편집하고 설정 완료하기
 
-`library` Skill이 이미 활성화되었다면 바로 `exec`로 작업합니다. 프리셋은 컨테이너입니다. 경로로 파일을 찾고 해당 AssetURL을 연 다음 Library를 엽니다. 매뉴얼과 지식 베이스는 `api.Storage.getLibrary`에서 이미 AssetURL을 받으므로 `api.Library.openDB`에 직접 전달합니다.
+`Library` Skill이 이미 활성화되었다면 바로 `exec`로 작업합니다. 프리셋은 컨테이너입니다. 경로로 파일을 찾고 해당 AssetURL을 연 다음 Library를 엽니다. 매뉴얼과 지식 베이스는 `api.Storage.getLibrary`에서 이미 AssetURL을 받으므로 `api.Library.read`에 직접 전달합니다.
 
 관리되는 파일마다 `"root"` 키로 저장된 레코드가 하나씩 있습니다. 편집할 때마다 파일을 다시 열고, 파일 핸들, 열린 트랜잭션, 데이터베이스는 `exec`가 끝나기 전에 닫으세요. 헬퍼와 데이터는 호출 사이에 재사용하되, 수정 전에 최신 레코드를 다시 읽습니다.
 
 다음은 별도로 검색을 맡기는 새 단일 캐릭터 경험을 고른 사용자의 예제입니다. 값은 사용자 선택에 맞추세요. 전체 레코드를 변경된 필드만 남긴 객체로 덮어쓰지 마세요.
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - `catalog.library`의 `catalog` 스토어는 `["read"]` 접근으로 템플릿과 배경을 보여 줍니다. 다른 역할의 매핑을 유지하면서 `agentTemplates[role]`에 알맞은 URL을 할당하세요.
 - `templates/<role>.library`의 `template` 스토어는 `instructions`를 보관합니다. `role`, `url`, 관련 없는 필드를 보존하세요. 편집하면 프리셋 소유 사본이 만들어집니다. 템플릿을 바꾼 뒤 프리셋을 다시 엽니다. 기존 세션은 안전한 시점에 다시 읽습니다. 채팅 지침에서는 `{date}`를 쓸 수 있습니다.
+- 선택적 문자열 `default_room_name`은 `preset.library`의 `preset/root` 레코드에 설정합니다. 새 Room의 초기 제목으로 사용합니다. 비우거나 생략하면 자동 명명 동작을 유지합니다. EnvAgent는 이야기의 진행에 맞춰 제목을 변경할 수 있습니다. 호스트는 앞뒤 공백을 제거합니다. 비어 있지 않은 이름은 한 줄이며 UTF-16 코드 단위 120개 이하여야 합니다.
 - `chat_agent.greeting_system_message`에는 비공개 도입부와 말투 지침을 둡니다. 플레이어의 말을 기다리려면 비워 두세요. EnvAgent가 말할 때는 내레이터나 게임 마스터의 현지화된 표시 이름으로 `env_agent.chat_identity`를 사용합니다. 배후에서만 작업한다면 비워 둡니다. 시스템 프롬프트는 템플릿 파일에 둡니다.
 - `copilot.enabled`로 자동 플레이를 선택합니다. `copilot.player_prompt`에 플레이어의 역할, 선호, 시작 목표, 이미 아는 사실을 지정합니다. 다른 인물의 비밀이나 앞으로 일어날 일은 공개하지 마세요.
 - `appearance.background_url`은 이 프리셋이 소유한 설치된 플러그인에서 선언한 배경이어야 합니다. 별도 요청이 없으면 배경 흐림을 유지합니다. 색을 명시적으로 바꾸려면 `theme_color`를 사용합니다. `appearance.character_avatars[characterId]`에는 접근이 허용된 이미지 Asset URL을 사용합니다. 개인 이미지를 사용해도 될지 불분명하면 먼저 확인하세요.

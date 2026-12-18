@@ -56,7 +56,8 @@ internal static class ConversationVersions
 
     public static (string Id, string Input, JsonArray Attachments, JsonObject? OpenUiAction) Fork(
         Workspace workspace, string blockId, IEnumerable<string> roles, bool afterReply, bool seedDraft, string agent = "chat",
-        JsonArray? sceneBlocks = null, string scene = "", CancellationToken ct = default)
+        JsonArray? sceneBlocks = null, string scene = "", CancellationToken ct = default, string? name = null, bool retry = false,
+        Action<string>? registerRetry = null)
     {
         var blocks = workspace.Chat.GetArray("blocks");
         var source = sceneBlocks ?? blocks;
@@ -101,7 +102,7 @@ internal static class ConversationVersions
         var branch = new JsonObject
         {
             ["id"] = id,
-            ["name"] = "",
+            ["name"] = name ?? "",
             ["parent_chat"] = workspace.ChatId,
             ["parent_message"] = blockId,
             ["mode"] = workspace.Mode,
@@ -109,6 +110,8 @@ internal static class ConversationVersions
             ["messages"] = messages,
             ["world"] = world
         };
+        if (name is not null)
+            branch["title_source"] = retry ? workspace.RoomInfo.GetString("title_source", "manual") : "branch";
         var avatar = Path.Combine(root, "avatar.json");
         if (ConversationStorage.Exists(avatar)) branch[ChatAvatars.Key] = Read(avatar);
         if (workspace.Mode == "ensemble")
@@ -165,6 +168,7 @@ internal static class ConversationVersions
         var document = Path.Combine(parent, id + ".json");
         RoomLibrary.Write(document, branch);
         stage.Include(Path.ChangeExtension(document, ".library"));
+        registerRetry?.Invoke(id);
         stage.Publish(ct);
         return (id, input, attachments, action);
     }

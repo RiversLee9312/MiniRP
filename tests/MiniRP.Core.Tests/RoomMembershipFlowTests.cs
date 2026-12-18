@@ -45,7 +45,7 @@ public sealed class RoomMembershipFlowTests
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var loaded = await Until(engine, "loaded", scripts);
@@ -98,7 +98,15 @@ public sealed class RoomMembershipFlowTests
         StringAssert.Contains(body, "Message delivered from a chat you belong to.");
         StringAssert.Contains(body, "Send notes on the crew's encrypted radios.");
         StringAssert.Contains(body, "navigator");
-        ReplyTool(engine, request, "chatSend", new() { ["chat"] = otherChat, ["text"] = "Invalid forwarding" });
+        var invalidId = request;
+        foreach (var invalid in new[] { "Bridge", direct[..^1], direct.ToUpperInvariant() })
+        {
+            ReplyTool(engine, invalidId, "chatSend", new() { ["chat"] = invalid, ["text"] = "Invalid closeout." });
+            invalidId = await NextModel(engine, scripts);
+            StringAssert.Contains(invalidId.GetString("body"), "identifiers must be canonical lowercase UUIDs");
+            StringAssert.Contains(invalidId.GetString("body"), "invalid_arguments");
+        }
+        ReplyTool(engine, invalidId, "chatSend", new() { ["chat"] = otherChat, ["text"] = "Invalid forwarding" });
         var wrongTarget = await NextModel(engine, scripts);
         StringAssert.Contains(wrongTarget.GetString("body"), "not a member of the chat");
         ReplyTool(engine, wrongTarget, "chatSend", new() { ["chat"] = direct, ["text"] = "Fixture private answer." });
@@ -115,6 +123,7 @@ public sealed class RoomMembershipFlowTests
 
         var reopened = await OpenDirect();
         Assert.IsTrue(reopened.GetArray("blocks").Any(block => block.GetString("content") == "Fixture private answer."));
+        Assert.IsFalse(reopened.GetArray("blocks").Any(block => block.GetString("content") == "Invalid closeout."));
         engine.Dispatch(new() { ["op"] = "select_ensemble_chat", ["chat"] = room, ["conversation"] = publicChat });
         var publicLoaded = await Until(engine, "ensemble_chat_loaded", scripts);
         Assert.AreEqual(0, publicLoaded.GetArray("blocks").Count);

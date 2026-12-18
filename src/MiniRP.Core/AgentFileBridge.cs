@@ -54,9 +54,9 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
             throw new IOException("The session file is in use.");
     }
     private StorageSession? session;
-    private AgentAssets Assets => enabled.Files("assets").FileAssets ?? throw new UnauthorizedAccessException();
+    private AgentAssets Assets => enabled.Files(AgentAssetStorage.SkillId).FileAssets ?? throw new UnauthorizedAccessException();
     private StorageSession Session => session ??= Assets.FileSession();
-    private AgentAssetStorage Owned => enabled.Files("assets").OwnFiles ? Assets.Files : throw new UnauthorizedAccessException();
+    private AgentAssetStorage Owned => enabled.Files(AgentAssetStorage.SkillId).OwnFiles ? Assets.Files : throw new UnauthorizedAccessException();
 
     internal string Root(string kind)
     {
@@ -66,6 +66,24 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
     }
 
     internal bool IsWorkspace(string url) => session?.WorkspaceHandle(url) == true;
+
+    internal async Task<string> ReadEmbeddingText(JsonObject args, CancellationToken token)
+    {
+        await gate.WaitAsync(token);
+        try { return await LibraryEmbedding.ReadText(args, OpenForRead, token); }
+        finally { gate.Release(); }
+    }
+
+    private PluginRuntime.AssetContent OpenForRead(string url)
+    {
+        Require(url, ResourceAccess.Read);
+        if (IsWorkspace(url))
+        {
+            _ = enabled.Files("Workspace");
+            return Session.Read(url);
+        }
+        return enabled.LibraryReference(url) ?? Assets.Open(url, new());
+    }
 
     internal async Task<JsonNode?> SearchWorkspace(JsonObject args, bool replace, CancellationToken ct)
     {
@@ -112,8 +130,9 @@ internal sealed class AgentFileBridge(AgentSkill.Turn enabled) : IAsyncDisposabl
             case "text.encode": return AssetCodecs.EncodeText(args);
             case "text.decode": return AssetCodecs.DecodeText(args);
             case "assets.open":
-                Require(url, ResourceAccess.Read);
-                var reader = readers.Open(remote ? Session.Read(url) : enabled.LibraryReference(url) ?? Assets.Open(url, new()));
+                if (url.StartsWith(AgentLibraryBridge.LocatorPrefix, StringComparison.Ordinal))
+                    throw new ArgumentException("This Library projection exposes records. Use the Library Skill to read them.");
+                var reader = readers.Open(OpenForRead(url));
                 streams.Add(reader.GetString("handle"), url);
                 return reader;
             case "assets.pull":

@@ -110,7 +110,7 @@ class AssetResponsesStressTest {
                 try {
                     CoreClient(context, scope, seedDefaultPreset = false).use { core ->
                         core.send(json("op" to "configure", "provider" to json(
-                            "url" to server.url("/v1").toString(), "protocol" to "responses", "model" to "fixture",
+                            "url" to providerEndpoint(server.url("/v1").toString()), "protocol" to "responses", "model" to "fixture",
                             "input_modalities" to JSONArray(listOf("text", "image")), "context_window" to 1_000_000,
                             "background_compaction" to false
                         )))
@@ -186,7 +186,7 @@ class AssetResponsesStressTest {
             val results = input.filter { it.optString("type") == "function_call_output" }.groupBy { it.getString("call_id") }
             for ((id, call) in pending) {
                 val result = JSONObject(checkNotNull(results[id]) { "Missing function_call_output for ${call.name}." }.single().getString("output"))
-                check(!result.has("diagnostic") && !result.has("error")) { "${call.name} failed in $stage: $result" }
+                check(!result.has("diagnostic") && !result.has("error")) { "${call.name} failed in $stage batch $batch: $result" }
                 call.verify(result)
             }
             if (pending.any { it.second.name == "viewImage" }) {
@@ -203,7 +203,7 @@ class AssetResponsesStressTest {
             val calls = when (stage) {
                 "activate-assets" -> {
                     stage = "activate-container"
-                    listOf(Call("activateSkill", json("names" to JSONArray(listOf("assets")))))
+                    listOf(Call("activateSkill", json("names" to JSONArray(listOf("Assets")))))
                 }
                 "activate-container" -> {
                     stage = "batches"
@@ -216,11 +216,10 @@ class AssetResponsesStressTest {
                         emptyList()
                     }
                     batch == 4 && jobKey.isEmpty() -> listOf(
-                        Call("shell", json("command" to "curl -fsS --max-time 105 http://10.0.2.2:$port/guest-gate",
-                            "seconds" to 120, "memoryMiB" to 512, "async" to true)) {
-                            assertEquals("running", it.getString("status"))
-                            jobKey = it.getString("dbKey")
-                            output = it.getString("assetUrl")
+                        Call("startShell", json("command" to "curl -fsS --max-time 105 http://10.0.2.2:$port/guest-gate",
+                            "seconds" to 120, "memoryMiB" to 512)) {
+                            jobKey = it.getString("id")
+                            output = CodeModeFixture.assetHref(it.getJSONObject("output"))
                             check(guestArrived.await(45, TimeUnit.SECONDS)) { "The qemu guest did not reach the test gate." }
                         }
                     )
@@ -240,14 +239,14 @@ class AssetResponsesStressTest {
                     }
                 }
                 "container-output" -> {
-                    val status = JSONObject(results.getValue(pending.single().first).single().getString("output")).getString("content")
-                    if (JSONObject(status).getString("status") == "running") {
+                    val status = JSONObject(results.getValue(pending.single().first).single().getString("output"))
+                    if (status.getString("status") == "running") {
                         Thread.sleep(100)
                         listOf(jobStatus {})
                     } else {
-                        val job = JSONObject(status)
+                        val job = status
                         assertEquals(job.toString(), "success", job.getString("status"))
-                        assertEquals(output, job.getString("asset_url"))
+                        assertEquals(output, CodeModeFixture.assetHref(job.getJSONObject("assetUrl")))
                         stage = "batches"
                         listOf(Call("exec", CodeModeFixture.search(output, "container-output-verified")) {
                             assertEquals("container-output-verified", it.getJSONArray("matches").getJSONObject(0).getString("match"))
@@ -281,7 +280,7 @@ class AssetResponsesStressTest {
                     viewsWithGuestHeld++
                 }
             }
-            fun url(fixture: Fixture) = json("url" to fixture.url)
+            fun url(fixture: Fixture) = json("url" to json("type" to "asset", "href" to fixture.url))
             return listOf(
                 read("viewUrlMetadata", url(text)) { assertEquals("text/plain", it.getString("mime")) },
                 read("exec", CodeModeFixture.search(text.url, "needle-asset-qa")) {
@@ -293,23 +292,23 @@ class AssetResponsesStressTest {
                 read("viewImageMetadata", url(image)) { assertEquals(32, it.getJSONObject("metadata").getInt("width")) },
                 read("viewImage", url(image).put("viewport", json("x" to 3, "y" to 4, "width" to 8, "height" to 6))) {
                     assertEquals(8, it.getInt("width"))
-                    check(it.getString("sample_url").startsWith("minirp://assets/"))
+                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
                 },
-                read("viewPdfMetadata", url(pdf)) { assertEquals(1, it.getJSONObject("metadata").getInt("page_count")) },
-                read("viewPdfPage", url(pdf).put("page", 1)) { check(it.getString("sample_url").startsWith("minirp://assets/")) },
+                read("viewPdfMetadata", url(pdf)) { assertEquals(1, it.getJSONObject("metadata").getInt("pageCount")) },
+                read("viewPdfPage", url(pdf).put("page", 1)) { check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/")) },
                 read("viewUrlMetadata", url(pdf)) { assertEquals("application/pdf", it.getString("mime")) },
                 read("viewVideoMetadata", url(video)) {
                     val metadata = it.getJSONObject("metadata")
                     assertEquals(32, metadata.getInt("width"))
-                    assertEquals(1000, metadata.getInt("duration_ms"))
+                    assertEquals(1000, metadata.getInt("durationMs"))
                 },
                 read("viewVideoFrame", url(video).put("startMs", 100)) {
-                    assertEquals(32, it.getInt("source_width"))
-                    check(it.getString("sample_url").startsWith("minirp://assets/"))
+                    assertEquals(32, it.getInt("sourceWidth"))
+                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
                 },
                 read("viewVideoFrame", url(fragmented).put("startMs", 100)) {
-                    assertEquals(32, it.getInt("source_width"))
-                    check(it.getString("sample_url").startsWith("minirp://assets/"))
+                    assertEquals(32, it.getInt("sourceWidth"))
+                    check(CodeModeFixture.assetHref(it.getJSONObject("sampleUrl")).startsWith("minirp://assets/"))
                 }
             )
         }

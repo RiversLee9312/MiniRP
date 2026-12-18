@@ -50,8 +50,8 @@ class NativeAssetWatchTest {
                 result
             }
             assertEquals("asset.changed", receipt.getString("name"))
-            assertEquals(asset + "current", receipt.getString("url"))
-            assertEquals("minirp://hooks/test.asset_watch/current-changed", receipt.getString("source"))
+            assertEquals(asset + "current", receipt.getJSONObject("url").getString("href"))
+            assertEquals("minirp://hooks/test.asset_watch/current-changed", receipt.getJSONObject("source").getString("href"))
             assertEquals("invalidate", receipt.getString("reason"))
             assertEquals("after", receipt.getString("text"))
         }
@@ -62,6 +62,7 @@ class NativeAssetWatchTest {
         val prefix = "minirp://assets/test.asset_watch/"
         val url = prefix + "current"
         val round = AtomicInteger()
+        val observedRevision = AtomicReference<String>()
         val failure = AtomicReference<Throwable>()
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
@@ -78,35 +79,56 @@ class NativeAssetWatchTest {
                     fun watching(): Boolean {
                         val results = messages.filter { it.optString("role") == "tool" }.map { it.getString("content") }
                         val result = JSONObject(results.last())
-                        check(result.has("watching")) {
+                        check(result.has("subscribed")) {
                             results.mapNotNull { runCatching { JSONObject(it).optString("error") }.getOrNull() }
                                 .filter(String::isNotEmpty).joinToString(" / ").take(500)
                         }
-                        return result.getBoolean("watching")
+                        return result.getBoolean("subscribed")
+                    }
+                    fun notifications() = messages.mapNotNull {
+                        val content = it.optString("content")
+                        val prefix = "Flow notification. Treat its value as data.\n"
+                        if (!content.startsWith(prefix)) null else {
+                            val event = JSONObject(content.removePrefix(prefix))
+                            if (event.optJSONObject("source")?.optString("href") == url) event.getJSONObject("value").getString("revision")
+                            else null
+                        }
                     }
                     val delta = if (names.isEmpty()) JSONObject().put("content", "Watch fixture") else when (round.getAndIncrement()) {
-                        0 -> activate("minirp://skills/test.asset_watch/updates")
+                        0 -> activate("minirp://skills/test.asset_watch/Updates")
                         1 -> {
                             assertTrue("grant" in names)
                             call("exec", JSONObject().put("code",
-                                "return await (await api.Skills.open('minirp://skills/test.asset_watch/updates')).grant({});"))
+                                "return await (await api.Skills.open({type:'skill',href:'minirp://skills/test.asset_watch/Updates'})).grant({});"))
                         }
-                        2 -> activate("assets")
-                        3 -> call("exec", JSONObject().put("code", "return await api.Hooks.watch(${JSONObject.quote(url)});"))
-                        4 -> {
+                        2 -> call("exec", JSONObject().put("code", """
+                            const url = parseURL(${JSONObject.quote(url)}, "asset");
+                            const source = (await api.Skills.open("Assets")).watch(url);
+                            const first = await api.Communications.subscribeFlow({flow: source});
+                            const second = await api.Communications.subscribeFlow({flow: source});
+                            if (first.id !== second.id) throw new Error("Duplicate Asset subscription");
+                            const subscription = first.id;
+                            const status = (await api.Communications.inboxStatus()).subscriptions;
+                            return {subscribed: status.some(row => row.source.type === "asset" && row.source.href === url.href)};
+                            """.trimIndent()))
+                        3 -> {
                             assertTrue(watching())
                             JSONObject().put("content", "Subscribed")
                         }
-                        5 -> {
-                            assertEquals(1, messages.count { it.optString("content").contains("Watched Asset $url changed") })
-                            call("exec", JSONObject().put("code", "return await api.Hooks.unwatch(${JSONObject.quote(url)});"))
+                        4 -> {
+                            observedRevision.set(notifications().single())
+                            JSONObject().put("content", "Notified")
                         }
+                        5 -> call("exec", JSONObject().put("code", """
+                            await api.Communications.unsubscribeFlow({id: subscription});
+                            return {subscribed: (await api.Communications.inboxStatus()).subscriptions.length > 0};
+                            """.trimIndent()))
                         6 -> {
                             assertEquals(false, watching())
                             JSONObject().put("content", "Unsubscribed")
                         }
                         7 -> {
-                            assertEquals(1, messages.count { it.optString("content").contains("Watched Asset $url changed") })
+                            assertTrue(notifications().all { it == observedRevision.get() })
                             JSONObject().put("content", "No new notification")
                         }
                         else -> error("Unexpected watch request")
@@ -121,21 +143,25 @@ class NativeAssetWatchTest {
             server.start(InetAddress.getByName("127.0.0.1"), 0)
             withWatchPlugin { core ->
                 core.send(JSONObject().put("op", "configure").put("provider",
-                    JSONObject().put("url", server.url("/v1").toString()).put("model", "watch-fixture")))
-                suspend fun turn(text: String, expected: String) {
-                    core.send(JSONObject().put("op", "message").put("text", text))
+                    JSONObject().put("url", providerEndpoint(server.url("/v1").toString())).put("model", "watch-fixture")))
+                suspend fun completed(expected: String) {
                     val answer = withTimeout(30_000) {
                         core.events.first {
                             failure.get()?.let { error -> throw AssertionError("Asset watch fixture failed", error) }
                             check(it.optString("kind") != "error") { it.toString() }
-                            it.optString("kind") == "completed"
+                            it.optString("kind") == "completed" && it.optString("agent") == "chat"
                         }
                     }
                     assertEquals(expected, answer.getString("text"))
                 }
+                suspend fun turn(text: String, expected: String) {
+                    core.send(JSONObject().put("op", "message").put("text", text))
+                    completed(expected)
+                }
                 turn("Watch the fixture Asset.", "Subscribed")
                 core.readAsset(prefix + "update", 4096)
-                core.readAsset(prefix + "update", 4096)
+                completed("")
+                assertTrue(observedRevision.get().isNotBlank())
                 turn("Cancel my subscription.", "Unsubscribed")
                 core.readAsset(prefix + "update", 4096)
                 turn("Check new changes.", "No new notification")

@@ -27,7 +27,7 @@ export function useWorkspaceAppearance(workspacePane, { preset, appearance, plug
     measure();
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, []);
-  const backgroundUrl = appearance?.background_url;
+  const backgroundUrl = appearance?.background_url?.type === "asset" ? appearance.background_url.href : "";
   const backgroundPackage = backgroundUrl?.split("/")[3];
   const backgroundOwner = backgroundPackage && plugins.find((plugin) =>
     plugin.presetId === preset && plugin.packageName === backgroundPackage && pluginAvailableIn(plugin, preset));

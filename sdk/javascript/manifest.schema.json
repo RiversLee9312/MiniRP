@@ -5,7 +5,7 @@
   "required": ["id", "packageName", "name", "apiVersion", "entry"],
   "not": { "anyOf": [{ "required": ["tools"] }, { "required": ["exports"] }, { "required": ["access"] }] },
   "properties": {
-    "agentTemplates": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" } },
+    "agentTemplates": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/assetURL" } },
     "$schema": { "type": "string" },
     "id": { "$ref": "#/$defs/id" },
     "packageName": { "type": "string", "maxLength": 150, "pattern": "^(?!(?:minirp|minichat)\\.)[a-z][a-z0-9_]{0,47}(?:\\.[a-z][a-z0-9_]{0,47})+$" },
@@ -15,12 +15,13 @@
     "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
     "i18n": { "$ref": "#/$defs/i18n" },
     "apiVersion": { "const": 2 },
+    "skillContractVersion": { "const": 2, "readOnly": true, "description": "Set by the packager in the signed archive." },
     "entry": { "type": "string", "pattern": "\\.m?[jt]s$", "description": "A draft .ts script or .mts module compiles to .js or .mjs during packaging. Signed archives only accept JavaScript entries." },
     "permissions": {
       "type": "array", "uniqueItems": true,
       "items": { "enum": ["harness.read", "harness.write", "http", "model", "picker", "secrets", "workspace.execute"] }
     },
-    "network": { "type": "array", "items": { "type": "string", "pattern": "^https?://" } },
+    "network": { "type": "array", "items": { "$ref": "#/$defs/webOrigin" } },
     "actions": {
       "type": "object",
       "properties": {
@@ -40,6 +41,7 @@
                   "properties": {
                     "parameters": { "$ref": "#/$defs/actionObject" },
                     "returns": { "$ref": "#/$defs/actionValue" },
+                    "kind": { "const": "stream" },
                     "signature": { "type": "string", "minLength": 1, "maxLength": 4096 }
                   }
                 }
@@ -53,15 +55,19 @@
           "propertyNames": { "$ref": "#/$defs/id" },
           "additionalProperties": { "type": "string", "pattern": "^[a-zA-Z0-9_$]{1,64}$" }
         },
-        "events": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "subscriptions": {
-          "type": "object",
-          "propertyNames": { "$ref": "#/$defs/event" },
-          "additionalProperties": {
-            "type": "object", "required": ["service", "method"], "additionalProperties": false,
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["source", "target"], "additionalProperties": false,
             "properties": {
-              "service": { "type": "string", "pattern": "^minirp://actions/[^/]+/[^/]+$" },
-              "method": { "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,63}$" }
+              "source": { "$ref": "#/$defs/event" },
+              "target": {
+                "type": "object", "required": ["service", "method"], "additionalProperties": false,
+                "properties": {
+                  "service": { "$ref": "#/$defs/actionURL" },
+                  "method": { "$ref": "#/$defs/member" }
+                }
+              }
             }
           }
         }
@@ -122,12 +128,12 @@
         "additionalProperties": false,
         "required": ["name", "description", "access", "documentation", "service"],
         "properties": {
-          "name": { "type": "string", "pattern": "^(?:[A-Z][a-zA-Z0-9]{0,47}|[a-z][a-z0-9_-]{0,47})$" },
+          "name": { "type": "string", "pattern": "^[A-Z][a-zA-Z0-9]{0,47}$" },
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
           "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
           "important": { "type": "string", "maxLength": 512 },
-          "service": { "type": "string", "pattern": "^minirp://actions/[^/]+/[^/]+$" },
-          "documentation": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" },
+          "service": { "$ref": "#/$defs/actionURL" },
+          "documentation": { "$ref": "#/$defs/assetURL" },
           "access": { "$ref": "#/$defs/skillAccess" },
           "stateEntries": { "$ref": "#/$defs/skillReferences" },
           "cards": { "$ref": "#/$defs/skillReferences" },
@@ -216,7 +222,7 @@
         "additionalProperties": { "const": false }
       }
     },
-    "member": { "pattern": "^[a-z][a-zA-Z0-9]{0,47}$", "not": { "enum": ["then", "constructor", "prototype", "hooks"] } },
+    "member": { "pattern": "^[a-z][a-zA-Z0-9]{0,47}$", "not": { "enum": ["then", "constructor", "prototype", "hooks", "activate", "activateSkill"] } },
     "actionObject": {
       "oneOf": [
         { "$ref": "#/$defs/actionRecord" },
@@ -240,9 +246,11 @@
           "properties": { "type": { "const": "array" }, "items": { "$ref": "#/$defs/actionValue" } } },
         { "type": "object", "required": ["type", "format"], "additionalProperties": false,
           "properties": { "type": { "const": "object" }, "format": { "enum": ["blob", "bytes", "buffer"] } } },
+        { "type": "object", "required": ["type", "format", "kind"], "additionalProperties": false,
+          "properties": { "type": { "const": "object" }, "format": { "const": "typed-url" },
+            "kind": { "enum": ["asset", "path", "container", "skill", "action", "hook", "web"] } } },
         { "type": "object", "required": ["type"], "additionalProperties": false,
-          "properties": { "type": { "const": "string" }, "const": { "type": "string" },
-            "format": { "enum": ["asset-url", "container-url", "path-url"] } } },
+          "properties": { "type": { "const": "string" }, "const": { "type": "string" } } },
         { "type": "object", "required": ["type"], "additionalProperties": false,
           "properties": { "type": { "const": "number" }, "const": { "type": "number" } } },
         { "type": "object", "required": ["type"], "additionalProperties": false,
@@ -261,9 +269,18 @@
         "result": { "$ref": "#/$defs/id" }
       }
     },
-    "hook": { "type": "string", "pattern": "^(?:minirp://hooks/[^/]+/|(?:minirp|minichat)://actions/[^/]+/hooks/)[a-z][a-z0-9_-]{0,47}$" },
-    "event": { "type": "string", "pattern": "^(?:minirp://hooks/[^/]+/|(?:minirp|minichat)://actions/[^/]+/events/)[a-z][a-z0-9_-]{0,47}$" },
-    "hooks": { "type": "object", "additionalProperties": { "$ref": "#/$defs/hook" } },
+    "assetURL": { "type": "object", "required": ["type", "href"], "additionalProperties": false,
+      "properties": { "type": { "const": "asset" }, "href": { "type": "string", "pattern": "^minirp://assets/[^/]+/[^/]+$" } } },
+    "actionURL": { "type": "object", "required": ["type", "href"], "additionalProperties": false,
+      "properties": { "type": { "const": "action" }, "href": { "type": "string", "pattern": "^minirp://actions/[^/]+/[^/]+$" } } },
+    "webOrigin": { "type": "object", "required": ["type", "href"], "additionalProperties": false,
+      "properties": { "type": { "const": "web" }, "href": { "type": "string", "pattern": "^https?://[^/?#]+/$" } } },
+    "hook": { "type": "object", "required": ["handler"], "additionalProperties": false,
+      "properties": { "handler": { "$ref": "#/$defs/id" } } },
+    "event": { "type": "object", "required": ["type", "href"], "additionalProperties": false,
+      "properties": { "type": { "const": "hook" }, "href": { "type": "string", "pattern": "^minirp://hooks/[^/]+/[a-z][a-z0-9_-]{0,47}$" } } },
+    "hooks": { "type": "array", "items": { "type": "object", "required": ["source", "target"], "additionalProperties": false,
+      "properties": { "source": { "$ref": "#/$defs/event" }, "target": { "$ref": "#/$defs/hook" } } } },
     "stateEntry": {
       "type": "object",
       "required": ["key", "scope", "description", "initial"],
@@ -340,8 +357,8 @@
         "titles": { "type": "object", "additionalProperties": { "type": "string" } },
         "default": { "type": ["string", "boolean", "null"] },
         "multiline": { "type": "boolean" },
-        "icon": { "type": "string", "pattern": "^(minirp|minichat)://assets/[a-z0-9._]+/[a-z0-9_-]+$" },
-        "assetUrl": { "type": "string", "pattern": "^(minirp|minichat)://assets/[a-z0-9._]+/[a-z0-9_-]+$" },
+        "icon": { "$ref": "#/$defs/assetURL" },
+        "assetUrl": { "$ref": "#/$defs/assetURL" },
         "content": { "$ref": "#/$defs/id" },
         "markdown": { "type": "string" },
         "url": { "$ref": "#/$defs/hook" },

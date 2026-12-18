@@ -6,7 +6,7 @@
 [简体中文](../../../android/generated-ui.md) · [繁體中文](../../zh-TW/android/generated-ui.md) · [English](../../en/android/generated-ui.md) · **日本語** · [한국어](../../ko/android/generated-ui.md) · [Español](../../es/android/generated-ui.md) · [Français](../../fr/android/generated-ui.md) · [Deutsch](../../de/android/generated-ui.md)
 <!-- /doc-languages -->
 
-Android の ChatAgent は必要に応じて `interactive-ui` スキルを有効にします。スキルの仕様は実際に使う OpenUI コンポーネントライブラリから生成されます。一つの返信でも任意の段落の間に複数の UI を配置でき、既定では本文中でそのまま操作できます。開始フェンスに `openui-lang collapsed` を指定した UI だけがプレビューになり、開くと利用可能な高さ全体に広がります。内容はパネル内でスクロールできます。設定済みのモデルとストリーミングプロトコルを使い、受信した内容を該当する会話項目に反映します。
+Android の ChatAgent は必要に応じて `OpenUI` スキルを有効にします。スキルの仕様は実際に使う OpenUI コンポーネントライブラリから生成されます。一つの返信でも任意の段落の間に複数の UI を配置でき、既定では本文中でそのまま操作できます。開始フェンスに `openui-lang collapsed` を指定した UI だけがプレビューになり、開くと利用可能な高さ全体に広がります。内容はパネル内でスクロールできます。設定済みのモデルとストリーミングプロトコルを使い、受信した内容を該当する会話項目に反映します。
 
 PresetAgent が新しいプリセットを保存すると「ホームに戻る」カードが表示されます。ボタンを押すと現在のプリセットのホームに戻り、新しい会話を始められます。プリセットまたはプラグインのエージェントが作業中の場合は現在のセッションを保持し、完了まで待つよう案内します。
 

@@ -6,7 +6,7 @@
 [简体中文](../../../android/generated-ui.md) · **繁體中文** · [English](../../en/android/generated-ui.md) · [日本語](../../ja/android/generated-ui.md) · [한국어](../../ko/android/generated-ui.md) · [Español](../../es/android/generated-ui.md) · [Français](../../fr/android/generated-ui.md) · [Deutsch](../../de/android/generated-ui.md)
 <!-- /doc-languages -->
 
-ChatAgent 在 Android 上能按需啟用 `interactive-ui` 技能。技能的說明由實際執行的 OpenUI 元件庫生成。智能體可以主動用 OpenUI 排版，在同一條回覆的任意段落之間插入多個獨立介面。預設在正文直接顯示並接受操作。僅當智能體在起始圍欄寫明 `openui-lang collapsed` 時，該介面才以預覽顯示，點開後面板佔滿可用高度，內容可在面板內捲動。應用隨模型流更新對應的聊天條目。這個流程沿用已配置的模型和流式協議。
+ChatAgent 在 Android 上能按需啟用 `OpenUI` 技能。技能的說明由實際執行的 OpenUI 元件庫生成。智能體可以主動用 OpenUI 排版，在同一條回覆的任意段落之間插入多個獨立介面。預設在正文直接顯示並接受操作。僅當智能體在起始圍欄寫明 `openui-lang collapsed` 時，該介面才以預覽顯示，點開後面板佔滿可用高度，內容可在面板內捲動。應用隨模型流更新對應的聊天條目。這個流程沿用已配置的模型和流式協議。
 
 PresetAgent 成功儲存新預設後會顯示「回到首頁」卡片。該按鈕返回目前預設的首頁，方便開始新對話。預設智能體或外掛智能體仍在工作時，按鈕保留目前會話並提示使用者等待。
 

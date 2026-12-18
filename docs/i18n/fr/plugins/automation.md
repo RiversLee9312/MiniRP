@@ -14,11 +14,11 @@ Si le joueur dit « La vanne du pont risque de fermer », ChatAgent peut continu
 
 Commencez par l’[exemple d’état du terminal](../../../../examples/room-status/plugin/). Il conserve un état de service dans la salle et illustre le parcours suivant.
 
-1. ChatAgent ou EnvAgent active `minirp://skills/example.minichat.roomstatus/status` pour lire l’état autorisé, afficher une carte et enregistrer les changements avec `report`.
-2. L’agent appelle `report` avec une brève description du nouvel état. Le gestionnaire JavaScript lit la révision courante, valide l’entrée et appelle `db.transaction`.
+1. ChatAgent ou EnvAgent active `minirp://skills/example.minichat.roomstatus/Status` pour lire l’état autorisé, afficher une carte et enregistrer les changements avec `report`.
+2. L’agent appelle `report` avec une brève description du nouvel état. Le gestionnaire JavaScript lit la révision courante, valide l’entrée et appelle `Library.transform`.
 3. Une fois la sauvegarde effectuée, l’hôte programme `state.changed`. Le gestionnaire compare l’ancienne et la nouvelle valeur de l’événement, puis demande à EnvAgent via `api.Sessions.send` s’il faut faire évoluer le monde. L’API accuse réception de la mise en file.
-4. EnvAgent décide du changement selon les règles du monde. En conversation ordinaire, activez `minirp://skills/example.minichat.roomstatus/notifications` de l’extension et appelez `notifyStatus` ; l’extension envoie un message système à ChatAgent avec `api.Sessions.insertSystemMessage`. Pour une distribution, utilisez `api.Communications.chatSend` dans `Communications` pour avertir un chat et `api.Communications.sendMessage` dans `Communications` pour écrire à un Agent du même Room. L’exemple utilise la portée Room, de sorte que différents Chat d’un même Room lisent le même état du terminal.
-5. L’agent appelle `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})` et Android affiche une carte OpenUI. Quand l’état change, la carte ouverte est actualisée. Si on rouvre une conversation ancienne, la carte lit également l’état actuel depuis l’extension.
+4. EnvAgent décide du changement selon les règles du monde. En conversation ordinaire, activez `minirp://skills/example.minichat.roomstatus/Notifications` de l’extension et appelez `notifyStatus` ; l’extension envoie un message système à ChatAgent avec `api.Sessions.insertSystemMessage`. Pour une distribution, utilisez `api.Communications.chatSend` dans `Communications` pour avertir un chat et `api.Communications.sendMessage` dans `Communications` pour écrire à un Agent du même Room. L’exemple utilise la portée Room, de sorte que différents Chat d’un même Room lisent le même état du terminal.
+5. L’agent appelle `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})` et Android affiche une carte OpenUI. Quand l’état change, la carte ouverte est actualisée. Si on rouvre une conversation ancienne, la carte lit également l’état actuel depuis l’extension.
 
 Déployez la trace de `report` pour voir le signalement et la valeur réellement enregistrée. Deux cartes en lecture seule les affichent. Les arguments et le résultat bruts restent copiables. Ces cartes reçoivent les données de cet appel ; voir [présentation des traces d’outils](skills-settings.md#topic-3).
 
@@ -47,34 +47,26 @@ Chaque entrée de `cards` déclare `id`, `title`, `program` et éventuellement `
 
 Utilisez les composants pris en charge par le moteur de rendu. Les formulaires et boutons peuvent renvoyer le choix à l’agent avec l’action de poursuite de conversation d’OpenUI ; l’agent appelle ensuite les outils métier de l’extension. Le moteur gère l’état temporaire du formulaire ; l’extension confirme et persiste son état durable.
 
-`skills[].stateEntries` et `skills[].cards` limitent les données et cartes accessibles. Après activation, utilisez `api.Skills.inspect` dans Code Mode pour obtenir `stateLibrary` en lecture seule et `cards`. Chaque entrée de `state` contient `value`, `revision`, `scope`, `description` et la clé de notification `db_key`. Modifiez l’état avec les méthodes exportées par `skills[].service`.
+`skills[].stateEntries` et `skills[].cards` limitent les données et cartes accessibles. Après activation, utilisez `api.Skills.inspect` dans Code Mode pour obtenir `stateLibrary` en lecture seule et `cards`. Chaque entrée de `state` contient `value`, `revision`, `scope`, `description`. Modifiez l’état avec les méthodes exportées par `skills[].service`.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
-const db = await api.Library.openDB(info.stateLibrary)
-try {
-  const tx = db.transaction("state")
-  const station = await tx.objectStore("state").get("station")
-  await tx.done
-  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
-  return station.value
-} finally {
-  await db.close()
-}
+const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
+await using db = await api.Library.read(info.stateLibrary)
+return await db.get("state", "station")
 ```
 
 <a id="topic-4"></a>
 
 ## Déboguer des cartes dans le brouillon
 
-Une fois `plugin-dev` activée, PluginAgent peut effectuer seul sur Android le cycle suivant.
+Une fois `PluginDev` activée, PluginAgent peut effectuer seul sur Android le cycle suivant.
 
 1. Ouvrez la Library en lecture seule de `(await api.Skills.inspect("OpenUI")).catalog`. Lisez `root` dans le magasin `catalog`, vérifiez `available` et cherchez les signatures des composants du moteur de rendu Android dans `text`.
 2. Écrivez la carte dans le `manifest.library` du brouillon et prévisualisez la déclaration avec `api.OpenUI.preview({id})`. L’aperçu signe et charge le brouillon et renvoie le diagnostic OpenUI, les textes, les dimensions, les débordements horizontaux et les contrôles. Précisez `width` et `dark` pour tester différentes mises en page et les thèmes clair et sombre.
-3. Ajoutez `handler` et `event` pour exécuter d’abord l’Action du brouillon et remplir l’état lié avec des données de test. Une conversation ordinaire utilise le même identifiant virtuel pour Chat et Room ; `ensemble: true` utilise deux identifiants distincts. Chaque aperçu part d’un stockage temporaire indépendant.
+3. Passez comme `handler` la HookURL du gestionnaire du paquet, par exemple `parseURL("minirp://hooks/<owner>/<handler>", "hook")` avec les identifiants réels, et fournissez `event` pour exécuter le rappel du brouillon avant de préparer les données de test. Une conversation ordinaire utilise le même identifiant virtuel pour Chat et Room ; `ensemble: true` utilise deux identifiants distincts. Chaque aperçu part d’un stockage temporaire indépendant.
 4. Relevez le libellé des contrôles dans l’aperçu et rejouez jusqu’à six étapes avec `steps`. Sans `value`, l’étape clique sur le contrôle ; pour les entrées natives modifiables directement, passez `value`. Vérifiez résultats, rendu et état après chaque étape. Une soumission de formulaire ou une ouverture de lien est enregistrée avec ses arguments pour examiner les données envoyées.
 5. Les modèles acceptant les images peuvent passer `screenshot: true`. Après l’interaction, l’hôte capture la carte et joint le PNG à la requête suivante. Pour une carte longue, il capture le premier écran et le résultat contient `cropped`.
-6. Obtenez l’Asset URL des sources avec `plugin-dev`, corrigez-les avec `assets` et répétez les mêmes aperçus. Si le mandat prévoit un déploiement, joignez un test d’Action exécutable seul à `pluginPublish`. Dans une conversation du scénario cible, affichez la carte avec la Skill correspondante et observez une interaction réelle. Voir [vérifier l’extension déployée](packaging.md#topic-6) pour les rôles et points d’entrée.
+6. Obtenez l’Asset URL des sources avec `PluginDev`, corrigez-les avec `Assets` et répétez les mêmes aperçus. Si le mandat prévoit un déploiement, joignez un test d’Action exécutable seul à `pluginPublish`. Dans une conversation du scénario cible, affichez la carte avec la Skill correspondante et observez une interaction réelle. Voir [vérifier l’extension déployée](packaging.md#topic-6) pour les rôles et points d’entrée.
 
 L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il fournit des résultats structurés hors ligne ; les images distantes et les fonds de carte nécessiteront le réseau en utilisation réelle. La WebUI de bureau ouvre l’aperçu interactif dans le navigateur.
 
@@ -82,10 +74,10 @@ L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il f
 
 ## Lire, modifier, suivre
 
-- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
-- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
+- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
+- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
 - Le `onChange` facultatif utilise une Hook URL du paquet. L’événement contient `name:"state.changed"`, `key`, `scope`, `revision`, `value` et `previous`. Il est émis après la persistance. Rendez l’action idempotente et dédupliquez les effets externes selon les révisions déjà traitées ou un identifiant métier.
-- Lire l’état dans la Library en lecture seule du Skill autorisé. Utiliser les actions du plugin pour les modifications. Suivre les révisions. Les changements arrivent avant la prochaine requête au modèle et peuvent être regroupés dans la dernière révision. `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
+- `current()` lit le dernier état, ou `undefined` avant la première émission. `next()` attend une nouvelle valeur. `api.Hooks.stateFlow(field)` transmet l’état courant puis les mises à jour fusionnées. `api.Hooks.sharedFlow(field)` transmet les nouveaux événements, y compris les doublons. Pour recevoir les résultats entre les tours, passez un Flow pris en charge par l’hôte à `api.Communications.subscribeFlow({flow})` et conservez son `id` pour `unsubscribeFlow({id})`. La réouverture de la même session restaure l’abonnement. Un nouvel avis demande le réveil de l’agent, sous réserve des pauses et des autorisations.
 - L’agent demande l’écriture via les outils métier de l’extension. Celle-ci valide les conditions et enregistre dans son propre stockage. La projection en base de session sert à lire et à s’abonner ; l’état de l’extension fait autorité.
 
 <a id="topic-6"></a>
@@ -101,7 +93,7 @@ L’aperçu réutilise la WebView Android et les composants OpenUI du chat. Il f
 
 Dans une distribution, `api.environment.room` identifie le Room, `chat` le Chat courant dans ce Room, et `participant` le personnage actuel. La liste des salles peut avoir `room` sans `chat`. Les personnages parlent dans leurs Chat avec `api.Communications.chatSend` ; EnvAgent gère les membres avec la Library `chats`.
 
-Un personnage conserve la même session dans le Room ; le Chat courant change selon l’interaction. Identifiez événements et portées par les identifiants de Room, de Chat et de personnage. L’extension écrit les faits structurés partagés par révision. Écrivez l’état avant d’avertir les Chat autorisés. Placez les données locales dans la portée Chat. Les champs accessibles au personnage sont projetés par sa Skill ; `api.Hooks.watch({key})` permet de recevoir les révisions avant la prochaine requête au modèle. Voir [conception des personnages et de l’état](../presets/modes.md#topic-3).
+`current()` lit le dernier état, ou `undefined` avant la première émission. `next()` attend une nouvelle valeur. `api.Hooks.stateFlow(field)` transmet l’état courant puis les mises à jour fusionnées. `api.Hooks.sharedFlow(field)` transmet les nouveaux événements, y compris les doublons. Pour recevoir les résultats entre les tours, passez un Flow pris en charge par l’hôte à `api.Communications.subscribeFlow({flow})` et conservez son `id` pour `unsubscribeFlow({id})`. La réouverture de la même session restaure l’abonnement. Un nouvel avis demande le réveil de l’agent, sous réserve des pauses et des autorisations.
 
 <a id="topic-7"></a>
 
@@ -111,4 +103,4 @@ Nommez les événements selon leur sens métier, par exemple « relève confirm�
 
 Testez au minimum une mise à jour normale, une entrée répétée, des écritures simultanées, l’absence de Room, une même clé d’état dans deux Chat du même Room, le retrait de la portée de l’extension et la réouverture d’un ancien chat. Vérifiez l’état réel et le résultat visible ; un accusé de mise en file ne prouve pas l’exécution. Pour une distribution, testez deux Chat dans un même Room et un personnage appartenant à un seul des deux.
 
-Les personnages et leurs SearchAgent facultatifs se préparent en parallèle. Tant que le Room reste ouvert, les personnages traitent les messages de leurs scènes et peuvent déclencher des outils même si l’utilisateur change ou quitte la vue de scène. Déclarez dans le manifeste l’état partagé nécessaire à la préparation et à l’ouverture, ou initialisez-le de manière idempotente au premier appel d’un outil. `room.loaded` est livré de manière asynchrone après l’ouverture et convient aux opérations qui ne doivent commencer qu’alors. Gérez les conflits par révision ; les événements de début et de fin des personnages peuvent arriver dans des ordres différents.
+Les personnages et leurs SearchAgent facultatifs se préparent en parallèle. Tant que le Room reste ouvert, les personnages traitent les messages de leurs scènes et peuvent déclencher des outils même si l’utilisateur change ou quitte la vue de scène. Déclarez dans le manifeste l’état partagé nécessaire à la préparation et à l’ouverture, ou initialisez-le de manière idempotente au premier appel d’un outil. `Hooks.onRoomLoaded` est livré de manière asynchrone après l’ouverture et convient aux opérations qui ne doivent commencer qu’alors. Gérez les conflits par révision ; les événements de début et de fin des personnages peuvent arriver dans des ordres différents.

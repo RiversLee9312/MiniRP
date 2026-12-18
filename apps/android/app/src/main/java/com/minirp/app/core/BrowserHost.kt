@@ -2,6 +2,7 @@ package com.minirp.app.core
 
 import android.annotation.SuppressLint
 import com.minirp.app.MiniRPWebViews
+import com.minirp.app.data.WebUrl
 import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -54,13 +55,14 @@ class BrowserHost(private val context: Context) : AutoCloseable {
                     withContext(Dispatchers.Main.immediate) { pages.remove(job)?.destroy() }
                     return@withTimeout JSONObject().put("closed", true)
                 }
-                val view = withContext(Dispatchers.Main.immediate) { page(job) }
                 val args = event.optJSONObject("arguments") ?: JSONObject()
+                val address = if (tool == "browser_navigate") {
+                    requireNotNull(WebUrl.read(args.optJSONObject("url"))) { "Expected a web URL object." }
+                } else null
+                val view = withContext(Dispatchers.Main.immediate) { page(job) }
                 when (tool) {
                     "browser_navigate" -> {
-                        val url = args.getString("url")
-                        require(android.net.Uri.parse(url).scheme in setOf("http", "https"))
-                        withContext(Dispatchers.Main.immediate) { view.loadUrl(url) }
+                        withContext(Dispatchers.Main.immediate) { view.loadUrl(requireNotNull(address).href) }
                         delay(500)
                         for (attempt in 0 until 80) {
                             if (evaluate(view, "document.readyState") == "complete") break
@@ -70,7 +72,7 @@ class BrowserHost(private val context: Context) : AutoCloseable {
                     "browser_wait" -> delay(args.optInt("seconds", 1).coerceIn(1, 10) * 1000L)
                 }
                 evaluate(view, script)
-                if (tool == "capture_page") {
+                val result = if (tool == "capture_page") {
                     evaluate(view, turndown)
                     val metadata =
                         JSONObject(evaluate(view, "JSON.stringify(window.minirp.capture())"))
@@ -87,6 +89,14 @@ class BrowserHost(private val context: Context) : AutoCloseable {
                         offset += 16000
                     }
                     metadata.put("content", body.toString())
+                    metadata.optJSONArray("frame_errors")?.let { frames ->
+                        for (index in 0 until frames.length()) {
+                            frames.optJSONObject(index)?.let { frame ->
+                                frame.put("url", WebUrl.parse(frame.optString("url"))?.toJson() ?: JSONObject.NULL)
+                            }
+                        }
+                    }
+                    metadata
                 } else {
                     val json = JSONObject.quote(args.toString())
                     JSONObject(
@@ -96,6 +106,7 @@ class BrowserHost(private val context: Context) : AutoCloseable {
                         )
                     )
                 }
+                result.put("url", WebUrl.parse(result.optString("url"))?.toJson() ?: JSONObject.NULL)
             }
         }
 

@@ -323,5 +323,6 @@ public sealed partial class Engine
             ["request"] = command.GetString("request"),
             ["result"] = memory
         });
+        if (tool is "db_write" or "db_delete") plugins.WakeLocalFlows(Workspace.PresetId);
     }
 }

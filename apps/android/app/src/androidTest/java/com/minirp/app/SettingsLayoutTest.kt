@@ -35,7 +35,7 @@ class SettingsLayoutTest : NavigationFixture() {
             settingsPreview = {
                 Column(Modifier.fillMaxWidth().height(230.dp)) {
                     ProviderEditor(
-                        ProviderConfig(name = "Fixture", url = "https://fixture.invalid"),
+                        ProviderConfig(name = "Fixture", url = providerUrl("https://fixture.invalid")),
                         emptyList(), onSave = {}, onDelete = null, onDismiss = {}, asPage = true,
                     )
                 }
@@ -50,7 +50,7 @@ class SettingsLayoutTest : NavigationFixture() {
     }
 
     @Test fun dialogUsesWindowConfiguration() {
-        val provider = ProviderConfig(name = "Fixture provider", url = "https://models.example.invalid/v1")
+        val provider = ProviderConfig(name = "Fixture provider", url = providerUrl("https://models.example.invalid/v1"))
         val choice = Choice("fixture-model", "Fixture model")
         val plugin = PluginInfo("demo", "Fixture plugin", false, false, emptyList(), emptyList(), emptyList())
         val state = model.state.value.copy(installedPlugins = listOf(plugin))
@@ -166,7 +166,7 @@ class SettingsLayoutTest : NavigationFixture() {
             fontScale = scale
         }
         val context = compose.activity.createConfigurationContext(config)
-        val provider = ProviderConfig(name = "North Coast Language Services", url = "https://models.example.invalid/v1")
+        val provider = ProviderConfig(name = "North Coast Language Services", url = providerUrl("https://models.example.invalid/v1"))
         val choice = Choice("large-context-model-2026", "Multilingual reasoning and creative writing")
         val plugin = PluginInfo("demo", "World clock and location updates", false, false, emptyList(), emptyList(), emptyList())
         compose.waitUntil(15000) { model.state.value.pluginSettings.isNotEmpty() }
@@ -228,7 +228,7 @@ class SettingsLayoutTest : NavigationFixture() {
             val section = runBlocking { model.plugins.page(entry.plugin, entry.key) }
             page("section-" + entry.key, R.string.settings, { SettingTitle(section) }) {
                 DeclaredSettingsScreen(
-                    if (section.markdown.isBlank() && section.localizedMarkdown.isBlank() && section.assetUrl.isBlank()) section.children
+                    if (section.markdown.isBlank() && section.localizedMarkdown.isBlank() && section.assetUrl == null) section.children
                     else listOf(section.copy(type = "markdown", children = emptyList())) + section.children,
                     state, model, licenseIndex = entry.key == "notices", onPage = {}, onLink = {})
             }

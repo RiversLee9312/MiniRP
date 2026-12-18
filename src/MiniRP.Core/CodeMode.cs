@@ -4,11 +4,11 @@ namespace MiniRP.Core;
 
 internal static class CodeMode
 {
-    internal const string Skill = "codemode";
+    internal const string Skill = "CodeMode";
     internal const string Name = "exec";
     internal const string Reset = "reset";
     // Bump only when saved guest bindings cannot safely use the current host.
-    private const int EnvironmentVersion = 1;
+    private const int EnvironmentVersion = 8;
     internal const string SessionKey = "_context/code-mode/session";
     internal static JsonObject ResetDefinition()
     {
@@ -34,10 +34,10 @@ internal static class CodeMode
     internal const string PromptMarker = "Code Mode is active by default. Skill API references are in documentation Libraries.";
     internal const string Description = """
         Run JavaScript or erasable TypeScript in PsychoScript.
-        - Use the session memory Library proactively. When earlier work matters, get its AssetURL with api.Storage.getLibrary("memory") and search the notes store with api.Ripgrep.search({asset,stores:["notes"],pattern,limit:5}). When writable, use api.Library.openDB to save concise notes on durable preferences, decisions, corrections, and unfinished work before replying. Update existing notes when facts change.
+        - Use the session memory Library proactively. When earlier work matters, get its AssetURL with api.Storage.getLibrary("memory") and search the notes store with api.Ripgrep.search({asset,stores:["notes"],pattern,limit:5}). When writable, use api.Library.transform and finish() to save concise notes on durable preferences, decisions, corrections, and unfinished work before replying. Update existing notes when facts change.
         - Search first with api.Ripgrep.search({asset,pattern,limit:5}). Choose exactly one source key: string, blob, asset or path. Return only relevant matches.
         - Edit locally with api.Ripgrep.replace({asset,edits:[{find,replace}]}). A literal must match once unless all:true. For .library reuse the match store, key, pointer and version. Never edit SQLite bytes.
-        - Plugin SDK examples can use Text.read and Assets.read. In exec use Ripgrep for text or api.Assets.open(url) for a byte stream. Close it in finally.
+        - Read records from documentation or data Libraries with api.Library.read(url). For ordinary text use Ripgrep. Use api.Assets.open(url) for an authorized byte stream and close it in finally.
         - Use top-level return await for results. Await completion instead of polling. Reuse saved variables across exec calls and close handles within each call.
         - No globalThis, Node or DOM. reset clears the code environment, not committed edits.
         """ + "\nSee Execution environment, Find a Skill and read its API, and Handle failures in " + GuideUrl + ".";
@@ -75,8 +75,9 @@ internal static class CodeMode
             return string.Join(" | ", variants.Select(item => TypeOf(item, depth + 1)));
         var format = schema.GetString("format") switch
         {
+            "typed-url" => $"TypedURL<{JsonValues.Serialize(JsonValue.Create(schema.GetString("kind")))}>",
             "blob" => "Blob", "bytes" => "Uint8Array", "buffer" => "ArrayBuffer",
-            "asset-url" => "AssetURL", "container-url" => "ContainerURL", "path-url" => "PathURL",
+            "flow-argument" => "AsyncIterable<unknown>",
             _ => null
         };
         if (format is not null) return format;
@@ -112,16 +113,26 @@ internal static class CodeMode
 
     internal static async Task<JsonNode?> Run(HostPort port, string code, JsonObject skills,
         Func<string, string, JsonObject, bool, CancellationToken, Task<JsonNode?>> invoke, CancellationToken ct, AgentSkill.Turn? active = null, MemoryDb? database = null,
-        Func<CancellationToken, Task>? settleLibraries = null, Action? onFailure = null)
+        Action? onFailure = null, HarnessExecution? execution = null,
+        Func<string, CancellationToken, ValueTask<FlowSession.Binding>>? watchProjectedLibrary = null)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Length > 32_768)
             throw new ArgumentException("Supply a JavaScript body of up to 32,768 characters.");
         var isolate = WorkspaceIds.New();
         var run = WorkspaceIds.New();
-        using var flows = new FlowSession(url => active?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."));
+        using var flows = new FlowSession(url => active?.ResolveFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            id => active?.ResolveShellFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            url => active?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            id => active?.ResolveSubagentFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            resolveLifecycle: id => active?.ResolveLifecycleFlow(id) ?? throw new UnauthorizedAccessException("Inactive flow."),
+            resolveProjectedLibrary: watchProjectedLibrary is null ? null : WatchLibrary);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = lifetime.Token;
+        await using var actionStreams = new ActionStreams(token);
+        execution ??= (HarnessExecution.Current ?? HarnessExecution.Host()).CreateChild();
+        using var executionScope = execution.Enter(token);
         var pending = new List<Task<JsonNode?>>();
+        var guestActive = false;
         Task<JsonObject> Send(JsonObject request)
         {
             request["isolate"] = isolate;
@@ -136,10 +147,10 @@ internal static class CodeMode
             await Send(load);
             // Model text is data for the interpreter. Only bundled code reaches the host V8 compiler.
             var payload = new JsonObject { ["skills"] = skills.DeepClone(), ["code"] = code, ["persist"] = database is not null };
-            var execution = HarnessExecution.Current ?? HarnessExecution.Host();
+            payload["flowProof"] = WorkspaceIds.New();
             payload["liveSkills"] = active is not null;
             payload["executionInfo"] = execution.Describe();
-            payload["callerInfo"] = (execution.Upstream ?? HarnessExecution.Host()).Describe();
+            payload["callerInfo"] = execution.Upstream!.Describe();
             if (database?.Get(SessionKey) is { } previous)
             {
                 JsonObject state;
@@ -155,15 +166,13 @@ internal static class CodeMode
                 payload["previous"] = state;
             }
             var request = new JsonObject { ["action"] = "start", ["payload"] = JsonValues.Serialize(payload) };
+            guestActive = true;
             while (true)
             {
                 var response = await Send(request);
                 if (response.GetBoolean("done"))
                 {
-                    // A completed guest task reaches the IDB idle boundary, even if it threw.
-                    // Cancellation, a lost isolate or a transport failure must instead let
-                    // connection disposal abort unfinished transactions.
-                    if (settleLibraries is not null) await settleLibraries(token);
+                    guestActive = false;
                     if (response["failure"] is JsonObject failure)
                     {
                         onFailure?.Invoke();
@@ -186,7 +195,7 @@ internal static class CodeMode
 
                 var calls = response.GetArray("requests");
                 var reads = response.GetArray("flows");
-                var batch = flows.Register(reads);
+                var batch = await flows.Register(reads, token);
                 for (var index = 0; index < calls.Count; index++)
                     pending.Add(Invoke(calls[index], index == calls.Count - 1));
                 await flows.Drain(batch, token, pending);
@@ -203,10 +212,42 @@ internal static class CodeMode
                     try
                     {
                         if (call?["args"] is not JsonObject arguments) throw new ArgumentException("Pass tool arguments as an object.");
+                        if (skill == "ActionStreams")
+                        {
+                            var id = arguments.GetInt32("id");
+                            result = name switch
+                            {
+                                "close" when arguments.Count == 1 => await actionStreams.Close(id),
+                                "next" when arguments.Count == 1 => await actionStreams.Next(id, null),
+                                "next" when arguments.Count == 4 && arguments["input"] is JsonObject input && active is not null =>
+                                    await actionStreams.Next(id, ct => active.InvokeStream(arguments.GetString("skill"), arguments.GetString("method"), input, ct)),
+                                _ => throw new ArgumentException("Invalid streaming Action request.")
+                            };
+                            return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = false, ["result"] = result };
+                        }
+                        if (skill == "Communications" && name == "subscribeFlow")
+                        {
+                            if (arguments.GetString("proof") != payload.GetString("flowProof") || arguments.GetString("mode") is not ("state" or "shared"))
+                                throw new UnauthorizedAccessException("Expected a Flow from this execution.");
+                            var source = FlowSession.Source.Read(arguments["source"]);
+                            var binding = source.Type switch
+                            {
+                                "shellJob" => active?.ResolveShellFlow(source.Value),
+                                "library" => await WatchLibrary(source.Value, token),
+                                "subagentRun" => active?.ResolveSubagentFlow(source.Value),
+                                "roomLifecycle" => active?.ResolveLifecycleFlow(source.Value),
+                                _ => active?.ResolveFlow(source.Value)
+                            };
+                            var origin = binding?.Durable ??
+                                throw new UnauthorizedAccessException("This Flow cannot be restored in another execution.");
+                            using var flow = new FlowArgument.Binding(origin, arguments.GetString("mode"));
+                            result = await invoke(skill, name, new() { ["flow"] = flow.Handle }, last, token);
+                            return new JsonObject { ["id"] = call.GetInt32("id"), ["failed"] = false, ["result"] = result };
+                        }
                         result = skill == "Skills" && active is not null ? name switch
                         {
                             "list" => active.ListSkills(arguments.GetBoolean("active")),
-                            "inspect" => active.InspectSkill(arguments.GetString("url")),
+                            "inspect" => active.InspectSkill(SkillUrl.ReadTarget(arguments["url"])),
                             _ => throw new ArgumentException("Unknown Skill query.")
                         } : await invoke(skill, name, arguments, last, token);
                     }
@@ -221,12 +262,36 @@ internal static class CodeMode
         }
         finally
         {
+            if (guestActive)
+            {
+                try
+                {
+                    await port.CallHost("plugin_script", new()
+                    {
+                        ["isolate"] = isolate, ["run"] = run, ["action"] = "finish", ["abort"] = true
+                    }, CancellationToken.None, TimeSpan.FromMilliseconds(300));
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException) { }
+            }
             port.CloseScriptIsolate(isolate);
             if (pending.Count != 0)
             {
                 await lifetime.CancelAsync();
                 try { await Task.WhenAll(pending); }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            }
+        }
+
+        async ValueTask<FlowSession.Binding> WatchLibrary(string url, CancellationToken cancellation)
+        {
+            try
+            {
+                return active?.ResolveLibraryFlow(url) ?? throw new UnauthorizedAccessException("Inactive flow.");
+            }
+            catch (Exception error) when (watchProjectedLibrary is not null &&
+                error is UnauthorizedAccessException or InvalidOperationException)
+            {
+                return await watchProjectedLibrary(url, cancellation);
             }
         }
     }

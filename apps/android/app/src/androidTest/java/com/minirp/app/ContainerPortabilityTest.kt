@@ -95,7 +95,7 @@ class ContainerPortabilityTest {
                 val preset = core.query(JSONObject().put("op", "create_preset").put("open", true)
                     .put("interview", false).put("name", "Container fixture")).getString("preset")
                 core.send(JSONObject().put("op", "configure").put("provider", JSONObject()
-                    .put("url", server.url("/v1").toString()).put("model", "fixture")))
+                    .put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture")))
                 core.send(JSONObject().put("op", "select_chat").put("preset", preset))
                 withTimeout(20_000) { core.events.first { it.optString("kind") == "loaded" } }
 
@@ -188,20 +188,20 @@ class ContainerPortabilityTest {
                         6 -> call("shell", JSONObject().put("command", "(sleep 1; printf resident > background; printf late) & printf started"))
                         7 -> {
                             assertEquals("started", result().getString("output"))
-                            call("shell", JSONObject().put("command", "for n in \$(seq 1 20); do test -f background && break; sleep 0.1; done; " +
+                            call("startShell", JSONObject().put("command", "for n in \$(seq 1 20); do test -f background && break; sleep 0.1; done; " +
                                 "test \"\$(cat background)\" = resident || exit 8; python3 -c 'print(\"x\"*8192); print(\"timeout marker\", flush=True)'; sleep 20")
-                                .put("async", true).put("seconds", 3))
+                                .put("seconds", 3))
                         }
                         8 -> {
                             val begun = result()
-                            assertEquals("running", begun.getString("status"))
-                            jobKey = begun.getString("dbKey")
-                            jobUrl = begun.getString("assetUrl")
-                            call("exec", JSONObject().put("code", "return await api.Hooks.watch({key:${JSONObject.quote(jobKey)}});"))
+                            jobKey = begun.getString("id")
+                            jobUrl = CodeModeFixture.assetHref(begun.getJSONObject("output"))
+                            call("exec", JSONObject().put("code",
+                                "return await api.Communications.subscribeFlow({flow:api.Workspace.watchShell({id:${JSONObject.quote(jobKey)}})});"))
                         }
                         9 -> {
-                            assertTrue(result().getBoolean("watching"))
-                            call("exec", CodeModeFixture.readJob(jobKey))
+                            assertTrue(result().has("id"))
+                            call("waitShell", JSONObject().put("id", jobKey))
                         }
                         else -> {
                             val latest = result()
@@ -219,9 +219,9 @@ class ContainerPortabilityTest {
                                         call("exec", CodeModeFixture.readJob(jobKey))
                                     } else {
                                         assertEquals("failed", status.getString("status"))
-                                        assertEquals(jobUrl, status.getString("asset_url"))
+                                        assertEquals(jobUrl, CodeModeFixture.assetHref(status.getJSONObject("assetUrl")))
                                         assertTrue(status.getString("error").contains("timed out"))
-                                        call("activateSkill", JSONObject().put("name", "assets"))
+                                        call("activateSkill", JSONObject().put("name", "Assets"))
                                     }
                                 }
                             }
@@ -261,7 +261,7 @@ class ContainerPortabilityTest {
             try {
                 core.query(JSONObject().put("op", "archive_import").put("type", "save").put("path", archive.path))
                 core.send(JSONObject().put("op", "configure").put("provider",
-                    JSONObject().put("url", server.url("/v1").toString()).put("model", "fixture")))
+                    JSONObject().put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture")))
                 val original = select(chat).getJSONObject("chat")
                 val blocks = original.getJSONArray("blocks")
                 val checkpoint = (0 until blocks.length()).map(blocks::getJSONObject).last {

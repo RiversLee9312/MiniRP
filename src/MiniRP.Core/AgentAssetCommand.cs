@@ -78,19 +78,19 @@ internal sealed class AgentAssetCommand(HostPort port, string root,
             foreach (var destination in destinations)
             {
                 if (reads.Contains(destination.Url, StringComparer.Ordinal)) await Stage(destination.Url, destination.Name);
-                files.AddNode(new JsonObject { ["url"] = destination.Url, ["name"] = destination.Name, ["write"] = true });
+                files.AddNode(new JsonObject { ["url"] = AssetUrlValue.Write(destination.Url), ["name"] = destination.Name, ["write"] = true });
             }
             foreach (var url in reads.Except(writes, StringComparer.Ordinal))
             {
                 var name = "read-" + files.Count;
                 await Stage(url, name);
-                files.AddNode(new JsonObject { ["url"] = url, ["name"] = name, ["write"] = false });
+                files.AddNode(new JsonObject { ["url"] = AssetUrlValue.Write(url), ["name"] = name, ["write"] = false });
             }
 
             if (media)
                 foreach (var file in files.OfType<JsonObject>())
                 {
-                    var index = Array.IndexOf(reads, file.GetString("url"));
+                    var index = Array.IndexOf(reads, AssetUrlValue.Read(file["url"]));
                     if (index >= 0) file["sequence"] = "minirp:frame-" + index;
                 }
 

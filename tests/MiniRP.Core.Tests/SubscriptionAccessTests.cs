@@ -39,15 +39,15 @@ public sealed class SubscriptionAccessTests
             });
             runtime.Load();
             var publisher = runtime.Install(PackService(directory.FullName, "source", signer,
-                "ping(): Promise<void>; readonly myHook: AsyncIterable<{name: string}>", "ping", """
+                "ping(): Promise<void>; readonly myHook: HookField<{name: string}>", "ping", """
                 {"id":"source","packageName":"test.source","groupId":"test.team","name":"Publisher","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"send":"send"}},
-                 "skills":[{"name":"notices","description":"Publish alerts.","access":{"visibility":"protected","plugins":["*"]}}],
+                 "skills":[{"name":"Notices","description":"Publish alerts.","access":{"visibility":"protected","plugins":["*"]}}],
                  "assets":[{"id":"send","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                             "handler":"minirp://hooks/test.source/send"}]}
                 """, """
                 globalThis.handlers = {ping(){}, async send(_,api) {
-                    await api.Hooks.source("minirp://actions/test.source/fixture").myHook.emit({name:"alert"});
+                    await api.Hooks.source(parseURL("minirp://actions/test.source/fixture", "action")).myHook.emit({name:"alert"});
                     return api.Text.encode("sent");
                 }};
                 """), false);
@@ -57,7 +57,7 @@ public sealed class SubscriptionAccessTests
                  "actions":{"subscriptions":{"minirp://hooks/minirp.app/chat-loaded":{
                     "service":"minirp://actions/test.observer/fixture","method":"observe"},"minirp://hooks/test.source/my-hook":{
                     "service":"minirp://actions/test.observer/fixture","method":"observe"}}},
-                 "skills":[{"name":"listener","description":"Observe chat selection.","access":{"plugins":["same-signer"]}}]}
+                 "skills":[{"name":"Listener","description":"Observe chat selection.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {async observe(event, api) {
                     await api.Sessions.generate({text: event.arguments.name});
@@ -136,9 +136,13 @@ public sealed class SubscriptionAccessTests
             if (!allowed) throw new UnauthorizedAccessException("Read grant revoked.");
         }));
         using var second = new FlowSession(_ => new(topic, _ => { }));
-        var requests = new JsonArray(new JsonObject { ["mode"] = mode, ["reader"] = 1, ["id"] = 7 });
-        var denied = first.Register(requests);
-        var retained = second.Register(requests);
+        var requests = new JsonArray(new JsonObject
+        {
+            ["mode"] = mode, ["reader"] = 1, ["id"] = 7,
+            ["source"] = new JsonObject { ["type"] = "hook", ["href"] = "minirp://hooks/test.fixture/source" }
+        });
+        var denied = await first.Register(requests);
+        var retained = await second.Register(requests);
         topic.Emit("original", null);
         allowed = false;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));

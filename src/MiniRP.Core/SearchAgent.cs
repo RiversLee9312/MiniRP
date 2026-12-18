@@ -49,8 +49,11 @@ public sealed class SearchAgent(Workspace world, Func<AgentSession> getSession, 
 
         var request = "Request " + mode + ": " + target;
         var workflowSkill = SearchWorkflowSkill.Bind(turn, "search", required: true, dataLibrary: workflow.DataLibrary);
+        var facts = PluginRuntime.CanUseCoreLibrary(RoomFacts.Key, session.Template.Role, write: false)
+            ? "\nUse Storage.getLibrary('facts') to locate established world facts for this search."
+            : "";
         await InResearch(session, turn, web, () => session.RunTurn(
-            AgentSession.TemplateSlot + "\n" + SearchWorkflow.WorldInstructions + "\n" + world.WorldText + "\n" + workflow.Policies +
+            AgentSession.TemplateSlot + "\n" + SearchWorkflow.WorldInstructions + facts + "\n" + world.WorldText + "\n" + workflow.Policies +
             "\n" + PresetDesign.SearchGuidance(world.Mode) + "\n" + (session.AssignedTemplate is null && session.Template.Url == AgentTemplate.BaseUrl("search") ? world.AgentPrompt("search") : "") + "\n" + identity,
             request,
             initiator is null ? [workflowSkill] : [workflowSkill, initiator.RepliesFrom(session)],

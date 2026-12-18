@@ -9,8 +9,20 @@ internal sealed partial class PluginRuntime
     private async Task<JsonNode?> PreviewDraft(PluginPackage package, JsonObject context, JsonObject arguments,
         Provider? provider, Action<JsonObject>? attach, AgentAssets? assets, CancellationToken ct)
     {
-        Task<JsonNode?> Render(JsonObject environment) => InvokeHarnessAction(package, BuiltInSkillIds.PluginDev,
-            HostRoute.DevelopmentOpenUiPreview, environment, arguments, ct);
+        async Task<JsonNode?> Render(JsonObject environment)
+        {
+            var preview = await InvokeHarnessAction(package, BuiltInSkillIds.PluginDevService,
+                HostRoute.DevelopmentOpenUiPreview, environment, arguments, ct);
+            foreach (var action in preview.GetArray("actions").OfType<JsonObject>())
+            {
+                if (action.GetString("type") != "link") continue;
+                PublicResult(action);
+                if (action["url"] is not JsonObject address || address.GetString("type") is not ("web" or "asset"))
+                    throw new InvalidDataException("The preview contains an unsupported link URL.");
+                SkillUrlValue.Read(address, address.GetString("type"));
+            }
+            return preview;
+        }
         if (!arguments.GetBoolean("screenshot") && arguments["viewport"] is null) return await Render(context);
         if (provider is null || attach is null || !MessageAttachments.Supports(provider, "image/png"))
         {
@@ -32,7 +44,7 @@ internal sealed partial class PluginRuntime
             {
                 var attachment = new JsonObject { ["id"] = id, ["mime"] = "image/png", ["name"] = arguments.GetString("id") + ".png" };
                 new MessageAttachments(files).Validate(new JsonArray(attachment.DeepClone()), provider);
-                if (assets is not null) result!.AsObject()["assetUrl"] = assets.StoreFile(attachment);
+                if (assets is not null) result!.AsObject()["assetUrl"] = AssetUrlValue.Write(assets.StoreFile(attachment));
                 attach(attachment);
                 retained = true;
             }
@@ -122,7 +134,7 @@ internal sealed partial class PluginRuntime
             var handler = package.Bind(url);
             var fixture = (JsonObject)input.DeepClone();
             if (fixture.GetString("name").Length == 0) fixture["name"] = "actions.invoke";
-            fixture["url"] = url;
+            fixture["url"] = SkillUrlValue.Write(PluginActions.Parse(url).Url, "hook");
             result = await runtime.Invoke(new(package, handler, fixture, environment), ct);
         }
         if (card is null) return result;
@@ -147,7 +159,7 @@ internal sealed partial class PluginRuntime
             await File.WriteAllBytesAsync(Path.Combine(files, Workspace.Safe(imageOutput)), png, ct);
         }
         rendered["id"] = card;
-        if (url.Length > 0) rendered["handler_result"] = result;
+        if (url.Length > 0) rendered["handlerResult"] = result;
         return rendered;
     }
 

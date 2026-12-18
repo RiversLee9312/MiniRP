@@ -40,7 +40,7 @@ public sealed class ModelRecoveryTests
             await using var browser = new BrowserHost(directory.FullName);
             await using var platform = new PlatformHost(item => replies.Writer.TryWrite(item), _ => null, (_, _) => { },
                 browser, directory.FullName);
-            var provider = new Provider("test", "Fixture", protocol, "http://127.0.0.1:" + destination.Port, "fixture", "fixture");
+            var provider = new Provider("test", "Fixture", protocol, ProviderEndpoint.Parse("http://127.0.0.1:" + destination.Port)!, "fixture", "fixture");
             var request = new ModelClient(new HostPort(_ => { }), () => provider).Request(provider,
                 new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Fixture" }), null);
             request["kind"] = "http_request";
@@ -136,6 +136,83 @@ public sealed class ModelRecoveryTests
             Assert.IsEmpty(pauses);
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    [DataRow(17)]
+    [DataRow(53)]
+    [DataRow(149)]
+    [DataRow(997)]
+    public async Task SeededRoomRecoveryKeepsIndependentRetryTickets(int seed)
+    {
+        var random = new Random(seed);
+        var recovery = new RoomNetworkRecovery(new object(), () => { });
+        var sources = Enumerable.Range(0, 4).Select(static _ => new object()).ToArray();
+        var active = new HashSet<object>();
+        var waiting = new Dictionary<object, (Task Retry, CancellationTokenSource Lifetime)>();
+        var observed = false;
+        var pauses = false;
+        string? status = null;
+
+        async Task Finish(object source)
+        {
+            if (waiting.Remove(source, out var ticket))
+            {
+                using var lifetime = ticket.Lifetime;
+                lifetime.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(async () => await ticket.Retry);
+            }
+            active.Remove(source);
+            recovery.Finish(source);
+        }
+
+        try
+        {
+            for (var step = 0; step < 96; step++)
+            {
+                var source = sources[random.Next(sources.Length)];
+                switch (random.Next(5))
+                {
+                    case 0 when !waiting.ContainsKey(source):
+                        active.Add(source);
+                        var lifetime = new CancellationTokenSource();
+                        waiting.Add(source, (recovery.WaitForRetry(source, lifetime.Token), lifetime));
+                        break;
+                    case 1:
+                        recovery.Retry();
+                        await Task.WhenAll(waiting.Values.Select(ticket => ticket.Retry)).WaitAsync(TimeSpan.FromSeconds(2));
+                        foreach (var ticket in waiting.Values)
+                            ticket.Lifetime.Dispose();
+                        waiting.Clear();
+                        break;
+                    case 2:
+                        await Finish(source);
+                        break;
+                    case 3:
+                        observed = true;
+                        pauses = random.Next(2) == 0;
+                        recovery.Observe(pauses, value => status = value);
+                        break;
+                    case 4:
+                        recovery.StopObserving();
+                        observed = false;
+                        break;
+                }
+
+                Assert.AreEqual(active.Count > 0, recovery.IsActive);
+                Assert.AreEqual(pauses && active.Count > 0, recovery.PausesRoom);
+                Assert.AreEqual(observed, recovery.IsObserved);
+                if (observed)
+                    Assert.AreEqual(waiting.Count > 0 ? "failed" : active.Count > 0 ? "retrying" : "", status);
+                Assert.IsTrue(waiting.Values.All(ticket => !ticket.Retry.IsCompleted));
+            }
+        }
+        finally
+        {
+            foreach (var source in sources) await Finish(source);
+        }
+        Assert.IsFalse(recovery.IsActive);
+        Assert.IsFalse(recovery.PausesRoom);
     }
 
     [TestMethod]
@@ -248,7 +325,8 @@ public sealed class ModelRecoveryTests
     {
         var events = new List<JsonObject>();
         var port = new HostPort(events.Add);
-        var request = new JsonObject { ["stream"] = true, ["read_idle_timeout_ms"] = 1000 };
+        var request = new JsonObject { ["stream"] = true, ["read_idle_timeout_ms"] = 1000,
+            ["url"] = SkillUrlValue.Write("https://fixture.invalid/stream", "web") };
         async Task Read()
         {
             await foreach (var _ in port.Http(request, CancellationToken.None)) { }
@@ -257,6 +335,28 @@ public sealed class ModelRecoveryTests
         await Assert.ThrowsExactlyAsync<HostPort.HttpTransportError>(Read);
         var issued = events.Single(item => item.GetString("kind") == "http_request");
         Assert.AreEqual(issued.GetString("id"), events.Single(item => item.GetString("kind") == "cancel_io").GetString("id"));
+    }
+
+    [TestMethod]
+    public async Task HttpTransportRejectsUntypedOrInvalidAddressesBeforeDispatch()
+    {
+        var port = new HostPort(_ => Assert.Fail("An invalid address must not reach the platform."));
+        foreach (var address in new JsonNode[]
+        {
+            JsonValue.Create("https://fixture.invalid/")!,
+            new JsonObject { ["type"] = "asset", ["href"] = "https://fixture.invalid/" },
+            new JsonObject { ["type"] = "web", ["href"] = "file:///fixture" },
+            new JsonObject { ["type"] = "web", ["href"] = "https://fixture.invalid/#fragment" },
+            new JsonObject { ["type"] = "web", ["href"] = "https://fixture.invalid/", ["unknown"] = true }
+        })
+        {
+            JsonObject Request() => new() { ["url"] = address.DeepClone(), ["method"] = "GET" };
+            await Assert.ThrowsExactlyAsync<ArgumentException>(async () =>
+            {
+                await foreach (var _ in port.Http(Request(), CancellationToken.None)) { }
+            });
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => port.CallHost("plugin_http", Request(), CancellationToken.None));
+        }
     }
 
     [TestMethod]
@@ -334,7 +434,7 @@ public sealed class ModelRecoveryTests
             await using var platform = new PlatformHost(item => replies.Writer.TryWrite(item), _ => null, (_, _) => { },
                 browser, directory.FullName);
             Assert.IsTrue(platform.Handle(new() { ["kind"] = "http_request", ["id"] = "fixture", ["stream"] = true,
-                ["url"] = "http://127.0.0.1:" + destination.Port + "/stream" }));
+                ["url"] = SkillUrlValue.Write("http://127.0.0.1:" + destination.Port + "/stream", "web") }));
             using var received = new MemoryStream();
             JsonObject failed;
             while (true)
@@ -396,14 +496,14 @@ public sealed class ModelRecoveryTests
             }
             Task<JsonNode?> Execute(JsonObject command) => coordinator.Execute(context, command, Trace, token);
 
-            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
+            var created = await Execute(new() { ["action"] = "subagentSpawn", ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Fixture worker", ["message"] = "Record the fixture." });
             var id = created.GetString("id");
             Assert.AreEqual("running", (await statuses.Reader.ReadAsync(token)).GetString("status"));
             var request = await requests.Reader.ReadAsync(token);
             Frame(port, request, Tool("persisted-write", CodeMode.Name, new() { ["code"] = """
-                const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
+                await using db = await api.Library.transform(await api.Storage.getLibrary("memory"));
                 await db.put("notes", {content:"value"}, "recovery-fixture");
-                await db.close();
+                await db.finish();
                 return "saved";
                 """ }));
             for (var attempt = 0; attempt <= ModelEvents.MaximumRetries; attempt++)
@@ -417,8 +517,9 @@ public sealed class ModelRecoveryTests
             Assert.AreEqual(id, interrupted.GetString("plugin_agent"));
             using (var owner = MemoryDb.ReadOnly(presetDatabase))
             {
-                var report = owner.Get(SessionNotifications.NotificationPrefix + "run-" + interrupted.GetString("plugin_run"));
-                StringAssert.Contains(report, id);
+                var report = SubagentCoordinator.ReadRunReceipt(owner, interrupted.GetString("plugin_run"));
+                Assert.AreEqual(id, report?.Id);
+                Assert.AreEqual("interrupted", report?.Status);
             }
             var workers = (JsonArray)(await Execute(new() { ["action"] = "subagentList" }))!;
             Assert.AreEqual("interrupted", workers.Single().GetString("status"));
@@ -441,11 +542,11 @@ public sealed class ModelRecoveryTests
         finally { directory.Delete(recursive: true); }
     }
 
-    private static AgentSkill Mutation(Func<int> execute) => new("fixture", "Run one fixture mutation.",
-        new JsonArray(Tools.Define("mutate_fixture", "Commit the fixture mutation.")),
+    private static AgentSkill Mutation(Func<int> execute) => new("Fixture", "Run one fixture mutation.",
+        new JsonArray(Tools.Define("mutateFixture", "Commit the fixture mutation.")),
         (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["saved"] = execute() }), Required: true);
 
-    private static JsonObject Tool(string id, string name = "mutate_fixture", JsonObject? arguments = null) => new()
+    private static JsonObject Tool(string id, string name = "mutateFixture", JsonObject? arguments = null) => new()
     {
         ["tool_calls"] = new JsonArray(new JsonObject
         {
@@ -455,7 +556,7 @@ public sealed class ModelRecoveryTests
     };
 
     private static ModelClient Model(HostPort port) => new(port,
-        () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+        () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
 
     private static JsonArray Messages(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
 

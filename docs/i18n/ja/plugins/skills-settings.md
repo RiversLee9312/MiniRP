@@ -32,23 +32,22 @@ Harness と組み込みプラグインも、公開 Action と Hook を所有す�
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-Agent の Code Mode では、`{"names":["minirp://skills/example.reports/reports"]}` を指定して `activateSkill` を呼び出します。次の `exec` で必要な項目を読みます。
+Agent の Code Mode では、`{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}` を指定して `activateSkill` を呼び出します。次の `exec` で必要な項目を読みます。
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android とデスクトップは HarnessCore 組み込みの同じ `minirp.base`
 | `boolean` | `default` は真偽値で、スイッチを表示します。 |
 | `choice` | `options:[{value,title}]`、項目数は 1～20。`default` で既定値を指定できます。 |
 | `text` | `default` は文字列、`multiline:true` で複数行にできます。最大 16000 文字。 |
-| `link` | `url` はプラグインが宣言した設定操作のハンドラーを指します。クリックするとクライアントが操作を送信します。 |
+| `link` | `url: {handler:"open-report"}` で、このパッケージの `actions.handlers` に登録したハンドラーを指定します。クリック時にクライアントはプラグイン ID と設定の `key` を送り、ホストが権限を確認してからコールバックを呼び出します。 |
 | `markdown` | `content` には MIME 型 `text/markdown` の Asset ID を指定します。`markdown` にインラインテキストも指定できます。Android の読み込み上限は 256 KiB。 |
-| `openui` | `assetUrl` は自パッケージが宣言した `text/plain` Asset を指します。静的・動的リソースを読み込み、一覧内に OpenUI を描画します。マニフェストが保持するのはリソースのアドレスのみです。 |
+| `openui` | `assetUrl` には、このパッケージで宣言した `text/plain` Asset の AssetURL オブジェクトを指定します。ホストは静的または動的リソースを読み込み、一覧内に OpenUI を描画します。 |
+
+サードパーティーのコールバックの割り当てはパッケージ内に留まり、クライアントは操作に必要な識別子のみを受け取ります。組み込み設定のリンクはホストが HookURL として提供します。パッケージャーは移行時に旧形式の文字列 `icon`、`assetUrl`、旧リンクを認識し、新しい署名済みマニフェストに現行形式を書き込みます。
 
 各ノードの `key` はパッケージ内で一意にし、Markdown 以外は `title` も指定します。[マニフェストのローカライズ](runtime.md#topic-6)でタイトル、説明、インライン Markdown、選択肢の見出しを翻訳できます。既存の `titles` 言語マッピングも使えます。各グループは最大 50 項目、ネストは 5 段までです。ホスト内部の設定バインディングは組み込みプラグインに限ります。
 
-Android は任意の `icon` で設定アイコンを表示できます（例：`"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`）。URL は自パッケージの `assets` に宣言した PNG、JPEG、WebP で、非公開 Asset も使えます。静的・動的どちらもホストの Asset ストリームとスコープ検証を通り、Android は最大 256 KiB 読み込みます。
+Android は任意の `icon` で設定アイコンを表示できます（例：`"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`）。URL は自パッケージの `Assets` に宣言した PNG、JPEG、WebP で、非公開 Asset も使えます。静的・動的どちらもホストの Asset ストリームとスコープ検証を通り、Android は最大 256 KiB 読み込みます。
 
 OpenUI 設定項目は Asset のスコープと可視性に従います。ホストはカードに文字列状態の `$appPlatform` と `$appVersion` を渡し、アプリのプラットフォームとバージョンを表示できます。

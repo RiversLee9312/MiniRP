@@ -2,13 +2,15 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-public sealed record Provider(string Id, string Name, string Protocol, string Url, string Key, string Model, bool Thinking = false,
+public sealed record Provider(string Id, string Name, string Protocol, ProviderEndpoint? Endpoint, string Key, string Model, bool Thinking = false,
     int ContextWindow = 128000, int MaxOutput = 8192, int CompactAt = 0, string ReasoningEffort = "",
     int? CompactAtPercent = null, bool BackgroundCompaction = true, int BackgroundCompactAtPercent = 70,
     string[]? InputModalities = null, bool? DescribeImages = null, bool? DescribeAudio = null)
 {
+    internal string Url => Endpoint?.Url.Href ?? "";
+
     public static Provider From(JsonObject p) => new(
-        p.GetString("id", "default"), p.GetString("name", "Custom"), p.GetString("protocol", "openai"), p.GetString("url").TrimEnd('/'),
+        p.GetString("id", "default"), p.GetString("name", "Custom"), p.GetString("protocol", "openai"), ReadEndpoint(p["url"]),
         p.GetString("key"), p.GetString("model"), p.GetBoolean("thinking"),
         EffectiveContextWindow(p),
         Math.Clamp(p.GetInt32("max_output", 8192), 256, 1000000),
@@ -18,6 +20,10 @@ public sealed record Provider(string Id, string Name, string Protocol, string Ur
         DeclaredInputModalities(p) is { } modalities
             ? modalities.Select(item => JsonValues.GetText(item).ToLowerInvariant()).ToArray() : null,
         BooleanOption(p["describe_images"]), BooleanOption(p["describe_audio"]));
+
+    private static ProviderEndpoint? ReadEndpoint(JsonNode? value) => value is null ? null :
+        ProviderEndpoint.Read(value) ??
+        throw new ArgumentException("Expected a provider base URL object with an HTTP or HTTPS endpoint.");
 
     private static int EffectiveContextWindow(JsonObject options)
     {
@@ -53,5 +59,8 @@ public sealed record Provider(string Id, string Name, string Protocol, string Ur
         items.AddNode(Item("Custom", "openai", ""));
         return items;
     }
-    static JsonObject Item(string name, string protocol, string url) => new() { ["name"] = name, ["protocol"] = protocol, ["url"] = url };
+    static JsonObject Item(string name, string protocol, string url) => new()
+    {
+        ["name"] = name, ["protocol"] = protocol, ["url"] = ProviderEndpoint.Parse(url)?.Url.ToJson()
+    };
 }

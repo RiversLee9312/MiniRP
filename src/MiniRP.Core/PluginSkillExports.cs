@@ -8,17 +8,6 @@ internal static class PluginSkillExports
 {
     internal static string Url(PluginPackage package, string name) => $"minirp://skills/{package.PackageName}/{name}";
 
-    // A URL segment is stable across localization. JS symbols are case-sensitive and
-    // never select the owning package or participate in authorization.
-    internal static string Symbol(string name)
-    {
-        if (name.Length is > 0 and <= 48 && char.IsAsciiLetterUpper(name[0]) &&
-            name.All(char.IsAsciiLetterOrDigit)) return name;
-        PluginPackage.Identifier(name);
-        return string.Concat(name.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
-    }
-
     internal static bool Public(JsonObject skill) => skill.ContainsKey("service");
 
     // Resolve identities and access from the signed manifest. Only visible text comes
@@ -102,10 +91,28 @@ internal static class PluginSkillExports
         service.GetObject("hooks").Select(pair => new KeyValuePair<string, JsonNode?>(
             pair.Key, JsonValue.Create($"minirp://hooks/{package}/{EventId(pair.Key)}"))));
 
-    internal static void Validate(JsonObject manifest)
+    internal static void ValidateDeclarations(JsonObject manifest)
     {
         if (manifest.ContainsKey("skills") && (manifest["skills"] is not JsonArray skills || skills.Any(item => item is not JsonObject)))
             throw new InvalidDataException("Expected a list of Skill declarations.");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var skill in manifest.GetArray("skills"))
+        {
+            var name = skill.GetString("name");
+            if (!SkillNaming.Skill(name)) throw new InvalidDataException("An exported Skill requires a PascalCase name.");
+            if (!names.Add(name)) throw new InvalidDataException("Duplicate Skill name.");
+            if (skill!.AsObject().ContainsKey("title") && skill.GetString("title").Trim().Length is 0 or > 120)
+                throw new InvalidDataException("Skill titles must be 1 to 120 characters.");
+            if (skill.GetString("description").Trim().Length is 0 or > 1024)
+                throw new InvalidDataException("Skill needs a description.");
+        }
+        if (manifest.GetObject("actions").ContainsKey("events"))
+            throw new InvalidDataException("Declare event sources as Hook fields on a standard Skill.");
+    }
+
+    internal static void Validate(JsonObject manifest)
+    {
+        ValidateDeclarations(manifest);
         var services = manifest.GetObject("actions").GetObject("services");
         var used = new HashSet<string>(StringComparer.Ordinal);
         var endpoints = new HashSet<string>(StringComparer.Ordinal);
@@ -147,8 +154,8 @@ internal static class PluginSkillExports
             foreach (var name in skill.GetArray("assetResults"))
             {
                 var result = methods.GetObject(JsonValues.GetText(name)).GetObject("returns");
-                if (result.GetString("type") != "string" &&
-                    !(result.GetString("type") == "array" && result.GetObject("items").GetString("type") == "string"))
+                var value = result.GetString("type") == "array" ? result.GetObject("items") : result;
+                if (value.GetString("format") != "typed-url" || value.GetString("kind") != "asset")
                     throw new InvalidDataException("An Asset result must return a URL or URL array.");
             }
             if (skill.ContainsKey("display") && skill["display"] is not JsonObject)

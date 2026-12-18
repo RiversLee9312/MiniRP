@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace MiniRP.Core;
 
 /// <summary>Owns the platform run and any binary transfers staged for its next message.</summary>
-internal sealed class PluginScriptExchange(HostPort port, PluginIsolates.EventLoop loop, PluginIsolates.Isolate isolate, bool binary)
+internal sealed class PluginScriptExchange(HostPort port, PluginIsolates.EventLoop loop, PluginIsolates.Isolate isolate)
     : IAsyncDisposable
 {
     private enum Phase { Created, Submitted, Completed }
@@ -64,7 +64,7 @@ internal sealed class PluginScriptExchange(HostPort port, PluginIsolates.EventLo
             await port.CallHost("plugin_script", new()
             {
                 ["run"] = run, ["isolate"] = isolate.Id, ["action"] = "finish",
-                ["abort"] = binary && phase != Phase.Completed
+                ["abort"] = phase != Phase.Completed
             }, cleanup.Token);
         }
         catch (Exception error) when (error is IOException or OperationCanceledException) { loop.Reset(isolate); }

@@ -49,7 +49,7 @@ _本次试玩中的智能体回复和插件由 DeepSeek V4.1 Flash 1017（Androi
 - **查资料。** 聊天中的角色可以委托搜索智能体查找来源。展开工具轨迹，就能看到它搜索或读过哪些网页。
 - **改变世界。** 在世界面板告诉智能体「港口停电了，推进到下一班岗」，它会根据预设规则更新事实和剧情进度。
 - **操作界面。** Android 和桌面 WebUI 都支持在回复中直接显示 OpenUI 组件，用来查状态、填表或调整数值。
-- **尝试另一条剧情。** 从有快照的消息创建分支，可以带上当时的世界和智能体状态继续玩。正在生成的回复也可以随时停止。在 Android 和桌面 WebUI 中，点「重试」可从发送前的状态生成另一条回复。用序号两侧的箭头切换本机已有的重试分支，切换不会再次请求模型。
+- **尝试另一条剧情。** 从有快照的消息创建分支，可以带上当时的世界和智能体状态继续玩。正在生成的回复也可以随时停止。在 Android 和桌面 WebUI 中，点「重试」可从发送前的状态生成另一条回复。用序号两侧的箭头切换本机已有的重试分支，切换不会再次请求模型。显式创建的分支以当前会话或预设标题命名，例如「分支·海港」。重试变体在侧栏合并成一个入口，仍可在原消息处用重试箭头切换。
 
 ## 智能体如何分工
 
@@ -62,9 +62,9 @@ _本次试玩中的智能体回复和插件由 DeepSeek V4.1 Flash 1017（Androi
 
 智能体共用 `AgentSession` 的流式事件、工具循环、取消、上下文压缩和记忆工具。UI 展开/折叠只影响展示，不修改模型请求中的思考设置。
 
-ChatAgent、PresetAgent 和 PluginAgent 可激活 `container` 技能运行 x86-64 Alpine 命令，并在 Asset 和客户机文件间传递数据。同一预设下的 PresetAgent 和 PluginAgent 共用 Asset URL 和容器工作目录。Android 和 Windows x64 随包提供运行时和镜像，工作目录随分支和存档迁移。构建前准备同一份 [智能体容器镜像和两端运行时](docs/project/agent-container.md)。
+ChatAgent、PresetAgent 和 PluginAgent 可激活 `Workspace` 技能运行 x86-64 Alpine 命令，并在 Asset 和客户机文件间传递数据。同一预设下的 PresetAgent 和 PluginAgent 共用 Asset URL 和容器工作目录。Android 和 Windows x64 随包提供运行时和镜像，工作目录随分支和存档迁移。构建前准备同一份 [智能体容器镜像和两端运行时](docs/project/agent-container.md)。
 
-智能体可分别激活 `ffprobe` 和 `ffmpeg`，读取媒体元数据或转码、裁剪媒体。两个技能在宿主运行，直接交换会话 Asset。 [宿主媒体技能](docs/project/agent-container.md#宿主媒体技能)
+智能体可分别激活 `FFprobe` 和 `FFmpeg`，读取媒体元数据或转码、裁剪媒体。两个技能在宿主运行，直接交换会话 Asset。 [宿主媒体技能](docs/project/agent-container.md#宿主媒体技能)
 
 ## 运行桌面版
 
@@ -134,11 +134,11 @@ pwsh -File eng/build-android.ps1 -Install
 
 输出 `artifacts/MiniRP.apk`。也可用 Android Studio 打开 `apps/android`；先运行 `eng/build-native.ps1 -Runtime linux-bionic-arm64` 生成本地库。
 
-Android 的世界和预设对话使用全屏页面。对话页支持流式 Markdown、可折叠的工具轨迹和附件；搜索轨迹缩进展示。长按支持分支的用户消息可从发送前的世界与智能体状态创建新对话。旧消息没有历史快照，不能分支。标题只根据主聊天生成，点击标题可编辑或重新生成。
+Android 的世界和预设对话使用全屏页面。对话页支持流式 Markdown、可折叠的工具轨迹和附件；搜索轨迹缩进展示。长按支持分支的用户消息可从发送前的世界与智能体状态创建新对话。旧消息没有历史快照，不能分支。普通与群像房间的标题由 EnvAgent 通过世界 Library 更新。聊天设置可编辑或重新生成标题，生成时优先使用已选的标题模型，未选时使用 EnvAgent 模型。
 
 预设可以给 ChatAgent 配置一条隐藏的开场系统消息。有开场的预设在首页使用「新建对话」按钮，创建后由 ChatAgent 生成欢迎语。详见 [为新对话设置开场](docs/presets/workflows.md#为新对话设置开场)。
 
-ChatAgent 可按需激活 `interactive-ui` 技能，在 Markdown 中插入流式交互界面。支持图表、表格、表单、本地计算、筛选、图片和地图。可以试试「做一个可以调整人数和天数的旅行预算计算器」。界面随对话保存，单次运行期间的输入会在滚动和展开时保留。详见 [Android 生成式 UI](docs/android/generated-ui.md)。
+ChatAgent 可按需激活 `OpenUI` 技能，在 Markdown 中插入流式交互界面。支持图表、表格、表单、本地计算、筛选、图片和地图。可以试试「做一个可以调整人数和天数的旅行预算计算器」。界面随对话保存，单次运行期间的输入会在滚动和展开时保留。详见 [Android 生成式 UI](docs/android/generated-ui.md)。
 
 首次打开 Android 版时，引导会带你添加提供商、获取模型列表并选好默认模型。点「我不懂」可复制模型服务或搜索与网页抓取的求助提示词，请助手查找当地可用的服务、核对订阅和 API 的费用，再按官方文档指导接入。
 
@@ -170,7 +170,7 @@ Android 和桌面 WebUI 都可在提供商设置中选择 [Coding Plan、Agent P
 
 ## 网页工作流
 
-预设的 `agentic_search` 默认开启。开启时，ChatAgent 的 `Search` 技能通过 `search` 和 `openUrl` 委托 SearchAgent。EnvAgent、PresetAgent 和 PluginAgent 也只得到这两个工具，直接使用各自作用域中的搜索和网页缓存。关闭时，ChatAgent 使用 `search-full` 自行处理研究，EnvAgent 可以为当前世界补充搜索指引。
+预设的 `agentic_search` 默认开启。开启时，ChatAgent 的 `Search` 技能通过 `search` 和 `openUrl` 委托 SearchAgent。EnvAgent、PresetAgent 和 PluginAgent 也只得到这两个工具，直接使用各自作用域中的搜索和网页缓存。关闭时，ChatAgent 使用 `SearchFull` 自行处理研究，EnvAgent 可以为当前世界补充搜索指引。
 
 `realFetch({ url, backend })` 保持同一工具接口：
 
@@ -181,9 +181,9 @@ Android 和桌面 WebUI 都可在提供商设置中选择 [Coding Plan、Agent P
 
 API 没有可靠的完整性字段时记录为 `unknown`。本地采集不加正文字符上限：原文完整归档，编辑稿存入 `page/markdown`，长内容通过 DB 分页读取。摘要保存在独立字段。无法访问的嵌入框架会被标记，避免宣称已完整采集。
 
-通过 `api.Library.openDB(await api.Storage.getLibrary("research"))` 打开当前会话的研究缓存，在授权范围内读取和编辑候选结果。SearchAgent 用 `SearchWorkflow` 提交所选结果。分支和存档会保留缓存版本。
+通过 `api.Library.read(await api.Storage.getLibrary("research"))` 打开当前会话的研究缓存，在授权范围内读取和编辑候选结果。SearchAgent 用 `SearchWorkflow` 提交所选结果。分支和存档会保留缓存版本。
 
-BrowserAgent 使用 `Browser` 操作和采集当前网页。抓取任务通过 `BrowserFetchWorkflow` 提交正文，结果页任务通过 `BrowserSearchWorkflow` 提交结果。BrowserAgent 也可使用 `search-full` 调用配置的 API 或查询缓存，本地网页操作由当前浏览器任务完成。
+BrowserAgent 使用 `Browser` 操作和采集当前网页。抓取任务通过 `BrowserFetchWorkflow` 提交正文，结果页任务通过 `BrowserSearchWorkflow` 提交结果。BrowserAgent 也可使用 `SearchFull` 调用配置的 API 或查询缓存，本地网页操作由当前浏览器任务完成。
 
 智能体可用 `api.ContainerFS` / `api.Assets` 创建和管理会话文件，并在回答中提供 Markdown 下载链接。Android 的 OpenUI 卡片也支持 Asset 图片和下载链接。
 
@@ -195,9 +195,9 @@ BrowserAgent 使用 `Browser` 操作和采集当前网页。抓取任务通过 `
 
 ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conversations/<preset>/<chat>/agents`，彼此独立。PresetAgent 的会话和 DB 保存在 `preset_sessions/<preset>`，供该预设的所有聊天共享。临时 BrowserAgent 的 DB 保存在该对话的 `fetch` 目录。
 
-用 `api.Storage.getLibrary("memory")` 获取当前智能体的记忆库地址，再用 `api.Library.openDB(url)` 打开 `notes`。历史库 `history` 的 `messages` 只读。优先用 `api.Ripgrep.search` 定位记录，用 `api.Ripgrep.replace` 局部修改可写字段。事务提交后，即使停止生成或重置代码环境，修改也会保留。
+用 `api.Storage.getLibrary("memory")` 获取当前智能体的记忆库地址，再用 `api.Library.read(url)` 打开 `notes`。历史库 `history` 的 `messages` 只读。优先用 `api.Ripgrep.search` 定位记录，用 `api.Ripgrep.replace` 局部修改可写字段。事务提交后，即使停止生成或重置代码环境，修改也会保留。
 
-所有智能体都会被提示主动记录值得保留的信息，并及时更新过期笔记。`api.Library.openDB(await api.Storage.getLibrary("history"))` 用于在自己的会话中搜索和分页读取原始消息，无需依赖模型的上下文。压缩会滚动更新任务、事实、引用和 DB key 的摘要。后台压缩应用后，用摘要替换检查点覆盖的全部历史，并接回此后新增的消息。前台压缩保留尚未处理的输入。应用摘要时会归档被替换的历史和上一个检查点。世界进度和搜索缓存按聊天隔离，分支时恢复对应版本。
+所有智能体都会被提示主动记录值得保留的信息，并及时更新过期笔记。`api.Library.read(await api.Storage.getLibrary("history"))` 用于在自己的会话中搜索和分页读取原始消息，无需依赖模型的上下文。压缩会滚动更新任务、事实、引用和 DB key 的摘要。后台压缩应用后，用摘要替换检查点覆盖的全部历史，并接回此后新增的消息。前台压缩保留尚未处理的输入。应用摘要时会归档被替换的历史和上一个检查点。世界进度和搜索缓存按聊天隔离，分支时恢复对应版本。
 
 各智能体通过同一会话路径构建请求、估算输入和应用压缩。输入估算基于协议实际会发送的指令、消息、附件和工具定义。提供商返回输入 token 数时，后续请求沿用仍然匹配的用量基准，只估算新增内容。压缩、历史改写和模型切换会使旧用量基准失效。PresetAgent 用 `api.Storage.getContainer("preset")` → `preset.library` 读取当前配置，预设快照留在预设存储中。
 
@@ -209,7 +209,7 @@ ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conve
 
 ### 导出与导入
 
-- 点按聊天标题旁的头像可以选择图片或恢复默认头像。普通聊天和群像房间内的各个群聊都能单独设置。默认头像和角色头像一样，显示名称的首字。
+- 从右上角更多选项中的「聊天设置」选择图片或恢复默认头像。普通聊天和群像房间内的各个群聊都能单独设置。侧栏聊天列表只显示名称等列表信息，头像仍用于消息等相应位置。
 - 群像房间的聊天气泡可在 Android 和桌面 WebUI 预览你在场的其他群聊。关闭 Copilot 后可直接回复。在 Android 上开启跨应用悬浮，并允许 MiniRP 显示在其他应用上层，切到后台后就能继续使用同一套悬浮控件。此时可查看所有在场群聊，启用 Copilot 时只显示 Copilot。新消息通知可单独开关，开启需要通知权限。
 - 仅在「专业模式」下，点分支旁的 ⓘ 查看「回复详情」，或从右上角打开「会话详情」。Token 用量按模型请求累计，缓存命中和推理已包含在对应的输入、输出中。上下文窗口显示最近一次请求的输入占用，估算值会单独标注。
 - Android 可从普通聊天和群像聊天的「更多选项」导出 JSONL 转录。世界、预设和插件子智能体转录页的下载按钮也可导出。插件子智能体导出当前选中的运行。该转录中的回复或工具仍在生成时，等它完成或停止后再导出。桌面在当前对话或面板的输入框运行 `/export-transcript 文件名.jsonl`。
@@ -223,7 +223,7 @@ ChatAgent、EnvAgent、SearchAgent 的会话和 SQLite DB 分别保存在 `conve
 
 ## 插件
 
-Android 和桌面使用同一种签名 `.plugin` 包，每个插件复用自己的 V8 isolate。清单声明 Actions、Assets、Skill、附件和设置。Actions 通过 URL 投递事件，Assets 以 WHATWG 字节流读取，跨包访问按资源可见性和签名证书校验。内置 `base` 插件提供应用设置、预设创建引导、开源许可证页和资源查看、编辑工具。智能体通过 Asset URL 接收附件和工具资源，按需激活 `assets` 查看内容。
+Android 和桌面使用同一种签名 `.plugin` 包，每个插件复用自己的 V8 isolate。清单声明 Actions、Assets、Skill、附件和设置。Actions 通过 URL 投递事件，Assets 以 WHATWG 字节流读取，跨包访问按资源可见性和签名证书校验。内置 `base` 插件提供应用设置、预设创建引导、开源许可证页和资源查看、编辑工具。智能体通过 Asset URL 接收附件和工具资源，获准使用的智能体默认启用 `Assets`。
 
 [开发、签名与安装](docs/plugins/getting-started.md) · [完整 API 参考](docs/plugins/README.md) · [插件 SDK](sdk/javascript/) · [示例插件](examples/stream-assets/plugin/) · [MIT 许可证](LICENSE)
 

@@ -14,16 +14,16 @@
 
 プラグイン専用の場合も、ドキュメント付きの Skill を通じて TypeScript サービスを公開します。Stub は Promise を返すメソッドと、イベントの発生源となる読み取り専用の Hook を持ちます。ローカルハンドラーは非公開です。ホストは呼び出し時と配信時に権限を確認します。
 
-イベントを発行できるのは所有者だけです。購読側は `actions.subscriptions` で URL を自分のハンドラーに対応付けます。通知には名前付きの Asset URL を 16 件まで含められます。結果とエラーはメソッドの Promise で受け取ります。
+イベントを発行できるのは所有者だけです。購読側は `actions.subscriptions` で HookURL を自分の Skill の Action に対応付けます。通知には名前付きの Asset URL を 16 件まで含められます。結果とエラーはメソッドの Promise で受け取ります。
 
 サービスの ActionURL で Stub を取得し、その読み取り専用フィールドから Hook を読み取ります。Hook の URL は購読先を示します。Harness と組み込みプラグインも同じ登録・バインドの規則に従います。購読側は `actions.subscriptions` で自身の型付き Action をバインドします。
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     refresh(): Promise<void>
-    readonly ready: AsyncIterable<number>
+    readonly ready: HookField<number>
 }
 const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-バックグラウンド操作は許可済みの出力 Asset URL と `db_key` を先に返せます。`running`、`failed`、`success` で状態を示し、出力を書き終えてから更新します。エージェントは `api.Hooks.watch({key})` でキーを購読し、`api.Library.openDB(info.stateLibrary)` で現在の状態を読みます。プラグイン独自の進捗は Skill の `stateEntries` に項目を宣言すると監視可能な会話 DB の投影が得られます。
+A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
 
 <a id="topic-4"></a>
 
@@ -60,32 +60,49 @@ return {
 Asset URL は `minirp://assets/<packageName>/<id>` です。マニフェストの各項目に `id`、`type`、`mimeType` と任意の `accessibility` を指定します。
 
 - `type: "file"` には ZIP 内の `path` を指定します。ホストは検証済みのエントリを読み、URL をファイルパスとして解釈しません。パスは ASCII 英数字、ピリオド、ハイフン、アンダースコア、区切りの `/` のみで、各セグメントは空にできません。
-- `type: "dynamic"` は自パッケージの Actions `handler` URL です。ハンドラーが受け取る `asset.requested` には `url`、`request`（読み取り引数）、`sender`（呼び出し元パッケージまたはホストの `null`）、添付プレビュー時の `attachment` が入ります。`Uint8Array`、`ReadableStream<Uint8Array>`、またはそれらの Promise を返します。
+- `type: "dynamic"` では `handler: {handler: "name"}` で同じパッケージ内のハンドラーを指定します。ハンドラーが受け取る `asset.requested` には `url`、`request`（読み取り引数）、`sender`（呼び出し元パッケージまたはホストの `null`）、添付プレビュー時の `attachment` が入ります。`Uint8Array`、`ReadableStream<Uint8Array>`、またはそれらの Promise を返します。
 - 既定の `private` は所有プラグインとホストのみです。`protected` には有効な `groupId` と検証済み X.509 証明書フィンガープリントの両方の一致が必要です。`public` は他のプラグインの読み取りを許可します。パッケージ名、証明書主体、公開鍵の一致は指紋検証の代わりになりません。
 
 <a id="topic-5"></a>
 
 ### Asset の変更を購読する
 
-Asset 宣言で `listenable: true` を設定し、`changeEvent` を自パッケージの `actions.events` に宣言した Event URL に向けます。Asset ごとに専用の変更イベントソースを使います。購読側は `actions.subscriptions` でこの URL を自パッケージの Skill にある型付き Action に対応させます。所有者も同様に購読できます。
+Asset 宣言で `listenable: true` を設定し、`changeEvent` に同じパッケージの標準 Skill が公開する HookURL を指定します。Asset ごとに専用の Hook を使います。購読側は `actions.subscriptions` で、自分のパッケージの Skill にある `Promise<void>` を返す Action に結び付けます。
 
 ```json
 {
   "actions": {
-    "events": ["notes-changed"],
     "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
-    "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": {
-        "service": "minirp://actions/com.example.notes/notes",
-        "method": "refresh"
-      }
-    }
+    "subscriptions": [{
+      "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
+      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+    }]
   },
+  "skills": [{
+    "name": "Notes",
+    "description": "Watch note changes.",
+    "access": {"plugins": ["same-signer"]},
+    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
+    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
+  }],
   "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "mimeType": "application/vnd.sqlite3", "accessibility": "public"
+  }, {
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
+    "changeEvent": { "type": "hook", "href": "minirp://hooks/com.example.notes/notes-changed" }
   }]
+}
+```
+
+```ts
+interface Notes {
+    /** This Asset's committed revision changed. */
+    readonly notesChanged: HookField<AssetChangedEvent>;
+    /** Refresh the local notes view. */
+    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
+        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
 }
 ```
 
@@ -97,10 +114,10 @@ Action は `url`、`source`、`sender`、`assets.asset`、`reason` を受け取�
 
 ### 動的テキストを公開して読む
 
-例の `com.example.notes` をマニフェストの `packageName` に置き換えます。`actions.handlers` に `"summary": "summary"` を宣言し、次の `assets` 宣言を追加します。
+例の `com.example.notes` をマニフェストの `packageName` に置き換えます。`actions.handlers` に `"summary": "summary"` を宣言し、次の `Assets` 宣言を追加します。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler": {"handler":"summary"}}
 ```
 
 入口にハンドラーを登録します。ホストは `api` を第 2 引数として渡します。補助モジュールでも `api` を引数として受け取れます。
@@ -113,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-公開後、担当の PluginAgent が `assets` を有効化し、`api.Ripgrep.search` で `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。プロジェクトの自己検査から利用できるのは、このプロジェクトがインストールした公開リソースだけです。
+公開後、担当の PluginAgent が `Assets` を有効化し、`api.Ripgrep.search` で `minirp://assets/com.example.notes/summary` を開いて `Ready` を照合します。読み取りは現在のプリセットにインストールされたハンドラーを実行します。プロジェクトの自己検査から利用できるのは、このプロジェクトがインストールした公開リソースだけです。
 
 | API | 引数と結果 |
 | --- | --- |
@@ -123,19 +140,19 @@ globalThis.handlers = {
 
 エージェントは許可済み Asset URL をスキルのツールに渡せます。この場合 `api.Assets.open` と `api.Assets.read` は今回の引数で渡したワークスペースの添付や他のツールのリソースも開けます。ホストは開く際に元の権限を再確認します。詳細は[スキルの文書](skills-settings.md)にあります。
 
-許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` と `@OpenUrl` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
+許可済み Asset に Markdown 返信からリンクすると、タップでシステムの保存画面が開きます。OpenUI の `Link` も同様にダウンロードでき、`Image` は PNG、JPEG、GIF、WebP、AVIF などのラスター画像を読み込めます。読み取りは該当返信またはカードに限定されます。セッションで作ったファイルと共有したファイルの版は Room またはセーブと一緒にエクスポートされます。
 
-`search` と `search-full` は取得ページや検索項目の非公開 Asset URL を提供します。本文は Markdown、項目は JSON で、どちらも `assets` で表示・編集できます。権限は現在のセッションがツール結果から受け取り、分岐はスナップショットの版を使います。仮の候補は調査ターンのみ有効で、キャッシュ済みのリソースは Room やプリセットのセーブに含まれます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
+`search` と `SearchFull` は取得ページや検索項目の非公開 Asset URL を提供します。本文は Markdown、項目は JSON で、どちらも `Assets` で表示・編集できます。権限は現在のセッションがツール結果から受け取り、分岐はスナップショットの版を使います。仮の候補は調査ターンのみ有効で、キャッシュ済みのリソースは Room やプリセットのセーブに含まれます。ホストは本文を内容ハッシュで保存し、インポート時に検証します。
 
 <a id="topic-7"></a>
 
 ## プリセットのチャット背景
 
-プリセット所有の署名済みプラグインで画像、GIF、短い動画を Asset として宣言します。マニフェストの `presetId` をプリセット UUID に一致させ、スコープにそのプリセットを含めてください。プリセット担当エージェントは `preset-editing` の `catalog.library` でリソースを探し、`appearance.background_url` で背景に設定します。一般的な形式は PNG、JPEG、WebP、GIF、MP4、WebM です。動画は消音でループします。
+プリセット所有の署名済みプラグインで画像、GIF、短い動画を Asset として宣言します。マニフェストの `presetId` をプリセット UUID に一致させ、スコープにそのプリセットを含めてください。プリセット担当エージェントは `PresetEditing` の `catalog.library` でリソースを探し、`appearance.background_url` で背景に設定します。一般的な形式は PNG、JPEG、WebP、GIF、MP4、WebM です。動画は消音でループします。
 
 プリセットは `appearance` に保存されます。`background_url` は宣言済み Asset URL、`background_blur` は既定で有効、`theme_color` は `#RRGGBB` で背景由来のテーマ色を上書きできます。アニメーション画像と動画はプレビューのフレームから色を取得し、再生中は色を維持します。`background_url` または `theme_color` に空文字列を渡すと対応する値を消去します。背景のぼかしは Android 12 以降に対応します。チャットは明暗テーマに応じて背景の明るさも調整します。背景リソースは所有プラグインと一緒にエクスポートされます。
 
-**HEIF → JPEG** 背景専用の新規下書きで FFmpeg、plugin-dev、library、assets を有効にし、添付ファイルの実際の AssetURL を指定します。デバッグ後に許可を得て公開し、プリセットのカタログで URL を確認します。
+**HEIF → JPEG** 背景専用の新規下書きで FFmpeg、PluginDev、Library 和 Assets を有効にし、添付ファイルの実際の AssetURL を指定します。デバッグ後に許可を得て公開し、プリセットのカタログで URL を確認します。
 
 ```js
 async function installBackgroundFile(src) {
@@ -145,22 +162,21 @@ async function installBackgroundFile(src) {
   const dst = await fs.open(file, ["read","write"])
   try {
     const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
-      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+      args:["-nostdin","-y","-v","error","-i",src.href,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
     if (r.exitCode !== 0) throw new Error(r.stderr)
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    const db = await api.Library.openDB(url)
-    try {
-      const m = await db.get("manifest","root")
-      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
-      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-      await db.put("manifest",m,"root")
-      return "minirp://assets/" + m.packageName + "/" + asset.id
-    } finally { await db.close() }
+    await using db = await api.Library.transform(url)
+    const m = await db.get("manifest","root")
+    const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+    m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+    await db.put("manifest",m,"root")
+    await db.finish()
+    return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
 }
-return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_ASSET_URL"})
 ```
 
 メインの Asset に `backgroundVariants` を追加し、`square`、`landscape`、`portrait` に同じプラグイン内の Asset ID を指定して画面比率ごとの背景を用意できます。三つは任意です。表示領域に合わせて切り替え、縦横が近ければ正方形、該当なしならメインを使います。`catalog.library` はメイン Asset の `variants` に各 URL を列挙します。`background_url` は常にメイン Asset URL を保存し、参照する画像もプラグインに同梱します。
@@ -215,6 +231,10 @@ Picker は `{files:[{id,name,mime}]}` を返し、キャンセル時は `files` 
 
 署名済みプラグインは公開 Library とエントリを宣言できます。`access.read` と `access.write` は Agent の役割を許可し、`"*"` は全役割、空配列は全拒否です。読み取りを省略すると読み取り可能、書き込みを省略すると読み取り専用です。書き込みには対象プリセットでの有効化と Asset の `"writable": true` も必要です。`api.Storage.getLibrary("catalog")` で許可された項目を探せます。
 
+`getLibrary("catalog")` で得られる公開知識カタログの `entries` ストアは AssetURL オブジェクトをキーに使います。各レコードには `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description`、`writable` が含まれます。読み取り、検索、権限のある編集にはエントリの `assetUrl` オブジェクトをそのまま渡します。`library` は所属 Library のインデックス Asset を指します。
+
 Research cache は検索セッションの Room またはプリセットの範囲を維持します。`api.Storage.getLibrary("research")` で開き、検索結果を `queries`、ページを `pages` に保存します。
 
-追加の指示は `api.Communications.sendMessage` の `to` に子の ID を指定して送ります。チャットへの投稿には `api.Communications.chatSend` を使います。どちらも `attachments` に許可済み Asset URL の配列を指定すると、受信側に読み取り権限を付与します。
+追加の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送ります。チャットへの投稿には現在許可されている `chatSend` を使います。 `chatSend` と `sendMessage` の任意の `attachments` パラメーターには、許可済みの `AssetURL[]` を指定します。たとえば `[assetUrl]` の各要素は `{type:"asset",href:...}` オブジェクトで、受信者に読み取り権限を付与します。本文 `text` はテキストのままで、Markdown リンクには `assetUrl.href` を使用します。
+
+旧 Room 保存データに含まれる文字列の `asset_urls` は移行処理で変換されます。公開メッセージ API の添付には AssetURL オブジェクトを使います。

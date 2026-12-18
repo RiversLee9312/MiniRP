@@ -1,9 +1,13 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.AssetUrl
+
+import com.minirp.app.data.ProviderUrl
+
 import com.mikepenz.markdown.model.State as MarkdownState
 import org.json.JSONObject
 
-data class AttachmentThumbnail(val url: String, val attachment: JSONObject)
+data class AttachmentThumbnail(val url: AssetUrl, val attachment: JSONObject)
 
 data class MessageAttachment(val id: String, val name: String, val mime: String, val thumbnail: AttachmentThumbnail?)
 
@@ -113,7 +117,7 @@ data class ProviderConfig(
     val id: String = java.util.UUID.randomUUID().toString(),
     val name: String = "",
     val protocol: String = "openai",
-    val url: String = "",
+    val url: ProviderUrl? = null,
     val key: String = "",
     val model: String = "",
     val thinking: Boolean = false,

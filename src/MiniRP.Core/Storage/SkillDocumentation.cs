@@ -24,7 +24,7 @@ internal sealed partial class LibraryDb
         library.Begin([], "versionchange", checked(library.Version + 1));
         library.DeleteStore("methods");
         library.CreateStore("methods", new());
-        foreach (var method in methods) library.Put("methods", method.GetString("name"), method, true);
+        foreach (var method in methods) library.Put("methods", method.GetString("name"), ReferenceValue(method), true);
         library.Commit();
         // Rebuild the file so pages formerly containing a hidden record cannot
         // be recovered by a caller who reads the raw Asset instead of using Library.
@@ -40,9 +40,18 @@ internal sealed partial class LibraryDb
         library.Begin([], "versionchange", checked(library.Version + 1));
         if (library.HasStore("methods")) library.DeleteStore("methods");
         library.CreateStore("methods", new());
-        foreach (var method in methods) library.Put("methods", method.GetString("name"), method, true);
+        foreach (var method in methods) library.Put("methods", method.GetString("name"), ReferenceValue(method), true);
         library.Commit();
         return library.db.Image();
+    }
+
+    private static JsonObject ReferenceValue(JsonObject method)
+    {
+        if (method.GetString("kind") != "event" || method["url"] is not JsonValue address ||
+            !address.TryGetValue<string>(out var href)) return method;
+        var reference = (JsonObject)method.DeepClone();
+        reference["url"] = SkillUrlValue.Write(href, "hook");
+        return reference;
     }
 }
 
@@ -65,7 +74,7 @@ internal static class SkillDocumentation
                 var hook = spec!.DeepClone().AsObject();
                 hook["kind"] = "event";
                 hook["name"] = "event:" + name;
-                hook["url"] = $"minirp://hooks/{owner}/{PluginSkillExports.EventId(name)}";
+                hook["url"] = SkillUrlValue.Write($"minirp://hooks/{owner}/{PluginSkillExports.EventId(name)}", "hook");
                 methods.Add("event:" + name, hook);
             }
             foreach (var (name, spec) in services.GetObject(service).GetObject("methods"))

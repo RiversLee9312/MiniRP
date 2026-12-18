@@ -45,7 +45,7 @@ public sealed partial class LocalizationTests
     public void CoreToolAndDesktopCatalogsCoverTheSameFiftyLocales()
     {
         var locales = SupportedLocales();
-        foreach (var file in new[] { "AgentToolNames", "AgentSkillNames", "ToolCardLabels" })
+        foreach (var file in new[] { "AgentToolNames", "AgentSkillNames", "ToolCardLabels", "ConversationLabels" })
         {
             var catalog = AgentLanguage.ReadLabels(file);
             foreach (var (key, entry) in catalog)
@@ -63,6 +63,25 @@ public sealed partial class LocalizationTests
         CollectionAssert.AreEquivalent(locales, data.Select(entry => entry.Key).ToArray(), Path.GetFileName(catalogPath));
         var keys = data.GetObject("en").Select(entry => entry.Key).ToArray();
         foreach (var (locale, entry) in data) SameKeys(keys, entry!.AsObject(), Path.GetFileName(catalogPath) + "/" + locale);
+    }
+
+    [TestMethod]
+    [DataRow("en-US", "Branch of Aurora")]
+    [DataRow("zh-CN", "分支·Aurora")]
+    [DataRow("zh-TW", "分支·Aurora")]
+    [DataRow("ja-JP", "Auroraからの分岐")]
+    public void BranchTitleUsesTheLocaleAtCreation(string locale, string expected) =>
+        Assert.AreEqual(expected, ConversationTitle.Branch("Aurora", locale));
+
+    [TestMethod]
+    public void BranchFallbackAndMixedDirectionsRemainLocalized()
+    {
+        Assert.AreEqual("分支·新建房间", ConversationTitle.Branch("", "zh-CN", ensemble: true));
+        Assert.AreEqual("Branch of \u2068שלום (2)\u2069", ConversationTitle.Branch("שלום (2)", "en"));
+        Assert.AreEqual("\u2068Aurora (2)\u2069 کی شاخ", ConversationTitle.Branch("Aurora (2)", "ur"));
+        Assert.AreEqual("容器文件系统", AgentLanguage.SkillName("ContainerFS", "zh-CN"));
+        Assert.AreEqual("Agent templates", AgentLanguage.SkillName("Agents", "en"));
+        Assert.AreEqual("库", AgentLanguage.SkillName("Library", "zh-CN"));
     }
 
     [TestMethod]

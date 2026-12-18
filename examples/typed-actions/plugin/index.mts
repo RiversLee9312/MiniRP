@@ -29,14 +29,10 @@ globalThis.services = {
             const file = await api.ContainerFS.getFile(container, "reports.library", { create: true })
             const asset = await api.ContainerFS.open(file, ["read", "write"])
             try {
-                const db = await api.Library.openDB(asset, 1, {
-                    async upgrade(tx) { await tx.createObjectStore("reports", { autoIncrement: true }) }
-                })
-                try {
-                    const tx = db.transaction("reports", "readwrite")
-                    await tx.objectStore("reports").add({ line })
-                    await tx.done
-                } finally { await db.close() }
+                await using edit = await api.Library.transform(asset)
+                if (edit.version === 0) await (await edit.upgrade(1)).createStore("reports", { autoIncrement: true })
+                await edit.add("reports", { line })
+                await edit.finish()
             } finally { await api.ContainerFS.close(asset) }
             return { line }
         }

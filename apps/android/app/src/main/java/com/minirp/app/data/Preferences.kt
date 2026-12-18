@@ -39,6 +39,7 @@ class Preferences internal constructor(private val store: DataStore<StoredPrefer
     constructor(context: Context) : this(context.preferences)
 
     private val providersKey = stringPreferencesKey("providers_encrypted")
+    private val previousProvidersKey = stringPreferencesKey("providers_before_endpoint_upgrade")
     private val optionsKey = stringPreferencesKey("options")
     private val researchKeys = stringPreferencesKey("research_keys_encrypted")
     private val backgroundTurnsKey = booleanPreferencesKey("background_turns_enabled")
@@ -167,6 +168,20 @@ class Preferences internal constructor(private val store: DataStore<StoredPrefer
                 data.remove(researchKeys)
             }
         }
+        if (stored[providersKey]?.let { JSONArray(decrypt(it)).hasLegacyProviderEndpoints() } == true) {
+            stored = store.edit { data ->
+                val previous = data[providersKey] ?: return@edit
+                val profiles = JSONArray(decrypt(previous))
+                if (!profiles.hasLegacyProviderEndpoints()) return@edit
+                for (index in 0 until profiles.length()) {
+                    val profile = profiles.optJSONObject(index) ?: continue
+                    val text = profile.opt("url") as? String ?: continue
+                    profile.put("url", ProviderUrl.parse(text.trim())?.toJson() ?: JSONObject.NULL)
+                }
+                if (data[previousProvidersKey] == null) data[previousProvidersKey] = previous
+                data[providersKey] = encrypt(profiles.toString())
+            }
+        }
         val providers = stored[providersKey]?.let { JSONArray(decrypt(it)) } ?: JSONArray()
         val options = JSONObject(stored[optionsKey] ?: "{}")
         val keys = JSONObject()
@@ -177,6 +192,9 @@ class Preferences internal constructor(private val store: DataStore<StoredPrefer
         options.put("research_keys", keys)
         return providers to options
     }
+
+    private fun JSONArray.hasLegacyProviderEndpoints(): Boolean =
+        (0 until length()).any { optJSONObject(it)?.opt("url") is String }
 
     suspend fun save(providers: JSONArray, options: JSONObject) {
         val encrypted = encrypt(providers.toString())

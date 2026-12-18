@@ -12,21 +12,18 @@
 
 「キャラクターが当番の状況を報告できるようにする」という依頼を例にします。まず「 引き継ぎ完了 」を渡して「引き継ぎ完了」が返ることを確認します。その呼び出しを軸に契約の確認、編集、テストを進めます。不明点は該当箇所を読んで、入力を一つ試します。
 
-1. **契約を確認。** `library` を有効にし、次の `exec` で `api.Storage.getLibrary("manual")` を開きます。`topics` ストアから `schema`、`state`、`development` などを読みます。
-2. **割り当てられたソースを開く。** `plugin-dev` + `assets` + `library`
+1. **契約を確認。** `Library` を有効にし、次の `exec` で `api.Storage.getLibrary("manual")` を開きます。`topics` ストアから `schema`、`state`、`development` などを読みます。
+2. **割り当てられたソースを開く。** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
    const fs = api.ContainerFS
    const files = await fs.entries(container)
-   const file = await fs.getFile(container, "manifest.library")
-   const url = await fs.open(file, ["read", "write"])
-   const db = await api.Library.openDB(url)
-   const tx = db.transaction("manifest")
-   const manifest = await tx.store.get("root")
-   await tx.done; await db.close()
-   await fs.close(url)
-   return {files,manifest}
+   const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
+   try {
+     await using db = await api.Library.read(url)
+     return {files, manifest: await db.get("manifest", "root")}
+   } finally { await fs.close(url) }
    ```
 
 3. **サービスを書く。** `index.ts` にインターフェースを宣言し、各メソッドに JSDoc を記述して実装を登録します。 マニフェストの概要は[Skill の説明の書き方](skills-settings.md#skill-description)を参照してください。
@@ -49,12 +46,14 @@
 4. **ドキュメントを書く。** `api.ContainerFS.getFile(container,"guide.library",{create:true})` でファイルを作ります。ファイルを開いて AssetURL を次のトランザクションに渡します。ストアを作るのは初回だけです。既存の文書には `readwrite` と `put` を使い、完了後にハンドルを閉じます。
 
    ```js
-   const db = await api.Library.openDB(url, 1, {async upgrade(db) { await db.createObjectStore("documentation") }})
-   const tx = db.transaction("documentation", "readwrite")
-   await tx.store.put({
-       body:"当番の状況を report に渡します。例えば {line:' 引き継ぎ完了 '} に対して {line:'引き継ぎ完了'} が返ります。"
-   }, "root")
-   await tx.done; await db.close()
+   const file = await fs.getFile(container, "guide.library", {create:true})
+   const url = await fs.open(file, ["read", "write"])
+   try {
+     await using edit = await api.Library.transform(url)
+     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
+     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     await edit.finish()
+   } finally { await fs.close(url) }
    ```
 
 5. **エクスポートと権限を宣言する。** 身元とエントリーポイントを維持して `manifest/root` に追加し、`example.duty` を草稿のパッケージ名に置き換えます。この例は同じ信頼グループのプラグインを許可します。呼び出し元は署名済みマニフェストに同じ `groupId` を指定し、同じ証明書で署名する必要があります。ChatAgent を許可するには `access` に `"agents":["chat"]` を追加します。
@@ -66,15 +65,15 @@
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name":"duty", "description":"当番の状況を報告します。",
-       "service":"minirp://actions/example.duty/reports",
-       "documentation":"minirp://assets/example.duty/guide",
+       "name":"Reports", "description":"当番の状況を報告します。",
+       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
+       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
        "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **インストール済みの動作を検証する。** `api.ContainerFS.close(url)` でプロジェクトのハンドルを閉じます。`await (await api.Skills.open("plugin-dev")).pluginDebug({})` でコンパイル、マニフェスト、文書、エントリーポイントの読み込みを検査します。公開後、認可されたプラグインから `api.Skills.open<Reports>("minirp://skills/example.duty/duty")` を開き、返った Stub の `report` を有効な入力と空白で試します。別の証明書で署名したプラグインから参照、呼び出しができないことも確かめます。[パッケージ化と配備](packaging.md)を参照してください。
+6. **インストール済みの動作を検証する。** `api.ContainerFS.close(url)` でプロジェクトのハンドルを閉じます。`await (await api.Skills.open("PluginDev")).pluginDebug({})` でコンパイル、マニフェスト、文書、エントリーポイントの読み込みを検査します。公開後、認可されたプラグインから `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` を開き、返った Stub の `report` を有効な入力と空白で試します。別の証明書で署名したプラグインから参照、呼び出しができないことも確かめます。[パッケージ化と配備](packaging.md)を参照してください。
 
 <a id="topic-3"></a>
 
@@ -107,32 +106,29 @@
 
 ## プリセット内で開発を委任する
 
-PresetAgent は `subagents` の `subagentSpawn` で子 Agent を作成します。`template` には SQLite Library テンプレートの Asset URL が必要です。組み込み Agent も同じテンプレート形式を使います。権限はロールで決まり、名前や指示では拡大できません。Copilot のロールは `copilot` です。プラグインパッケージが公開する `application/vnd.sqlite3` の Asset を `agentTemplates` に宣言し、`template/root` に `role`、`name`、`instructions` を置きます。開発用の組み込みテンプレートは `minirp://assets/minirp.base/agent-plugin` です。
+PresetAgent は `Subagents` の `subagentSpawn` で子 Agent を作成します。`template` には SQLite Library テンプレートの Asset URL が必要です。組み込み Agent も同じテンプレート形式を使います。権限はロールで決まり、名前や指示では拡大できません。Copilot のロールは `copilot` です。プラグインパッケージが公開する `application/vnd.sqlite3` の Asset を `agentTemplates` に宣言し、`template/root` に `role`、`name`、`instructions` を置きます。開発用の組み込みテンプレートは `minirp://assets/minirp.base/agent-plugin` です。
 
 時間のかかるすべての操作に、最終結果を待てる Promise を用意します。原則として完了時に解決し、失敗やキャンセル時に拒否します。バックグラウンド処理で開始通知を先に返す場合は、タスク ID で待機するメソッドも提供します。キャンセル、再度の待機、完了済みの場合の動作を明記します。進捗 Hook は経過の表示に使い、エージェントにポーリングを求めないでください。
 
-同じ `exec` 内で `return await` を使います。独立した処理は `Promise.all` でまとめて待てます。PresetAgent は `subagents` を有効にした後、開始時の `id` と `run` で特定の実行を待てます。一覧を繰り返し取得せず、戻り値の `status` と `result` を確認します。
-
-`subagentSpawn` は `run` を返します。読み取り専用フィールド `workers.runUpdates` を `api.Hooks.stateFlow` で収集し、実行 ID で絞り込みます。現在の状態は `workers.runUpdates.current()` で読み取れます。
+Promise は同じ `exec` 内で待ちます。独立した処理には `Promise.all` を使えます。`Subagents` を有効にしたら、`subagentSpawn` の `run` を `watchRun({run})` に渡します。確定済みの最終報告は同じセッションを開き直しても再生され、報告を発行した時点で Flow は終了します。収集を終えるとリーダーが解放されます。作業を取り消すには `cancelRun({run})` を使います。通常のメッセージは別に届くことがあります。
 
 ```js
-const workers = await api.Skills.open("subagents")
+const workers = await api.Skills.open("Subagents")
 const { run } = await workers.subagentSpawn({
-  template: "minirp://assets/minirp.base/agent-plugin",
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
-  const update = updates.find(item => item.run === run && item.status !== "running")
-  if (update) return update
+for await (const update of workers.watchRun({run})) {
+  if (update.status !== "running") return update
 }
 ```
 
-PresetAgent は `api.Storage.getContainer("preset")` でプリセットコンテナーを開きます。`catalog.library` の `catalog/root` で候補を確認し、選んだ URL を `preset.library` の `preset/root` にある `agentTemplates[role]` に書き込みます。`templates/<role>.library` の `template/root` を編集すると、ホストは現在のプリセットにコピーを保存します。両 Agent は `library` の `api.Storage.getLibrary("manual")` を利用します。完了報告は親 Agent の Inbox に届きます。
+PresetAgent は `api.Storage.getContainer("preset")` でプリセットコンテナーを開きます。`catalog.library` の `catalog/root` で候補を確認し、選んだ URL を `preset.library` の `preset/root` にある `agentTemplates[role]` に書き込みます。`templates/<role>.library` の `template/root` を編集すると、ホストは現在のプリセットにコピーを保存します。両 Agent は `Library` の `api.Storage.getLibrary("manual")` を利用します。親 Agent は `api.Communications.subscribeFlow({flow: workers.watchRun({run})})` で最終報告を自分の Inbox に届けられます。
 
-後続の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送り、チャットには `api.Communications.chatSend` を使います。どちらも `attachments` で認可済みの Asset URL を受け取り、受信者に読み取り権限を付与します。
+追加の指示は `api.Communications.sendMessage` の `to` に子 Agent ID を指定して送ります。チャットへの投稿には現在許可されている `chatSend` を使います。 `chatSend` と `sendMessage` の任意の `attachments` パラメーターには、許可済みの `AssetURL[]` を指定します。たとえば `[assetUrl]` の各要素は `{type:"asset",href:...}` オブジェクトで、受信者に読み取り権限を付与します。本文 `text` はテキストのままで、Markdown リンクには `assetUrl.href` を使用します。
 
 ファイルを追加するには `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])` で元の Asset を作り、`api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` で PathURL を取得します。`api.ContainerFS.open(file,["read","write"])` で AssetURL を開き、使用後に `api.ContainerFS.close(url)` で閉じます。`api.ContainerFS.remove(file)` は草稿のファイルを外し、元の Asset を残します。
 
-同じプリセットの PresetAgent と PluginAgent は Asset URL を渡して `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、修正と再テストは元の PluginAgent が担当します。PluginAgent は `curl` でダウンロードを保存し、`search` Skill の `search` と `openUrl` で設定済みの検索、取得サービスやローカルブラウザーのフォールバックを使えます。
+同じプリセットの PresetAgent と PluginAgent は Asset URL を渡して `/workspace` を共有できます。PresetAgent は受け取った草稿 Asset を読み取り専用で確認し、修正と再テストは元の PluginAgent が担当します。PluginAgent は `Curl` でダウンロードを保存し、`SearchFull` Skill の `realSearch` と `openUrl` で設定済みの検索、取得サービスやローカルブラウザーのフォールバックを使えます。
 
 初回のインストール対象は現在のプリセットです。更新後も設定済みのスコープを維持します。`pluginUninstall` はインストール済みのコピーを削除し、草稿を編集できる状態で残します。

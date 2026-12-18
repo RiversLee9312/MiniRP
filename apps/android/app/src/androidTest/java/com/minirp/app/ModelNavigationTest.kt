@@ -21,6 +21,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -68,7 +69,7 @@ class ModelNavigationTest : NavigationFixture() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse.Builder().setHeader("Content-Type", "application/json").body("""{"data":[]}""").build())
             server.start()
-            val provider = ProviderConfig(id = "media-fixture", name = "Media fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "media-fixture", name = "Media fixture", url = providerUrl(server.url("/v1").toString()))
             compose.runOnIdle {
                 model.saveProvider(provider)
                 model.enableModel(SavedModel(provider.id, Choice("text", "Text fixture", inputModalities = listOf("text"))), true)
@@ -119,7 +120,7 @@ class ModelNavigationTest : NavigationFixture() {
                 .body("""{"data":[{"id":"preset-model","name":"Preset fixture"},{"id":"plugin-model","name":"Plugin fixture"}]}""")
                 .build())
             server.start()
-            val provider = ProviderConfig(id = "plugin-fixture", name = "Model provider fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "plugin-fixture", name = "Model provider fixture", url = providerUrl(server.url("/v1").toString()))
             val presetModel = SavedModel(provider.id, Choice("preset-model", "Preset fixture"))
             val pluginModel = SavedModel(provider.id, Choice("plugin-model", "Plugin fixture"))
             compose.runOnIdle {
@@ -169,7 +170,7 @@ class ModelNavigationTest : NavigationFixture() {
                 }
             }
             server.start()
-            val provider = ProviderConfig(id = "agent-fixture", name = "Agent fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "agent-fixture", name = "Agent fixture", url = providerUrl(server.url("/v1").toString()))
             val roleChat = SavedModel(provider.id, Choice("role-chat", "Role chat"))
             val primary = SavedModel(provider.id, Choice("tier-primary", "Tier primary"))
             val auxiliary = SavedModel(provider.id, Choice("tier-auxiliary", "Tier auxiliary"))
@@ -306,7 +307,7 @@ class ModelNavigationTest : NavigationFixture() {
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 
             val stateBefore = model.state.value
-            val provider = ProviderConfig(id = "help-fixture", name = "Help fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "help-fixture", name = "Help fixture", url = providerUrl(server.url("/v1").toString()))
             val default = SavedModel(provider.id, Choice("help-default", "Default fixture"))
             val presetOnly = SavedModel(provider.id, Choice("preset-only", "Preset fixture"))
             compose.runOnIdle {
@@ -402,8 +403,8 @@ class ModelNavigationTest : NavigationFixture() {
             val text = { id: Int -> compose.onNodeWithText(compose.activity.getString(id)) }
             text(R.string.no_provider_configured).assertIsDisplayed()
             compose.onRoot().captureBottomBar("model-settings-no-provider")
-            val studio = ProviderConfig(id = "studio", name = "Studio Gateway", url = server.url("/v1").toString())
-            val secondary = ProviderConfig(id = "archive", name = "Archive Provider", url = server.url("/archive").toString())
+            val studio = ProviderConfig(id = "studio", name = "Studio Gateway", url = providerUrl(server.url("/v1").toString()))
+            val secondary = ProviderConfig(id = "archive", name = "Archive Provider", url = providerUrl(server.url("/archive").toString()))
             compose.runOnIdle {
                 model.saveProvider(studio)
                 model.saveProvider(secondary)
@@ -422,6 +423,10 @@ class ModelNavigationTest : NavigationFixture() {
             compose.waitUntil(10_000) { model.state.value.modelCatalogs[secondary.id]?.choices?.size == 1 }
             compose.onNodeWithText("Archive Model").assertIsDisplayed()
             picker.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(studio.name)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
             compose.onNodeWithText(studio.name).performClick()
             text(R.string.search_models).performClick().performTextReplacement("unlisted")
             text(R.string.no_models).assertIsDisplayed()
@@ -521,7 +526,7 @@ class ModelNavigationTest : NavigationFixture() {
                 }
             }
             server.start()
-            val provider = ProviderConfig(id = "fixture", name = "Fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "fixture", name = "Fixture", url = providerUrl(server.url("/v1").toString()))
             compose.runOnIdle {
                 model.saveProvider(provider)
                 model.enableModel(SavedModel(provider.id, Choice("fixture", "Fixture model")), true)
@@ -596,7 +601,7 @@ class ModelNavigationTest : NavigationFixture() {
     fun openCodeGoPublicCatalogShowsEffortInModelSettings() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveProviderCatalog") == "true")
         val provider = ProviderConfig(id = "go-catalog", name = "OpenCode Go (Responses)", protocol = "responses",
-            url = "https://opencode.ai/inference/go/openai/v1")
+            url = providerUrl("https://opencode.ai/inference/go/openai/v1"))
         val id = "deepseek-v4.1-flash"
         val modelName = "DeepSeek V4.1 Flash 1017"
         compose.runOnIdle {
@@ -644,7 +649,7 @@ class ModelNavigationTest : NavigationFixture() {
             }
             server.start()
             compose.runOnIdle {
-                model.saveProvider(ProviderConfig(id = "paged", name = "Paged catalog", url = server.url("/v1").toString()))
+                model.saveProvider(ProviderConfig(id = "paged", name = "Paged catalog", url = providerUrl(server.url("/v1").toString())))
             }
             compose.waitUntil(10_000) { model.state.value.modelCatalogs["paged"]?.loading == false }
             fun label(id: Int) = compose.activity.getString(id)
@@ -688,12 +693,12 @@ class ModelNavigationTest : NavigationFixture() {
             }
             server.start()
             val provider = ProviderConfig(id = "edited", name = "Provider",
-                url = server.url("/former/v1").toString())
+                url = providerUrl(server.url("/former/v1").toString()))
             compose.runOnIdle { model.saveProvider(provider) }
             compose.waitUntil(10_000) {
                 model.state.value.modelCatalogs[provider.id]?.choices?.singleOrNull()?.id == "old-provider-model"
             }
-            compose.runOnIdle { model.saveProvider(provider.copy(url = server.url("/updated/v1").toString())) }
+            compose.runOnIdle { model.saveProvider(provider.copy(url = providerUrl(server.url("/updated/v1").toString()))) }
             compose.waitUntil(10_000) { model.state.value.modelCatalogs[provider.id]?.error?.contains("503") == true }
             val catalog = model.state.value.modelCatalogs.getValue(provider.id)
             assertFalse(catalog.loading)

@@ -100,7 +100,7 @@ class BackgroundTurnsTest {
                 preferences.save(
                     JSONArray().put(
                         JSONObject().put("id", "fixture").put("name", "Fixture").put("protocol", "openai")
-                            .put("model", "fixture").put("url", server.url("/v1").toString())
+                            .put("model", "fixture").put("url", providerEndpoint(server.url("/v1").toString()))
                     ),
                     JSONObject().put("preset", preset).put("onboarding_complete", true),
                 )

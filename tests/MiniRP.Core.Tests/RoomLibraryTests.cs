@@ -38,6 +38,104 @@ public sealed class RoomLibraryTests
     }
 
     [TestMethod]
+    public void LegacyMessageAssetUrlsMigrateAcrossRoomReadWriteAndLazyHistory()
+    {
+        const string oldUrl = "minichat://assets/minichat.base/fixture";
+        const string currentUrl = "minirp://assets/minirp.base/fixture";
+        var room = Document(1);
+        room.GetArray("messages")[0]!["asset_urls"] = new JsonArray(oldUrl);
+        room.GetArray("blocks")[0]!["attachments"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "fixture", ["url"] = oldUrl, ["thumbnail_url"] = oldUrl + "?attachment=fixture"
+        });
+        room["ensemble"] = new JsonObject
+        {
+            ["chats"] = new JsonArray(new JsonObject
+            {
+                ["messages"] = new JsonArray(new JsonObject { ["asset_urls"] = new JsonArray(oldUrl) })
+            }),
+            ["archived_chats"] = new JsonArray(new JsonObject
+            {
+                ["messages"] = new JsonArray(new JsonObject { ["asset_urls"] = new JsonArray(oldUrl) })
+            }),
+            ["private_chats"] = new JsonArray(new JsonObject
+            {
+                ["messages"] = new JsonArray(new JsonObject { ["asset_urls"] = new JsonArray(oldUrl) })
+            })
+        };
+        var legacy = room.ToJsonString();
+        File.WriteAllText(JsonPath, legacy);
+        var migrated = RoomLibrary.Read(JsonPath);
+        Assert.AreEqual(legacy, File.ReadAllText(JsonPath));
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(migrated.GetArray("messages")[0].GetArray("asset_urls")[0]));
+        foreach (var view in new[] { "chats", "archived_chats", "private_chats" })
+            Assert.AreEqual(currentUrl, AssetUrlValue.Read(migrated.GetObject("ensemble").GetArray(view)[0].GetArray("messages")[0].GetArray("asset_urls")[0]));
+        RoomLibrary.Write(JsonPath, migrated);
+        var (header, blocks, messages) = RoomLibrary.Open(JsonPath);
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(header.GetArray("messages")[0].GetArray("asset_urls")[0]));
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(messages()[0].GetArray("asset_urls")[0]));
+        var attachment = blocks[0].GetArray("attachments")[0];
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(attachment!["url"]));
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(attachment["thumbnail_url"]));
+        using (var db = new LibraryDb(LibraryPath, false))
+        {
+            db.Begin(["messages"], "readonly");
+            Assert.AreEqual(currentUrl, AssetUrlValue.Read(db.Get("messages", 0)!.AsArray()[0].GetArray("asset_urls")[0]));
+        }
+        RoomLibrary.Write(JsonPath, RoomLibrary.Read(JsonPath));
+        Assert.IsTrue(JsonNode.DeepEquals(migrated, RoomLibrary.Read(JsonPath)));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MigratingExistingSqliteRoomRetainsTheExactLegacyRevisionOnce(bool privateChat)
+    {
+        const string oldUrl = "minichat://assets/minichat.base/fixture";
+        const string currentUrl = "minirp://assets/minirp.base/fixture";
+        var (revision, _, _) = RoomLibrary.Write(JsonPath, Document(1));
+        using (var db = new LibraryDb(LibraryPath, true))
+        {
+            db.Begin(["head", "messages"], "readwrite");
+            var head = db.Get("head", "current")!.AsObject();
+            head.Remove("assetUrlFormat");
+            if (privateChat)
+                head.GetObject("room")["ensemble"] = new JsonObject
+                {
+                    ["private_chats"] = new JsonArray(new JsonObject
+                    {
+                        ["messages"] = new JsonArray(new JsonObject { ["asset_urls"] = new JsonArray(oldUrl) })
+                    })
+                };
+            else
+            {
+                var page = db.Get("messages", 0)!.AsArray();
+                page[0]!["asset_urls"] = new JsonArray(oldUrl);
+                db.Put("messages", 0, page);
+            }
+            db.Put("head", "current", head);
+            db.Commit();
+        }
+        var migrated = RoomLibrary.Read(JsonPath);
+        var messages = privateChat ? migrated.GetObject("ensemble").GetArray("private_chats")[0].GetArray("messages") : migrated.GetArray("messages");
+        Assert.AreEqual(currentUrl, AssetUrlValue.Read(messages[0].GetArray("asset_urls")[0]));
+        RoomLibrary.Write(JsonPath, migrated);
+        var backups = Path.Combine(Path.ChangeExtension(LibraryPath, null), "migration");
+        var backup = Directory.GetFiles(backups, "room-asset-urls-v1-*.library").Single();
+        using (var db = new LibraryDb(backup, false))
+        {
+            db.Begin(["head", "messages"], "readonly");
+            Assert.AreEqual(revision, JsonValues.GetText(db.Get("head", "revision")));
+            var oldMessages = privateChat
+                ? db.Get("head", "current").GetObject("room").GetObject("ensemble").GetArray("private_chats")[0].GetArray("messages")
+                : db.Get("messages", 0)!.AsArray();
+            Assert.AreEqual(oldUrl, JsonValues.GetText(oldMessages[0].GetArray("asset_urls")[0]));
+        }
+        RoomLibrary.Write(JsonPath, RoomLibrary.Read(JsonPath));
+        Assert.AreEqual(backup, Directory.GetFiles(backups, "room-asset-urls-v1-*.library").Single());
+    }
+
+    [TestMethod]
     public void RandomizedPageBoundariesAndShrinksMatchTheInMemoryTranscript()
     {
         var random = new Random(72863);

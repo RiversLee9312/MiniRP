@@ -6,6 +6,46 @@ namespace MiniRP.Core.Tests;
 public sealed class LibraryDbTests
 {
     [TestMethod]
+    public void TypedUrlKeysRoundTripAlongsideTextAndCompositeKeys()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "keys.library");
+            const string href = "https://fixture.invalid/page";
+            var url = SkillUrlValue.Write(href, "web");
+            var alternativeOrder = new JsonObject { ["href"] = href, ["type"] = "web" };
+            var composite = new JsonArray("section", url.DeepClone());
+            using (var db = new LibraryDb(path, true))
+            {
+                db.Begin([], "versionchange", 1);
+                db.CreateStore("items", new());
+                db.CreateIndex("items", "source", new() { ["keyPath"] = "source" });
+                db.Commit();
+                db.Begin(["items"], "readwrite");
+                db.Put("items", href, "text");
+                db.Put("items", url, new JsonObject { ["source"] = url.DeepClone() });
+                db.Put("items", composite, "composite");
+                Assert.ThrowsExactly<ArgumentException>(() => db.Get("items",
+                    new JsonObject { ["type"] = "asset", ["href"] = href }));
+                db.Commit();
+            }
+            using var reopened = new LibraryDb(path, false);
+            reopened.Begin(["items"], "readonly");
+            Assert.AreEqual("text", reopened.Get("items", href)!.GetValue<string>());
+            Assert.AreEqual("composite", reopened.Get("items", composite)!.GetValue<string>());
+            Assert.IsTrue(JsonNode.DeepEquals(url, reopened.Get("items", alternativeOrder)!["source"]));
+            var rows = reopened.Scan("items", new() { ["index"] = "source", ["only"] = alternativeOrder });
+            Assert.HasCount(1, rows);
+            Assert.IsTrue(JsonNode.DeepEquals(url, rows[0]!["key"]));
+            Assert.IsTrue(JsonNode.DeepEquals(url, rows[0]!["primaryKey"]));
+            Assert.HasCount(1, reopened.Scan("items", new() { ["lower"] = url.DeepClone(), ["upper"] = url.DeepClone() }));
+            reopened.Commit();
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
     public void DesktopSettingsRestrictLegacyAndReplacementFilesOnUnix()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -41,7 +81,7 @@ public sealed class LibraryDbTests
         {
             var settings = new MiniRP.Desktop.EnvironmentSettings(folder.FullName);
             var input = JsonValues.ParseObject("""
-                {"providers":[{"id":"fixture","url":"https://fixture.invalid/v1","protocol":"openai"}],
+                {"providers":[{"id":"fixture","url":{"type":"web","href":"https://fixture.invalid/v1"},"protocol":"openai"}],
                  "agents":{"chat":{"provider":"fixture","model":"chat"},
                      "tier:utility":{"provider":"fixture","model":"utility"}}}
                 """);
@@ -62,14 +102,14 @@ public sealed class LibraryDbTests
     {
         HostPort? port = null;
         var requests = 0;
-        var provider = Provider.From(new() { ["model"] = "fixture-vector", ["url"] = "https://fixture.invalid/v1" });
+        var provider = Provider.From(new() { ["model"] = "fixture-vector", ["url"] = WebUrl.Parse("https://fixture.invalid/v1")!.ToJson() });
         var response = """{"data":[{"embedding":[0.2,-0.4]}]}""";
         var status = 200;
         port = new(request =>
         {
             if (request.GetString("kind") != "http_request") return;
             requests++;
-            Assert.AreEqual("https://fixture.invalid/v1/embeddings", request.GetString("url"));
+            Assert.AreEqual("https://fixture.invalid/v1/embeddings", SkillUrlValue.Read(request["url"], "web"));
             var body = JsonValues.ParseObject(request.GetString("body"));
             Assert.AreEqual(3, body.Count);
             Assert.AreEqual("fixture-vector", body.GetString("model"));
@@ -103,24 +143,20 @@ public sealed class LibraryDbTests
         var writes = 0;
         using var bridge = new AgentLibraryBridge((url, _) => Task.FromResult(LibraryProjectionFixture.Open(
             () => bytes, url == "readonly" ? null : next => { bytes = next; writes++; })));
-        Task<JsonNode?> Call(string method, string url, JsonObject? args = null)
-        {
-            args ??= new(); args["url"] = url; return bridge.Call(method, args, default);
-        }
-        JsonObject Begin() => new() { ["stores"] = new JsonArray("manifest"), ["mode"] = "readwrite" };
+        var read = new LibraryProjectionFixture.Invocation(bridge, "readonly");
+        var edit = new LibraryProjectionFixture.Invocation(bridge, "writable");
         JsonObject Put(string entry) => new() { ["store"] = "manifest", ["key"] = "root", ["value"] = new JsonObject { ["entry"] = entry } };
-        await Call("open", "readonly");
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Call("begin", "readonly", Begin()));
-        await Call("open", "writable");
-        await Call("begin", "writable", Begin());
-        await Call("put", "writable", Put("module.mts"));
-        await Assert.ThrowsAsync<Exception>(() => Call("add", "writable", Put("oops.ts")));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => read.Open("readwrite"));
+        await edit.Start("readwrite", "manifest");
+        await edit.Call("put", Put("module.mts"));
+        await Assert.ThrowsAsync<Exception>(() => edit.Call("add", Put("oops.ts")));
+        await edit.Call("close");
         Assert.AreEqual(0, writes);
         Assert.AreEqual("index.ts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
-        await Call("begin", "writable", Begin());
-        await Call("put", "writable", Put("module.mts"));
-        var reply = await Call("get", "writable", new() { ["store"] = "manifest", ["key"] = "root" });
-        await Call("commit", "writable");
+        await edit.Start("readwrite", "manifest");
+        await edit.Call("put", Put("module.mts"));
+        var reply = await edit.Call("get", new() { ["store"] = "manifest", ["key"] = "root" });
+        await edit.Finish();
         Assert.AreEqual(1, writes);
         Assert.AreEqual("module.mts", reply.GetString("entry"));
         Assert.AreEqual("module.mts", LibraryDb.ReadDocument("manifest", bytes).GetString("entry"));
@@ -214,6 +250,98 @@ public sealed class LibraryDbTests
             Assert.AreEqual(2, reopened.Nearest("notes", "embedding", JsonNode.Parse("[0,1]"), 1, default)[0]!["key"]!.GetValue<int>());
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => reopened.Clear("notes"));
             reopened.Commit();
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [TestMethod]
+    [DataRow(433)]
+    [DataRow(1069)]
+    [DataRow(1889)]
+    [DataRow(9341)]
+    public void SeededTransactionsAgreeWithCommittedDataAndSchemaAfterReopen(int seed)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "observed.library");
+            var version = 1;
+            var value = 0;
+            var schemaStores = new HashSet<string> { "notes", "hidden" };
+            using (var initial = new LibraryDb(path, true))
+            {
+                initial.Begin([], "versionchange", version);
+                foreach (var name in schemaStores) initial.CreateStore(name, new());
+                initial.Put("notes", "root", value);
+                initial.Commit();
+            }
+
+            var random = new Random(seed);
+            for (var step = 1; step <= 48; step++)
+            {
+                using var db = new LibraryDb(path, true);
+                Assert.AreEqual(version, db.Version);
+                CollectionAssert.AreEquivalent(schemaStores.ToArray(),
+                    db.Schema().GetObject("stores").Select(item => item.Key).ToArray());
+                Assert.IsFalse(db.IsWriting);
+                Assert.ThrowsExactly<InvalidOperationException>(db.Commit);
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Get("notes", "root"));
+                Assert.ThrowsExactly<ArgumentException>(() => db.Begin(["missing"], "readwrite"));
+                Assert.ThrowsExactly<ArgumentException>(() => db.Begin([], "versionchange", version));
+                Assert.IsFalse(db.IsWriting);
+
+                var mode = random.Next(4);
+                var schemaVersion = version + random.Next(1, 4);
+                var projectedStores = schemaStores.ToHashSet();
+                var projectedValue = value;
+                var newStore = $"new-{step}";
+                if (mode == 3) db.Begin([], "versionchange", schemaVersion);
+                else db.Begin(["notes"], mode == 0 ? "readonly" : "readwrite", int.MaxValue);
+                Assert.AreEqual(mode != 0, db.IsWriting);
+                Assert.AreEqual(value, db.Get("notes", "root")!.GetValue<int>());
+                Assert.ThrowsExactly<InvalidOperationException>(() => db.Begin(["notes"], "readonly"));
+                if (mode != 3)
+                {
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Get("hidden", "root"));
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.CreateStore(newStore, new()));
+                }
+                if (mode == 0)
+                {
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Put("notes", "root", step));
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => db.Upgrade(schemaVersion));
+                }
+                else
+                {
+                    projectedValue = step;
+                    db.Put("notes", "root", projectedValue);
+                }
+                if (mode is 2 or 3)
+                {
+                    if (mode == 2) db.Upgrade(schemaVersion);
+                    db.CreateStore(newStore, new());
+                    projectedStores.Add(newStore);
+                    Assert.IsNull(db.Get("hidden", "root"));
+                    Assert.ThrowsExactly<ArgumentException>(() => db.Upgrade(schemaVersion));
+                }
+                else schemaVersion = version;
+                Assert.AreEqual(schemaVersion, db.Schema().GetInt32("version"));
+                Assert.AreEqual(projectedValue, db.Get("notes", "root")!.GetValue<int>());
+                if (random.Next(2) == 0)
+                {
+                    db.Commit();
+                    value = projectedValue;
+                    version = schemaVersion;
+                    schemaStores = projectedStores;
+                }
+                else db.Abort();
+                db.Abort();
+                Assert.IsFalse(db.IsWriting);
+                Assert.AreEqual(version, db.Schema().GetInt32("version"));
+            }
+            using var reopened = new LibraryDb(path, false);
+            Assert.AreEqual(version, reopened.Version);
+            reopened.Begin(["notes"], "readonly");
+            Assert.AreEqual(value, reopened.Get("notes", "root")!.GetValue<int>());
         }
         finally { folder.Delete(true); }
     }

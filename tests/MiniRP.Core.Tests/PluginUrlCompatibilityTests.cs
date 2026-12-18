@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -9,7 +10,61 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginUrlCompatibilityTests
 {
     [TestMethod]
-    public async Task LegacySubscriberReceivesCanonicalEventAndCanReadItsOldAssetUrl()
+    [DataRow("{}")]
+    [DataRow("{\"legacy\":\"handler\"}")]
+    [DataRow("null")]
+    public void ACurrentSignedPluginCannotDeclareAnObsoleteRoute(string routes)
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-legacy-route-");
+        try
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=Route validation fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var signer = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            var manifest = new JsonObject
+            {
+                ["id"] = "fixture", ["name"] = "Fixture", ["apiVersion"] = 2,
+                ["packageName"] = "example.fixture", ["entry"] = "index.js",
+                ["skillContractVersion"] = PluginPackage.SkillContractVersion, ["routes"] = JsonNode.Parse(routes)
+            };
+            var path = Path.Combine(root.FullName, "route.plugin");
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using (var entry = zip.CreateEntry(PluginPackage.ManifestFile).Open())
+                    entry.Write(LibraryDb.Document("manifest", manifest));
+                using var script = new StreamWriter(zip.CreateEntry("index.js").Open());
+                script.Write("globalThis.handlers = {};");
+            }
+            byte[] payload;
+            using (var zip = ZipFile.OpenRead(path)) (payload, _) = PluginSignature.Payload(zip);
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            {
+                using var signature = zip.CreateEntry(PluginSignature.EntryName).Open();
+                signature.Write(PluginSignature.Sign(payload, signer));
+            }
+            var error = Assert.ThrowsExactly<InvalidDataException>(() => PluginArchive.Verify(path));
+            StringAssert.Contains(error.Message, "standard Skill");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task ObsoleteInteractionEntryPointIsRejectedByTheEngine()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-obsolete-interaction-");
+        try
+        {
+            using var scripts = new PluginScripts();
+            await using var engine = new Engine(root.FullName);
+            engine.Dispatch(new() { ["op"] = "interaction_open", ["url"] = "minirp://plugins/fixture/legacy" });
+            var error = await ExtensionTestFixtures.Until(engine, "error", scripts);
+            StringAssert.Contains(error.GetString("message"), "Unknown operation");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task LegacySubscriptionInDraftPublishesAnAuthorizedTypedAsset()
     {
         var root = Path.Combine(Path.GetTempPath(), "minirp-urls-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -21,19 +76,19 @@ public sealed class PluginUrlCompatibilityTests
             var publisher = Pack(root, signer, "publisher", """
                 {"id":"publisher","name":"Publisher","apiVersion":2,"packageName":"test.rename.publisher","entry":"index.js",
                  "hooks":{"plugin.command":"minirp://actions/test.rename.publisher/hooks/send"},
-                 "actions":{"handlers":{"send":"send"},"events":["ready"]},
+                 "actions":{"handlers":{"send":"send"}},
                  "assets":[{"id":"item","mimeType":"text/plain","type":"file","path":"item.txt","accessibility":"public"}]}
                 """, """
-                globalThis.handlers = { send: (_, api) => api.Hooks.source("minirp://actions/test.rename.publisher/notices").ready.emit({
-                    assets: {item: 'minichat://assets/test.rename.publisher/item'}
+                globalThis.handlers = { send: (_, api) => api.Hooks.source(parseURL("minirp://actions/test.rename.publisher/notices", "action")).ready.emit({
+                    assets: {item: api.Assets.url('item')}
                 }) };
                 """);
             var listener = ExtensionTestFixtures.PackService(root, "listener", signer,
-                "receive(input: {assets: {item: string}}): Promise<void>", "receive", """
+                "receive(input: {assets: {item: AssetURL}}): Promise<void>", "receive", """
                 {"id":"listener","name":"Listener","apiVersion":2,"packageName":"test.rename.listener","entry":"index.js",
                  "actions":{"subscriptions":{"minichat://actions/test.rename.publisher/events/ready":{
                  "service":"minirp://actions/test.rename.listener/fixture","method":"receive"}}},
-                 "skills":[{"name":"receiver","description":"Consume asset updates.","access":{"plugins":["same-signer"]}}]}
+                 "skills":[{"name":"Receiver","description":"Consume asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = { async receive(event, api) {
                     const { bytes } = await api.Assets.read(event.arguments.assets.item);
@@ -79,7 +134,8 @@ public sealed class PluginUrlCompatibilityTests
         try
         {
             var port = new HostPort(_ => { });
-            await using var runtime = new PluginRuntime(root, port, _ => { },
+            var emitted = new List<JsonObject>();
+            await using var runtime = new PluginRuntime(root, port, emitted.Add,
                 (_, _, _, _, _) => throw new InvalidOperationException("The license page needs no Harness calls."));
             runtime.Load();
             var builtIn = runtime.List().Single()!.AsObject();
@@ -89,8 +145,16 @@ public sealed class PluginUrlCompatibilityTests
             var aboutLink = runtime.Settings("").Single(item => item.GetString("key") == "about");
             Assert.AreEqual("page", aboutLink.GetString("type"));
             Assert.AreEqual("base", aboutLink.GetString("plugin"));
+            var providers = runtime.Page("base", "model-group", "").GetArray("items").Single(item => item.GetString("key") == "providers");
+            Assert.AreEqual("minirp://hooks/minirp.app/providers", SkillUrlValue.Read(providers!["url"], "hook"));
+            Assert.ThrowsExactly<ArgumentException>(() => PluginActions.Parse("minirp://app/providers"));
+            Assert.AreEqual(EngineCommand.Lane.Workspace, new EngineCommand(new() { ["op"] = "interaction_open" }).DispatchLane(false));
+            Assert.IsFalse(emitted.Any(item => item.GetString("kind") == "plugin_action"));
+            runtime.OpenSettingLink("base", "providers", new());
+            Assert.IsTrue(JsonNode.DeepEquals(providers["url"], emitted.Single(item => item.GetString("kind") == "plugin_action")["url"]));
             var about = runtime.Page("base", "about", "");
-            Assert.AreEqual("minirp://assets/minirp.base/app-info", about.GetArray("items")[0].GetString("assetUrl"));
+            var appInfo = AssetUrlValue.Read(about.GetArray("items")[0]!["assetUrl"]);
+            Assert.AreEqual("minirp://assets/minirp.base/app-info", appInfo);
             var notices = about.GetArray("items").Single(item => item.GetString("key") == "notices");
             Assert.AreEqual("base", notices.GetString("plugin"));
             var page = runtime.Page("base", "notices", "");
@@ -99,7 +163,7 @@ public sealed class PluginUrlCompatibilityTests
             var component = runtime.Page("base", "license-sqlite", "");
             StringAssert.Contains(component.GetArray("items")[0].GetString("markdown"), "SQLite Is Public Domain");
             var project = runtime.Page("base", "license-minirp", "");
-            var link = project.GetArray("items").Single(item => item.GetString("key") == "project-license").GetString("assetUrl");
+            var link = AssetUrlValue.Read(project.GetArray("items").Single(item => item.GetString("key") == "project-license")!["assetUrl"]);
             Assert.AreEqual("minirp://assets/minirp.base/project-license", link);
 
             async Task<string> ReadLicense(string url)
@@ -115,7 +179,7 @@ public sealed class PluginUrlCompatibilityTests
                 finally { await runtime.CloseHostAsset(handle); }
             }
 
-            var info = await ReadLicense(about.GetArray("items")[0].GetString("assetUrl"));
+            var info = await ReadLicense(appInfo);
             StringAssert.Contains(info, "Link($ffmpegSource, \"https://github.com/RiversLee9312/MiniRP/releases/tag/v\" + $appVersion)");
             var fullText = string.Concat(runtime.Page("base", "license-telephoto", "").GetArray("items")
                 .Select(row => row.GetString("markdown")));

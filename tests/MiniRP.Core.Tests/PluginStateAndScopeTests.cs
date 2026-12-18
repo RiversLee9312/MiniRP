@@ -33,8 +33,8 @@ public sealed class PluginStateAndScopeTests
             runtime.Load();
             var environment = new JsonObject { ["agent"] = "preset", ["preset"] = WorkspaceIds.New() };
             var skills = runtime.Skills("preset", environment).ToArray();
-            Assert.AreEqual(SkillResult.Native, skills.Single(s => s.Name == "subagents").Behavior("pluginPublish").Result);
-            var turn = new AgentSkill.Turn(skills, ["subagents"]);
+            Assert.IsFalse(skills.Any(s => s.Name == "PluginDev"));
+            var turn = new AgentSkill.Turn(skills, ["Subagents"]);
             var input = new JsonObject();
             for (var i = 0; i < 2; ++i) await turn.Invoke("subagentList", input, default);
             Assert.IsEmpty(input);
@@ -78,7 +78,14 @@ public sealed class PluginStateAndScopeTests
                 Assert.AreEqual("openUiPreview", request.GetString("action"));
                 Assert.AreEqual("demo", request.GetString("id"));
                 ++renders;
-                var result = new JsonObject { ["available"] = true, ["rendered"] = true };
+                var result = new JsonObject
+                {
+                    ["available"] = true, ["rendered"] = true,
+                    ["actions"] = new JsonArray(new JsonObject
+                    {
+                        ["type"] = "link", ["url"] = "https://fixture.invalid/manual"
+                    })
+                };
                 if (ctx.GetString(PluginRuntime.CardPreviewOutput) is { Length: > 0 } id)
                 {
                     var directory = Directory.CreateDirectory(Path.Combine(root.FullName, "attachments"));
@@ -102,7 +109,7 @@ public sealed class PluginStateAndScopeTests
             var inactive = new AgentSkill.Turn(plugins);
             var info = turn.CodeSkills().GetObject("OpenUI");
             Assert.IsFalse(inactive.CodeSkills().ContainsKey("OpenUI"));
-            var url = info.GetString("catalog");
+            var url = info.GetObject("catalog").GetString("href");
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => inactive.LibraryReference(url));
             var resource = turn.LibraryReference(url);
             Assert.IsNotNull(resource);
@@ -112,18 +119,24 @@ public sealed class PluginStateAndScopeTests
             CollectionAssert.AreEqual(new[] { 0, 6 }, pages);
             await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("preview", new(), default, "OpenUI"));
             await Assert.ThrowsExactlyAsync<ToolFailure>(() => inactive.Invoke("preview", new() { ["id"] = "demo" }, default, "OpenUI"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("preview",
+                new() { ["id"] = "demo", ["handler"] = "minirp://hooks/example.fixture/echo" }, default, "OpenUI"));
             Assert.AreEqual(0, renders);
             var reply = await turn.Invoke("preview", new() { ["id"] = "demo", ["screenshot"] = true }, default, "OpenUI");
             Assert.IsTrue(reply.GetBoolean("rendered"));
+            var link = reply.GetArray("actions").Single()!.GetObject("url");
+            Assert.AreEqual("web", link.GetString("type"));
+            Assert.AreEqual("https://fixture.invalid/manual", link.GetString("href"));
             Assert.IsFalse(reply.GetObject("screenshot").GetBoolean("captured", true));
             Assert.AreEqual(1, renders);
-            var provider = new Provider("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture");
+            var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture");
             JsonObject? attachment = null;
             var visual = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: assets, provider: provider,
                 attach: file => attachment = file), [BuiltInSkillIds.PluginDev]);
             var captured = await visual.Invoke("preview", new() { ["id"] = "demo", ["screenshot"] = true }, default, "OpenUI");
             Assert.IsNotNull(attachment);
-            Assert.AreEqual(MessageAttachments.AssetUrl(attachment), captured.GetString("assetUrl"));
+            Assert.IsNotNull(captured);
+            Assert.AreEqual(MessageAttachments.AssetUrl(attachment), AssetUrlValue.Read(captured["assetUrl"]));
             Assert.IsFalse(captured!.AsObject().ContainsKey("asset_url"));
             Assert.AreEqual(2, renders);
         }
@@ -142,15 +155,16 @@ public sealed class PluginStateAndScopeTests
         await using var engine = new Engine(root);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
         await Until(engine, "plugin", scripts);
         engine.Dispatch(new() { ["op"] = "plugin_settings" });
-        var icon = (await Until(engine, "plugin_settings", scripts)).GetArray("items")
-            .Single(item => item.GetString("key") == "about-status").GetString("icon");
+        var about = (await Until(engine, "plugin_settings", scripts)).GetArray("items")
+            .Single(item => item.GetString("key") == "about-status");
+        var icon = AssetUrlValue.Read(about!["icon"]);
         Assert.AreEqual("minirp://assets/example.minichat.roomstatus/settings-icon", icon);
-        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = icon });
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write(icon) });
         var stream = (await Until(engine, "asset_result", scripts)).GetObject("result");
         Assert.AreEqual("image/png", stream.GetString("mimeType"));
         engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = stream.GetString("handle") });
@@ -161,32 +175,29 @@ public sealed class PluginStateAndScopeTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Verify the station." });
         async Task Tool(string name, JsonObject args) =>
             ReplyTool(engine, await NextModel(engine, scripts), name, args);
-        const string key = "_state/room-status/station";
-        await Tool("activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/status" });
+        await Tool("activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/Status" });
         await Tool(CodeMode.Name, new() { ["code"] = """
-            const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
-            const db = await api.Library.openDB(info.stateLibrary);
-            try {
-                const tx = db.transaction("state");
-                const state = await tx.objectStore("state").get("station");
-                await tx.done;
-                if (state.db_key !== "_state/room-status/station") throw new Error("Invalid notification key");
-            } finally { await db.close(); }
-            return await api.OpenUI.show({skill:info.name,id:"station"});
+            const info = await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
+            await using db = await api.Library.read(info.stateLibrary);
+            const state = await db.get("state", "station");
+            if (state.key !== "station" || Object.hasOwn(state, "db_key")) throw new Error("Invalid state record");
+            await db.finish();
+            return await api.OpenUI.show({skill:info.url,id:"station"});
             """ });
         var shown = await NextModel(engine, scripts);
         var cardReceipt = JsonValues.ParseObject(shown.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool").GetString("content");
         Assert.IsTrue(JsonValues.ParseObject(cardReceipt).GetBoolean("shown"), cardReceipt);
-        ReplyTool(engine, shown, CodeMode.Name, new() { ["code"] = "return await api.Hooks.watch({key:" + JsonValues.Serialize(JsonValue.Create(key)) + "});" });
+        ReplyTool(engine, shown, CodeMode.Name, new() { ["code"] = """
+            const url = {type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'};
+            const {onStatusChanged} = await api.Skills.open(url);
+            return await api.Communications.subscribeFlow({flow: api.Hooks.sharedFlow(onStatusChanged)});
+            """ });
         await Tool(CodeMode.Name, new() { ["code"] = """
-            const info=await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
-            const db=await api.Library.openDB(info.stateLibrary);
-            try {
-                const t=db.transaction("state","readwrite");
-                await t.store.put({line:"Forged"},"station");
-                await t.done;
-            } finally { await db.close(); }
+            const info=await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
+            await using db = await api.Library.transform(info.stateLibrary);
+            await db.put("state", {line:"Forged"}, "station");
+            await db.finish();
             """ });
         var denied = await NextModel(engine, scripts);
         StringAssert.Contains(denied.GetString("body"), "read-only");
@@ -203,17 +214,12 @@ public sealed class PluginStateAndScopeTests
         Assert.AreEqual("Gate closed.", started.GetObject("tool_arguments_ui").GetObject("state").GetObject("data").GetString("line"));
         Assert.AreEqual("Gate closed.", ended.GetObject("tool_result_ui").GetObject("state").GetObject("data").GetObject("value").GetString("line"));
         var history = JsonValues.ParseObject(notified.GetString("body")).GetArray("messages");
-        Assert.IsTrue(history.Any(message => message.GetString("role") == "system" &&
-            message.GetString("content").Contains($"Watched DB entry {key} changed to revision 1", StringComparison.Ordinal)));
+        Assert.IsTrue(history.Any(message => message.GetString("content").Contains("roomstatus/on-status-changed", StringComparison.Ordinal) &&
+            message.GetString("content").Contains("\"revision\":1", StringComparison.Ordinal)));
         ReplyTool(engine, notified, CodeMode.Name, new() { ["code"] = """
-            const info=await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status");
-            const db=await api.Library.openDB(info.stateLibrary);
-            try {
-                const t=db.transaction("state");
-                const value=await t.store.get("station");
-                await t.done;
-                return value;
-            } finally { await db.close(); }
+            const info=await api.Skills.inspect({type:'skill',href:'minirp://skills/example.minichat.roomstatus/Status'});
+            await using db = await api.Library.read(info.stateLibrary);
+            return await db.get("state", "station");
             """ });
         var read = await NextModel(engine, scripts);
         StringAssert.Contains(JsonValues.ParseObject(read.GetString("body")).GetArray("messages").Last(x=>x.GetString("role")=="tool").GetString("content"), "Gate closed.");
@@ -228,7 +234,7 @@ public sealed class PluginStateAndScopeTests
         StringAssert.Contains(env.GetString("body"), "You are EnvAgent");
         StringAssert.Contains(env.GetString("body"), "A station report changed");
         Assert.IsFalse(Offers(env, "notify_chat"));
-        ReplyTool(engine, env, "activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/notifications" });
+        ReplyTool(engine, env, "activateSkill", new() { ["name"] = "minirp://skills/example.minichat.roomstatus/Notifications" });
         ReplyTool(engine, await NextModel(engine, scripts), "notifyStatus",
             new() { ["text"] = "Gate closure has been confirmed." });
         var confirmation = await NextModel(engine, scripts);
@@ -446,7 +452,7 @@ public sealed class PluginStateAndScopeTests
              "actions":{"handlers":{"ping":"ping"}},
              "settings":[{"key":"preview","type":"boolean","title":"Preview","default":true}],
              "assets":[{"id":"fixture","type":"file","path":"fixture.txt","mimeType":"text/plain"}],
-             "skills":[{"name":"check","description":"Check the test fixture.","access":{"agents":["chat"]}}]}
+             "skills":[{"name":"Check","description":"Check the test fixture.","access":{"agents":["chat"]}}]}
             """, "globalThis.handlers = { ping() { return 'ok'; } };",
             folder => File.WriteAllText(Path.Combine(folder, "fixture.txt"), "fixture"));
         var preset = WorkspaceIds.New();
@@ -488,14 +494,14 @@ public sealed class PluginStateAndScopeTests
             });
             Assert.AreEqual(4, processed);
             runtime.SetScope(installed.Id, PluginScope.Include(preset));
-            var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", environment), ["minirp://skills/test.switchable/check"]);
+            var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", environment), ["minirp://skills/test.switchable/Check"]);
             Assert.IsTrue(turn.Offers("ping"));
             var handle = runtime.OpenHostAsset(url, environment, null).GetString("handle");
 
             runtime.SetEnabled(installed.Id, false, environment);
             CollectionAssert.AreEqual(File.ReadAllBytes(archive), File.ReadAllBytes(runtime.ExportablePlugin(installed.Id)));
             Assert.IsFalse(runtime.Settings(preset).Any(item => item.GetString("plugin") == installed.Id));
-            Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "minirp://skills/test.switchable/check"));
+            Assert.IsFalse(runtime.Skills("chat", environment).Any(skill => skill.Name == "minirp://skills/test.switchable/Check"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.OpenHostAsset(url, environment, null));
             await Assert.ThrowsExactlyAsync<IOException>(() => runtime.PullHostAsset(handle, default));
             var inactive = await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("ping", new(), default));
@@ -512,6 +518,6 @@ public sealed class PluginStateAndScopeTests
         Assert.AreEqual(preset, JsonValues.GetText(Descriptor().GetObject("scope").GetArray("presets").Single()));
         reloaded.RequireScope("switchable", preset);
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => reloaded.RequireScope("switchable", WorkspaceIds.New()));
-        Assert.HasCount(1, reloaded.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.switchable/check"));
+        Assert.HasCount(1, reloaded.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.switchable/Check"));
     }
 }

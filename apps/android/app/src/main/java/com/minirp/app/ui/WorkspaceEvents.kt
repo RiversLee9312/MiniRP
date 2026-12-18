@@ -22,7 +22,7 @@ internal class WorkspaceEvents(
     private val room = WorkspaceRoomEvents(mutableState)
 
     val actions =
-        Channel<String>(Channel.BUFFERED)
+        Channel<PluginSettingUrl>(Channel.BUFFERED)
     val copilotFocus = Channel<String>(Channel.CONFLATED)
     val roomBranches = Channel<RoomBranch>(Channel.BUFFERED)
     val playerMessages = Channel<String>(Channel.BUFFERED)
@@ -117,7 +117,7 @@ internal class WorkspaceEvents(
                 presetEditor.showHome(event)
                 presetEditor.restorePresetEditor(preset)
             }
-            "plugin_action" -> actions.trySend(event.getString("url"))
+            "plugin_action" -> PluginSettingUrl.read(event.optJSONObject("url"), "hook")?.let { actions.trySend(it) }
             "plugin_settings" ->
                 mutableState.update {
                     if (event.optString("preset") != it.preset) return@update it

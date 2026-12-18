@@ -1,5 +1,9 @@
 # 运行时、清单与事件
 
+在插件 Action 和 Code Mode 中，Promise 只在一次 Execution 内等待和结算。宿主持有 `AbortController`，通过只读的 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。常规 Action 返回 `Promise<Result>`。进度 Action 以 `async *` 实现，在服务接口声明 `AsyncIterable<Progress>`，宿主按需拉取并逐项校验。生命周期从标准 Hooks Skill 的只读 `onXxx` 字段发布，本包回调使用 `{handler}` 绑定。
+
+清单和 API 的结构化 URL 使用 `{type, href}`，优先保留 API 返回的 URL 对象。SDK 的 `parseURL(text, type)` 校验文本 URL。聊天内容、Markdown 链接和命令文字仍是文本，宿主另外核对资源访问权限。打包器在签名清单写入 `skillContractVersion: 2`。
+
 ## 生命周期与执行
 
 内置的 `base` 插件随 MiniRP 发布，提供应用设置、预设创建引导和开源许可证页。
@@ -38,7 +42,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | 宿主契约版本，当前为 `2`。 |
 | `entry` | ZIP 内的 UTF-8 入口路径。`.js` 是单脚本，最大 2 MiB。`.mjs` 是 ES 模块入口，包内 `.js` 和 `.mjs` 文件合计至多 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | 使用 HTTP 时列出精确 HTTP(S) origin，例如 `https://example.com`。路径、通配符和自动重定向不参与授权。 |
+| `network` | 使用 HTTP 时列出精确 HTTP(S) origin，例如 `{type:"web", href:"https://example.com/"}`。路径、通配符和自动重定向不参与授权。 |
 | `actions` | `services` 注册 Skill 的类型化服务，`subscriptions` 将 Hook 订阅地址映射到本包 Action 的 `{service, method}` 对象。旧清单的 `handlers` 和 `events` 分别描述处理器绑定和事件源。 |
 | `hooks` | 旧清单的宿主事件处理器绑定。消费 Skill 的值流请使用服务 Stub 上的字段。 |
 | `roomLoading` | 可选。声明群像角色的准备进度上限。 |
@@ -141,31 +145,34 @@ globalThis.handlers = {
 
 | 名称 | 触发时机和主要载荷 |
 | --- | --- |
-| `app.ready` | 插件加载完成。无聊天上下文。 |
-| `plugin.enabled` | 启用的包成功安装、更新，或用户重新启用本包。 |
-| `plugin.command` | 用户在 Android 或桌面 WebUI 的插件详情中点按「运行」。 |
-| `chat.loaded` | 打开普通聊天或群像 Room 中的一条 Chat。群像提供 `room`、`chat` 和 `preset`。 |
-| `room.loaded` | 群像 Room 已准备完成并可进入各场景。提供 `room`、`preset`、`chats` 和 `config`。 |
-| `chat.changed` | 打开首页或切换预设，`preset`、`config`。 |
-| `chat.title` | 标题生成或更新，`id`、`name`。 |
-| `room.title` | 群像 Room 的标题生成或更新，`id`、`preset`、`name`。 |
-| `library.changed` | 会话或预设目录变化，可能有 `preset`。 |
-| `preset.changed` | 当前预设配置变更，`config`。 |
-| `preset.created` | 预设建档后。事件环境带新预设 ID。拥有 `harness.read` 时还可读取 `preset` 和 `title`。 |
-| `message.user` | 用户消息已写入，`agent`、`block`、`text`，可附检查点或附件。 |
-| `message.system` | 系统消息已写入，`agent`、`block`、`text`。 |
-| `message.completed` | 智能体完成回复，`agent`、`text`。 |
-| `turn.started` | 开始一次模型请求，`agent`、`block`。 |
-| `turn.delta` | 流式正文增量，`block`、`text`。 |
-| `turn.finished` | 模型请求结束，`agent`、`block`、`interrupted`。 |
-| `turn.cancelled` | 工作区操作取消，可含 `request`。 |
-| `tool.started` | 工具执行开始，`agent`、`block`、`name`（事件名覆盖原字段）、`arguments`。 |
-| `tool.finished` | 工具结束，`agent`、`block`、`text`。 |
-| `context.compacted` | 智能体历史完成压缩。 |
-| `world.changed` | Room 世界状态已保存，`calendar` 为 `{mode,date}`。由 Harness 日期写入触发时，`request` 与排队结果对应。 |
-| `settings.changed` | 本包设置保存，`key`、`value`。 |
+| `onAppReady` | 插件加载完成。无聊天上下文。 |
+| `onPluginEnabled` | 启用的包成功安装、更新，或用户重新启用本包。 |
+| `onPluginCommand` | 用户在 Android 或桌面 WebUI 的插件详情中点按「运行」。 |
+| `onChatLoaded` | 打开普通聊天或群像 Room 中的一条 Chat。群像提供 `room`、`chat` 和 `preset`。 |
+| `onRoomLoaded` | 群像 Room 已准备完成并可进入各场景。提供 `room`、`preset`、`chats` 和 `config`。 |
+| `onChatChanged` | 打开首页或切换预设，`preset`、`config`。 |
+| `onChatTitle` | 标题生成或更新，`id`、`name`。 |
+| `onRoomTitle` | 群像 Room 的标题生成或更新，`id`、`preset`、`name`。 |
+| `onLibraryChanged` | 会话或预设目录变化，可能有 `preset`。 |
+| `onPresetChanged` | 当前预设配置变更，`config`。 |
+| `onPresetCreated` | 预设建档后。事件环境带新预设 ID。拥有 `harness.read` 时还可读取 `preset` 和 `title`。 |
+| `onMessageUser` | 用户消息已写入，`agent`、`block`、`text`，可附检查点或附件。 |
+| `onMessageSystem` | 系统消息已写入，`agent`、`block`、`text`。 |
+| `onMessageCompleted` | 智能体完成回复，`agent`、`text`。 |
+| `onTurnStarted` | 开始一次模型请求，`agent`、`block`。 |
+| `onTurnDelta` | 流式正文增量，`block`、`text`。 |
+| `onTurnFinished` | 模型请求结束，`agent`、`block`、`interrupted`。 |
+| `onTurnCancelled` | 工作区操作取消，可含 `request`。 |
+| `onToolStarted` | 工具执行开始，`agent`、`block`、`name`（事件名覆盖原字段）、`arguments`。 |
+| `onToolFinished` | 工具结束，`agent`、`block`、`text`。 |
+| `onContextCompacted` | 智能体历史完成压缩。 |
+| `onWorldChanged` | Room 世界状态已保存，`calendar` 为 `{mode,date}`。由 Harness 日期写入触发时，`request` 与排队结果对应。 |
+| `onSkillActivated` | 模型首次通过 `activateSkill` 显式激活 Skill；获准 `harness.read` 时，载荷包含 `agent` 和类型为 SkillURL 的 `skill`。 |
+| `onSettingsChanged` | 本包设置保存，`key`、`value`。 |
 
-附件处理、技能激活和动态资源通过各自的声明投递，名称分别为 `attachment.process`、`skill.activated`、`asset.requested`。
+模型回合与工具生命周期，以及 Skill 激活，均通过标准 `Hooks` 发布。默认激活与从会话恢复的激活不会重复产生 `onSkillActivated`。若 OpenUI 已因卡片默认活跃，首次显式激活其流式模式也会触发该 Hook。
+
+附件处理和动态资源通过各自的本包回调声明投递，事件名称为 `attachment.process` 和 `asset.requested`。
 
 可监听 Asset 的 `asset.changed` 通过 Actions 订阅路由投递。参见 [监听 Asset 变更](actions-assets.md#监听-asset-变更)。
 

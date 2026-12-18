@@ -135,6 +135,7 @@ public sealed partial class Engine
         presets = null;
         presetConversation = null;
         Workspace = next;
+        if (preset.Length > 0) (await catalog).MarkRetryOpened("", preset);
         ensemble = null;
         activeEnsembleChat = "";
         if (notify) EmitHome();
@@ -197,7 +198,8 @@ public sealed partial class Engine
         if (!File.Exists(database)) return;
         using (var db = MemoryDb.ReadOnly(database))
             if (!db.HasEntriesTable() || !AgentSession.HasPendingSteers(db) &&
-                !db.Query("SELECT 1 FROM entries WHERE key GLOB ? LIMIT 1", AgentRun.ExternalPrefix + "*").Any()) return;
+                !db.Query("SELECT 1 FROM entries WHERE key GLOB ? LIMIT 1",
+                    AgentHookJournal.Subscriptions + "*").Any()) return;
 
         EnsurePresetSession();
         var session = sessions["preset"];

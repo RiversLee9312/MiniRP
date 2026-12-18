@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Namnlös förinställning",
-  "branch_title": "Gren · %1$s",
+  "branch_title": "Gren av %1$s",
   "chat_search_failed": "Det gick inte att söka i chattarna.",
   "import_room": "Importera chatt",
   "import_room_detail": "Ett chattarkiv innehåller ett rum eller en konversation och dess data.",

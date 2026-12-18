@@ -395,7 +395,7 @@ public sealed class RunRecoveryTests
                 port!.Reply(new() { ["id"] = item.GetString("id"), ["done"] = true,
                     ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"Finished.\"}}]}\n\n" });
             });
-            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             using (var before = TestAgentSession.Open("preset", path, model, _ => { }))
             {
@@ -437,7 +437,7 @@ public sealed class RunRecoveryTests
                     ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"Durable final.\"}}]}\n\n" });
             });
             var model = new ModelClient(port,
-                () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+                () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var plan = new JsonObject { ["id"] = WorkspaceIds.New(), ["reply"] = WorkspaceIds.New() };
             using (var before = TestAgentSession.Open("preset", path, model, _ => { }))
@@ -698,7 +698,7 @@ public sealed class RunRecoveryTests
         var directory = Directory.CreateTempSubdirectory();
         try
         {
-            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             using var session = TestAgentSession.Open("preset", Path.Combine(directory.FullName, "session.sqlite"), model, _ => { });
             InteractiveRun Plan(string text) => InteractiveRun.Create(session, text, text, "user", new(), false, true, null);
             var first = Plan("first");
@@ -732,7 +732,7 @@ public sealed class RunRecoveryTests
                 db.WriteInternal((InteractiveRun.Pending, """{"id":"active"}"""),
                     (stages + "active", "{}"), (stages + "abandoned", edit), ("_inbox/accepted", "1"));
             }
-            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             for (var i = 0; i < 2; i++)
             {
                 using var session = TestAgentSession.Open("preset", path, model, _ => { });
@@ -829,7 +829,7 @@ public sealed class RunRecoveryTests
         stream.Read(JsonValues.ParseObject(frame));
         stream.Read(new() { ["usage"] = new JsonObject() });
         Assert.IsFalse(stream.Finish().ContainsKey("finish_reason"));
-        var metrics = new ModelRequestMetrics(new Provider("fixture", "Fixture", protocol, "https://fixture.invalid", "", "demo"), 1);
+        var metrics = new ModelRequestMetrics(new Provider("fixture", "Fixture", protocol, ProviderEndpoint.Parse("https://fixture.invalid")!, "", "demo"), 1);
         metrics.EndRequest(stream.FinishReason);
         Assert.AreEqual(expected, metrics.Describe("completed").GetString("finish_reason"));
     }
@@ -846,7 +846,7 @@ public sealed class RunRecoveryTests
     private static void Configure(Engine engine) => engine.Dispatch(new()
     {
         ["op"] = "configure",
-        ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["protocol"] = "openai", ["model"] = "fixture" }
+        ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["protocol"] = "openai", ["model"] = "fixture" }
     });
 
     private static void Reply(Engine engine, JsonObject request, JsonObject delta, bool done)

@@ -161,29 +161,25 @@ public sealed class LibraryCursorTests
                     const root = await Storage.getContainer("plugin");
                     const file = await fs.getFile(root, "lifetime.library", {create:true});
                     const url = await fs.open(file, ["read", "write"]);
-                    const db = await Library.openDB(url, 1, { upgrade:tx => tx.createObjectStore("records")});
-                    if (event.write) {
-                        const tx = db.transaction("records", "readwrite");
-                        await tx.store.put("persisted", "key");
-                        throw new Error("Fixture handler failure");
-                    }
-                    const tx = db.transaction("records");
-                    const value = await tx.store.get("key");
-                    await tx.done;
-                    let inactive = false;
-                    try { await tx.store.get("key"); } catch { inactive = true; }
-                    if (!inactive) throw new Error("Completed transaction accepted an operation.");
-                    let callbackRejected = false;
-                    try { db.transaction("records", "readonly", () => {}); } catch { callbackRejected = true; }
-                    if (!callbackRejected) throw new Error("Legacy callback accepted.");
-                    const idle = db.transaction("records");
-                    await idle.store.get("key");
-                    await fs.stat(file);
-                    await idle.done;
-                    try { await idle.store.get("key"); throw new Error("Idle transaction stayed active."); }
-                    catch (error) { if (error.message === "Idle transaction stayed active.") throw error; }
-                    await db.close(); await fs.close(url);
-                    return value;
+                    try {
+                        if (event.write) {
+                            await using edit = await Library.transform(url);
+                            if (edit.version === 0) await (await edit.upgrade(1)).createStore("records");
+                            await edit.put("records", "persisted", "key");
+                            await edit.finish();
+                            throw new Error("Fixture handler failure");
+                        }
+                        await using read = await Library.read(url);
+                        const store = read.store("records");
+                        const value = await store.get("key");
+                        await fs.stat(file);
+                        if (await store.get("key") !== value) throw new Error("Read scope changed while awaiting a host action.");
+                        await read.finish();
+                        let inactive = false;
+                        try { await store.get("key"); } catch { inactive = true; }
+                        if (!inactive || Library.openDB !== undefined) throw new Error("The obsolete Library connection API is available.");
+                        return value;
+                    } finally { await fs.close(url); }
                 }};
                 """);
             using var scripts = new PluginScripts();
@@ -214,14 +210,13 @@ public sealed class LibraryCursorTests
                     const root = await Storage.getContainer("plugin");
                     const file = await fs.getFile(root, "cursor.library", {create:true});
                     const url = await fs.open(file, ["read", "write"]);
-                    const db = await Library.openDB(url, 1, { async upgrade(tx) {
-                        const store = await tx.createObjectStore("records", {keyPath:"id"});
-                        await store.createIndex("group", "group");
-                    }});
                     const check = (condition, name) => { if (!condition) throw new Error(name); };
                     {
-                        const tx = db.transaction("records", "readwrite");
-                        const store = tx.objectStore("records");
+                        await using db = await Library.transform(url);
+                        const schema = await db.upgrade(1);
+                        await schema.createStore("records", {keyPath:"id"});
+                        await schema.createIndex("records", "group", "group");
+                        const store = db.store("records");
                         for (let i = 0; i < 300; i++) await store.put({id:i, group:Math.floor(i / 150), value:i});
                         let visited = [];
                         for await (const row of store.openCursor()) { visited.push(row.primaryKey); await store.delete(row.primaryKey); }
@@ -283,16 +278,15 @@ public sealed class LibraryCursorTests
                         const reverseCompound = [];
                         for await (const row of store.index("group").openCursor({only:[1]}, "prev")) reverseCompound.push(row.primaryKey[1]);
                         check(reverseCompound.length === 100 && reverseCompound.every((key, i) => key === 99-i), "compound reverse duplicates");
-                        await tx.done;
+                        await db.finish();
                     }
                     {
-                        const tx = db.transaction("records", "readwrite");
+                        await using db = await Library.transform(url);
                         let invalidKey = false;
-                        try { await tx.store.put({id:null, group:0}); } catch { invalidKey = true; }
-                        try { await tx.done; } catch {}
+                        try { await db.put("records", {id:null, group:0}); } catch { invalidKey = true; }
                         check(invalidKey, "null primary key rejected");
                     }
-                    await db.close(); await fs.close(url);
+                    await fs.close(url);
                     return true;
                 }};
                 """);

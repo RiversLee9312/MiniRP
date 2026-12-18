@@ -46,7 +46,9 @@ Antes de firmar un complemento de un escenario, escriba `presetId` en `manifest.
 
 ## Depurar y publicar
 
-Tras activar `plugin-dev`, PluginAgent usa `await (await api.Skills.open("plugin-dev")).pluginDebug({})` para firmar, verificar y cargar el borrador. Para probar un controlador interno, indica la URL Hook del borrador como `handler` y pasa en `event` los campos que necesita. El evento predeterminado es `actions.invoke`. `result` contiene el resultado de la invocación directa. Para probar un servicio, llama a su Stub desde un plugin autorizado o activa el Skill como agente con un rol compatible y llámalo en Code Mode. Consulta el [primer borrador](getting-started.md#topic-2).
+Tras activar `PluginDev`, PluginAgent usa `await (await api.Skills.open("PluginDev")).pluginDebug({})` para firmar, verificar y cargar el borrador. Para probar un controlador interno, indica la URL Hook del borrador como `handler` y pasa en `event` los campos que necesita. El evento predeterminado es `actions.invoke`. `result` contiene el resultado de la invocación directa. Para probar un servicio, llama a su Stub desde un plugin autorizado o activa el Skill como agente con un rol compatible y llámalo en Code Mode. Consulta el [primer borrador](getting-started.md#topic-2).
+
+El parámetro opcional `handler` de una invocación de depuración es una HookURL de un controlador declarado en el mismo paquete. Usa `parseURL("minirp://hooks/<owner>/<handler>", "hook")` con el nombre de paquete y el ID reales, o reutiliza el objeto HookURL correspondiente ya obtenido. El host establece `event.url` del evento de depuración como objeto HookURL.
 
 La depuración ordinaria de un borrador proporciona `preset` y el `session` de esa llamada. Da acceso a ajustes y bases aislados y a los recursos y Actions del proyecto. Para tarjetas con estado `chat` o `room`, use una llamada `api.OpenUI.preview` con `handler` para inicializar datos antes de renderizar. Las funciones que necesitan red real, selector de archivos, modelo, Harness u otro complemento deben verificarse tras instalar desde su punto de entrada.
 

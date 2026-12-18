@@ -24,7 +24,7 @@ public sealed class PluginRpcTests
             const string contract = "identity(input: {tag: string}): Promise<string>";
             runtime.Install(PackService(root.FullName, "target", signer, contract, "identity", """
                 {"id":"target","name":"Target","packageName":"test.target","groupId":"test.team","apiVersion":2,"entry":"index.js",
-                 "actions":{"handlers":{}},"skills":[{"name":"fixture","description":"Identify the immediate caller.",
+                 "actions":{"handlers":{}},"skills":[{"name":"Fixture","description":"Identify the immediate caller.",
                  "access":{"visibility":"protected","plugins":["*"]}}]}
                 """, """
                 globalThis.handlers = { async identity(event, api) {
@@ -40,13 +40,13 @@ public sealed class PluginRpcTests
                 runtime.Install(PackService(root.FullName, relay, signer, contract, "identity", $$$"""
                     {"id":"{{{relay}}}","name":"Relay","packageName":"test.{{{relay}}}","groupId":"{{{group}}}",
                      "apiVersion":2,"entry":"index.js","actions":{"handlers":{}},
-                     "skills":[{"name":"fixture","description":"Relay.","access":{"plugins":["public"]}}]}
+                     "skills":[{"name":"Fixture","description":"Relay.","access":{"plugins":["public"]}}]}
                     """, """
                     globalThis.handlers = { async identity(event, api) {
                         const caller = await api.Harness.getCaller();
                         if (caller.name !== "test.entry") throw new Error("Expected entry");
-                        const service = "minirp://actions/test.target/fixture";
-                        const listed = (await api.Skills.list()).some(s => s.service === service);
+                        const service = parseURL("minirp://actions/test.target/fixture", "action");
+                        const listed = (await api.Skills.list()).some(s => s.service?.href === service.href);
                         try {
                             const id = await api.Actions.stub(service).identity(event.arguments);
                             const expected = api.Harness.selfUUID + ":" + api.Harness.execution;
@@ -64,7 +64,7 @@ public sealed class PluginRpcTests
                 """, """
                 globalThis.handlers = { async read(_, api) {
                     const values = await Promise.all(["outside","member"].map(name =>
-                        api.Actions.stub("minirp://actions/test." + name + "/fixture").identity({tag:name})));
+                        api.Actions.stub(parseURL("minirp://actions/test." + name + "/fixture", "action")).identity({tag:name})));
                     return api.Text.encode(values.join(","));
                 }};
                 """), false);
@@ -105,13 +105,13 @@ public sealed class PluginRpcTests
             });
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException())
             {
-                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = "https://fixture.invalid/v1" })
+                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = WebUrl.Parse("https://fixture.invalid/v1")!.ToJson() })
             };
             runtime.Load();
             runtime.Install(PackService(root.FullName, "target", signer, "echo(input: {tag: string}): Promise<string>", "echo", """
                 {"id":"target","name":"Target","packageName":"test.target","apiVersion":2,"entry":"index.js",
                  "permissions":["model"],"actions":{"handlers":{}},
-                 "skills":[{"name":"fixture","description":"Wait for a result.","access":{"plugins":["public"]}}]}
+                 "skills":[{"name":"Fixture","description":"Wait for a result.","access":{"plugins":["public"]}}]}
                 """, """
                 globalThis.handlers = { async echo(event, api) {
                     await api.Library.embed(event.arguments.tag);
@@ -132,7 +132,7 @@ public sealed class PluginRpcTests
                            "handler":"minirp://hooks/test.{{{id}}}/read"}]}
                         """, $$$"""
                         globalThis.handlers = {async read(_, api) {
-                            const target = api.Actions.stub("minirp://actions/test.target/fixture");
+                            const target = api.Actions.stub(parseURL("minirp://actions/test.target/fixture", "action"));
                             return api.Text.encode(await target.echo({tag:"{{{id}}}"}));
                         }};
                         """), false);
@@ -209,7 +209,7 @@ public sealed class PluginRpcTests
             });
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException())
             {
-                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = "https://fixture.invalid/v1" })
+                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = WebUrl.Parse("https://fixture.invalid/v1")!.ToJson() })
             };
             runtime.Load();
             var package = runtime.Install(Pack(root.FullName, "scoped", signer, """
@@ -252,7 +252,7 @@ public sealed class PluginRpcTests
             {
                 if (Script(port!, scripts, item) || item.GetString("kind") == "cancel_io") return;
                 Assert.AreEqual("http_request", item.GetString("kind"));
-                Assert.AreEqual("https://fixture.invalid/v1/embeddings", item.GetString("url"));
+                Assert.AreEqual("https://fixture.invalid/v1/embeddings", SkillUrlValue.Read(item["url"], "web"));
                 Assert.AreEqual("fixture", JsonValues.ParseObject(item.GetString("body")).GetString("input"));
                 requests++;
                 port!.Reply(new() { ["id"] = item.GetString("id"), ["done"] = true,
@@ -260,28 +260,46 @@ public sealed class PluginRpcTests
             });
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException())
             {
-                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = "https://fixture.invalid/v1" })
+                EmbeddingProvider = () => Provider.From(new() { ["model"] = "vectors", ["url"] = WebUrl.Parse("https://fixture.invalid/v1")!.ToJson() })
             };
             runtime.Load();
-            foreach (var (id, permissions, expected) in new[] { ("denied", "[]", "absent"), ("allowed", "[\"model\"]", "[1,0]") })
+            foreach (var (id, permissions, expected) in new[] { ("denied", "[]", "absent"), ("allowed", "[\"model\"]", "[[1,0],[1,0]]") })
             {
                 var package = runtime.Install(Pack(root.FullName, id, signer, $$$"""
                     {"name":"Client","id":"{{{id}}}","packageName":"test.{{{id}}}","apiVersion":2,"entry":"index.js",
                      "permissions":{{{permissions}}},"actions":{"handlers":{"read":"read"}},
                      "assets":[{"id":"out","type":"dynamic","mimeType":"text/plain","accessibility":"public",
-                       "handler":"minirp://hooks/test.{{{id}}}/read"}]}
+                       "handler":"minirp://hooks/test.{{{id}}}/read"},
+                       {"id":"sample","type":"file","mimeType":"text/plain","accessibility":"private","path":"sample.txt"},
+                       {"id":"picture","type":"file","mimeType":"image/png","accessibility":"private","path":"picture.png"}]}
                     """, """
                     globalThis.handlers = {async read(_, api) {
-                        return api.Text.encode(api.Library.embed ? JSON.stringify(await api.Library.embed("fixture")) : "absent");
+                        if (!api.Library.embed) return api.Text.encode("absent");
+                        const sample = api.Assets.url("sample");
+                        const picture = api.Assets.url("picture");
+                        const results = [await api.Library.embed("fixture"), await api.Library.embed(sample, "text")];
+                        for (const [input, modality] of [
+                            [sample, undefined], [sample, "image"], [picture, "image"],
+                            [{type:"asset",href:"minirp://assets/test.denied/sample"}, "text"]
+                        ]) {
+                            let denied = false;
+                            try { await api.Library.embed(input, modality); } catch { denied = true; }
+                            if (!denied) throw new Error("Accepted an unsupported or unauthorized embedding input.");
+                        }
+                        return api.Text.encode(JSON.stringify(results));
                     }};
-                    """), false);
+                    """, dir =>
+                    {
+                        File.WriteAllText(Path.Combine(dir, "sample.txt"), "fixture");
+                        File.WriteAllBytes(Path.Combine(dir, "picture.png"), [0x89, 0x50, 0x4e, 0x47]);
+                    }), false);
                 var asset = runtime.OpenAgentAsset($"minirp://assets/test.{id}/out", package.PackageName, package.Signer,
                     new() { ["preset"] = WorkspaceIds.New() });
                 await using var stream = new AssetStream(asset, default);
                 using var reader = new StreamReader(stream);
                 Assert.AreEqual(expected, await reader.ReadToEndAsync());
             }
-            Assert.AreEqual(1, requests);
+            Assert.AreEqual(2, requests);
         }
         finally { root.Delete(true); }
     }
@@ -296,7 +314,7 @@ public sealed class PluginRpcTests
             var error = Assert.ThrowsExactly<InvalidDataException>(() => Pack(root.FullName, "legacy", signer, """
                 {"id":"legacy","name":"Legacy","packageName":"test.legacy","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"read":"read"}},
-                 "skills":[{"name":"reports","description":"Read reports.","agents":["chat"],
+                 "skills":[{"name":"Reports","description":"Read reports.","agents":["chat"],
                    "tools":[{"name":"read","description":"Read.","parameters":{"type":"object"},
                    "handler":"minirp://hooks/test.legacy/read"}]}]}
                 """, "globalThis.handlers = {read(){}};"));
@@ -346,12 +364,12 @@ public sealed class PluginRpcTests
             runtime.Load();
             var source = runtime.Install(Pack(root.FullName, "source", signer, """
                 {"name":"Source","id":"source","packageName":"test.source","apiVersion":2,"entry":"index.js",
-                 "actions":{"handlers":{"publish":"publish"},"events":["ready","internal"]},
+                 "actions":{"handlers":{"publish":"publish"}},
                  "assets":[{"id":"counts","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                     "handler":"minirp://hooks/test.source/publish"}]}
                 """, """
                 globalThis.handlers = {async publish(_,api) {
-                    const source = api.Hooks.source("minirp://actions/test.source/notices");
+                    const source = api.Hooks.source(parseURL("minirp://actions/test.source/notices", "action"));
                     if (source.internal || source.ready.next || source.ready.current) throw new Error("Unexpected source access");
                     await source.ready.emit({});
                     return api.Text.encode("sent");
@@ -364,7 +382,7 @@ public sealed class PluginRpcTests
                     {"name":"Subscriber","id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","apiVersion":2,"entry":"index.js",
                      "actions":{"handlers":{"status":"status"},"subscriptions":{
                        "minirp://actions/test.source/events/ready":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"receive"}}},
-                     "skills":[{"name":"receiver","description":"Count accepted events.","access":{"plugins":["same-signer"]}}],
+                     "skills":[{"name":"Receiver","description":"Count accepted events.","access":{"plugins":["same-signer"]}}],
                      "assets":[{"id":"status","type":"dynamic","mimeType":"text/plain","accessibility":"public",
                        "handler":"minirp://hooks/test.{{{{id}}}}/status"}]}
                     """, "let n = 0; globalThis.handlers = {receive(){n++},status(_,api){return api.Text.encode(String(n))}};"), false);
@@ -403,7 +421,7 @@ public sealed class PluginRpcTests
                 """, "globalThis.handlers = {announce(){}, local(){}};", path => ExportHook(path, "announce"));
             runtime.Install(target, false);
             var environment = new JsonObject { ["preset"] = WorkspaceIds.New() };
-            Assert.IsFalse(runtime.Skills("chat", environment).Any(s => s.Name == "minirp://skills/test.notifier/notices"));
+            Assert.IsFalse(runtime.Skills("chat", environment).Any(s => s.Name == "minirp://skills/test.notifier/Notices"));
             foreach (var (id, key) in new[] { ("peer", signer), ("outsider", other) })
             {
                 var archive = Pack(root.FullName, id, key, $$$"""
@@ -413,17 +431,22 @@ public sealed class PluginRpcTests
                          "handler":"minirp://hooks/test.{{{id}}}/read"}]}
                     """, """
                     globalThis.handlers = {async read(_,api) {
-                        const url = "minirp://skills/test.notifier/notices";
+                        const url = {type:"skill",href:"minirp://skills/test.notifier/Notices"};
                         const skills = await api.Skills.list();
-                        const lifecycle = skills.find(s => s.url === "minirp://skills/minirp.api/hooks");
-                        const guide = await api.Library.openDB(lifecycle.documentation);
-                        const tx = guide.transaction("methods");
-                        const event = await tx.store.get("event:chat-loaded"); await tx.done;
-                        await guide.close();
+                        const lifecycle = skills.find(s => s.url.href === "minirp://skills/minirp.api/Hooks");
+                        await using guide = await api.Library.read(lifecycle.documentation);
+                        const event = await guide.get("methods", "event:onChatLoaded"); await guide.finish();
                         if (event.event !== "chat.loaded" || lifecycle.exports !== undefined ||
-                            event.url !== "minirp://hooks/minirp.app/chat-loaded" || !event.description)
+                            event.url?.type !== "hook" || event.url.href !== "minirp://hooks/minirp.app/chat-loaded" || !event.description)
                             throw new Error("Missing lifecycle declaration");
-                        const visible = skills.some(s => s.url === url);
+                        const visible = skills.some(s => s.url.href === url.href);
+                        if (visible) {
+                            const skill = await api.Skills.inspect(url);
+                            await using reference = await api.Library.read(skill.documentation);
+                            const declaration = await reference.get("methods", "event:announce");
+                            if (declaration.url?.type !== "hook" || declaration.url.href !== skill.hooks.announce.url.href)
+                                throw new Error("The signed Hook guide differs from its reflected URL");
+                        }
                         let bound = false, direct = false, hidden = false;
                         try {
                             const client = await api.Skills.open(url);
@@ -431,7 +454,7 @@ public sealed class PluginRpcTests
                             hidden = !!client.local;
                         } catch {}
                         try {
-                            const stub = api.Actions.stub("minirp://actions/test.notifier/notices");
+                            const stub = api.Actions.stub(parseURL("minirp://actions/test.notifier/notices", "action"));
                             direct = typeof stub.announce.next === "function";
                         } catch {}
                         if (api.Hooks.invoke) throw new Error("A Hook cannot be invoked");
@@ -475,25 +498,23 @@ public sealed class PluginRpcTests
                 });
             var installed = runtime.Install(target, false);
             var environment = new JsonObject { ["preset"] = WorkspaceIds.New(), ["agent"] = "chat" };
-            const string id = "minirp://skills/test.notifier/notices";
+            const string id = "minirp://skills/test.notifier/Notices";
             Assert.IsFalse(runtime.Skills("env", environment).Any(s => s.Name == id));
             var inactive = new AgentSkill.Turn(runtime.Skills("chat", environment), []);
             Assert.IsFalse(inactive.CodeSkills().ContainsKey(id));
             var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", environment), [id]);
             Assert.IsFalse(turn.OffersCodeTool("hook:announce", id));
             var reply = await CodeMode.Run(port, """
-                const {service} = await api.Skills.inspect("minirp://skills/test.notifier/notices");
+                const info = await api.Skills.inspect({type:'skill',href:'minirp://skills/test.notifier/Notices'});
+                const {service} = info;
                 const notices = api.Actions.stub(service);
                 if (notices.local || typeof notices.announce !== "object") throw new Error("Invalid event");
-                return await api.Hooks.watch(notices.announce);
-                """, turn.CodeSkills(), (skill, method, args, _, _) =>
-                {
-                    Assert.AreEqual("Communications", skill);
-                    Assert.AreEqual("watch", method);
-                    return Task.FromResult<JsonNode?>(args.DeepClone());
-                }, default);
-            Assert.AreEqual("minirp://hooks/test.notifier/announce", reply.GetString("hook"));
-            var hook = reply.GetString("hook");
+                if (api.Hooks.watch || api.Hooks.unwatch) throw new Error("Obsolete subscription API was exposed");
+                if ((await api.Hooks.stateFlow(notices.announce).current()) !== undefined) throw new Error("Unexpected current value");
+                return info.hooks.announce.url;
+                """, turn.CodeSkills(), (_, _, _, _, _) => throw new AssertFailedException(), default, turn);
+            var hook = SkillUrlValue.Read(reply, "hook");
+            Assert.AreEqual("minirp://hooks/test.notifier/announce", hook);
             var preset = environment.GetString("preset");
             var settings = Path.Combine(root.FullName, "plugins", "data", installed.StorageKey, "settings.sqlite");
             using (var log = new MemoryDb(settings))
@@ -501,14 +522,32 @@ public sealed class PluginRpcTests
                 log.Execute("CREATE TABLE IF NOT EXISTS hook_events(seq INTEGER PRIMARY KEY,preset TEXT,url TEXT,payload TEXT,delivery TEXT)");
                 log.Execute("INSERT INTO hook_events(preset,url,payload,delivery) VALUES(?,?,?,?)", preset, hook, "{}", WorkspaceIds.New());
             }
-            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
+            var origin = FlowOrigin.For(installed, PluginActions.Parse(hook))!;
+            void Current(MemoryDb log) => log.Execute("""
+                INSERT OR REPLACE INTO hook_current(preset,url,contract,payload,delivery) VALUES(?,?,?,?,?)
+                """, preset, hook, origin.Contract, "{}", WorkspaceIds.New());
+            using (var log = new MemoryDb(settings))
+            {
+                log.Execute("CREATE TABLE IF NOT EXISTS hook_current(preset TEXT,url TEXT,contract TEXT,payload TEXT,delivery TEXT,PRIMARY KEY(preset,url))");
+                log.Execute("CREATE TABLE IF NOT EXISTS hook_subscribers(preset TEXT,url TEXT,session TEXT,PRIMARY KEY(preset,url,session))");
+                log.Execute("INSERT INTO hook_subscribers VALUES(?,?,?)", preset, hook, WorkspaceIds.New());
+                Current(log);
+            }
+            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
             void CheckIdle(bool active, bool expected, string? priorOwner = null, string grant = "")
             {
                 var path = Path.Combine(root.FullName, WorkspaceIds.New() + ".sqlite");
                 using (var db = new MemoryDb(path))
                     db.WriteInternal(("_context/instructions", new JsonObject { ["active"] = active ? new JsonArray(AgentSkill.Binding(id, priorOwner ?? installed.StorageKey)) : new() }.ToJsonString()),
-                        (AgentRun.ExternalPrefix + hook, new JsonObject { ["owner"] = installed.StorageKey, ["preset"] = preset, ["seq"] = "0", ["grant"] = grant }.ToJsonString()));
+                        (AgentHookJournal.Subscriptions + WorkspaceIds.New(), new JsonObject
+                        {
+                            ["version"] = 2, ["owner"] = installed.StorageKey, ["preset"] = preset, ["mode"] = "state",
+                            ["url"] = SkillUrlValue.Write(hook, "hook"), ["contract"] = origin.Contract,
+                            ["seq"] = "0", ["grant"] = grant
+                        }.ToJsonString()));
                 using var session = TestAgentSession.Open("chat", path, model, _ => { });
+                session.HookBus = runtime;
+                session.HookPreset = () => preset;
                 runtime.ReadAgentHooks(session, preset);
                 runtime.ReadAgentHooks(session, preset);
                 Assert.AreEqual(expected ? 1 : 0, session.PendingSteers().Count());
@@ -538,6 +577,7 @@ public sealed class PluginRpcTests
                 renewed = log.Query("SELECT grant_id FROM hook_revocations WHERE preset=?", preset).Single()["grant_id"];
                 Assert.IsTrue(WorkspaceIds.IsValid(renewed));
                 log.Execute("INSERT INTO hook_events(preset,url,payload,delivery) VALUES(?,?,?,?)", preset, hook, "{}", WorkspaceIds.New());
+                Current(log);
             }
             runtime.Load();
             CheckIdle(true, false);
@@ -567,7 +607,7 @@ public sealed class PluginRpcTests
                 {"name":"Report","packageName":"test.report","id":"report","apiVersion":2,"entry":"index.ts",
                 "actions":{"services":{"report":{"source":"index.ts","interface":"Reports"}}},
                 "assets":[{"type":"file","id":"docs","accessibility":"public","mimeType":"application/vnd.sqlite3","path":"docs.library"}],
-                "skills":[{"name":"reports","description":"Generate reports.",
+                "skills":[{"name":"Reports","description":"Generate reports.",
                     "service":"minirp://actions/test.report/report","documentation":"minirp://assets/test.report/docs"}]}
                 """);
             File.WriteAllBytes(Path.Combine(source, "docs.library"), LibraryDb.Document("documentation", new() { ["text"] = "Report" }));
@@ -581,7 +621,7 @@ public sealed class PluginRpcTests
                     wrong(): Promise<boolean>;
                     report(input: Source): Promise<Report>;
                     inspect(input: Report): Promise<Report>;
-                    /** Updated. */ readonly ready: AsyncIterable<number>;
+                    /** Updated. */ readonly ready: HookField<number>;
                 }
                 globalThis.services = {report: {
                     async echo(input: Request, api) {
@@ -598,9 +638,9 @@ public sealed class PluginRpcTests
                         if (caller.kind === "agent") {
                             if (api.library || api.assets || api.skills || api.harness || api.Library.open)
                                 throw new Error("Legacy API escaped into the Skill projection");
-                            const skill = await api.Skills.inspect("minirp://skills/minirp.api/Ripgrep");
+                            const skill = await api.Skills.inspect({type:'skill',href:'minirp://skills/minirp.api/Ripgrep'});
                             const search = await api.Skills.open(skill.url);
-                            const result = await search.search({asset:"minirp://assets/test.report/docs",
+                            const result = await search.search({asset:api.Assets.url("docs"),
                                 pattern:"Report", stores:["documentation"], pointers:["/text"]});
                             if (result.total !== 1 || result.matches[0].pointer !== "/text")
                                 throw new Error("Missing authorized Library result");
@@ -613,7 +653,7 @@ public sealed class PluginRpcTests
                     },
                     async report(input: Source) {
                         if ("blob" in input) return {kind:"data", value:input.blob.slice(0, input.blob.size, input.blob.type)};
-                        return {kind:"text",value:input.string ?? input.asset ?? input.path};
+                        return {kind:"text",value:input.string ?? input.asset?.href ?? input.path?.href};
                     },
                     async inspect(input: Report) {
                         return input.value === "invalid" ? {kind:"data", value:"not a blob"} : input;
@@ -646,9 +686,9 @@ public sealed class PluginRpcTests
             runtime.Install(archive, false);
             var preset = WorkspaceIds.New();
             AgentSkill.Turn Turn(bool active) => ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" }),
-                active ? ["minirp://skills/test.report/reports"] : []);
+                active ? ["minirp://skills/test.report/Reports"] : []);
             var args = new JsonObject { ["line"] = "世界" };
-            await Assert.ThrowsExactlyAsync<ToolFailure>(() => Turn(false).Invoke("echo", args, default, "minirp://skills/test.report/reports"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => Turn(false).Invoke("echo", args, default, "minirp://skills/test.report/Reports"));
             var turn = Turn(true);
             var reference = turn.LibraryReference("minirp://assets/test.report/docs")!;
             var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, default);
@@ -659,18 +699,18 @@ public sealed class PluginRpcTests
             Assert.AreEqual("Echo a line with its caller.", method.GetString("description"));
             Assert.AreEqual("string", method.GetObject("returns").GetString("type"));
             Assert.IsFalse(turn.Prompt.Contains("Echo a line with its caller.", StringComparison.Ordinal));
-            Assert.AreEqual("chat:世界", (await turn.Invoke("echo", args, default, "minirp://skills/test.report/reports"))!.GetValue<string>());
-            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("wrong", new(), default, "minirp://skills/test.report/reports"));
-            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("echo", new(), default, "minirp://skills/test.report/reports"));
+            Assert.AreEqual("chat:世界", (await turn.Invoke("echo", args, default, "minirp://skills/test.report/Reports"))!.GetValue<string>());
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("wrong", new(), default, "minirp://skills/test.report/Reports"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("echo", new(), default, "minirp://skills/test.report/Reports"));
             foreach (var invalid in new[] { "{}", """{"blob":"not bytes"}""", """{"string":"x","asset":"minirp://assets/test.report/docs"}""",
                 """{"asset":"ordinary string"}""", """{"path":"minirp://assets/test.report/docs"}""",
                 """{"string":"x","extra":true}""", """{"blob":{"$minirpBinary":"blob","base64":"?","type":"text/plain"}}""" })
-                await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("report", JsonValues.ParseObject(invalid), default, "minirp://skills/test.report/reports"));
+                await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("report", JsonValues.ParseObject(invalid), default, "minirp://skills/test.report/Reports"));
             foreach (var invalid in new[] { """{"kind":"missing","value":"x"}""", """{"kind":"text","value":9}""",
                 """{"kind":"data","value":"x"}""", """{"kind":"text","value":"invalid"}""" })
-                await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("inspect", JsonValues.ParseObject(invalid), default, "minirp://skills/test.report/reports"));
+                await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("inspect", JsonValues.ParseObject(invalid), default, "minirp://skills/test.report/Reports"));
             var binary = await CodeMode.Run(port, """
-                const {service} = await api.Skills.inspect("minirp://skills/test.report/reports");
+                const {service} = await api.Skills.inspect({type:'skill',href:'minirp://skills/test.report/Reports'});
                 const reports = api.Actions.stub(service);
                 const source = new Blob([new Uint8Array([0,128,255])], { type: "application/octet-stream" });
                 const output = await reports.inspect(await reports.report({blob:source}));
@@ -688,26 +728,26 @@ public sealed class PluginRpcTests
                        "mimeType":"text/plain","accessibility":"public"}]}
                     """, """
                     globalThis.handlers = { async call(_, api) {
-                        const url = "minirp://actions/test.report/report";
-                        const guideUrl = "minirp://assets/test.report/docs";
+                        const url = parseURL("minirp://actions/test.report/report", "action");
+                        const guideUrl = parseURL("minirp://assets/test.report/docs", "asset");
                         const allowed = api.environment.caller === "allowed";
                         if (allowed) {
-                            const guide = await api.Library.openDB(guideUrl);
+                            await using guide = await api.Library.read(guideUrl);
                             const root = await guide.get("documentation", "root");
                             if (root.text !== "Report") throw new Error("Missing guide");
+                            await guide.finish();
                             let refused = false;
-                            try { await guide.transaction(["documentation"], "readwrite").done; }
+                            try { await using edit = await api.Library.transform(guideUrl); }
                             catch { refused = true; }
                             if (!refused) throw new Error("Writable signed guide");
-                            await guide.close();
                         } else {
-                            for (const open of [() => api.Library.openDB(guideUrl), () => api.Assets.open(guideUrl)]) {
+                            for (const open of [() => api.Library.read(guideUrl), () => api.Assets.open(guideUrl)]) {
                                 let refused = false;
                                 try { await open(); } catch (error) { refused = error.message.includes("unavailable"); }
                                 if (!refused) throw new Error("Unauthorized access to the signed guide");
                             }
                         }
-                        const visible = (await api.Skills.list()).find(s => s.service === url);
+                        const visible = (await api.Skills.list()).find(s => s.service?.href === url.href);
                         if (Boolean(visible) !== allowed) throw new Error("Discovery policy mismatch.");
                         try {
                             const dynamic = visible ? await api.Skills.open(visible.url) : api.Actions.stub(url);
@@ -744,7 +784,7 @@ public sealed class PluginRpcTests
                 else StringAssert.Contains(result, "unavailable");
             }
             runtime.SetScope("report", PluginScope.Include(WorkspaceIds.New()));
-            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("echo", args, default, "minirp://skills/test.report/reports"));
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("echo", args, default, "minirp://skills/test.report/Reports"));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => reference.Authorize!());
         }
         finally { root.Delete(true); }
@@ -761,7 +801,7 @@ public sealed class PluginRpcTests
                 {"name":"Workspace","packageName":"test.workspace","id":"runner","apiVersion":2,"entry":"index.ts",
                  "actions":{"services":{"workspace":{"source":"index.ts","interface":"Workspace"}}},
                  "assets":[{"type":"file","id":"docs","accessibility":"public","mimeType":"application/vnd.sqlite3","path":"docs.library"}],
-                 "skills":[{"name":"workspace","access":{"agents":["chat"]},"description":"Check workspace.",
+                 "skills":[{"name":"Workspace","access":{"agents":["chat"]},"description":"Check workspace.",
                     "service":"minirp://actions/test.workspace/workspace","documentation":"minirp://assets/test.workspace/docs"}]}
                 """);
             File.WriteAllBytes(Path.Combine(source, "docs.library"), LibraryDb.Document("documentation", new() { ["text"] = "Workspace" }));
@@ -771,17 +811,17 @@ public sealed class PluginRpcTests
                     async run(input, api) {
                         try {
                             if (input.scenario === "reflect") {
-                                const url = "minirp://skills/minirp.api/workspace";
-                                const listed = (await api.Skills.list()).some(skill => skill.url === url);
+                                const url = {type:"skill",href:"minirp://skills/minirp.api/Workspace"};
+                                const listed = (await api.Skills.list()).some(skill => skill.url.href === url.href);
                                 const info = await api.Skills.inspect(url).catch(() => null);
                                 const client = await api.Skills.open(url).catch(() => null);
-                                const guide = await api.Library.openDB("minirp://assets/minirp.api/workspace").catch(() => null);
+                                const guide = await api.Library.read(parseURL("minirp://assets/minirp.api/workspace", "asset")).catch(() => null);
                                 try {
                                     return JSON.stringify({listed, inspected: !!info, bound: typeof client?.shell === "function",
-                                        direct: typeof api.Workspace?.shell === "function", hook: !!info?.hooks.shellJobs,
-                                        field: typeof client?.shellJobs?.current === "function", guide: !!guide,
-                                        documented: !!(await guide?.get("methods", "event:shellJobs"))});
-                                } finally { await guide?.close(); }
+                                        direct: typeof api.Workspace?.shell === "function", stream: info?.actions.watchShell?.kind === "stream",
+                                        field: typeof client?.watchShell === "function", guide: !!guide,
+                                        documented: !!(await guide?.get("methods", "watchShell"))});
+                                } finally { await guide?.finish(); }
                             }
                             const shell = api.Workspace.shell;
                             const command = "pwd";
@@ -796,13 +836,18 @@ public sealed class PluginRpcTests
                                 case "tooLong": await shell({command:"x".repeat(12001)}); break;
                                 case "negative": await shell({command, seconds:-1}); break;
                                 case "type": await shell({command, async:"true"}); break;
+                                case "oldAsync": await shell({command, async:true}); break;
                                 case "fraction": await shell({command, memoryMiB:256.5}); break;
                                 case "missing": await shell({}); break;
-                                case "waitInvalid": await api.Hooks.stateFlow("minirp://hooks/minirp.app/workspace-shell-jobs")[Symbol.asyncIterator]().next(); break;
-                                case "wait": return JSON.stringify((await api.Actions.stub("minirp://actions/minirp.app/workspace").shellJobs.current())[0]);
-                                case "run":
-                                case "job":
-                                    return JSON.stringify(await shell({command,seconds:10,memoryMiB:512,async:input.scenario === "job"}));
+                                case "waitInvalid": await api.Workspace.watchShell({id:"missing"})[Symbol.asyncIterator]().next(); break;
+                                case "wait": {
+                                    const results = [];
+                                    for await (const value of api.Workspace.watchShell({id:"00000000-0000-4000-8000-000000000001"})) results.push(value);
+                                    if (results.length !== 1) throw new Error("Missing Shell terminal state");
+                                    return JSON.stringify(results[0]);
+                                }
+                                case "run": return JSON.stringify(await shell({command,seconds:10,memoryMiB:512}));
+                                case "job": return JSON.stringify(await api.Workspace.startShell({command,seconds:10,memoryMiB:512}));
                             }
                             return "accepted invalid request";
                         } catch { return "denied"; }
@@ -810,6 +855,9 @@ public sealed class PluginRpcTests
                 }};
                 """);
             var preset = WorkspaceIds.New();
+            const string jobId = "00000000-0000-4000-8000-000000000001";
+            var output = new AssetURL("minirp://assets/test.workspace/output");
+            var terminal = new ShellResult(0, null, null, null, "success", jobId, output, null, false, null, null);
             var calls = 0;
             var workspace = new AgentWorkspace((args, ct) =>
             {
@@ -817,15 +865,19 @@ public sealed class PluginRpcTests
                 Assert.AreEqual(10, args.Seconds);
                 Assert.AreEqual(512, args.MemoryMiB);
                 calls++;
-                return Task.FromResult(args.Async == true
-                    ? new ShellResult(null, null, null, null, "running", "job-key", null, null, null, null, null)
-                    : new ShellResult(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
-            }, shellJobs: () =>
+                return Task.FromResult(new ShellResult(0, "/workspace", true, 12345, null, null, null, null, false, null, null));
+            }, start: (args, _) =>
             {
-                var sourceHook = WorkspaceSkill.NewShellJobs();
-                sourceHook.Publish([new(0, null, null, null, "success", "job-key",
-                    new AssetURL("minirp://assets/test.workspace/output"), null, false, null, null)]);
-                return sourceHook.Source.Binding;
+                Assert.AreEqual("pwd", args.Command);
+                calls++;
+                return Task.FromResult(new ShellJob(jobId, output));
+            }, wait: (_, _) => Task.FromResult(terminal), cancel: (_, _) => Task.FromResult(new CancelReceipt(false)), watch: id =>
+            {
+                if (id != jobId) throw new UnauthorizedAccessException();
+                var topic = new FlowTopic();
+                topic.Emit(WorkspaceSkill.MethodWaitShell.WriteResult(terminal), null);
+                topic.Complete();
+                return new(topic, _ => { });
             });
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
@@ -847,15 +899,15 @@ public sealed class PluginRpcTests
                 async Task<string> Run(AgentWorkspace? current, string scenario)
                 {
                     var turn = ExtensionTestFixtures.ActivatedTurn(runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" },
-                        workspace: current), ["minirp://skills/test.workspace/workspace"]);
-                    return JsonValues.GetText(await turn.Invoke("run", new() { ["scenario"] = scenario }, default, "minirp://skills/test.workspace/workspace"));
+                        workspace: current), ["minirp://skills/test.workspace/Workspace"]);
+                    return JsonValues.GetText(await turn.Invoke("run", new() { ["scenario"] = scenario }, default, "minirp://skills/test.workspace/Workspace"));
                 }
                 async Task CheckReflection(AgentWorkspace? current, bool available, bool hook)
                 {
                     var observed = JsonValues.ParseObject(await Run(current, "reflect"));
                     foreach (var key in new[] { "listed", "inspected", "bound", "direct", "guide" })
                         Assert.AreEqual(available, observed.GetBoolean(key, !available), key);
-                    foreach (var key in new[] { "hook", "field", "documented" })
+                    foreach (var key in new[] { "stream", "field", "documented" })
                         Assert.AreEqual(hook, observed.GetBoolean(key, !hook), key);
                 }
                 await CheckReflection(null, false, false);
@@ -870,20 +922,21 @@ public sealed class PluginRpcTests
                 }
                 await CheckReflection(new AgentWorkspace((_, _) => throw new AssertFailedException()), true, false);
                 foreach (var scenario in new[] { "private", "active", "legacy", "foreign", "snake", "array", "empty",
-                    "tooLong", "negative", "type", "fraction", "missing", "waitInvalid" })
+                    "tooLong", "negative", "type", "oldAsync", "fraction", "missing", "waitInvalid" })
                     Assert.AreEqual("denied", await Run(workspace, scenario), scenario);
                 var finished = JsonValues.ParseObject(await Run(workspace, "wait"));
                 Assert.AreEqual("success", finished.GetString("status"));
-                Assert.AreEqual("job-key", finished.GetString("dbKey"));
-                Assert.AreEqual("minirp://assets/test.workspace/output", finished.GetString("assetUrl"));
+                Assert.AreEqual(jobId, finished.GetString("id"));
+                Assert.AreEqual("minirp://assets/test.workspace/output", finished.GetObject("assetUrl").GetString("href"));
                 Assert.AreEqual(0, calls);
                 foreach (var scenario in new[] { "run", "job" })
                 {
                     var observed = JsonValues.ParseObject(await Run(workspace, scenario));
-                    var direct = await workspace.Shell.Execute(new JsonObject { ["command"] = "pwd", ["seconds"] = 10,
-                        ["memoryMiB"] = 512, ["async"] = scenario == "job" }, default);
+                    var method = scenario == "job" ? "startShell" : "shell";
+                    var direct = await workspace.ShellAction(method).Execute(new JsonObject { ["command"] = "pwd", ["seconds"] = 10,
+                        ["memoryMiB"] = 512 }, default);
                     Assert.IsTrue(JsonNode.DeepEquals(direct, observed));
-                    if (scenario == "job") Assert.AreEqual("job-key", observed.GetString("dbKey"));
+                    if (scenario == "job") Assert.AreEqual(jobId, observed.GetString("id"));
                     else
                     {
                         Assert.AreEqual(0, observed.GetInt32("exitCode", -1));

@@ -1,6 +1,6 @@
 {
   "untitled_preset": "শিরোনামহীন প্রিসেট",
-  "branch_title": "শাখা · %1$s",
+  "branch_title": "%1$s-এর শাখা",
   "chat_search_failed": "চ্যাটে খোঁজা যায়নি।",
   "import_room": "চ্যাট আমদানি করুন",
   "import_room_detail": "চ্যাট আর্কাইভে একটি ঘর বা কথোপকথন এবং তার ডেটা থাকে।",

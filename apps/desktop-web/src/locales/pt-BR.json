@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Predefinição sem título",
-  "branch_title": "Ramificação · %1$s",
+  "branch_title": "Ramificação de %1$s",
   "chat_search_failed": "Não foi possível pesquisar nas conversas.",
   "import_room": "Importar conversa",
   "import_room_detail": "Um arquivo de conversa inclui uma sala ou uma conversa e seus dados.",

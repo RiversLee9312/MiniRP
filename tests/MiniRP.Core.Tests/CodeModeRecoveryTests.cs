@@ -60,12 +60,9 @@ public sealed class CodeModeRecoveryTests
             Assert.AreEqual("42", await session.Exec("""
                 const marker = 41;
                 const increment = () => marker + 1;
-                const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
-                try {
-                    const tx = db.transaction("notes", "readwrite");
-                    await tx.store.put({ content: "Persisted observation" }, "fixture");
-                    await tx.done;
-                } finally { await db.close(); }
+                await using db = await api.Library.transform(await api.Storage.getLibrary("memory"));
+                await db.put("notes", { content: "Persisted observation" }, "fixture");
+                await db.finish();
                 return increment();
                 """));
             Assert.AreEqual("Beacon", await session.Call(CodeMode.Name,
@@ -98,13 +95,9 @@ public sealed class CodeModeRecoveryTests
                 Assert.IsNull(database.Get(CodeMode.SessionKey));
             }
             Assert.AreEqual("undefined:undefined:Persisted observation", await session.Exec("""
-                const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
-                try {
-                    const tx = db.transaction("notes");
-                    const row = await tx.store.get("fixture");
-                    await tx.done;
-                    return typeof marker + ":" + typeof increment + ":" + row.content;
-                } finally { await db.close(); }
+                await using db = await api.Library.read(await api.Storage.getLibrary("memory"));
+                const row = await db.get("notes", "fixture");
+                return typeof marker + ":" + typeof increment + ":" + row.content;
                 """));
             Assert.IsNotNull(database.Get(CodeMode.SessionKey));
             using var other = new MemoryDb(fork);
@@ -128,9 +121,9 @@ public sealed class CodeModeRecoveryTests
             var path = PackService(root.FullName, "observer", signer, "read(): Promise<string>", "read", """
                 {"id":"observer","packageName":"test.observer","name":"Observer","apiVersion":2,"entry":"index.js",
                  "actions":{"handlers":{"read":"read"}},
-                 "skills":[{"name":"observe","description":"Read a fixture value.","access":{"agents":["preset"]}}]}
+                 "skills":[{"name":"Observe","description":"Read a fixture value.","access":{"agents":["preset"]}}]}
                 """, """globalThis.handlers = {async read() { return "authorized"; }};""");
-            const string skill = "minirp://skills/test.observer/observe";
+            const string skill = "minirp://skills/test.observer/Observe";
             string preset;
             await using (var engine = new Engine(root.FullName))
             {
@@ -142,7 +135,7 @@ public sealed class CodeModeRecoveryTests
                 preset = engine.Workspace.PresetId;
                 await session.Call(AgentSkill.Turn.Activate, new() { ["names"] = new JsonArray(skill) });
                 Assert.AreEqual("authorized", await session.Exec("""
-                    const observer = (await api.Skills.open("minirp://skills/test.observer/observe")).read;
+                    const observer = (await api.Skills.open({type:'skill',href:'minirp://skills/test.observer/Observe'})).read;
                     const unaffected = () => 42;
                     return await observer();
                     """));
@@ -158,7 +151,7 @@ public sealed class CodeModeRecoveryTests
             var resumed = new Session(reopened, scripts);
             await resumed.Start("Check current permissions.");
             Assert.AreEqual("42:denied", await resumed.Exec("""
-                if ((await api.Skills.listActive()).some(s => s.name === "minirp://skills/test.observer/observe")) return "visible";
+                if ((await api.Skills.listActive()).some(s => s.name === "Observe" && s.url.href === "minirp://skills/test.observer/Observe")) return "visible";
                 if (typeof observer !== "function") return "lost";
                 try { return await observer(); } catch { return unaffected() + ":denied"; }
                 """));

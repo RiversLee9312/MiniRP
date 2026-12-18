@@ -48,6 +48,7 @@
     <EmbeddedResource Include="../../sdk/javascript/host-skills.json" LogicalName="MiniRP.HostSkills.json" />
     <EmbeddedResource Include="AgentSkillNames.json" LogicalName="MiniRP.AgentSkillNames.json" />
     <EmbeddedResource Include="AgentToolNames.json" LogicalName="MiniRP.AgentToolNames.json" />
+    <EmbeddedResource Include="ConversationLabels.json" LogicalName="MiniRP.ConversationLabels.json" />
     <EmbeddedResource Include="ToolCardLabels.json" LogicalName="MiniRP.ToolCardLabels.json" />
     <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="MiniRP.BasePlugin.notices.md" />
     <EmbeddedResource Include="../../LICENSE" LogicalName="MiniRP.BasePlugin.license" />

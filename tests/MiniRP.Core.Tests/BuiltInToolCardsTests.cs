@@ -19,7 +19,7 @@ public sealed class BuiltInToolCardsTests
             .Concat(["activateSkill", "preview"])
             .ToHashSet(StringComparer.Ordinal);
         // These labels remain readable on previously recorded traces only.
-        tools.UnionWith(["db_list", "db_read", "db_write", "db_patch", "db_delete", "history_recall", "waitShell"]);
+        tools.UnionWith(["db_list", "db_read", "db_write", "db_patch", "db_delete", "history_recall", "waitShell", "watch", "unwatch"]);
         tools.UnionWith(["add_fact", "remove_fact", "replace_fact", "my_chats", "chat_history", "chat_participation", "delete_ensemble_chat", "set_chat_members", "set_chat_search_guidance", "set_room_title",
             "set_date", "inspect_chats", "set_phase", "inspect_world", "create_ensemble_chat"]);
         tools.UnionWith(["catalog", "plugin_state_read", "plugin_card_show", "transaction", "append_item", "assign_agent_template", "configure_chat_appearance", "configure_copilot", "configure_date", "configure_env_chat", "configure_experience", "edit_agent_template", "inspect_preset", "list_agent_templates", "list_chat_backgrounds", "read_agent_template", "remove_item", "set_character_avatar", "set_value"]);
@@ -71,5 +71,26 @@ public sealed class BuiltInToolCardsTests
         Assert.IsFalse(edited.GetString("program").Contains("@OpenUrl", StringComparison.Ordinal));
         Assert.IsNull(BuiltInToolCards.Present("set_value", "arguments", "{invalid", false, "en"));
         Assert.IsNull(BuiltInToolCards.Present("third_party", "result", "{}", false, "en"));
+    }
+
+    [TestMethod]
+    public void CardsDisplayTypedAddressesAndLocalizedSkillNames()
+    {
+        const string href = "minirp://assets/minirp.base/fixture";
+        var address = AssetUrlValue.Write(href);
+        const string web = "https://fixture.invalid/page";
+        var card = BuiltInToolCards.Present("openUrl", "arguments",
+            new JsonObject { ["url"] = WebUrl.Parse(web)!.ToJson() }.ToJsonString(), false, "zh-Hans");
+        Assert.IsNotNull(card);
+        Assert.AreEqual(web, card.GetObject("state").GetArray("rows")[0].GetString("value"));
+        var transfer = BuiltInToolCards.Present("curl", "arguments",
+            new JsonObject { ["readAssets"] = new JsonArray(address.DeepClone()) }.ToJsonString(), false, "zh-Hans");
+        Assert.IsNotNull(transfer);
+        Assert.IsTrue(transfer.GetObject("state").GetArray("rows").Any(row => row.GetString("value") == href));
+        var skill = BuiltInToolCards.Present("activateSkill", "result", """
+            {"skills":[{"name":"ContainerFS","displayName":"容器文件系统"}]}
+            """, false, "zh-Hans");
+        Assert.IsNotNull(skill);
+        Assert.IsTrue(skill.GetObject("state").GetArray("rows").Any(row => row.GetString("value") == "容器文件系统"));
     }
 }

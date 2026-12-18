@@ -119,10 +119,10 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.getByRole("heading", { name: generatedTitle, level: 1 }).waitFor();
   await page.locator(".sidebar").getByRole("button", { name: generatedTitle, exact: true }).waitFor();
   assert.equal(titleRequests.length, 1);
-  // Without a title override, the title session uses the chat model.
-  assert.equal(titleRequests[0].model, longModel);
+  // Without a title override, the restricted EnvAgent title task uses its world model.
+  assert.equal(titleRequests[0].model, "fixture-model");
   assert.deepEqual(titleRequests[0].tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
-  assert.deepEqual(Object.keys(catalog(titleRequests[0])).filter(name => name !== "library"), []);
+  assert.ok(Object.keys(catalog(titleRequests[0])).every(name => ["Library", "WorldState", "Communications"].includes(name)));
   const chatRequest = await configuredChatRequest.promise;
   assert.equal(chatRequest.model, longModel);
   assert.equal(chatRequest.effort, "high");
@@ -242,6 +242,7 @@ export async function verifyChatComposer(page, settings, presetSession) {
   await page.getByRole("heading", { name: regeneratedTitle, level: 1 }).waitFor();
   assert.equal(titleRequests.length, 2);
   const titledRoom = page.locator(".sidebar").getByRole("button", { name: regeneratedTitle, exact: true });
+  assert.equal(await titledRoom.locator(".chat-avatar, img").count(), 0);
   const roomMenu = page.locator(".sidebar").getByRole("button", { name: "More options · " + regeneratedTitle, exact: true });
   async function checkLongTitle() {
     assert.equal(await titledRoom.getAttribute("title"), regeneratedTitle);
@@ -346,6 +347,9 @@ export async function verifyChatComposer(page, settings, presetSession) {
     new URL(response.url()).pathname === "/api/command" && response.request().postDataJSON()?.op === "branch"), editBranch.click()]);
   assert.ok(branchResult.ok(), await branchResult.text());
   await page.waitForFunction((text) => document.querySelector(".composer textarea").value === text, quotedMessage);
+  await page.waitForFunction((name) => [...document.querySelectorAll(".room-select .choice-label")]
+    .some(label => label.textContent.startsWith("Branch of ") && label.textContent.includes(name)), longManualTitle);
+  assert.equal(await page.locator(".sidebar .room-select .chat-avatar").count(), 0);
   await draftQuote.waitFor();
   assert.equal(await draftQuote.locator(".quote-preview").textContent(), reply);
   async function openPresetManagement() {

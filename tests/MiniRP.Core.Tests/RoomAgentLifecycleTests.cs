@@ -309,10 +309,20 @@ public sealed class RoomAgentLifecycleTests
             var loaded = await Until(engine, "loaded", scripts);
             var room = loaded.GetObject("chat").GetString("id");
 
-            async Task<JsonObject> NextRequest()
+            async Task<JsonObject> NextRequest(Func<JsonObject, bool>? predicate = null)
             {
-                while (requests.Count == 0)
+                while (true)
                 {
+                    var buffered = requests.FirstOrDefault(request => predicate?.Invoke(request) != false);
+                    if (buffered is not null)
+                    {
+                        for (var remaining = requests.Count; remaining > 0; remaining--)
+                        {
+                            var request = requests.Dequeue();
+                            if (!ReferenceEquals(request, buffered)) requests.Enqueue(request);
+                        }
+                        return buffered;
+                    }
                     foreach (var item in engine.Poll().OfType<JsonObject>())
                     {
                         var kind = item.GetString("kind");
@@ -320,9 +330,8 @@ public sealed class RoomAgentLifecycleTests
                         else if (outcome != "failed" || kind != "error" || item.GetString("participant") != "bryn")
                             Process(engine, item, scripts, timeout.Token);
                     }
-                    if (requests.Count == 0) await Task.Delay(8, timeout.Token);
+                    await Task.Delay(8, timeout.Token);
                 }
-                return requests.Dequeue();
             }
             void Pause(bool paused) => engine.Dispatch(new()
             {
@@ -343,9 +352,13 @@ public sealed class RoomAgentLifecycleTests
 
             Request("Disable Bryn and wait for confirmation.");
             var parent = await NextRequest();
-            ReplyTool(engine, parent, "disableChatAgent", new() { ["participant"] = "bryn", ["waitForCompletion"] = true });
-            var child = await NextRequest();
-            Assert.IsTrue(Offers(child, "confirmChatAgentStopped"), "The character must get its request before the parent continues.");
+            ReplyTool(engine, parent, "disableChatAgent", new() { ["participant"] = "bryn" });
+            parent = await NextRequest(request => Offers(request, "waitLifecycle"));
+            var queued = JsonValues.ParseObject(ToolResult(parent));
+            Assert.IsTrue(WorkspaceIds.IsValid(queued.GetString("request")));
+            Assert.AreEqual("pending", queued.GetString("status"));
+            ReplyTool(engine, parent, "waitLifecycle", new() { ["request"] = queued.GetString("request") });
+            var child = await NextRequest(request => Offers(request, "confirmChatAgentStopped"));
             Assert.AreEqual("stopping", State());
             switch (outcome)
             {
@@ -354,23 +367,25 @@ public sealed class RoomAgentLifecycleTests
                 case "paused": Pause(true); break;
                 case "model-removed":
                     engine.Dispatch(new() { ["op"] = "configure",
-                        ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+                        ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
                         ["agents"] = new JsonObject { ["chat"] = new JsonObject() } });
                     break;
                 default: ReplyTool(engine, child, "confirmChatAgentStopped", new()); break;
             }
-            parent = await NextRequest();
-            Assert.IsTrue(Offers(parent, "disableChatAgent"));
-            var result = ToolResult(parent);
+            parent = await NextRequest(request => Offers(request, "waitLifecycle"));
+            var result = JsonValues.ParseObject(ToolResult(parent));
+            Assert.AreEqual(queued.GetString("request"), result.GetString("request"));
             if (outcome is "failed" or "cancelled")
             {
-                StringAssert.Contains(result, outcome == "failed" ? "did not confirm" : "was cancelled");
+                Assert.AreEqual(outcome, result.GetString("status"));
+                if (outcome == "failed") StringAssert.Contains(result.GetString("error"), "did not confirm");
                 Assert.AreEqual("enabled", State());
                 Reply(engine, parent, "The character remains enabled.");
                 return;
             }
             var deferred = outcome is "paused" or "model-removed";
-            Assert.AreEqual(deferred ? "stopping" : "disabled", JsonValues.ParseObject(result).GetString("lifecycle"));
+            Assert.AreEqual(deferred ? "deferred" : "completed", result.GetString("status"));
+            Assert.AreEqual(deferred ? "stopping" : "disabled", result.GetString("lifecycle"));
             Reply(engine, parent, "The request was handled.");
             if (deferred)
             {
@@ -389,17 +404,15 @@ public sealed class RoomAgentLifecycleTests
             Assert.AreEqual("disabled", State());
             Request("Enable Bryn and wait for confirmation.");
             parent = await NextRequest();
-            ReplyTool(engine, parent, "enableChatAgent", new() { ["participant"] = "bryn", ["waitForCompletion"] = true });
-            child = await NextRequest();
-            Assert.IsTrue(Offers(child, "confirmChatAgentEnabled"));
+            ReplyTool(engine, parent, "enableChatAgent", new() { ["participant"] = "bryn" });
+            parent = await NextRequest(request => Offers(request, "waitLifecycle"));
+            queued = JsonValues.ParseObject(ToolResult(parent));
+            ReplyTool(engine, parent, CodeMode.Name, new() { ["code"] =
+                "for await (const state of (await api.Skills.open('EnsembleManagement')).watchLifecycle({request:" +
+                JsonValues.Serialize(queued["request"]) + "})) { if(state.status === 'completed') return state; }" });
+            child = await NextRequest(request => Offers(request, "confirmChatAgentEnabled"));
             ReplyTool(engine, child, "confirmChatAgentEnabled", new());
-            // Enabling also sends a notification to the character. Either model may receive a request first.
-            parent = await NextRequest();
-            if (!Offers(parent, "enableChatAgent"))
-            {
-                Reply(engine, parent, "");
-                parent = await NextRequest();
-            }
+            parent = await NextRequest(request => Offers(request, "waitLifecycle"));
             Assert.AreEqual("enabled", JsonValues.ParseObject(ToolResult(parent)).GetString("lifecycle"));
             Assert.AreEqual("enabled", State());
             Reply(engine, parent, "The character is enabled.");
@@ -427,18 +440,18 @@ public sealed class RoomAgentLifecycleTests
             ["attachments"] = new JsonArray(new JsonObject { ["id"] = input, ["name"] = "ada.png", ["mime"] = "image/png" }),
         });
         var turn = await Until(engine, "http_request");
-        Assert.IsTrue(HasSkill(turn, "preset-editing") && !Offers(turn, "set_character_avatar"));
+        Assert.IsTrue(HasSkill(turn, "PresetEditing") && !Offers(turn, "set_character_avatar"));
         ReplyTool(engine, turn, "exec", PresetScript.Edit("doc.appearance = {character_avatars:{ada:input.url}};",
-            new() { ["url"] = MessageAttachments.AssetPrefix + input }));
+            new() { ["url"] = AssetUrlValue.Write(MessageAttachments.AssetPrefix + input) }));
         Reply(engine, await NextModel(engine, scripts), "Avatar saved.");
         var saved = await Until(engine, "preset_config");
         var config = saved.GetObject("config");
         var avatar = PresetAvatars.Entries(config).GetObject("ada");
         Assert.AreNotEqual(input, avatar.GetString("id"));
         var url = MessageAttachments.AssetUrl(avatar);
-        engine.Dispatch(new() { ["op"] = "preset_avatar_open", ["preset"] = preset, ["participant"] = "bryn", ["url"] = url });
+        engine.Dispatch(new() { ["op"] = "preset_avatar_open", ["preset"] = preset, ["participant"] = "bryn", ["url"] = AssetUrlValue.Write(url) });
         await Until(engine, "error");
-        engine.Dispatch(new() { ["op"] = "preset_avatar_open", ["preset"] = preset, ["participant"] = "ada", ["url"] = url });
+        engine.Dispatch(new() { ["op"] = "preset_avatar_open", ["preset"] = preset, ["participant"] = "ada", ["url"] = AssetUrlValue.Write(url) });
         var opened = (await Until(engine, "asset_result")).GetObject("result");
         Assert.AreEqual("image/png", opened.GetString("mimeType"));
         engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = opened.GetString("handle") });

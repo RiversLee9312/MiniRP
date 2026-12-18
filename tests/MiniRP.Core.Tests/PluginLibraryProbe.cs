@@ -9,18 +9,13 @@ internal sealed class PluginLibraryProbe(string root, string package, X509Certif
     internal const string Source = """
         async function sessionView(api, view, options = {}, edit) {
             const url = await api.Storage.getLibrary("sessions", {view, ...options});
-            try {
-                const db = await api.Library.openDB(url);
-                try {
-                    const tx = db.transaction("records", edit ? "readwrite" : "readonly");
-                    const store = tx.objectStore("records");
-                    let result = ["presets", "rooms", "chats", "session"].includes(view)
-                        ? await store.getAll() : await store.get("value");
-                    if (edit) { Object.assign(result, edit); await store.put(result, "value"); }
-                    await tx.done;
-                    return result;
-                } finally { await db.close(); }
-            } finally { await api.ContainerFS.close(url); }
+            await using db = edit ? await api.Library.transform(url) : await api.Library.read(url);
+            const store = db.store("records");
+            const result = ["presets", "rooms", "chats", "session"].includes(view)
+                ? await store.getAll() : await store.get("value");
+            if (edit) { Object.assign(result, edit); await store.put(result, "value"); }
+            await db.finish();
+            return result;
         }
         async function fixtureRecord(api, {scope, key, content, expected_revision}) {
             if (api.db || api.settings) throw new Error("Legacy storage API available.");
@@ -28,19 +23,16 @@ internal sealed class PluginLibraryProbe(string root, string package, X509Certif
             const file = await api.ContainerFS.getFile(container, "probe.library", {create:true});
             const url = await api.ContainerFS.open(file, ["read", "write"]);
             try {
-                const db = await api.Library.openDB(url, 1, { upgrade:tx => tx.createObjectStore("results")});
-                try {
-                    const tx = db.transaction("results", "readwrite");
-                    try {
-                        const store = tx.objectStore("results");
-                        const address = api.environment[scope] + "/" + key;
-                        const prior = await store.get(address);
-                        if (content === undefined) return prior ?? {missing:true};
-                        const revision = prior?.revision ?? 0;
-                        if (expected_revision !== undefined && expected_revision !== revision) throw new Error("Conflict.");
-                        return await store.put({content, revision: revision + 1}, address);
-                    } finally { await tx.done; }
-                } finally { await db.close(); }
+                await using db = await api.Library.transform(url);
+                if (db.version === 0) await (await db.upgrade(1)).createStore("results");
+                const address = api.environment[scope] + "/" + key;
+                const prior = await db.get("results", address);
+                if (content === undefined) return prior ?? {missing:true};
+                const revision = prior?.revision ?? 0;
+                if (expected_revision !== undefined && expected_revision !== revision) throw new Error("Conflict.");
+                const result = await db.put("results", {content, revision: revision + 1}, address);
+                await db.finish();
+                return result;
             } finally { await api.ContainerFS.close(url); }
         }
 

@@ -31,10 +31,7 @@ internal sealed partial class SearchTurn : ISearchWorkflow
     {
         get; private set;
     }
-    public bool Failed
-    {
-        get; private set;
-    }
+    public bool Failed => Answer is JsonObject result && result.ContainsKey("error");
     public ResearchAssets Assets { get; }
     internal string Agent => session.Name;
     internal AgentSkill RepliesFrom(AgentSession child) => session.RepliesFrom(child);
@@ -145,13 +142,12 @@ internal sealed partial class SearchTurn : ISearchWorkflow
     internal JsonNode? HistoryAnswer() => Answer is not JsonObject answer || answer.ContainsKey("error") ? Answer :
         answer["results"] is JsonArray results
             ? new JsonObject { ["query"] = answer.GetString("query"),
-                ["results"] = new JsonArray(results.OfType<JsonObject>().Select(result => (JsonNode?)PreviewDocument(result, 512)).ToArray()) }
-            : PreviewDocument(answer, 512);
+                ["results"] = new JsonArray(results.OfType<JsonObject>().Select(result => (JsonNode?)PluginRuntime.PublicResult(PreviewDocument(result, 512))).ToArray()) }
+            : PluginRuntime.PublicResult(PreviewDocument(answer, 512));
 
     public Task<SearchFailure> FailRequest(RequestFailure input, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Failed = true;
         var failure = JsonValues.Error(input.Message);
         Answer = failure;
         return Task.FromResult(new SearchFailure(input.Message, failure.GetString("code")));
@@ -162,11 +158,11 @@ internal sealed partial class SearchTurn : ISearchWorkflow
         var state = shared?.Read() ?? State;
         if (arguments.GetString("url") is { Length: > 0 } url)
         {
-            var asset = state.GetObject("pages").GetString(url);
+            var asset = ResearchAssets.CachedReference(ResearchAssets.PageIndex(state)[url]);
             return Assets.Contains(asset) ? Register(asset) : null;
         }
         if (state.GetObject("search_cache")[arguments.GetString("query")] is not JsonArray matches) return null;
-        return new JsonObject { ["results"] = new JsonArray(matches.Select(node => JsonValues.GetText(node))
+        return new JsonObject { ["results"] = new JsonArray(matches.Select(ResearchAssets.CachedReference)
             .Where(Assets.Contains).Select(asset => (JsonNode?)Register(asset)).ToArray()) };
     }
 
@@ -178,18 +174,18 @@ internal sealed partial class SearchTurn : ISearchWorkflow
         if (args.GetBoolean("page"))
         {
             SearchAgent.ValidateUrl(key);
-            var address = JsonValues.GetText(urls.Single());
+            var address = AssetUrlValue.Read(urls.Single());
             var document = Assets.DocumentAt(address);
             if (document.GetString("content").Length == 0) throw new ArgumentException("A cached page needs content.");
-            var retained = JsonValue.Create(Assets.Retain(document, page: true));
+            var retained = AssetUrlValue.Write(Assets.Retain(document, page: true));
             shared?.Set("pages", key, retained);
             State.GetObject("pages")[key] = retained;
         }
         else
         {
             var stored = new JsonArray();
-            foreach (var address in urls.Select(value => JsonValues.GetText(value)))
-                stored.AddNode(JsonValue.Create(Assets.Retain(Assets.DocumentAt(address), page: false)));
+            foreach (var address in urls.Select(AssetUrlValue.Read))
+                stored.AddNode(AssetUrlValue.Write(Assets.Retain(Assets.DocumentAt(address), page: false)));
             shared?.Set("search_cache", key, stored);
             State.GetObject("search_cache")[key] = stored;
         }
@@ -202,7 +198,7 @@ internal sealed partial class SearchTurn : ISearchWorkflow
         var results = new JsonArray();
         foreach (var reference in references)
         {
-            results.AddNode(JsonValue.Create(Address(reference)));
+            results.AddNode(AssetUrlValue.Write(Address(reference)));
         }
         return results;
     }
@@ -221,7 +217,7 @@ internal sealed partial class SearchTurn : ISearchWorkflow
         }
         ct.ThrowIfCancellationRequested();
         RetainCache(new() { ["key"] = query, ["urls"] = urls });
-        var results = new JsonArray(urls.Select(value => (JsonNode?)Assets.DocumentAt(JsonValues.GetText(value))).ToArray());
+        var results = new JsonArray(urls.Select(value => (JsonNode?)Assets.DocumentAt(AssetUrlValue.Read(value))).ToArray());
         Answer = new JsonObject { ["query"] = query, ["results"] = results };
         return Task.FromResult(new SubmissionReceipt(true));
     }
@@ -240,7 +236,7 @@ internal sealed partial class SearchTurn : ISearchWorkflow
             throw new ArgumentException("The submitted page must match the requested URL and contain text.");
         }
         ct.ThrowIfCancellationRequested();
-        RetainCache(new() { ["page"] = true, ["key"] = url, ["urls"] = new JsonArray(document.GetString("asset_url")) });
+        RetainCache(new() { ["page"] = true, ["key"] = url, ["urls"] = new JsonArray(AssetUrlValue.Write(document.GetString("asset_url"))) });
         Answer = document.DeepClone();
         return Task.FromResult(new SubmissionReceipt(true));
     }

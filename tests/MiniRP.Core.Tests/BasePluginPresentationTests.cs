@@ -7,7 +7,7 @@ namespace MiniRP.Core.Tests;
 public sealed class BasePluginPresentationTests
 {
     [TestMethod]
-    public async Task CodeModeReadsThePackagedSubagentRunHookGuideAndReflection()
+    public async Task CodeModeReadsThePackagedSubagentRunGuideAndReflection()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -18,35 +18,27 @@ public sealed class BasePluginPresentationTests
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the subagent reference." });
             var request = await ExtensionTestFixtures.NextModel(engine, scripts);
             ExtensionTestFixtures.ReplyTool(engine, request, AgentSkill.Turn.Activate,
-                new() { ["names"] = new JsonArray("subagents") });
+                new() { ["names"] = new JsonArray("Subagents") });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-                const {documentation, hooks, actions} = await api.Skills.inspect("subagents");
-                const db = await api.Library.openDB(documentation);
-                try {
-                  const root = await db.get("documentation", "root");
-                  const hook = await db.get("methods", "event:runUpdates");
-                  const {usage, ...reference} = hook;
-                  return {collect:root.instructions.includes("api.Hooks.stateFlow"), field:usage.includes("workers.runUpdates"),
-                    hook:reference, reflected:hooks.runUpdates, actions:Object.keys(actions)};
-                } finally { await db.close(); }
+                const {documentation, actions} = await api.Skills.inspect("Subagents");
+                await using db = await api.Library.read(documentation);
+                const root = await db.get("documentation", "root");
+                const watch = await db.get("methods", "watchRun");
+                return {collect:root.instructions.includes("watchRun"), reference:watch, reflected:actions.watchRun,
+                  actions:Object.keys(actions), oldHook:!!(await db.get("methods", "event:runUpdates"))};
                 """ });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             var message = JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
                 .Last(item => item.GetString("role") == "tool");
             var guide = JsonValues.ParseObject(message.GetString("content"));
-            Assert.IsTrue(guide.GetBoolean("collect"));
-            Assert.IsTrue(guide.GetBoolean("field"));
-            var hook = guide.GetObject("hook");
-            Assert.AreEqual("event", hook.GetString("kind"));
-            Assert.AreEqual(SubagentRunSkill.Contract.Url("runUpdates"), hook.GetString("url"));
-            var reflected = guide.GetObject("reflected");
-            Assert.AreEqual(hook.GetString("url"), reflected.GetString("url"));
-            Assert.AreEqual(hook.GetString("description"), reflected.GetString("description"));
-            Assert.IsTrue(JsonNode.DeepEquals(hook["data"], reflected["stateType"]));
-            CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "subagentWait");
+            Assert.IsTrue(guide.GetBoolean("collect"), message.GetString("content"));
+            Assert.IsFalse(guide.GetBoolean("oldHook"));
+            StringAssert.Contains(guide.GetObject("reference").GetString("usage"), "subscribeFlow");
+            Assert.AreEqual("stream", guide.GetObject("reflected").GetString("kind"));
+            CollectionAssert.DoesNotContain(guide.GetArray("actions").Select(item => JsonValues.GetText(item)).ToArray(), "waitRun");
             Assert.IsFalse(ExtensionTestFixtures.Offers(request, "event:runUpdates"));
-            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes the run Hook.");
+            ExtensionTestFixtures.Reply(engine, request, "The packaged reference includes the run Flow.");
             await ExtensionTestFixtures.Until(engine, "completed", scripts);
         }
         finally { root.Delete(true); }
@@ -77,13 +69,13 @@ public sealed class BasePluginPresentationTests
             var environment = new JsonObject { ["agent"] = "chat", ["preset"] = WorkspaceIds.New() };
             using var memory = new MemoryDb(":memory:");
             var assets = new AgentAssets(runtime, memory, Path.Combine(root.FullName, "attachments"), () => environment);
-            var provider = new Provider("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture");
+            var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture");
             var turn = new AgentSkill.Turn(runtime.Skills("chat", environment, assets: assets, provider: provider,
-                attach: _ => { }), ["assets"]);
-            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("viewUrlMetadata", new(), default, "assets"));
+                attach: _ => { }), ["Assets"]);
+            await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("viewUrlMetadata", new(), default, "Assets"));
             Assert.AreEqual(0, starts);
             var error = await Assert.ThrowsExactlyAsync<ToolFailure>(() => turn.Invoke("viewUrlMetadata",
-                new() { ["url"] = "minirp://assets/test.fixture/document" }, default, "assets"));
+                new() { ["url"] = AssetUrlValue.Write("minirp://assets/test.fixture/document") }, default, "Assets"));
             StringAssert.Contains(error.Message, "result.");
             Assert.AreEqual(1, starts);
         }
@@ -100,14 +92,14 @@ public sealed class BasePluginPresentationTests
         var locales = manifest.GetObject("i18n").GetObject("locales");
         var supported = Directory.GetDirectories(Path.Combine(TestWorkspace.Root, "apps", "android", "app", "src", "main", "res"), "values-b+*")
             .Select(path => Path.GetFileName(path)[9..].Replace('+', '-')).ToArray();
-        CollectionAssert.AreEquivalent(new[] { "search-full", "assets", "subagents", "plugin-dev" }, skills.Select(skill => skill.GetString("name")).ToArray());
-        PluginSkillExports.Validate(manifest);
+        CollectionAssert.AreEquivalent(new[] { "SearchFull", "Assets", "Subagents", "PluginDev" }, skills.Select(skill => skill.GetString("name")).ToArray());
+        PluginSkillExports.Validate(PluginManifestEncoding.Decode(manifest));
         Assert.IsTrue(skills.All(skill => !skill.ContainsKey("tools") && !skill.ContainsKey("agents") &&
             !skill.ContainsKey("instructions") && skill.GetObject("access").GetArray("agents").Count > 0));
         var services = manifest.GetObject("actions").GetObject("services");
         foreach (var skill in skills)
         {
-            var (_, service) = PluginRpc.Parse(skill.GetString("service"));
+            var (_, service) = PluginRpc.Parse(SkillUrlValue.Read(skill["service"], "action"));
             var methods = services.GetObject(service).GetObject("methods");
             CollectionAssert.AreEquivalent(methods.Select(method => method.Key).ToArray(),
                 skill.GetObject("display").Select(method => method.Key).ToArray(), skill.GetString("name"));
@@ -162,7 +154,7 @@ public sealed class BasePluginPresentationTests
                         """{"error":"Fixture failure."}""", "en", agent));
                     foreach (var (locale, value) in locales)
                     {
-                        var skillTitle = name is AgentAssetStorage.SkillId or "search-full" ? AgentLanguage.SkillName(name, locale) :
+                        var skillTitle = name is AgentAssetStorage.SkillId or "SearchFull" ? AgentLanguage.SkillName(name, locale) :
                             value.GetString($"/skills/{skillIndex}/title");
                         Assert.IsFalse(string.IsNullOrWhiteSpace(skillTitle), locale);
                         var resolved = runtime.ReadToolTraceLabels(origin, preset, qualified, agent, locale);

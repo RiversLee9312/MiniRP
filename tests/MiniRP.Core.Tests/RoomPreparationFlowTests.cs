@@ -65,18 +65,16 @@ public sealed class RoomPreparationFlowTests
         Assert.AreEqual(0.15d, events.Last(item => item.GetString("kind") == "room_loading")["progress"]!.GetValue<double>());
         ReplyTool(engine, ada, "chatSend", new() { ["chat"] = bridge, ["text"] = "Welcome from Ada." });
         var adaFinal = await NextModel(engine, scripts, events.Add);
-        ReplyTool(engine, bryn, "my_chats", new());
-        var labOpening = await NextModel(engine, scripts, events.Add);
-        StringAssert.Contains(labOpening.GetString("body"), "Your character is Bryn");
-        StringAssert.Contains(labOpening.GetString("body"), lab);
-        StringAssert.Contains(labOpening.GetString("body"), bridge);
+        StringAssert.Contains(ada.GetString("body"), $"Bridge ({bridge})");
+        Assert.IsFalse(ada.GetString("body").Contains(lab, StringComparison.Ordinal));
+        StringAssert.Contains(bryn.GetString("body"), $"Bridge ({bridge}), Lab ({lab})");
         Assert.IsFalse(events.Any(item => item.GetString("kind") == "loaded"));
         Assert.IsTrue(events.Last(item => item.GetString("kind") == "room_loading").GetBoolean("value"));
         CompletePreparation(engine, adaFinal);
         var partial = await Until(engine, "room_loading", scripts, events.Add);
         Assert.AreEqual(1, partial.GetInt32("ready"));
         Assert.AreEqual(0.5d, partial["progress"]!.GetValue<double>());
-        ReplyTool(engine, labOpening, "chatSend", new() { ["chat"] = lab, ["text"] = "Welcome from Bryn." });
+        ReplyTool(engine, bryn, "chatSend", new() { ["chat"] = lab, ["text"] = "Welcome from Bryn." });
         CompletePreparation(engine, await NextModel(engine, scripts, events.Add));
         var room = await Until(engine, "loaded", scripts, events.Add);
         var roomId = room.GetObject("chat").GetString("id");
@@ -181,7 +179,7 @@ public sealed class RoomPreparationFlowTests
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var events = new List<JsonObject>();
@@ -213,7 +211,7 @@ public sealed class RoomPreparationFlowTests
         CompletePreparation(engine, retry);
 
         StringAssert.Contains(bryn.GetString("body"), "Your character is Bryn");
-        StringAssert.Contains(bryn.GetString("body"), "Your chats: Bridge, Lab");
+        StringAssert.Matches(bryn.GetString("body"), new Regex(@"Your chats: Bridge \([a-f0-9-]{36}\), Lab \([a-f0-9-]{36}\)"));
         await Until(engine, "room_loading", scripts, events.Add);
         Assert.AreEqual(1, events.Last(item => item.GetString("kind") == "room_loading").GetInt32("ready"));
         Assert.AreEqual(0.5d, events.Last(item => item.GetString("kind") == "room_loading")["progress"]!.GetValue<double>());
@@ -282,7 +280,7 @@ public sealed class RoomPreparationFlowTests
             ReplyTool(engine, request, CodeMode.Name, new()
             {
                 ["code"] = $"const info = await api.Skills.inspect({JsonValues.Serialize(JsonValue.Create(skill))}); " +
-                    "const db = await api.Library.openDB(info.documentation); const tx = db.transaction('methods'); const method = await tx.store.get('roomProgress'); await tx.done; await db.close(); return method.parameters.properties;"
+                    "return info.actions.roomProgress.argTypes.properties;"
             });
             var followUp = await NextModel(engine, scripts, Observe);
             var result = JsonValues.ParseObject(followUp.GetString("body")).GetArray("messages")
@@ -314,6 +312,8 @@ public sealed class RoomPreparationFlowTests
         CompletePreparation(engine, brynReady);
         await Until(engine, "loaded", scripts, Observe);
         Assert.AreEqual(1d, loading.Last()["progress"]!.GetValue<double>());
+        Assert.AreEqual("ready", loading.Last().GetString("outcome"));
+        Assert.IsTrue(loading.Last().GetInt32("elapsed_ms") >= loading.Last().GetInt32("initialize_ms"));
     }
 
     [TestMethod]

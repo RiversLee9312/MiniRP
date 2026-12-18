@@ -1,4 +1,5 @@
-import type { AsyncIterable, MiniRPApi, PluginManifestIdentity, SkillAccess } from "./index.js"
+import type { HookField, MiniRPApi, PluginManifestIdentity, SkillAccess } from "./index.js"
+import { parseURL } from "./index.js"
 
 const identity = {id: "probe", packageName: "example.probe", groupId: "example.media"} satisfies PluginManifestIdentity
 const grants = [
@@ -14,17 +15,17 @@ const grants = [
 ] satisfies SkillAccess[]
 
 export async function openNativeSkills(api: MiniRPApi) {
-    const ffmpeg = await api.Skills.open("minirp://skills/minirp.api/ffmpeg")
-    const ffprobe = await api.Skills.open("minirp://skills/minirp.api/ffprobe")
+    const ffmpeg = await api.Skills.open(parseURL("minirp://skills/minirp.api/FFmpeg", "skill"))
+    const ffprobe = await api.Skills.open(parseURL("minirp://skills/minirp.api/FFprobe", "skill"))
     await ffmpeg.run({args: ["-version"]})
     await ffprobe.run({args: ["-version"]})
-    // @ts-expect-error a public symbol is not a transport URL segment
-    ;(await api.Skills.open("minirp://skills/minirp.api/fFmpeg")).run({args: []})
+    // @ts-expect-error qualified URLs must be structured
+    await api.Skills.open("minirp://skills/minirp.api/FFmpeg")
 }
 interface Player {
     play(): Promise<void>
-    readonly progress: AsyncIterable<number>
-    readonly state: AsyncIterable<{playing: boolean}>
+    readonly progress: HookField<number>
+    readonly state: HookField<{playing: boolean}>
 }
 
 interface Preview {
@@ -47,23 +48,23 @@ export async function nativeCommands(api: MiniRPApi, url: import("./index.js").A
     api.Network.curl(input)
 }
 export async function workspace(api: MiniRPApi) {
-    const result = await api.Workspace.shell({ command: "pwd", seconds: 10, memoryMiB: 512, async: false })
+    const result = await api.Workspace.shell({ command: "pwd", seconds: 10, memoryMiB: 512 })
     result.exitCode?.toFixed()
     result.output?.trim()
-    result.dbKey?.trim()
-    if (result.dbKey) {
-        const {shellJobs} = api.Actions.stub("minirp://actions/minirp.app/workspace")
-        for await (const jobs of api.Hooks.stateFlow(shellJobs)) {
-            const update = jobs.find(job => job.dbKey === result.dbKey && job.status !== "running")
-            if (!update) continue
-            update.exitCode?.toFixed()
-            update.assetUrl?.trim()
-            break
-        }
+    const { id } = await api.Workspace.startShell({command: "pwd"})
+    for await (const update of api.Workspace.watchShell({id})) {
+        update.exitCode?.toFixed()
+        update.assetUrl?.href.trim()
     }
+    await api.Workspace.waitShell({id})
+    await api.Workspace.cancelShell({id})
+    // @ts-expect-error background execution has a dedicated action
+    await api.Workspace.shell({ command: "pwd", async: true })
     const queued = await api.Sessions.createPreset({name: "Fixture"})
-    const latest = await api.Actions.stub("minirp://actions/minirp.app/sessions").commandStatus.current()
-    latest?.find(item => item.request === queued.request)?.status.toUpperCase()
+    const latest = await api.Sessions.watchCommand({request: queued.request}).current()
+    latest?.status.toUpperCase()
+    await api.Sessions.waitCommand({request: queued.request})
+    await api.Sessions.cancelCommand({request: queued.request})
     // @ts-expect-error only the host can select a workspace
     await api.Workspace.shell({ command: "pwd", container: await api.Storage.getContainer("workspace") })
     // @ts-expect-error no positional overload
@@ -72,7 +73,7 @@ export async function workspace(api: MiniRPApi) {
     result.exit_code
 }
 export async function variants(api: MiniRPApi) {
-    const preview = api.Actions.stub<Preview>("minirp://actions/test.example/preview")
+    const preview = api.Actions.stub<Preview>(parseURL("minirp://actions/test.example/preview", "action"))
     const result = await preview.render({ image: new Blob(["ok"]) })
     if (result.kind === "text") result.value.toUpperCase()
     else await result.value.arrayBuffer()
@@ -82,7 +83,7 @@ export async function variants(api: MiniRPApi) {
     await preview.render({})
 }
 export async function test(api: MiniRPApi) {
-    const service = "minirp://actions/test.example/player"
+    const service = parseURL("minirp://actions/test.example/player", "action")
     const writer = api.Hooks.source<Player>(service)
     const client = api.Actions.stub<Player>(service)
     await writer.progress.emit(42)

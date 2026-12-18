@@ -2,14 +2,14 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed record CardSelection(string Skill, string Id);
+internal sealed record CardSelection(SkillURL Skill, string Id);
 internal sealed record CardReceipt(bool Shown, string Id);
 
 [Skill("OpenUI", "Display an authorized card or preview a draft.", SkillAccess.Private,
     "chat", "env", "preset", "copilot", "plugin", "temporary")]
 internal interface IOpenUI
 {
-    [Action("Show a card by its exporting Skill name and card ID using the current authorized state. Activate the exporting Skill first. Returns shown and id; unknown cards or denied access fail. Example input: {\"skill\":\"ExampleSkill\",\"id\":\"status\"}.")]
+    [Action("Show a card by its exporting SkillURL and card ID using the current authorized state. Activate the exporting Skill first. Read its URL and card IDs with Skills.inspect.")]
     Task<CardReceipt> Show(CardSelection input, CancellationToken token);
 }
 
@@ -61,21 +61,21 @@ public sealed partial class AgentSkill
 
         // Build a fresh surface from the capabilities actually offered for this turn.
         // The card renderer belongs to the exporting service, never to a model-provided URL.
-        private void BindOpenUI()
+        private void BindOpenUI(string streamInstructions)
         {
-            var cards = catalog.Values.Where(s => IsActive(s.Name) && s.ShowCard is not null)
-                .ToDictionary(s => s.Name, StringComparer.Ordinal);
+            var cards = catalog.Values.Where(s => IsActive(s.Name) && s.ShowCard is not null).ToArray();
             var developer = catalog.Values.SingleOrDefault(s => IsActive(s.Name) && s.Preview is not null);
-            if (cards.Count == 0 && developer is null) return;
+            if (cards.Length == 0 && developer is null && streamInstructions.Length == 0) return;
             var actions = new Dictionary<string, SkillAction>(StringComparer.Ordinal);
-            if (cards.Count != 0)
+            if (cards.Length != 0)
             {
                 var show = OpenUISkill.MethodShow.Bind((input, ct) =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (!cards.TryGetValue(input.Skill, out var owner))
+                    var owner = FindSkill(VisibleSkills, input.Skill.Value);
+                    if (owner?.ShowCard is null || !IsActive(owner.Name))
                         throw new UnauthorizedAccessException("Activate the Skill that exports this card.");
-                    return Task.FromResult(owner.ShowCard!(input.Id));
+                    return Task.FromResult(owner.ShowCard(input.Id));
                 });
                 actions.Add(show.Name, show);
             }
@@ -90,15 +90,20 @@ public sealed partial class AgentSkill
                     return result;
                 }));
             }
-            catalog.Add("OpenUI", new("OpenUI", "Display authorized OpenUI cards or preview the active draft.",
+            var description = streamInstructions.Length == 0
+                ? "Display authorized OpenUI cards or preview the active draft."
+                : "Compose inline OpenUI surfaces and display authorized cards. Activate OpenUI before emitting streaming surfaces.";
+            var hasActions = actions.Count != 0;
+            catalog.Add("OpenUI", new("OpenUI", description,
                 new JsonArray(actions.Values.Select(action => (JsonNode)action.Definition).ToArray()),
-                (method, args, ct) => actions[method].Execute(args, ct), Required: true)
+                (method, args, ct) => actions[method].Execute(args, ct), Required: hasActions, Instructions: streamInstructions)
             {
                 PublicUrl = OpenUISkill.Contract.SkillUrl,
                 OpenCatalog = developer?.OpenCatalog,
                 Behavior = name => actions[name].Behavior
             });
-            active.TryAdd("OpenUI", 0);
+            if (hasActions || streamInstructions.Length > 0 && OpenUiExplicitlyActivated)
+                active.TryAdd("OpenUI", 0);
         }
     }
 }

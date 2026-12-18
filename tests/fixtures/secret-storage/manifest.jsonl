@@ -5,12 +5,13 @@
 {"path":["packageName"],"value":"test.secret_probe"}
 {"path":["name"],"value":"Secret storage probe"}
 {"path":["apiVersion"],"value":2}
+{"path":["skillContractVersion"],"value":2}
 {"path":["entry"],"value":"index.js"}
 {"path":["permissions"],"value":["secrets","http"]}
 {"path":["actions"],"value":{"handlers":{"write":"write","read":"read","remove":"remove","missing":"missing"}}}
 {"path":["assets"],"value":[]}
-{"path":["assets",0],"value":{"id":"write","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/test.secret_probe/hooks/write"}}
-{"path":["assets",1],"value":{"id":"read","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/test.secret_probe/hooks/read"}}
-{"path":["assets",2],"value":{"id":"remove","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/test.secret_probe/hooks/remove"}}
-{"path":["assets",3],"value":{"id":"missing","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://actions/test.secret_probe/hooks/missing"}}
-{"path":["network"],"value":["https://api.example"]}
+{"path":["assets",0],"value":{"id":"write","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"write"}}}
+{"path":["assets",1],"value":{"id":"read","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"read"}}}
+{"path":["assets",2],"value":{"id":"remove","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"remove"}}}
+{"path":["assets",3],"value":{"id":"missing","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":{"handler":"missing"}}}
+{"path":["network"],"value":[{"type":"web","href":"https://api.example/"}]}

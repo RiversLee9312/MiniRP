@@ -79,16 +79,16 @@ public sealed partial class AgentSession
                         ToolArguments.Validate(arguments, CodeMode.ResetDefinition().GetObject("function").GetObject("parameters"));
                         tools.Database.WriteInternal((CodeMode.SessionKey, null));
                         reply = """{"reset":true}""";
-                        run.Finish(journal, "completed", reply);
+                        run.Finish(journal, AgentRun.TerminalStatus.Completed, reply);
                     }
                     catch (ToolFailure error)
                     {
                         reply = JsonValues.Serialize(ToolDiagnostics.FromException(name, null, error));
-                        run.Finish(journal, "failed", reply);
+                        run.Finish(journal, AgentRun.TerminalStatus.Failed, reply);
                     }
                     catch (Exception error)
                     {
-                        run.Finish(journal, "failed", error.Message);
+                        run.Finish(journal, AgentRun.TerminalStatus.Failed, error.Message);
                         throw;
                     }
                 }
@@ -113,7 +113,8 @@ public sealed partial class AgentSession
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(toolLifetime.Token);
             await using var files = new AgentFileBridge(enabled);
             using var libraries = tools.Library(enabled, files);
-            var journal = run.Start(id, CodeMode.Name, lifetime);
+            var execution = run.Execution.CreateChild();
+            var journal = run.Start(id, CodeMode.Name, lifetime, execution: execution);
             var failed = false;
             JsonNode? result;
             string reply;
@@ -122,12 +123,13 @@ public sealed partial class AgentSession
                 var args = ToolDiagnostics.ReadArguments(call.GetObject("function").GetString("arguments"));
                 if (args["code"] is not JsonValue code || !code.TryGetValue<string>(out var source))
                     throw ToolArguments.Invalid("code", args.ContainsKey("code") ? "string" : null);
-                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token, enabled, tools.Database, libraries.Complete, () => failed = true);
+                result = await CodeMode.Run(tools.Port, source, enabled.CodeSkills(), Call, lifetime.Token,
+                    enabled, tools.Database, () => failed = true, execution, libraries.Watch);
                 reply = await tools.FormatCodeResult(result, lifetime.Token);
             }
             catch (OperationCanceledException error)
             {
-                run.Finish(journal, "cancelled", "Code Mode execution cancelled.");
+                run.Finish(journal, AgentRun.TerminalStatus.Cancelled, "Code Mode execution cancelled.");
                 if (toolLifetime.IsCancellationRequested) throw;
                 return JsonValues.Serialize(ToolDiagnostics.FromException(CodeMode.Name, null, error));
             }
@@ -137,83 +139,70 @@ public sealed partial class AgentSession
                 result = ToolDiagnostics.FromException(CodeMode.Name, null, error);
                 reply = JsonValues.Serialize(result);
             }
-            run.Finish(journal, failed ? "failed" : "completed", reply);
+            run.Finish(journal, failed ? AgentRun.TerminalStatus.Failed : AgentRun.TerminalStatus.Completed, reply);
             return reply;
 
             async Task<JsonNode?> Call(string skill, string name, JsonObject arguments, bool last, CancellationToken token)
             {
-                if (skill == "Hooks" && name is "watch" or "unwatch")
-                    return await Dispatch(false, () => Task.FromResult<JsonNode?>(enabled.Watch(name == "watch", arguments)));
                 if (skill == "ContainerFS")
                 {
+                    GuestResourceUrls.ReadArguments(name, arguments);
                     // Trace public calls once. Stream chunks and codec operations are transport details.
                     if (!name.StartsWith("containerFS.", StringComparison.Ordinal))
-                        return await Dispatch(false, () => files.Call(name, arguments, token));
+                        return GuestResourceUrls.WriteResult(name, await Dispatch(false, () => files.Call(name, arguments, token)));
                     var method = PluginRuntime.ResolveHostOperation(name).Method;
                     return await Dispatch(false, async () =>
                     {
                         var call = new JsonObject { ["function"] = new JsonObject { ["arguments"] = JsonValues.Serialize(arguments) } };
                         var completed = await RunTool(enabled, call, method, WorkspaceIds.New(), false, null, token,
                             "containerFS", id, ct => files.Call(name, arguments, ct));
-                        return completed.Unwrap();
+                        return GuestResourceUrls.WriteResult(name, completed.Unwrap());
                     });
                 }
                 if (skill == "Storage" && name == "getContainer" && arguments.GetString("kind") is "session" or "workspace")
-                    return files.Root(arguments.GetString("kind"));
+                    return SkillUrlValue.Write(files.Root(arguments.GetString("kind")), "container");
                 if (skill == "Storage")
                 {
-                    if (name == "getLibrary" && arguments.GetString("kind") is "world" or "chats" or "facts")
+                    if (name == "listLibraries") return await tools.ListLibraries(enabled, token);
+                    if (name == "getLibrary")
                     {
-                        if (!enabled.AllowsLibrary || arguments["scope"] is not null and not JsonObject)
-                            throw new UnauthorizedAccessException("This storage scope is unavailable.");
-                        var kind = arguments.GetString("kind");
-                        return JsonValue.Create(await tools.DataLibrary(enabled, kind, arguments.GetObject("scope"), token));
+                        if (arguments["scope"] is not null and not JsonObject) throw new ArgumentException("Expected a Library scope object.");
+                        return SkillUrlValue.Write(await tools.GetLibrary(enabled, arguments.GetString("kind"), arguments["scope"] as JsonObject, token), "asset");
                     }
                     if (arguments["scope"] is not null) throw new UnauthorizedAccessException("Cross-scope storage is unavailable.");
-                    if (name == "getLibrary" && arguments.GetString("kind") == "knowledge")
-                    {
-                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
-                        return JsonValue.Create(tools.KnowledgeLibrary());
-                    }
-                    if (name == "getLibrary" && arguments.GetString("kind") == "manual")
-                    {
-                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
-                        return JsonValue.Create(tools.ManualLibrary());
-                    }
-                    if (name == "getLibrary" && arguments.GetString("kind") is "memory" or "history" or "research" or "catalog")
-                    {
-                        if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
-                        return JsonValue.Create(tools.SessionLibrary(arguments.GetString("kind")));
-                    }
                     var owner = arguments.GetString("kind") switch
                     {
-                        "preset" => "preset-editing",
+                        "preset" => "PresetEditing",
                         "pluginDraft" => BuiltInSkillIds.PluginDev,
                         _ => throw new ArgumentException("Unknown storage kind.")
                     };
                     if (name != "getContainer") throw new UnauthorizedAccessException();
-                    return await enabled.ManagedFile("getContainer", new(), token, owner);
+                    return GuestResourceUrls.WriteResult("storage.getContainer", await enabled.ManagedFile("getContainer", new(), token, owner));
                 }
                 if (skill == "Library")
                 {
                     if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
-                    if (name == "tick") return null;
-                    if (name == "embed") return await enabled.EmbedText(arguments.GetString("text"), token);
+                    if (name == "embed") return await enabled.EmbedText(ct => files.ReadEmbeddingText(arguments, ct), token);
+                    GuestResourceUrls.ReadArguments("library." + name, arguments);
+                    AgentLibraryBridge.RequireGuestScope(name, arguments);
                     return await Dispatch(false, () => files.IsWorkspace(arguments.GetString("url"))
                         ? files.Call("library." + name, arguments, token) : libraries.Call(name, arguments, token));
                 }
                 if (skill == "Ripgrep" && name is "search" or "replace")
                 {
+                    GuestResourceUrls.ReadArguments("Ripgrep." + name, arguments);
                     var replace = name == "replace";
                     if (!replace)
                     {
                         // An Asset or path can be edited or revoked outside this tool batch.
                         // Only coalesce outstanding reads, never reuse a finished authorization.
                         var key = "Ripgrep/search/" + JsonValues.Serialize(arguments);
-                        return await reads.Read(key, () => tools.RipgrepWithPacing(enabled, files, false, arguments, token),
-                            retain: false, token);
+                        return GuestResourceUrls.WriteResult("Ripgrep.search",
+                            await reads.Read(key, () => tools.RipgrepWithPacing(enabled, files, libraries, false, arguments, token),
+                                retain: false, token));
                     }
-                    return await Dispatch(false, () => tools.RipgrepWithPacing(enabled, files, true, arguments, token));
+                    return GuestResourceUrls.WriteResult("Ripgrep.replace",
+                        await Dispatch(false, () => tools.RipgrepWithPacing(enabled, files, libraries, true, arguments, token)));
                 }
                 if (!enabled.OffersCodeTool(name, skill))
                     throw new ToolFailure("The tool is unavailable in that skill for this model request.",

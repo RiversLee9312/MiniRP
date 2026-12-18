@@ -2,6 +2,10 @@
 
 # Runtime, manifest and events
 
+Await and settle promises within one Execution in plugin Actions and Code Mode. The host owns the `AbortController` and supplies its `AbortSignal` as read-only `api.Harness.signal`. C# receives `CancellationToken`. A regular Action returns `Promise<Result>`. A progress Action uses an `async *` implementation and an `AsyncIterable<Progress>` service signature. The host pulls and validates each item on demand. Standard lifecycle Hooks are read-only `onXxx` fields. Package-local callbacks use a `{handler}` binding.
+
+Structured URLs in manifests and APIs use `{type, href}`. Prefer the URL object returned by the API. SDK code can validate text with `parseURL(text, type)`. Chat content, Markdown links and command text stay textual. The host independently verifies resource access. The packager writes `skillContractVersion: 2` in the signed manifest.
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · **English** · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | Host contract version, currently `2`. |
 | `entry` | UTF-8 entry point path inside the ZIP. `.js` is one script up to 2 MiB. `.mjs` is an ES module entry. All packaged `.js` and `.mjs` files together may total at most 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | List exact HTTP(S) origins for HTTP access, e.g. `https://example.com`. Paths, wildcards and automatic redirects do not grant access. |
+| `network` | List exact HTTP(S) origins for HTTP access, e.g. `{type:"web", href:"https://example.com/"}`. Paths, wildcards and automatic redirects do not grant access. |
 | `actions` | `services` registers the typed services exported by Skills. `subscriptions` maps Hook subscription URLs to a local Action specified as `{service, method}`. Legacy manifests use `handlers` for handler bindings and `events` for event sources. |
 | `hooks` | Legacy host-event handler bindings. Read Skill Hooks through fields on the owning service Stub. |
 | `roomLoading` | Optional. Declares maximum preparation progress for ensemble characters. |
@@ -161,30 +165,33 @@ All host events include `name`. Detailed chat, tool and similar payloads require
 
 | Name | Trigger and main payload |
 | --- | --- |
-| `app.ready` | Plugin loaded. No chat context. |
-| `plugin.enabled` | Enabled package installed or updated successfully, or user re-enabled it. |
-| `plugin.command` | The user selects Run in the plugin details on Android or in the desktop WebUI. |
-| `chat.loaded` | An ordinary chat or one Chat in an ensemble Room opens. Ensembles supply `room`, `chat` and `preset`. |
-| `room.loaded` | The ensemble Room is ready and its scenes can be entered. Supplies `room`, `preset`, `chats` and `config`. |
-| `chat.changed` | Home opened or preset changed, `preset` and `config`. |
-| `chat.title` | Title generated or updated, `id` and `name`. |
-| `room.title` | Ensemble Room title generated or updated, `id`, `preset` and `name`. |
-| `library.changed` | Session or preset catalog changed. May include `preset`. |
-| `preset.changed` | Current preset configuration changed, `config`. |
-| `preset.created` | After preset creation. The environment includes the new preset ID. With `harness.read`, callers can also read `preset` and `title`. |
-| `message.user` | User message written, `agent`, `block` and `text`. May include a checkpoint or attachments. |
-| `message.system` | System message written, `agent`, `block` and `text`. |
-| `message.completed` | Agent finished a reply, `agent` and `text`. |
-| `turn.started` | Model request started, `agent` and `block`. |
-| `turn.delta` | Streaming text delta, `block` and `text`. |
-| `turn.finished` | Model request ended, `agent`, `block` and `interrupted`. |
-| `turn.cancelled` | Workspace operation canceled. May include `request`. |
-| `tool.started` | Tool execution started, `agent`, `block`, `name` (event name replaces original field) and `arguments`. |
-| `tool.finished` | Tool execution ended, `agent`, `block` and `text`. |
-| `context.compacted` | Agent history compaction completed. |
-| `world.changed` | Room world state saved, `calendar` is `{mode,date}`. When caused by a Harness date write, `request` corresponds to the queue receipt. |
-| `settings.changed` | Settings for this package saved, `key` and `value`. |
+| `onAppReady` | Plugin loaded. No chat context. |
+| `onPluginEnabled` | Enabled package installed or updated successfully, or user re-enabled it. |
+| `onPluginCommand` | The user selects Run in the plugin details on Android or in the desktop WebUI. |
+| `onChatLoaded` | An ordinary chat or one Chat in an ensemble Room opens. Ensembles supply `room`, `chat` and `preset`. |
+| `onRoomLoaded` | The ensemble Room is ready and its scenes can be entered. Supplies `room`, `preset`, `chats` and `config`. |
+| `onChatChanged` | Home opened or preset changed, `preset` and `config`. |
+| `onChatTitle` | Title generated or updated, `id` and `name`. |
+| `onRoomTitle` | Ensemble Room title generated or updated, `id`, `preset` and `name`. |
+| `onLibraryChanged` | Session or preset catalog changed. May include `preset`. |
+| `onPresetChanged` | Current preset configuration changed, `config`. |
+| `onPresetCreated` | After preset creation. The environment includes the new preset ID. With `harness.read`, callers can also read `preset` and `title`. |
+| `onMessageUser` | User message written, `agent`, `block` and `text`. May include a checkpoint or attachments. |
+| `onMessageSystem` | System message written, `agent`, `block` and `text`. |
+| `onMessageCompleted` | Agent finished a reply, `agent` and `text`. |
+| `onTurnStarted` | Model request started, `agent` and `block`. |
+| `onTurnDelta` | Streaming text delta, `block` and `text`. |
+| `onTurnFinished` | Model request ended, `agent`, `block` and `interrupted`. |
+| `onTurnCancelled` | Workspace operation canceled. May include `request`. |
+| `onToolStarted` | Tool execution started, `agent`, `block`, `name` (event name replaces original field) and `arguments`. |
+| `onToolFinished` | Tool execution ended, `agent`, `block` and `text`. |
+| `onContextCompacted` | Agent history compaction completed. |
+| `onWorldChanged` | Room world state saved, `calendar` is `{mode,date}`. When caused by a Harness date write, `request` corresponds to the queue receipt. |
+| `onSkillActivated` | The model explicitly activates a Skill for the first time with `activateSkill`. With `harness.read`, the payload includes `agent` and a SkillURL in `skill`. |
+| `onSettingsChanged` | Settings for this package saved, `key` and `value`. |
 
-Attachment processing, Skill activation and dynamic resources are delivered through their declarations as `attachment.process`, `skill.activated` and `asset.requested` respectively.
+The model turn and tool lifecycle, along with Skill activation, use the standard `Hooks` publication path. Default activations and activations restored from a session do not repeat `onSkillActivated`. If OpenUI is already active by default for cards, its first explicit streaming-mode activation also triggers this Hook.
+
+Attachment processing and dynamic resources use their respective package-local callback declarations. Their event names are `attachment.process` and `asset.requested`.
 
 A watchable Asset’s `asset.changed` is delivered through Actions subscription routing. See [watch for Asset changes](actions-assets.md#topic-5).

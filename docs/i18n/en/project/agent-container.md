@@ -8,13 +8,11 @@
 
 Android, Windows and Linux share one x86-64 Alpine image and use platform-specific headless QEMU builds. ChatAgent, PresetAgent and PluginAgent can activate `Workspace`. PresetAgent and its PluginAgent share a preset workspace and authorized Assets. Plugins with `workspace.execute` can request the current Linux ContainerURL via `api.Storage.getContainer("workspace")`. Host FFmpeg and cURL work without a VM, often run faster and can give FFmpeg access to hardware acceleration.
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` runs Bash in `/workspace` and returns the exit code and combined output. A synchronous call returns up to 1 MiB of UTF-8 text to Code Mode. A shortened result includes `outputTruncated` and `outputBytes`. An asynchronous Shell call returns `dbKey` and the output `assetUrl`. Read `shellJobs` on the Workspace service Stub in the same session. Collect snapshots with `stateFlow` or read the latest snapshot with `current()`, then match `dbKey`. Closing the collector leaves the job running.
-- To receive Shell outcomes across turns, subscribe with `await api.Hooks.watch(workspace.shellJobs)`. The Inbox notification includes the job’s `dbKey`.
-  Read the same URL when the command finishes. Subscribe with `api.Hooks.watch({key})` for updates before the next model call and read `running`, `failed` or `success` with `api.Library.openDB(await api.Storage.getLibrary("memory"))`. A nonzero exit code, timeout, 128 MiB output limit or interruption sets `failed`. Captured output remains available.
+`Workspace.shell(input)` waits within the current execution. `Workspace.startShell(input)` starts a background job and returns its `id`. Observe it with `watchShell({id})` or await its terminal result with `waitShell({id})`. An agent can subscribe to the job Flow with `Communications.subscribeFlow({flow})` for delivery to the session Inbox. Ending collection releases the reader. Call `cancelShell({id})` to cancel the job. Output AssetURLs remain subject to resource permissions.
 
 For `shell`, `Curl`, `FFmpeg` and `FFprobe`, `seconds` sets an optional deadline. Omit it to run until completion or cancellation.
 - The image includes Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep (`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd` and GNU diffutils. All three hosts expose the same user-mode networking and tool parameters.
-- Copy between session files and the Linux workspace (`assets`, `container`).
+- Copy between session files and the Linux workspace (`Assets`, `container`).
 
 ```js
 const root = await api.Storage.getContainer("workspace");
@@ -38,7 +36,7 @@ Activate `FFmpeg` and `FFprobe` separately. They use the same Asset authorizatio
 
 ```ts
 await api.FFmpeg.run({args, readAssets, writeAssets})
-await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
 When the host provides FFmpeg, ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent and plugin-created TemporaryAgents can activate both skills. A TemporaryAgent can use stdout to create a temporary Asset in its session.

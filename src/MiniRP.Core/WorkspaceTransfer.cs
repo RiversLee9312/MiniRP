@@ -380,16 +380,16 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
             var importedResearch = false;
             foreach (var hash in contents.ResearchBlobs)
                 importedResearch |= research.Import(hash, entries[$"{ResearchAssets.Area}/{preset}/{hash}"], ct);
-            changed = RestoreFiles(files, installedPreset, ct,
-                () => new PresetKnowledge(workspace.Root, preset).Import(knowledge, ct), contents.Retries) || importedResearch;
+            changed = RestoreFiles(files, installedPreset, preset, ct,
+                () => new PresetKnowledge(workspace.Root, preset, () => workspace.UpgradePlugins?.WakeLocalFlows(preset)).Import(knowledge, ct), contents.Retries) || importedResearch;
         }, ct);
         return changed;
     }
 
-    private bool RestoreFiles(Dictionary<string, string> files, string preset, CancellationToken ct, Func<bool> commitKnowledge, RetryArchive? retries)
+    private bool RestoreFiles(Dictionary<string, string> files, string presetFile, string preset, CancellationToken ct, Func<bool> commitKnowledge, RetryArchive? retries)
     {
         var plan = new List<KeyValuePair<string, string>>();
-        foreach (var pair in files.OrderBy(item => item.Key == preset))
+        foreach (var pair in files.OrderBy(item => item.Key == presetFile))
         {
             ct.ThrowIfCancellationRequested();
             EnsureUnlinked(pair.Key, workspace.Root);
@@ -407,7 +407,8 @@ internal sealed partial class WorkspaceTransfer(Workspace workspace, PluginRunti
         var fresh = plan.Select(pair => Relative(pair.Key).Split('/'))
             .Where(parts => parts is ["conversations", _, _]).Select(parts => Stem(parts[2])).ToHashSet(StringComparer.Ordinal);
         using var owned = catalog == null ? new WorkspaceCatalog(workspace) : null;
-        return PublishFiles(plan, ct, () => (catalog ?? owned!).ImportRetries(retries.Groups, fresh, commitKnowledge, ct));
+        return PublishFiles(plan, ct, () => (catalog ?? owned!).ImportRetries(retries.Groups, fresh, commitKnowledge, ct,
+            preset, retries.Lineage));
     }
 
     private static bool PublishFiles(List<KeyValuePair<string, string>> plan, CancellationToken ct, Func<bool>? commitKnowledge = null)

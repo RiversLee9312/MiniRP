@@ -1,5 +1,7 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.AssetUrl
+
 import android.icu.text.ListFormatter
 
 import androidx.compose.animation.AnimatedVisibility
@@ -58,7 +60,7 @@ internal fun EnsembleRoom(
     openDebug: ((String) -> Unit)?,
     groups: List<EnsembleGroup> = emptyList(),
     showActivity: Boolean = true,
-    avatars: Map<String, String> = emptyMap(),
+    avatars: Map<String, AssetUrl> = emptyMap(),
     avatarImages: CharacterAvatars? = null,
     chatAvatar: (@Composable (EnsembleChat) -> Unit)? = null,
     onActivityHeight: (Int) -> Unit = {},
@@ -136,7 +138,7 @@ private fun shortMemberName(name: String): String {
 }
 
 @Composable
-private fun AvatarStack(people: List<EnsembleActivity>, avatars: Map<String, String>, images: CharacterAvatars?, ring: Color) {
+private fun AvatarStack(people: List<EnsembleActivity>, avatars: Map<String, AssetUrl>, images: CharacterAvatars?, ring: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
         people.forEachIndexed { index, member ->
             key(member.participant) {
@@ -204,7 +206,7 @@ internal fun orderedThinkingMembers(activity: List<EnsembleActivity>, participan
 @Composable
 internal fun EnsembleThinking(
     activity: List<EnsembleActivity>,
-    avatars: Map<String, String>,
+    avatars: Map<String, AssetUrl>,
     images: CharacterAvatars?,
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,

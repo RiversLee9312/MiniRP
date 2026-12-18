@@ -6,33 +6,22 @@ internal sealed partial class PluginRuntime
 {
     private const string AppActions = "minirp.app";
 
-    private JsonObject DispatchAction(PluginPackage caller, string method, JsonObject args, JsonObject environment)
+    private JsonObject PublishSkillHook(PluginPackage caller, JsonObject args, JsonObject environment)
     {
-        if (method is not ("actions.invoke" or "actions.publish")) throw new ArgumentException("Unknown Actions method.");
         RequireScope(caller, environment.GetString("preset"));
-        if (!caller.UsesActions) throw new UnauthorizedAccessException("Actions require a signed plugin manifest.");
-        var url = args.GetString("url");
+        var url = SkillUrlValue.Read(args["url"], "hook");
         var address = PluginActions.Parse(url);
-        if (address.Package == AppActions && method == "actions.invoke")
-            return OpenAppAction(address, caller.BuiltIn);
-
-        var assets = method == "actions.publish" && args["data"] is JsonObject state
-            ? state.GetObject("assets") : args.GetObject("assets");
+        if (!PluginActions.DeclaresEvent(caller.Manifest, address))
+            throw new UnauthorizedAccessException("Only an exported Hook can publish this event.");
+        var assets = args.GetObject("data").GetObject("assets");
         if (assets.Count > 16) throw new ArgumentException("An Action supports up to 16 asset references.");
         foreach (var item in assets)
         {
             PluginPackage.Identifier(item.Key);
-            this.assets.OpenAsset(JsonValues.GetText(item.Value), caller, new(), environment);
+            this.assets.OpenAsset(AssetUrlValue.Read(item.Value), caller, new(), environment);
         }
-        var payload = new JsonObject { ["name"] = method, ["url"] = url, ["sender"] = caller.PackageName, ["assets"] = assets.DeepClone() };
-        if (method == "actions.invoke")
-        {
-            if (address.Kind == "events") throw new ArgumentException("Invoke requires a Hook URL.");
-            if (address.Package != caller.PackageName) throw new UnauthorizedAccessException("Private handler.");
-            return InvokeAction(caller, caller.Bind(url), payload, (JsonObject)environment.DeepClone(), caller);
-        }
-        if (!PluginActions.DeclaresEvent(caller.Manifest, address))
-            throw new UnauthorizedAccessException("Only a declared event source can publish this event.");
+        var payload = new JsonObject { ["name"] = "actions.publish", ["url"] = SkillUrlValue.Write(address.Url, "hook"),
+            ["sender"] = caller.PackageName, ["assets"] = assets.DeepClone() };
         if (caller.Assets?.Values.Any(asset => asset.Listenable && PluginActions.Parse(asset.ChangeEvent).Url == address.Url) == true)
             throw new UnauthorizedAccessException("Use assets.notifyChanged for an Asset change event.");
         var spec = PluginSkillExports.HookSpec(caller.Manifest, address.Id)
@@ -59,7 +48,7 @@ internal sealed partial class PluginRuntime
     {
         if (!allowed || address.Kind == "events" || address.Id is not ("language" or "providers" or "models" or "plugins"))
             throw new UnauthorizedAccessException("This app Action is unavailable.");
-        emit(new() { ["kind"] = "plugin_action", ["url"] = address.Url });
+        emit(new() { ["kind"] = "plugin_action", ["url"] = SkillUrlValue.Write(address.Url, "hook") });
         return new() { ["accepted"] = true };
     }
 }

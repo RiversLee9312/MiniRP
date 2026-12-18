@@ -1,11 +1,3 @@
-async function retainResearch(input, api) {
-    if (input.url) {
-        const key = input.key;
-        return api.Research.retain({ key, page: true, urls: [input.url] });
-    }
-    return api.Research.retain({ key: input.query, page: false, urls: input.urls });
-}
-
 async function fetchResearch({ url, backend = "auto" }, api) {
     if (backend === "auto") backend = await api.Research.backend();
     if (!["api", "local", "api_then_local"].includes(backend)) throw new TypeError("Unknown page fetch backend.");
@@ -31,7 +23,7 @@ async function fetchResearch({ url, backend = "auto" }, api) {
 async function searchResearch(args, api) {
     const count = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 8;
     const response = await api.Research.request({ operation: "search", input: { query: args.query, count, browserFallback: args.browserFallback === true } });
-    const documents = (response.results || []).filter(document => typeof document?.url === "string" && document.url.length > 0);
+    const documents = (response.results || []).filter(document => document?.url?.type === "web");
     return { results: await api.Research.registerAll({ documents }) };
 }
 
@@ -52,7 +44,7 @@ globalThis.handlers = {
                 if (cached?.results?.length) return cached;
                 const response = await searchResearch({ query }, api);
                 if (response.results.length) {
-                    await retainResearch({ query, urls: response.results.map(result => result.assetUrl) }, api);
+                    await api.Research.retain({ query, urls: response.results.map(result => result.assetUrl) });
                 }
                 return response;
             }
@@ -61,7 +53,7 @@ globalThis.handlers = {
                 const cached = !backend || backend === "auto" ? await api.Research.cached({ url }) : undefined;
                 if (cached) return cached;
                 const page = await fetchResearch(args, api);
-                await retainResearch({ key: url, url: page.assetUrl }, api);
+                await api.Research.retain({ page: url, asset: page.assetUrl });
                 return page;
             }
             case "realSearch": return searchResearch(args, api);

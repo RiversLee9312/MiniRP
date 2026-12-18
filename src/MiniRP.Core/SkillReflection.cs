@@ -24,6 +24,8 @@ internal static class SkillReflection
             {
                 ["name"] = name,
                 ["description"] = action.GetString("description"),
+                ["kind"] = action.GetString("kind", "promise"),
+                ["source"] = action["source"]?.DeepClone(),
                 ["argTypes"] = action["parameters"]?.DeepClone() ?? HostTypes("args"),
                 ["resultType"] = action["returns"]?.DeepClone() ?? HostTypes("result"),
                 ["signature"] = action["signature"]?.DeepClone()
@@ -38,7 +40,7 @@ internal static class SkillReflection
             {
                 ["name"] = name,
                 ["description"] = hook.GetString("description"),
-                ["url"] = hook["url"]?.DeepClone(),
+                ["url"] = hook.GetString("url") is { Length: > 0 } href ? SkillUrlValue.Write(href, "hook") : null,
                 ["stateType"] = hook["data"]?.DeepClone()
             });
         }

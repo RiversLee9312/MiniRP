@@ -15,7 +15,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.minirp.app.data.ProviderUrl
 
 @Composable
 internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String?) -> Unit) {
@@ -25,7 +25,7 @@ internal fun ProvidersScreen(state: ChatState, modifier: Modifier, edit: (String
                 content = { Text(provider.name) },
                 leadingContent = { Symbol("cloud") },
                 supportingContent = {
-                    Text(provider.url)
+                    Text(provider.url?.href.orEmpty())
                 },
                 trailingContent = { Symbol("chevron_right") },
                 modifier = Modifier.clickable { edit(provider.id) },
@@ -50,6 +50,8 @@ internal fun ProviderEditor(
     asPage: Boolean = false,
 ) {
     var provider by remember(initial.id) { mutableStateOf(initial) }
+    var urlText by remember(initial.id) { mutableStateOf(initial.url?.href.orEmpty()) }
+    val endpoint = ProviderUrl.parse(urlText.trim())
     var showKey by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     val protocols =
@@ -82,7 +84,7 @@ internal fun ProviderEditor(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        if (template.url.isBlank())
+                                        if (template.url == null)
                                             stringResource(R.string.custom_provider)
                                         else template.name
                                     )
@@ -93,8 +95,9 @@ internal fun ProviderEditor(
                                             name = template.name,
                                             protocol = template.protocol,
                                             url = template.url,
-                                            key = provider.key.takeIf { provider.url == template.url }.orEmpty(),
+                                            key = provider.key.takeIf { endpoint == template.url }.orEmpty(),
                                         )
+                                    urlText = template.url?.href.orEmpty()
                                     templatesMenu.expanded = false
                                 },
                             )
@@ -138,8 +141,8 @@ internal fun ProviderEditor(
             }
             item {
                 OutlinedTextField(
-                    provider.url,
-                    { provider = provider.copy(url = it) },
+                    urlText,
+                    { urlText = it },
                     Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.base_url)) },
                     singleLine = true,
@@ -175,11 +178,11 @@ internal fun ProviderEditor(
             }
             TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
             Button(
-                enabled = provider.name.isNotBlank() && provider.url.trim().toHttpUrlOrNull() != null,
+                enabled = provider.name.isNotBlank() && endpoint != null,
                 onClick = {
                     onSave(provider.copy(
                         name = provider.name.trim(),
-                        url = provider.url.trim().trimEnd('/'),
+                        url = endpoint,
                         key = provider.key.trim(),
                     ))
                 },

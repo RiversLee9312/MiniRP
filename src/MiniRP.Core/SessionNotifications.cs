@@ -57,19 +57,19 @@ internal static class SessionNotifications
         db.Query("SELECT key, content FROM entries WHERE key GLOB ? ORDER BY rowid", NotificationPrefix + "*")
             .Select(row => (row["key"][NotificationPrefix.Length..], JsonValues.ParseObject(row["content"])));
 
-    internal static IEnumerable<(string Id, string Run, string Sender, string Text)> SubagentMessages(MemoryDb db) => db.Query("""
-        SELECT key, json_extract(content, '$._subagent_run') AS run, json_extract(content, '$._agent_message.sender') AS sender,
-            json_extract(content, '$._agent_message.text') AS text FROM entries WHERE key GLOB ?
-            AND json_extract(content, '$._notification_type') = 'agent_message'
-            AND json_extract(content, '$._subagent_run') IS NOT NULL
-        ORDER BY rowid DESC LIMIT 128
-        """, NotificationPrefix + "*").AsEnumerable().Reverse()
-        .Select(row => (row["key"][NotificationPrefix.Length..], row["run"], row["sender"], row["text"]));
+    internal static void Discard(MemoryDb db, string id) => db.WriteInternal(Complete(db, [id]).ToArray());
 
-    internal static void Discard(MemoryDb db, string id) => db.WriteInternal((NotificationPrefix + id, null), ("_inbox/" + id, "1"));
+    internal static HashSet<string> CompletedFlows(MemoryDb db) => db.Query("""
+        SELECT json_extract(content, '$._flow_subscription') AS id FROM entries
+        WHERE key GLOB ? AND json_extract(content, '$._flow_terminal') = 1
+        """, NotificationPrefix + "flow-*").Select(row => row["id"]).ToHashSet(StringComparer.Ordinal);
 
-    internal static IEnumerable<(string Key, string? Content)> Complete(IReadOnlyList<string> deliveries) =>
-        deliveries.Select(id => ("_inbox/" + id, (string?)"1"))
+    internal static IEnumerable<(string Key, string? Content)> Complete(MemoryDb db, IReadOnlyList<string> deliveries) =>
+        deliveries.Where(id => id.StartsWith("flow-", StringComparison.Ordinal))
+            .Select(id => JsonValues.ParseObject(db.Get(NotificationPrefix + id) ?? "{}"))
+            .Where(receipt => receipt.GetBoolean("_flow_terminal") && WorkspaceIds.IsValid(receipt.GetString("_flow_subscription")))
+            .Select(receipt => (AgentHookJournal.Subscriptions + receipt.GetString("_flow_subscription"), (string?)null))
+            .Concat(deliveries.Select(id => ("_inbox/" + id, (string?)"1")))
             .Concat(deliveries.Select(id => (NotificationPrefix + id, (string?)null)))
             .Concat(deliveries.Select(id => (PendingSteerPrefix + id, (string?)null)))
             .Concat(deliveries.Select(id => (PendingSystemPrefix + id, (string?)null)));

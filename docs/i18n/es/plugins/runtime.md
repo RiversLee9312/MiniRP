@@ -2,6 +2,10 @@
 
 # Ejecución, manifiesto y eventos
 
+Resuelve las promesas dentro de una misma Execution en Actions de plugins y en Code Mode. El host controla `AbortController` y entrega `AbortSignal` mediante `api.Harness.signal` de solo lectura. C# recibe `CancellationToken`. Una Action regular devuelve `Promise<Result>`. Para informar del progreso, implementa `async *` y declara `AsyncIterable<Progress>` en el servicio. El host obtiene y valida cada elemento a petición. Los Hooks del ciclo de vida son campos `onXxx` de solo lectura. Los callbacks locales usan `{handler}`.
+
+Las URL estructuradas de manifiestos y API usan `{type, href}`. Reutiliza los objetos de la API. En el SDK, `parseURL(text, type)` valida una URL textual. El chat, los enlaces Markdown y el texto de comandos siguen siendo texto. El host comprueba los permisos del recurso. El manifiesto firmado incluye `skillContractVersion: 2`.
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · **Español** · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | Versión del contrato del anfitrión, actualmente `2`. |
 | `entry` | Ruta de entrada UTF-8 dentro del ZIP. `.js` es un script único de hasta 2 MiB. `.mjs` es una entrada de módulo ES; los archivos `.js` y `.mjs` del paquete no pueden superar conjuntamente 2 MiB. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | Para HTTP enumere los orígenes HTTP(S) exactos, por ejemplo `https://example.com`. Las rutas, comodines y redirecciones automáticas no conceden autorización. |
+| `network` | Para HTTP enumere los orígenes HTTP(S) exactos, por ejemplo `{type:"web", href:"https://example.com/"}`. Las rutas, comodines y redirecciones automáticas no conceden autorización. |
 | `actions` | `services` registra los servicios tipados que exportan los Skills. `subscriptions` asocia las URL de suscripción de los Hooks con una Action local `{service, method}`. Los manifiestos antiguos usan `handlers` para vincular manejadores y `events` para declarar orígenes de eventos. |
 | `hooks` | Vínculos antiguos de manejadores de eventos del anfitrión. Lee los Hooks de un Skill en los campos del Stub del servicio propietario. |
 | `roomLoading` | Opcional. Declara el máximo de progreso de preparación de los personajes de un elenco. |
@@ -161,30 +165,33 @@ Todos los eventos del anfitrión contienen `name`. La carga detallada de eventos
 
 | Nombre | Cuándo se activa y datos principales |
 | --- | --- |
-| `app.ready` | Complemento cargado. Sin contexto de chat. |
-| `plugin.enabled` | Instalación o actualización correcta de un paquete activo, o reactivación por el usuario. |
-| `plugin.command` | El usuario selecciona Ejecutar en los detalles del complemento, en Android o en la WebUI de escritorio. |
-| `chat.loaded` | Se abre un chat ordinario o un Chat de un Room de elenco. Para un elenco incluye `room`, `chat` y `preset`. |
-| `room.loaded` | Room de elenco listo y escenas accesibles. Incluye `room`, `preset`, `chats` y `config`. |
-| `chat.changed` | Apertura del inicio o cambio de escenario: `preset`, `config`. |
-| `chat.title` | Título generado o actualizado: `id`, `name`. |
-| `room.title` | Título de un Room de elenco generado o actualizado: `id`, `preset`, `name`. |
-| `library.changed` | Cambio del directorio de sesiones o escenarios. Puede incluir `preset`. |
-| `preset.changed` | Cambia la configuración del escenario actual: `config`. |
-| `preset.created` | Tras crear el escenario. El entorno incluye el identificador nuevo. Con `harness.read` también se pueden leer `preset` y `title`. |
-| `message.user` | Mensaje de usuario guardado: `agent`, `block`, `text` y opcionalmente punto de control o adjuntos. |
-| `message.system` | Mensaje del sistema guardado: `agent`, `block`, `text`. |
-| `message.completed` | Respuesta del agente terminada: `agent`, `text`. |
-| `turn.started` | Inicio de solicitud al modelo: `agent`, `block`. |
-| `turn.delta` | Incremento de texto en transmisión: `block`, `text`. |
-| `turn.finished` | Fin de solicitud al modelo: `agent`, `block`, `interrupted`. |
-| `turn.cancelled` | Operación del espacio de trabajo cancelada; puede incluir `request`. |
-| `tool.started` | Inicio de ejecución de herramienta: `agent`, `block`, `name` (el nombre del evento sustituye al campo original), `arguments`. |
-| `tool.finished` | Fin de ejecución de herramienta: `agent`, `block`, `text`. |
-| `context.compacted` | Compresión del historial del agente terminada. |
-| `world.changed` | Estado del mundo del Room guardado; `calendar` vale `{mode,date}`. Si se originó al escribir la fecha con Harness, `request` corresponde al resultado de la puesta en cola. |
-| `settings.changed` | Ajuste de este complemento guardado: `key`, `value`. |
+| `onAppReady` | Complemento cargado. Sin contexto de chat. |
+| `onPluginEnabled` | Instalación o actualización correcta de un paquete activo, o reactivación por el usuario. |
+| `onPluginCommand` | El usuario selecciona Ejecutar en los detalles del complemento, en Android o en la WebUI de escritorio. |
+| `onChatLoaded` | Se abre un chat ordinario o un Chat de un Room de elenco. Para un elenco incluye `room`, `chat` y `preset`. |
+| `onRoomLoaded` | Room de elenco listo y escenas accesibles. Incluye `room`, `preset`, `chats` y `config`. |
+| `onChatChanged` | Apertura del inicio o cambio de escenario: `preset`, `config`. |
+| `onChatTitle` | Título generado o actualizado: `id`, `name`. |
+| `onRoomTitle` | Título de un Room de elenco generado o actualizado: `id`, `preset`, `name`. |
+| `onLibraryChanged` | Cambio del directorio de sesiones o escenarios. Puede incluir `preset`. |
+| `onPresetChanged` | Cambia la configuración del escenario actual: `config`. |
+| `onPresetCreated` | Tras crear el escenario. El entorno incluye el identificador nuevo. Con `harness.read` también se pueden leer `preset` y `title`. |
+| `onMessageUser` | Mensaje de usuario guardado: `agent`, `block`, `text` y opcionalmente punto de control o adjuntos. |
+| `onMessageSystem` | Mensaje del sistema guardado: `agent`, `block`, `text`. |
+| `onMessageCompleted` | Respuesta del agente terminada: `agent`, `text`. |
+| `onTurnStarted` | Inicio de solicitud al modelo: `agent`, `block`. |
+| `onTurnDelta` | Incremento de texto en transmisión: `block`, `text`. |
+| `onTurnFinished` | Fin de solicitud al modelo: `agent`, `block`, `interrupted`. |
+| `onTurnCancelled` | Operación del espacio de trabajo cancelada; puede incluir `request`. |
+| `onToolStarted` | Inicio de ejecución de herramienta: `agent`, `block`, `name` (el nombre del evento sustituye al campo original), `arguments`. |
+| `onToolFinished` | Fin de ejecución de herramienta: `agent`, `block`, `text`. |
+| `onContextCompacted` | Compresión del historial del agente terminada. |
+| `onWorldChanged` | Estado del mundo del Room guardado; `calendar` vale `{mode,date}`. Si se originó al escribir la fecha con Harness, `request` corresponde al resultado de la puesta en cola. |
+| `onSkillActivated` | El modelo activa explícitamente un Skill por primera vez con `activateSkill`. Con `harness.read`, la carga incluye `agent` y `skill` de tipo SkillURL. |
+| `onSettingsChanged` | Ajuste de este complemento guardado: `key`, `value`. |
 
-El procesamiento de adjuntos, la activación de habilidades y los recursos dinámicos se entregan mediante sus declaraciones respectivas con los nombres `attachment.process`, `skill.activated` y `asset.requested`.
+Los ciclos de vida del turno del modelo y de las herramientas, así como la activación de Skills, se publican por los `Hooks` estándar. La activación predeterminada y la restaurada desde una sesión no vuelven a emitir `onSkillActivated`. Si OpenUI ya está activo por defecto para tarjetas, su primera activación explícita del modo de transmisión también dispara este Hook.
+
+El procesamiento de adjuntos y los recursos dinámicos se entregan mediante las declaraciones de controladores locales del paquete. Los eventos se llaman `attachment.process` y `asset.requested`.
 
 El `asset.changed` de un Asset observable se entrega mediante la ruta de suscripción de Actions. Véase [observar cambios de un Asset](actions-assets.md#topic-5).

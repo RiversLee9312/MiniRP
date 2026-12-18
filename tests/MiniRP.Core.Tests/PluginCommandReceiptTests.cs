@@ -18,21 +18,18 @@ public sealed class PluginCommandReceiptTests
                 "advance(input: {request?: string}): Promise<{blocked:boolean,request:string,status:string}>", "advance", """
                 {"id":"callback","packageName":"test.callback","name":"Callback","apiVersion":2,"entry":"index.js",
                  "permissions":["harness.write"],"actions":{"handlers":{"advance":"advance"}},
-                 "skills":[{"name":"control","description":"Queue a follow-up.","access":{"agents":["preset"]}}]}
+                 "skills":[{"name":"Control","description":"Queue a follow-up.","access":{"agents":["preset"]}}]}
                 """, """
                 globalThis.handlers = { async advance({arguments:input}, api) {
-                  const {commandStatus} = api.Actions.stub("minirp://actions/minirp.app/sessions");
                   if (input.request) {
-                    for await (const commands of api.Hooks.stateFlow(commandStatus)) {
-                      const done = commands.find(item => item.request === input.request && item.status !== "queued");
-                      if (done) return {blocked:false,request:done.request,status:done.status};
-                    }
+                    const done = await api.Sessions.waitCommand({request:input.request});
+                    return {blocked:false,request:done.request,status:done.status};
                   }
                   const queued = await api.Sessions.send({agent:"preset", text:"Follow-up fixture."});
-                  const current = (await commandStatus.current()).find(item => item.request === queued.request);
+                  const current = await api.Sessions.watchCommand({request:queued.request}).current();
                   let blocked = false;
                   try {
-                    await commandStatus.next();
+                    await api.Sessions.waitCommand({request:queued.request});
                   } catch (error) {
                     blocked = String(error).includes("separate plugin invocation");
                   }
@@ -48,7 +45,7 @@ public sealed class PluginCommandReceiptTests
             await Until(engine, "loaded", scripts);
             engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Use the fixture." });
             ReplyTool(engine, await NextModel(engine, scripts), "activateSkill",
-                new() { ["name"] = "minirp://skills/test.callback/control" });
+                new() { ["name"] = "minirp://skills/test.callback/Control" });
             ReplyTool(engine, await NextModel(engine, scripts), "advance", new());
             var after = await NextModel(engine, scripts);
             var messages = JsonValues.ParseObject(after.GetString("body")).GetArray("messages");
@@ -62,7 +59,7 @@ public sealed class PluginCommandReceiptTests
             StringAssert.Contains(followup.GetString("body"), "Follow-up fixture.");
             Reply(engine, followup, "Follow-up finished.");
             await Until(engine, "completed", scripts);
-            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the saved Hook status." });
+            engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the saved command receipt." });
             ReplyTool(engine, await NextModel(engine, scripts), "advance", new() { ["request"] = result.GetString("request") });
             var readBack = await NextModel(engine, scripts);
             var saved = JsonValues.ParseObject(JsonValues.ParseObject(readBack.GetString("body")).GetArray("messages")
@@ -89,7 +86,10 @@ public sealed class PluginCommandReceiptTests
                 ["actions"] = new JsonObject { ["handlers"] = new JsonObject() }
             }), "globalThis.handlers = {};");
             await using var runtime = new PluginRuntime(root.FullName, new HostPort(_ => { }), _ => { },
-                (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+                (_, _, _, _, _) => Task.FromResult<JsonNode?>(null))
+            {
+                WorkspaceQueueBlocked = context => context.GetBoolean("blocked")
+            };
             runtime.Load();
             var origin = WorkspaceIds.New();
             var target = WorkspaceIds.New();
@@ -101,56 +101,48 @@ public sealed class PluginCommandReceiptTests
             var command = Command();
             runtime.QueueMutation(plugin, origin, command, queue);
             var request = command.GetString("request");
-            var blocked = runtime.OpenCommandStatus(plugin, origin, () => true);
+            PluginRuntime.Invocation Caller(PluginPackage package, string preset, bool blocked = false) =>
+                new(package, "handler", new(), new() { ["preset"] = preset, ["blocked"] = blocked });
+            var caller = Caller(plugin, origin);
+            var blocked = runtime.WatchCommand(Caller(plugin, origin, blocked: true), request);
             Assert.ThrowsExactly<InvalidOperationException>(() => blocked.Admit!("state"));
             blocked.Admit!("current");
-            foreach (var bound in new[] { runtime.OpenCommandStatus(other, origin, () => false), runtime.OpenCommandStatus(plugin, target, () => false) })
-            {
-                using var reader = bound.Topic.Open("current", () => { }, bound.Authorize);
-                Assert.IsTrue(reader.Read(out var empty));
-                Assert.IsEmpty(empty!.Value!.AsArray());
-            }
-
-            async Task<JsonObject> Read(string mode, CancellationToken token)
-            {
-                using var flow = new FlowSession(_ => runtime.OpenCommandStatus(plugin, origin, () => false));
-                var replies = flow.Register(new(new JsonObject
-                    { ["id"] = 1, ["reader"] = 1, ["mode"] = mode, ["url"] = SessionsSkill.Contract.Url("commandStatus") }));
-                await flow.Drain(replies, token);
-                return replies[0]!.AsObject();
-            }
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.WatchCommand(Caller(other, origin), request));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.WatchCommand(Caller(plugin, target), request));
 
             using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-            var abandoned = Read("next", cancelled.Token);
-            var waiting = Read("next", timeout.Token);
+            var abandoned = runtime.WaitCommand(caller, request, cancelled.Token);
+            var waiting = runtime.WaitCommand(caller, request, timeout.Token);
             runtime.CompleteMutation((JsonObject)command.DeepClone(), "completed");
             Assert.IsFalse(waiting.IsCompleted);
             cancelled.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => abandoned);
             var processed = 0;
             queue.Close();
-            await queue.Run((item, _) =>
+            await queue.Run((item, operation) =>
             {
+                runtime.BeginMutation(item, operation);
                 runtime.RequireMutation(item);
                 runtime.CompleteMutation(item, "failed");
                 processed++;
                 return Task.CompletedTask;
             });
             Assert.AreEqual(1, processed);
-            var result = (await waiting).GetArray("value").Single()!.AsObject();
+            var result = await waiting;
             Assert.AreEqual("failed", result.GetString("status"));
             Assert.HasCount(2, result!.AsObject());
-            Assert.AreEqual("failed", (await Read("current", timeout.Token)).GetArray("value").Single().GetString("status"));
+            Assert.AreEqual("failed", (await runtime.WaitCommand(caller, request, timeout.Token)).GetString("status"));
+            Assert.IsFalse(runtime.CancelCommand(caller, request, timeout.Token).GetBoolean("requested"));
 
             var secondQueue = new WorkspaceCommandQueue(timeout.Token);
             var second = Command();
             runtime.QueueMutation(plugin, origin, second, secondQueue);
             var secondRequest = second.GetString("request");
-            var revoked = Read("next", timeout.Token);
+            var revoked = runtime.WaitCommand(caller, secondRequest, timeout.Token);
             runtime.SetScope(plugin.Id, PluginScope.Include(origin));
             runtime.SetScope(plugin.Id, PluginScope.Global);
-            Assert.IsTrue((await revoked).ContainsKey("error"));
-            Assert.IsFalse((await Read("current", timeout.Token)).GetArray("value").Any(item => item.GetString("request") == secondRequest));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => revoked);
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => runtime.WatchCommand(caller, secondRequest));
             secondQueue.Close();
             await secondQueue.Run((item, _) =>
             {
@@ -159,7 +151,89 @@ public sealed class PluginCommandReceiptTests
                 return Task.CompletedTask;
             });
             runtime.SetEnabled(plugin.Id, false, new());
-            Assert.ThrowsExactly<InvalidOperationException>(() => runtime.OpenCommandStatus(plugin, origin, () => false));
+            Assert.ThrowsExactly<InvalidOperationException>(() => runtime.WatchCommand(caller, request));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task SeededCancellationAndReopenKeepTheAuthoritativeCommandReceipt()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-command-fuzz-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            using var signer = Certificate();
+            var archive = Pack(root.FullName, "operations", signer, """
+                {"id":"operations","packageName":"test.operations","name":"Operations","apiVersion":2,"entry":"index.js",
+                "permissions":["harness.write"],"actions":{"handlers":{}}}
+                """, "globalThis.handlers = {};");
+            PluginRuntime Open() => new(root.FullName, new HostPort(_ => { }), _ => { },
+                (_, _, _, _, _) => Task.FromResult<JsonNode?>(null));
+            var preset = WorkspaceIds.New();
+            string fingerprint;
+            PluginRuntime.Invocation Caller(PluginPackage package) => new(package, "", new(), new() { ["preset"] = preset });
+            var outcomes = new Dictionary<string, string>();
+            var random = new Random(1729);
+            await using (var runtime = Open())
+            {
+                runtime.Load();
+                var package = runtime.Install(archive, inspect: false);
+                fingerprint = package.Signer;
+                var caller = Caller(package);
+                for (var sample = 0; sample < 30; sample++)
+                {
+                    var stage = random.Next(3);
+                    var request = WorkspaceIds.New();
+                    var queue = new WorkspaceCommandQueue(timeout.Token);
+                    var command = new JsonObject { ["_plugin"] = package.Id, ["preset"] = preset, ["request"] = request };
+                    runtime.QueueMutation(package, preset, command, queue);
+                    var waiting = runtime.WaitCommand(caller, request, timeout.Token);
+                    if (stage == 0) Assert.IsTrue(runtime.CancelCommand(caller, request, timeout.Token).GetBoolean("requested"));
+                    queue.Close();
+                    await queue.Run((item, operation) =>
+                    {
+                        if (stage == 0)
+                        {
+                            Assert.ThrowsExactly<OperationCanceledException>(() => runtime.BeginMutation(item, operation));
+                            runtime.CompleteMutation(item, "cancelled");
+                        }
+                        else
+                        {
+                            runtime.BeginMutation(item, operation);
+                            runtime.RequireMutation(item);
+                            if (stage == 1)
+                            {
+                                Assert.IsTrue(runtime.CancelCommand(caller, request, timeout.Token).GetBoolean("requested"));
+                                Assert.IsTrue(operation.Token.IsCancellationRequested);
+                                Assert.IsFalse(runtime.CancelCommand(caller, request, timeout.Token).GetBoolean("requested"));
+                            }
+                            runtime.CompleteMutation(item, stage == 1 ? "cancelled" : "completed");
+                            runtime.CompleteMutation(item, "failed");
+                        }
+                        return Task.CompletedTask;
+                    });
+                    var status = stage == 2 ? "completed" : "cancelled";
+                    outcomes.Add(request, status);
+                    Assert.AreEqual(status, (await waiting).GetString("status"), $"sample {sample}");
+                }
+                var interrupted = WorkspaceIds.New();
+                runtime.QueueMutation(package, preset, new() { ["_plugin"] = package.Id, ["preset"] = preset, ["request"] = interrupted },
+                    new WorkspaceCommandQueue(timeout.Token));
+                outcomes.Add(interrupted, "interrupted");
+            }
+            await using var reopened = Open();
+            reopened.Load();
+            var installed = reopened.DevelopmentDeployment("operations", fingerprint);
+            foreach (var (id, result) in outcomes)
+            {
+                Assert.AreEqual(result, (await reopened.WaitCommand(Caller(installed), id, timeout.Token)).GetString("status"));
+                var binding = reopened.WatchCommand(Caller(installed), id);
+                using var reader = binding.Topic.Open("state", () => { }, binding.Authorize);
+                Assert.IsTrue(reader.Read(out var terminal));
+                Assert.AreEqual(result, terminal!.Value.GetString("status"));
+                Assert.IsTrue(reader.Completed);
+            }
         }
         finally { root.Delete(true); }
     }

@@ -11,6 +11,9 @@ import android.os.Looper
 import android.os.MessageQueue
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import androidx.webkit.WebViewOutcomeReceiver
 import java.util.concurrent.ForkJoinPool
 
 /** Prime one spare at a time, using the same capacity as detached cards. */
@@ -21,26 +24,35 @@ internal class OpenUiWarmPool(private val context: Activity) {
     private var staging: FrameLayout? = null
     private val queue = Looper.getMainLooper().queue
     private var active = false
-    private var starting = false
-    private var supported = false
+    private enum class Startup { NotStarted, Starting, Ready, Unavailable }
+    private var startup = Startup.NotStarted
     private var pending: MessageQueue.IdleHandler? = null
 
-    @androidx.annotation.OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
     fun start() {
         active = true
-        if (supported) schedule()
-        else if (!starting) {
-            starting = true
+        if (startup == Startup.Ready) schedule()
+        else if (startup == Startup.NotStarted) {
+            startup = Startup.Starting
             val config = WebViewStartUpConfig.Builder(ForkJoinPool.commonPool()).build()
-            WebViewCompat.startUpWebView(context.applicationContext, config) {
-                supported = OpenUiPage.isSupported()
-                schedule()
-            }
+            WebViewCompat.startUpWebView(
+                context.applicationContext,
+                config,
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        startup = if (OpenUiPage.isSupported()) Startup.Ready else Startup.Unavailable
+                        schedule()
+                    }
+
+                    override fun onError(error: WebViewStartupException) {
+                        startup = Startup.Unavailable
+                    }
+                }
+            )
         }
     }
 
     private fun schedule() {
-        if (!active || !supported || pending != null || nextSurface() == null) return
+        if (!active || startup != Startup.Ready || pending != null || nextSurface() == null) return
         val idle = MessageQueue.IdleHandler {
             pending = null
             val surface = nextSurface()

@@ -32,23 +32,22 @@ Indiquez l’AssetURL de la Library publique de documentation dans `documentatio
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-Dans le Code Mode de l’agent, appelez `activateSkill` avec `{"names":["minirp://skills/example.reports/reports"]}`. Lisez l’entrée voulue au prochain `exec`.
+Dans le Code Mode de l’agent, appelez `activateSkill` avec `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}`. Lisez l’entrée voulue au prochain `exec`.
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android et le bureau partagent la déclaration de réglages `minirp.base` intég
 | `boolean` | `default` est un booléen affiché sous forme d’interrupteur. |
 | `choice` | `options:[{value,title}]`, de 1 à 20 entrées. `default` peut définir la valeur par défaut. |
 | `text` | `default` est une chaîne ; `multiline:true` active le multiligne. Maximum 16 000 caractères. |
-| `link` | `url` désigne un gestionnaire d’interactions de réglages déclaré par l’extension. Le client soumet l’interaction au clic. |
+| `link` | `url: {handler:"open-report"}` relie un gestionnaire enregistré dans `actions.handlers` du paquet. Au clic, le client envoie l’identifiant de l’extension et la clé `key` du réglage. L’hôte vérifie les droits avant d’appeler le gestionnaire. |
 | `markdown` | `content` désigne un identifiant d’Asset de type MIME `text/markdown` ; `markdown` permet aussi du texte en ligne. Chargement limité à 256 KiB sur Android. |
-| `openui` | `assetUrl` désigne un Asset `text/plain` déclaré par ce paquet. L’hôte lit la ressource statique ou dynamique et affiche OpenUI directement dans la liste. Le manifeste conserve uniquement l’adresse de la ressource. |
+| `openui` | `assetUrl` est un objet AssetURL pour un Asset `text/plain` déclaré dans ce paquet. L’hôte lit la ressource statique ou dynamique et affiche OpenUI dans la liste. |
+
+Les liaisons aux gestionnaires tiers restent dans leur paquet. Le client reçoit les identifiants requis pour l’interaction. L’hôte expose les liens de réglages intégrés en HookURL. Lors de la migration, l’outil d’empaquetage reconnaît les anciens champs texte `icon` et `assetUrl` et les anciens liens, puis écrit le format actuel dans le nouveau manifeste signé.
 
 Chaque nœud a un `key` unique dans le paquet et, sauf pour Markdown, un `title`. Traduisez titres, descriptions, Markdown en ligne et titres d’options avec la [localisation du manifeste](runtime.md#topic-6). Les tables de langue `titles` existantes restent prises en charge. Maximum 50 entrées par groupe et 5 niveaux d’imbrication. Seules les extensions intégrées accèdent aux liaisons de réglages internes de l’hôte.
 
-Sur Android, le champ facultatif `icon` affiche une icône, par exemple `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`. L’URL désigne une ressource PNG, JPEG ou WebP déclarée dans `assets` du paquet ; les Assets privés sont autorisés. Fichiers statiques et Assets dynamiques passent par le flux Asset de l’hôte et la vérification de portée. Android lit au maximum 256 KiB.
+Sur Android, le champ facultatif `icon` affiche une icône, par exemple `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`. L’URL désigne une ressource PNG, JPEG ou WebP déclarée dans `Assets` du paquet ; les Assets privés sont autorisés. Fichiers statiques et Assets dynamiques passent par le flux Asset de l’hôte et la vérification de portée. Android lit au maximum 256 KiB.
 
 Les réglages OpenUI suivent la portée et la visibilité de l’Asset. L’hôte fournit à la carte les chaînes d’état `$appPlatform` et `$appVersion` pour afficher la plateforme et la version de l’application.

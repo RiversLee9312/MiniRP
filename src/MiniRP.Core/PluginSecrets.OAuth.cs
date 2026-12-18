@@ -11,7 +11,7 @@ internal static partial class PluginSecrets
         var body = string.Join("&", fields.Select(field => field.Key + "=" + Uri.EscapeDataString(field.Value)));
         return port.CallHost("plugin_http", new()
         {
-            ["url"] = Endpoint(package, oauth.GetString(endpoint)), ["method"] = "POST",
+            ["url"] = EndpointValue(package, oauth[endpoint]), ["method"] = "POST",
             ["headers"] = new JsonObject { ["content-type"] = "application/x-www-form-urlencoded" },
             ["body"] = body
         }, ct);
@@ -42,7 +42,7 @@ internal static partial class PluginSecrets
             var userCode = Token(data.GetString("user_code"));
             RejectReflection(verification, record);
             RejectReflection(userCode, record);
-            return new() { ["verificationUri"] = verification, ["userCode"] = userCode,
+            return new() { ["verificationUri"] = SkillUrlValue.Write(verification, "web"), ["userCode"] = userCode,
                 ["interval"] = interval, ["expiresIn"] = expires };
         }
         if (method == "poll")

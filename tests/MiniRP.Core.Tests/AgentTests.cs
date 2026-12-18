@@ -7,7 +7,7 @@ namespace MiniRP.Core.Tests;
 [TestClass]
 public sealed class AgentTests
 {
-    private static readonly Provider Model = new("fixture", "Fixture", "openai", "http://fixture.invalid/v1", "test-key", "test-model");
+    private static readonly Provider Model = new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid/v1")!, "test-key", "test-model");
 
     [TestMethod]
     public async Task BatchReadsReauthorizeAfterCompletionAndNeverEvictANewerRead()
@@ -44,42 +44,42 @@ public sealed class AgentTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var programs = new Queue<string>([
             """
-            const search = async () => (await api.Skills.open('fixture')).search({pattern:"needle"});
+            const search = async () => (await api.Skills.open('Fixture')).search({pattern:"needle"});
             const hits = await Promise.all(Array.from({length:96}, search));
             if (hits.some(hit => hit !== "before")) throw new Error("Missing initial results");
             return "initial-results-" + hits.length;
             """,
             """
-            const search = async () => (await api.Skills.open('fixture')).search({pattern:"needle"});
+            const search = async () => (await api.Skills.open('Fixture')).search({pattern:"needle"});
             const initial = await search();
-            await (await api.Skills.open('fixture')).write_fixture();
+            await (await api.Skills.open('Fixture')).writeFixture();
             return [initial, await search(), await search()];
             """,
             """
             for (let i = 0; i < 16; ++i) {
               const topic = "section-" + i;
-              await (await api.Skills.open('fixture')).readTopic({topic});
-              await (await api.Skills.open('fixture')).readTopic({topic});
+              await (await api.Skills.open('Fixture')).readTopic({topic});
+              await (await api.Skills.open('Fixture')).readTopic({topic});
             }
-            return await (await api.Skills.open('fixture')).readTopic({topic:"overflow"});
+            return await (await api.Skills.open('Fixture')).readTopic({topic:"overflow"});
             """,
             """
-            return [await (await api.Skills.open('fixture')).search({pattern:"needle"}),
-                    await (await api.Skills.open('fixture')).readTopic({topic:"overflow"})];
+            return [await (await api.Skills.open('Fixture')).search({pattern:"needle"}),
+                    await (await api.Skills.open('Fixture')).readTopic({topic:"overflow"})];
             """
         ]);
         var searches = 0;
         var manuals = 0;
         var writes = 0;
-        var skill = new AgentSkill("fixture", "Exercise preset reads.",
+        var skill = new AgentSkill("Fixture", "Exercise preset reads.",
             new(Tools.Define("search", "Search.", new() { ["pattern"] = Tools.String() }),
                 Tools.Define("readTopic", "Read.", new() { ["topic"] = Tools.String() }),
-                Tools.Define("write_fixture", "Write.")),
+                Tools.Define("writeFixture", "Write.")),
             (name, args, _) =>
             {
                 if (name == "search") Interlocked.Increment(ref searches);
                 if (name == "readTopic") Interlocked.Increment(ref manuals);
-                if (name == "write_fixture") Interlocked.Increment(ref writes);
+                if (name == "writeFixture") Interlocked.Increment(ref writes);
                 var value = name == "readTopic" ? args.GetString("topic") : writes == 0 ? "before" : "after";
                 return Task.FromResult<JsonNode?>(JsonValue.Create(value));
             }, Required: true)
@@ -139,7 +139,7 @@ public sealed class AgentTests
                 return;
             }
             Assert.AreEqual("http_request", request.GetString("kind"));
-            Assert.EndsWith("/chat/completions", request.GetString("url"));
+            Assert.EndsWith("/chat/completions", SkillUrlValue.Read(request["url"], "web"));
             var calls = new JsonArray();
             if (round++ == 0)
             {
@@ -147,10 +147,10 @@ public sealed class AgentTests
                 {
                     ["code"] = """
                         const search = (await api.Skills.open('SearchWorkflow'));
-                        const research = await api.Library.openDB(await api.Storage.getLibrary("research"));
+                        await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
                         await research.put("queries", Array.from({length:20}, (_,i) =>
-                            ({ title: "Result " + i, url: "https://example.com/" + i, snippet: "世界" })), "世界");
-                        await research.close();
+                            ({ title: "Result " + i, url: parseURL("https://example.com/" + i, "web"), snippet: "世界" })), "世界");
+                        await research.finish();
                         return await search.submitSearchResults({});
                         """
                 }));
@@ -159,7 +159,10 @@ public sealed class AgentTests
             {
                 calls.AddNode(Call(CodeMode.Name, new()
                 {
-                    ["code"] = """return {results: await (await api.Library.openDB(await api.Storage.getLibrary("research"))).get("queries", "世界")};"""
+                    ["code"] = """
+                        await using research = await api.Library.read(await api.Storage.getLibrary("research"));
+                        return {results: await research.get("queries", "世界")};
+                        """
                 }));
             }
             else if (round == 3)
@@ -210,7 +213,7 @@ public sealed class AgentTests
         var result = await search.Run("search", "世界", CancellationToken.None);
         Assert.AreEqual(20, result.GetArray("results").Count);
         Assert.AreEqual(20, workspace.State.GetObject("search_cache").GetArray("世界").Count);
-        Assert.IsTrue(workspace.State.GetObject("search_cache").GetArray("世界").All(item => ResearchAssets.IsUrl(JsonValues.GetText(item))));
+        Assert.IsTrue(workspace.State.GetObject("search_cache").GetArray("世界").All(item => ResearchAssets.IsUrl(AssetUrlValue.Read(item))));
         Assert.AreEqual(1, round);
         var recalledResult = await search.Run("search", "世界", CancellationToken.None);
         Assert.AreEqual(20, recalledResult.GetArray("results").Count);
@@ -242,7 +245,7 @@ public sealed class AgentTests
                 if (ExtensionTestFixtures.Script(port!, scripts, request, timeout.Token)) return;
                 if (request.GetString("kind") != "http_request") return;
                 var first = Interlocked.Increment(ref turn) == 1;
-                var functions = toolNames.Select(name => $"(await api.Skills.open('fixture')).{name}()");
+                var functions = toolNames.Select(name => $"(await api.Skills.open('Fixture')).{name}()");
                 var program = $"return await Promise.all([{string.Join(", ", functions)}]);";
                 var delta = first
                     ? new JsonObject { ["tool_calls"] = new JsonArray(ExtensionTestFixtures.CodeCall(CodeMode.Name, new() { ["code"] = program })) }
@@ -254,30 +257,30 @@ public sealed class AgentTests
             return new ModelClient(port, () => Model);
         }
 
-        AgentSkill Skill(Action<string> invoked) => new("fixture", "Exercise the room tool queue.",
-            new(Tools.Define("chatSend", "Send a chat message."), Tools.Define("lookup_fixture", "Read a fixture.")),
+        AgentSkill Skill(Action<string> invoked) => new("Fixture", "Exercise the room tool queue.",
+            new(Tools.Define("chatSend", "Send a chat message."), Tools.Define("lookupFixture", "Read a fixture.")),
             (name, _, _) =>
             {
                 invoked(name);
                 return Task.FromResult<JsonNode?>(JsonValue.Create("ok"));
             }, Required: true) { Behavior = static name => name == "chatSend" ? EnsembleChatsSkill.MethodChatSend.Behavior : default };
 
-        using var sender = TestAgentSession.Open("chat", ":memory:", FixtureModel("chatSend", "lookup_fixture"), item =>
+        using var sender = TestAgentSession.Open("chat", ":memory:", FixtureModel("chatSend", "lookupFixture"), item =>
         {
             if (item.GetString("kind") == "tool_start" && item.GetString("name") == "chatSend") senderWaiting.TrySetResult();
         });
-        using var independent = TestAgentSession.Open("chat", ":memory:", FixtureModel("lookup_fixture"), _ => { });
+        using var independent = TestAgentSession.Open("chat", ":memory:", FixtureModel("lookupFixture"), _ => { });
         sender.Pacing = independent.Pacing = workspace.Pacing;
-        var sending = sender.Run("Use the fixture tools.", "Send and then look up.", Skill(name => { senderTools.Enqueue(name); if (name == "lookup_fixture") senderLookup.TrySetResult(); }), timeout.Token);
+        var sending = sender.Run("Use the fixture tools.", "Send and then look up.", Skill(name => { senderTools.Enqueue(name); if (name == "lookupFixture") senderLookup.TrySetResult(); }), timeout.Token);
         await senderWaiting.Task.WaitAsync(timeout.Token);
         var reading = independent.Run("Use the fixture tools.", "Look up.", Skill(_ => separateLookup.TrySetResult()), timeout.Token);
         await separateLookup.Task.WaitAsync(timeout.Token);
         Assert.IsFalse(sending.IsCompleted);
         await senderLookup.Task.WaitAsync(timeout.Token);
-        CollectionAssert.AreEqual(new[] { "lookup_fixture" }, senderTools.ToArray());
+        CollectionAssert.AreEqual(new[] { "lookupFixture" }, senderTools.ToArray());
         workspace.Pacing.Watch("garden");
         await Task.WhenAll(reading, sending);
-        CollectionAssert.AreEqual(new[] { "lookup_fixture", "chatSend" }, senderTools.ToArray());
+        CollectionAssert.AreEqual(new[] { "lookupFixture", "chatSend" }, senderTools.ToArray());
     }
 
     [TestMethod]
@@ -287,7 +290,7 @@ public sealed class AgentTests
         engine.Dispatch(new()
         {
             ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = Model.Url, ["model"] = Model.Model }
+            ["provider"] = new JsonObject { ["url"] = Model.Endpoint!.Url.ToJson(), ["model"] = Model.Model }
         });
         engine.Dispatch(new()
         {

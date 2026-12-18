@@ -5,10 +5,10 @@ alwaysApply: true
 
 # Skill 与 Tool 的归属
 
-- 只有 `skill-management` 和 `codemode` 可以声明模型工具。模型用 `activateSkill` 激活技能，从下次请求开始用 `exec` 访问。保留请求快照和运行时授权双重校验。
-- 普通 Skill 由 TypeScript 服务接口、说明和文档 Library 引用组成。声明、激活结果和系统提示仅展示基本说明、重要提示及文档 Library 引用。方法用途、签名、参数、返回值、示例和详细操作步骤全部写入文档 Library，按需经 library 技能读取。插件与 Agent 使用相同的 Action RPC Stub。发布时从可静态解析的 TypeScript 接口生成并校验契约，SDK 另做完整类型检查。
+- 唯一公开模型是标准 Skill。Skill 使用 PascalCase，Action、Hook 和参数使用 camelCase。模型通过 `activateSkill` 激活后在下一次请求中使用 `exec`。脚本通过 `api.Skills` 反射当前契约。保留请求快照和运行时授权双重校验。
+- 普通 Skill 由服务契约、说明和文档 Library 引用组成。声明、激活结果和系统提示展示基本说明、重要提示及文档引用。方法用途、签名、参数、返回值、示例和操作步骤写入文档 Library。优先用 `Skills.inspect` 确认当前能力，再通过 `Library.read` 读取手册。插件与 Agent 共用 Action 绑定和运行时校验。发布时从可静态解析的 TypeScript 接口生成契约，SDK 另做完整类型检查。
 - 所有面向外部的 Action 服务、Hook 和事件源必须由一个有文档的 Skill 唯一导出。仅供插件调用的能力和内置插件 API 也遵守该规则。访问权限只在 Skill 声明，未导出的处理器只供内部绑定使用。每个导出 Skill 必须显式声明允许的 Agent 角色、插件身份、同签名插件或所有插件。缺失声明拒绝发布，未匹配默认拒绝。运行时检查作用域、签名和调用身份，Agent 还须满足 Skill 激活与角色约束。
-- 同一个 TypeScript 服务 Stub 使用 Promise 方法提供 Action，推荐 async/await。Hook 是只读 AsyncIterable<T> 字段，只提供 current() 查看和 next() 等待。生产端 StateSource<T> 只能 emit。消费端按需使用 StateFlow 或 SharedFlow 进行标准异步迭代。状态仅在内存中保留，持久化由插件通过 Library 完成。静态订阅在 actions.subscriptions 中绑定本包 Action。宿主隔离队列、超时和异常。禁止插件冒充 Agent、伪造会话授权或增加反向 RPC。
+- 普通 Action 在本次 Execution 中返回 `Promise<T>`。流式 Action 声明为异步生成器，逐项校验并投影为 `AsyncIterable<T>`。宿主持有取消控制器并提供 `Harness.signal`。Hook 字段类型为只读 `HookField<T>`，生产端使用 `StateSource<T>.emit`。通过 StateFlow 或 SharedFlow 消费，跨回合通知通过 `Communications.subscribeFlow` 路由到 Inbox。静态订阅在 `actions.subscriptions` 绑定本包返回 `Promise<void>` 的标准 Action。
 - Harness 自身与内置插件遵守同一份 Skill 契约。C# 通过源生成绑定 `[Skill]`、`[Action]` 和只读 `[Hook] SkillHook<T>`。Action 从服务 Stub 调用，Hook 从该 Stub 的字段读取。Hook URL 用于引用和订阅，禁止用它开辟直接读取路径。快捷入口须复用同一个绑定，禁止用手写派发、内部状态或额外授权跳过注册和权限检查。异步任务通过所属 Skill 的字段发布状态，按启动回执的任务 ID 匹配更新。
-- 会话记忆、历史、知识和网页缓存只经 library 技能访问。上下文压缩只提供只读能力。互联网搜索、网页抓取和 Linux Shell 继续作为独立业务能力。
-- 插件或预设编辑先通过对应存储入口获取 ContainerURL，再经 ContainerFS 打开文件，通过 Library 或 Assets 读写，完成后关闭。插件调试、发布等状态变化单独授权。
+- 会话记忆、历史、知识和网页缓存经 `Storage` 定位，通过 `Library.read` 或 `Library.transform` 访问。首选 `await using`，调用 `finish()` 提交编辑。上下文压缩只提供只读能力。结构化 URL 使用对应类型对象，正文保持文本。
+- 插件或预设编辑使用获准的 ContainerURL，通过 ContainerFS 获取 PathURL 或文件句柄，通过 Library 或 Assets 读写。完成后关闭实际打开的文件句柄。插件调试、发布等状态变化单独授权。

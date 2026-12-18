@@ -37,11 +37,13 @@ Halte Karten schnell und tokensparend. Ein Plugin kann den maßgeblichen Zustand
 
 Halte Prompts kurz. Lege verbindliche Hintergrundinformationen, Vorgeschichten, Orte und lange Regeln im Store `entries` der Library von `await api.Storage.getLibrary("knowledge")` ab. Verwende kleingeschriebene UUID-Schlüssel und Datensätze mit `title`, `category` und `body`. Nutze vorhandene Schlüssel und einheitliche Kategorien in der Nutzersprache. Finde einzelne Passagen mit `api.Ripgrep.search`. Sage Figuren, wann sie relevantes Wissen nachschlagen sollen.
 
-Öffne für Sprachstil und Dialogbeispiele das Handbuch mit `await api.Library.openDB(await api.Storage.getLibrary("manual"))`, lies `(await db.get("topics", "roleplay-dialogue")).text` und schließe die Datenbank. Wende den [Leitfaden für natürliche Rollenspieldialoge](roleplay-dialogue.md) auf Figuren- und Spielleitungsanweisungen, Begrüßungen und alle Vorgaben für Dialog und Erzählung an. Gib jedem Sprecher konkrete sprachliche Merkmale und bei Bedarf kurze Beispiele in der Spielersprache. Prüfe Prompts auf Floskeln, unnötige Rückblicke und gleich klingende Figuren. Bewahre den gewünschten Ton und die Stimme importierten Materials.
+Wenn die Beobachtung der Knowledge-Library der aktuellen Vorlage erlaubt ist, verwende `api.Library.watch(url)` mit `Communications.subscribeFlow({flow})`, um bestätigte Änderungen zu erhalten und die Zustellung beim erneuten Öffnen derselben Sitzung fortzusetzen.
+
+Lies für Sprachstil und Dialogbeispiele das Handbuch mit `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` und rufe `(await db.get("topics", "roleplay-dialogue")).text` ab. Wende den [Leitfaden für natürliche Rollenspieldialoge](roleplay-dialogue.md) auf Figuren- und Spielleitungsanweisungen, Begrüßungen und alle Vorgaben für Dialog und Erzählung an. Gib jedem Sprecher konkrete sprachliche Merkmale und bei Bedarf kurze Beispiele in der Spielersprache. Prüfe Prompts auf Floskeln, unnötige Rückblicke und gleich klingende Figuren. Bewahre den gewünschten Ton und die Stimme importierten Materials.
 
 ## Bearbeiten und abschließen
 
-Ist der Skill `library` bereits aktiv, beginne direkt mit `exec`. Die Vorlage ist ein Container. Hole die Datei über ihren Pfad, öffne ihre AssetURL und dann die Library. Handbuch und Wissensbasis haben bereits AssetURLs aus `api.Storage.getLibrary`. Nutze dafür direkt `api.Library.openDB`.
+Ist der Skill `Library` bereits aktiv, beginne direkt mit `exec`. Die Vorlage ist ein Container. Hole die Datei über ihren Pfad, öffne ihre AssetURL und dann die Library. Handbuch und Wissensbasis haben bereits AssetURLs aus `api.Storage.getLibrary`. Nutze dafür direkt `api.Library.read`.
 
 Jede verwaltete Datei hat einen einzelnen Datensatz mit dem Schlüssel `"root"`. Öffne Dateien bei jeder Bearbeitung neu. Dateihandles, offene Transaktionen und Datenbanken dürfen diesen exec nicht überdauern. Verwende Hilfsfunktionen und Daten erneut, lies aktuelle Datensätze aber vor Änderungen neu.
 
@@ -53,15 +55,13 @@ const dir = await api.Storage.getContainer("preset")
 const file = await fs.getFile(dir, "preset.library")
 const url = await fs.open(file, ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search, diagnostic: edit.diagnostic}
 } finally { await fs.close(url) }
 ~~~
 
@@ -74,6 +74,7 @@ try {
 
 - `catalog.library` (Store `catalog`, Zugriff `["read"]`) listet Vorlagen und Hintergründe. Weise eine passende URL in `agentTemplates[role]` zu und erhalte alle anderen Rollenzuordnungen.
 - `templates/<role>.library` (Store `template`) enthält `instructions`. Erhalte `role`, `url` und andere Felder. Bearbeitung erstellt eine vorlageneigene Kopie. Öffne nach der Bearbeitung die Vorlage erneut. Bestehende Sitzungen laden an einer sicheren Grenze neu. Chat-Anweisungen unterstützen `{date}`.
+- Die optionale Zeichenfolge `default_room_name` gehört zum Datensatz `preset/root` in `preset.library`. Sie legt den Anfangstitel eines neuen Rooms fest. Lass sie leer oder weg, um die automatische Benennung beizubehalten. EnvAgent kann den Titel im Verlauf der Handlung ändern. Der Host entfernt Leerraum an den Enden. Ein nicht leerer Name muss einzeilig sein und höchstens 120 UTF-16-Codeeinheiten umfassen.
 - `chat_agent.greeting_system_message` enthält private Anweisungen für Einstieg und Stimme. Lass das Feld leer, um auf den Spieler zu warten. Nutze `env_agent.chat_identity` für den lokalisierten Anzeigenamen des Erzählers oder der Spielleitung, wenn EnvAgent spricht. Lass es für Hintergrundarbeit leer. Systemprompts bleiben in den Vorlagendateien.
 - `copilot.enabled` wählt automatisches Spiel. Gib in `copilot.player_prompt` Spielerrolle, Vorlieben, Anfangsziel und bekannte Fakten an. Halte Geheimnisse anderer Figuren und zukünftige Ereignisse privat.
 - `appearance.background_url` muss ein deklarierter Hintergrund eines installierten, dieser Vorlage gehörenden Plugins sein. Erhalte die Hintergrundunschärfe, sofern nichts anderes gewünscht ist. Nutze `theme_color` für eine ausdrückliche Farbvorgabe. Verwende autorisierte Bild-Asset-URLs für `appearance.character_avatars[characterId]`. Kläre mehrdeutige Nutzung persönlicher Bilder.

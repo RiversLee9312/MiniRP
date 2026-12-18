@@ -47,22 +47,39 @@ public sealed class StorageSessionTests
             await Assert.ThrowsExactlyAsync<IOException>(() => second.Call("containerFS.open", read, default));
             await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => first.Call("assets.grant",
                 new() { ["url"] = asset, ["access"] = new JsonArray("read"), ["recipient"] = "other" }, default));
-            Task<JsonNode?> Operation(string method) => first.Call("library." + method, new()
+            var binding = first.WatchLibrary(asset);
+            var notifiedVersions = new List<int>();
+            using var reader = binding.Topic.Open("shared", () => notifiedVersions.Add(version), binding.Authorize);
+            string? scope = null;
+            Task<JsonNode?> Operation(string method, string? suppliedScope = null) => first.Call("library." + method, new()
             {
-                ["url"] = asset, ["mode"] = "readwrite", ["stores"] = new JsonArray("entry"),
+                ["url"] = asset, ["scope"] = "readwrite", ["scopeId"] = suppliedScope ?? scope,
+                ["mode"] = "readwrite", ["stores"] = new JsonArray("entry"),
                 ["store"] = "entry", ["key"] = "root", ["value"] = new JsonObject { ["state"] = "saved" }
             }, default);
-            await Operation("open");
+            scope = WorkspaceIds.Require((await Operation("open")).GetString("scopeId"));
+            var firstScope = scope;
             await Operation("begin");
             await Operation("put");
             await Operation("commit");
             Assert.AreEqual("saved", LibraryDb.ReadDocument("entry", bytes).GetString("state"));
+            CollectionAssert.AreEqual(new[] { 2 }, notifiedVersions);
+            Assert.IsTrue(reader.Read(out var revision));
+            Assert.IsNotNull(revision?.Revision);
+            Assert.IsFalse(reader.Read(out _));
+            await Operation("close");
+            scope = null;
+            scope = WorkspaceIds.Require((await Operation("open")).GetString("scopeId"));
+            Assert.AreNotEqual(firstScope, scope);
             await Operation("begin");
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => Operation("put", firstScope));
             await Operation("put");
             bytes = LibraryDb.Document("entry", new() { ["state"] = "shell" });
             version++;
             await Assert.ThrowsExactlyAsync<IOException>(() => Operation("commit"));
             Assert.AreEqual("shell", LibraryDb.ReadDocument("entry", bytes).GetString("state"));
+            CollectionAssert.AreEqual(new[] { 2 }, notifiedVersions);
+            Assert.IsFalse(reader.Read(out _));
             Assert.IsFalse(Directory.EnumerateFiles(Path.Combine(dir.FullName, "temporary")).Any());
             await second.Call("containerFS.open", read, default);
         }
@@ -150,34 +167,28 @@ public sealed class StorageSessionTests
                     const root = await Storage.getContainer("plugin");
                     const file = await fs.getFile(root, "notes.library", {create:true});
                     const url = await fs.open(file, event.write ? ["read", "write"] : ["read"]);
-                    const db = await Library.openDB(url, 1, { async upgrade(tx) {
-                        const notes = await tx.createObjectStore("notes", {keyPath:"id"});
-                        await notes.createIndex("title", "title", {unique:true});
-                    }});
                     if (event.write) {
-                        const write = db.transaction("notes","readwrite");
-                        await write.store.put({id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
-                        await write.done;
-                        const aborted = db.transaction("notes","readwrite");
-                        await aborted.store.delete("n");
-                        aborted.abort();
-                        try { await aborted.done; } catch {}
-                        await db.close();
+                        await using write = await Library.transform(url);
+                        const schema = await write.upgrade(1);
+                        await schema.createStore("notes", {keyPath:"id"});
+                        await schema.createIndex("notes", "title", "title", {unique:true});
+                        await write.put("notes", {id:"n", title:"星空物語", data:new Blob(["世界"]), bytes:new Uint8Array([0,255])});
+                        await write.finish();
+                        {
+                            await using discarded = await Library.transform(url);
+                            await discarded.delete("notes", "n");
+                        }
                         await fs.close(url);
                         const raw = await fs.open(await fs.getFile(root, "data", {create:true}), ["read","write"]);
                         await assets.write(raw, new Uint8Array([1,2,255]));
                         return (await assets.read(raw)).bytes[2];
                     }
-                    const tx = db.transaction("notes","readonly");
-                    const result = await (async () => {
-                        const store = tx.store;
+                    try {
+                        await using read = await Library.read(url);
+                        const store = read.store("notes");
                         const record = await store.index("title").get("星空物語");
                         return {text:await record.data.text(), byte:record.bytes[1], hits:(await store.search("星空物")).length};
-                    })();
-                    await tx.done;
-                    await db.close();
-                    await fs.close(url);
-                    return result;
+                    } finally { await fs.close(url); }
                 } };
                 """);
             using var scripts = new PluginScripts();

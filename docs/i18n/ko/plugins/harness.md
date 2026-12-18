@@ -24,7 +24,9 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 
 | API | 권한 | 인수 및 결과 |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`. 상태는 `queued`, `completed`, `failed`, `cancelled` 중 하나입니다. 현재 플러그인 설치와 원래 프리셋만 영수증을 읽을 수 있습니다. 작업 공간 명령이나 해당 도구 콜백과는 별도의 플러그인 호출에서 기다리세요. 대기를 취소해도 명령은 취소되지 않습니다. |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | 현재 콜백이 모델 세션에 연결되어 있으면 `{model,provider,contextWindow,usedTokens,remainingTokens}`를 반환합니다. 계산된 컨텍스트가 있는 세션이 없으면 `null`를 반환합니다. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 일반 프리셋에서 채팅을 만들고 선택합니다. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 군상극 프리셋에서 Room을 만들고 정의에 따라 인물과 Chat을 초기화합니다. EnvAgent가 Room 안의 그룹 채팅을 만들거나 조정하거나 보관할 수 있습니다. |
@@ -32,8 +34,8 @@ Preset, Room, Chat은 표준 소문자 UUID(예: `7844467a-14ae-48eb-8ef7-9c34d2
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 메시지를 보내 모델 응답을 요청합니다. 에이전트는 `chat`, `env`, `preset` 중에 선택합니다. EnvAgent가 요청과 규칙에 따라 진행 여부를 판단합니다. 기존 플러그인은 `stage:true`로 진행 검토를 요청할 수 있습니다. 군상극에서 `chat`에 보낼 때는 Room을 지정하며 이벤트에 Room이 있으면 사용할 수 있습니다. 첨부에는 현재 호출의 권한이 필요합니다. |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. 활성 방의 Agent 받은 편지함에 메시지를 넣습니다. 군상극에서는 선택한 Chat에 참여 중인 활성 캐릭터가 받습니다. 모델이 생성 중이면 스트림을 중단하며, 실행 중인 도구는 계속 완료할 수 있습니다. PresetAgent는 생성 중이어야 합니다. |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 일반 에이전트가 생성 중일 때 시스템 메시지를 삽입하고 `{accepted:true}`를 반환합니다. 유휴 상태에서는 큐에 넣어 기록에 씁니다. 군상극에서 `chat`에 메시지를 보낼 때는 `participant`로 한 인물을 선택하거나 `room`로 방에 알립니다. |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 현재 대화의 제목 생성을 요청합니다. 일반 채팅에서는 TitleAgent가 ChatAgent 세션만 읽고 제목 모델, 채팅 모델, 월드 모델 순으로 사용 가능한 첫 모델을 사용합니다. 군상극은 EnvAgent가 `world` Library의 `title` 필드로 Room 제목을 갱신합니다. |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 체크포인트가 있는 사용자 메시지 ID에서 분기하고 해당 메시지를 다시 실행합니다. |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 현재 대화의 제목 생성을 요청합니다. EnvAgent는 `world` Library로 제목을 갱신하며 제목 모델이 선택되어 있지 않으면 EnvAgent 모델을 사용합니다. |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 체크포인트가 있는 사용자 메시지 ID에서 분기하고 해당 메시지를 다시 실행합니다. 재시도 변형은 원래 대화의 제목을 유지하고 사이드바의 같은 항목으로 합쳐지며 원래 메시지에서 선택할 수 있습니다. |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`. 현재 Chat 모델로 메모리 세션을 생성합니다. 세션 목록에는 나타나지 않으며 호스트 전체 한도는 16개입니다. |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. 플러그인 자신의 임시 세션에서 실행하며 같은 임시 세션의 이전 대화를 유지합니다. |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`. 세션을 해제하며 이후 해당 ID는 사용할 수 없습니다. |
@@ -66,23 +68,16 @@ async function closeStation(event, api) {
 
 날짜는 Room별로 저장합니다. 이야기 이벤트에서 다음 날짜를 지정하려면 먼저 현재 날짜를 읽고 갱신합니다. `world.changed`의 `calendar` 및 `request`로 반영된 변경을 확인할 수 있습니다.
 
-`api.Storage.getLibrary("sessions", {view, ...target, offset, limit})`로 권한과 범위에 따라 필터링된 페이지를 열고 `api.Library.openDB`로 `records`를 사용합니다. 뷰는 `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, `session`입니다. 목록에는 `getAll()`, 단일 항목에는 `get("value")`를 사용합니다. 페이지당 최대 100개입니다. `name` 또는 날짜 `date`만 수정할 수 있으며 호스트가 실행 전에 다시 검사하고 오래된 페이지는 거부합니다. 쓰기 권한만 있는 경우 `writeOnly: true`로 기존 값을 읽지 않고 기록합니다. DB와 Asset 핸들을 닫으세요.
+`api.Storage.getLibrary("sessions", {view, ...target, offset, limit})`로 권한과 범위에 따라 필터링된 페이지를 열고 `api.Library.read`로 `records`를 사용합니다. 뷰는 `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, `session`입니다. 목록에는 `getAll()`, 단일 항목에는 `get("value")`를 사용합니다. 페이지당 최대 100개입니다. `name` 또는 날짜 `date`만 수정할 수 있으며 호스트가 실행 전에 다시 검사하고 오래된 페이지는 거부합니다. 쓰기 권한만 있는 경우 `writeOnly: true`로 기존 값을 읽지 않고 기록합니다.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```

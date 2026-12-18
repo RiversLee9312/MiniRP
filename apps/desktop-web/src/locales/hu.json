@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Névtelen előbeállítás",
-  "branch_title": "Elágazás · %1$s",
+  "branch_title": "%1$s elágazása",
   "chat_search_failed": "Nem sikerült keresni a beszélgetésekben.",
   "import_room": "Beszélgetés importálása",
   "import_room_detail": "A beszélgetésarchívum egy szobát vagy beszélgetést és annak adatait tartalmazza.",

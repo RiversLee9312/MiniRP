@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Préréglage sans titre",
-  "branch_title": "Branche · %1$s",
+  "branch_title": "Branche de %1$s",
   "chat_search_failed": "Impossible de rechercher dans les discussions.",
   "import_room": "Importer une discussion",
   "import_room_detail": "Une archive contient un salon ou une discussion et ses données.",

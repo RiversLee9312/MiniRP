@@ -19,11 +19,11 @@ Solo el propietario publica eventos. Los suscriptores asignan la URL a un maneja
 Vincula el Stub con la ActionURL del servicio y lee el Hook como un campo de solo lectura del Stub. La URL del Hook identifica el destino de la suscripción. Harness y los plugins integrados se registran y vinculan del mismo modo. El consumidor vincula su propia Action tipada en `actions.subscriptions`.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     refresh(): Promise<void>
-    readonly ready: AsyncIterable<number>
+    readonly ready: HookField<number>
 }
 const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-Una operación en segundo plano puede devolver primero la Asset URL autorizada de salida y un `db_key`. Exprese el estado mediante `running`, `failed` y `success`, y actualícelo después de escribir la salida. El agente puede suscribirse a la clave con `api.Hooks.watch({key})` y leer el estado actual con `api.Library.openDB(info.stateLibrary)`. Para exponer su progreso al agente, el complemento declara un elemento de progreso en `stateEntries` de la Skill, con lo que obtiene una proyección observable en la base de datos de la sesión.
+A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
 
 <a id="topic-4"></a>
 
@@ -60,32 +60,49 @@ Elige una sola fuente para `api.Ripgrep.search` y `api.Ripgrep.replace`. Usa `st
 La Asset URL tiene la forma `minirp://assets/<packageName>/<id>`. Cada entrada del manifiesto indica `id`, `type`, `mimeType` y, opcionalmente, `accessibility`.
 
 - Para `type: "file"`, indique `path` dentro del ZIP. El anfitrión lee la entrada cuya firma se ha verificado. La URL no se interpreta como ruta de archivo. Las rutas solo admiten letras ASCII, números, puntos, guiones, guiones bajos y el separador `/`; ningún segmento puede estar vacío.
-- Para `type: "dynamic"`, indique la URL `handler` de Actions del paquete. El manejador recibe `asset.requested`, con los campos `url`, `request` (parámetros de lectura), `sender` (nombre del paquete que llama o `null` del anfitrión) y `attachment` para vistas previas de adjuntos. Devuelve `Uint8Array`, `ReadableStream<Uint8Array>` o la Promise correspondiente.
+- Para `type: "dynamic"`, use `handler: {handler: "name"}` para vincular un manejador local. El manejador recibe `asset.requested`, con los campos `url`, `request` (parámetros de lectura), `sender` (nombre del paquete que llama o `null` del anfitrión) y `attachment` para vistas previas de adjuntos. Devuelve `Uint8Array`, `ReadableStream<Uint8Array>` o la Promise correspondiente.
 - `private` es el valor predeterminado y solo permite al plugin propietario y al anfitrión. `protected` exige el mismo `groupId` efectivo y la misma huella verificada del certificado X.509. `public` permite lectura a otros plugins. El nombre del paquete, el sujeto del certificado o la clave pública no sustituyen la comprobación de huella.
 
 <a id="topic-5"></a>
 
 ### Observar cambios de un Asset
 
-En la declaración del Asset, establezca `listenable: true` y haga que `changeEvent` apunte a una Event URL declarada en `actions.events` del mismo paquete. Cada Asset tiene su propio origen de cambios. El suscriptor vincula esa URL en `actions.subscriptions` a una Action tipada de su propio Skill. El propietario puede suscribirse del mismo modo.
+Activa `listenable: true` en la declaración del Asset y asigna a `changeEvent` la HookURL exportada por un Skill estándar del paquete. Usa un Hook propio para cada Asset. En `actions.subscriptions`, vincula el Hook a una Action con retorno `Promise<void>` del Skill del paquete suscriptor.
 
 ```json
 {
   "actions": {
-    "events": ["notes-changed"],
     "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
-    "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": {
-        "service": "minirp://actions/com.example.notes/notes",
-        "method": "refresh"
-      }
-    }
+    "subscriptions": [{
+      "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
+      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+    }]
   },
+  "skills": [{
+    "name": "Notes",
+    "description": "Watch note changes.",
+    "access": {"plugins": ["same-signer"]},
+    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
+    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
+  }],
   "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "mimeType": "application/vnd.sqlite3", "accessibility": "public"
+  }, {
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
+    "changeEvent": { "type": "hook", "href": "minirp://hooks/com.example.notes/notes-changed" }
   }]
+}
+```
+
+```ts
+interface Notes {
+    /** This Asset's committed revision changed. */
+    readonly notesChanged: HookField<AssetChangedEvent>;
+    /** Refresh the local notes view. */
+    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
+        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
 }
 ```
 
@@ -97,10 +114,10 @@ La Action recibe `url`, `source`, `sender`, `assets.asset` y `reason`. Una escri
 
 ### Publicar y leer texto dinámico
 
-Sustituya `com.example.notes` en el ejemplo por el `packageName` del manifiesto. En `actions.handlers` declare `"summary": "summary"` y añada esta declaración `assets`.
+Sustituya `com.example.notes` en el ejemplo por el `packageName` del manifiesto. En `actions.handlers` declare `"summary": "summary"` y añada esta declaración `Assets`.
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler": {"handler":"summary"}}
 ```
 
 Registre el manejador en el punto de entrada. El anfitrión le pasa `api` como segundo argumento. Los módulos auxiliares pueden recibir `api` como parámetro.
@@ -113,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-Tras publicar, el PluginAgent responsable activa `assets`, usa `api.Ripgrep.search` para abrir `minirp://assets/com.example.notes/summary` y busca `Ready`. La lectura ejecuta el manejador instalado en el escenario actual. El punto de autoverificación solo expone los recursos públicos instalados de este proyecto.
+Tras publicar, el PluginAgent responsable activa `Assets`, usa `api.Ripgrep.search` para abrir `minirp://assets/com.example.notes/summary` y busca `Ready`. La lectura ejecuta el manejador instalado en el escenario actual. El punto de autoverificación solo expone los recursos públicos instalados de este proyecto.
 
 | API | Parámetros y resultado |
 | --- | --- |
@@ -123,15 +140,15 @@ Tras publicar, el PluginAgent responsable activa `assets`, usa `api.Ripgrep.sear
 
 Un agente puede pasar Asset URL autorizadas a herramientas de una Skill. En esa llamada, `api.Assets.open` y `api.Assets.read` pueden abrir recursos pasados como argumentos, incluidos adjuntos del espacio de trabajo y recursos de otras herramientas. Al abrirlos se vuelve a comprobar la autorización original. Véase la [documentación de habilidades](skills-settings.md).
 
-El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el diálogo del sistema para guardar. `Link` y `@OpenUrl` en OpenUI admiten la misma descarga; `Image` puede cargar imágenes ráster PNG, JPEG, GIF, WebP, AVIF y otros formatos. La lectura se limita a la respuesta o tarjeta correspondiente. Los archivos creados en la sesión y sus versiones compartidas se exportan con el Room o la partida.
+El agente puede enlazar un Asset autorizado en Markdown; al pulsar se abre el diálogo del sistema para guardar. `Link` en OpenUI admite la misma descarga; `Image` puede cargar imágenes ráster PNG, JPEG, GIF, WebP, AVIF y otros formatos. La lectura se limita a la respuesta o tarjeta correspondiente. Los archivos creados en la sesión y sus versiones compartidas se exportan con el Room o la partida.
 
-`search` y `search-full` proporcionan Asset URL privadas para páginas recuperadas y resultados de búsqueda. El cuerpo de la página es Markdown y las entradas son JSON; `assets` permite leerlos y editarlos. La sesión obtiene autorización mediante los resultados de herramientas y las ramas resuelven la versión de su instantánea. Los candidatos provisionales solo existen durante la ronda de investigación; los recursos en caché se exportan con el Room o la partida del escenario. El anfitrión guarda el cuerpo por hash de contenido y lo verifica al importar.
+`search` y `SearchFull` proporcionan Asset URL privadas para páginas recuperadas y resultados de búsqueda. El cuerpo de la página es Markdown y las entradas son JSON; `Assets` permite leerlos y editarlos. La sesión obtiene autorización mediante los resultados de herramientas y las ramas resuelven la versión de su instantánea. Los candidatos provisionales solo existen durante la ronda de investigación; los recursos en caché se exportan con el Room o la partida del escenario. El anfitrión guarda el cuerpo por hash de contenido y lo verifica al importar.
 
 <a id="topic-7"></a>
 
 ## Fondo de chat del escenario
 
-Declare una imagen, GIF o vídeo corto como Asset en el complemento firmado del escenario. El `presetId` del manifiesto debe coincidir con el UUID del escenario y su ámbito debe cubrirlo. El agente del escenario usa `preset-editing` y su `catalog.library` para buscar el recurso y después `appearance.background_url` para configurar el fondo. Son habituales PNG, JPEG, WebP, GIF, MP4 y WebM. Los vídeos se reproducen en bucle sin sonido.
+Declare una imagen, GIF o vídeo corto como Asset en el complemento firmado del escenario. El `presetId` del manifiesto debe coincidir con el UUID del escenario y su ámbito debe cubrirlo. El agente del escenario usa `PresetEditing` y su `catalog.library` para buscar el recurso y después `appearance.background_url` para configurar el fondo. Son habituales PNG, JPEG, WebP, GIF, MP4 y WebM. Los vídeos se reproducen en bucle sin sonido.
 
 El escenario almacena los ajustes en `appearance`. `background_url` es la Asset URL declarada y `background_blur` se activa por defecto. `theme_color` acepta `#RRGGBB` para sustituir el color del tema extraído del fondo. En imágenes animadas y vídeos se usa un fotograma de vista previa para mantener estable el color durante la reproducción. Una cadena vacía en `background_url` o `theme_color` borra el ajuste correspondiente. El desenfoque requiere Android 12 o posterior. El chat también ajusta el brillo al modo claro u oscuro. El recurso se exporta con su complemento.
 
@@ -145,22 +162,21 @@ async function installBackgroundFile(src) {
   const dst = await fs.open(file, ["read","write"])
   try {
     const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
-      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+      args:["-nostdin","-y","-v","error","-i",src.href,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
     if (r.exitCode !== 0) throw new Error(r.stderr)
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    const db = await api.Library.openDB(url)
-    try {
-      const m = await db.get("manifest","root")
-      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
-      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-      await db.put("manifest",m,"root")
-      return "minirp://assets/" + m.packageName + "/" + asset.id
-    } finally { await db.close() }
+    await using db = await api.Library.transform(url)
+    const m = await db.get("manifest","root")
+    const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+    m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+    await db.put("manifest",m,"root")
+    await db.finish()
+    return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
 }
-return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_ASSET_URL"})
 ```
 
 Añada `backgroundVariants` al Asset principal y use `square`, `landscape` y `portrait` para apuntar a identificadores de Asset del mismo complemento. Cada uno de los tres formatos es opcional. La aplicación elige según el área disponible y prefiere el cuadrado si las dimensiones son similares. Si falta la variante adecuada, usa el Asset principal. `catalog.library` enumera las URL de las variantes en el campo `variants` del Asset principal. `background_url` siempre conserva la URL principal y las variantes referenciadas se empaquetan con el complemento.
@@ -215,6 +231,10 @@ El tipo de adjunto declara `{id,name,mimeTypes,handler,thumbnail?}`. El manejado
 
 Los plugins firmados pueden declarar Libraries y entradas públicas. `access.read` y `access.write` autorizan roles de Agent; `"*"` incluye todos y una lista vacía excluye todos. Sin lista de lectura se permite leer; sin lista de escritura es de solo lectura. Para escribir, el plugin debe estar activo en el preset y el Asset debe declarar `"writable": true`. Busca entradas autorizadas con `api.Storage.getLibrary("catalog")`.
 
+El catálogo público de conocimiento de `getLibrary("catalog")` usa objetos AssetURL como claves del almacén `entries`. Cada registro contiene `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` y `writable`. Pasa directamente el objeto `assetUrl` de la entrada para leer, buscar o editar contenido autorizado. El campo `library` identifica el Asset de índice de la Library que contiene la entrada.
+
 La caché de investigación conserva el ámbito de Room o preset de la sesión de búsqueda. Abre `api.Storage.getLibrary("research")` y guarda resultados en `queries` y páginas en `pages`.
 
-Use `api.Communications.sendMessage` con el ID del agente en `to` para enviar instrucciones y `api.Communications.chatSend` para publicar en el chat. Ambas herramientas aceptan una lista de URL de Assets autorizados en `attachments` y conceden acceso de lectura.
+Envía instrucciones posteriores con `api.Communications.sendMessage` e indica el ID del subagente en `to`. Publica en el chat con la operación `chatSend` autorizada actualmente. El parámetro opcional `attachments` de `chatSend` y `sendMessage` es una lista `AssetURL[]` autorizada, por ejemplo `[assetUrl]`, donde cada elemento es un objeto `{type:"asset",href:...}` y concede lectura al destinatario. El cuerpo `text` sigue siendo textual. Usa `assetUrl.href` para un enlace Markdown en el cuerpo.
+
+La migración convierte las cadenas `asset_urls` de los archivos Room antiguos. Las API públicas de mensajes usan objetos AssetURL para los adjuntos.

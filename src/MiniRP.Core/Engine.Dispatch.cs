@@ -50,7 +50,6 @@ public sealed partial class Engine
         {
             case "agent_foreground": SetAgentForeground(command.Input); break;
             case "io_reply": Port.Reply(command.Input); break;
-            case "interaction_open": plugins.OpenUrl(command.Input.GetString("url"), PluginEnvironment()); break;
         }
     }
 

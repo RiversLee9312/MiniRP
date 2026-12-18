@@ -74,7 +74,6 @@ internal sealed class PluginHostCommands(PluginRuntime plugins, Func<string> cur
                 EmitPluginSettings(request);
                 return true;
             case "plugin_action":
-            case "plugin_url":
                 plugins.OpenSettingLink(command.GetString("id"), command.GetString("key"), environment(""));
                 return true;
         }

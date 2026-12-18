@@ -146,7 +146,7 @@ class ModalBackTest {
 
     @Test
     fun providerEditorBackClosesDropdownAndDeleteDialogBeforeTheSheet() {
-        val provider = ProviderConfig(id = "fixture", name = "Provider fixture", url = "https://fixture.invalid/v1")
+        val provider = ProviderConfig(id = "fixture", name = "Provider fixture", url = providerUrl("https://fixture.invalid/v1"))
         var visible by mutableStateOf(true)
         var deleted = 0
         compose.setContent {

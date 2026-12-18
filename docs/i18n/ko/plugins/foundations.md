@@ -1,5 +1,7 @@
 # 플러그인과 Skill
 
+모든 공개 기능은 표준 Skill 모델을 사용합니다. Skill 이름은 PascalCase, Action과 Hook 및 매개변수는 camelCase입니다. 기능이 불명확하면 `api.Skills.list()`로 찾고 활성화 후 `inspect(url)`로 현재 계약을 확인한 뒤 `open(url)`으로 호출합니다. 에이전트는 목록의 SkillURL을 모델 도구 `activateSkill`에 전달합니다. 플러그인은 허가된 Skill을 바로 찾을 수 있습니다. Assets는 허가된 에이전트에서 기본 활성화됩니다.
+
 ## Ripgrep: 검색과 편집
 
 검색 패턴과 `find`의 길이는 1~1,048,576단위입니다. 텍스트는 UTF-16 코드 단위, 바이너리는 바이트 단위입니다.
@@ -32,12 +34,12 @@
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
   "skills": [{
-    "name": "reports",
+    "name": "Reports",
     "description": "보고서를 저장하고 갱신합니다.",
     "important": "보고서에 인증 정보를 쓰지 마세요.",
-    "documentation": "minirp://assets/example.reports/guide",
+    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
     "access": { "plugins": ["protected"] },
-    "service": "minirp://actions/example.reports/reports"
+    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
   }]
 }
 ```
@@ -46,7 +48,7 @@
 
 ## 이전 버전에서 이전하기
 
-이전의 `skills[].exports`, `skills[].tools`, `agents`, `instructions` 필드를 사용하면 게시할 수 없습니다. 업무 동작을 TypeScript 서비스 메서드로 옮기고, 역할은 `access.agents`에, 절차와 매개변수 설명은 문서 Library에 넣습니다. `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"인수인계 완료"})`처럼 메서드를 이름으로 직접 호출합니다. 메서드 이름은 현재 Skill 안에서 해석됩니다.
+이전의 `skills[].exports`, `skills[].tools`, `agents`, `instructions` 필드를 사용하면 게시할 수 없습니다. 업무 동작을 TypeScript 서비스 메서드로 옮기고, 역할은 `access.agents`에, 절차와 매개변수 설명은 문서 Library에 넣습니다. `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"인수인계 완료"})`처럼 메서드를 이름으로 직접 호출합니다. 메서드 이름은 현재 Skill 안에서 해석됩니다.
 
 설치된 서명 패키지를 업데이트할 때는 기존의 짧은 ID, 패키지 이름, 서명 인증서를 유지합니다. 이전 패키지는 업데이트할 때까지 비활성 상태로 남습니다. 업데이트 뒤 `api.Storage.getContainer("plugin", scope)`으로 이전 `db` API를 사용한 범위에 처음 접근하면 해당 범위의 데이터를 이전합니다. `api.ContainerFS`로 `data.library`를 열고 `api.Library`의 `entries` 저장소를 기존 키로 읽거나 갱신합니다. 이전한 레코드에는 `content`, `revision`, `updatedAt`이 포함됩니다. 호스트는 이전 결과를 검증하고 전환하며, 롤백에 대비해 이전 데이터베이스를 보존합니다. `session`, `chat`, `room`, `preset`은 현재 호출 컨텍스트에서 결정됩니다. 기존 `state.library`도 별도로 열 수 있습니다.
 
@@ -65,27 +67,27 @@
 
 ## 플러그인에서 Skill 찾고 사용하기
 
-서비스는 Action을 Promise를 반환하는 메서드로, 스트림을 읽기 전용 필드로 선언합니다. SDK의 `AsyncIterable`을 명시적으로 가져옵니다. 이 인터페이스에는 `current()`와 `next()`만 있습니다. SDK의 Flow 어댑터는 표준 비동기 반복 프로토콜을 구현합니다.
+서비스는 Action을 Promise를 반환하는 메서드로, 스트림을 읽기 전용 필드로 선언합니다. SDK의 `HookField`을 명시적으로 가져옵니다. 이 인터페이스에는 `current()`와 `next()`만 있습니다. SDK의 Flow 어댑터는 표준 비동기 반복 프로토콜을 구현합니다.
 
 호스트는 텍스트 리터럴을 스트리밍 검색하며 대소문자, 문맥 및 페이지 옵션을 지원합니다. 매우 긴 문맥 행은 메모리에 보관합니다. 정규식 검색과 바꾸기는 리소스별 크기 제한을 따릅니다. 정규식은 JavaScript 형식이지만 일부 경계 표현식은 호스트와 로컬 실행 환경에서 다를 수 있습니다.
 
 Harness와 내장 플러그인에도 같은 계약이 적용됩니다. 공개 C# Action과 읽기 전용 `SkillHook<T>` 필드를 소유 Skill에 등록하세요. 탐색, 바인딩, 실행, 읽기, 구독은 등록된 계약에서 현재 호출자의 권한을 확인합니다. 바로가기도 동일하게 권한이 확인된 Stub을 사용합니다. 내부 주소나 특별 권한으로 등록과 권한 확인을 우회할 수 없습니다.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     /** 보고서를 저장하고 저장된 값을 반환합니다. */
     report(input: { line: string }): Promise<{ line: string }>
     /** 저장한 뒤 가장 최근 보고서를 발행합니다. */
-    readonly ready: AsyncIterable<{ line: string }>
+    readonly ready: HookField<{ line: string }>
 }
 ```
 
 발행 플러그인은 `globalThis.services.reports`에 `report`를 구현합니다. 발행자는 자신의 서비스 URL에서 쓰기 전용 `StateSource<T>`를 가져옵니다. 각 필드에서 호출할 수 있는 메서드는 `emit`뿐입니다. 호스트가 상태를 받으면 소비자를 기다리지 않고 Promise를 완료합니다.
 
 ```ts
-const service = "minirp://actions/example.reports/reports"
+const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
 const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "인수인계 완료" })
 ```
@@ -114,13 +116,13 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)`는 처음으로 다음 항목을 요청할 때부터 새 값을 받습니다. 중복은 유지하며 현재 상태를 다시 보내지 않습니다. 반복자마다 64개 값을 별도로 버퍼링하고, 버퍼가 가득 차면 가장 오래된 값을 버립니다.
 - `break` 또는 반복자의 `return()`으로 소비를 끝냅니다. 플러그인 호출 또는 한 번의 `exec`가 끝나면 호스트가 남은 읽기를 해제합니다. 핫 스트림은 자체적으로 끝나지 않습니다.
 
-Agent도 Skill을 활성화한 후 같은 Stub과 필드를 사용합니다. Code Mode에서는 `api.Hooks.stateFlow`와 `api.Hooks.sharedFlow`를 사용합니다. 턴을 넘어 알림을 받으려면 `api.Hooks` Skill에서 명시적으로 구독하고 해제합니다. 알림 기록과 현재 상태는 별도로 관리합니다.
+`current()`는 최신 상태를 읽으며 첫 발행 전에는 `undefined`입니다. `next()`는 새 값을 기다립니다. `api.Hooks.stateFlow(field)`는 현재 상태와 합쳐진 변경을, `api.Hooks.sharedFlow(field)`는 중복을 포함한 새 이벤트를 전달합니다. 턴 간 알림에는 호스트가 지원하는 Flow를 `api.Communications.subscribeFlow({flow})`에 전달하고, `unsubscribeFlow({id})`에 사용할 `id`를 보관합니다. 같은 세션을 다시 열면 구독이 복원됩니다. 새 알림은 권한과 일시 정지 조건에 따라 에이전트를 깨웁니다.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
-const reports = api.Actions.stub(info.service)
-await api.Hooks.watch(reports.ready)
-// 구독을 해제하려면 다음을 호출 await api.Hooks.unwatch(reports.ready)
+const reports = await api.Skills.open({ type: "skill", href: "minirp://skills/example.reports/Reports" })
+const flow = api.Hooks.sharedFlow(reports.ready)
+const {id} = await api.Communications.subscribeFlow({flow})
+return id
 ```
 
 ## 인수와 반환값의 유형 구분하기
@@ -142,12 +144,10 @@ interface Inspector {
 수신 플러그인의 `actions.subscriptions`에서 필드 URL을 해당 패키지에 선언된 Action에 연결합니다. 서비스 이름과 필드 URL은 문서 Library의 `methods` 저장소에서 찾으며 이 예에서 필드 키는 `event:ready`입니다. 예제의 `receive(input: {line: string}): Promise<void>`는 수신자의 `archive` 서비스에 속합니다. 이 서비스에도 자체 Skill, 접근 규칙, 문서가 필요합니다. 기본형 값과 배열은 `{value: T}`로 Action에 전달합니다.
 
 ```json
-{
-  "minirp://hooks/example.reports/ready": {
-    "service": "minirp://actions/example.reader/archive",
-    "method": "receive"
-  }
-}
+[{
+  "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
+  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+}]
 ```
 
 런타임은 플러그인별 전달 큐, 제한 시간, 예외를 관리합니다. 큐가 가득 차면 해당 정적 전달을 건너뜁니다. 구독을 추가해도 발행자의 RPC 권한이나 추가 Asset 권한은 생기지 않습니다.
@@ -159,18 +159,11 @@ interface Inspector {
 문서 Library는 `documentation` 저장소의 `root` 레코드에 비어 있지 않은 설명을 넣어야 합니다. 예를 들어 `{"body":"갱신 후 ready 이벤트로 구독자에게 알립니다."}`를 적습니다. 사용법, 제약, 예제도 이 Library에 둡니다. 게시 시 호스트는 TypeScript 인터페이스, JSDoc, Hook 참조를 서명 사본의 `methods` 저장소에 쓰고 작성자가 만든 다른 저장소는 보존합니다. `methods`는 컴파일러 용도로 둡니다. RPC는 메서드 이름으로, Hook은 `event:ready` 같은 키로 조회합니다.
 
 ```ts
-const doc = await api.Library.openDB(skill.documentation)
-try {
-    const tx = doc.transaction("methods", "readonly")
-        const result = await tx.store.get("report")
-        await tx.done
-        return result
-} finally {
-    await doc.close()
-}
+await using doc = await api.Library.read(skill.documentation)
+return await doc.get("methods", "report")
 ```
 
-Agent는 먼저 `activateSkill`을 호출한 다음 다음 `exec`에서 `await api.Skills.inspect(id)`로 문서 URL을 가져옵니다. 필요한 레코드는 `api.Library.openDB`으로 읽습니다. 모델 도구는 skill-management와 codemode라는 두 메타 Skill만 제공합니다.
+Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 편집 내용을 저장하려면 `await db.finish()`를 호출합니다. 확정하지 않고 범위를 벗어나면 편집 내용이 취소됩니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
 
 [기본 제공 Skill 목록](host-skills.md), [파일과 Library](library.md), [패키징과 서명 확인](packaging.md)을 참고하세요.
 

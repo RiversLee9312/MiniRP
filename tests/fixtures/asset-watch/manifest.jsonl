@@ -8,12 +8,11 @@
 {"path":["entry"],"value":"index.js"}
 {"path":["actions"],"value":{}}
 {"path":["actions","handlers"],"value":{"update":"update","current":"current","receipt":"receipt","listen":"listen"}}
-{"path":["actions","events"],"value":["current-changed"]}
-{"path":["actions","subscriptions"],"value":{"minirp://actions/test.asset_watch/events/current-changed":{"service":"minirp://actions/test.asset_watch/updates","method":"listen"}}}
+{"path":["actions","subscriptions"],"value":[{"source":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"},"target":{"service":{"type":"action","href":"minirp://actions/test.asset_watch/updates"},"method":"listen"}}]}
 {"path":["actions","services"],"value":{"updates":{"source":"contract.ts","interface":"Updates"}}}
-{"path":["skills"],"value":[{"name":"updates","description":"Return the Asset to watch.","documentation":"minirp://assets/test.asset_watch/guide","access":{"agents":["chat"]},"service":"minirp://actions/test.asset_watch/updates","assetResults":["grant"]}]}
+{"path":["skills"],"value":[{"name":"Updates","description":"Return the Asset to watch.","documentation":{"type":"asset","href":"minirp://assets/test.asset_watch/guide"},"access":{"agents":["chat"]},"service":{"type":"action","href":"minirp://actions/test.asset_watch/updates"},"assetResults":["grant"]}]}
 {"path":["assets"],"value":[]}
-{"path":["assets",0],"value":{"id":"update","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/update","mimeType":"application/json"}}
-{"path":["assets",1],"value":{"id":"receipt","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/receipt","mimeType":"application/json"}}
-{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":"minirp://actions/test.asset_watch/hooks/current","mimeType":"text/plain","listenable":true,"changeEvent":"minirp://actions/test.asset_watch/events/current-changed"}}
+{"path":["assets",0],"value":{"id":"update","type":"dynamic","handler":{"handler":"update"},"mimeType":"application/json"}}
+{"path":["assets",1],"value":{"id":"receipt","type":"dynamic","handler":{"handler":"receipt"},"mimeType":"application/json"}}
+{"path":["assets",2],"value":{"id":"current","type":"dynamic","handler":{"handler":"current"},"mimeType":"text/plain","listenable":true,"changeEvent":{"type":"hook","href":"minirp://hooks/test.asset_watch/current-changed"}}}
 {"path":["assets",3],"value":{"id":"guide","type":"file","path":"guide.library","accessibility":"public","mimeType":"application/vnd.sqlite3"}}

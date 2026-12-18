@@ -9,7 +9,7 @@ export async function smokeScratch() {
   return realpath(directory);
 }
 
-export async function createSmokeWorkspace(prefix) {
+export async function createSmokeWorkspace(prefix, {cleanupOnExit = true} = {}) {
   const root = await smokeScratch();
   const toolTemp = await realpath(tmpdir());
   for (const directory of new Set([root, toolTemp])) {
@@ -21,7 +21,7 @@ export async function createSmokeWorkspace(prefix) {
   }
   const workspace = await mkdtemp(join(root, prefix));
   // Some scripts prepare fixtures before their try/finally block.
-  process.once("exit", () => {
+  if (cleanupOnExit) process.once("exit", () => {
     try {
       rmSync(workspace, { recursive: true, force: true, maxRetries: 10 });
     } catch (error) {

@@ -15,10 +15,13 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
     private MemoryDb? reader;
     private MemoryDb Source => reader ?? owner;
     internal sealed record NoteChange(string? Original, int Revision, string? Content);
+    internal static string? Observation(string path, bool history) =>
+        path == ":memory:" ? null : path + (history ? ".history-library" : ".memory-library");
 
     internal static AgentLibraryBridge.Resource Open(MemoryDb db, bool history, bool readOnly = false) =>
         new([], DirectWrite: !history && !readOnly, Validate: Validate,
-            Connect: () => LibraryDb.Session(new(db, history, readOnly), history));
+            Connect: () => LibraryDb.Session(new(db, history, readOnly), history),
+            LockPath: db.Path == ":memory:" ? null : db.Path, ObservationPath: Observation(db.Path, history), PublishesChanges: true);
 
     internal void Begin(bool writing, bool upgrading)
     {
@@ -61,10 +64,7 @@ internal sealed class AgentSessionLibrary(MemoryDb owner, bool history, bool rea
             return new JsonObject { ["content"] = message, ["role"] = id[(id.LastIndexOf('/') + 1)..] };
         if (!history && store == "jobs" && id.StartsWith(AgentContainer.JobPrefix, StringComparison.Ordinal) &&
             Source.Get(id) is { } job)
-        {
-            try { return JsonNode.Parse(job); }
-            catch (System.Text.Json.JsonException) { return null; }
-        }
+            return AgentContainer.ReadShellRecord(job);
         return null;
     }
 

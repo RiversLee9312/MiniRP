@@ -42,6 +42,31 @@ internal static partial class PluginSecrets
         return uri.AbsoluteUri;
     }
 
+    private static JsonObject EndpointValue(PluginPackage package, JsonNode? value) =>
+        SkillUrlValue.Write(Endpoint(package, SkillUrlValue.Read(value, "web")), "web");
+
+    private static string BackupOwner(string owner) => "legacy-url-" + owner;
+
+    private static async Task UpgradeEndpoints(HostPort port, PluginPackage package, string owner, string id, string stored,
+        JsonObject record, CancellationToken token)
+    {
+        var changed = false;
+        void Upgrade(JsonObject container, string field)
+        {
+            if (container[field] is not JsonValue old || !old.TryGetValue<string>(out var endpoint)) return;
+            container[field] = SkillUrlValue.Write(Endpoint(package, endpoint), "web");
+            changed = true;
+        }
+        Upgrade(record, "resource");
+        if (record["oauth"] is JsonObject oauth)
+            foreach (var field in new[] { "device", "token", "revoke" }) Upgrade(oauth, field);
+        if (!changed) return;
+        var backup = BackupOwner(owner);
+        if ((await Call(port, backup, "get", id, null, token)).GetString("value").Length == 0)
+            await Call(port, backup, "set", id, stored, token);
+        await Call(port, owner, "set", id, record.ToJsonString(), token);
+    }
+
     private static string Token(string value) =>
         value.Length is > 0 and <= 16384 && value.All(ch => ch is >= '!' and <= '~')
             ? value : throw new InvalidDataException("Invalid credential.");
@@ -52,7 +77,7 @@ internal static partial class PluginSecrets
         var (owner, id, gate) = Slot(package, config);
         var record = new JsonObject
         {
-            ["resource"] = Endpoint(package, config.GetString("resource")),
+            ["resource"] = EndpointValue(package, config["resource"]),
             ["method"] = config.GetString("method", "GET") is "GET" or "POST" ? config.GetString("method", "GET") :
                 throw new ArgumentException("Choose GET or POST.")
         };
@@ -61,8 +86,8 @@ internal static partial class PluginSecrets
             var binding = new JsonObject { ["clientId"] = Token(oauth.GetString("clientId")), ["scope"] = oauth.GetString("scope") };
             foreach (var key in new[] { "device", "token", "revoke" })
             {
-                var url = Endpoint(package, oauth.GetString(key));
-                if (url == record.GetString("resource")) throw new ArgumentException("Choose a separate resource endpoint.");
+                var url = EndpointValue(package, oauth[key]);
+                if (JsonNode.DeepEquals(url, record["resource"])) throw new ArgumentException("Choose a separate resource endpoint.");
                 binding[key] = url;
             }
             record["oauth"] = binding;
@@ -104,6 +129,7 @@ internal static partial class PluginSecrets
             {
                 var stored = (await Call(port, owner, "get", id, null, ct)).GetString("value");
                 var record = stored.Length == 0 ? new JsonObject() : JsonValues.ParseObject(stored);
+                if (stored.Length > 0) await UpgradeEndpoints(port, package, owner, id, stored, record, ct);
                 var oauth = record.GetObject("oauth");
                 var now = time.GetUtcNow().ToUnixTimeSeconds();
                 var valid = record.GetString("access").Length > 0 && (!record.ContainsKey("expires") ||
@@ -122,6 +148,7 @@ internal static partial class PluginSecrets
                                 }, ct);
                                 if (result.GetInt32("status") != 200) throw new InvalidOperationException("Revocation failed.");
                             }
+                    await Call(port, BackupOwner(owner), "delete", id, null, ct);
                     await Call(port, owner, "delete", id, null, ct);
                     return null;
                 }
@@ -201,7 +228,7 @@ internal static partial class PluginSecrets
         var value = Token(record.GetString("access"));
         var headers = new JsonObject { [key] = key == "authorization" ? "Bearer " + value : value };
         var request = new JsonObject { ["method"] = record.GetString("method"), ["headers"] = headers,
-            ["url"] = Endpoint(package, record.GetString("resource")) };
+            ["url"] = EndpointValue(package, record["resource"]) };
         if (request.GetString("method") == "POST")
         {
             var body = args.GetString("body");

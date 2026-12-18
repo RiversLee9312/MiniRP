@@ -2,7 +2,7 @@
 
 時間のかかるすべての操作に、最終結果を待てる Promise を用意します。原則として完了時に解決し、失敗やキャンセル時に拒否します。バックグラウンド処理で開始通知を先に返す場合は、タスク ID で待機するメソッドも提供します。キャンセル、再度の待機、完了済みの場合の動作を明記します。進捗 Hook は経過の表示に使い、エージェントにポーリングを求めないでください。
 
-キューに入った操作は `request` を返します。別のプラグイン呼び出しで Sessions の Stub にある `commandStatus` を読みます。`stateFlow` または `current()` で状態を取得し、`request` で絞り込みます。コマンドやツールコールバックは自身のキューを待機できません。収集を終えても処理は続きます。
+Queued operations return `request`. Use `api.Sessions.watchCommand({request})` to observe progress, `waitCommand({request})` for the terminal result, and `cancelCommand({request})` to request cancellation. Workspace command callbacks cannot wait on their own queue. The command can continue after collection or waiting ends.
 
 `index.ts` または `index.mts` モジュールで TypeScript を使います。プラグイン開発ツールは、デバッグや署名に向けて草稿を JavaScript にコンパイルします。相対インポートには `.js` または `.mjs` を使います。型検査は別途行います。
 

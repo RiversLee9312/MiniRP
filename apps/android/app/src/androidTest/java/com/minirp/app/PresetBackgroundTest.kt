@@ -1,5 +1,7 @@
 package com.minirp.app
 
+import com.minirp.app.data.AssetUrl
+
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -182,7 +184,7 @@ class PresetBackgroundTest {
             "image/png"
         }
         try {
-            val request = PresetBackgroundKey("fixture", "minirp://assets/test.appearance/still", "current", "portrait")
+            val request = PresetBackgroundKey("fixture", requireNotNull(AssetUrl.parse("minirp://assets/test.appearance/still")), "current", "portrait")
             val media = runBlocking {
                 val first = async { cache.load(request) }
                 val second = async { cache.load(request) }
@@ -532,7 +534,7 @@ class PresetBackgroundTest {
             if (capturesEnabled) {
                 setBackground("still")
                 compose.runOnIdle { model.chooseChat(preset) }
-                compose.waitUntil(15_000) { model.state.value.appearance.backgroundUrl.endsWith("/still") && heading.isDisplayed() }
+                compose.waitUntil(15_000) { model.state.value.appearance.backgroundUrl?.href?.endsWith("/still") == true && heading.isDisplayed() }
                 capture("image-light")
                 setBackground("still", greeting = true)
                 compose.runOnIdle { model.chooseChat(preset) }
@@ -585,7 +587,7 @@ class PresetBackgroundTest {
                 capture("no-composer-light")
                 setBackground("")
                 compose.runOnIdle { dark.value = false; model.chooseChat(preset) }
-                compose.waitUntil(15_000) { model.state.value.appearance.backgroundUrl.isEmpty() && !backdrop.isDisplayed() }
+                compose.waitUntil(15_000) { model.state.value.appearance.backgroundUrl == null && !backdrop.isDisplayed() }
                 compose.waitUntil(10_000) { composerCard.isDisplayed() }
                 capture("no-background-light")
             }

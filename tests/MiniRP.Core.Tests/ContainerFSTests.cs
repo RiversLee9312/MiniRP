@@ -4,6 +4,72 @@ namespace MiniRP.Core.Tests;
 public sealed class ContainerFSTests
 {
     [TestMethod]
+    [DataRow(131)]
+    [DataRow(607)]
+    [DataRow(912)]
+    [DataRow(1943)]
+    public void SeededLeaseTransitionsMatchReaderAndWriterOwnership(int seed)
+    {
+        var path = Path.Combine(Path.GetTempPath(), WorkspaceIds.New(), "shared.library");
+        var alias = Path.Combine(path, "..", "shared.library");
+        var active = new List<(bool Write, FileLease Lease)>();
+        var random = new Random(seed);
+        try
+        {
+            for (var step = 0; step < 128; step++)
+            {
+                if (active.Count != 0 && random.Next(3) == 0)
+                {
+                    var index = random.Next(active.Count);
+                    var released = active[index].Lease;
+                    released.Dispose();
+                    released.Dispose();
+                    active.RemoveAt(index);
+                    continue;
+                }
+                var write = random.Next(2) == 0;
+                var permitted = write ? active.Count == 0 : active.All(item => !item.Write);
+                var lease = FileLease.TryAcquire(step % 2 == 0 ? path : alias, write);
+                Assert.AreEqual(permitted, lease is not null, $"Seed {seed}, step {step}");
+                if (lease is not null) active.Add((write, lease));
+            }
+        }
+        finally
+        {
+            foreach (var item in active) item.Lease.Dispose();
+        }
+        using var final = FileLease.TryAcquire(path, true);
+        Assert.IsNotNull(final);
+    }
+
+    [TestMethod]
+    public async Task LibraryLeaseWaitsForReadersAndACancelledWriterReleasesItsPlace()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var path = Path.Combine(Path.GetTempPath(), WorkspaceIds.New(), "shared.library");
+        using var reader = await FileLease.Acquire(path, false, timeout.Token);
+        using var sameFile = await FileLease.Acquire(Path.Combine(path, "..", "shared.library"), false, timeout.Token);
+        var cancelledWriter = FileLease.Acquire(path, true, cancel.Token);
+        var lateReader = FileLease.Acquire(path, false, timeout.Token);
+        Assert.IsFalse(cancelledWriter.IsCompleted);
+        Assert.IsFalse(lateReader.IsCompleted);
+        using (var peer = reader.ReadPeer(path)) Assert.IsNotNull(peer);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => cancelledWriter);
+        Task<FileLease> nextWriter;
+        using (await lateReader)
+        {
+            nextWriter = FileLease.Acquire(path, true, timeout.Token);
+            reader.Dispose();
+            sameFile.Dispose();
+            Assert.IsFalse(nextWriter.IsCompleted);
+        }
+        using var writer = await nextWriter;
+        Assert.ThrowsExactly<IOException>(() => new FileLease(path, false));
+    }
+
+    [TestMethod]
     public void GrantChainRechecksOriginalPresetAndAllSignersOnEveryUse()
     {
         var dir = Directory.CreateTempSubdirectory();

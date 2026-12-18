@@ -12,11 +12,11 @@ const createSkillClient = (() => {
     return function createSkillClient(list, inspect, bind, listActive) {
         const describe = async url => readonly(await inspect(url));
         const client = {
-            list,
+            async list() { return readonly(await list()); },
             inspect: describe,
             async open(url) { return bind(await describe(url)); }
         };
-        if (listActive) client.listActive = listActive;
+        if (listActive) client.listActive = async () => readonly(await listActive());
         return freeze(client);
     };
 })();

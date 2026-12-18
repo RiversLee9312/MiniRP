@@ -18,7 +18,7 @@ const mediaKind = (role) => descriptionKinds[role?.replace(/^tier:/, "")];
 const choiceKey = (item) => item ? JSON.stringify([item.provider, item.model]) : "";
 const inheritedModel = (role) => role === "embedding" || mediaKind(role) ? "media_description_off" : role === "plugin" ? "use_preset_model"
   : ["chat", "default", "tier:primary", "tier:utility"].includes(role) ? "system_default" : "use_chat_model";
-const providerName = (provider) => provider.name || provider.url;
+const providerName = (provider) => provider.name || provider.url?.href;
 const modelLabel = (item, choices) => item?.source &&
   choices.some((other) => other.model === item.model && other.provider !== item.provider)
   ? item.name + " · " + item.source : item?.name;

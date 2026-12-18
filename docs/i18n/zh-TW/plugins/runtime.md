@@ -2,6 +2,10 @@
 
 # 執行時、清單與事件
 
+在外掛 Action 和 Code Mode 中，Promise 在同一次 Execution 中完成。主機持有 `AbortController`，以唯讀 `api.Harness.signal` 提供 `AbortSignal`，C# 接收 `CancellationToken`。一般 Action 回傳 `Promise<Result>`。進度 Action 用 `async *` 實作，服務介面聲明 `AsyncIterable<Progress>`，主機按需拉取並逐項驗證。生命週期從標準 Hooks Skill 的唯讀 `onXxx` 欄位發送，本套件回呼用 `{handler}` 綁定。
+
+清單及 API 的結構化 URL 採用 `{type, href}`，優先保留 API 傳回的 URL 物件。SDK 的 `parseURL(text, type)` 會驗證純文字 URL。聊天內容、Markdown 連結和命令文字仍是文字，主機另外檢查資源權限。打包器會為簽署清單寫入 `skillContractVersion: 2`。
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · **繁體中文** · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | 宿主契約版本，目前為 `2`。 |
 | `entry` | ZIP 內的 UTF-8 入口路徑。`.js` 是單指令碼，最大 2 MiB。`.mjs` 是 ES 模組入口，包內 `.js` 和 `.mjs` 檔案合計至多 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | 使用 HTTP 時列出精確 HTTP(S) origin，例如 `https://example.com`。路徑、萬用字元和自動重定向不參與授權。 |
+| `network` | 使用 HTTP 時列出精確 HTTP(S) origin，例如 `{type:"web", href:"https://example.com/"}`。路徑、萬用字元和自動重定向不參與授權。 |
 | `actions` | `services` 註冊 Skill 匯出的具型別服務。`subscriptions` 將 Hook 的訂閱網址繫結至本套件 Action 的 `{service, method}`。舊版資訊清單的 `handlers` 和 `events` 分別描述處理函式繫結與事件來源。 |
 | `hooks` | 舊版宿主事件處理函式的繫結。請從所屬服務 Stub 的欄位讀取 Skill Hook。 |
 | `roomLoading` | 可選。宣告群像角色的準備進度上限。 |
@@ -161,30 +165,33 @@ globalThis.handlers = {
 
 | 名稱 | 觸發時機和主要載荷 |
 | --- | --- |
-| `app.ready` | 外掛載入完成。無聊天上下文。 |
-| `plugin.enabled` | 啟用的包成功安裝、更新，或使用者重新啟用本包。 |
-| `plugin.command` | 使用者在 Android 或桌面 WebUI 的外掛詳細資訊中點按「執行」。 |
-| `chat.loaded` | 開啟普通聊天或群像 Room 中的一條 Chat。群像提供 `room`、`chat` 和 `preset`。 |
-| `room.loaded` | 群像 Room 已準備完成並可進入各場景。提供 `room`、`preset`、`chats` 和 `config`。 |
-| `chat.changed` | 開啟首頁或切換預設，`preset`、`config`。 |
-| `chat.title` | 標題生成或更新，`id`、`name`。 |
-| `room.title` | 群像 Room 的標題生成或更新，`id`、`preset`、`name`。 |
-| `library.changed` | 會話或預設目錄變化，可能有 `preset`。 |
-| `preset.changed` | 目前預設配置變更，`config`。 |
-| `preset.created` | 預設建檔後。事件環境帶新預設 ID。擁有 `harness.read` 時還可讀取 `preset` 和 `title`。 |
-| `message.user` | 使用者訊息已寫入，`agent`、`block`、`text`，可附檢查點或附件。 |
-| `message.system` | 系統訊息已寫入，`agent`、`block`、`text`。 |
-| `message.completed` | 智能體完成回覆，`agent`、`text`。 |
-| `turn.started` | 開始一次模型請求，`agent`、`block`。 |
-| `turn.delta` | 流式正文增量，`block`、`text`。 |
-| `turn.finished` | 模型請求結束，`agent`、`block`、`interrupted`。 |
-| `turn.cancelled` | 工作區操作取消，可含 `request`。 |
-| `tool.started` | 工具執行開始，`agent`、`block`、`name`（事件名覆蓋原欄位）、`arguments`。 |
-| `tool.finished` | 工具結束，`agent`、`block`、`text`。 |
-| `context.compacted` | 智能體歷史完成壓縮。 |
-| `world.changed` | Room 世界狀態已儲存，`calendar` 為 `{mode,date}`。由 Harness 日期寫入觸發時，`request` 與排隊結果對應。 |
-| `settings.changed` | 本包設定儲存，`key`、`value`。 |
+| `onAppReady` | 外掛載入完成。無聊天上下文。 |
+| `onPluginEnabled` | 啟用的包成功安裝、更新，或使用者重新啟用本包。 |
+| `onPluginCommand` | 使用者在 Android 或桌面 WebUI 的外掛詳細資訊中點按「執行」。 |
+| `onChatLoaded` | 開啟普通聊天或群像 Room 中的一條 Chat。群像提供 `room`、`chat` 和 `preset`。 |
+| `onRoomLoaded` | 群像 Room 已準備完成並可進入各場景。提供 `room`、`preset`、`chats` 和 `config`。 |
+| `onChatChanged` | 開啟首頁或切換預設，`preset`、`config`。 |
+| `onChatTitle` | 標題生成或更新，`id`、`name`。 |
+| `onRoomTitle` | 群像 Room 的標題生成或更新，`id`、`preset`、`name`。 |
+| `onLibraryChanged` | 會話或預設目錄變化，可能有 `preset`。 |
+| `onPresetChanged` | 目前預設配置變更，`config`。 |
+| `onPresetCreated` | 預設建檔後。事件環境帶新預設 ID。擁有 `harness.read` 時還可讀取 `preset` 和 `title`。 |
+| `onMessageUser` | 使用者訊息已寫入，`agent`、`block`、`text`，可附檢查點或附件。 |
+| `onMessageSystem` | 系統訊息已寫入，`agent`、`block`、`text`。 |
+| `onMessageCompleted` | 智能體完成回覆，`agent`、`text`。 |
+| `onTurnStarted` | 開始一次模型請求，`agent`、`block`。 |
+| `onTurnDelta` | 流式正文增量，`block`、`text`。 |
+| `onTurnFinished` | 模型請求結束，`agent`、`block`、`interrupted`。 |
+| `onTurnCancelled` | 工作區操作取消，可含 `request`。 |
+| `onToolStarted` | 工具執行開始，`agent`、`block`、`name`（事件名覆蓋原欄位）、`arguments`。 |
+| `onToolFinished` | 工具結束，`agent`、`block`、`text`。 |
+| `onContextCompacted` | 智能體歷史完成壓縮。 |
+| `onWorldChanged` | Room 世界狀態已儲存，`calendar` 為 `{mode,date}`。由 Harness 日期寫入觸發時，`request` 與排隊結果對應。 |
+| `onSkillActivated` | 模型首次透過 `activateSkill` 顯式啟用 Skill。獲准 `harness.read` 時，承載資料包含 `agent` 和類型為 SkillURL 的 `skill`。 |
+| `onSettingsChanged` | 本包設定儲存，`key`、`value`。 |
 
-附件處理、技能啟用和動態資源透過各自的宣告投遞，名稱分別為 `attachment.process`、`skill.activated`、`asset.requested`。
+模型回合與工具生命週期，以及 Skill 啟用，均透過標準 `Hooks` 發送。預設啟用與工作階段恢復的啟用不會重複產生 `onSkillActivated`。若 OpenUI 已因卡片預設啟用，首次顯式啟用其串流模式也會觸發此 Hook。
+
+附件處理和動態資源透過各自的本套件回呼宣告投遞，事件名稱為 `attachment.process` 和 `asset.requested`。
 
 可監聽 Asset 的 `asset.changed` 透過 Actions 訂閱路由投遞。參見 [監聽 Asset 變更](actions-assets.md#topic-5)。

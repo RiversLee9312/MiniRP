@@ -105,7 +105,8 @@ internal sealed class PresetConversation(Workspace workspace)
         return id;
     }
 
-    public async Task<(string Id, string Name)> Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct)
+    public async Task<(string Id, string Name)> Fork(Workspace workspace, string blockId, bool reply, object traceGate, CancellationToken ct,
+        string? nameOverride = null, Action<string>? registerRetry = null)
     {
         string version;
         JsonArray prefix;
@@ -120,7 +121,8 @@ internal sealed class PresetConversation(Workspace workspace)
         var source = ConversationVersions.VersionRoot(workspace, version);
         var config = ConversationVersions.Read(Path.Combine(source, "preset.json"));
         var id = WorkspaceIds.New();
-        var name = config.GetString("name", workspace.PresetId);
+        var name = nameOverride ?? config.GetString("name", workspace.PresetId);
+        config["name"] = name;
         config["id"] = id;
         config["parent_preset"] = workspace.PresetId;
         config["parent_message"] = blockId;
@@ -128,6 +130,7 @@ internal sealed class PresetConversation(Workspace workspace)
         // Installed background packages are signed for the original preset.
         if (config["appearance"] is JsonObject appearance) appearance.Remove("background_url");
 
+        registerRetry?.Invoke(id);
         await WorkspaceTransfer.PublishPresetFork(workspace, source, config, prefix, draft, ct);
         return (id, name);
     }

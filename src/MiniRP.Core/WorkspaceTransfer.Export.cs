@@ -38,8 +38,10 @@ internal sealed partial class WorkspaceTransfer
             if (kind == "save")
             {
                 using var owned = catalog == null ? new WorkspaceCatalog(workspace) : null;
-                var groups = (catalog ?? owned!).ExportRetries(preset);
-                if (groups.Count > 0) contents.Retries = new(groups);
+                var index = catalog ?? owned!;
+                var groups = index.ExportRetries(preset);
+                var lineage = index.ExportRetryLineage(preset);
+                if (groups.Count > 0 || lineage.Count > 0) contents.Retries = new(groups, lineage);
             }
             var parent = At("conversations", preset);
             var rooms = kind == "room" ? new[] { Path.Combine(parent, room + ".json") } : RoomLibrary.Files(parent);

@@ -24,7 +24,9 @@ Preset, Room y Chat usan UUID estándar en minúsculas, por ejemplo `7844467a-14
 
 | API | Permiso | Parámetros y resultado |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`, con `queued`, `completed`, `failed` o `cancelled`. Solo la instalación actual del complemento y el preajuste de origen pueden leer el recibo. Espera desde una invocación independiente del plugin, fuera del comando del espacio de trabajo y de sus callbacks de herramienta. Cancelar la espera no cancela el comando. |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Si el callback está vinculado a una sesión de modelo, devuelve `{model,provider,contextWindow,usedTokens,remainingTokens}`. Si no hay sesión con contexto calculado, devuelve `null`. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → crea y selecciona un chat en un escenario ordinario. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → crea un Room en un escenario de elenco e inicializa los personajes y Chat según el escenario. EnvAgent puede crear, modificar y archivar los grupos del Room. |
@@ -32,8 +34,8 @@ Preset, Room y Chat usan UUID estándar en minúsculas, por ejemplo `7844467a-14
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → envía un mensaje y solicita una respuesta al modelo. Agentes posibles: `chat`, `env` o `preset`. EnvAgent decide si procede avanzar según la solicitud y las reglas. Los complementos antiguos pueden seguir usando `stage:true` para sugerir un avance. Al enviar a `chat` en un elenco, indique el Room o reutilice el del evento. Los adjuntos deben estar autorizados para la llamada actual. |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. Pone un mensaje en la bandeja del agente de la sala activa. En un elenco lo reciben los personajes activos y presentes en el Chat elegido. Si el modelo está generando, se interrumpe el flujo. Las herramientas iniciadas pueden terminar. PresetAgent debe estar generando. |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → inserta un mensaje del sistema durante la generación ordinaria y devuelve `{accepted:true}`. Si el agente está inactivo, lo pone en cola para escribirlo en el historial. Para enviar a `chat` en un elenco, use `participant` para un personaje o `room` para la sala. |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Solicita un título para la conversación activa. En chats normales, TitleAgent solo lee la sesión de ChatAgent y elige el primer modelo disponible entre Título, Chat y Mundo, en ese orden. En elencos, EnvAgent actualiza el título del Room con el campo `title` de la Library `world`. |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → crea una rama a partir del identificador de un mensaje de usuario con punto de control y vuelve a ejecutar ese mensaje. |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Solicita un título para la conversación actual. EnvAgent lo actualiza mediante la Library `world`, con el modelo de título elegido o el de EnvAgent cuando no se ha elegido. |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → Crea una rama desde el ID de un mensaje del usuario con punto de control y vuelve a ejecutarlo. La variante de reintento conserva el título de la conversación original, comparte su entrada en la barra lateral y se puede seleccionar en el mensaje original. |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`. Crea en memoria una sesión con el modelo actual del Chat, sin añadirla a la lista. Máximo de 16 por anfitrión. |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Se ejecuta en la sesión temporal del complemento y conserva los intercambios anteriores de esa sesión. |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`. Libera la sesión; el identificador deja de ser utilizable. |
@@ -66,23 +68,16 @@ Para suspender o reincorporar a un personaje, el complemento guía a EnvAgent me
 
 Cada Room guarda su fecha. Antes de avanzar la de un evento, lea la fecha actual y envíe la actualización. Confirme el cambio en `world.changed` mediante `calendar` y `request`.
 
-Abra una página filtrada con `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` y el almacén `records` con `api.Library.openDB`. Las vistas son `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` y `session`: use `getAll()` para listas y `get("value")` para un elemento. Cada página contiene hasta 100 elementos. Solo se pueden modificar `name` y la fecha `date`; el anfitrión encola el cambio y lo comprueba antes de ejecutarlo. Rechaza páginas obsoletas. Con solo permiso de escritura, indique `writeOnly: true` para escribir sin leer el valor anterior. Cierre la base y el Asset.
+Abra una página filtrada con `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` y el almacén `records` con `api.Library.read`. Las vistas son `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate` y `session`: use `getAll()` para listas y `get("value")` para un elemento. Cada página contiene hasta 100 elementos. Solo se pueden modificar `name` y la fecha `date`; el anfitrión encola el cambio y lo comprueba antes de ejecutarlo. Rechaza páginas obsoletas. Con solo permiso de escritura, indique `writeOnly: true` para escribir sin leer el valor anterior. Cierre la base y el Asset.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```

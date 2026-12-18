@@ -32,7 +32,7 @@ public sealed class Workspace
         // JSON backups identify presets that still require the older format check.
         if (legacyJson && (config.ContainsKey("setup_status") || config.GetObject("appearance").ContainsKey("background_url") ||
             config.ContainsKey("agentTemplateAssets") || config.GetObject("agentTemplates").Any(item =>
-                JsonValues.GetText(item.Value) != AgentTemplate.BaseUrl(item.Key)) ||
+                PresetLibrary.AssetReference(config.GetObject("agentTemplates"), item.Key) != AgentTemplate.BaseUrl(item.Key)) ||
             AgentTemplate.Roles.Any(role => config.GetObject(role + "_agent").ContainsKey("system_prompt"))))
             return true;
 
@@ -49,13 +49,13 @@ public sealed class Workspace
     {
         foreach (var role in AgentTemplate.Roles)
         {
-            var url = Config.GetObject("agentTemplates").GetString(role, AgentTemplate.BaseUrl(role));
+            var url = PresetLibrary.AssetReference(Config.GetObject("agentTemplates"), role, AgentTemplate.BaseUrl(role));
             if ((await AgentTemplate.Resolve(url, this, Config, plugins, ct)).Role != role)
                 throw new InvalidDataException("Repair the assigned agent template before completing the upgrade.");
         }
         if (plugins.HasLegacyProject(PresetId, Config, Root))
             throw new InvalidDataException("Finish upgrading the preset’s disabled plugin project before starting a chat.");
-        var background = Config.GetObject("appearance").GetString("background_url");
+        var background = PresetLibrary.AssetReference(Config.GetObject("appearance"), "background_url");
         if (background.Length > 0) plugins.RequirePresetBackground(background, PresetId);
         ct.ThrowIfCancellationRequested();
         AtomicFile.Write(UpgradeReceipt(PresetId), "1");
@@ -97,7 +97,7 @@ public sealed class Workspace
     internal string RequireEnvironmentChatIdentity() => EnvironmentChatIdentity is { Length: > 0 } identity
         ? identity : throw new UnauthorizedAccessException("The preset has not enabled EnvAgent chat posts.");
     public string AgentPrompt(string role) => Config.GetObject("agentTemplateAssets")
-        .GetObject(Config.GetObject("agentTemplates").GetString(role)).GetString("instructions",
+        .GetObject(PresetLibrary.AssetReference(Config.GetObject("agentTemplates"), role)).GetString("instructions",
             Config.GetObject(role + "_agent").GetString("system_prompt"));
     internal string ChatGreeting => Config.GetObject("chat_agent").GetString("greeting_system_message").Trim();
     public string ChatRoot => Path.Combine(Root, "conversations", PresetId, ChatId);
@@ -241,7 +241,12 @@ public sealed class Workspace
             (RoomInfo, storedBlocks, readMessages) = RoomLibrary.Open(ChatRoot + ".json");
         else if (!string.IsNullOrEmpty(chat))
             throw new FileNotFoundException("The requested conversation no longer exists.");
-        else RoomInfo = new JsonObject { ["id"] = ChatId, ["name"] = "", ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
+        else
+        {
+            var defaultName = Config.GetString("default_room_name").Trim();
+            RoomInfo = new JsonObject { ["id"] = ChatId, ["name"] = defaultName, ["messages"] = new JsonArray(), ["blocks"] = new JsonArray() };
+            if (defaultName.Length > 0) RoomInfo["title_source"] = "default";
+        }
 
         var journal = Path.Combine(ChatRoot, RunTraceJournal.FileName);
         TraceJournal = new(journal, Root);
@@ -300,7 +305,10 @@ public sealed class Workspace
             Chat["world"] = State.DeepClone();
             Chat["preset"] = PresetId;
             Chat["updated_at"] = DateTimeOffset.UtcNow.ToString("O");
-            RoomLibrary.Write(ChatRoot + ".json", Chat);
+            var (revision, changes, chatChanges) = RoomLibrary.Write(ChatRoot + ".json", Chat);
+            foreach (var view in changes) LibraryChanges.Publish(RoomLibrary.Observation(ChatRoot, view), revision);
+            foreach (var observation in chatChanges) LibraryChanges.Publish(RoomLibrary.ChatObservationPath(ChatRoot, observation), revision);
+            if (changes.Length != 0 || chatChanges.Length != 0) UpgradePlugins?.WakeLocalFlows(PresetId);
             TraceJournal?.SnapshotWritten(Chat);
         }
     }

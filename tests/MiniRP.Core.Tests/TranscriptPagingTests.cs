@@ -244,7 +244,7 @@ public sealed class TranscriptPagingTests
                 Assert.IsTrue((await Page("chat", "invalid", room)).ContainsKey("error"));
 
                 var asset = await Request(engine, new JsonObject { ["op"] = "display_asset_open", ["preset"] = preset,
-                    ["room"] = room, ["block"] = oldBlock.GetString("id"), ["url"] = url });
+                    ["room"] = room, ["block"] = oldBlock.GetString("id"), ["url"] = AssetUrlValue.Write(url) });
                 Assert.AreEqual("text/plain", asset.GetObject("result").GetString("mimeType"));
                 var handle = asset.GetObject("result").GetString("handle");
                 await Request(engine, new JsonObject { ["op"] = "asset_close", ["handle"] = handle });

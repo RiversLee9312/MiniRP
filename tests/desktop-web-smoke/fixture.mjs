@@ -81,7 +81,7 @@ async function expectSignal(signal, message) {
 }
 function assertSessionControls(request) {
   assert.deepEqual(request.tools.map(tool => tool.function.name).sort(), ["activateSkill", "exec", "reset"]);
-  assert.deepEqual(catalog(request).Communications.sort(), ["cancelCall", "inboxStatus", "outboxStatus", "unwatch", "watch"]);
+  assert.deepEqual(catalog(request).Communications.sort(), ["cancelCall", "inboxStatus", "outboxStatus"]);
 }
 
 export { catalog };
@@ -142,7 +142,7 @@ const service = createServer(async (request, response) => {
   const call = (name, args) => {
     const id = `fixture_${name}_${completion.messages.length}`;
     const delta = name === "activateSkill"
-      ? { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify({ names: [args.name] }) } }] }
+      ? { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify({ names: [args.url] }) } }] }
       : codeCall(active, name, args, id);
     chunk(delta, "tool_calls");
     response.end("data: [DONE]\n\n");
@@ -195,24 +195,19 @@ const service = createServer(async (request, response) => {
       const used = name => completion.messages.some(message => message.tool_call_id?.startsWith("fixture_" + name + "_"));
       const marker = "The fixture bell rings at low tide.";
       if (!used("knowledgeWrite")) return script("knowledgeWrite", `
-        const db = await api.Library.openDB(await api.Storage.getLibrary("knowledge"));
-        try {
-          const tx = db.transaction("entries", "readwrite");
-          await tx.store.put({ category:"Locations", title:"Harbor handbook",
-            body:"A dated sighting on the harbor pier.\\n".repeat(150) + "${marker}" }, "10aa1111-1111-4111-8111-111111111111");
-          await tx.done;
-          return true;
-        } finally { await db.close(); }
+        await using db = await api.Library.transform(await api.Storage.getLibrary("knowledge"));
+        await db.put("entries", { category:"Locations", title:"Harbor handbook",
+          body:"A dated sighting on the harbor pier.\\n".repeat(150) + "${marker}" }, "10aa1111-1111-4111-8111-111111111111");
+        await db.finish();
+        return true;
       `);
       if (!used("knowledgeRead")) return script("knowledgeRead", `
         const url = await api.Storage.getLibrary("knowledge");
-        const db = await api.Library.openDB(url);
-        try {
-          const tx = db.transaction("entries");
-          const entry = await tx.store.get("10aa1111-1111-4111-8111-111111111111");
-          await tx.done;
+        {
+          await using db = await api.Library.read(url);
+          const entry = await db.get("entries", "10aa1111-1111-4111-8111-111111111111");
           if (entry.category !== "Locations" || !entry.body.includes("${marker}")) throw Error("Missing entry");
-        } finally { await db.close(); }
+        }
         return (await api.Ripgrep.search({asset:url, pattern:"${marker}"})).total;
       `);
       assert.equal(completion.messages.find(message => message.tool_call_id?.startsWith("fixture_knowledgeRead_")).content, "1");
@@ -225,22 +220,26 @@ const service = createServer(async (request, response) => {
           if (stat.kind !== "file" || stat.path !== "preset.library") throw Error("Unexpected preset file");
           const url = await fs.open(file, ["read","write"]);
           const store = "preset";
-          const db = await api.Library.openDB(url);
-          const read = db.transaction(store); const doc = await read.store.get("root"); await read.done;
-          doc.chat_mode = "character";
-          doc.agentic_search = true;
-          doc.date_mode = "plugin";
-          doc.sim_date = "2025-09-01";
-          doc.name = "Fixture preset";
           try {
-            await db.put(store, doc, "root");
-            if (db.diagnostic) throw Error(db.diagnostic);
-            const confirmed = await db.get(store, "root");
-            confirmed.setup_status = "complete";
-            await db.put(store, confirmed, "root");
-            if (db.diagnostic) throw Error(db.diagnostic);
-            return (await db.get(store, "root")).setup_status;
-          } finally { await db.close(); await fs.close(url); }
+            async function save(update) {
+              await using edit = await api.Library.transform(url);
+              const doc = await edit.get(store, "root");
+              update(doc);
+              await edit.put(store, doc, "root");
+              await edit.finish();
+              if (edit.diagnostic) throw Error(edit.diagnostic);
+            }
+            await save(doc => {
+              doc.chat_mode = "character";
+              doc.agentic_search = true;
+              doc.date_mode = "plugin";
+              doc.sim_date = "2025-09-01";
+              doc.name = "Fixture preset";
+            });
+            await save(doc => { doc.setup_status = "complete"; });
+            await using saved = await api.Library.read(url);
+            return (await saved.get(store, "root")).setup_status;
+          } finally { await fs.close(url); }
         `;
         chunk({ tool_calls: [{ index: 0, id: "fixture_preset_update", type: "function",
           function: {name:"exec", arguments:JSON.stringify({code})} }] }, "tool_calls");
@@ -357,7 +356,7 @@ const service = createServer(async (request, response) => {
     quotedModelRequest.resolve(user.content);
     if (completion.messages.at(-1)?.role !== "tool") {
       chunk({ tool_calls: [{ index: 0, id: "fixture_activate", type: "function",
-        function: { name: "activateSkill", arguments: '{"names":["interactive-ui"]}' } }] }, "tool_calls");
+        function: { name: "activateSkill", arguments: '{"names":[{"type":"skill","href":"minirp://skills/minirp.api/OpenUI"}]}' } }] }, "tool_calls");
     } else {
       const rows = Array.from({ length: 24 }, (_, i) => `Text("Row ${i}")`).join(", ");
       chunk({ content: [

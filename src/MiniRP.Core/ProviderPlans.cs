@@ -48,7 +48,7 @@ internal static class ProviderPlans
 
     internal static IEnumerable<JsonObject> Catalog() => Plans.Select(plan => new JsonObject
     {
-        ["name"] = plan.Name, ["protocol"] = plan.Protocol, ["url"] = plan.Url,
+        ["name"] = plan.Name, ["protocol"] = plan.Protocol, ["url"] = ProviderEndpoint.Parse(plan.Url)!.Url.ToJson(),
         ["model"] = plan.Model, ["subscription"] = true
     });
 

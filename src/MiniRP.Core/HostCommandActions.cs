@@ -4,9 +4,11 @@ internal sealed record AssetCommandInput(string[] Args, AssetURL[]? ReadAssets, 
     AssetURL? StdinAsset, AssetURL? AssetUrl, int? Seconds);
 internal sealed record AssetCommandResult(int ExitCode, string? Stderr, string? Output, AssetURL? AssetUrl,
     AssetURL[] WrittenAssets, int Bytes, bool? TimedOut);
-internal sealed record ShellInput(string Command, int? Seconds, int? MemoryMiB, bool? Async);
+internal sealed record ShellInput(string Command, int? Seconds, int? MemoryMiB);
 internal sealed record ShellResult(int? ExitCode, string? Output, bool? OutputTruncated, int? OutputBytes,
-    string? Status, string? DbKey, AssetURL? AssetUrl, string? Error, bool? TimedOut, int? Size, string? Instruction);
+    string? Status, string? Id, AssetURL? AssetUrl, string? Error, bool? TimedOut, int? Size, string? Instruction);
+internal sealed record ShellJob(string Id, AssetURL Output);
+internal sealed record ShellJobRequest(string Id);
 
 [Skill("Curl", "Transfer data using curl with authorized Assets.", SkillAccess.Public, "chat", "env", "preset", "search", "fetch", "plugin", "temporary", "copilot")]
 internal interface ICurl
@@ -32,9 +34,19 @@ internal interface IFFprobe
 [Skill("Workspace", "Run Bash in the current Linux workspace.", SkillAccess.Public, "chat", "env", "preset", "search", "fetch", "plugin", "temporary", "copilot")]
 internal interface IWorkspace
 {
-    [Action("Run Bash in the current Linux workspace. Use async:true to receive a job key and output Asset immediately. Match dbKey in the shellJobs Hook for the result.")]
+    [Action("Run Bash in the current Linux workspace and return its result in this execution.")]
     Task<ShellResult> Shell(ShellInput input, CancellationToken token);
 
-    [Hook("Current and recent Shell job results for this caller and session. Match the dbKey returned by shell.", Permission = "workspace.execute")]
-    SkillHook<ShellResult[]> ShellJobs { get; }
+    [Action("Start Bash as a background job and return its ID and output Asset. Wait for a result using waitShell.")]
+    Task<ShellJob> StartShell(ShellInput input, CancellationToken token);
+
+    [Action("Return the terminal result of a Shell job you own. Ending this wait leaves the job running.")]
+    Task<ShellResult> WaitShell(ShellJobRequest input, CancellationToken token);
+
+    [Action("Observe the current state of a Shell job you own. The stream ends after its terminal result.")]
+    IAsyncEnumerable<ShellResult> WatchShell(ShellJobRequest input, CancellationToken token);
+
+    [Action("Request cancellation of a running Shell job you own.")]
+    Task<CancelReceipt> CancelShell(ShellJobRequest input, CancellationToken token);
+
 }

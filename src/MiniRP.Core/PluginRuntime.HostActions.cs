@@ -32,16 +32,19 @@ internal sealed partial class PluginRuntime
         internal async Task<JsonNode?> AssetViewPresent(JsonObject args, CancellationToken ct)
         {
             var present = invocation.PresentAsset ?? throw new UnauthorizedAccessException("No active asset reader.");
-            var url = args.GetString("url");
+            var url = AssetUrlValue.Read(args["url"]);
             var asset = args.GetString("resource") is { Length: > 0 } handle ? readers.Content(handle) : resolve(url, new());
             return await present(asset, url, ct);
         }
 
-        internal async Task<JsonNode?> ResearchRequest(JsonObject args, CancellationToken ct) =>
-            await Research.Source.Request(args.GetString("operation"), args.GetObject("input"), ct, Research.Turn);
+        internal async Task<JsonNode?> ResearchRequest(JsonObject args, CancellationToken ct)
+        {
+            var operation = args.GetString("operation");
+            return await Research.Source.Request(operation, args.GetObject("input"), ct, Research.Turn);
+        }
 
         internal async Task<JsonNode?> ResearchLocal(JsonObject args, CancellationToken ct) =>
-            await Research.Source.FetchLocal(args.GetString("url"), ct, Research.Turn);
+            await Research.Source.FetchLocal(SkillUrlValue.Read(args["url"], "web"), ct, Research.Turn);
 
         private static Task<JsonNode?> Run(CancellationToken ct, Func<JsonNode?> operation) =>
             AgentRunService.Execute(() =>
@@ -55,30 +58,58 @@ internal sealed partial class PluginRuntime
 
         internal Task<JsonNode?> ResearchNormalize(JsonObject args, CancellationToken ct) => Run(ct, () =>
         {
-            var document = args.GetObject("document").DeepClone().AsObject();
-            var url = args.GetString("url");
+            var document = ReadWebDocument(args.GetObject("document"));
+            var url = SkillUrlValue.Read(args["url"], "web");
             SearchAgent.ValidateUrl(url);
             WebPageMarkdown.Normalize(document, url);
-            return document;
+            return WriteWebDocument(document);
         });
 
         internal Task<JsonNode?> ResearchRegister(JsonObject args, CancellationToken ct) =>
-            Run(ct, () => PublicResult(Research.Turn.Register(args.GetObject("document"), args.GetBoolean("page"))));
+            Run(ct, () => PublicResult(Research.Turn.Register(ReadWebDocument(args.GetObject("document")), args.GetBoolean("page"))));
 
         internal Task<JsonNode?> ResearchRegisterAll(JsonObject args, CancellationToken ct) =>
             Run(ct, () => new JsonArray(args.GetArray("documents").OfType<JsonObject>()
-                .Select(item => (JsonNode?)PublicResult(Research.Turn.Register(item, page: false))).ToArray()));
+                .Select(item => (JsonNode?)PublicResult(Research.Turn.Register(ReadWebDocument(item), page: false))).ToArray()));
 
         internal Task<JsonNode?> ResearchCached(JsonObject args, CancellationToken ct) =>
             Run(ct, () =>
             {
-                if (Research.Turn.Cached(args) is not JsonObject cached) return null;
+                var query = (JsonObject)args.DeepClone();
+                if (query.ContainsKey("url")) GuestResourceUrls.ReadField(query, "url", "web");
+                if (Research.Turn.Cached(query) is not JsonObject cached) return null;
                 if (cached["results"] is not JsonArray results) return PublicResult(cached);
                 foreach (var preview in results.OfType<JsonObject>()) PublicResult(preview);
                 return cached;
             });
 
-        internal Task<JsonNode?> ResearchRetain(JsonObject args, CancellationToken ct) =>
-            Run(ct, () => Research.Turn.RetainCache(args));
+        internal Task<JsonNode?> ResearchRetain(JsonObject args, CancellationToken ct) => Run(ct, () =>
+            args.ContainsKey("page") ? Research.Turn.RetainCache(new()
+            {
+                ["page"] = true, ["key"] = SkillUrlValue.Read(args["page"], "web"),
+                ["urls"] = new JsonArray(args["asset"]?.DeepClone())
+            }) : Research.Turn.RetainCache(new()
+            {
+                ["key"] = args.GetString("query"), ["urls"] = args.GetArray("urls").DeepClone()
+            }));
+
+        private static JsonObject ReadWebDocument(JsonObject input)
+        {
+            var document = (JsonObject)input.DeepClone();
+            foreach (var key in new[] { "url", "resolved_url" })
+                if (document.ContainsKey(key)) GuestResourceUrls.ReadField(document, key, "web");
+            return document;
+        }
+
+        private static JsonObject WriteWebDocument(JsonObject document)
+        {
+            foreach (var key in new[] { "url", "resolved_url" })
+                if (document[key] is JsonValue value && value.TryGetValue<string>(out var href))
+                {
+                    if (MiniRP.Protocol.WebUrl.Parse(href) is { } url) document[key] = url.ToJson();
+                    else document.Remove(key);
+                }
+            return document;
+        }
     }
 }

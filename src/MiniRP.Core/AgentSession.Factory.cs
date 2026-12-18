@@ -29,8 +29,8 @@ public sealed partial class AgentSession
         _ => throw new ArgumentException("Unknown agent role.", nameof(template))
     };
 
-    private sealed record Bindings(Func<Provider, Action<JsonObject>, string, MediaDescriptions?, AgentAssetWatches?, IEnumerable<AgentSkill>> Skills,
-        Func<string, JsonObject?> State, AgentAssets? Assets, Func<string> OpenUi, Func<string> Locale,
+    private sealed record Bindings(Func<Provider, Action<JsonObject>, string, MediaDescriptions?, IEnumerable<AgentSkill>> Skills,
+        AgentAssets? Assets, Func<string> OpenUi, Func<string> Locale,
         string? CheckpointRoot = null, Func<Provider, string, MediaDescriptions?>? DescribeMedia = null);
 
     private AgentSession OpenCheckpointBranch(string database, ModelClient model, JsonArray history, string guide,
@@ -40,7 +40,7 @@ public sealed partial class AgentSession
             {
                 if (item.GetString("kind") == "delta" && item.GetString("type") == "reasoning")
                     reasoning?.Invoke(item.GetString("text"));
-            }, null, _ => new((_, _, _, _, _) => [], _ => null, null, () => "", () => locale), checkpoint: true)
+            }, null, _ => new((_, _, _, _) => [], null, () => "", () => locale), checkpoint: true)
         {
             history = history,
             ForegroundToken = ForegroundToken,
@@ -96,14 +96,14 @@ public sealed partial class AgentSession
         public AgentSession Open(AgentTemplate template, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
-            Workspace? conversationWorkspace = null, bool followAssignment = true) =>
+            Workspace? conversationWorkspace = null, bool followAssignment = true, bool isolatedTask = false) =>
             Open(template, database, provider, context, (item, _) => emit(item), skills, canReadChat, inbox, presetWorkspace,
-                sharedAssets, delegatedLocale, conversationWorkspace, followAssignment);
+                sharedAssets, delegatedLocale, conversationWorkspace, followAssignment, isolatedTask);
 
         public AgentSession Open(AgentTemplate template, string database, Func<Provider> provider, Func<JsonObject> context,
             Action<JsonObject, SessionModelInfo?> emit, Func<IEnumerable<AgentSkill>>? skills = null, Func<string, bool>? canReadChat = null,
             TurnInbox? inbox = null, Workspace? presetWorkspace = null, MemoryDb? sharedAssets = null, string? delegatedLocale = null,
-            Workspace? conversationWorkspace = null, bool followAssignment = true)
+            Workspace? conversationWorkspace = null, bool followAssignment = true, bool isolatedTask = false)
         {
             var role = template.Role;
             var policy = RolePolicy(template);
@@ -114,11 +114,12 @@ public sealed partial class AgentSession
                 if ((role is "chat" or "copilot" or "preset" or "plugin") && database != ":memory:") AgentContainer.RecoverJobs(session.Db);
                 var scoped = !repairing && policy.Plugins == PluginAccess.Scoped;
                 var assetDb = sharedAssets ?? session.Db;
-                var presetResearch = presetWorkspace is null ? null : new PresetResearch(presetWorkspace, assetDb);
+                var presetResearch = presetWorkspace is null ? null : new PresetResearch(presetWorkspace, assetDb,
+                    () => plugins?.WakeLocalFlows(presetWorkspace.PresetId));
                 if (role == "preset" && presetWorkspace is not null)
                     AgentAssets.ImportPluginGrants(assetDb, SessionFiles.PluginDirectory(presetWorkspace.Root, presetWorkspace.PresetId));
                 var assetWorkspace = conversationWorkspace is null ? workspace : () => conversationWorkspace;
-                var assets = plugins is not null && attachmentRoot is not null
+                var assets = !isolatedTask && plugins is not null && attachmentRoot is not null
                     ? new AgentAssets(plugins, assetDb, attachmentRoot, context, role is "preset" or "plugin" ? null : assetWorkspace,
                         presetResearch, protectDraftAssets: role == "preset", role: role, templateWorkspace: presetWorkspace ?? conversationWorkspace) : null;
                 MediaDescriptions? DescribeMedia(Provider selected, string locale)
@@ -129,7 +130,7 @@ public sealed partial class AgentSession
                         model => Open(AgentTemplate.BuiltIn("media-description"), ":memory:", () => model, () => new(), _ => { }, delegatedLocale: locale));
                 }
                 IEnumerable<AgentSkill> ResolveSkills(Provider selected, Action<JsonObject> attach, string locale,
-                    MediaDescriptions? descriptions, AgentAssetWatches? watches)
+                    MediaDescriptions? descriptions)
                 {
                     AgentSkill? manual = null;
                     var persistent = database != ":memory:";
@@ -152,7 +153,11 @@ public sealed partial class AgentSession
                         var room = role is "preset" or "plugin" ? preset : owner.GetString("room", owner.GetString("chat"));
                         if (!owner.GetBoolean("_private_ensemble_dm") && WorkspaceIds.IsValid(preset) && WorkspaceIds.IsValid(room))
                             linuxWorkspace = new AgentContainer(container, assets, session.Db, preset, room,
-                                presetWorkspace is null ? null : assetDb.Path, () => session.Inbox?.SignalInput());
+                                presetWorkspace is null ? null : assetDb.Path, () =>
+                                {
+                                    session.Inbox?.SignalInput();
+                                    plugins?.WakeLocalFlows(preset);
+                                });
                     }
                     if (plugins is not null && policy.Plugins != PluginAccess.None)
                     {
@@ -161,8 +166,8 @@ public sealed partial class AgentSession
                         foreach (var skill in plugins.Skills(role, environment, builtInOnly: !scoped,
                                      assets: assets, showCard: policy.Cards ? session.ShowCard : null, provider: selected, attach: attach,
                                      sessionInfo: () => session.sessionInfo, manageAssets: persistent, descriptions: descriptions,
-                                     watches: watches, workspace: linuxWorkspace?.Workspace, agentDatabase: persistent ? session.Db : null))
-                            if (skill.Name == "library") manual = skill;
+                                     workspace: linuxWorkspace?.Workspace, agentDatabase: persistent ? session.Db : null))
+                            if (skill.Name == AgentLibrary.Name) manual = skill;
                             else yield return skill;
                     }
                     if (plugins is not null && assets is not null)
@@ -171,7 +176,7 @@ public sealed partial class AgentSession
                     if (skills is not null)
                         foreach (var skill in skills()) yield return skill;
                 }
-                return new(ResolveSkills, key => scoped ? plugins?.ReadStateProjection(role, context(), key, canReadChat) : null,
+                return new(ResolveSkills,
                     assets, () => policy.InteractiveUi ? openUi() : "",
                     () => AgentLanguage.Normalize(delegatedLocale) ?? AgentLanguage.Normalize(requestedLocale?.Invoke()) ??
                         AgentLanguage.Normalize(session.Db.Get(LocaleKey)) ?? AgentLanguage.Normalize(context().GetString("locale")) ?? AgentLanguage.Default,
@@ -197,10 +202,15 @@ public sealed partial class AgentSession
                 };
             }
             result.ForegroundToken = ForegroundToken;
-            if (!repairing && policy.Plugins != PluginAccess.None)
+            if (!isolatedTask && !repairing && policy.Plugins != PluginAccess.None)
             {
                 result.HookBus = plugins;
-                result.HookPreset = () => context().GetString("preset");
+                result.HookPreset = conversationWorkspace is null ? () => context().GetString("preset") : () => conversationWorkspace.PresetId;
+                // A room session has a fixed participant identity. Subscription
+                // authorization must not acquire its room gate under PackageGate.
+                if (conversationWorkspace is not null && role is "chat" or "copilot")
+                    result.HookParticipant = context().GetString("participant");
+                result.HookRoom = conversationWorkspace;
             }
             if (role is "chat" or "copilot" or "env" or "search" or "fetch")
                 result.Pacing = conversationWorkspace?.Pacing;

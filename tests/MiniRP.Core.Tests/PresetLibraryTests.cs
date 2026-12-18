@@ -40,9 +40,41 @@ public sealed class PresetLibraryTests
             foreach (var role in new[] { "preset", "plugin" })
                 Assert.AreEqual(AgentTemplate.BaseUrl(role),
                     (await AgentTemplate.Assigned(role, world, world.Config, null, default)).Url);
-            Assert.AreEqual(url, world.Config.GetObject("agentTemplates").GetString("preset"));
+            Assert.AreEqual(url, AssetUrlValue.Read(world.Config.GetObject("agentTemplates")["preset"]));
             Assert.IsFalse(File.Exists(PresetLibrary.Location(root, duplicate)));
             Assert.AreEqual(4096L, new FileInfo(library).Length);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [TestMethod]
+    public void StructuredPresetUrlsMigrateOnceAndKeepTheOriginalLibrary()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var workspace = new Workspace(directory.FullName, seedDefaultPreset: false);
+            var id = WorkspaceIds.New();
+            const string background = "minirp://assets/test.preset/sky";
+            var legacy = new JsonObject
+            {
+                ["id"] = id, ["name"] = "Legacy", ["appearance"] = new JsonObject { ["background_url"] = background },
+                ["agentTemplates"] = new JsonObject { ["preset"] = AgentTemplate.BaseUrl("preset") },
+                ["notes"] = "Read [this](https://fixture.invalid/)."
+            };
+            var bytes = LibraryDb.Document("preset", legacy);
+            var path = PresetLibrary.Location(directory.FullName, id);
+            File.WriteAllBytes(path, bytes);
+            Parallel.For(0, 8, _ =>
+            {
+                var current = PresetLibrary.Read(directory.FullName, id);
+                Assert.AreEqual(background, AssetUrlValue.Read(current.GetObject("appearance")["background_url"]));
+                Assert.AreEqual(AgentTemplate.BaseUrl("preset"), AssetUrlValue.Read(current.GetObject("agentTemplates")["preset"]));
+                Assert.AreEqual(legacy.GetString("notes"), current.GetString("notes"));
+            });
+            CollectionAssert.AreEqual(bytes, File.ReadAllBytes(path + ".before-url-objects"));
+            workspace.UsePreset(id);
+            Assert.AreEqual(background, PresetLibrary.AssetReference(workspace.Config.GetObject("appearance"), "background_url"));
         }
         finally { directory.Delete(true); }
     }

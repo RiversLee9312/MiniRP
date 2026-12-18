@@ -8,13 +8,11 @@
 
 Android, Windows, Linux는 동일한 x86-64 Alpine 이미지와 플랫폼별 헤드리스 QEMU를 사용한다. ChatAgent, PresetAgent, PluginAgent는 `Workspace`를 활성화할 수 있다. PresetAgent와 소속 PluginAgent는 프리셋 작업 공간과 허가된 Asset을 공유한다. `workspace.execute`를 선언한 플러그인은 `api.Storage.getContainer("workspace")`로 현재 Linux 컨테이너의 ContainerURL을 얻는다. 호스트 FFmpeg와 cURL은 가상 머신 없이 동작하며 대개 더 빠르다. FFmpeg는 하드웨어 가속도 이용할 수 있다.
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})`는 `/workspace`에서 Bash를 실행해 종료 코드와 합친 출력을 반환한다. 동기 호출은 최대 1 MiB의 UTF-8 텍스트를 Code Mode에 반환한다. 잘린 결과에는 `outputTruncated`와 `outputBytes`가 포함된다. 비동기 Shell 호출은 `dbKey`와 출력 `assetUrl`을 반환합니다. 같은 세션에서 Workspace Stub의 `shellJobs`를 읽으세요. `stateFlow`로 상태를 수집하거나 `current()`로 최신 상태를 읽은 다음 `dbKey`로 필터링합니다. 수집을 종료해도 작업은 계속됩니다.
-- 여러 턴에 걸쳐 Shell 결과를 받으려면 `await api.Hooks.watch(workspace.shellJobs)`로 구독하세요. 받은 편지함의 알림에 작업의 `dbKey`가 포함됩니다.
-  `api.Hooks.watch({key})`로 다음 모델 호출 전 갱신을 구독하고 `api.Library.openDB(await api.Storage.getLibrary("memory"))`로 `running`, `failed`, `success` 상태를 확인한다. 0이 아닌 종료 코드, 시간 초과, 128 MiB 출력 한도 도달 또는 중단 시 `failed`로 표시되며 수집한 출력은 남는다.
+`Workspace.shell(input)`은 현재 실행에서 결과를 기다립니다. 백그라운드 작업은 `Workspace.startShell(input)`으로 시작하고 반환된 `id`를 `watchShell({id})` 또는 `waitShell({id})`에 전달합니다. 에이전트는 `Communications.subscribeFlow({flow})`로 세션 Inbox에 Flow를 구독할 수 있습니다. 수집을 끝내면 리더가 해제됩니다. 작업 취소는 `cancelShell({id})`를 사용합니다. 출력 AssetURL에는 리소스 권한이 적용됩니다.
 
 `shell`, `Curl`, `FFmpeg`, `FFprobe`의 `seconds`는 선택적 제한 시간이다. 생략하면 완료되거나 취소될 때까지 실행된다.
 - 이미지에는 Alpine `apk`, BusyBox, Bash, curl, Node.js, npm, Python 3, pip, Git, jq, ripgrep(`rg`), `sqlite3`, `pdftotext`, `unzip`, `zstd`, GNU diffutils가 있다. 세 플랫폼의 사용자 모드 네트워크와 도구 인수는 같다.
-- 세션 파일과 Linux 작업 공간 간에 복사 (`assets`, `container`).
+- 세션 파일과 Linux 작업 공간 간에 복사 (`Assets`, `container`).
 
 ```js
 const root = await api.Storage.getContainer("workspace");
@@ -38,7 +36,7 @@ try {
 
 ```ts
 await api.FFmpeg.run({args, readAssets, writeAssets})
-await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
 호스트가 FFmpeg를 제공하면 ChatAgent, EnvAgent, PresetAgent, SearchAgent, BrowserAgent, PluginAgent와 플러그인이 만든 TemporaryAgent가 두 스킬을 쓸 수 있다. TemporaryAgent는 표준 출력으로 현재 세션에 임시 Asset을 만들 수 있다.

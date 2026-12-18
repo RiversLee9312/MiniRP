@@ -53,7 +53,7 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
         var depth = next.GetInt32("_asset_depth");
         if (depth >= 8) throw new InvalidOperationException("Asset reference nesting is too deep.");
         next["_asset_depth"] = depth + 1;
-        var request = new JsonObject { ["name"] = "asset.requested", ["url"] = url,
+        var request = new JsonObject { ["name"] = "asset.requested", ["url"] = AssetUrlValue.Write(url),
             ["request"] = options.DeepClone(), ["sender"] = caller?.PackageName };
         if (attachment is not null) request["attachment"] = attachment.DeepClone();
         return new(asset.MimeType, null, token => generateAsset(package, package.Bind(asset.Handler), request, next, token), package.Generation,
@@ -124,16 +124,13 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
 
     public JsonObject OpenHostAsset(string url, JsonObject environment, JsonObject? attachment)
     {
-        var address = url.Split('?', 2);
-        if (address.Length > 1 && attachment is null)
-            throw new UnauthorizedAccessException("This attachment is unavailable.");
         if (attachment?["thumbnail"] is JsonObject legacy && legacy.GetString("base64") is { Length: > 0 and <= 180000 } data &&
             legacy.GetString("mime") is "image/png" or "image/jpeg" or "image/webp")
         {
             var bytes = Convert.FromBase64String(data);
             return hostAssets.Open(new(legacy.GetString("mime"), bytes.Length, token => ReadBytes(bytes, token)));
         }
-        lock (packageGate) return hostAssets.Open(OpenAsset(address[0], null, new(), environment, attachment));
+        lock (packageGate) return hostAssets.Open(OpenAsset(url, null, new(), environment, attachment));
     }
 
     private static bool OwnsPresetBackgrounds(PluginPackage package, string preset) =>
@@ -149,11 +146,11 @@ internal sealed class PluginAssetStore(string root, string files, HostPort port,
             foreach (var asset in package.Assets.Values.Where(asset => PluginAsset.SupportsBackground(asset.MimeType) &&
                          (asset.BackgroundVariants is not null || !targets.Contains(asset.Id))))
             {
-                var description = new JsonObject { ["url"] = AssetUrl(package, asset.Id), ["mime"] = asset.MimeType,
+                var description = new JsonObject { ["url"] = AssetUrlValue.Write(AssetUrl(package, asset.Id)), ["mime"] = asset.MimeType,
                     ["plugin"] = package.LocalizedName(locale) };
                 if (asset.BackgroundVariants is { } variants)
                     description["variants"] = new JsonObject(variants.Select(entry =>
-                        new KeyValuePair<string, JsonNode?>(entry.Key, JsonValue.Create(AssetUrl(package, entry.Value)))));
+                        new KeyValuePair<string, JsonNode?>(entry.Key, AssetUrlValue.Write(AssetUrl(package, entry.Value)))));
                 result.AddNode(description);
             }
         }

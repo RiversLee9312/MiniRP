@@ -42,6 +42,16 @@ internal sealed partial class StorageSession
     }
 
     private readonly List<string> temporaryLibraries = [];
+    private readonly Dictionary<(string Url, string Scope), string> libraryHandles = new();
+
+    internal void RegisterLibraryHandle(string url, string scope, string handle) =>
+        libraryHandles.Add((url, WorkspaceIds.Require(scope)), handle);
+
+    internal string LibraryHandle(string url, string scope) =>
+        libraryHandles.GetValueOrDefault((url, scope)) ??
+        throw new UnauthorizedAccessException("This Library scope does not belong to the execution.");
+
+    internal void RemoveLibraryHandle(string url, string scope) => libraryHandles.Remove((url, scope));
 
     internal string MountSessionProjection(JsonNode? projection, bool writable, Func<LibraryDb, CancellationToken, ValueTask> commit, Action authorize)
     {

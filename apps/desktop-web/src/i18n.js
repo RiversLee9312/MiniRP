@@ -1,5 +1,5 @@
 import { english, loaders, names } from "virtual:minirp-languages";
-import { formatMessage, matchLocale } from "./locale-format.js";
+import { formatMessage, isolateBranchName, matchLocale } from "./locale-format.js";
 
 const messages = { en: english };
 export async function loadLanguage(locale) {
@@ -21,7 +21,7 @@ export function isRightToLeft(locale) {
 export function translator(locale) {
   return (key, ...values) => {
     const message = messages[locale]?.[key] || messages.en[key] || key;
-    return formatMessage(message, locale, values);
+    return formatMessage(message, locale, key === "branch_title" && values.length ? [isolateBranchName(values[0], locale)] : values);
   };
 }
 

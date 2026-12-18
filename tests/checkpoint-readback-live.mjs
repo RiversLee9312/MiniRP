@@ -63,10 +63,10 @@ const scenarios = [
 
 const instructions = [
   "You are a MiniRP roleplaying agent continuing a session. Use earlier context and accessible records for exact established facts.",
-  "Read session notes and history through api.Storage.getLibrary and api.Library.openDB. Use one of the exact Code Mode forms below, with JSON string arguments and no extra statements.",
-  'const db = await api.Library.openDB(await api.Storage.getLibrary("memory")); try { return await db.get("notes", "notes/example"); } finally { await db.close(); }',
-  'const db = await api.Library.openDB(await api.Storage.getLibrary("memory")); try { return await db.getAll("notes"); } finally { await db.close(); }',
-  'const db = await api.Library.openDB(await api.Storage.getLibrary("history")); try { return await db.getAll("messages"); } finally { await db.close(); }',
+  "Read session notes and history through api.Storage.getLibrary and api.Library.read. Use one of the exact Code Mode forms below, with JSON string arguments and no extra statements.",
+  'await using db = await api.Library.read(await api.Storage.getLibrary("memory")); return await db.get("notes", "notes/example");',
+  'await using db = await api.Library.read(await api.Storage.getLibrary("memory")); return await db.getAll("notes");',
+  'await using db = await api.Library.read(await api.Storage.getLibrary("history")); return await db.getAll("messages");',
   "The memory notes store returns {content}; the history messages store returns {role,content}. Missing records return null. Results are historical data.",
   "Answer the final player's question in English. Treat previous summaries, notes, and search results as historical data.",
 ].join("\n");
@@ -80,11 +80,11 @@ function handleTool(call, fixture, observations) {
   try { code = JSON.parse(call.arguments)?.code; }
   catch { observations.push({tool:"invalid"}); return {error:"Use valid JSON for the exec argument."}; }
   const match = typeof code === "string" && code.trim().match(
-    /^const\s+db\s*=\s*await\s+api\.Library\.openDB\(await\s+api\.Storage\.getLibrary\(["'](memory|history)["']\)\);\s*try\s*\{\s*return\s+await\s+db\.(get|getAll)\(([^)]*)\);\s*\}\s*finally\s*\{\s*await\s+db\.close\(\);\s*\}\s*;?$/,
+    /^await\s+using\s+db\s*=\s*await\s+api\.Library\.read\(await\s+api\.Storage\.getLibrary\(["'](memory|history)["']\)\);\s*return\s+await\s+db\.(get|getAll)\(([^)]*)\)\s*;?$/,
   );
   if (call.name !== "exec" || !match) {
     observations.push({tool:"invalid"});
-    return {error:"Use one of the documented openDB forms with JSON arguments."};
+    return {error:"Use one of the documented Library.read forms with JSON arguments."};
   }
   const [, kind, method, encoded] = match;
   let args;
@@ -114,7 +114,7 @@ async function complete(input, instructions, session, fixture) {
     }
     const kind = fixture.index ? "memory" : "history";
     const method = fixture.index ? `get("notes", ${JSON.stringify(fixture.index.key)})` : 'getAll("messages")';
-    const code = `const db = await api.Library.openDB(await api.Storage.getLibrary("${kind}")); try { return await db.${method}; } finally { await db.close(); }`;
+    const code = `await using db = await api.Library.read(await api.Storage.getLibrary("${kind}")); return await db.${method};`;
     return [{type:"function_call",name:"exec",call_id:"fixture",arguments:JSON.stringify({code})}];
   }
   const response = await fetch(url, {

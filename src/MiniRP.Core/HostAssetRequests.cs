@@ -18,26 +18,27 @@ internal sealed class HostAssetRequests(PluginRuntime plugins, DisplayAssetRegis
                     break;
                 case "preset_avatar_open":
                     response["result"] = PresetAvatars.Open(currentWorkspace(), plugins, command.GetString("preset"),
-                        command.GetString("participant"), command.GetString("url"));
+                        command.GetString("participant"), AssetUrlValue.Read(command["url"]));
                     break;
                 case "preset_background_open":
                     var workspace = currentWorkspace();
-                    var background = workspace.Config.GetObject("appearance").GetString("background_url");
-                    if (background.Length == 0 || workspace.PresetId != command.GetString("preset") || background != command.GetString("url"))
+                    var background = PresetLibrary.AssetReference(workspace.Config.GetObject("appearance"), "background_url");
+                    if (background.Length == 0 || workspace.PresetId != command.GetString("preset") || background != AssetUrlValue.Read(command["url"]))
                         throw new UnauthorizedAccessException("The requested background is not active for this preset.");
                     response["result"] = plugins.OpenPresetBackground(background, workspace.PresetId, command.GetString("frame"));
                     break;
                 case "asset_open":
-                    var url = command.GetString("url");
+                    var url = AssetUrlValue.Read(command["url"]);
                     var agent = command.GetString("agent", "chat");
                     var attachment = command.GetObject("attachment");
-                    if (url.Contains('?'))
+                    if (attachment.Count != 0)
                     {
                         var id = attachment.GetString("id");
-                        if (id.Length == 0 || !url.EndsWith("?attachment=" + Workspace.Safe(id), StringComparison.Ordinal) ||
-                            (url != attachment.GetString("thumbnail_url") &&
-                                !(PluginUrls.IsLegacyThumbnail(url.Split('?', 2)[0]) && attachment["thumbnail"] is JsonObject)))
+                        var thumbnail = attachment["thumbnail_url"] is { } reference ? AssetUrlValue.Read(reference) : "";
+                        if (id.Length == 0 || (url != thumbnail &&
+                                !(PluginUrls.IsLegacyThumbnail(url) && attachment["thumbnail"] is JsonObject)))
                             throw new UnauthorizedAccessException("This attachment preview is unavailable.");
+                        _ = Workspace.Safe(id);
                     }
                     response["result"] = plugins.OpenHostAsset(url, environment(agent), attachment.Count == 0 ? null : attachment);
                     break;

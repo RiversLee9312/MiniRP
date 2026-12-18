@@ -49,6 +49,8 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
     }
     public async IAsyncEnumerable<string> Http(JsonObject request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        _ = SkillUrlValue.ReadHttpEndpoint(request["url"]);
         var id = JsonValues.NewId();
         var channel = Channel.CreateUnbounded<JsonObject>();
         pending[id] = channel;
@@ -140,6 +142,8 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
 
     public async Task<JsonObject> Browser(string job, string tool, JsonObject args, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (tool == "browser_navigate") _ = SkillUrlValue.Read(args["url"], "web");
         var id = JsonValues.NewId();
         var channel = Channel.CreateUnbounded<JsonObject>();
         pending[id] = channel;
@@ -179,6 +183,7 @@ public sealed class HostPort(Action<JsonObject> emit, CancellationToken lifetime
     internal async Task<JsonObject> CallHost(string kind, JsonObject request, CancellationToken ct, TimeSpan? timeout = null)
     {
         ct.ThrowIfCancellationRequested();
+        if (kind == "plugin_http") _ = SkillUrlValue.ReadHttpEndpoint(request["url"]);
         using var deadline = timeout is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (timeout is { } duration) deadline!.CancelAfter(duration);
         var id = JsonValues.NewId();

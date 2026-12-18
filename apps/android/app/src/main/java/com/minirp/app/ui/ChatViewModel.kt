@@ -19,6 +19,7 @@ import java.util.UUID
 import java.io.File
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
@@ -52,7 +53,7 @@ internal constructor(
     internal val picker = PluginPicker()
     private var openUiInstructions = ""
     private val openUiDrafts = android.util.LruCache<Pair<String, String>, String>(40)
-    internal val actions get() = events.actions
+    internal val actions: ReceiveChannel<PluginSettingUrl> get() = events.actions
     internal val copilotFocus get() = events.copilotFocus
     internal val roomBranches get() = events.roomBranches
     internal val playerMessages get() = events.playerMessages
@@ -419,7 +420,7 @@ internal constructor(
     internal fun clearArchiveSaved() = mutableState.update { it.copy(archiveSaved = false) }
 
     internal suspend fun thumbnail(role: AgentRole, preview: AttachmentThumbnail): ByteArray =
-        engine.await().readAsset(preview.url, 1024 * 1024, role.id, preview.attachment)
+        engine.await().readAsset(preview.url.href, 1024 * 1024, role.id, preview.attachment)
 
     internal suspend fun savePresetBackground(preset: String, url: String, frame: String, destination: File): String =
         engine.await().savePresetBackground(preset, url, frame, destination)

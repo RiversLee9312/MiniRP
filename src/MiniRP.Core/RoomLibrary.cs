@@ -29,11 +29,19 @@ internal static partial class RoomLibrary
         db.Begin(Stores, write ? "readwrite" : "readonly");
     }
 
-    private static JsonObject Head(LibraryDb db) => db.Get("head", "current") as JsonObject
-        ?? throw new InvalidDataException("Missing room library head.");
+    private static JsonObject Head(LibraryDb db)
+    {
+        var head = db.Get("head", "current") as JsonObject ?? throw new InvalidDataException("Missing room library head.");
+        if (head.GetInt32("assetUrlFormat") is not (0 or 1)) throw new InvalidDataException("Unsupported room Asset URL format.");
+        return head;
+    }
 
-    private static JsonArray Page(LibraryDb db, string store, int index) => db.Get(store, index) as JsonArray
-        ?? throw new InvalidDataException("Missing room history page.");
+    private static JsonArray Page(LibraryDb db, string store, int index)
+    {
+        var page = db.Get(store, index) as JsonArray ?? throw new InvalidDataException("Missing room history page.");
+        if (store is "blocks" or "messages") AgentMessageAttachments.MigrateStoredMessages(page);
+        return page;
+    }
 
     private static void BeginRevision(LibraryDb db, string revision)
     {
@@ -89,7 +97,12 @@ internal static partial class RoomLibrary
     internal static JsonObject Read(string path, bool headerOnly = false)
     {
         var location = Location(path);
-        if (!File.Exists(location) && path != location) return JsonValues.ParseObject(AtomicFile.Read(path));
+        if (!File.Exists(location) && path != location)
+        {
+            var legacy = JsonValues.ParseObject(AtomicFile.Read(path));
+            AgentMessageAttachments.MigrateStoredRoom(legacy);
+            return legacy;
+        }
         using var db = new LibraryDb(location, false);
         return Read(db, headerOnly);
     }
@@ -106,6 +119,7 @@ internal static partial class RoomLibrary
                 if (head.GetBoolean(store + "Missing")) room.Remove(store);
                 else room[store] = Join(db, store, Count(head, store));
             }
+        AgentMessageAttachments.MigrateStoredRoom(room);
         return room;
     }
 
@@ -124,6 +138,7 @@ internal static partial class RoomLibrary
         var count = Count(head, "messages");
         var info = head.GetObject("room");
         head.Remove("room");
+        AgentMessageAttachments.MigrateStoredRoom(info);
         return (info, blocks, () => Messages(location, revision, count));
     }
 
@@ -134,20 +149,24 @@ internal static partial class RoomLibrary
                 throw new InvalidDataException("Invalid room history.");
     }
 
-    internal static void Write(string jsonPath, JsonObject room)
+    internal static (string Revision, RoomLibraryView[] Changes, string[] ChatChanges) Write(string jsonPath, JsonObject room)
     {
         ValidateHistory(room);
+        AgentMessageAttachments.MigrateStoredRoom(room);
         var path = Location(jsonPath);
         if (File.Exists(path))
         {
             using var db = new LibraryDb(path, true);
             Begin(db, true);
-            Save(db, room, Head(db));
-            return;
+            var old = Head(db);
+            if (old.GetInt32("assetUrlFormat") == 0 && HasLegacyAttachmentUrls(db, old))
+                PreserveAssetUrlMigration(path, db);
+            return Save(db, room, old);
         }
         var temporary = path + "." + JsonValues.NewId() + ".tmp";
         try
         {
+            (string Revision, RoomLibraryView[] Changes, string[] ChatChanges) written;
             if (!OperatingSystem.IsWindows())
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(temporary)!);
@@ -163,7 +182,7 @@ internal static partial class RoomLibrary
                 // Stored pages are internal records. The searchable agent history is
                 // indexed already, and transcript retrieval only uses ordinal keys.
                 foreach (var store in Stores) db.CreateStore(store, new() { ["skipFullText"] = true });
-                Save(db, room, new());
+                written = Save(db, room, new());
             }
             if (File.Exists(jsonPath))
             {
@@ -172,11 +191,12 @@ internal static partial class RoomLibrary
                     throw new InvalidDataException("Room migration did not round trip.");
             }
             File.Move(temporary, path);
+            return written;
         }
         finally { File.Delete(temporary); }
     }
 
-    private static void Save(LibraryDb db, JsonObject room, JsonObject old)
+    private static (string Revision, RoomLibraryView[] Changes, string[] ChatChanges) Save(LibraryDb db, JsonObject room, JsonObject old)
     {
         var info = new JsonObject();
         foreach (var pair in room)
@@ -191,7 +211,7 @@ internal static partial class RoomLibrary
         }
         info["messages"] = preview;
         var summaries = new JsonArray();
-        var head = new JsonObject { ["room"] = info, ["summaries"] = summaries };
+        var head = new JsonObject { ["room"] = info, ["summaries"] = summaries, ["assetUrlFormat"] = 1 };
         foreach (var store in Stores.AsSpan(1, 2))
         {
             if (!room.ContainsKey(store)) head[store + "Missing"] = true;
@@ -236,8 +256,54 @@ internal static partial class RoomLibrary
                 if (store == "blocks") db.Delete("ruler", index);
             }
         }
+        var revision = WorkspaceIds.New();
+        var changes = CommitChanges(db, old.GetObject("room"), info, revision);
+        var chatChanges = CommitChatChanges(db, room, revision);
         db.Put("head", "current", head);
-        db.Put("head", "revision", JsonValues.NewId());
+        db.Put("head", "revision", revision);
         db.Commit();
+        return (revision, changes, chatChanges);
+    }
+
+    private static bool HasLegacyAttachmentUrls(LibraryDb db, JsonObject old)
+    {
+        var changed = AgentMessageAttachments.MigrateStoredRoom((JsonObject)old.GetObject("room").DeepClone());
+        foreach (var store in Stores.AsSpan(1, 2))
+        {
+            var count = Count(old, store);
+            for (var start = 0; start < count; start += PageSize)
+            {
+                var page = db.Get(store, start / PageSize) as JsonArray ?? throw new InvalidDataException("Missing room history page.");
+                changed |= AgentMessageAttachments.MigrateStoredMessages(page);
+            }
+        }
+        return changed;
+    }
+
+    private static void PreserveAssetUrlMigration(string path, LibraryDb db)
+    {
+        var directory = Path.Combine(Path.ChangeExtension(path, null), "migration");
+        var revision = db.Get("head", "revision") ?? throw new InvalidDataException("Missing room revision.");
+        var revisionHash = ContentHash.Hex(System.Text.Encoding.UTF8.GetBytes(JsonValues.GetText(revision)));
+        var backup = Path.Combine(directory, "room-asset-urls-v1-" + revisionHash + ".library");
+        void Verify(string file)
+        {
+            using var copy = new LibraryDb(file, false);
+            Begin(copy);
+            if (!JsonNode.DeepEquals(revision, copy.Get("head", "revision")))
+                throw new InvalidDataException("The room migration backup changed revision.");
+        }
+        if (File.Exists(backup)) { Verify(backup); return; }
+        Directory.CreateDirectory(directory);
+        var temporary = backup + "." + JsonValues.NewId() + ".tmp";
+        try
+        {
+            // The writer has not changed any pages. Snapshot committed SQLite data,
+            // including any journal, without loading the room into a byte array.
+            using (var original = MemoryDb.ReadOnly(path)) original.Snapshot(temporary);
+            Verify(temporary);
+            File.Move(temporary, backup);
+        }
+        finally { File.Delete(temporary); }
     }
 }

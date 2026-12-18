@@ -10,6 +10,39 @@ namespace MiniRP.Core.Tests;
 public sealed class WorkspaceShellHookTests
 {
     [TestMethod]
+    public void ReopenMigratesLegacyShellOutputAndKeepsTheOriginalReceipt()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "session.sqlite");
+            var owner = HarnessExecution.Agent(WorkspaceIds.New(), "ChatAgent");
+            var id = WorkspaceIds.New();
+            var key = AgentContainer.JobPrefix + id;
+            var backup = AgentContainer.JobRollbackPrefix + id;
+            const string address = "minirp://assets/minirp.agent/fixture-output";
+            var original = new JsonObject { ["status"] = "failed", ["asset_url"] = address,
+                ["owner"] = owner.Subject, ["error"] = "Fixture error" }.ToJsonString();
+            using (var previous = new MemoryDb(path)) previous.WriteInternal((key, original));
+            using var db = new MemoryDb(path);
+            Assert.AreEqual(address, AssetUrlValue.Read(AgentContainer.ReadOwnedShellJob(db, key, owner)!["asset_url"]));
+            Assert.IsNull(AgentContainer.ReadOwnedShellJob(db, key, HarnessExecution.Agent(WorkspaceIds.New(), "ChatAgent")));
+            AgentContainer.RecoverJobs(db);
+            var migrated = db.Get(key)!;
+            var saved = JsonValues.ParseObject(migrated);
+            Assert.AreEqual(address, AssetUrlValue.Read(saved["asset_url"]));
+            Assert.AreEqual(address, AssetUrlValue.Read(AgentContainer.ShellJobValue(saved, id)["assetUrl"]));
+            Assert.AreEqual("Fixture error", saved.GetString("error"));
+            Assert.AreEqual(original, db.Get(backup));
+            var revision = db.Query("SELECT revision FROM entries WHERE key=?", key).Single()["revision"];
+            AgentContainer.RecoverJobs(db);
+            Assert.AreEqual(migrated, db.Get(key));
+            Assert.AreEqual(revision, db.Query("SELECT revision FROM entries WHERE key=?", key).Single()["revision"]);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task AgentActivatesWorkspaceAndObservesTheFailedJobFromCodeMode()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -26,15 +59,15 @@ public sealed class WorkspaceShellHookTests
             ExtensionTestFixtures.ReplyTool(engine, request, AgentSkill.Turn.Activate, new() { ["names"] = new JsonArray("Workspace") });
             request = await ExtensionTestFixtures.NextModel(engine, scripts);
             Assert.IsTrue(ExtensionTestFixtures.Offers(request, "shell"));
-            Assert.IsFalse(ExtensionTestFixtures.Offers(request, "waitShell"));
+            Assert.IsTrue(ExtensionTestFixtures.Offers(request, "waitShell"));
             ExtensionTestFixtures.ReplyTool(engine, request, CodeMode.Name, new() { ["code"] = """
-                const workspace = await api.Skills.open("minirp://skills/minirp.api/workspace");
-                await api.Hooks.watch(workspace.shellJobs);
-                const job = await workspace.shell({command:"printf fixture", async:true});
-                for await (const jobs of api.Hooks.stateFlow(workspace.shellJobs)) {
-                    const state = jobs.find(item => item.dbKey === job.dbKey && item.status !== 'running');
-                    if (state) return state;
-                }
+                const workspace = await api.Skills.open({type:'skill',href:'minirp://skills/minirp.api/Workspace'});
+                const {id} = await workspace.startShell({command:"printf fixture"});
+                const flow = workspace.watchShell({id});
+                const receipt = await api.Communications.subscribeFlow({flow});
+                const duplicate = await api.Communications.subscribeFlow({flow});
+                if (receipt.id !== duplicate.id) throw new Error("Duplicate Shell subscription");
+                return await workspace.waitShell({id});
                 """ });
             var probe = await ExtensionTestFixtures.Until(engine, "container_runtime", scripts);
             engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = probe.GetString("id"), ["result"] = new JsonObject() });
@@ -43,8 +76,8 @@ public sealed class WorkspaceShellHookTests
             var result = JsonValues.ParseObject(history.Last(item => item.GetString("role") == "tool").GetString("content"));
             Assert.AreEqual("failed", result.GetString("status"));
             StringAssert.Contains(result.GetString("error"), "compatible MiniRP container image");
-            StringAssert.StartsWith(result.GetString("dbKey"), AgentContainer.JobPrefix);
-            Assert.IsTrue(history.Any(item => item.GetString("content").Contains("Shell job completed.", StringComparison.Ordinal)));
+            Assert.IsTrue(WorkspaceIds.IsValid(result.GetString("id")));
+            Assert.IsTrue(history.Any(item => item.GetString("content").Contains("Flow notification.", StringComparison.Ordinal)));
             ExtensionTestFixtures.Reply(engine, request, "The container image is unavailable.");
             await ExtensionTestFixtures.Until(engine, "completed", scripts);
         }
@@ -55,6 +88,7 @@ public sealed class WorkspaceShellHookTests
     public async Task CancellingAReadLeavesTheJobRunningAndReopenedSessionsObserveItsCompletion()
     {
         var root = Directory.CreateTempSubdirectory();
+        var stage = "opening workspace";
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -88,25 +122,40 @@ public sealed class WorkspaceShellHookTests
                         (skill, name, args, _, ct) => active.Invoke(name, args, ct, skill), token, active);
                 }
 
-                var started = await Run("return await api.Workspace.shell({command:'printf fixture', async:true});", timeout.Token);
-                Assert.AreEqual("running", started.GetString("status"));
-                var key = started.GetString("dbKey");
-                var url = AgentContainer.ShellJobsHook;
+                var started = await Run("return await api.Workspace.startShell({command:'printf fixture'});", timeout.Token);
+                stage = "observing the initial job";
+                var id = WorkspaceIds.Require(started.GetString("id"));
+                var key = AgentContainer.JobPrefix + id;
+                var persisted = JsonValues.ParseObject(db.Get(key)!);
+                Assert.AreEqual("running", persisted.GetString("status"));
+                Assert.AreEqual(AssetUrlValue.Read(started!["output"]), AssetUrlValue.Read(persisted["asset_url"]));
+                var input = new JsonObject { ["id"] = id };
                 var observe = $$"""
-                    const {shellJobs} = await api.Skills.open('minirp://skills/minirp.api/workspace');
-                    for await (const jobs of api.Hooks.stateFlow(shellJobs)) {
-                        const result = jobs.find(job => job.dbKey === {{JsonSerializer.Serialize(key)}} && job.status !== 'running');
-                        if (result) return result;
-                    }
+                    const {watchShell} = await api.Skills.open({type:'skill',href:'minirp://skills/minirp.api/Workspace'});
+                    for await (const state of watchShell({id:{{JsonSerializer.Serialize(id)}}}))
+                        if (state.status !== 'running') return state;
                     """;
 
                 var probe = await requests.Reader.ReadAsync(timeout.Token);
                 Assert.AreEqual("container_runtime", probe.GetString("kind"));
                 using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                using (var flow = new FlowSession(_ => container.Workspace.OpenShellJobs()))
+                using var waitCancelled = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                var waitingForResult = turn.Invoke("waitShell", input, waitCancelled.Token, "Workspace");
+                Assert.IsFalse(waitingForResult.IsCompleted);
+                waitCancelled.Cancel();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => waitingForResult);
+                Assert.AreEqual("running", JsonValues.ParseObject(db.Get(key)!).GetString("status"));
+                using (var flow = new FlowSession(_ => throw new AssertFailedException(), container.Workspace.WatchShell))
                 {
-                    var replies = flow.Register(new(new JsonObject
-                        { ["id"] = 1, ["reader"] = 1, ["mode"] = "next", ["url"] = url }));
+                    JsonArray Read(int requestId) => new(new JsonObject
+                    {
+                        ["id"] = requestId, ["reader"] = 1, ["mode"] = "state",
+                        ["source"] = new JsonObject { ["type"] = "shellJob", ["id"] = id }
+                    });
+                    var initial = await flow.Register(Read(1));
+                    await flow.Drain(initial, timeout.Token);
+                    Assert.AreEqual("running", initial.Single().GetObject("value").GetString("status"));
+                    var replies = await flow.Register(Read(2));
                     var waiting = flow.Drain(replies, cancelled.Token);
                     Assert.IsFalse(waiting.IsCompleted);
                     cancelled.Cancel();
@@ -114,22 +163,26 @@ public sealed class WorkspaceShellHookTests
                 }
                 using var unrelated = new MemoryDb(Path.Combine(root.FullName, "other.sqlite"));
                 var other = new AgentContainer(rooms, assets, unrelated, preset, room);
-                using (var reader = other.Workspace.OpenShellJobs().Topic.Open("current", () => { }, _ => { }))
-                {
-                    Assert.IsTrue(reader.Read(out var state));
-                    Assert.IsEmpty(state!.Value!.AsArray());
-                }
+                Assert.ThrowsExactly<UnauthorizedAccessException>(() => other.Workspace.WatchShell(id));
                 using (HarnessExecution.Agent(WorkspaceIds.New(), "chat").Enter())
-                using (var reader = container.Workspace.OpenShellJobs().Topic.Open("current", () => { }, _ => { }))
                 {
-                    Assert.IsTrue(reader.Read(out var state));
-                    Assert.IsFalse(state!.Value!.AsArray().Any(job => job.GetString("dbKey") == key));
+                    Assert.ThrowsExactly<UnauthorizedAccessException>(() => container.Workspace.WatchShell(id));
+                    await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => turn.Invoke("waitShell", input, timeout.Token, "Workspace"));
+                    await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => turn.Invoke("cancelShell", input, timeout.Token, "Workspace"));
                 }
 
                 using var reopenedDb = new MemoryDb(db.Path);
+                stage = "waiting for the guest command";
                 var reopened = new AgentContainer(rooms, assets, reopenedDb, preset, room);
                 var reopenedTurn = ExtensionTestFixtures.ActivatedTurn([reopened.Skill("chat")], ["Workspace"]);
                 var resultTask = Run(observe, timeout.Token, reopenedTurn);
+                var waitTask = reopenedTurn.Invoke("waitShell", input, timeout.Token, "Workspace");
+                var watchTerminal = $$"""
+                    const workspace = await api.Skills.open('Workspace');
+                    let states = [];
+                    for await (const state of workspace.watchShell({id:{{JsonSerializer.Serialize(id)}}})) states.push(state.status);
+                    return states;
+                    """;
                 port.Reply(new() { ["id"] = probe.GetString("id"), ["result"] = new JsonObject
                     { ["image"] = new string('1', 64), ["room_vm"] = true } });
                 var boot = await requests.Reader.ReadAsync(timeout.Token);
@@ -141,20 +194,38 @@ public sealed class WorkspaceShellHookTests
                 Assert.IsFalse(resultTask.IsCompleted);
                 WriteHeader(mailbox, new() { ["id"] = shell.GetString("id"), ["exit_code"] = 0, ["output"] = "fixture" });
 
+                stage = "consuming terminal readers";
                 var finished = await resultTask;
                 Assert.AreEqual("success", finished.GetString("status"));
                 Assert.AreEqual(0, finished.GetInt32("exitCode", -1));
-                Assert.AreEqual(key, finished.GetString("dbKey"));
-                Assert.AreEqual(started.GetString("assetUrl"), finished.GetString("assetUrl"));
+                Assert.AreEqual(id, finished.GetString("id"));
+                Assert.AreEqual(started.GetObject("output").GetString("href"), finished.GetObject("assetUrl").GetString("href"));
+                Assert.IsTrue(JsonNode.DeepEquals(finished, await waitTask));
+                Assert.IsTrue(JsonNode.DeepEquals(finished, await reopenedTurn.Invoke("waitShell", input, timeout.Token, "Workspace")));
+                Assert.IsFalse((await reopenedTurn.Invoke("cancelShell", input, timeout.Token, "Workspace")).GetBoolean("requested"));
+                CollectionAssert.AreEqual(new[] { "success" }, (await Run(watchTerminal, timeout.Token, reopenedTurn))!
+                    .AsArray().Select(item => item!.GetValue<string>()).ToArray());
                 Assert.AreEqual("success", JsonValues.ParseObject(db.Get(key)!).GetString("status"));
                 Assert.IsTrue(JsonNode.DeepEquals(finished, await Run(observe, timeout.Token)));
-                Assert.IsTrue(JsonNode.DeepEquals(finished,
-                    await Run($"return (await (await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs.current()).find(job => job.dbKey === {JsonSerializer.Serialize(key)});", timeout.Token)));
-
-                var restored = await Run($"return (await (await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs.current()).find(job => job.dbKey === {JsonSerializer.Serialize(legacyKey)});", timeout.Token);
-                Assert.AreEqual(legacyKey, restored.GetString("dbKey"));
-                Assert.AreEqual("failed", restored.GetString("status"));
+                AgentContainer.RecoverJobs(reopenedDb);
+                var restored = JsonValues.ParseObject(reopenedDb.Get(legacyKey)!);
+                Assert.AreEqual("interrupted", restored.GetString("status"));
                 StringAssert.Contains(restored.GetString("error"), "interrupted");
+
+                var retry = await reopenedTurn.Invoke("startShell", new() { ["command"] = "printf cancelled fixture" }, timeout.Token, "Workspace");
+                stage = "waiting for the cancellable guest command";
+                var retryId = new JsonObject { ["id"] = retry.GetString("id") };
+                var running = await ShellRequest(mailbox, timeout.Token, "printf cancelled fixture");
+                Assert.AreEqual("printf cancelled fixture", running.GetString("command"));
+                Assert.IsTrue((await reopenedTurn.Invoke("cancelShell", retryId, timeout.Token, "Workspace")).GetBoolean("requested"));
+                Assert.IsFalse((await reopenedTurn.Invoke("cancelShell", retryId, timeout.Token, "Workspace")).GetBoolean("requested"));
+                stage = "acknowledging cancellation in the guest";
+                await AwaitCancel(mailbox, running.GetString("id"), timeout.Token);
+                WriteHeader(mailbox, new() { ["id"] = running.GetString("id"), ["exit_code"] = 130, ["error"] = "cancelled" });
+                var cancelledResult = await reopenedTurn.Invoke("waitShell", retryId, timeout.Token, "Workspace");
+                Assert.AreEqual("cancelled", cancelledResult.GetString("status"));
+                Assert.IsTrue(JsonNode.DeepEquals(cancelledResult, await turn.Invoke("waitShell", retryId, timeout.Token, "Workspace")));
+                stage = "closing the workspace";
             }
             finally
             {
@@ -162,7 +233,28 @@ public sealed class WorkspaceShellHookTests
                 await rooms.Shutdown();
             }
         }
-        finally { root.Delete(true); }
+        catch (OperationCanceledException error)
+        {
+            throw new AssertFailedException($"Shell fixture timed out while {stage}.", error);
+        }
+        finally
+        {
+            try { root.Delete(true); }
+            catch (IOException) when (stage != "closing the workspace") { /* Preserve the failure that interrupted fixture cleanup. */ }
+        }
+    }
+
+    private static async Task AwaitCancel(string mailbox, string requestId, CancellationToken token)
+    {
+        await using var file = new FileStream(mailbox, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1, useAsync: true);
+        var control = new byte[Encoding.ASCII.GetByteCount(requestId)];
+        do
+        {
+            file.Position = 64 * 1024 + MessageAttachments.MaxAssetBytes;
+            await file.ReadExactlyAsync(control, token);
+            if (Encoding.ASCII.GetString(control) == requestId) return;
+            await Task.Delay(10, token);
+        } while (true);
     }
 
     private static void WriteHeader(string mailbox, JsonObject value)
@@ -173,7 +265,7 @@ public sealed class WorkspaceShellHookTests
         file.Write(bytes);
     }
 
-    private static async Task<JsonObject> ShellRequest(string mailbox, CancellationToken token)
+    private static async Task<JsonObject> ShellRequest(string mailbox, CancellationToken token, string command = "printf fixture")
     {
         await using var file = File.Open(mailbox, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         var header = new byte[64 * 1024];
@@ -184,7 +276,7 @@ public sealed class WorkspaceShellHookTests
             try
             {
                 if (length > 0 && JsonNode.Parse(header.AsSpan(0, length)) is JsonObject request &&
-                    request.GetString("op") == "shell") return request;
+                    request.GetString("op") == "shell" && request.GetString("command") == command) return request;
             }
             catch (JsonException) { }
             file.Position = 0;

@@ -133,7 +133,15 @@ internal sealed partial class PluginRuntime
         RequireScope(package, environment.GetString("preset"));
         var setting = Setting(package, key);
         if (setting.GetString("type") != "link") throw new ArgumentException("This setting is not a link.");
-        if (package.UsesActions) DispatchAction(package, "actions.invoke", new() { ["url"] = setting.GetString("url") }, environment);
-        else OpenUrl(setting.GetString("url"), environment, package.Id, package.BuiltIn);
+        var url = setting.GetString("url");
+        var address = PluginActions.Parse(url);
+        if (address.Package == AppActions)
+        {
+            OpenAppAction(address, package.BuiltIn);
+            return;
+        }
+        var handler = PluginActions.BindRequired(package.Manifest, url);
+        InvokeAction(package, handler, new() { ["name"] = "actions.invoke", ["setting"] = key,
+            ["sender"] = package.PackageName, ["assets"] = new JsonObject() }, environment, package);
     }
 }

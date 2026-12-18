@@ -46,7 +46,9 @@
 
 ## デバッグと公開
 
-PluginAgent が `plugin-dev` を有効化したら、`await (await api.Skills.open("plugin-dev")).pluginDebug({})` で草稿に署名し、検証して読み込みます。 内部ハンドラーを試すには、草稿が宣言した Hook URL を `handler` に指定し、必要なフィールドを `event` に渡します。イベント名の既定値は `actions.invoke` です。戻る `result` は直接呼び出した結果です。サービス API は認可されたプラグインから Stub を呼ぶか、ロールが一致する Agent で Skill を有効化して Code Mode から呼び出して検証します。[初めて草稿を引き継ぐ](getting-started.md#topic-2)を参照してください。
+PluginAgent が `PluginDev` を有効化したら、`await (await api.Skills.open("PluginDev")).pluginDebug({})` で草稿に署名し、検証して読み込みます。 内部ハンドラーを試すには、草稿が宣言した Hook URL を `handler` に指定し、必要なフィールドを `event` に渡します。イベント名の既定値は `actions.invoke` です。戻る `result` は直接呼び出した結果です。サービス API は認可されたプラグインから Stub を呼ぶか、ロールが一致する Agent で Skill を有効化して Code Mode から呼び出して検証します。[初めて草稿を引き継ぐ](getting-started.md#topic-2)を参照してください。
+
+デバッグ呼び出しの任意の `handler` は、自分のパッケージで宣言したハンドラーの HookURL です。`parseURL("minirp://hooks/<owner>/<handler>", "hook")` の部分を実際のパッケージ名とハンドラー ID に置き換えるか、すでに取得した対応する HookURL オブジェクトを使います。ホストはデバッグイベントの `event.url` に HookURL オブジェクトを設定します。
 
 通常の草稿デバッグは `preset` と今回の `session` を提供します。隔離された設定、DB、プロジェクトのリソースと Actions にアクセスできます。`chat` または `room` 状態を使うカードは一回の `api.OpenUI.preview` の中で `handler` により初期データを書いてから描画します。実ネットワーク、ファイル選択、モデル、Harness、別プラグインが必要な部分はインストール後に該当する入口で確認します。
 

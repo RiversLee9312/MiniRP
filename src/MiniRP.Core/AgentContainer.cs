@@ -12,13 +12,13 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     internal const string StateKey = "_context/container";
     internal const string Storage = "containers";
     internal const string JobPrefix = "_context/shell-job/";
-    internal static string ShellJobsHook => WorkspaceSkill.Contract.Url("shellJobs");
+    internal const string JobRollbackPrefix = "_context/shell-job-rollback/";
     private const int HeaderSize = 64 * 1024;
     private const int LegacyChunk = 4 * 1024 * 1024;
     internal const int Chunk = 256 * 1024;
     private const long LegacyCapacity = 512L * 1024 * 1024;
     private const int MaxSynchronousOutput = 1024 * 1024;
-    private static readonly ConcurrentDictionary<(string Database, string Key), byte> Jobs = new();
+    private static readonly ConcurrentDictionary<(string Database, string Key), ActiveShellJob> Jobs = new();
     private static readonly ConcurrentDictionary<string, byte> ActiveRuns = new();
     internal static bool ActiveRun(string directory) => ActiveRuns.ContainsKey(directory);
 
@@ -45,49 +45,104 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
     }
 
     internal AgentWorkspace Workspace => new(RunTyped, WorkspaceFile,
-        presetDatabase ?? preset + "/" + room, () => rooms.ShellJobs.Open(db, HarnessExecution.Current));
+        presetDatabase ?? preset + "/" + room, StartShell, WaitShell, CancelShell,
+        id => rooms.ShellJobs.Watch(db, id, HarnessExecution.Current));
 
     private static string JobDatabase(MemoryDb db) => Path.GetFullPath(db.Path);
 
-    internal sealed class JobHooks
+    private sealed class ActiveShellJob(CancellationToken lifetime) : IDisposable
     {
-        private readonly Lock gate = new();
-        private readonly Dictionary<(string Database, string Owner), WeakReference<SkillHook<ShellResult[]>>> sources = new();
+        private enum Phase { Running, CancelRequested, Completing }
 
-        internal FlowSession.Binding Open(MemoryDb db, HarnessExecution? caller)
+        private readonly Lock gate = new();
+        private readonly CancellationTokenSource execution = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Phase phase;
+        private Task cancelling = Task.CompletedTask;
+
+        internal CancellationToken Token => execution.Token;
+        internal Task Wait => completion.Task;
+
+        internal bool Cancel()
         {
-            var owner = caller?.Subject ?? "";
-            var key = (JobDatabase(db), owner);
             lock (gate)
             {
-                if (!sources.TryGetValue(key, out var reference) || !reference.TryGetTarget(out var source))
-                {
-                    foreach (var dead in sources.Where(pair => !pair.Value.TryGetTarget(out _)).Select(pair => pair.Key).ToArray())
-                        sources.Remove(dead);
-                    RecoverJobs(db);
-                    source = WorkspaceSkill.NewShellJobs();
-                    sources[key] = new(source);
-                    Publish(db, caller);
-                }
-                // An active binding keeps its source alive across session replacements.
-                return source.Source.Binding with { Authorize = asset => source.Source.Binding.Authorize(asset) };
+                if (phase != Phase.Running || lifetime.IsCancellationRequested) return false;
+                phase = Phase.CancelRequested;
+                cancelling = execution.CancelAsync();
+                return true;
             }
         }
 
-        internal void Publish(MemoryDb db, HarnessExecution? caller)
+        internal string Finish(string outcome)
         {
             lock (gate)
             {
-                var owner = caller?.Subject ?? "";
-                if (!sources.TryGetValue((JobDatabase(db), owner), out var reference) || !reference.TryGetTarget(out var source)) return;
-                source.Publish(db.Query("""
-                    SELECT key,content FROM entries WHERE key GLOB ? AND
-                        (json_extract(content, '$.owner') = ? OR
-                         (? = 1 AND coalesce(json_extract(content, '$.owner'), '') = ''))
-                    ORDER BY updated_at DESC, rowid DESC LIMIT 128
-                    """, JobPrefix + "*", owner, caller?.Kind == "plugin" ? 0 : 1)
-                    .Select(row => ReadShellResult(JsonValues.ParseObject(row["content"]), row["key"])).ToArray());
+                var status = phase == Phase.CancelRequested ? "cancelled" : outcome;
+                phase = Phase.Completing;
+                return status;
             }
+        }
+
+        internal async Task Close()
+        {
+            completion.TrySetResult();
+            try { await cancelling; }
+            catch (AggregateException error) { System.Diagnostics.Trace.TraceError("Shell cancellation failed: {0}", error.Message); }
+            finally { Dispose(); }
+        }
+
+        public void Dispose() => execution.Dispose();
+    }
+
+    internal sealed class ShellJobFlows
+    {
+        private readonly Lock gate = new();
+        private readonly Dictionary<(string Database, string Key), WeakReference<FlowTopic>> watchedJobs = new();
+
+        internal FlowSession.Binding Watch(MemoryDb db, string id, HarnessExecution? caller)
+        {
+            var key = JobPrefix + WorkspaceIds.Require(id);
+            var identity = (JobDatabase(db), key);
+            JsonObject ReadAuthorized() => ReadOwnedShellJob(db, key, caller) ??
+                throw new UnauthorizedAccessException("This Shell job is unavailable in the current session.");
+            lock (gate)
+            {
+                var status = ReadAuthorized();
+                if (status.GetString("status") == "running" && !Jobs.ContainsKey(identity))
+                {
+                    RecoverJobs(db);
+                    status = ReadAuthorized();
+                }
+                if (!watchedJobs.TryGetValue(identity, out var reference) || !reference.TryGetTarget(out var topic))
+                {
+                    foreach (var dead in watchedJobs.Where(pair => !pair.Value.TryGetTarget(out _)).Select(pair => pair.Key).ToArray())
+                        watchedJobs.Remove(dead);
+                    topic = new();
+                    watchedJobs[identity] = new(topic);
+                    PublishJob(topic, status, key);
+                }
+                return new(topic, _ => { ReadAuthorized(); }, mode =>
+                {
+                    if (mode != "state") throw new ArgumentException("Shell jobs use StateFlow.");
+                    ReadAuthorized();
+                }, caller is { Kind: "agent" } ? FlowOrigin.ShellJob(caller.Subject, id) : null);
+            }
+        }
+
+        internal void PublishJob(MemoryDb db, JsonObject status, string key)
+        {
+            lock (gate)
+            {
+                if (watchedJobs.TryGetValue((JobDatabase(db), key), out var reference) && reference.TryGetTarget(out var topic))
+                    PublishJob(topic, status, key);
+            }
+        }
+
+        private static void PublishJob(FlowTopic topic, JsonObject status, string key)
+        {
+            topic.Emit(ShellJobValue(status, key[JobPrefix.Length..]), null);
+            if (status.GetString("status") != "running") topic.Complete();
         }
     }
 
@@ -121,120 +176,218 @@ internal sealed partial class AgentContainer(AgentContainer.Rooms rooms, AgentAs
         var workspace = Workspace;
         var shell = workspace.Shell;
         return WorkspaceSkill.Contract.Bind(role, false,
-            [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } }],
-            new() { ["shellJobs"] = (workspace.OpenShellJobs(), WorkspaceSkill.DescribeHooks().Single()) }, linuxFiles: workspace,
+            [shell with { Behavior = shell.Behavior with { Result = SkillResult.Shell } }, .. workspace.ShellControls],
+            new(), linuxFiles: workspace,
             important: "Prefer FFmpeg and Curl for media and network operations when available.",
             instructions: "Commands start in /workspace, which is saved with this " + (presetDatabase is null ? "room. " : "preset. ") +
-                "Background processes remain active while the workspace is open. " +
-                "Collect api.Hooks.stateFlow((await api.Skills.open('minirp://skills/minirp.api/workspace')).shellJobs) and match dbKey. " +
-                "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.");
+                "Use startShell for a Bash job that can outlive this execution. Wait or request cancellation by job ID. " +
+                "Use api.Storage.getContainer('workspace'), api.ContainerFS and api.Assets to transfer files.",
+            streams: [WorkspaceSkill.MethodWatchShell.Bind(workspace.ReadShell)]);
     }
 
     private async Task<ShellResult> RunTyped(ShellInput input, CancellationToken ct)
     {
         var seconds = input.Seconds ?? 0;
-        var memory = Math.Clamp(input.MemoryMiB ?? 2048, 256, 2048);
-        return input.Async == true
-            ? await StartShell(input.Command, seconds, memory, ct)
-            : ReadShellResult(await Run(input.Command, seconds, memory, assets.Output, null, ct));
+        var memory = MemoryLimit(input.MemoryMiB);
+        return ReadShellResult(await Run(input.Command, seconds, memory, assets.Output, null, ct));
     }
 
-    private static ShellResult ReadShellResult(JsonObject? result, string? jobKey = null) =>
+    private static int MemoryLimit(int? requested) => Math.Clamp(requested ?? 2048, 256, 2048);
+
+    private static ShellResult ReadShellResult(JsonObject? result, string? id = null) =>
         new(result?["exit_code"]?.GetValue<int>(), result?["output"]?.GetValue<string>(),
             result?["output_truncated"]?.GetValue<bool>(), result?["output_bytes"]?.GetValue<int>(),
-            result?["status"]?.GetValue<string>(), jobKey ?? result?["db_key"]?.GetValue<string>(),
-            result.GetString("asset_url") is { Length: > 0 } url ? new AssetURL(url) : null,
+            result?["status"]?.GetValue<string>(), id,
+            result?["asset_url"] is { } url ? new AssetURL(AssetUrlValue.Read(url)) : null,
             result?["error"]?.GetValue<string>(), result?["timed_out"]?.GetValue<bool>(),
             result?["size"]?.GetValue<int>(), result?["instruction"]?.GetValue<string>());
 
+    internal static JsonNode ShellJobValue(JsonObject status, string id) =>
+        WorkspaceSkill.MethodWaitShell.WriteResult(ReadShellResult(status, id));
+
     internal static JsonObject? ReadOwnedShellJob(MemoryDb db, string key, HarnessExecution? caller)
     {
-        if (db.Get(key) is not { } text) return null;
-        var state = JsonValues.ParseObject(text);
+        if (db.Get(key) is not { } text || ReadShellRecord(text) is not { } state) return null;
         var owner = state.GetString("owner");
-        return (owner.Length > 0 ? caller?.Subject != owner : caller?.Kind == "plugin") ? null : state;
+        return owner.Length != 0 && caller?.Subject == owner ? state : null;
     }
 
-    private async Task<ShellResult> StartShell(string command, int seconds, int memory, CancellationToken ct)
+    internal static JsonObject? ReadShellRecord(string content)
     {
+        try
+        {
+            if (JsonNode.Parse(content) is not JsonObject state) return null;
+            if (state["asset_url"] is JsonValue legacy && legacy.TryGetValue<string>(out var href))
+                state["asset_url"] = AssetUrlValue.Write(AssetUrlValue.RequireHref(href));
+            else if (state["asset_url"] is { } address) _ = AssetUrlValue.Read(address);
+            return state;
+        }
+        catch (Exception error) when (error is ArgumentException or System.Text.Json.JsonException) { return null; }
+    }
+
+    private async Task<ShellResult> WaitShell(ShellJobRequest input, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var key = JobPrefix + WorkspaceIds.Require(input.Id);
+        var caller = HarnessExecution.Current;
+        var status = OwnedShellJob(key, caller);
+        if (status.GetString("status") == "running")
+        {
+            if (Jobs.TryGetValue((JobDatabase(db), key), out var active)) await active.Wait.WaitAsync(ct);
+            else RecoverJobs(db);
+            status = OwnedShellJob(key, caller);
+            if (status.GetString("status") == "running") throw new IOException("The Shell job has no saved result.");
+        }
+        return ReadShellResult(status, input.Id);
+    }
+
+    private Task<CancelReceipt> CancelShell(ShellJobRequest input, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var key = JobPrefix + WorkspaceIds.Require(input.Id);
+        var status = OwnedShellJob(key, HarnessExecution.Current);
+        return Task.FromResult(new CancelReceipt(status.GetString("status") == "running" &&
+            Jobs.TryGetValue((JobDatabase(db), key), out var active) && active.Cancel()));
+    }
+
+    private JsonObject OwnedShellJob(string key, HarnessExecution? caller) => ReadOwnedShellJob(db, key, caller) ??
+        throw new UnauthorizedAccessException("This Shell job is unavailable in the current session.");
+
+    private async Task<ShellJob> StartShell(ShellInput input, CancellationToken ct)
+    {
+        var caller = HarnessExecution.Current ?? throw new UnauthorizedAccessException("A current execution is required to start a Shell job.");
         var output = await assets.Output.Store("", "shell-output.txt", "text/plain", null, ct);
         var url = output.GetString("asset_url");
-        var key = JobPrefix + WorkspaceIds.New();
+        var id = WorkspaceIds.New();
+        var key = JobPrefix + id;
         var connection = MemoryDb.OpenScratch(db.Path);
-        var caller = HarnessExecution.Current;
-        var owner = caller?.Subject ?? "";
-        Jobs[(JobDatabase(db), key)] = 0;
-        var status = new JsonObject { ["db_key"] = key, ["asset_url"] = url, ["status"] = "running", ["owner"] = owner };
-        try { db.Write(key, JsonValues.Serialize(status), internalWrite: true); }
+        var owner = caller.Subject;
+        var identity = (JobDatabase(db), key);
+        var active = new ActiveShellJob(rooms.Lifetime);
+        if (!Jobs.TryAdd(identity, active))
+        {
+            active.Dispose();
+            connection.Dispose();
+            throw new InvalidOperationException("The Shell job ID is already active.");
+        }
+        var status = new JsonObject { ["asset_url"] = AssetUrlValue.Write(url), ["status"] = "running", ["owner"] = owner };
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            db.Write(key, JsonValues.Serialize(status), internalWrite: true);
+        }
         catch
         {
-            Jobs.TryRemove((JobDatabase(db), key), out _);
+            Jobs.TryRemove(identity, out _);
+            active.Dispose();
             connection.Dispose();
             throw;
         }
-        var started = ReadShellResult(status, key);
-        rooms.ShellJobs.Publish(db, caller);
-        _ = Task.Run(() => CompleteShell(command, seconds, memory, connection, key, url, caller));
-        return started;
+        using (ExecutionContext.SuppressFlow())
+            _ = Task.Run(() => CompleteShell(input, connection, key, url, owner, active));
+        return new(id, new AssetURL(url));
     }
 
-    private async Task CompleteShell(string command, int seconds, int memory, MemoryDb connection, string key, string url,
-        HarnessExecution? caller)
+    private async Task CompleteShell(ShellInput input, MemoryDb connection, string key, string url, string owner, ActiveShellJob active)
     {
-        using (connection)
+        var identity = (JobDatabase(connection), key);
+        try
         {
-            var status = new JsonObject { ["asset_url"] = url, ["status"] = "failed", ["owner"] = caller?.Subject ?? "" };
+            using var ownedDatabase = connection;
+            var status = new JsonObject { ["asset_url"] = AssetUrlValue.Write(url), ["status"] = "failed", ["owner"] = owner };
             try
             {
                 using var assetConnection = assets.DatabasePath == connection.Path ? null : MemoryDb.OpenScratch(assets.DatabasePath);
-                var result = await Run(command, seconds, memory,
-                    assets.Output.WithDatabase(assetConnection ?? connection), url, rooms.Lifetime);
+                var result = await Run(input.Command, input.Seconds ?? 0, MemoryLimit(input.MemoryMiB),
+                    assets.Output.WithDatabase(assetConnection ?? connection), url, active.Token);
                 if (result["exit_code"] is { } code) status["exit_code"] = code.DeepClone();
                 if (result["timed_out"] is { } timedOut) status["timed_out"] = timedOut.DeepClone();
                 if (result["error"] is { } error) status["error"] = error.DeepClone();
                 else if (result.GetInt32("exit_code", -1) == 0) status["status"] = "success";
             }
-            catch (OperationCanceledException) when (rooms.Lifetime.IsCancellationRequested)
-            { status["error"] = "The shell job was interrupted before it finished."; }
+            catch (OperationCanceledException) when (active.Token.IsCancellationRequested)
+            {
+                status["status"] = "interrupted";
+                status["error"] = "The Shell job was interrupted before it finished.";
+            }
             catch (Exception error) { status["error"] = error.Message; }
+            status["status"] = active.Finish(status.GetString("status"));
+            if (status.GetString("status") == "cancelled") status["error"] = "The Shell job was cancelled.";
             ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
             try
             {
-                connection.Write(key, JsonValues.Serialize(status), internalWrite: true);
-                var queued = AgentRun.QueueShellUpdate(connection, key, status);
-                rooms.ShellJobs.Publish(connection, caller);
-                if (queued) notificationQueued?.Invoke();
+                var (saved, notify) = SaveShellResult(connection, key, status);
+                if (saved) rooms.ShellJobs.PublishJob(connection, status, key);
+                if (notify) notificationQueued?.Invoke();
             }
             catch (Exception error) when (error is InvalidOperationException or IOException)
             {
                 System.Diagnostics.Trace.TraceError("Could not update shell job {0}: {1}", key, error.Message);
             }
-            finally { Jobs.TryRemove((JobDatabase(connection), key), out _); }
+        }
+        finally
+        {
+            Jobs.TryRemove(identity, out _);
+            await active.Close();
         }
     }
 
-    internal static bool IsJobKey(string key) => key.StartsWith(JobPrefix, StringComparison.Ordinal);
 
     internal static void RecoverJobs(MemoryDb db)
     {
         var database = JobDatabase(db);
-        foreach (var row in db.Query("SELECT key, content FROM entries WHERE key GLOB '_context/shell-job/*'"))
+        foreach (var row in db.Query("""
+            SELECT key,content,CASE WHEN json_valid(content) THEN json_type(content, '$.asset_url') END AS asset_type
+              FROM entries WHERE key GLOB '_context/shell-job/*'
+                AND CASE WHEN json_valid(content) THEN
+                    json_extract(content, '$.status') = 'running' OR json_type(content, '$.asset_url') = 'text' END
+            """))
         {
             var key = row["key"];
-            if (Jobs.ContainsKey((database, key))) continue;
-            var status = JsonValues.ParseObject(db.Get(key) ?? "{}");
-            if (status.GetString("status") != "running") continue;
-            MarkInterrupted(db, key, status);
+            var content = row["content"];
+            var status = ReadShellRecord(content);
+            if (status is null) continue;
+            if (row["asset_type"] == "text") MigrateShellAddress(db, key, content, status);
+            if (status.GetString("status") == "running" && !Jobs.ContainsKey((database, key)))
+                MarkInterrupted(db, key, status);
         }
+    }
+
+    private static void MigrateShellAddress(MemoryDb db, string key, string original, JsonObject status)
+    {
+        db.Atomic(() =>
+        {
+            if (db.Get(key) != original) return;
+            var date = DateTimeOffset.UtcNow.ToString("O");
+            db.Execute("INSERT OR IGNORE INTO entries(key, content, revision, updated_at) VALUES(?,?,1,?)",
+                JobRollbackPrefix + key[JobPrefix.Length..], original, date);
+            db.Execute("UPDATE entries SET content=?, revision=revision+1, updated_at=? WHERE key=?",
+                JsonValues.Serialize(status), date, key);
+        });
     }
 
     private static void MarkInterrupted(MemoryDb db, string key, JsonObject status)
     {
-        status["status"] = "failed";
+        status["status"] = "interrupted";
         status["error"] = "The shell job was interrupted before it finished.";
         ToolDiagnostics.AnnotateResult("shell", "container", status, SkillResult.Shell);
-        db.Write(key, JsonValues.Serialize(status), internalWrite: true);
-        AgentRun.QueueShellUpdate(db, key, status);
+        SaveShellResult(db, key, status);
+    }
+
+    private static (bool Saved, bool Notify) SaveShellResult(MemoryDb db, string key, JsonObject result)
+    {
+        var saved = false;
+        var notify = false;
+        db.Atomic(() =>
+        {
+            var old = db.Get(key);
+            if (old is null || JsonValues.ParseObject(old).GetString("status") != "running") return;
+            db.Execute("UPDATE entries SET content=?, revision=revision+1, updated_at=? WHERE key=?",
+                JsonValues.Serialize(result), DateTimeOffset.UtcNow.ToString("O"), key);
+            saved = true;
+            notify = AgentHookJournal.QueueShellFlows(db, key, result);
+        });
+        return (saved, notify);
     }
 
     private Task<JsonObject> Run(string command, int seconds, int memory,

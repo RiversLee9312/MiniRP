@@ -15,7 +15,7 @@ internal sealed class EngineCommand(JsonObject input)
 
     internal Lane DispatchLane(bool canReadBuiltInSettings) => Name switch
     {
-        "io_reply" or "agent_foreground" or "interaction_open" => Lane.Transport,
+        "io_reply" or "agent_foreground" => Lane.Transport,
         "copilot_input" or "copilot_history" or "answer_room_question" or "set_room_paused" or
             "retry_room_network" or "retry_copilot_readiness" or "room_reading_speed" => Lane.RoomControl,
         "cancel" or "steer" => Lane.Generation,

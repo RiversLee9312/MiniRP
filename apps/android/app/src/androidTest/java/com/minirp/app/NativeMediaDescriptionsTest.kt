@@ -94,7 +94,7 @@ class NativeMediaDescriptionsTest {
             }
             server.start(InetAddress.getByName("127.0.0.1"), 0)
             fun provider(model: String, modality: String) = JSONObject()
-                .put("url", server.url("/v1").toString()).put("model", model).put("input_modalities", JSONArray(listOf(modality)))
+                .put("url", providerEndpoint(server.url("/v1").toString())).put("model", model).put("input_modalities", JSONArray(listOf(modality)))
             val app = ApplicationProvider.getApplicationContext<Context>()
             val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

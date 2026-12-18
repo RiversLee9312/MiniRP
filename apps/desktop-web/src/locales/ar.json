@@ -1,6 +1,6 @@
 {
   "untitled_preset": "قالب بلا عنوان",
-  "branch_title": "فرع · %1$s",
+  "branch_title": "فرع من %1$s",
   "chat_search_failed": "تعذّر البحث في المحادثات.",
   "import_room": "استيراد محادثة",
   "import_room_detail": "يتضمن الأرشيف غرفة أو محادثة واحدة وبياناتها.",

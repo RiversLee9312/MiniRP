@@ -120,15 +120,15 @@ class CopilotWindowFlowTest {
                     val messages = body.getJSONArray("messages").toString()
                     fun post(text: String) = CodeModeFixture.delta("post-${calls.incrementAndGet()}", "exec",
                         JSONObject().put("code", """
-                            const db = await api.Library.openDB(await api.Storage.getLibrary("chats"));
-                            const tx = db.transaction("chats"); const chats = await tx.store.get("root");
-                            await tx.done; await db.close(); const id = chats.chats[0].id;
+                            await using db = await api.Library.read(await api.Storage.getLibrary("chats"));
+                            const chats = await db.get("chats", "root");
+                            await db.finish(); const id = chats.chats[0].id;
                             return await api.Communications.chatSend({chat:id, text:${JSONObject.quote(text)}});
                         """.trimIndent()))
                     val delta = when {
                         "updateCopilotStatus" in tools && posts.get() < rounds &&
                             (posts.get() == 0 || reply(posts.get()) in messages) -> post(turn(posts.incrementAndGet()))
-                        "chatSend" in tools && "updateCopilotStatus" !in tools && "world-state" !in CodeModeFixture.activeSkills(body) &&
+                        "chatSend" in tools && "updateCopilotStatus" !in tools && "WorldState" !in CodeModeFixture.activeSkills(body) &&
                             replies.get() < posts.get() && turn(posts.get()) in messages -> {
                             val index = replies.incrementAndGet()
                             if (index % 2 == 0) post(reply(index)) else JSONObject().put("content", reply(index))
@@ -150,7 +150,7 @@ class CopilotWindowFlowTest {
                 })
                 runBlocking {
                     preferences.save(JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
-                        .put("protocol", "openai").put("url", server.url("/v1").toString())),
+                        .put("protocol", "openai").put("url", providerEndpoint(server.url("/v1").toString()))),
                         JSONObject().put("preset", preset).put("preset_home_hint_seen", true)
                             .put("preset_chat_hint_seen", true).put("reading_speed", 80))
                 }
@@ -435,7 +435,7 @@ class CopilotWindowFlowTest {
                                         JSONObject().put("barrierId", barrier))))
                             }
                         }
-                        "world-state" in CodeModeFixture.activeSkills(JSONObject(text)) && "askQuestion" in names -> when {
+                        "WorldState" in CodeModeFixture.activeSkills(JSONObject(text)) && "askQuestion" in names -> when {
                             "The player answered your story question." in text -> {
                                 check(gmOption in text && "route-notes.txt" in text)
                                 gmAnswered.countDown()
@@ -506,7 +506,7 @@ class CopilotWindowFlowTest {
             val preferences = Preferences(PreferenceDataStoreFactory.create(scope = scope) { directory.resolve("copilot.preferences_pb") })
             runBlocking {
                 preferences.save(JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
-                    .put("protocol", "responses").put("url", server.url("/v1").toString())),
+                    .put("protocol", "responses").put("url", providerEndpoint(server.url("/v1").toString()))),
                     JSONObject().put("preset", preset).put("preset_home_hint_seen", true).put("preset_chat_hint_seen", true)
                         .put("professional_mode", true).put("reading_speed", frameSpeed ?: 80))
             }

@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Forhåndsinnstilling uten navn",
-  "branch_title": "Gren · %1$s",
+  "branch_title": "Gren av %1$s",
   "chat_search_failed": "Kunne ikke søke i samtalene.",
   "import_room": "Importer samtale",
   "import_room_detail": "Et samtalearkiv inneholder ett rom eller én samtale og tilhørende data.",

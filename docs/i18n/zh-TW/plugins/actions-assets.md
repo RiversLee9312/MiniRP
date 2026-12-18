@@ -19,11 +19,11 @@
 以服務的 ActionURL 取得 Stub，再從 Stub 的唯讀欄位讀取 Hook。Hook URL 用於識別訂閱目標。Harness 與內建外掛也遵守同一套註冊和繫結規則。接收方在 `actions.subscriptions` 中繫結自己宣告的具型別 Action。
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     refresh(): Promise<void>
-    readonly ready: AsyncIterable<number>
+    readonly ready: HookField<number>
 }
 const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-背景操作可以先返回已授權的輸出 Asset URL 和一個 `db_key`。透過 `running`、`failed`、`success` 表達操作狀態，完成寫入輸出後再更新狀態。智能體可以用 `api.Hooks.watch({key})` 訂閱該鍵，並用 `api.Library.openDB(info.stateLibrary)` 讀取目前狀態。外掛需要給智能體暴露自己的進度時，可在 Skill 的 `stateEntries` 宣告進度項，使其獲得可觀察的工作階段 DB 投影。
+A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
 
 <a id="topic-4"></a>
 
@@ -60,32 +60,49 @@ return {
 Asset URL 為 `minirp://assets/<packageName>/<id>`。清單中每項填寫 `id`、`type`、`mimeType` 和可選的 `accessibility`。
 
 - `type: "file"` 填寫 ZIP 內 `path`。宿主按已驗籤的條目讀取，不將 URL 當成檔案路徑。路徑只用 ASCII 字母、數字、點、連字元、下劃線和目錄分隔符 `/`，每一段均有內容。
-- `type: "dynamic"` 填寫本包 Actions `handler` URL。處理器收到 `asset.requested`，欄位為 `url`、`request`（讀取參數）、`sender`（呼叫包名或宿主的 `null`），以及附件預覽請求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相應 Promise。
+- `type: "dynamic"` 用 `handler: {handler: "name"}` 繫結本套件的處理器。處理器收到 `asset.requested`，欄位為 `url`、`request`（讀取參數）、`sender`（呼叫包名或宿主的 `null`），以及附件預覽請求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相應 Promise。
 - `private` 為預設，僅所有者外掛與宿主可存取。`protected` 要求有效 `groupId` 相同且經驗證的 X.509 憑證指紋相同。`public` 允許其他外掛讀取。相同套件名稱、憑證主體或公鑰不能取代指紋驗證。
 
 <a id="topic-5"></a>
 
 ### 監聽 Asset 變更
 
-在 Asset 宣告中設定 `listenable: true`，並將 `changeEvent` 指向本包 `actions.events` 已宣告的 Event URL。每個 Asset 使用獨立的變更事件源。監聽方在 `actions.subscriptions` 將該 URL 繫結到本包 Skill 宣告的型別化 Action。所有者也可以用同樣的方式訂閱。
+在 Asset 宣告中設定 `listenable: true`，讓 `changeEvent` 指向本套件標準 Skill 匯出的 HookURL。每個 Asset 使用獨立的變更 Hook。訂閱方在 `actions.subscriptions` 中將它綁定到本套件 Skill 中傳回 `Promise<void>` 的 Action。
 
 ```json
 {
   "actions": {
-    "events": ["notes-changed"],
     "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
-    "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": {
-        "service": "minirp://actions/com.example.notes/notes",
-        "method": "refresh"
-      }
-    }
+    "subscriptions": [{
+      "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
+      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+    }]
   },
+  "skills": [{
+    "name": "Notes",
+    "description": "Watch note changes.",
+    "access": {"plugins": ["same-signer"]},
+    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
+    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
+  }],
   "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "mimeType": "application/vnd.sqlite3", "accessibility": "public"
+  }, {
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
+    "changeEvent": { "type": "hook", "href": "minirp://hooks/com.example.notes/notes-changed" }
   }]
+}
+```
+
+```ts
+interface Notes {
+    /** This Asset's committed revision changed. */
+    readonly notesChanged: HookField<AssetChangedEvent>;
+    /** Refresh the local notes view. */
+    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
+        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
 }
 ```
 
@@ -97,10 +114,10 @@ Action 收到 `url`、`source`、`sender`、`assets.asset` 及 `reason`。寫入
 
 ### 釋出並讀取一份動態文字
 
-把範例裡的 `com.example.notes` 換成清單裡的 `packageName`。在 `actions.handlers` 宣告 `"summary": "summary"`，再新增這項 `assets` 宣告。
+把範例裡的 `com.example.notes` 換成清單裡的 `packageName`。在 `actions.handlers` 宣告 `"summary": "summary"`，再新增這項 `Assets` 宣告。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler": {"handler":"summary"}}
 ```
 
 在入口登記處理器。宿主將 `api` 作為處理器的第二個參數傳入。輔助模組可把 `api` 作為參數接收。
@@ -113,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-釋出後，負責該專案的 PluginAgent 啟用 `assets`，用 `api.Ripgrep.search` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。專案自檢入口只開放本專案已安裝的公開資源。
+釋出後，負責該專案的 PluginAgent 啟用 `Assets`，用 `api.Ripgrep.search` 開啟 `minirp://assets/com.example.notes/summary` 並匹配 `Ready`。讀取會執行目前預設中已安裝的資源處理器。專案自檢入口只開放本專案已安裝的公開資源。
 
 | API | 參數與結果 |
 | --- | --- |
@@ -123,19 +140,19 @@ globalThis.handlers = {
 
 智能體可把已獲授權的 Asset URL 傳給技能工具。對於這種呼叫，`api.Assets.open` 和 `api.Assets.read` 可開啟本次參數中傳入的資源，包括工作區附件和來自其他工具的資源。宿主在開啟時複查原始授權。智能體工具傳遞方式見 [技能文件](skills-settings.md)。
 
-智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 和 `@OpenUrl` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
+智能體可在 Markdown 回答裡連結到已獲授權的 Asset，點選後開啟系統儲存視窗。OpenUI 的 `Link` 支援相同的下載方式，`Image` 可以載入 PNG、JPEG、GIF、WebP、AVIF 等柵格圖片。讀取範圍限定在對應的回覆或卡片。會話自建檔案和已分享的檔案版本隨 Room 或存檔匯出。
 
-`search` 和 `search-full` 為抓取頁和搜尋條目提供私有 Asset URL。頁正文是 Markdown，條目是 JSON，兩者都能透過 `assets` 檢視和編輯。目前會話透過工具結果獲得授權，分支從其快照解析對應的版本。暫存候選只在研究輪次可用，快取後的資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
+`search` 和 `SearchFull` 為抓取頁和搜尋條目提供私有 Asset URL。頁正文是 Markdown，條目是 JSON，兩者都能透過 `Assets` 檢視和編輯。目前會話透過工具結果獲得授權，分支從其快照解析對應的版本。暫存候選只在研究輪次可用，快取後的資源隨 Room 或預設存檔匯出。宿主按內容雜湊儲存正文，並在匯入時驗證。
 
 <a id="topic-7"></a>
 
 ## 預設聊天背景
 
-在預設所屬的簽名外掛中宣告圖片、GIF 或短影片 Asset。外掛清單的 `presetId` 必須與預設 UUID 一致，外掛作用域也須覆蓋該預設。預設智能體使用 `preset-editing` 中的 `catalog.library` 查詢資源，再用 `appearance.background_url` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。影片按靜音迴圈播放。
+在預設所屬的簽名外掛中宣告圖片、GIF 或短影片 Asset。外掛清單的 `presetId` 必須與預設 UUID 一致，外掛作用域也須覆蓋該預設。預設智能體使用 `PresetEditing` 中的 `catalog.library` 查詢資源，再用 `appearance.background_url` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。影片按靜音迴圈播放。
 
 預設儲存在 `appearance` 中。`background_url` 是已宣告的 Asset URL，`background_blur` 預設開啟，`theme_color` 可用 `#RRGGBB` 覆蓋從背景提取的主題色。動圖和影片使用預覽影格取色，播放時主題色保持穩定。`background_url` 或 `theme_color` 傳空字串可清除對應設定。Android 12 及以上支援背景模糊。聊天頁還會按淺色或深色模式調整背景明暗。背景資源也會隨其所屬外掛一起匯出。
 
-**HEIF → JPEG** 僅適用於新建且只有背景的草稿。啟用 FFmpeg、plugin-dev、library、assets，填入附件的實際 AssetURL。先偵錯，獲授權後再發佈，核對預設目錄中的安裝網址。
+**HEIF → JPEG** 僅適用於新建且只有背景的草稿。啟用 FFmpeg、PluginDev、Library 和 Assets，填入附件的實際 AssetURL。先偵錯，獲授權後再發佈，核對預設目錄中的安裝網址。
 
 ```js
 async function installBackgroundFile(src) {
@@ -145,22 +162,21 @@ async function installBackgroundFile(src) {
   const dst = await fs.open(file, ["read","write"])
   try {
     const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
-      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+      args:["-nostdin","-y","-v","error","-i",src.href,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
     if (r.exitCode !== 0) throw new Error(r.stderr)
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    const db = await api.Library.openDB(url)
-    try {
-      const m = await db.get("manifest","root")
-      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
-      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-      await db.put("manifest",m,"root")
-      return "minirp://assets/" + m.packageName + "/" + asset.id
-    } finally { await db.close() }
+    await using db = await api.Library.transform(url)
+    const m = await db.get("manifest","root")
+    const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+    m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+    await db.put("manifest",m,"root")
+    await db.finish()
+    return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
 }
-return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_ASSET_URL"})
 ```
 
 同一背景可在主 Asset 上加 `backgroundVariants`，用 `square`、`landscape` 和 `portrait` 指向同一外掛內的 Asset ID。三個畫幅可按需填寫。應用根據可用顯示區域切換畫幅，寬高相近時選方形。匹配項缺失時使用主 Asset。`catalog.library` 在主 Asset 下的 `variants` 欄位中列出畫幅 URL。`background_url` 始終儲存主 Asset URL，引用的畫幅檔案隨外掛一起打包。
@@ -215,6 +231,10 @@ Picker 返回 `{files:[{id,name,mime}]}`。使用者取消時 `files` 為空。�
 
 簽名外掛可宣告公開 Library 與條目。`access.read` 和 `access.write` 按 Agent 角色授權；`"*"` 代表所有角色，空清單拒絕所有角色。省略讀取權限即允許讀取，省略寫入權限即唯讀。寫入還要求外掛在目前預設中啟用，且 Asset 宣告 `"writable": true`。使用 `api.Storage.getLibrary("catalog")` 尋找已授權條目。
 
+公開知識目錄 `getLibrary("catalog")` 的 `entries` 倉庫使用 AssetURL 物件作為鍵，每筆記錄包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。將條目的 `assetUrl` 物件直接用於讀取、搜尋或已授權的編輯；`library` 指向所屬 Library 的索引 Asset。
+
 Research cache 沿用搜尋工作階段原有的 Room 或預設範圍。透過 `api.Storage.getLibrary("research")` 開啟 Library，將搜尋結果存入 `queries`，網頁存入 `pages`。
 
-以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。透過 `api.Communications.chatSend` 發布聊天訊息。兩者的 `attachments` 皆接受已授權的 Asset URL 陣列，並授予收件者讀取權。
+以子代理 ID 作為 `to`，透過 `api.Communications.sendMessage` 傳送後續指示。使用目前獲准的 `chatSend` 發布聊天訊息。 `chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
+
+舊 Room 封存檔中的字串 `asset_urls` 由遷移層轉換，公開訊息 API 的附件參數採用 AssetURL 物件。

@@ -13,6 +13,8 @@ internal sealed class AssetCodecs(string directory, HostPort port) : IDisposable
     private static async Task<JsonObject> WithText(PluginRuntime.AssetContent asset, JsonObject args,
         Func<TextReader, JsonObject, CancellationToken, Task<JsonObject>> read, CancellationToken ct)
     {
+        if (asset.IsLibrary)
+            throw new ArgumentException("Use Library.read(url) to read the records of this Library Asset.");
         if (asset.Text.Length > 0 && !args.ContainsKey("encoding"))
         {
             using var text = new StringReader(asset.Text);

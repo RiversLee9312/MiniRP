@@ -74,7 +74,7 @@ internal static class BuiltInToolCards
                         if (rows.Count < 16 && Labels.Value.ContainsKey(key)) AddField(rows, tool, locale, key, value);
                     if (tool == "activateSkill" && fields["skills"] is JsonArray skills)
                         AddField(rows, tool, locale, "items", new JsonArray(skills.OfType<JsonObject>().Select(skill =>
-                            (JsonNode?)JsonValue.Create(skill.GetString("display_name", skill.GetString("name")))).ToArray()));
+                            (JsonNode?)JsonValue.Create(skill.GetString("displayName", skill.GetString("display_name", skill.GetString("name"))))).ToArray()));
                     if (tool is "plugin_file_close" or "close" && fields["closed"] is JsonArray files)
                         AddField(rows, tool, locale, "files", files);
                     if (tool == "inspect_preset")
@@ -131,7 +131,8 @@ internal static class BuiltInToolCards
         if (value is JsonArray list)
         {
             if (tool == "activateSkill" && key == "names")
-                return WithOverflow(list.Take(16).Select(item => AgentLanguage.SkillName(JsonValues.GetText(item),
+                return WithOverflow(list.Take(16).Select(item => AgentLanguage.SkillName(
+                    item is JsonObject ? item.GetString("href").Split('/')[^1] : JsonValues.GetText(item),
                     locale ?? AgentLanguage.Default)), list.Count - 16, locale);
             var names = list.Take(16).Where(item => item is not null).Select(item => Item(item!, locale))
                 .Where(text => text.Length > 0);
@@ -164,9 +165,13 @@ internal static class BuiltInToolCards
     private static string Item(JsonNode value, string? locale)
     {
         if (value is not JsonObject node) return value is JsonValue ? Limit(JsonValues.GetText(value), 400) : "";
+        if (node is { Count: 2 } && node.GetString("type") is "asset" or "path" or "container" or "web" or "skill" or "hook" or "action" &&
+            node["href"] is JsonValue address && address.TryGetValue<string>(out var href))
+            return Limit(href, 400);
         var label = new[] { "title", "name", "key", "path", "id", "label" }.Select(field => node.GetString(field))
             .FirstOrDefault(text => text.Length > 0) ?? "";
-        var detail = new[] { "snippet", "excerpt", "url", "asset_url", "content", "text" }.Select(field => node.GetString(field))
+        var detail = new[] { "snippet", "excerpt", "url", "asset_url", "assetUrl", "content", "text" }.Select(field =>
+                node[field] is JsonObject valueObject ? Item(valueObject, locale) : node.GetString(field))
             .FirstOrDefault(text => text.Length > 0) ?? "";
         if (label.Length > 0 || detail.Length > 0)
             return string.Join(" · ", new[] { Limit(label, 160), Limit(detail, 240) }.Where(text => text.Length > 0));

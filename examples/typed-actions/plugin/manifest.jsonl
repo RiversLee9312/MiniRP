@@ -9,9 +9,9 @@
 {"path":["actions"],"value":{"services":{"reports":{"interface":"Reports","source":"index.mts"}}}}
 {"path":["skills"],"value":[]}
 {"path":["skills",0],"value":{}}
-{"path":["skills",0,"name"],"value":"reports"}
+{"path":["skills",0,"name"],"value":"Reports"}
 {"path":["skills",0,"description"],"value":"Save a report in the plugin's private library."}
-{"path":["skills",0,"service"],"value":"minirp://actions/example.typed/reports"}
-{"path":["skills",0,"documentation"],"value":"minirp://assets/example.typed/guide"}
+{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/example.typed/reports"}}
+{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/example.typed/guide"}}
 {"path":["skills",0,"access"],"value":{"agents":["chat"],"plugins":["same-signer"]}}
 {"path":["assets"],"value":[{"id":"guide","type":"file","path":"guide.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}]}

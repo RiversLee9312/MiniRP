@@ -4,14 +4,13 @@
 
 假设委派要求是「让角色能报告值班状态」。先验证一次调用，例如提交带空格的「 已交班 」后，得到「已交班」。围绕这一次操作查文档、改源码和测试。遇到字段或行为不确定，先查一段原文，再用一个输入试出来。
 
-1. **确认能力。** 在 Agent 的 `exec` 中执行 `return (await api.Skills.list()).map(({name,active}) => ({name,active}))`。检查 `plugin-dev`、`assets`、`library`，用独立模型工具 `activateSkill` 一次补齐未激活项，例如 `{"names":["plugin-dev","assets"]}`。缺少 `plugin-dev` 时，检查是否由原 PluginAgent 接手已分配的项目。
+1. **确认能力。** 在 Agent 的 `exec` 中执行 `return (await api.Skills.list()).map(({name,active}) => ({name,active}))`。检查 `PluginDev`、`Assets`、`Library`，用独立模型工具 `activateSkill` 一次补齐未激活项，例如 `{"names":[{"type":"skill","href":"minirp://skills/minirp.base/PluginDev"}]}`。缺少 `PluginDev` 时，检查是否由原 PluginAgent 接手已分配的项目。
 2. **打开手册和草稿。** 下一次 `exec` 运行以下代码。只返回主题标题、文件名和身份字段。之后可复用 `readTopic` 和 `withDraft`，每次按需打开并关闭句柄。
 
    ```js
    const readTopic = async key => {
-     const db = await api.Library.openDB(await api.Storage.getLibrary("manual"))
-     try { return (await db.get("topics", key)).text }
-     finally { await db.close() }
+     await using db = await api.Library.read(await api.Storage.getLibrary("manual"))
+     return (await db.get("topics", key)).text
    }
    const project = await api.Storage.getContainer("pluginDraft")
    const fs = api.ContainerFS
@@ -22,11 +21,9 @@
      finally { await fs.close(url) }
    }
    const identity = await withDraft("manifest.library", ["read"], async url => {
-     const db = await api.Library.openDB(url)
-     try {
-       const {id, packageName, presetId, entry} = await db.get("manifest", "root")
-       return {id, packageName, presetId, entry}
-     } finally { await db.close() }
+     await using db = await api.Library.read(url)
+     const {id, packageName, presetId, entry} = await db.get("manifest", "root")
+     return {id, packageName, presetId, entry}
    })
    const sections = (await readTopic("development")).split("\n").filter(s => s.startsWith("#"))
    return {identity, files: (await fs.entries(project)).map(f => f.name), sections}
@@ -53,15 +50,11 @@
 
    ```js
    return await withDraft("guide.library", ["read","write"], async url => {
-     const db = await api.Library.openDB(url, 1, {
-       async upgrade(db) { await db.createObjectStore("documentation") }
-     })
-     try {
-       await db.put("documentation", {
-         body:"用 report 提交一行值班状态。例如传入 {line:' 已交班 '}，收到 {line:'已交班'}。"
-       }, "root")
-       return await db.get("documentation", "root")
-     } finally { await db.close() }
+     await using edit = await api.Library.transform(url)
+     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
+     await edit.put("documentation", {body:"用 report 提交一行值班状态。"}, "root")
+     await edit.finish()
+     return {saved:true}
    }, true)
    ```
 
@@ -74,15 +67,15 @@
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name":"duty", "description":"提交值班状态。",
-       "service":"minirp://actions/example.duty/reports",
-       "documentation":"minirp://assets/example.duty/guide",
+       "name":"Reports", "description":"提交值班状态。",
+       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
+       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
        "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **检查和验证。** 确认草稿的所有文件句柄已关闭。调用 `await (await api.Skills.open("plugin-dev")).pluginDebug({})` 验证编译、清单、文档和入口加载。部署后从获得授权的插件调用 `const actions = await api.Skills.open<Reports>("minirp://skills/example.duty/duty")`，用返回的 `actions.report` 分别提交正常和空白输入。再用另一个受信组的插件确认该 Skill 不可见、调用被拒绝。另测同组不同证书的安装应被拒绝。参见[打包和部署](packaging.md)。
+6. **检查和验证。** 确认草稿的所有文件句柄已关闭。调用 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 验证编译、清单、文档和入口加载。部署后从获得授权的插件调用 `const actions = await api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })`，用返回的 `actions.report` 分别提交正常和空白输入。再用另一个受信组的插件确认该 Skill 不可见、调用被拒绝。另测同组不同证书的安装应被拒绝。参见[打包和部署](packaging.md)。
 
 ## 按任务读内置文档
 
@@ -103,29 +96,26 @@
 
 ## 在预设中委派插件开发
 
-在预设对话里，PresetAgent 用 `subagents` 的 `subagentSpawn` 创建子代理。必填的 `template` 是 SQLite Library 模板的 Asset URL。内置 Agent 也由相同的模板记录构造。角色决定可用权限，名称与指令不能扩大权限。Copilot 使用独立的 `copilot` 角色。插件在清单的 `agentTemplates` 数组列出本包公开的 `application/vnd.sqlite3` Assets，模板包含 `role`、`name` 和 `instructions`。内置插件开发模板是 `minirp://assets/minirp.base/agent-plugin`。 (`*.library`, `store = "template"`, `key = "root"`)
+在预设对话里，PresetAgent 用 `Subagents` 的 `subagentSpawn` 创建子代理。必填的 `template` 是 SQLite Library 模板的 Asset URL。内置 Agent 也由相同的模板记录构造。角色决定可用权限，名称与指令不能扩大权限。Copilot 使用独立的 `copilot` 角色。插件在清单的 `agentTemplates` 数组列出本包公开的 `application/vnd.sqlite3` Assets，模板包含 `role`、`name` 和 `instructions`。内置插件开发模板是 `minirp://assets/minirp.base/agent-plugin`。 (`*.library`, `store = "template"`, `key = "root"`)
 
 每个需要时间的操作都必须提供等待最终结果的 Promise。默认在完成时兑现，失败或取消时拒绝。后台操作若先返回回执，必须同时提供凭任务 ID 等待结果的方法，说明如何取消、重复等待和处理已结束的任务。进度 Hook 只用于展示进度。不要让 Agent 反复查询状态。
 
-在同一次 `exec` 中用 `return await` 等到结果。独立任务可用 `Promise.all` 并行等待。预设 Agent 激活 `subagents` 后，可用启动回执中的 `id` 和 `run` 等待指定任务。检查返回的 `status` 和 `result`，无需轮询列表。
-
-`subagentSpawn` 返回 `run`。从 `workers.runUpdates` 取得只读 Hook 字段，以 `api.Hooks.stateFlow` 收集状态、普通消息和终态报告，并按 `run` 匹配。这次执行只需读取快照时，调用 `workers.runUpdates.current()`。
+在同一次 `exec` 中等待 Promise。独立任务可用 `Promise.all` 并行。激活 `Subagents` 后，用 `subagentSpawn` 的 `run` 收集 `watchRun({run})`。Flow 回放已有终态，发出终态报告后结束。退出读取仅释放读者，取消工作用 `cancelRun({run})`。普通消息仍可单独送达。宿主支持在同一会话重开后回放终态。
 
 ```js
-const workers = await api.Skills.open("subagents")
+const workers = await api.Skills.open("Subagents")
 const { run } = await workers.subagentSpawn({
-  template: "minirp://assets/minirp.base/agent-plugin",
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
-  const update = updates.find(item => item.run === run && item.status !== "running")
-  if (update) return update
+for await (const update of workers.watchRun({run})) {
+  if (update.status !== "running") return update
 }
 ```
 
-PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。编辑 `templates/<role>.library` 中的 `template/root` 时，宿主在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `library` 的 `api.Storage.getLibrary("manual")` 阅读同一本文档。子代理完成后，报告送达父代理的 Inbox。
+PresetAgent 通过 `api.Storage.getContainer("preset")` 获取预设容器。读 `catalog.library` 的 `catalog/root` 查看可用模板，把所选 URL 写入 `preset.library` 的 `preset/root` 记录中对应的 `agentTemplates[role]`。编辑 `templates/<role>.library` 中的 `template/root` 时，宿主在当前预设保存副本。PresetAgent 和 PluginAgent 都通过 `Library` 的 `api.Storage.getLibrary("manual")` 阅读同一本文档。父代理可用 `api.Communications.subscribeFlow({flow: workers.watchRun({run})})` 将终态报告送入自己的 Inbox。
 
-使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用 `api.Communications.chatSend` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
+使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用当前获准的 `chatSend` 发布聊天消息。 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
 
 添加新文件时可直接在草稿容器中创建。以下 `exec` 示例创建一个新模块，只适用于确认尚不存在的路径。已有源码优先用 `api.Ripgrep.search` 定位，再用 `api.Ripgrep.replace` 小范围修改。
 
@@ -139,7 +129,7 @@ return await withDraft("format.ts", ["read","write"], async url => {
 
 `getFile` 返回 PathURL，`open` 返回 AssetURL。写入完成后关闭 AssetURL。删除草稿文件时把 PathURL 传给 `api.ContainerFS.remove`。
 
-同一预设中的 PresetAgent 和 PluginAgent 可以传递 Asset URL，共用容器 `/workspace`。PresetAgent 可只读查看收到的草稿 Asset，按实际使用结果提出修改。由原 PluginAgent 更新项目关联的源文件并复测。PluginAgent 可用宿主 `Curl` 技能将下载保存为 Asset，也可通过 `search` 技能调用 `search` 和 `openUrl`，使用应用配置的搜索、抓取服务和本地浏览器回退。
+同一预设中的 PresetAgent 和 PluginAgent 可以传递 Asset URL，共用容器 `/workspace`。PresetAgent 可只读查看收到的草稿 Asset，按实际使用结果提出修改。由原 PluginAgent 更新项目关联的源文件并复测。PluginAgent 可用宿主 `Curl` 技能将下载保存为 Asset，也可通过 `SearchFull` 的 `realSearch` 和 `openUrl`，使用应用配置的搜索、抓取服务和本地浏览器回退。
 
 首次部署的作用域仅包含当前预设，更新会沿用已配置的作用域。委派要求卸载时，`pluginUninstall` 移除安装的插件，项目草稿仍可编辑。
 

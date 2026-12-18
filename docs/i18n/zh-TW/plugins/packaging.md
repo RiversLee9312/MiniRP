@@ -46,7 +46,9 @@
 
 ## 除錯與釋出
 
-PluginAgent 啟用 `plugin-dev` 後，用 `await (await api.Skills.open("plugin-dev")).pluginDebug({})` 簽名、驗證並載入草稿。 測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[第一次接手草稿](getting-started.md#topic-2)。
+PluginAgent 啟用 `PluginDev` 後，用 `await (await api.Skills.open("PluginDev")).pluginDebug({})` 簽名、驗證並載入草稿。 測試內部處理函式時，將草稿宣告的 Hook URL 指定為 `handler`，在 `event` 中加入處理函式所需欄位。事件名稱預設為 `actions.invoke`。`result` 是直接呼叫處理函式的結果。驗證服務 API 時，從已授權的外掛呼叫其 Stub，或以角色相符的 Agent 啟用 Skill 後在 Code Mode 呼叫。參閱[第一次接手草稿](getting-started.md#topic-2)。
+
+除錯呼叫的 `handler` 須為此套件已宣告處理函式的 HookURL。使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，換成實際套件名稱與處理函式 ID，或使用已取得的同一個 HookURL 物件。主機會將除錯事件的 `event.url` 設為 HookURL 物件。
 
 普通草稿除錯提供 `preset` 和本次呼叫的 `session`。它可以存取隔離的設定、資料庫和本專案的資源、Actions。涉及 `chat` 或 `room` 狀態的卡片，可在一次 `api.OpenUI.preview` 呼叫裡用 `handler` 寫入初始資料再渲染。需要真實網路、檔案選擇器、模型、Harness 或另一個外掛配合的部分，留到安裝後從對應入口驗證。
 

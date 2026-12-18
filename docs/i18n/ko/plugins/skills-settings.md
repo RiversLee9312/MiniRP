@@ -32,23 +32,22 @@ Harness와 내장 플러그인도 소유 Skill에 공개 Action과 Hook을 등�
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-Agent의 Code Mode에서 `{"names":["minirp://skills/example.reports/reports"]}`를 인수로 `activateSkill`을 호출합니다. 다음 `exec`에서 필요한 항목을 읽으세요.
+Agent의 Code Mode에서 `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}`를 인수로 `activateSkill`을 호출합니다. 다음 `exec`에서 필요한 항목을 읽으세요.
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android와 데스크톱은 HarnessCore에 내장된 같은 `minirp.base` 설정 
 | `boolean` | `default`는 불리언이며 스위치를 표시합니다. |
 | `choice` | `options:[{value,title}]`, 1~20개 항목. `default`로 기본 선택값을 지정할 수 있습니다. |
 | `text` | `default`는 문자열이며 `multiline:true`로 여러 줄 입력을 켭니다. 최대 16000자입니다. |
-| `link` | `url`은 플러그인이 선언한 설정 상호 작용 핸들러를 가리킵니다. 클릭하면 클라이언트가 상호 작용을 제출합니다. |
+| `link` | `url: {handler:"open-report"}`는 패키지의 `actions.handlers`에 등록한 핸들러를 연결합니다. 클릭하면 클라이언트가 플러그인 ID와 설정 `key`를 보내고 호스트가 권한을 확인한 후 콜백을 호출합니다. |
 | `markdown` | `content`에 MIME 타입이 `text/markdown` 인 Asset ID를 지정하거나 `markdown`에 인라인 텍스트를 지정합니다. Android의 페이지 로드 한도는 256 KiB입니다. |
-| `openui` | `assetUrl`는 자기 패키지가 선언한 `text/plain` Asset을 가리킵니다. 호스트는 정적 또는 동적 리소스를 읽고 목록 안에 OpenUI를 렌더링합니다. 매니페스트에는 리소스 주소만 저장합니다. |
+| `openui` | `assetUrl`은 이 패키지에서 선언한 `text/plain` Asset의 AssetURL 객체입니다. 호스트가 정적 또는 동적 리소스를 읽고 목록 안에 OpenUI를 표시합니다. |
+
+서드파티 설정의 콜백 연결은 패키지 내부에 유지되며 클라이언트에는 상호 작용에 필요한 식별자만 전달됩니다. 호스트는 내장 설정 링크를 HookURL로 제공합니다. 패키저는 마이그레이션 중 이전 문자열 `icon`과 `assetUrl` 및 이전 링크를 읽고 새 서명 매니페스트에는 현재 형식으로 기록합니다.
 
 각 노드의 `key`는 패키지 전체에서 고유해야 하며 Markdown 외에는 `title`를 지정합니다. [매니페스트 현지화](runtime.md#topic-6)로 제목, 설명, 인라인 Markdown, 선택지 제목을 번역합니다. 기존 `titles` 언어 매핑도 사용할 수 있습니다. 그룹당 최대 50개 항목, 중첩 최대 5단계입니다. 호스트 내부 설정 바인딩은 내장 플러그인만 쓸 수 있습니다.
 
-Android는 선택 필드 `icon`로 설정 아이콘을 표시합니다(예: `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`). URL은 자기 패키지의 `assets`에 선언한 PNG, JPEG, WebP를 가리키며 비공개 Asset도 허용합니다. 정적 및 동적 Asset은 모두 호스트의 Asset 스트림과 프리셋 범위 검증을 거치며 Android는 최대 256 KiB까지 읽습니다.
+Android는 선택 필드 `icon`로 설정 아이콘을 표시합니다(예: `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`). URL은 자기 패키지의 `Assets`에 선언한 PNG, JPEG, WebP를 가리키며 비공개 Asset도 허용합니다. 정적 및 동적 Asset은 모두 호스트의 Asset 스트림과 프리셋 범위 검증을 거치며 Android는 최대 256 KiB까지 읽습니다.
 
 OpenUI 설정 항목은 Asset의 프리셋 범위와 가시성을 따릅니다. 호스트는 앱 플랫폼과 버전을 표시하도록 카드에 문자열 상태 `$appPlatform` 및 `$appVersion`를 제공합니다.

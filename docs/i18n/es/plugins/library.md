@@ -1,8 +1,12 @@
 # Libraries y archivos de contenedor
 
-Cada Library es un archivo SQLite independiente. Los documentos y plantillas de los paquetes firmados usan `application/vnd.sqlite3`. Un plugin puede pasar un AssetURL con permiso de lectura a `api.Library.openDB(url)` para abrir una instantánea de solo lectura. Las plantillas del paquete se guardan en el registro `root` del almacén `template`. Tras leer, llama a `await db.close()`. Las actualizaciones de versión y las transacciones de escritura requieren un archivo abierto con permiso de escritura.
+`api.Storage.listLibraries()` enumera bibliotecas disponibles y consultas parametrizadas. Pasa el `kind` y el `scope` correspondientes a `getLibrary` para obtener su AssetURL. Si el proveedor permite observar cambios, `Library.watch(url)` los emite después de confirmar. Vuelve a leer con `read`. Un Flow restaurable puede llegar a la bandeja con `Communications.subscribeFlow({flow})`.
 
-El ejemplo guarda un registro en el directorio privado del plugin. Los almacenes de objetos y los índices solo se crean o eliminan durante una actualización de versión mediante `upgrade`. `db.transaction` devuelve la transacción de forma síncrona; espera a `tx.done` después de las operaciones para confirmar la confirmación automática. Llama a `tx.abort()` para revertirla explícitamente.
+Usa `await using` para cerrar un ámbito de Library. Llama a `api.Library.read(url)` para leer o a `api.Library.transform(url)` para editar. Confirma los cambios con `await db.finish()`. Salir sin confirmar revierte la edición. Obtén la URL con `api.Storage.getLibrary(kind, scope)` o desde una referencia de documentación. El host vuelve a comprobar el acceso al usarla.
+
+En el manual, el registro `root` del almacén `index` enumera `key`, `title`, `sections` y `assetUrl: AssetURL` de cada tema. El almacén `topics` usa claves de texto para los temas y contiene `text` y `assetUrl: AssetURL`.
+
+El catálogo público de conocimiento de `getLibrary("catalog")` usa objetos AssetURL como claves del almacén `entries`. Cada registro contiene `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description` y `writable`. Pasa directamente el objeto `assetUrl` de la entrada para leer, buscar o editar contenido autorizado. El campo `library` identifica el Asset de índice de la Library que contiene la entrada.
 
 ```ts
 async function remember(api: MiniRPApi) {
@@ -10,20 +14,15 @@ async function remember(api: MiniRPApi) {
     const file = await api.ContainerFS.getFile(root, "notes.library", { create: true })
     const asset = await api.ContainerFS.open(file, ["read", "write"])
     try {
-        const db = await api.Library.openDB(asset, 1, {
-            async upgrade(tx) {
-                const store = await tx.createObjectStore("notes", { keyPath: "id" })
-                await store.createIndex("title", "title", { unique: true })
-            }
-        })
-        try {
-            const tx = db.transaction("notes", "readwrite")
-            const notes = tx.store
-            await notes.put({ id: "today", title: "Cielo nocturno", body: "La primera estrella" })
-            const results = await notes.search("primera")
-            await tx.done
-            return results
-        } finally { await db.close() }
+        await using edit = await api.Library.transform(asset)
+        if (edit.version === 0) {
+            const schema = await edit.upgrade(1)
+            await schema.createStore("notes", { keyPath: "id" })
+            await schema.createIndex("notes", "title", "title", { unique: true })
+        }
+        const notes = edit.store("notes")
+        await notes.put({ id: "today", title: "Night sky", body: "The first star" })
+        await edit.finish()
     } finally { await api.ContainerFS.close(asset) }
 }
 ```
@@ -34,7 +33,27 @@ async function remember(api: MiniRPApi) {
 - `api.Assets.open` proporciona un flujo de bytes. `api.Assets.write` acepta Blob, ArrayBuffer, Uint8Array o un flujo de bytes y reemplaza el archivo de forma atómica al terminar. Evita escribir directamente en el archivo mientras esté abierta la base de datos.
 - Para compartir un recurso con otro plugin, usa la URL que devuelve `api.Assets.grant(asset, packageName, ["read"])`. La concesión solo es válida en el preajuste en que se emitió. En cada acceso se verifica la identidad de firma, el estado de activación y el ámbito de preajuste del propietario original, los intermediarios y el destinatario. Para volver a delegar el acceso, necesitas `ownership` y cada permiso que concedas. Revocar una concesión también revoca las derivadas. Cierra el acceso de escritura antes de avisar al destinatario.
 - `store.iterate(range, direction)` devuelve un iterador asíncrono. Los índices admiten `unique` y `multiEntry`. FTS5 indexa automáticamente los campos de cadena. Las consultas de menos de tres caracteres usan coincidencia de texto corto. Declara `dimensions` explícitamente para un índice vectorial y usa `index.nearest(vector, limit)` para la búsqueda exacta por coseno.
+- `LibraryKey` admite cadenas, números, objetos estándar `TypedURL<URLType>` y claves compuestas en arrays, como `["entry", assetUrl]`. La lectura, escritura, los límites del rango (`only`, `lower`, `upper`) y los cursores usan los mismos tipos de clave. Pasa las claves URL como objetos y reutiliza `key` y `primaryKey` del cursor en consultas posteriores. Cada Library puede restringir los tipos de clave.
 - Para borrar filas en una sola transacción de lectura y escritura, usa `for await (const row of store.iterate()) await store.delete(row.primaryKey)`. El cursor de índice continúa desde el par de claves de índice y primaria. Al borrar la fila actual no se omite la siguiente. Si cambias la clave de índice y la fila pasa a una posición aún no recorrida, puede volver a aparecer.
+
+## Suscribirse a cambios confirmados
+
+Los cambios en `memory` y en `history` de la sesión actual, cuando están autorizados, se guardan en la misma transacción que sus avisos en la bandeja de entrada. La suscripción puede despertar al agente y sigue entregando avisos al reabrir la misma sesión.
+
+```js
+const url = await api.Storage.getLibrary("memory")
+return await api.Communications.subscribeFlow({flow: api.Library.watch(url)})
+```
+
+Los avisos de la bandeja de entrada y las suscripciones de `api.Communications.inboxStatus()` describen un origen Library como `{type:"library", url:AssetURL}`. Si `source.type === "library"`, pasa `source.url` directamente a `api.Library.read`.
+
+Importar el historial no envía avisos retroactivos. Una respuesta del agente generada por un aviso de historial sigue disponible en el historial y en el Flow en directo. La misma suscripción no recibe otro aviso por esa respuesta, lo que evita un bucle de reactivación.
+
+`world`, `facts` y `research` del ámbito de sala observan la sala actual autorizada. `research` y `knowledge` del ámbito del preajuste observan recursos autorizados del preajuste actual. Las suscripciones se reanudan al reabrir la misma sesión y emiten `invalidate` tras confirmar un cambio pertinente. Los borradores de investigación no generan avisos hasta entrar en la caché. Cada origen de observación de sala o preajuste conserva sus últimas 64 revisiones de cambios para recuperar avisos pendientes. Usa `await using` con `Library.read` para leer los registros actuales tras un aviso.
+
+La Library `chats` también admite suscripciones persistentes con `Library.watch(url)`. Las vistas de directorio y gestión observan cambios en los chats y las membresías visibles para quien llama. Una vista `history` observa además el historial autorizado de un UUID de Chat específico. Incluso con `current:true`, la URL devuelta conserva el Chat elegido en ese momento. Los filtros `query`, `before` y `limit` solo afectan a la lectura. Los avisos comunican revisiones confirmadas de la proyección autorizada, respetando los chats privados de otras personas y los mensajes anteriores a la incorporación que no se podían leer. La pérdida de permisos, membresía o rol autorizado invalida la suscripción. Al volver a incorporarse se requiere una suscripción nueva. Una suscripción todavía autorizada recupera las revisiones al reabrir la misma sesión. Las ramas no heredan los registros de observación.
+
+Para otras proyecciones, consulta el modo `watch` de `Storage.listLibraries()`, las capacidades del proveedor y los permisos actuales. Las suscripciones a la bandeja de entrada requieren un origen restaurable.
 
 ## Incrustaciones de texto e índices vectoriales
 
@@ -42,18 +61,17 @@ En los ajustes de modelos, selecciona un proveedor compatible con OpenAI y un mo
 
 ```ts
 const vector = await api.Library.embed("Mareas del puerto")
-const tx = db.transaction("notes", "readonly")
-const results = await tx.store.index("similarity").nearest(vector, 5)
-await tx.done
+await using db = await api.Library.read(asset)
+return await db.store("notes").index("similarity").nearest(vector, 5)
 ```
 
-Crea el índice en una transacción de actualización con `store.createIndex("similarity", "vector", {dimensions: vector.length})` y escribe el campo `vector` de cada registro. Espera las solicitudes de red para las incrustaciones fuera de la transacción. Al cambiar el modelo de incrustaciones, vuelve a crear los vectores de los registros existentes y usa ese mismo modelo para buscar.
+Crea el índice en una transacción de actualización con `schema.createIndex("notes", "similarity", "vector", {dimensions: vector.length})` y escribe el campo `vector` de cada registro. Espera las solicitudes de red para las incrustaciones fuera de la transacción. Al cambiar el modelo de incrustaciones, vuelve a crear los vectores de los registros existentes y usa ese mismo modelo para buscar.
 
 ## Contenedor de trabajo Linux
 
 Un plugin firmado que declare `workspace.execute` puede acceder al contenedor de trabajo mientras se ejecuta una Action llamada por un agente con dicho contenedor. El permiso abarca todo el directorio de trabajo Linux y la ejecución de comandos. Concédelo solo a plugins de confianza. Las vistas previas, las notificaciones ordinarias en segundo plano y las sesiones sin contenedor de trabajo no pueden ejecutar comandos. Tampoco se pueden ejecutar mediante el ContainerURL del almacenamiento privado del plugin.
 
-Una llamada asíncrona de Shell devuelve `dbKey` y `assetUrl`. En la misma sesión, lee el campo `shellJobs` del Stub de Workspace. Recopila los estados con `stateFlow` o lee el estado actual con `current()` y filtra por `dbKey`. La tarea sigue en ejecución al cerrar el flujo.
+`Workspace.shell(input)` espera dentro de la ejecución actual. `Workspace.startShell(input)` inicia una tarea en segundo plano y devuelve su `id`. Observa su estado con `watchShell({id})` o espera el resultado final con `waitShell({id})`. Un agente puede suscribir el Flow a la bandeja de la sesión con `Communications.subscribeFlow({flow})`. Terminar la lectura libera el lector. Para cancelar la tarea, usa `cancelShell({id})`. Las AssetURL de salida requieren autorización.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

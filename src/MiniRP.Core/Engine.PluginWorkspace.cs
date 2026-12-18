@@ -17,7 +17,7 @@ public sealed partial class Engine
             PluginRuntime.RequireHostSkill(package, op, source);
             if (args.GetString("action") != PluginRuntime.ResolveHostOperation(op).Method)
                 throw new UnauthorizedAccessException("The action does not match the registered operation.");
-            if (source == BuiltInSkillIds.PluginDev) return await subagents.Develop(context, args, ct);
+            if (source == BuiltInSkillIds.PluginDevService) return await subagents.Develop(context, args, ct);
             var owner = presetConversation;
             return await subagents.Execute(context, args,
                 owner is null ? events.Enqueue : item => Record(item, workerOwner: owner), ct);

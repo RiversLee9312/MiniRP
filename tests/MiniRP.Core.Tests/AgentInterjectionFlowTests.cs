@@ -33,7 +33,7 @@ public sealed class AgentInterjectionFlowTests
         Assert.IsTrue(Offers(first, "search") && Offers(first, "openUrl"));
         foreach (var tool in new[] { "realSearch", "realFetch", "virtual_search", "cache_search_results", "cache_page" })
             Assert.IsFalse(Offers(first, tool), tool);
-        Assert.IsFalse(body.Contains("search-full", StringComparison.Ordinal));
+        Assert.IsFalse(body.Contains("SearchFull", StringComparison.Ordinal));
         engine.Dispatch(new() { ["op"] = "steer", ["chat"] = engine.Workspace.ChatId, ["agent"] = "chat", ["role"] = "system", ["text"] = "New instruction" });
         var second = await Until(engine, "http_request");
         var messages = JsonValues.ParseObject(second.GetString("body")).GetArray("messages");

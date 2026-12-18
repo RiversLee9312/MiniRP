@@ -1,5 +1,7 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.AssetUrl
+
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -40,7 +42,7 @@ internal fun EnsembleActivityRoster(
     participants: List<Choice>,
     chats: List<EnsembleChat>,
     activity: List<EnsembleActivity>,
-    avatars: Map<String, String>,
+    avatars: Map<String, AssetUrl>,
     images: CharacterAvatars?,
     modifier: Modifier = Modifier,
     activePage: Boolean = true,
@@ -130,7 +132,7 @@ private fun ActivityRosterContent(
     participants: List<Choice>,
     chats: List<EnsembleChat>,
     activity: List<EnsembleActivity>,
-    avatars: Map<String, String>,
+    avatars: Map<String, AssetUrl>,
     images: CharacterAvatars?,
     close: () -> Unit,
     debug: ((String) -> Unit)?,
@@ -169,7 +171,7 @@ private fun ActivityRosterContent(
 }
 
 @Composable
-private fun ActivityRosterRow(id: String, name: String, detail: String?, avatar: String?, images: CharacterAvatars?,
+private fun ActivityRosterRow(id: String, name: String, detail: String?, avatar: AssetUrl?, images: CharacterAvatars?,
     active: Boolean, debug: ((String) -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme

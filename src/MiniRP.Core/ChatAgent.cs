@@ -58,7 +58,7 @@ public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchA
     {
         var prompt = playsPlayer ? workspace.Config.GetObject("copilot").GetString("player_prompt") : workspace.AgentPrompt("chat");
         var hasPresetRole = !string.IsNullOrWhiteSpace(prompt) ||
-            workspace.Config.GetObject("agentTemplates").GetString("chat", AgentTemplate.BaseUrl("chat")) != AgentTemplate.BaseUrl("chat");
+            PresetLibrary.AssetReference(workspace.Config.GetObject("agentTemplates"), "chat", AgentTemplate.BaseUrl("chat")) != AgentTemplate.BaseUrl("chat");
         if (!playsPlayer)
         {
             session.FormatTemplate = instructions => instructions.Replace("{date}", workspace.AgenticSearch
@@ -74,8 +74,8 @@ public sealed class ChatAgent(Workspace workspace, AgentSession session, SearchA
             prompt = prompt.Replace("{date}", workspace.WorldDate, StringComparison.Ordinal);
             if (!playsPlayer) prompt += "\n" + workspace.WorldText;
             prompt += "\nSearchAgent is disabled for this preset. You own research, tool orchestration, and world consistency. " +
-                "Use (await api.Skills.open('search-full')).realSearch({query}) or .realFetch({url}) for fresh sources. Edit candidates through their Asset URLs. " +
-                "Use await api.Library.openDB(await api.Storage.getLibrary('research')) for queries and pages. Close the database in finally. Refs expire at the end of this turn. " +
+                "Use (await api.Skills.open('SearchFull')).realSearch({query}) or .realFetch({url}) for fresh sources. Edit candidates through their Asset URLs. " +
+                "Use await api.Library.read(await api.Storage.getLibrary('research')) for queries and pages, then await scope.finish(). " +
                 "Answer the user's request after using the tools.\n" + workspace.State.GetString("chat_search_guidance");
             return await search.RunDirect(session, prompt, input, attachments, cancellationToken, inputRole, privateInput,
                 finishAfterTool, inputId, taskSkill, submitted);

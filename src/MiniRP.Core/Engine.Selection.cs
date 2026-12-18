@@ -92,6 +92,9 @@ public sealed partial class Engine
         trace.Clear();
         displayAssets.Clear();
         Workspace = nextWorkspace;
+        var index = await catalog;
+        index.MarkRetryOpened(nextWorkspace.PresetId, nextWorkspace.ChatId);
+        index.MarkRetryOpened("", nextWorkspace.PresetId);
         ensemble = nextEnsemble;
         activeEnsembleChat = "";
         nextWorkspace.Pacing.ReadingSpeed = Volatile.Read(ref readingSpeed);
@@ -242,19 +245,28 @@ public sealed partial class Engine
             {
                 await ShowHome(target, notify: false);
                 OpenPresetEditor(command.GetString("request"), selected: true);
+                Emit(new() { ["kind"] = "library_changed", ["presets_changed"] = true });
             }
             else
             {
                 await SelectConversation(Workspace.PresetId, target, token, switchPane: branchAgent);
                 if (sceneId.Length > 0) OpenBranchScene(target, sceneId);
+                Emit(new() { ["kind"] = "library_changed", ["preset"] = Workspace.PresetId });
             }
             return;
         }
         var origin = RetryPoint(Workspace, branchAgent, sceneId, markerId);
-        void Link(string input) => index.LinkRetry(origin, branchAgent == "preset" ? Workspace.PresetId : Workspace.ChatId, input);
+        Action<string>? registerRetry = mode == "replay" ? id => index.RegisterRetryBranch(origin.Scope, origin.Owner, id) : null;
+        void Link(string input)
+        {
+            index.LinkRetry(origin, branchAgent == "preset" ? Workspace.PresetId : Workspace.ChatId, input);
+            Emit(new() { ["kind"] = "library_changed", ["preset"] = Workspace.PresetId, ["presets_changed"] = branchAgent == "preset" });
+        }
         if (branchAgent == "preset")
         {
-            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply", presetTraceGate, token);
+            var originalName = Workspace.Config.GetString("name", Workspace.PresetId);
+            var name = mode == "replay" ? originalName : ConversationTitle.Branch(originalName, operationLocale.Value ?? pluginCommands.Locale);
+            var fork = await presetConversation!.Fork(Workspace, command.GetString("block"), mode == "reply", presetTraceGate, token, name, registerRetry);
             (await catalog).Preset(fork.Id, fork.Name);
             Emit(new() { ["kind"] = "library_changed", ["presets_changed"] = true });
             await ShowHome(fork.Id, notify: false);
@@ -276,10 +288,15 @@ public sealed partial class Engine
                 sceneBlocks = room.TraceBlocks(sceneId, "");
                 if (mode == "replay") sceneRole = sceneBlocks.FirstOrDefault(b => b.GetString("id") == markerId).GetString("role");
             }
+            var name = mode == "replay" ? Workspace.RoomInfo.GetString("name") :
+                ConversationTitle.Branch(ConversationTitle.Display(Workspace.RoomInfo), operationLocale.Value ?? pluginCommands.Locale,
+                    Workspace.Mode == "ensemble");
             branch = ConversationVersions.Fork(Workspace, markerId, roles,
-                afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks, scene: sceneId, ct: token);
+                afterReply: mode == "reply", seedDraft: mode == "edit", agent: branchAgent, sceneBlocks: sceneBlocks, scene: sceneId, ct: token,
+                name: name, retry: mode == "replay", registerRetry: registerRetry);
         }
         await SelectConversation(Workspace.PresetId, branch.Id, token);
+        if (mode != "replay") await Index(Workspace);
         if (sceneId.Length > 0)
         {
             OpenBranchScene(branch.Id, sceneId);

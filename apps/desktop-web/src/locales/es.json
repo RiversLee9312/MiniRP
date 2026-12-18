@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Preajuste sin título",
-  "branch_title": "Rama · %1$s",
+  "branch_title": "Rama de %1$s",
   "chat_search_failed": "No se pudieron buscar los chats.",
   "import_room": "Importar chat",
   "import_room_detail": "Un archivo de chat contiene una sala o una conversación con sus datos.",

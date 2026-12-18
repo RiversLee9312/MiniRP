@@ -29,6 +29,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         Func<StorageSession, JsonNode?, CancellationToken, Task<JsonNode?>>? ReceiveAssets = null, HarnessExecution? Upstream = null)
     {
         internal CancellationToken Admission { get; init; }
+        internal bool StreamAction { get; init; }
         internal bool SkillTool => SkillSource is not null;
         internal HarnessExecution Execution { get; } = HarnessExecution.Plugin(Package);
         internal HarnessExecution Caller { get; } = Upstream ?? HarnessExecution.Host();
@@ -48,7 +49,7 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         this.preview = preview;
         storage = new ContainerFS(Path.Combine(root, "storage"));
         catalog = new(this);
-        agentHooks = new(() => catalog.Current, () => Base.Value, SettingsPath, RequireScope, Available);
+        agentHooks = new(PackageGate, () => catalog.Current, SettingsPath, RequireScope, Available);
         assets = new(root, files, port, clock ?? TimeProvider.System, PackageGate, () => catalog.Current,
             Available, RequireScope, WhileCurrent, RouteAssetChange, GenerateAsset);
         isolates = new(PackageGate, stop.Token, port, emit, IsCurrent, CanDispatchQueuedEvent, Invoke, Fault);
@@ -96,7 +97,8 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         ["builtIn"] = package.BuiltIn, ["enabled"] = package.Enabled, ["generation"] = package.Generation,
         ["scope"] = Scope(package).Describe(),
         ["permissions"] = package.Manifest.GetArray("permissions").DeepClone(),
-        ["network"] = package.Manifest.GetArray("network").DeepClone(),
+        ["network"] = new JsonArray(package.Manifest.GetArray("network").Select(value =>
+            (JsonNode?)MiniRP.Protocol.WebUrl.Parse(JsonValues.GetText(value))?.ToJson()).ToArray()),
         ["attachments"] = package.LocalizedManifest(locale).GetArray("attachments").DeepClone(),
         ["command"] = Subscription(package, PluginActions.SystemUrl("plugin.command")) is not null ||
             PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.command").Length > 0
@@ -106,25 +108,16 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         if (!ExportsLifecycle(name)) return;
         var source = PluginActions.SystemUrl(name);
-        if (only is null && environment.GetString("preset") is { Length: > 0 } preset)
-        {
-            var scope = new JsonObject();
-            foreach (var field in new[] { "session", "chat", "room", "participant" })
-                if (environment[field] is { } value) scope[field] = value.DeepClone();
-            // Host lifecycle notifications disclose occurrence and scope. Agent transcripts and provider data stay private.
-            agentHooks.Publish(Base.Value, PluginActions.Parse(source), preset,
-                new() { ["name"] = name, ["_scope"] = scope });
-        }
         foreach (var package in catalog.Current)
         {
             if ((only is not null && package.Id != only) || package.Id == exclude || !Available(package, environment.GetString("preset"))) continue;
             if (!CanUseHostSkill(package, "hooks")) continue;
             var listener = Subscription(package, source);
             var handler = listener is null ? package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), name)) : "";
-            if (listener is null && handler.Length == 0) continue;
             // Context identifiers are available to every handler; transcript payloads require permission.
             var payload = package.Has("harness.read") || name is "plugin.command" or "settings.changed" ? (JsonObject)@event.DeepClone() : new JsonObject();
             payload["name"] = name;
+            EmitHostLifecycle(package, environment.GetString("preset"), source, payload);
             if (listener is not null)
                 QueueListener(package, listener, payload, environment);
             else
@@ -136,7 +129,6 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
     {
         var listener = Subscription(package, PluginActions.SystemUrl("plugin.enabled"));
         var handler = package.Bind(PluginActions.Handler(package.Manifest.GetObject("hooks"), "plugin.enabled"));
-        if (listener is null && handler.Length == 0) return;
         var scope = Scope(package);
         var preset = environment.GetString("preset");
         var selected = scope.Allows(preset) ? preset : scope.Presets.Order(StringComparer.Ordinal).FirstOrDefault(scope.Allows) ?? "";
@@ -144,10 +136,20 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
             ? (JsonObject)environment.DeepClone()
             : new JsonObject { ["preset"] = selected.Length == 0 ? null : JsonValue.Create(selected) };
         var payload = new JsonObject { ["name"] = "plugin.enabled" };
+        EmitHostLifecycle(package, selected, PluginActions.SystemUrl("plugin.enabled"), payload);
+        if (listener is null && handler.Length == 0) return;
         var queued = listener is not null ? QueueListener(package, listener, payload, context, installation: true) :
             QueueEvent(new(package, handler, payload, context, Installation: true));
         if (!queued)
             Fault(package.Id, "The plugin was installed but its event queue could not accept plugin.enabled.");
+    }
+
+    private void EmitHostLifecycle(PluginPackage package, string preset, string source, JsonObject payload)
+    {
+        lock (PackageGate)
+        {
+            if (IsCurrent(package) && Available(package, preset)) Topic(package, preset, source).Emit(payload, null);
+        }
     }
 
     public async Task<JsonArray> ProcessAttachments(JsonArray attachments, JsonObject environment, CancellationToken ct)
@@ -172,9 +174,9 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
                 throw new InvalidDataException("Plugin attachment must return up to 64,000 characters of text.");
             var processed = (JsonObject)attachment.DeepClone();
             processed["text"] = text;
-            if (plugin.UsesActions && declaration.GetString("thumbnail") is { Length: > 0 } thumbnail)
+            if (declaration.GetString("thumbnail") is { Length: > 0 } thumbnail)
             {
-                processed["thumbnail_url"] = AssetUrl(plugin, thumbnail) + "?attachment=" + Workspace.Safe(attachment.GetString("id"));
+                processed["thumbnail_url"] = AssetUrlValue.Write(AssetUrl(plugin, thumbnail));
             }
             native.AddNode(processed);
         }
@@ -241,30 +243,6 @@ internal sealed partial class PluginRuntime : IAsyncDisposable
         if (invocation.Installation) RequireCurrent(invocation.Package);
         else RequireScope(invocation.Package, preset);
         if (invocation.AssetOwner is { } source) RequireScope(source, preset);
-    }
-
-    public JsonObject OpenUrl(string value, JsonObject environment, string sender = "", bool platform = false)
-    {
-        if (!PluginPackage.IsInteractionUrl(value) || !Uri.TryCreate(value, UriKind.Absolute, out var uri))
-            throw new ArgumentException("Invalid URL Interaction address.");
-        if (uri.Host == "app")
-        {
-            if (!platform || uri.AbsolutePath is not ("/language" or "/providers" or "/models" or "/plugins") || uri.Query.Length > 0)
-                throw new UnauthorizedAccessException("This app URL is unavailable.");
-            return OpenAppAction(new(AppActions, "hooks", uri.AbsolutePath[1..]), platform);
-        }
-        else if (uri.Host == "plugins")
-        {
-            var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != 2) throw new ArgumentException("Expected plugin and route.");
-            var plugin = catalog.Current.FirstOrDefault(item => item.Id == parts[0]) ??
-                throw new ArgumentException("Target plugin is unavailable.");
-            var handler = plugin.Manifest.GetObject("routes").GetString(parts[1]);
-            if (handler.Length == 0) throw new ArgumentException("Target plugin does not declare this route.");
-            return InvokeAction(plugin, handler, new() { ["name"] = "url.open", ["url"] = value, ["sender"] = sender, ["route"] = parts[1] },
-                (JsonObject)environment.DeepClone());
-        }
-        throw new ArgumentException("Unknown URL Interaction host.");
     }
 
     private static void Require(PluginPackage package, string permission)

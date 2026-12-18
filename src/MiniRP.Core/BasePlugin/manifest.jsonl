@@ -8,20 +8,20 @@
 {"path":["entry"],"value":"index.js"}
 {"path":["libraryAccess"],"value":{"preset":{"read":["*"],"write":["preset","env"]},"world-facts":{"read":["*"],"write":["env"]},"research":{"read":["*"],"write":["chat","copilot","env","preset","search","fetch","plugin"]}}}
 {"path":["permissions"],"value":["http"]}
-{"path":["network"],"value":["https://api.deepseek.com"]}
+{"path":["network"],"value":[{"type":"web","href":"https://api.deepseek.com/"}]}
 {"path":["agentTemplates"],"value":[]}
-{"path":["agentTemplates",0],"value":"minirp://assets/minirp.base/agent-chat"}
-{"path":["agentTemplates",1],"value":"minirp://assets/minirp.base/agent-env"}
-{"path":["agentTemplates",2],"value":"minirp://assets/minirp.base/agent-preset"}
-{"path":["agentTemplates",3],"value":"minirp://assets/minirp.base/agent-search"}
-{"path":["agentTemplates",4],"value":"minirp://assets/minirp.base/agent-browser"}
-{"path":["agentTemplates",5],"value":"minirp://assets/minirp.base/agent-copilot"}
-{"path":["agentTemplates",6],"value":"minirp://assets/minirp.base/agent-plugin"}
-{"path":["agentTemplates",7],"value":"minirp://assets/minirp.base/agent-temporary"}
-{"path":["agentTemplates",8],"value":"minirp://assets/minirp.base/agent-title"}
-{"path":["agentTemplates",9],"value":"minirp://assets/minirp.base/agent-model-help"}
-{"path":["agentTemplates",10],"value":"minirp://assets/minirp.base/agent-media-description"}
-{"path":["agentTemplates",11],"value":"minirp://assets/minirp.base/agent-plugin-generation"}
+{"path":["agentTemplates",0],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-chat"}}
+{"path":["agentTemplates",1],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-env"}}
+{"path":["agentTemplates",2],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-preset"}}
+{"path":["agentTemplates",3],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-search"}}
+{"path":["agentTemplates",4],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-browser"}}
+{"path":["agentTemplates",5],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-copilot"}}
+{"path":["agentTemplates",6],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin"}}
+{"path":["agentTemplates",7],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-temporary"}}
+{"path":["agentTemplates",8],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-title"}}
+{"path":["agentTemplates",9],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-model-help"}}
+{"path":["agentTemplates",10],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-media-description"}}
+{"path":["agentTemplates",11],"value":{"type":"asset","href":"minirp://assets/minirp.base/agent-plugin-generation"}}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"agent-chat","type":"file","path":"agents/chat.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",1],"value":{"id":"agent-env","type":"file","path":"agents/env.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
@@ -83,7 +83,7 @@
 {"path":["actions","services","plugin-dev","methods","pluginPublish"],"value":{"hostAction":"development.pluginPublish"}}
 {"path":["actions","services","plugin-dev","methods","pluginVerify"],"value":{"hostAction":"development.pluginVerify"}}
 {"path":["actions","services","plugin-dev","methods","pluginUninstall"],"value":{"hostAction":"development.pluginUninstall"}}
-{"path":["hooks"],"value":{"minirp://hooks/minirp.app/preset-created":"minirp://hooks/minirp.base/preset-created"}}
+{"path":["hooks"],"value":[{"source":{"type":"hook","href":"minirp://hooks/minirp.app/preset-created"},"target":{"handler":"preset-created"}}]}
 {"path":["cards"],"value":[]}
 {"path":["cards",0],"value":{}}
 {"path":["cards",0,"id"],"value":"trace-search-query"}
@@ -6908,22 +6908,22 @@
 {"path":["i18n","locales","zh-Hant","/skills/3/display/pluginUninstall/title"],"value":"移除外掛部署"}
 {"path":["skills"],"value":[]}
 {"path":["skills",0],"value":{}}
-{"path":["skills",0,"name"],"value":"search-full"}
+{"path":["skills",0,"name"],"value":"SearchFull"}
 {"path":["skills",0,"description"],"value":"Search the web, read Markdown, and recall or cache research Assets."}
 {"path":["skills",0,"access"],"value":{"agents":["chat","search","env","preset","plugin","fetch","copilot"]}}
-{"path":["skills",0,"service"],"value":"minirp://actions/minirp.base/search-full"}
-{"path":["skills",0,"documentation"],"value":"minirp://assets/minirp.base/guide-search-full"}
+{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/search-full"}}
+{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-search-full"}}
 {"path":["skills",0,"display"],"value":{}}
 {"path":["skills",0,"display","realSearch"],"value":{"title":"Search the web","presentation":{"arguments":"trace-search-query","result":"trace-search-results"}}}
 {"path":["skills",0,"display","realFetch"],"value":{"title":"Read a web page","presentation":{"arguments":"trace-fetch-request","result":"trace-fetch-page"}}}
 {"path":["skills",0,"display","search"],"value":{"title":"Search the web","presentation":{"arguments":"trace-search-query","result":"trace-search-results"}}}
 {"path":["skills",0,"display","openUrl"],"value":{"title":"Read a web page","presentation":{"arguments":"trace-fetch-request","result":"trace-fetch-page"}}}
 {"path":["skills",1],"value":{}}
-{"path":["skills",1,"name"],"value":"assets"}
+{"path":["skills",1,"name"],"value":"Assets"}
 {"path":["skills",1,"description"],"value":"Inspect, edit, and watch authorized Assets, and manage files in a persistent session."}
 {"path":["skills",1,"access"],"value":{"agents":["chat","env","preset","search","fetch","temporary","plugin","copilot"]}}
-{"path":["skills",1,"service"],"value":"minirp://actions/minirp.base/assets"}
-{"path":["skills",1,"documentation"],"value":"minirp://assets/minirp.base/guide-assets"}
+{"path":["skills",1,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/assets"}}
+{"path":["skills",1,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-assets"}}
 {"path":["skills",1,"display"],"value":{}}
 {"path":["skills",1,"display","viewImage"],"value":{"title":"View image","presentation":{"arguments":"trace-asset-request","result":"trace-asset-info"}}}
 {"path":["skills",1,"display","viewVideoFrame"],"value":{"title":"View video frame","presentation":{"arguments":"trace-asset-request","result":"trace-asset-info"}}}
@@ -6936,24 +6936,24 @@
 {"path":["skills",1,"display","viewVideoMetadata"],"value":{"title":"Video details","presentation":{"arguments":"trace-asset-request","result":"trace-asset-info"}}}
 {"path":["skills",1,"display","viewUrlMetadata"],"value":{"title":"Asset details","presentation":{"arguments":"trace-asset-request","result":"trace-asset-info"}}}
 {"path":["skills",2],"value":{}}
-{"path":["skills",2,"name"],"value":"subagents"}
+{"path":["skills",2,"name"],"value":"Subagents"}
 {"path":["skills",2,"title"],"value":"Subagents"}
-{"path":["skills",2,"description"],"value":"Create and manage delegated agents from template Asset URLs. Read the runUpdates field for progress and results."}
+{"path":["skills",2,"description"],"value":"Create and manage delegated agents from template Asset URLs. Track each run by ID."}
 {"path":["skills",2,"access"],"value":{"agents":["preset"]}}
-{"path":["skills",2,"service"],"value":"minirp://actions/minirp.base/subagents"}
-{"path":["skills",2,"documentation"],"value":"minirp://assets/minirp.base/guide-subagents"}
+{"path":["skills",2,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/subagents"}}
+{"path":["skills",2,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-subagents"}}
 {"path":["skills",2,"display"],"value":{}}
 {"path":["skills",2,"display","subagentSpawn"],"value":{"title":"Start subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
 {"path":["skills",2,"display","subagentList"],"value":{"title":"List subagents","presentation":{"arguments":"trace-current-scope","result":"trace-workers"}}}
 {"path":["skills",2,"display","subagentArchive"],"value":{"title":"Archive subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
 {"path":["skills",2,"display","subagentResume"],"value":{"title":"Resume subagent","presentation":{"arguments":"trace-worker-request","result":"trace-worker-state"}}}
 {"path":["skills",3],"value":{}}
-{"path":["skills",3,"name"],"value":"plugin-dev"}
+{"path":["skills",3,"name"],"value":"PluginDev"}
 {"path":["skills",3,"title"],"value":"Plugin development"}
 {"path":["skills",3,"description"],"value":"Debug, publish and remove the PluginAgent's assigned plugin draft."}
 {"path":["skills",3,"access"],"value":{"agents":["plugin"]}}
-{"path":["skills",3,"service"],"value":"minirp://actions/minirp.base/plugin-dev"}
-{"path":["skills",3,"documentation"],"value":"minirp://assets/minirp.base/guide-plugin-dev"}
+{"path":["skills",3,"service"],"value":{"type":"action","href":"minirp://actions/minirp.base/plugin-dev"}}
+{"path":["skills",3,"documentation"],"value":{"type":"asset","href":"minirp://assets/minirp.base/guide-plugin-dev"}}
 {"path":["skills",3,"display"],"value":{}}
 {"path":["skills",3,"display","pluginDebug"],"value":{"title":"Debug plugin project","presentation":{"arguments":"trace-project-check","result":"trace-project-state"}}}
 {"path":["skills",3,"display","pluginPublish"],"value":{"title":"Publish plugin project","presentation":{"arguments":"trace-project-check","result":"trace-project-state"}}}
@@ -6967,9 +6967,9 @@
 {"path":["settings",0,"label"],"value":"model_provider_settings"}
 {"path":["settings",0,"icon"],"value":"settings"}
 {"path":["settings",0,"items"],"value":[]}
-{"path":["settings",0,"items",0],"value":{"key":"providers","type":"link","title":"Providers","label":"providers","icon":"cloud","url":"minirp://hooks/minirp.app/providers"}}
-{"path":["settings",0,"items",1],"value":{"key":"models","type":"link","title":"Models","label":"models","icon":"smart_toy","url":"minirp://hooks/minirp.app/models"}}
-{"path":["settings",1],"value":{"key":"agents","type":"link","title":"Agents","label":"agents_settings","icon":"smart_toy","url":"minirp://hooks/minirp.app/agents"}}
+{"path":["settings",0,"items",0],"value":{"key":"providers","type":"link","title":"Providers","label":"providers","icon":"cloud","url":{"type":"hook","href":"minirp://hooks/minirp.app/providers"}}}
+{"path":["settings",0,"items",1],"value":{"key":"models","type":"link","title":"Models","label":"models","icon":"smart_toy","url":{"type":"hook","href":"minirp://hooks/minirp.app/models"}}}
+{"path":["settings",1],"value":{"key":"agents","type":"link","title":"Agents","label":"agents_settings","icon":"smart_toy","url":{"type":"hook","href":"minirp://hooks/minirp.app/agents"}}}
 {"path":["settings",2],"value":{}}
 {"path":["settings",2,"key"],"value":"behavior"}
 {"path":["settings",2,"type"],"value":"page"}
@@ -6985,10 +6985,10 @@
 {"path":["settings",2,"items",0,"icon"],"value":"palette"}
 {"path":["settings",2,"items",0,"binding"],"value":"theme"}
 {"path":["settings",2,"items",0,"options"],"value":[{"value":"system_default","title":"System default","label":"system_default"},{"value":"light","title":"Light","label":"light"},{"value":"dark","title":"Dark","label":"dark"}]}
-{"path":["settings",2,"items",1],"value":{"key":"language","type":"link","title":"Language","label":"language","icon":"language","url":"minirp://hooks/minirp.app/language"}}
+{"path":["settings",2,"items",1],"value":{"key":"language","type":"link","title":"Language","label":"language","icon":"language","url":{"type":"hook","href":"minirp://hooks/minirp.app/language"}}}
 {"path":["settings",2,"items",2],"value":{"key":"thoughts","type":"boolean","title":"Expand reasoning","label":"expand_thoughts","icon":"visibility","binding":"thoughts"}}
 {"path":["settings",2,"items",3],"value":{"key":"professional-mode","type":"boolean","title":"Professional mode","label":"professional_mode","icon":"tune","binding":"professional_mode"}}
-{"path":["settings",2,"items",4],"value":{"key":"background-turns","type":"link","title":"Background replies","label":"background_turns","icon":"schedule","url":"minirp://hooks/minirp.app/background-turns"}}
+{"path":["settings",2,"items",4],"value":{"key":"background-turns","type":"link","title":"Background replies","label":"background_turns","icon":"schedule","url":{"type":"hook","href":"minirp://hooks/minirp.app/background-turns"}}}
 {"path":["settings",2,"items",5],"value":{"key":"reading-speed","type":"slider","title":"Reading speed","label":"room_reading_speed","binding":"reading_speed"}}
 {"path":["settings",3],"value":{}}
 {"path":["settings",3,"key"],"value":"research"}
@@ -7005,8 +7005,8 @@
 {"path":["settings",3,"items",0,"icon"],"value":"browse"}
 {"path":["settings",3,"items",0,"binding"],"value":"fetch"}
 {"path":["settings",3,"items",0,"options"],"value":[{"value":"api","title":"API","label":"fetch_api"},{"value":"local","title":"Browser","label":"fetch_browser"},{"value":"api_then_local","title":"API, then browser","label":"fetch_fallback"}]}
-{"path":["settings",3,"items",1],"value":{"key":"research-services","type":"link","title":"Providers","label":"providers","icon":"cloud","url":"minirp://hooks/minirp.app/research-services"}}
-{"path":["settings",4],"value":{"key":"plugins","type":"link","title":"Plugins","label":"plugins","icon":"extension","url":"minirp://hooks/minirp.app/plugins"}}
+{"path":["settings",3,"items",1],"value":{"key":"research-services","type":"link","title":"Providers","label":"providers","icon":"cloud","url":{"type":"hook","href":"minirp://hooks/minirp.app/research-services"}}}
+{"path":["settings",4],"value":{"key":"plugins","type":"link","title":"Plugins","label":"plugins","icon":"extension","url":{"type":"hook","href":"minirp://hooks/minirp.app/plugins"}}}
 {"path":["settings",5],"value":{}}
 {"path":["settings",5,"key"],"value":"about"}
 {"path":["settings",5,"type"],"value":"page"}
@@ -7014,7 +7014,7 @@
 {"path":["settings",5,"label"],"value":"about"}
 {"path":["settings",5,"icon"],"value":"info"}
 {"path":["settings",5,"items"],"value":[]}
-{"path":["settings",5,"items",0],"value":{"key":"app-info","type":"openui","title":"MiniRP","assetUrl":"minirp://assets/minirp.base/app-info"}}
+{"path":["settings",5,"items",0],"value":{"key":"app-info","type":"openui","title":"MiniRP","assetUrl":{"type":"asset","href":"minirp://assets/minirp.base/app-info"}}}
 {"path":["settings",5,"items",1],"value":{}}
 {"path":["settings",5,"items",1,"key"],"value":"notices"}
 {"path":["settings",5,"items",1,"type"],"value":"page"}

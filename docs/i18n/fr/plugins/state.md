@@ -15,12 +15,8 @@ const volume = await api.Storage.getContainer("plugin")
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.Library.openDB(asset)
-    try {
-        const tx = db.transaction("settings", "readonly")
-        const flag = await tx.store.get("flag")
-        await tx.done
-    } finally { await db.close() }
+    await using db = await api.Library.read(asset)
+    return await db.get("settings", "flag")
 } finally { await api.ContainerFS.close(asset) }
 ```
 
@@ -34,27 +30,20 @@ Après une mise à jour avec la même identité de paquet et le même certificat
 
 | API | Paramètres et résultat |
 | --- | --- |
-| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
-| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
+| `await db.get("state", key)` | `{key,value,revision}` |
+| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Après enregistrement, envoie `{name:"state.changed",key,scope,value,previous,revision}` au Hook du paquet. Une valeur identique conserve la révision. |
-| `skills[].stateEntries` | Lire l’état dans la Library en lecture seule du Skill autorisé. Utiliser les actions du plugin pour les modifications. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
+| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
 | `skills[].cards` | Autorise les rôles indiqués à référencer les cartes déclarées du paquet. L’état lié est lu dans la portée courante. |
 
-Une entrée déclarant `onChange` réserve une place pour la notification avant l’écriture SQLite. Si la file est pleine, `tx.done` renvoie une erreur ; valeur et révision restent intactes. L’appelant peut réessayer plus tard avec la révision courante.
+Une entrée déclarant `onChange` réserve une place pour la notification avant l’écriture SQLite. Si la file est pleine, `finish()` renvoie une erreur ; valeur et révision restent intactes. L’appelant peut réessayer plus tard avec la révision courante.
 
 ```js
-const container = await api.Storage.getContainer("plugin", "room")
-const file = await api.ContainerFS.getFile(container, "state.library")
-const url = await api.ContainerFS.open(file, ["read", "write"])
-try {
-    const db = await api.Library.openDB(url)
-    try {
-        const tx = db.transaction("state", "readwrite")
-        const {revision} = await tx.store.get("station")
-        await tx.store.put({revision, value: {line: "Ready"}}, "station")
-        await tx.done
-    } finally { await db.close() }
-} finally { await api.ContainerFS.close(url) }
+const url = await api.Storage.getLibrary("state", "room")
+await using edit = await api.Library.transform(url)
+const {revision} = await edit.get("state", "station")
+await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+await edit.finish()
 ```
 
 Pour les champs, exemples de programmes, abonnements et déduplication d’événements, voir le [guide d’intégration des extensions](automation.md).

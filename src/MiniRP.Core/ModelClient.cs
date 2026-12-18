@@ -50,7 +50,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Provide text to embed.");
         var request = new JsonObject
         {
-            ["url"] = Endpoint(provider.Url, "/embeddings"), ["method"] = "POST",
+            ["url"] = SkillUrlValue.Write(Endpoint(provider.Url, "/embeddings"), "web"), ["method"] = "POST",
             ["headers"] = Headers(provider, ProviderPlans.Gateway.Standard), ["stream"] = false,
             ["body"] = JsonValues.Serialize(new JsonObject
                 { ["model"] = provider.Model, ["input"] = text, ["encoding_format"] = "float" })
@@ -102,7 +102,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
             {
                 response = await port.RequestJson(new()
                 {
-                    ["url"] = url,
+                    ["url"] = SkillUrlValue.Write(url, "web"),
                     ["method"] = "GET",
                     ["headers"] = Headers(p, gateway),
                     ["stream"] = false
@@ -202,7 +202,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
         var path = ollama ? "/api/show" : "/models/" + Uri.EscapeDataString(p.Model);
         var request = new JsonObject
         {
-            ["url"] = Endpoint(p.Url, path), ["method"] = ollama ? "POST" : "GET",
+            ["url"] = SkillUrlValue.Write(Endpoint(p.Url, path), "web"), ["method"] = ollama ? "POST" : "GET",
             ["headers"] = Headers(p, gateway), ["stream"] = false,
         };
         if (ollama) request["body"] = JsonValues.Serialize(new JsonObject { ["model"] = p.Model });
@@ -235,7 +235,7 @@ public sealed class ModelClient(HostPort port, Func<Provider> selected, string? 
             headers["x-opencode-session"] = openCodeSession;
         var url = Endpoint(provider.Url, path);
         if (provider.Protocol == "gemini") url = WithQueryParameter(url, "alt", "sse");
-        return new() { ["url"] = url, ["method"] = "POST", ["headers"] = headers,
+        return new() { ["url"] = SkillUrlValue.Write(url, "web"), ["method"] = "POST", ["headers"] = headers,
             ["body"] = JsonValues.Serialize(body), ["stream"] = true };
     }
 

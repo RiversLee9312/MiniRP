@@ -32,23 +32,22 @@ Put the public documentation Library’s AssetURL in `documentation`. The host s
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-In Agent Code Mode, call `activateSkill` with `{"names":["minirp://skills/example.reports/reports"]}`. Read the required entry in the next `exec`.
+In Agent Code Mode, call `activateSkill` with `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}`. Read the required entry in the next `exec`.
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android and desktop share the same `minirp.base` settings declaration built into
 | `boolean` | `default` is a boolean displayed as a switch. |
 | `choice` | `options:[{value,title}]`, 1–20 entries. `default` may specify the default option value. |
 | `text` | `default` is a string. `multiline:true` enables multiline input, maximum 16,000 characters. |
-| `link` | `url` identifies a settings interaction handler declared by the plugin. The client submits the interaction on click. |
+| `link` | `url: {handler:"open-report"}` binds a handler registered in this package’s `actions.handlers`. On click, the client sends the plugin ID and setting `key`. The host checks authorization before invoking the callback. |
 | `markdown` | `content` refers to an Asset ID with MIME type `text/markdown`. Use `markdown` for inline text instead. Android loads up to 256 KiB per page. |
-| `openui` | `assetUrl` refers to a `text/plain` Asset declared by this package. The host reads the static or dynamic resource and renders OpenUI in place within the list. The manifest stores only the resource address. |
+| `openui` | `assetUrl` is an AssetURL object for a `text/plain` Asset declared in this package. The host reads the static or dynamic resource and renders OpenUI inline. |
+
+Third-party callback bindings stay inside their package. Clients receive the identifiers needed for the interaction. The host projects built-in settings links as HookURLs. The packager recognizes legacy string `icon` and `assetUrl` fields and legacy links during migration, then writes the current format to the new signed manifest.
 
 Nodes use a package-wide unique `key` and, except for Markdown, require `title`. Translate titles, descriptions, inline Markdown and option titles through [manifest localization](runtime.md#topic-6). Existing `titles` language maps remain supported. Up to 50 entries per group, with nesting up to five levels. Internal host settings bindings are limited to built-in plugins.
 
-On Android the optional `icon` field displays a settings icon, e.g. `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`. Its URL references a PNG, JPEG or WebP resource declared in the package’s `assets` and may use a private Asset. Both static files and dynamic Assets go through the host’s Asset stream and preset scope checks. Android reads up to 256 KiB.
+On Android the optional `icon` field displays a settings icon, e.g. `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`. Its URL references a PNG, JPEG or WebP resource declared in the package’s `Assets` and may use a private Asset. Both static files and dynamic Assets go through the host’s Asset stream and preset scope checks. Android reads up to 256 KiB.
 
 OpenUI settings entries use the Asset’s preset scope and visibility. The host passes string state `$appPlatform` and `$appVersion` to the card to display the app platform and version.

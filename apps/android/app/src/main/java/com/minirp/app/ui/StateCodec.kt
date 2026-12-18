@@ -1,5 +1,7 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.ProviderUrl
+import com.minirp.app.data.AssetUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,13 +11,13 @@ internal fun JSONObject?.presetAppearance(): PresetAppearance {
     val appearance = this?.optJSONObject("appearance") ?: return PresetAppearance()
     val avatars = appearance.optJSONObject("character_avatars")
     return PresetAppearance(
-        backgroundUrl = appearance.optString("background_url"),
+        backgroundUrl = AssetUrl.read(appearance.optJSONObject("background_url")),
         blurBackground = appearance.optBoolean("background_blur", true),
         themeColor = appearance.optString("theme_color").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
             ?.let(android.graphics.Color::parseColor),
         characterAvatars = avatars?.keys()?.asSequence()?.mapNotNull { character ->
             avatars.optJSONObject(character)?.optString("id")?.takeIf { it.isNotBlank() }?.let { id ->
-                character to "minirp://assets/minirp.attachments/$id"
+                AssetUrl.parse("minirp://assets/minirp.attachments/$id")?.let { character to it }
             }
         }?.toMap().orEmpty(),
     )
@@ -26,7 +28,7 @@ internal fun decodeProvider(value: JSONObject) =
         id = value.optString("id"),
         name = value.optString("name"),
         protocol = value.optString("protocol", "openai"),
-        url = value.optString("url"),
+        url = ProviderUrl.read(value.optJSONObject("url")),
         key = value.optString("key"),
         model = value.optString("model"),
         thinking = value.optBoolean("thinking"),
@@ -39,7 +41,7 @@ internal fun encodeProvider(value: ProviderConfig) =
         .put("id", value.id)
         .put("name", value.name)
         .put("protocol", value.protocol)
-        .put("url", value.url)
+        .put("url", value.url?.toJson())
         .put("key", value.key)
         .put("model", value.model)
         .put("thinking", value.thinking)
@@ -314,12 +316,8 @@ internal fun JSONObject.messageAttachments(): List<MessageAttachment> =
         .filter { it.optString("kind") != "quote" }
         .map { attachment ->
             val id = attachment.optString("id")
-            val url =
-                attachment.optString("thumbnail_url").ifBlank {
-                    if (attachment.has("thumbnail"))
-                        "minirp://assets/minirp.legacy/attachment-thumbnail?attachment=${attachment.optString("id")}"
-                    else ""
-                }
+            val url = AssetUrl.read(attachment.optJSONObject("thumbnail_url"))
+                ?: AssetUrl.parse("minirp://assets/minirp.legacy/attachment-thumbnail").takeIf { attachment.has("thumbnail") }
             MessageAttachment(id, attachment.optString("name"), attachment.optString("mime"),
-                url.takeIf(String::isNotBlank)?.let { AttachmentThumbnail(it, attachment) })
+                url?.let { AttachmentThumbnail(it, attachment) })
         }

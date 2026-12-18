@@ -5,10 +5,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.minirp.app.R
+import com.minirp.app.data.AssetUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class SettingOption(val value: String, val title: String, val label: String, val localizedTitle: String = "")
+
+@ConsistentCopyVisibility
+data class PluginSettingUrl private constructor(val type: String, val href: String) {
+    internal companion object {
+        fun read(value: JSONObject?, type: String): PluginSettingUrl? {
+            if (type == "asset") return AssetUrl.read(value)?.let { PluginSettingUrl(it.type, it.href) }
+            if (value == null || value.length() != 2 || value.optString("type") != type) return null
+            val href = value.opt("href") as? String ?: return null
+            val prefix = when (type) {
+                "hook" -> "minirp://hooks/minirp.app/"
+                else -> return null
+            }
+            return if (href.startsWith(prefix) && href.length > prefix.length) PluginSettingUrl(type, href) else null
+        }
+    }
+}
 
 data class PluginSetting(
     val plugin: String,
@@ -23,9 +40,10 @@ data class PluginSetting(
     val multiline: Boolean,
     val options: List<SettingOption>,
     val children: List<PluginSetting>,
-    val assetUrl: String = "",
-    val url: String = "",
+    val assetUrl: PluginSettingUrl? = null,
+    val url: PluginSettingUrl? = null,
     val icon: String = "",
+    val iconAsset: PluginSettingUrl? = null,
     val localizedTitle: String = "",
     val localizedMarkdown: String = "",
 ) {
@@ -126,9 +144,10 @@ internal fun decodePluginSetting(value: JSONObject): PluginSetting =
             }
             .orEmpty(),
         value.optJSONArray("items")?.objects()?.map { decodePluginSetting(it) }.orEmpty(),
-        assetUrl = value.optString("assetUrl"),
-        url = value.optString("url"),
-        icon = value.optString("icon"),
+        assetUrl = PluginSettingUrl.read(value.optJSONObject("assetUrl"), "asset"),
+        url = PluginSettingUrl.read(value.optJSONObject("url"), "hook"),
+        icon = if (value.getString("plugin") == "base") value.opt("icon") as? String ?: "" else "",
+        iconAsset = PluginSettingUrl.read(value.optJSONObject("icon"), "asset"),
         localizedTitle = value.optString("localizedTitle"),
         localizedMarkdown = value.optString("localizedMarkdown"),
     )
@@ -142,7 +161,9 @@ internal fun decodePlugin(value: JSONObject): PluginInfo {
         value.optBoolean("builtIn"),
         value.optBoolean("command"),
         value.strings("permissions"),
-        value.strings("network"),
+        value.optJSONArray("network")?.let { urls ->
+            List(urls.length()) { urls.getJSONObject(it).getString("href") }
+        }.orEmpty(),
         value
             .optJSONArray("attachments")
             ?.objects()

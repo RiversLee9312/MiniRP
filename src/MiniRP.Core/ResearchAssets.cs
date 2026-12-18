@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 using Org.BouncyCastle.Crypto.Digests;
 
 namespace MiniRP.Core;
@@ -16,15 +17,65 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     private readonly Dictionary<string, Document> drafts = new(StringComparer.Ordinal);
     private readonly ResearchLibrary content = new(workspace.Root, WorkspaceIds.Require(workspace.PresetId));
     public bool Changed { get; private set; }
-    internal static bool NeedsMigration(JsonObject state) => state.GetObject("pages").Any(item => item.Value is JsonObject) ||
-        state.GetObject("search_cache").Any(item => item.Value is JsonArray results && results.Any(result => result is JsonObject));
+    internal static bool NeedsMigration(JsonObject state) => HasLegacyReferences(state) ||
+        state.GetObject("pages").Any(item => item.Value is JsonObject page && page.ContainsKey("content")) ||
+        state.GetObject("search_cache").Any(item => item.Value is JsonArray results &&
+            results.Any(result => result is JsonObject entry && entry.ContainsKey("url")));
+
+    internal static bool HasLegacyReferences(JsonObject state) => state.GetObject("pages").Any(item => LegacyReference(item.Value).Length > 0) ||
+        state.GetObject("search_cache").Any(item => item.Value is JsonArray results && results.Any(result => LegacyReference(result).Length > 0));
+
+    private static string LegacyReference(JsonNode? value) =>
+        value is JsonValue text && text.TryGetValue<string>(out var href) && IsUrl(href) ? href : "";
+
+    internal static string CachedReference(JsonNode? value) =>
+        value is JsonObject { Count: 2 } address && address.GetString("type") == "asset"
+            ? AssetUrlValue.Read(address) : LegacyReference(value);
+
+    // Legacy indices may use noncanonical spellings. The typed view has one key per
+    // canonical address; prefer an exact canonical entry without mutating old data.
+    internal static JsonObject PageIndex(JsonObject state)
+    {
+        var entries = state.GetObject("pages");
+        var result = new JsonObject();
+        foreach (var (key, value) in entries)
+        {
+            if (WebUrl.Parse(key) is not { } address) continue;
+            if (key == address.Href || !result.ContainsKey(address.Href))
+                result[address.Href] = value?.DeepClone();
+        }
+        return result;
+    }
+
+    internal static bool CacheChanged(JsonObject before, JsonObject after)
+    {
+        var oldPages = PageIndex(before);
+        var newPages = PageIndex(after);
+        var oldQueries = before.GetObject("search_cache");
+        var newQueries = after.GetObject("search_cache");
+        if (!JsonNode.DeepEquals(oldPages, newPages) || !JsonNode.DeepEquals(oldQueries, newQueries)) return true;
+        var references = newPages.Select(item => CachedReference(item.Value)).Concat(newQueries
+            .Select(item => item.Value).OfType<JsonArray>().SelectMany(items => items.Select(CachedReference)));
+        return references.Where(href => href.Length != 0).Distinct(StringComparer.Ordinal)
+            .Any(href => !JsonNode.DeepEquals(before[Index]?[href], after[Index]?[href]));
+    }
+
+    internal static void MigrateReferences(JsonObject state)
+    {
+        var pages = state.GetObject("pages");
+        foreach (var (key, value) in pages.ToArray())
+            if (LegacyReference(value) is { Length: > 0 } page) pages[key] = AssetUrlValue.Write(page);
+        foreach (var results in state.GetObject("search_cache").Select(item => item.Value).OfType<JsonArray>())
+            for (var index = 0; index < results.Count; index++)
+                if (LegacyReference(results[index]) is { Length: > 0 } hit) results[index] = AssetUrlValue.Write(hit);
+    }
 
     internal IEnumerable<(string Url, string Title, string Category, string Description)> Entries(CancellationToken ct)
     {
         var available = shared?.Read() ?? state;
-        var pages = available.GetObject("pages").Select(item => (Address: item.Key, Url: JsonValues.GetText(item.Value), Page: true));
+        var pages = available.GetObject("pages").Select(item => (Address: item.Key, Url: CachedReference(item.Value), Page: true));
         var results = available.GetObject("search_cache").Where(item => item.Value is JsonArray)
-            .SelectMany(item => ((JsonArray)item.Value!).Select(value => (Address: item.Key, Url: JsonValues.GetText(value), Page: false)));
+            .SelectMany(item => ((JsonArray)item.Value!).Select(value => (Address: item.Key, Url: CachedReference(value), Page: false)));
         foreach (var entry in pages.Concat(results).GroupBy(item => item.Url, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -34,7 +85,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             JsonObject metadata;
             try
             {
-                metadata = content.Metadata(record, ct);
+                metadata = ReadStoredUrls(content.Metadata(record, ct));
                 if (!page && !metadata.ContainsKey("title")) metadata = DocumentAt(entry.Key);
             }
             catch (IOException) { continue; }
@@ -50,7 +101,8 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     {
         var item = Read(url);
         var text = args.GetString("body");
-        if (!item.Page && JsonValues.ParseObject(text).GetString("url") != JsonValues.ParseObject(Utf8.GetString(item.Bytes)).GetString("url"))
+        if (!item.Page && WebUrl.Parse(ResultDocument(text).GetString("url")) !=
+            WebUrl.Parse(ResultDocument(Utf8.GetString(item.Bytes)).GetString("url")))
             throw new ArgumentException("Keep the source URL of the cached search result.");
         if (item.Page && args.GetString("title").Trim() is { Length: > 0 } title)
         {
@@ -110,20 +162,25 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     public void Migrate()
     {
+        if (HasLegacyReferences(state))
+        {
+            MigrateReferences(state);
+            Changed = true;
+        }
         var pages = state.GetObject("pages");
         foreach (var (url, node) in pages.ToArray())
             if (node is JsonObject page && page.GetString("content").Length > 0)
             {
                 var copy = (JsonObject)page.DeepClone();
                 WebPageMarkdown.Normalize(copy, url);
-                pages[url] = Retain(copy, page: true);
+                pages[url] = AssetUrlValue.Write(Retain(copy, page: true));
             }
 
         foreach (var (query, node) in state.GetObject("search_cache"))
             if (node is JsonArray results)
                 for (var i = 0; i < results.Count; i++)
-                    if (results[i] is JsonObject item && item.GetString("url").Length > 0)
-                        results[i] = Retain(item, page: false);
+                    if (results[i] is JsonObject item && item.ContainsKey("url") && ReadStoredUrls(item).GetString("url").Length > 0)
+                        results[i] = AssetUrlValue.Write(Retain(item, page: false));
     }
 
     internal LibraryDb ReadOnlyLibrary(Action<string> grant, CancellationToken ct)
@@ -135,7 +192,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
             ct.ThrowIfCancellationRequested();
             var result = SearchTurn.PreviewDocument(source.DocumentAt(url), 512);
             grant(url);
-            return result;
+            return PluginRuntime.PublicResult(result);
         }, ct);
         try { projection.SealReadOnly(); return projection; }
         catch { projection.Dispose(); throw; }
@@ -144,8 +201,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     public JsonObject DocumentAt(string url)
     {
         var item = Read(url);
-        var document = item.Page ? (JsonObject)item.Metadata.DeepClone()
-            : JsonValues.ParseObject(Utf8.GetString(item.Bytes));
+        var document = item.Page ? ReadStoredUrls(item.Metadata) : ResultDocument(Utf8.GetString(item.Bytes));
         if (item.Page) document["content"] = Utf8.GetString(item.Bytes);
         document["asset_url"] = url;
         return document;
@@ -217,10 +273,12 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         if (item.Page && string.IsNullOrWhiteSpace(text)) throw new ArgumentException("A cached page needs Markdown.");
         if (!item.Page)
         {
-            var record = JsonValues.ParseObject(text);
+            var record = ResultDocument(text);
             SearchAgent.ValidateUrl(record.GetString("url"));
             if (record.GetString("title").Length == 0) throw new ArgumentException("A search result needs a title.");
             item = item with { Metadata = SearchMetadata(record) };
+            bytes = Utf8.GetBytes(JsonValues.Serialize(WriteStoredUrls(record)));
+            if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
         }
         ct.ThrowIfCancellationRequested();
         Write(url, item with { Bytes = bytes }, ct);
@@ -229,10 +287,11 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
 
     private static Document Encode(JsonObject document, bool page)
     {
-        var metadata = (JsonObject)document.DeepClone();
+        var metadata = ReadStoredUrls(document);
         metadata.Remove("ref");
         metadata.Remove("asset_url");
-        var text = page ? metadata.GetString("content") : JsonValues.Serialize(metadata);
+        metadata.Remove("assetUrl");
+        var text = page ? metadata.GetString("content") : JsonValues.Serialize(WriteStoredUrls(metadata));
         metadata.Remove("content");
         var bytes = Utf8.GetBytes(text);
         if (bytes.Length > MessageAttachments.MaxAssetBytes) throw new IOException("Research Asset is too large.");
@@ -267,7 +326,7 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
         var hash = Hash(document.Bytes);
         var record = new JsonObject
         {
-            ["hash"] = hash, ["page"] = document.Page, ["metadata"] = document.Metadata.DeepClone()
+            ["hash"] = hash, ["page"] = document.Page, ["metadata"] = WriteStoredUrls(document.Metadata)
         };
         content.Store(hash, document.Bytes, record, ct);
         shared?.Set(Index, url, record);
@@ -285,4 +344,23 @@ internal sealed class ResearchAssets(Workspace workspace, JsonObject state, Pres
     };
 
     internal static string Hash(byte[] bytes) => ContentHash.Hex(bytes);
+
+    private static JsonObject ResultDocument(string content) => ReadStoredUrls(JsonValues.ParseObject(content));
+
+    private static JsonObject ReadStoredUrls(JsonObject document)
+    {
+        var result = (JsonObject)document.DeepClone();
+        foreach (var field in new[] { "url", "resolved_url" })
+            if (result[field] is JsonObject) GuestResourceUrls.ReadField(result, field, "web");
+        return result;
+    }
+
+    private static JsonObject WriteStoredUrls(JsonObject document)
+    {
+        var result = (JsonObject)document.DeepClone();
+        foreach (var field in new[] { "url", "resolved_url" })
+            if (result[field] is JsonValue value && value.TryGetValue<string>(out var href) && href.Length != 0)
+                result[field] = WebUrl.Parse(href)?.ToJson() ?? throw new InvalidDataException("Invalid research address.");
+        return result;
+    }
 }

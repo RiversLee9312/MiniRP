@@ -14,6 +14,8 @@
 
 ## Sessions
 
+Queue receipts include `request`. Use `watchCommand`, `waitCommand` and `cancelCommand` for an individual request. Workspace command callbacks cannot wait on their own queue. The host rechecks the originating and target presets and the signed installation. Ensemble character changes return separate transition requests. EnvAgent can observe them with `EnsembleManagement.watchLifecycle` or `waitLifecycle` and cancel an unconfirmed transition with `cancelLifecycle`. Confirmed character changes remain effective.
+
 A queued response confirms receipt only. Before execution the host checks access to both the originating and target presets. Revoking either permission invalidates the queued request. Submit a new request after access is restored.
 
 Plugins see only authorized methods on `api.Sessions`. The host checks permissions again at invocation. Use `api.Storage.getLibrary("sessions", scope)` to read authorized views.
@@ -24,7 +26,9 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 
 | API | Permission | Arguments and result |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`, with `queued`, `completed`, `failed` or `cancelled`. Only the current plugin installation and originating preset can read the receipt. Wait in a separate invocation from workspace commands and their tool callbacks. Cancelling the wait leaves the command running. |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | Returns `{model,provider,contextWindow,usedTokens,remainingTokens}` when the current callback is bound to a model session, or `null` when no session with a calculated context is available. |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → create and select a chat in an ordinary preset. |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → create an ensemble Room and initialize its characters and Chats from the preset. EnvAgent can create, edit and archive group chats in the Room. |
@@ -32,8 +36,8 @@ Presets, Rooms and Chats use standard lowercase UUIDs, for example `7844467a-14a
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → send a message and request a model reply. Agent choices are `chat`, `env` and `preset`. EnvAgent decides whether to advance according to the request and preset rules. Older plugins can still use `stage:true` to ask EnvAgent to consider advancing. When addressing `chat` in an ensemble, specify the room or inherit it from the event. Attachments require authorization in the current call. |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`. Queue a message in the active room’s agent inbox. In an ensemble, send it to enabled participants present in the selected Chat. An active model stream is interrupted and tools already running may finish. PresetAgent must already be generating. |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → insert a system message while an ordinary agent is generating, returning `{accepted:true}`. When idle, queue it for the history. For `chat` in an ensemble, target one character with `participant` or notify the room with `room`. |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Request a title for the active conversation. For a regular chat, TitleAgent reads only the ChatAgent session and uses the first available model assigned to Title, Chat or World, in that order. For an ensemble, EnvAgent updates the Room title through the `title` field in the `world` Library. |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → branch from the ID of a user message with a checkpoint and replay that message. |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → Request a title for the current conversation. EnvAgent updates it through the `world` Library, using the selected title model or the EnvAgent model if none is selected. |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → Branch from the ID of a user message with a checkpoint and replay that message. The retry variant retains the source conversation title, shares its sidebar entry and can be selected at the original message. |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`. Create an in-memory session using the current Chat model. It does not appear in the session list. Host-wide limit: 16. |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`. Run in the plugin’s own temporary session, retaining earlier context from that session. |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`. Release the session. Its ID is no longer usable. |
@@ -66,23 +70,16 @@ To pause or reintroduce a character, the plugin guides EnvAgent through the same
 
 The date is stored per Room. To set the next date for a story event, read the current date first, then submit the update. Confirm applied changes using `world.changed` and its `calendar` and `request` fields.
 
-Use `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` to open a scope- and permission-filtered page, then open its `records` store with `api.Library.openDB`. Views are `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, and `session`. Use `getAll()` for lists and `get("value")` for a single record. Pages contain at most 100 entries in page order. Only a single record’s `name` or clock `date` can be changed; the host queues the change and rechecks it before execution. Stale pages are rejected. A write-only plugin can specify `writeOnly: true` on a single-record view and write `name` or `date` without reading the existing value. Close the database and Asset handle.
+Use `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` to open a scope- and permission-filtered page, then open its `records` store with `api.Library.read`. Views are `presets`, `rooms`, `chats`, `room`, `chat`, `worldDate`, and `session`. Use `getAll()` for lists and `get("value")` for a single record. Pages contain at most 100 entries in page order. Only a single record’s `name` or clock `date` can be changed; the host queues the change and rechecks it before execution. Stale pages are rejected. A write-only plugin can specify `writeOnly: true` on a single-record view and write `name` or `date` without reading the existing value.
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```

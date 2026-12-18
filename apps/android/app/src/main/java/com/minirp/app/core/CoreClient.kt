@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.FrameLayout
 import com.minirp.app.BuildConfig
 import com.minirp.app.data.Preferences
+import com.minirp.app.data.ProviderUrl
 import com.minirp.app.ui.OpenUiPreview
 import java.io.File
 import java.io.IOException
@@ -246,7 +247,8 @@ internal class CoreClient(
     }
 
     private suspend fun pluginHttpRequest(event: JSONObject): JSONObject {
-        val builder = Request.Builder().url(event.getString("url"))
+        val address = requireNotNull(ProviderUrl.read(event.optJSONObject("url"))) { "Expected a WebURL for the HTTP request." }
+        val builder = Request.Builder().url(address.href)
         val headers = event.optJSONObject("headers") ?: JSONObject()
         headers.keys().forEach {
             if (!it.equals("Host", true)) builder.header(it, headers.getString(it))
@@ -378,7 +380,8 @@ internal class CoreClient(
         }
         try {
             val headers = event.optJSONObject("headers") ?: JSONObject()
-            val builder = Request.Builder().url(event.getString("url"))
+            val address = requireNotNull(ProviderUrl.read(event.optJSONObject("url"))) { "Expected a WebURL for the HTTP request." }
+            val builder = Request.Builder().url(address.href)
             headers.keys().forEach { builder.header(it, headers.getString(it)) }
             builder.header("User-Agent", "Mini Agent Harness/${BuildConfig.VERSION_NAME}")
             if (event.optString("method") == "POST")

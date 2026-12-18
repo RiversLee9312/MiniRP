@@ -159,5 +159,6 @@ internal sealed partial class StorageSession
             await opened.Remote.Save(pending, ct);
             Install();
         }
+        LibraryChanges.Publish(opened.Remote?.LockPath ?? opened.File.Path);
     }
 }

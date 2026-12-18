@@ -57,7 +57,7 @@ class PluginDraftDeviceTest {
                     val delta = when {
                         result == null -> obj("content" to "Waiting for background work.")
                         worker -> when (workerRound++) {
-                            0 -> activate("plugin-dev", "assets")
+                            0 -> activate("PluginDev", "Assets")
                             1 -> run("""
                                 const container = await api.Storage.getContainer("pluginDraft");
                                 const fs = api.ContainerFS;
@@ -68,7 +68,7 @@ class PluginDraftDeviceTest {
                                 val files = JSONArray(result)
                                 assertEquals(2, files.length())
                                 assertTrue(files.getString(0).startsWith("minirp://assets/minirp.draft/file-"))
-                                run("return await (await api.Skills.open('plugin-dev')).pluginPublish();")
+                                run("return await (await api.Skills.open('PluginDev')).pluginPublish();")
                             }
                             3 -> {
                                 val rejected = JSONObject(result)
@@ -81,7 +81,7 @@ class PluginDraftDeviceTest {
                             }
                             4 -> {
                                 assertEquals(2, JSONObject(result).getJSONArray("closed").length())
-                                run("return await (await api.Skills.open('plugin-dev')).pluginPublish();")
+                                run("return await (await api.Skills.open('PluginDev')).pluginPublish();")
                             }
                             5 -> {
                                 val deployed = JSONObject(result)
@@ -99,9 +99,9 @@ class PluginDraftDeviceTest {
                             }
                             2 -> {
                                 assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("committed"))
-                                activate("subagents")
+                                activate("Subagents")
                             }
-                            3 -> run("""return await (await api.Skills.open('subagents')).subagentSpawn({
+                            3 -> run("""return await (await api.Skills.open('Subagents')).subagentSpawn({
                                 template:'minirp://assets/minirp.base/agent-plugin', name:'Draft fixture', message:'Publish the starter draft.'});""")
                             4 -> obj("content" to "Waiting for draft verification.")
                             5 -> {

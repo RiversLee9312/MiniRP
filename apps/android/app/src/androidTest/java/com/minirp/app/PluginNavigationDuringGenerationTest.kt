@@ -87,7 +87,7 @@ class PluginNavigationDuringGenerationTest {
                                     JSONObject().put("code", CodeModeFixture.editPreset("doc.setup_status = 'complete';")).toString())))
                                 else -> JSONObject().put("content", "Preset ready.")
                             }
-                            "preset-editing" in CodeModeFixture.activeSkills(JSONObject(body)) -> {
+                            "PresetEditing" in CodeModeFixture.activeSkills(JSONObject(body)) -> {
                                 interviewPrompt.set(messages.getJSONObject(messages.length() - 1).getString("content"))
                                 JSONObject().put("content", firstQuestion)
                             }
@@ -125,7 +125,7 @@ class PluginNavigationDuringGenerationTest {
                                 .put("name", "Fixture")
                                 .put("protocol", "openai")
                                 .put("model", "fixture")
-                                .put("url", server.url("/v1").toString())
+                                .put("url", providerEndpoint(server.url("/v1").toString()))
                         ),
                     JSONObject(),
                 )

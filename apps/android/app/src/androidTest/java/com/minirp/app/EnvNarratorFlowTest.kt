@@ -65,7 +65,7 @@ class EnvNarratorFlowTest {
                     val hasReceipt = (0 until input.length()).any { input.getJSONObject(it).optString("call_id") == "call_announce" &&
                         input.getJSONObject(it).optString("type") == "function_call_output" }
                     when {
-                        "world-state" !in CodeModeFixture.activeSkills(body) -> responsesFixture("no_reply", "fixture")
+                        "WorldState" !in CodeModeFixture.activeSkills(body) -> responsesFixture("no_reply", "fixture")
                         hasReceipt -> responsesFixture("announced", "fixture", text = "Announced.")
                         else -> {
                             assertTrue("chatSend" in names)
@@ -82,7 +82,7 @@ class EnvNarratorFlowTest {
             val preferences = Preferences(PreferenceDataStoreFactory.create(scope = scope) { directory.resolve("narrator.preferences_pb") })
             runBlocking {
                 preferences.save(JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
-                    .put("protocol", "responses").put("url", server.url("/v1").toString())),
+                    .put("protocol", "responses").put("url", providerEndpoint(server.url("/v1").toString()))),
                     JSONObject().put("preset", preset).put("preset_home_hint_seen", true))
             }
             try {

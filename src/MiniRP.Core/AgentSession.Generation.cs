@@ -12,7 +12,6 @@ public sealed partial class AgentSession
                 var block = JsonValues.NewId();
                 var metrics = new ModelRequestMetrics(turnModel.SelectedProvider, estimatedInput);
                 var outcome = "failed";
-                enabled.Broadcast("turn.started", new() { ["name"] = "turn.started", ["block"] = block });
                 emit(new()
                 {
                     ["kind"] = "turn_start",
@@ -20,9 +19,10 @@ public sealed partial class AgentSession
                     ["block"] = block
                 });
                 JsonObject? message = null;
-                var generation = Inbox?.BeginGeneration(ct);
+                var inbox = Inbox;
+                var generation = inbox?.BeginGeneration(ct);
                 var partial = new System.Text.StringBuilder();
-                var displayedProse = enabled.IsActive("interactive-ui") ? new System.Text.StringBuilder() : null;
+                var displayedProse = enabled.StreamsOpenUI ? new System.Text.StringBuilder() : null;
                 var display = new Dictionary<string, System.Text.StringBuilder>(StringComparer.Ordinal);
                 var retrying = false;
                 var cancelled = false;
@@ -113,8 +113,7 @@ public sealed partial class AgentSession
                 }
                 finally
                 {
-                    Inbox?.EndGeneration();
-                    enabled.Broadcast("turn.finished", new() { ["name"] = "turn.finished", ["block"] = block, ["interrupted"] = message is null });
+                    inbox?.EndGeneration();
                     openUiStream?.Finish(message is null);
                     var end = new JsonObject { ["kind"] = "turn_end", ["agent"] = Name, ["block"] = block, ["interrupted"] = message is null };
                     var measurement = metrics.Describe(outcome);

@@ -126,11 +126,6 @@ internal fun ConversationDrawer(
                     enabled = enabled && showPresets == picking,
                     fallback =
                         if (!showPresets && ensemble) R.string.new_room else R.string.new_chat,
-                    avatar = if (showPresets) null else { item ->
-                        ChatAvatar(model, preset, item.id, "", item.avatar, item.name.ifBlank {
-                            stringResource(if (ensemble || item.ensemble) R.string.new_room else R.string.new_chat)
-                        })
-                    },
                     onDelete = { deletion = it to showPresets },
                     actions = { item ->
                         if (showPresets) listOf(
@@ -370,7 +365,6 @@ private fun LazyListScope.pagedChoices(
     selected: String,
     enabled: Boolean = true,
     fallback: Int = R.string.new_chat,
-    avatar: (@Composable (Choice) -> Unit)?,
     onDelete: (Choice) -> Unit,
     actions: (Choice) -> List<Pair<Int, () -> Unit>>,
     onClick: (Choice) -> Unit,
@@ -398,7 +392,6 @@ private fun LazyListScope.pagedChoices(
                 { onDelete(row) },
                 fallback,
                 actions(row),
-                avatar,
             )
         }
     }

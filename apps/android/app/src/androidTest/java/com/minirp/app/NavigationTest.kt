@@ -79,7 +79,7 @@ class NavigationTest : NavigationFixture() {
             }
             server.start()
             compose.runOnIdle {
-                val provider = ProviderConfig(id = "room-fixture", name = "Room fixture", url = server.url("/v1").toString())
+                val provider = ProviderConfig(id = "room-fixture", name = "Room fixture", url = providerUrl(server.url("/v1").toString()))
                 model.saveProvider(provider)
                 model.enableModel(SavedModel(provider.id, Choice("fixture", "Fixture")), true)
             }
@@ -133,7 +133,7 @@ class NavigationTest : NavigationFixture() {
     fun settingsActionAndPluginPageReturnToTheirParent() {
         fun label(resource: Int) = compose.activity.getString(resource)
         val providerName = "Navigation provider fixture"
-        compose.runOnIdle { model.saveProvider(ProviderConfig(id = "navigation-provider", name = providerName, url = "http://127.0.0.1:1/v1")) }
+        compose.runOnIdle { model.saveProvider(ProviderConfig(id = "navigation-provider", name = providerName, url = providerUrl("http://127.0.0.1:1/v1"))) }
         compose.onNodeWithContentDescription(label(R.string.settings)).performClick()
         val categories = listOf(
             R.string.model_provider_settings, R.string.agents_settings, R.string.behavior_settings, R.string.research_apis,

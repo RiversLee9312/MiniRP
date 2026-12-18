@@ -57,7 +57,7 @@ La versión de escritorio admite la ruta de un espacio de trabajo existente para
 - **Consultar fuentes.** Los personajes pueden encargar al agente de búsqueda que encuentre fuentes. Expanda la traza para ver qué páginas buscó o leyó.
 - **Cambiar el mundo.** En el panel del mundo, diga por ejemplo «El puerto se ha quedado sin luz; avanza hasta el siguiente relevo». El agente actualiza los hechos y la trama conforme a las reglas del escenario.
 - **Interactuar en la respuesta.** En Android y la WebUI, los componentes OpenUI permiten consultar un estado, rellenar un formulario o ajustar valores en la propia respuesta.
-- **Explorar otra trama.** Cree una rama desde un mensaje con instantánea para continuar con el mundo y los agentes de ese momento. Puede detener una respuesta en curso en cualquier momento. En Android y en la WebUI de escritorio, Reintentar genera otra respuesta desde el estado anterior al envío. Use las flechas junto al contador para cambiar entre ramas locales sin volver a consultar al modelo.
+- **Explorar otra trama.** Cree una rama desde un mensaje con instantánea para continuar con el mundo y los agentes de ese momento. Puede detener una respuesta en curso en cualquier momento. En Android y en la WebUI de escritorio, Reintentar genera otra respuesta desde el estado anterior al envío. Use las flechas junto al contador para cambiar entre ramas locales sin volver a consultar al modelo. Una rama explícita recibe un nombre localizado según el título de la conversación o escenario actual, por ejemplo «Rama de Puerto». Las variantes de reintentos comparten una entrada en la barra lateral y se pueden alternar mediante las flechas del mensaje original.
 
 <a id="topic-5"></a>
 
@@ -72,9 +72,9 @@ La versión de escritorio admite la ruta de un espacio de trabajo existente para
 
 Los agentes comparten los eventos en flujo, el bucle de herramientas, la cancelación, la compresión del contexto y las herramientas de memoria de `AgentSession`. Expandir o contraer la interfaz no cambia los parámetros de razonamiento enviados al modelo.
 
-ChatAgent, PresetAgent y PluginAgent pueden activar `container` para ejecutar comandos Alpine x86-64 e intercambiar datos entre Assets y archivos del invitado. PresetAgent y PluginAgent de un escenario comparten Asset URL y directorio de trabajo del contenedor. Android y Windows x64 incluyen el entorno y la imagen; el directorio acompaña a ramas y partidas guardadas. Antes de compilar, prepare la misma [imagen de contenedor y los entornos de ambas plataformas](docs/i18n/es/project/agent-container.md).
+ChatAgent, PresetAgent y PluginAgent pueden activar `Workspace` para ejecutar comandos Alpine x86-64 e intercambiar datos entre Assets y archivos del invitado. PresetAgent y PluginAgent de un escenario comparten Asset URL y directorio de trabajo del contenedor. Android y Windows x64 incluyen el entorno y la imagen; el directorio acompaña a ramas y partidas guardadas. Antes de compilar, prepare la misma [imagen de contenedor y los entornos de ambas plataformas](docs/i18n/es/project/agent-container.md).
 
-Los agentes pueden activar `ffprobe` y `ffmpeg` por separado para leer metadatos, transcodificar o recortar medios. Ambas habilidades se ejecutan en el anfitrión e intercambian directamente los Assets de sesión. [Habilidades multimedia del anfitrión](docs/i18n/es/project/agent-container.md#topic-2)
+Los agentes pueden activar `FFprobe` y `FFmpeg` por separado para leer metadatos, transcodificar o recortar medios. Ambas habilidades se ejecutan en el anfitrión e intercambian directamente los Assets de sesión. [Habilidades multimedia del anfitrión](docs/i18n/es/project/agent-container.md#topic-2)
 
 <a id="topic-6"></a>
 
@@ -152,11 +152,11 @@ Si hay varios dispositivos, consulte sus números de serie con `adb devices` y e
 
 Salida: `artifacts/MiniRP.apk`. También puede abrir `apps/android` en Android Studio; ejecute primero `eng/build-native.ps1 -Runtime linux-bionic-arm64` para generar la biblioteca nativa.
 
-En Android, las conversaciones del mundo y del escenario tienen páginas de pantalla completa. El chat admite Markdown en flujo, trazas de herramientas plegables y adjuntos. Las trazas de búsqueda aparecen sangradas. Al mantener pulsado un mensaje compatible se crea una rama con el mundo y los agentes anteriores al envío. Los mensajes antiguos sin instantánea no admiten ramas. El título se genera solo a partir del chat principal; tóquelo para editarlo o regenerarlo.
+En Android, las conversaciones del mundo y del escenario tienen páginas de pantalla completa. El chat admite Markdown en flujo, trazas de herramientas plegables y adjuntos. Las trazas de búsqueda aparecen sangradas. Al mantener pulsado un mensaje compatible se crea una rama con el mundo y los agentes anteriores al envío. Los mensajes antiguos sin instantánea no admiten ramas. EnvAgent actualiza los títulos de las salas normales y de elenco mediante la Library del mundo. En los ajustes del chat se puede editar o regenerar el título. Se usa el modelo de título elegido o, si no se ha elegido, el de EnvAgent.
 
 Un escenario puede definir para ChatAgent un mensaje del sistema inicial oculto. En ese caso aparece «Nueva conversación» en el inicio y ChatAgent genera el saludo al crearla. Véase [elegir la apertura de una conversación nueva](docs/i18n/es/presets/workflows.md#topic-2).
 
-ChatAgent puede activar `interactive-ui` para insertar en Markdown interfaces interactivas en flujo: gráficos, tablas, formularios, cálculos locales, filtros, imágenes y mapas. Pruebe «Crea una calculadora de presupuesto de viaje en la que pueda cambiar el número de personas y días». La interfaz se guarda con el chat y los campos introducidos se conservan al desplazar o expandir durante la ejecución. Véase [interfaz generativa en Android](docs/i18n/es/android/generated-ui.md).
+ChatAgent puede activar `OpenUI` para insertar en Markdown interfaces interactivas en flujo: gráficos, tablas, formularios, cálculos locales, filtros, imágenes y mapas. Pruebe «Crea una calculadora de presupuesto de viaje en la que pueda cambiar el número de personas y días». La interfaz se guarda con el chat y los campos introducidos se conservan al desplazar o expandir durante la ejecución. Véase [interfaz generativa en Android](docs/i18n/es/android/generated-ui.md).
 
 En el primer inicio en Android, la guía ayuda a añadir un proveedor, obtener modelos y elegir el predeterminado. «No lo entiendo» permite copiar una petición de ayuda sobre modelos o búsqueda y recuperación web. Pida a su asistente que encuentre servicios disponibles en su región, compruebe los precios de suscripción y API y le guíe según la documentación oficial.
 
@@ -192,7 +192,7 @@ Las claves de búsqueda y recuperación son opcionales. Si el servicio elegido f
 
 ## Flujo de trabajo web
 
-En un escenario, `agentic_search` se activa por defecto. La habilidad `Search` de ChatAgent delega entonces en SearchAgent mediante `search` y `openUrl`. EnvAgent, PresetAgent y PluginAgent también reciben solo esas dos herramientas y usan la búsqueda y la caché web de su propio ámbito. Sin delegación, ChatAgent investiga directamente con `search-full` y EnvAgent puede añadir indicaciones para el mundo actual.
+En un escenario, `agentic_search` se activa por defecto. La habilidad `Search` de ChatAgent delega entonces en SearchAgent mediante `search` y `openUrl`. EnvAgent, PresetAgent y PluginAgent también reciben solo esas dos herramientas y usan la búsqueda y la caché web de su propio ámbito. Sin delegación, ChatAgent investiga directamente con `SearchFull` y EnvAgent puede añadir indicaciones para el mundo actual.
 
 `realFetch({ url, backend })` mantiene la misma interfaz de herramienta:
 
@@ -203,9 +203,9 @@ En un escenario, `agentic_search` se activa por defecto. La habilidad `Search` d
 
 Si la API no indica de forma fiable la integridad, se registra `unknown`. La captura local no impone límite de caracteres al cuerpo: el original se archiva íntegro, la versión editada se guarda en `page/markdown` y los contenidos largos se leen por páginas desde la base. El resumen usa su propio campo. Se marcan los marcos incrustados inaccesibles para no presentar como completa una captura parcial.
 
-Localice la caché de investigación de la sesión con `api.Library.openDB(await api.Storage.getLibrary("research"))`. Consulte los resultados y edite los registros autorizados. SearchAgent envía la selección mediante `SearchWorkflow`. Las ramas y los archivos conservan la versión de la caché.
+Localice la caché de investigación de la sesión con `api.Library.read(await api.Storage.getLibrary("research"))`. Consulte los resultados y edite los registros autorizados. SearchAgent envía la selección mediante `SearchWorkflow`. Las ramas y los archivos conservan la versión de la caché.
 
-BrowserAgent usa `Browser` para operar la página y recopilar su contenido. Una tarea de recuperación envía el cuerpo mediante `BrowserFetchWorkflow`; una tarea de página de resultados envía sus resultados mediante `BrowserSearchWorkflow`. BrowserAgent también puede usar `search-full` para llamar a la API configurada o consultar la caché. La tarea de navegador actual ejecuta las operaciones web locales.
+BrowserAgent usa `Browser` para operar la página y recopilar su contenido. Una tarea de recuperación envía el cuerpo mediante `BrowserFetchWorkflow`; una tarea de página de resultados envía sus resultados mediante `BrowserSearchWorkflow`. BrowserAgent también puede usar `SearchFull` para llamar a la API configurada o consultar la caché. La tarea de navegador actual ejecuta las operaciones web locales.
 
 Los agentes pueden crear y gestionar archivos de sesión con `api.ContainerFS` / `api.Assets` y ofrecer enlaces de descarga Markdown en sus respuestas. Las tarjetas OpenUI en Android también admiten imágenes Asset y enlaces de descarga.
 
@@ -219,9 +219,9 @@ Fuentes de diseño: [Playwright MCP](https://playwright.dev/mcp/introduction), [
 
 Las sesiones y bases SQLite de ChatAgent, EnvAgent y SearchAgent se guardan por separado en `conversations/<preset>/<chat>/agents`. PresetAgent guarda su sesión y base en `preset_sessions/<preset>`, compartidas por todos los chats del escenario. La base del BrowserAgent temporal se encuentra en el directorio `fetch` del chat.
 
-Obtenga la URL de la memoria del agente actual con `api.Storage.getLibrary("memory")` y ábrala con `api.Library.openDB(url)` para acceder a `notes`. En `history`, el almacén `messages` es de solo lectura. Use `api.Ripgrep.search` para localizar registros y `api.Ripgrep.replace` para editar campos permitidos. Los cambios confirmados se conservan al cancelar o restablecer Code Mode.
+Obtenga la URL de la memoria del agente actual con `api.Storage.getLibrary("memory")` y ábrala con `api.Library.read(url)` para acceder a `notes`. En `history`, el almacén `messages` es de solo lectura. Use `api.Ripgrep.search` para localizar registros y `api.Ripgrep.replace` para editar campos permitidos. Los cambios confirmados se conservan al cancelar o restablecer Code Mode.
 
-Se pide a los agentes que registren de forma proactiva la información duradera y actualicen las notas obsoletas. `api.Library.openDB(await api.Storage.getLibrary("history"))` buscan y leen por páginas los mensajes originales de su sesión sin depender del contexto del modelo. La compresión actualiza un resumen de tareas, hechos, referencias y claves de base de datos. Al aplicar un punto de control en segundo plano, se sustituye todo el historial que cubre y se conservan los mensajes posteriores. La compresión en primer plano conserva la entrada pendiente. Al aplicar un resumen, se archivan el historial sustituido y el punto de control anterior. El progreso del mundo y la caché de búsqueda se aíslan por chat; las ramas recuperan las versiones correspondientes.
+Se pide a los agentes que registren de forma proactiva la información duradera y actualicen las notas obsoletas. `api.Library.read(await api.Storage.getLibrary("history"))` buscan y leen por páginas los mensajes originales de su sesión sin depender del contexto del modelo. La compresión actualiza un resumen de tareas, hechos, referencias y claves de base de datos. Al aplicar un punto de control en segundo plano, se sustituye todo el historial que cubre y se conservan los mensajes posteriores. La compresión en primer plano conserva la entrada pendiente. Al aplicar un resumen, se archivan el historial sustituido y el punto de control anterior. El progreso del mundo y la caché de búsqueda se aíslan por chat; las ramas recuperan las versiones correspondientes.
 
 Todos los agentes usan la misma ruta de sesión para construir solicitudes, estimar la entrada y aplicar la compresión. La estimación incluye instrucciones, mensajes, adjuntos y herramientas realmente enviados por el protocolo. Si el proveedor comunica los tokens de entrada, las solicitudes siguientes reutilizan esa referencia mientras siga siendo válida y solo estiman lo añadido. La compresión, reescritura de historial o cambio de modelo invalidan la referencia. PresetAgent lee la configuración con `api.Storage.getContainer("preset")` → `preset.library`; la instantánea permanece en el almacenamiento del escenario.
 
@@ -235,7 +235,7 @@ Los chats del antiguo formato Python se importan automáticamente y se crea una 
 
 ### Exportar e importar
 
-- Selecciona la imagen junto al título del chat para cambiarla o restaurar la predeterminada. Cada chat normal y cada grupo de una sala coral tiene su propia imagen. Como en los retratos de los personajes, la imagen predeterminada muestra la inicial del nombre.
+- Abra los ajustes del chat en el menú de más opciones de la esquina superior derecha para elegir una imagen o restaurar la predeterminada. Cada chat normal y cada chat de grupo tiene su propia imagen. La barra lateral muestra el título y otros datos de la lista. Las imágenes siguen apareciendo en los mensajes y otras vistas pertinentes.
 - En salas corales de Android y WebUI, las burbujas muestran otros chats grupales en los que estás presente. Desactiva Copilot para responder directamente. En Android, activa la ventana flotante y permite que MiniRP se muestre sobre otras aplicaciones para seguir usando los mismos controles en segundo plano. Verás todos los grupos en los que estés presente o solo Copilot si está activado. Los avisos de mensajes nuevos se activan por separado y requieren permiso para enviar notificaciones.
 - En el Modo profesional, pulsa ⓘ junto al botón de ramificación para ver los detalles de la respuesta o abre «Detalles de la conversación» arriba a la derecha. El consumo suma las solicitudes al modelo. La entrada incluye los tokens en caché y la salida incluye los de razonamiento. La ventana de contexto muestra la entrada de la última solicitud e indica si es una estimación.
 - En Android, «Más opciones» exporta la transcripción JSONL de chats ordinarios y de elenco. El botón de descarga también exporta desde las transcripciones del mundo, escenario y subagente de complementos. En este último se exporta la ejecución seleccionada. Espere a que termine la respuesta o herramienta activa, o deténgala antes de exportar. En escritorio ejecute `/export-transcript 文件名.jsonl` en la entrada del chat o panel actual.
@@ -251,7 +251,7 @@ La importación conserva UUID y firmas. Si coincide el identificador y difiere e
 
 ## Complementos
 
-Android y escritorio usan el mismo paquete `.plugin` firmado. Cada complemento reutiliza su propio isolate V8. El manifiesto declara Actions, Assets, Skill, adjuntos y ajustes. Las Actions entregan eventos por URL; los Assets se leen por flujos de bytes WHATWG. El acceso entre paquetes se verifica por visibilidad y certificado de firma. El complemento integrado `base` ofrece ajustes, guía de creación de escenarios, licencias y herramientas de consulta y edición. Los agentes reciben adjuntos y recursos de herramientas mediante Asset URL y activan `assets` para consultarlos.
+Android y escritorio usan el mismo paquete `.plugin` firmado. Cada complemento reutiliza su propio isolate V8. El manifiesto declara Actions, Assets, Skill, adjuntos y ajustes. Las Actions entregan eventos por URL; los Assets se leen por flujos de bytes WHATWG. El acceso entre paquetes se verifica por visibilidad y certificado de firma. El complemento integrado `base` ofrece ajustes, guía de creación de escenarios, licencias y herramientas de consulta y edición. Los agentes reciben adjuntos y recursos de herramientas mediante Asset URL. `Assets` está activo por defecto para los agentes autorizados.
 
 [Desarrollar, firmar e instalar](docs/i18n/es/plugins/getting-started.md) · [Referencia completa de la API](docs/i18n/es/plugins/README.md) · [SDK de complementos](sdk/javascript/) · [Ejemplos de complementos](examples/stream-assets/plugin/) · [Licencia MIT](LICENSE)
 

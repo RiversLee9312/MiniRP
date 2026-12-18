@@ -15,12 +15,8 @@ const volume = await api.Storage.getContainer("plugin")
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.Library.openDB(asset)
-    try {
-        const tx = db.transaction("settings", "readonly")
-        const flag = await tx.store.get("flag")
-        await tx.done
-    } finally { await db.close() }
+    await using db = await api.Library.read(asset)
+    return await db.get("settings", "flag")
 } finally { await api.ContainerFS.close(asset) }
 ```
 
@@ -34,27 +30,20 @@ Nach einem Update mit derselben Paketidentität und Signaturzertifikat migriert 
 
 | API | Argumente und Ergebnis |
 | --- | --- |
-| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
-| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
+| `await db.get("state", key)` | `{key,value,revision}` |
+| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | Sendet nach dem Speichern eines neuen Werts `{name:"state.changed",key,scope,value,previous,revision}` an einen Hook dieses Pakets. Ein unveränderter Wert behält die Revision. |
-| `skills[].stateEntries` | Den Zustand über die schreibgeschützte Library des autorisierten Skills lesen. Änderungen erfolgen über Plugin-Aktionen. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
+| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
 | `skills[].cards` | Erlaubt ausgewählten Rollen, deklarierte Karten dieses Plugins zu referenzieren. Der gebundene Zustand wird aus dem aktuellen Scope gelesen. |
 
-Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `tx.done` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
+Bei Einträgen mit `onChange` reserviert der Host vor dem Schreiben in SQLite einen Platz in der Benachrichtigungswarteschlange. Ist sie voll, meldet `finish()` einen Fehler. Wert und Revision bleiben erhalten. Der Aufrufer kann den Vorgang später mit der aktuellen Revision wiederholen.
 
 ```js
-const container = await api.Storage.getContainer("plugin", "room")
-const file = await api.ContainerFS.getFile(container, "state.library")
-const url = await api.ContainerFS.open(file, ["read", "write"])
-try {
-    const db = await api.Library.openDB(url)
-    try {
-        const tx = db.transaction("state", "readwrite")
-        const {revision} = await tx.store.get("station")
-        await tx.store.put({revision, value: {line: "Ready"}}, "station")
-        await tx.done
-    } finally { await db.close() }
-} finally { await api.ContainerFS.close(url) }
+const url = await api.Storage.getLibrary("state", "room")
+await using edit = await api.Library.transform(url)
+const {revision} = await edit.get("state", "station")
+await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+await edit.finish()
 ```
 
 Alle Felder, Beispielprogramme, das Verhalten von Abonnements und die Erkennung doppelter Ereignisse beschreibt der [Leitfaden zur Plugin-Integration](automation.md).

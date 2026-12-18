@@ -57,7 +57,7 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 - **자료 조사.** 대화 속 인물은 검색 에이전트에게 출처 조사를 맡길 수 있습니다. 도구 추적을 펼치면 검색하거나 읽은 페이지를 확인할 수 있습니다.
 - **세계 바꾸기.** 세계 패널에서 “항구가 정전됐어. 다음 교대까지 진행해”라고 하면 프리셋 규칙에 따라 사실과 이야기 진행도를 갱신합니다.
 - **화면 조작.** Android와 데스크톱 WebUI에서는 답변 안에 OpenUI 컴포넌트를 표시해 상태를 확인하거나 폼을 채우거나 수치를 조정할 수 있습니다.
-- **다른 전개 시도.** 스냅샷이 있는 메시지에서 분기해 당시 세계와 에이전트 상태로 플레이를 이어 갈 수 있습니다. 생성 중인 답변은 언제든 멈출 수 있습니다. Android와 데스크톱 WebUI에서 다시 시도하면 메시지를 보내기 직전 상태에서 새 답변을 생성합니다. 번호 양쪽의 화살표로 모델을 다시 호출하지 않고 이 기기에 저장된 재시도 결과를 전환할 수 있습니다.
+- **다른 전개 시도.** 스냅샷이 있는 메시지에서 분기해 당시 세계와 에이전트 상태로 플레이를 이어 갈 수 있습니다. 생성 중인 답변은 언제든 멈출 수 있습니다. Android와 데스크톱 WebUI에서 다시 시도하면 메시지를 보내기 직전 상태에서 새 답변을 생성합니다. 번호 양쪽의 화살표로 모델을 다시 호출하지 않고 이 기기에 저장된 재시도 결과를 전환할 수 있습니다. 직접 만든 분기에는 현재 대화나 프리셋 제목에 따라 “항구에서 분기”와 같이 현지화된 이름이 붙습니다. 다시 시도한 변형은 사이드바의 한 항목으로 합쳐지며 원래 메시지의 화살표로 계속 전환할 수 있습니다.
 
 <a id="topic-5"></a>
 
@@ -72,9 +72,9 @@ _이 플레이에서 에이전트의 답변과 플러그인은 Android의 OpenCo
 
 에이전트는 `AgentSession`의 스트리밍 이벤트, 도구 루프, 취소, 컨텍스트 압축, 기억 도구를 공유합니다. UI 펼치기·접기는 표시만 바꾸며 모델 요청의 사고 설정은 유지합니다.
 
-ChatAgent, PresetAgent, PluginAgent는 `container` 스킬로 x86-64 Alpine 명령을 실행하고 Asset과 게스트 파일 사이에 데이터를 전송합니다. 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL과 컨테이너 작업 디렉터리를 공유합니다. Android와 Windows x64에는 런타임과 이미지가 포함되며 작업 디렉터리는 분기 및 저장 파일과 함께 이동합니다. 빌드 전 공통 [에이전트 컨테이너 이미지와 양쪽 런타임](docs/i18n/ko/project/agent-container.md)을 준비하세요.
+ChatAgent, PresetAgent, PluginAgent는 `Workspace` 스킬로 x86-64 Alpine 명령을 실행하고 Asset과 게스트 파일 사이에 데이터를 전송합니다. 같은 프리셋의 PresetAgent와 PluginAgent는 Asset URL과 컨테이너 작업 디렉터리를 공유합니다. Android와 Windows x64에는 런타임과 이미지가 포함되며 작업 디렉터리는 분기 및 저장 파일과 함께 이동합니다. 빌드 전 공통 [에이전트 컨테이너 이미지와 양쪽 런타임](docs/i18n/ko/project/agent-container.md)을 준비하세요.
 
-에이전트는 `ffprobe`와 `ffmpeg`를 각각 활성화해 미디어 메타데이터를 읽거나 변환 및 자르기를 수행합니다. 두 스킬은 호스트에서 실행되며 세션 Asset을 직접 교환합니다. [호스트 미디어 스킬](docs/i18n/ko/project/agent-container.md#topic-2)
+에이전트는 `FFprobe`와 `FFmpeg`를 각각 활성화해 미디어 메타데이터를 읽거나 변환 및 자르기를 수행합니다. 두 스킬은 호스트에서 실행되며 세션 Asset을 직접 교환합니다. [호스트 미디어 스킬](docs/i18n/ko/project/agent-container.md#topic-2)
 
 <a id="topic-6"></a>
 
@@ -152,11 +152,11 @@ pwsh -File eng/build-android.ps1 -Install
 
 출력은 `artifacts/MiniRP.apk`입니다. Android Studio에서 `apps/android`를 열 수도 있습니다. 먼저 `eng/build-native.ps1 -Runtime linux-bionic-arm64`로 네이티브 라이브러리를 생성하세요.
 
-Android의 세계 및 프리셋 대화는 전체 화면입니다. 대화는 스트리밍 Markdown, 접을 수 있는 도구 추적, 첨부를 지원하며 검색 추적은 들여씁니다. 분기가 가능한 사용자 메시지를 길게 누르면 전송 전 세계 및 에이전트 상태에서 새 대화를 만들 수 있습니다. 스냅샷이 없는 이전 메시지는 분기할 수 없습니다. 제목은 주 채팅으로만 생성하며 눌러 편집하거나 다시 생성합니다.
+Android의 세계 및 프리셋 대화는 전체 화면입니다. 대화는 스트리밍 Markdown, 접을 수 있는 도구 추적, 첨부를 지원하며 검색 추적은 들여씁니다. 분기가 가능한 사용자 메시지를 길게 누르면 전송 전 세계 및 에이전트 상태에서 새 대화를 만들 수 있습니다. 스냅샷이 없는 이전 메시지는 분기할 수 없습니다. 일반 방과 군상극 방의 제목은 EnvAgent가 세계 Library로 갱신합니다. 채팅 설정에서 제목을 편집하거나 다시 생성할 수 있습니다. 제목 모델이 선택되어 있지 않으면 EnvAgent 모델로 생성합니다.
 
 프리셋은 ChatAgent에 숨겨진 도입 시스템 메시지를 설정할 수 있습니다. 도입이 있으면 홈의 ‘새 대화’ 버튼을 사용하며 생성 후 ChatAgent가 환영 인사를 만듭니다. [새 대화의 도입 설정](docs/i18n/ko/presets/workflows.md#topic-2)을 참고하세요.
 
-ChatAgent는 필요할 때 `interactive-ui` 스킬을 활성화해 Markdown에 스트리밍 인터랙티브 UI를 삽입합니다. 차트, 표, 폼, 로컬 계산, 필터, 이미지, 지도를 지원합니다. “인원과 일수를 바꿀 수 있는 여행 예산 계산기를 만들어 줘”라고 요청해 보세요. UI는 대화에 저장되며 앱 실행 중 입력한 값은 스크롤하거나 펼쳐도 유지됩니다. [Android 생성형 UI](docs/i18n/ko/android/generated-ui.md)를 참고하세요.
+ChatAgent는 필요할 때 `OpenUI` 스킬을 활성화해 Markdown에 스트리밍 인터랙티브 UI를 삽입합니다. 차트, 표, 폼, 로컬 계산, 필터, 이미지, 지도를 지원합니다. “인원과 일수를 바꿀 수 있는 여행 예산 계산기를 만들어 줘”라고 요청해 보세요. UI는 대화에 저장되며 앱 실행 중 입력한 값은 스크롤하거나 펼쳐도 유지됩니다. [Android 생성형 UI](docs/i18n/ko/android/generated-ui.md)를 참고하세요.
 
 Android 최초 실행 안내에 따라 제공자를 추가하고 모델 목록을 가져와 기본 모델을 선택합니다. ‘잘 모르겠어요’를 누르면 모델 서비스나 검색·수집 설정에 관한 도움 요청 프롬프트를 복사할 수 있습니다. 현지에서 가능한 서비스, 구독과 API 요금을 확인하고 공식 문서에 따라 연결하도록 도우미에게 요청할 수 있습니다.
 
@@ -192,7 +192,7 @@ Android 또는 데스크톱 WebUI에서 설정 → 에이전트로 이동해 이
 
 ## 웹 작업 흐름
 
-프리셋의 `agentic_search`는 기본적으로 켜져 있습니다. 켜면 ChatAgent의 `Search` 스킬이 `search` 및 `openUrl`로 SearchAgent에 위임합니다. EnvAgent, PresetAgent, PluginAgent도 이 두 도구만 받아 각 범위의 검색·수집 캐시를 직접 사용합니다. 끄면 ChatAgent가 `search-full`로 직접 조사하고 EnvAgent가 현재 세계에 대한 검색 지침을 보충할 수 있습니다.
+프리셋의 `agentic_search`는 기본적으로 켜져 있습니다. 켜면 ChatAgent의 `Search` 스킬이 `search` 및 `openUrl`로 SearchAgent에 위임합니다. EnvAgent, PresetAgent, PluginAgent도 이 두 도구만 받아 각 범위의 검색·수집 캐시를 직접 사용합니다. 끄면 ChatAgent가 `SearchFull`로 직접 조사하고 EnvAgent가 현재 세계에 대한 검색 지침을 보충할 수 있습니다.
 
 `realFetch({ url, backend })`는 동일한 도구 인터페이스를 유지합니다.
 
@@ -203,9 +203,9 @@ Android 또는 데스크톱 WebUI에서 설정 → 에이전트로 이동해 이
 
 API에 신뢰할 만한 완전성 필드가 없으면 `unknown`로 기록합니다. 로컬 수집은 본문 문자 수 제한 없이 원문을 보관하고 편집본을 `page/markdown`에 저장합니다. 긴 내용은 DB에서 나누어 읽습니다. 요약은 별도 필드에 저장합니다. 접근 불가 임베디드 프레임을 표시해 전체를 수집했다는 오해를 방지합니다.
 
-`api.Library.openDB(await api.Storage.getLibrary("research"))`로 현재 세션의 조사 캐시를 찾고 결과를 읽거나 허용된 항목을 편집합니다. SearchAgent는 `SearchWorkflow`로 선택한 결과를 제출합니다. 분기와 저장 파일에는 캐시 버전이 유지됩니다.
+`api.Library.read(await api.Storage.getLibrary("research"))`로 현재 세션의 조사 캐시를 찾고 결과를 읽거나 허용된 항목을 편집합니다. SearchAgent는 `SearchWorkflow`로 선택한 결과를 제출합니다. 분기와 저장 파일에는 캐시 버전이 유지됩니다.
 
-BrowserAgent는 `Browser`로 현재 페이지를 조작·수집하고 수집 작업은 `BrowserFetchWorkflow`로 본문을, 결과 페이지 작업은 `BrowserSearchWorkflow`로 결과를 제출합니다. `search-full`로 설정된 API를 호출하거나 캐시를 조회할 수 있으며 로컬 페이지 조작은 현재 브라우저 작업이 수행합니다.
+BrowserAgent는 `Browser`로 현재 페이지를 조작·수집하고 수집 작업은 `BrowserFetchWorkflow`로 본문을, 결과 페이지 작업은 `BrowserSearchWorkflow`로 결과를 제출합니다. `SearchFull`로 설정된 API를 호출하거나 캐시를 조회할 수 있으며 로컬 페이지 조작은 현재 브라우저 작업이 수행합니다.
 
 에이전트는 `api.ContainerFS` / `api.Assets`로 세션 파일을 만들고 관리하며 Markdown 답변에 다운로드 링크를 넣을 수 있습니다. Android OpenUI 카드도 Asset 이미지와 다운로드 링크를 지원합니다.
 
@@ -219,9 +219,9 @@ BrowserAgent는 `Browser`로 현재 페이지를 조작·수집하고 수집 작
 
 ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<preset>/<chat>/agents`에 독립적으로 저장합니다. PresetAgent 세션과 DB는 `preset_sessions/<preset>`에 저장해 같은 프리셋의 모든 채팅에서 공유합니다. 임시 BrowserAgent의 DB는 해당 대화의 `fetch` 디렉터리에 둡니다.
 
-`api.Storage.getLibrary("memory")`로 현재 에이전트의 메모리 URL을 얻은 후 `api.Library.openDB(url)`로 열어 `notes`에 접근합니다. `history`의 `messages`는 읽기 전용입니다. `api.Ripgrep.search`로 레코드를 찾고 `api.Ripgrep.replace`로 쓰기 가능한 필드를 부분 수정합니다. 커밋한 변경 사항은 생성을 중지하거나 Code Mode를 초기화해도 유지됩니다.
+`api.Storage.getLibrary("memory")`로 현재 에이전트의 메모리 URL을 얻은 후 `api.Library.read(url)`로 열어 `notes`에 접근합니다. `history`의 `messages`는 읽기 전용입니다. `api.Ripgrep.search`로 레코드를 찾고 `api.Ripgrep.replace`로 쓰기 가능한 필드를 부분 수정합니다. 커밋한 변경 사항은 생성을 중지하거나 Code Mode를 초기화해도 유지됩니다.
 
-모든 에이전트는 보존할 만한 정보를 스스로 기록하고 오래된 메모를 갱신하도록 안내받습니다. `api.Library.openDB(await api.Storage.getLibrary("history"))`로 모델 컨텍스트에 의존하지 않고 자신의 원본 메시지를 검색하고 나누어 읽습니다. 압축은 작업, 사실, 참조, DB 키의 요약을 갱신합니다. 백그라운드에서 만든 체크포인트를 적용하면 해당 체크포인트에 포함된 기록 전체를 요약으로 대체하고 이후에 추가된 메시지는 남깁니다. 포그라운드 압축에서는 아직 처리하지 않은 입력을 보존합니다. 요약을 적용할 때 대체된 기록과 이전 체크포인트를 보관합니다. 세계 진행도와 검색 캐시는 채팅별로 격리되며 분기 시 해당 버전을 복원합니다.
+모든 에이전트는 보존할 만한 정보를 스스로 기록하고 오래된 메모를 갱신하도록 안내받습니다. `api.Library.read(await api.Storage.getLibrary("history"))`로 모델 컨텍스트에 의존하지 않고 자신의 원본 메시지를 검색하고 나누어 읽습니다. 압축은 작업, 사실, 참조, DB 키의 요약을 갱신합니다. 백그라운드에서 만든 체크포인트를 적용하면 해당 체크포인트에 포함된 기록 전체를 요약으로 대체하고 이후에 추가된 메시지는 남깁니다. 포그라운드 압축에서는 아직 처리하지 않은 입력을 보존합니다. 요약을 적용할 때 대체된 기록과 이전 체크포인트를 보관합니다. 세계 진행도와 검색 캐시는 채팅별로 격리되며 분기 시 해당 버전을 복원합니다.
 
 모든 에이전트는 같은 세션 경로로 요청 구성, 입력 추정, 압축 적용을 수행합니다. 입력 추정에는 실제 프로토콜이 보낼 지침, 메시지, 첨부, 도구 정의를 포함합니다. 제공자가 입력 토큰 수를 반환하면 후속 요청에서 여전히 일치하는 기준을 재사용해 추가분만 추정합니다. 압축, 기록 재작성, 모델 변경 시 이전 기준은 무효화됩니다. PresetAgent는 `api.Storage.getContainer("preset")` → `preset.library`로 현재 설정을 읽고 스냅샷은 프리셋 저장소에 유지합니다.
 
@@ -235,7 +235,7 @@ ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<prese
 
 ### 내보내기 및 가져오기
 
-- 채팅 제목 옆의 사진을 눌러 이미지를 선택하거나 기본 사진으로 되돌릴 수 있습니다. 일반 채팅과 군상극 방 안의 각 그룹 채팅에 사진을 따로 설정할 수 있습니다. 기본 사진에는 캐릭터와 마찬가지로 이름의 첫 글자가 표시됩니다.
+- 오른쪽 위 더보기 메뉴에서 채팅 설정을 열어 이미지를 선택하거나 기본값으로 돌릴 수 있습니다. 일반 채팅과 군상극 방의 각 그룹 채팅은 별도 사진을 설정할 수 있습니다. 사이드바 목록은 제목 등 정보를 표시하며 사진은 메시지와 관련 화면에서 계속 사용됩니다.
 - Android와 데스크톱 WebUI의 군상극 방에서는 버블로 현재 참여 중인 다른 그룹 채팅을 확인할 수 있습니다. Copilot을 끄면 바로 답장할 수 있습니다. Android에서 플로팅 창을 켜고 MiniRP가 다른 앱 위에 표시되도록 허용하면 백그라운드에서도 같은 플로팅 메뉴를 사용할 수 있습니다. 참여 중인 모든 그룹 채팅이 표시되며 Copilot을 켜면 Copilot만 표시됩니다. 새 메시지 알림은 별도로 켤 수 있으며 알림 권한이 필요합니다.
 - 전문가 모드에서 분기 버튼 옆의 ⓘ를 누르면 답변 세부 정보를, 오른쪽 위에서는 대화 세부 정보를 볼 수 있습니다. 토큰 사용량은 모델 요청별 사용량을 합산합니다. 캐시 적중분은 입력에, 추론 토큰은 출력에 포함됩니다. 컨텍스트 창에는 최근 요청의 입력 사용량이 표시되며 추정치에는 별도 표시가 붙습니다.
 - Android는 일반 및 군상극 채팅의 ‘더보기’에서 JSONL 대화 기록을 내보냅니다. 세계, 프리셋, 플러그인 하위 에이전트 기록 화면의 다운로드 버튼도 사용할 수 있습니다. 플러그인 하위 에이전트는 현재 선택한 실행을 내보냅니다. 답변이나 도구가 생성 중이면 완료 또는 중지 후 내보내세요. 데스크톱은 현재 대화나 패널 입력란에서 `/export-transcript 文件名.jsonl`를 실행합니다.
@@ -251,7 +251,7 @@ ChatAgent, EnvAgent, SearchAgent의 세션과 SQLite DB는 `conversations/<prese
 
 ## 플러그인
 
-Android와 데스크톱은 같은 서명 `.plugin` 패키지를 사용하고 플러그인마다 자체 V8 isolate를 재사용합니다. 매니페스트는 Actions, Assets, Skill, 첨부, 설정을 선언합니다. Actions는 URL로 이벤트를 전달하고 Assets는 WHATWG 바이트 스트림으로 읽으며 패키지 간 접근은 가시성과 인증서로 검증합니다. 내장 `base`는 앱 설정, 프리셋 생성 안내, 오픈소스 라이선스 페이지와 리소스 보기·편집 도구를 제공합니다. 에이전트는 첨부와 도구 리소스를 Asset URL로 받고 필요 시 `assets`를 활성화해 읽습니다.
+Android와 데스크톱은 같은 서명 `.plugin` 패키지를 사용하고 플러그인마다 자체 V8 isolate를 재사용합니다. 매니페스트는 Actions, Assets, Skill, 첨부, 설정을 선언합니다. Actions는 URL로 이벤트를 전달하고 Assets는 WHATWG 바이트 스트림으로 읽으며 패키지 간 접근은 가시성과 인증서로 검증합니다. 내장 `base`는 앱 설정, 프리셋 생성 안내, 오픈소스 라이선스 페이지와 리소스 보기·편집 도구를 제공합니다. 에이전트는 첨부와 도구 리소스를 Asset URL로 받고 권한이 있는 에이전트에서는 `Assets`가 기본 활성화됩니다.
 
 [개발, 서명 및 설치](docs/i18n/ko/plugins/getting-started.md) · [전체 API 레퍼런스](docs/i18n/ko/plugins/README.md) · [플러그인 SDK](sdk/javascript/) · [예제 플러그인](examples/stream-assets/plugin/) · [MIT 라이선스](LICENSE)
 

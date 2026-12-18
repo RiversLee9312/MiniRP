@@ -47,7 +47,7 @@ abstract class CheckBuildStorage : DefaultTask() {
 if (managedStage == null) {
     val gradleCache = gradle.gradleUserHomeDir
     val compilerTemp = System.getProperty("java.io.tmpdir")
-    val checkBuildStorage by tasks.registering(CheckBuildStorage::class) {
+    val checkBuildStorage = tasks.register<CheckBuildStorage>("checkBuildStorage") {
         directories.put("Android build outputs", layout.buildDirectory.map { it.asFile.absolutePath })
         directories.put("Gradle cache", gradleCache.absolutePath)
         directories.put("compiler temporary files", compilerTemp)
@@ -104,7 +104,7 @@ abstract class StageContainerImage : Sync() {
     }
 }
 
-val stageContainerImage by tasks.registering(StageContainerImage::class) {
+val stageContainerImage = tasks.register<StageContainerImage>("stageContainerImage") {
     outputDirectory.set(layout.buildDirectory.dir("generated/container/assets"))
     guestInit.set(rootProject.layout.projectDirectory.file("../../eng/container/init"))
     guestScript.set(rootProject.layout.projectDirectory.file("../../eng/container/guest.py"))
@@ -151,14 +151,14 @@ abstract class BuildOpenUiAssets : DefaultTask() {
     }
 }
 
-val installOpenUiDependencies by tasks.registering(Exec::class) {
+val installOpenUiDependencies = tasks.register<Exec>("installOpenUiDependencies") {
     workingDir(openUiSource.asFile)
     inputs.files(openUiSource.file("package.json"), openUiSource.file("package-lock.json"))
     outputs.file(openUiSource.file("node_modules/.package-lock.json"))
     commandLine(npm + listOf("ci", "--ignore-scripts", "--no-audit", "--no-fund"))
 }
 
-val buildOpenUiAssets by tasks.registering(BuildOpenUiAssets::class) {
+val buildOpenUiAssets = tasks.register<BuildOpenUiAssets>("buildOpenUiAssets") {
     dependsOn(installOpenUiDependencies)
     sourceDirectory.set(openUiSource)
     sourceFiles.from(fileTree(openUiSource).matching { exclude("node_modules/**", "dist/**") })
@@ -166,7 +166,7 @@ val buildOpenUiAssets by tasks.registering(BuildOpenUiAssets::class) {
     outputDirectory.set(layout.buildDirectory.dir("generated/openui/assets"))
 }
 
-val buildTestLibraries by tasks.registering(Exec::class) {
+val buildTestLibraries = tasks.register<Exec>("buildTestLibraries") {
     workingDir(rootProject.layout.projectDirectory.dir("../..").asFile)
     commandLine("dotnet", "run", "--project", "src/MiniRP.Core", "-p:LibrarySourceTool=true",
         "--artifacts-path", "artifacts/android-test-library-tool", "--", "build", ".")
@@ -253,7 +253,7 @@ androidComponents.onVariants { variant ->
 
 android {
     namespace = "com.minirp.app"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     ndkVersion = "30.0.16248370"
     providers.environmentVariable("ANDROID_NDK_ROOT").orNull?.let { ndkPath = it }
     defaultConfig {
@@ -299,12 +299,12 @@ android {
         resources { merges += "META-INF/LICENSE.md" }
     }
     if (containerRuntime != null) sourceSets.named("main") {
-        jniLibs.srcDir(containerRuntime.resolve("jniLibs"))
-        assets.srcDir(containerRuntime.resolve("assets"))
+        jniLibs.directories.add(containerRuntime.resolve("jniLibs").absolutePath)
+        assets.directories.add(containerRuntime.resolve("assets").absolutePath)
     }
-    if (curlRuntime != null) sourceSets.named("main") { jniLibs.srcDir(curlRuntime.resolve("jniLibs")) }
-    if (ffmpegRuntime != null) sourceSets.named("main") { jniLibs.srcDir(ffmpegRuntime.resolve("jniLibs")) }
-    sourceSets.named("androidTest") { assets.srcDir("../../../artifacts/libraries/tests/fixtures") }
+    if (curlRuntime != null) sourceSets.named("main") { jniLibs.directories.add(curlRuntime.resolve("jniLibs").absolutePath) }
+    if (ffmpegRuntime != null) sourceSets.named("main") { jniLibs.directories.add(ffmpegRuntime.resolve("jniLibs").absolutePath) }
+    sourceSets.named("androidTest") { assets.directories.add("../../../artifacts/libraries/tests/fixtures") }
     buildTypes {
         debug {
             if (optimizeDebug) {
@@ -350,21 +350,21 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.08.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
-    implementation("androidx.webkit:webkit:1.15.0")
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
-    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.43.0")
-    implementation("io.github.huarangmeng:latex-renderer:1.6.3")
-    implementation("io.github.huarangmeng:latex-fonts-katex:1.6.3")
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+    implementation("io.github.huarangmeng:latex-renderer:1.8.1")
+    implementation("io.github.huarangmeng:latex-fonts-katex:1.8.1")
     implementation("androidx.paging:paging-compose:3.5.3")
     implementation("androidx.media3:media3-transformer:1.11.1")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
@@ -373,7 +373,7 @@ dependencies {
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
     implementation("com.materialkolor:material-kolor:5.0.1")
     implementation("androidx.navigation:navigation-compose:2.10.2")
-    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("com.caoccao.javet:javet-v8-android:6.0.5")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -383,5 +383,5 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("com.squareup.okhttp3:mockwebserver3:5.3.2")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }

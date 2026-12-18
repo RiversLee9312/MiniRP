@@ -28,7 +28,7 @@ internal sealed class DisplayAssetRegistry(PluginRuntime plugins)
         var preset = command.GetString("preset");
         var room = command.GetString("room");
         var chat = command.GetString("conversation");
-        var url = command.GetString("url");
+        var url = AssetUrlValue.Read(command["url"]);
         if (preset != workspace.PresetId || (room.Length > 0 && room != workspace.ChatId) ||
             !displayAssets.TryGetValue((preset, room, chat, command.GetString("block")), out var links) ||
             links.Links[url] is not JsonObject reference)

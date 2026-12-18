@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScrollPagination } from "./useScrollPagination.js";
-import { ChatAvatar } from "./ChatAvatar.jsx";
 import { ActionMenu } from "./ActionMenu.jsx";
 import { send } from "./api.js";
 import { ArchiveImport } from "./ArchiveImport.jsx";
@@ -140,8 +139,6 @@ export function Sidebar({ workspace, t, visible, compact, close, select, createP
             return <div key={item.id} className="room-row" data-current={item.id === workspace.chat}>
               <button className="room-select" type="button" title={title}
                 aria-current={item.id === workspace.chat ? "page" : undefined} disabled={busy} onClick={() => roomOp(item)}>
-                <ChatAvatar preset={workspace.preset} chat={item.id} name={name}
-                  avatar={item.id === workspace.chat ? workspace.avatar : item.avatar} />
                 <span className="choice-label" dir="auto">{title}</span>
               </button>
               <ActionMenu label={t("more_options") + " · " + title} disabled={busy} groups={roomActions(item)} />

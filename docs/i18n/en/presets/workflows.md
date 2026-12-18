@@ -16,6 +16,8 @@ With an opening configured, the Android home screen shows “New conversation.�
 
 <a id="topic-3"></a>
 
+To give new conversations a consistent initial name, tell PresetAgent, for example, “Start every new room with the title Harbor.” PresetAgent saves it in `default_room_name`. Leaving it empty keeps automatic naming. EnvAgent can update the current Room's title as the story progresses.
+
 ## Choose where dates come from
 
 Tell PresetAgent how dates should advance. For example: “Follow the real date,” or “Start on February 29, 2032 and have the plugin advance one day at the end of each act.” PresetAgent saves the date source and initial date for new Rooms using `date_mode`.

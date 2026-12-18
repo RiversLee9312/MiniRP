@@ -50,11 +50,13 @@ SDK 的通用 Library 导入命令可以将已有文档转成新库。把旧 JSO
 PluginAgent 先检查 `await api.Skills.listActive()` 是否包含 `name === "plugin-dev"`。如需激活，单独调用 `activateSkill` 并传入 `{"names":["plugin-dev"]}`，在下一次模型请求中执行以下代码。先关闭所有草稿句柄，避免调试时与编辑操作争用文件。
 
 ```js
-const dev = await api.Skills.open("plugin-dev")
+const dev = await api.Skills.open("PluginDev")
 return await dev.pluginDebug({})
 ```
 
 该调用签名、校验并加载草稿。加载成功只能证明入口可加载，还要实际调用服务验证业务行为。调试内部处理函数时，传入草稿声明的 Hook URL 作为 `handler`，并在 `event` 中放入该处理器读取的字段。省略事件名时默认为 `actions.invoke`。返回的 `result` 是这次直接调用处理器的结果。验证服务 API 时，在已获授权的插件中打开 Skill 并调用其 Stub，或由角色匹配的 Agent 激活 Skill 后在 Code Mode 中调用。示例见[第一次接手草稿](getting-started.md#pluginagent-第一次接手草稿)。
+
+调试调用的 `handler` 必须是本包已声明处理器的 HookURL。请使用 `parseURL("minirp://hooks/<owner>/<handler>", "hook")`，替换为实际包名和处理器 ID，或使用已取得的同一 HookURL 对象。宿主会把调试事件的 `event.url` 填为 HookURL 对象。
 
 普通草稿调试提供 `preset` 和本次调用的 `session`。它可以访问隔离的设置、数据库和本项目的资源、Actions。涉及 `chat` 或 `room` 状态的卡片，可在一次 `api.OpenUI.preview` 调用里用 `handler` 写入初始数据再渲染。需要真实网络、文件选择器、模型、Harness 或另一个插件配合的部分，留到安装后从对应入口验证。
 
@@ -83,6 +85,8 @@ PluginAgent 的会话提供内置插件技能。把部署结果和真实入口�
 插件失败由宿主上报 `plugin_error`，错误包含插件短 ID 和失败消息。回调中应显式处理来自宿主 API 的 Promise 拒绝。同一个插件的 Hook 可以与本插件的资源生成交错执行，更新共享状态时要考虑 `await` 间的顺序。升级和复现版本问题时记录 SDK API 版本、包名、证书指纹和相关 Hook URL。
 
 ## 升级旧插件
+
+打包器在签名清单写入 `skillContractVersion: 2`。旧签名包停用，通过内置升级入口打开草稿，核对标准 Skill 契约、类型化 URL、回调绑定和权限。重新编译、运行验证，再用原证书重签。原始签名包和旧数据保留。旧订阅若缺少当前契约或可验证的授权，需要在会话里用标准 Flow 重新登记，已经入箱的消息保留。
 
 先检查原项目的源码、包名、签名和预设作用域。让原 PluginAgent 在草稿中修复并运行最小调试用例。旧包保持禁用，不能通过执行旧入口来迁移自身。旧清单损坏或与新清单冲突时，用 ContainerFS 查看、备份并修复，解决冲突前构建会失败。缺少源码或签名时明确报告缺项，保留原包，不要换签或扩大授权来绕过校验。
 

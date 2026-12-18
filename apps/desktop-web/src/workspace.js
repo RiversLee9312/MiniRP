@@ -4,6 +4,10 @@ import { applyTranscriptEvent, paneFor } from "./workspaceTranscript.js";
 
 export { paneFor, prependHistory } from "./workspaceTranscript.js";
 
+export function pluginPermissions(plugin) {
+  return [...(plugin?.permissions || []), ...(plugin?.network || []).map(url => url.href)];
+}
+
 export const initial = {
   ready: false, migration: null, busy: false, generating: {}, recoverableRuns: {}, runFailures: {}, preset: "", chat: "", conversation: "",
   roomLoading: null, roomNetwork: "", copilot: {}, ensembleCamera: false,

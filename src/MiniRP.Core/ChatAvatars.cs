@@ -52,7 +52,7 @@ internal static class ChatAvatars
                     : hub is not null && ReferenceEquals(hub.SyncRoot, room.RoomGate)
                         ? hub.PlayerAvatar(scene) ?? hub.ArchivedAvatar(scene) : null;
             }
-        var url = command.GetString("url");
+        var url = AssetUrlValue.Read(command["url"]);
         if (entry is null || !Valid(entry) || url != MessageAttachments.AssetUrl(entry))
             throw new UnauthorizedAccessException("This chat avatar is unavailable.");
         return PresetAvatars.Open(plugins, entry, url);

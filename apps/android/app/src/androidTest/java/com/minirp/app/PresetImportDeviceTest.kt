@@ -82,7 +82,7 @@ class PresetImportDeviceTest {
                 runBlocking {
                     preferences.save(JSONArray().put(json(
                         "id" to "fixture", "name" to "Fixture", "protocol" to "openai",
-                        "model" to "fixture", "url" to server.url("/v1").toString(),
+                        "model" to "fixture", "url" to providerEndpoint(server.url("/v1").toString()),
                     )), JSONObject())
                 }
                 val model = compose.runOnIdle {
@@ -215,7 +215,7 @@ class PresetImportDeviceTest {
             val result = history.lastOrNull { it.optString("role") == "tool" }?.optString("content").orEmpty()
             val delta = when {
                 history.first().getString("content").startsWith("You are BrowserAgent") -> when (fetchRounds.getAndIncrement()) {
-                    0 -> { assertTrue(user.contains(lore)); tool("browserNavigate", "url" to lore) }
+                    0 -> { assertTrue(user.contains(lore)); tool("browserNavigate", "url" to json("type" to "web", "href" to lore)) }
                     1 -> { assertTrue(result.contains(WebMarker)); tool("capturePage") }
                     2 -> { assertTrue(result.contains(WebMarker)); tool("finishFetch", "complete" to true) }
                     else -> error("Unexpected browser step")
@@ -244,7 +244,7 @@ class PresetImportDeviceTest {
             CodeModeFixture.delta("preset-import-${callIds.incrementAndGet()}", name, json(*args))
 
         private fun setting(user: String, result: String): JSONObject = when (settingRounds.getAndIncrement()) {
-            0 -> tool("activateSkill", "name" to "assets")
+            0 -> tool("activateSkill", "name" to "Assets")
             1 -> tool("exec", "code" to CodeModeFixture.search(asset(user), Setting).getString("code"))
             2 -> {
                 val text = JSONObject(result).getJSONArray("matches").getJSONObject(0).getString("match")
@@ -256,7 +256,7 @@ class PresetImportDeviceTest {
         }
 
         private fun card(user: String, result: String): JSONObject = when (cardRounds.getAndIncrement()) {
-            0 -> tool("activateSkill", "names" to JSONArray().put("assets").put("Workspace"))
+            0 -> tool("activateSkill", "names" to JSONArray().put("Assets").put("Workspace"))
             1 -> tool("exec", "code" to CodeModeFixture.copyToWorkspace(asset(user), "mira-card.png"))
             2 -> { assertEquals("mira-card.png", JSONObject(result).getString("path")); tool("shell", "command" to ReadPngCard) }
             3 -> {
@@ -277,7 +277,8 @@ class PresetImportDeviceTest {
                 val transfer = JSONObject(result)
                 assertEquals(0, transfer.getInt("exitCode"))
                 assertEquals(CurlMarker.toByteArray().size, transfer.getInt("bytes"))
-                tool("exec", "code" to CodeModeFixture.copyToWorkspace(transfer.getString("assetUrl"), "tide-ledger.txt"))
+                val asset = CodeModeFixture.assetHref(transfer.getJSONObject("assetUrl"))
+                tool("exec", "code" to CodeModeFixture.copyToWorkspace(asset, "tide-ledger.txt"))
             }
             8 -> {
                 assertEquals("tide-ledger.txt", JSONObject(result).getString("path"))
@@ -291,13 +292,15 @@ class PresetImportDeviceTest {
             }
             10 -> {
                 val hits = JSONObject(result).getJSONArray("results")
-                assertTrue("Expected a live web search result: $result",
-                    hits.length() > 0 && hits.getJSONObject(0).getString("url").startsWith("http"))
-                tool("openUrl", "url" to lore, "backend" to "local")
+                assertTrue("Expected a live web search result: $result", hits.length() > 0)
+                val address = hits.getJSONObject(0).getJSONObject("url")
+                assertEquals("web", address.getString("type"))
+                assertTrue(address.getString("href").startsWith("http"))
+                tool("openUrl", "url" to json("type" to "web", "href" to lore), "backend" to "local")
             }
             11 -> {
                 assertTrue(JSONObject(result).getString("content").contains(WebMarker))
-                tool("openUrl", "url" to lore)
+                tool("openUrl", "url" to json("type" to "web", "href" to lore))
             }
             12 -> { assertTrue(JSONObject(result).getString("content").contains(WebMarker)); json("content" to CardDone) }
             else -> error("Unexpected card import step")

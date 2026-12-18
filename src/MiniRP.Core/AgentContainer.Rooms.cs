@@ -12,7 +12,7 @@ internal sealed partial class AgentContainer
         private Selection? selected;
         private RoomVm? current;
         internal CancellationToken Lifetime => port.Lifetime;
-        internal JobHooks ShellJobs { get; } = new();
+        internal ShellJobFlows ShellJobs { get; } = new();
 
         internal sealed record Selection(string Preset, string Room, string Database);
 

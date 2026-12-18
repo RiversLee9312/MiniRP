@@ -39,8 +39,7 @@ internal sealed partial class StorageSession
         long remaining = MessageAttachments.MaxAssetBytes;
         async Task<string> Export(JsonNode? item)
         {
-            if (item is not JsonValue value || !value.TryGetValue<string>(out var url))
-                throw new InvalidDataException("Expected an Asset URL.");
+            var url = AssetUrlValue.Read(item);
             if (!Owns(url)) return url;
             if (copies.TryGetValue(url, out var copy)) return copy;
             if (!outputs.ContainsKey(url))
@@ -65,9 +64,9 @@ internal sealed partial class StorageSession
             return issued;
         }
 
-        if (result is not JsonArray array) return JsonValue.Create(await Export(result));
+        if (result is not JsonArray array) return AssetUrlValue.Write(await Export(result));
         var urls = new JsonArray();
-        foreach (var item in array) urls.AddNode(JsonValue.Create(await Export(item)));
+        foreach (var item in array) urls.AddNode(AssetUrlValue.Write(await Export(item)));
         return urls;
     }
 

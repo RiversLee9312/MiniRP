@@ -33,6 +33,56 @@ internal interface IProbe
 [TestClass]
 public sealed class SkillContractTests
 {
+    [TestMethod]
+    [DataRow("library", "read", "onChange")]
+    [DataRow("Library", "open_db", "onChange")]
+    [DataRow("Library", "activate", "onChange")]
+    [DataRow("Library", "activateSkill", "onChange")]
+    [DataRow("Library", "read", "OnChange")]
+    [DataRow("Library", "read", "read")]
+    public void HandBoundAgentSkillsCannotBypassRegistrationNaming(string skill, string action, string hook)
+    {
+        var declaration = new AgentSkill(skill, "Fixture.", new(Tools.Define(action, "Read a fixture.")),
+            (_, _, _) => throw new InvalidOperationException())
+        {
+            HookUrls = new() { [hook] = "minirp://hooks/minirp.app/test-change" }
+        };
+        Assert.ThrowsExactly<ArgumentException>(() => new AgentSkill.Turn([declaration]));
+    }
+
+    [TestMethod]
+    [DataRow("asset", "minirp://assets/test.fixture/guide")]
+    [DataRow("path", "minirp://files/c00f6601-542a-4cd7-b911-791cf01aec8e/docs%2Fguide.library")]
+    [DataRow("container", "minirp://containers/c00f6601-542a-4cd7-b911-791cf01aec8e")]
+    [DataRow("skill", "minirp://skills/test.fixture/Guide")]
+    [DataRow("hook", "minirp://hooks/test.fixture/on-change")]
+    [DataRow("action", "minirp://actions/test.fixture/files")]
+    [DataRow("web", "https://fixture.invalid/v1")]
+    public void StructuredRpcUrlsEnforceTheirKindAndCanonicalShape(string kind, string href)
+    {
+        var schema = new JsonObject { ["type"] = "object", ["format"] = "typed-url", ["kind"] = kind };
+        PluginRpc.Schema(schema, 0);
+        var reference = new JsonObject { ["type"] = kind, ["href"] = href };
+        ToolArguments.ValidateResult(reference, schema);
+        foreach (var invalid in new JsonNode[]
+        {
+            JsonValue.Create(href)!, new JsonObject { ["type"] = kind, ["href"] = href, ["extra"] = true },
+            new JsonObject { ["type"] = "opaque", ["href"] = href }, new JsonObject { ["type"] = kind, ["href"] = href + "\\bad" }
+        }) Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.ValidateResult(invalid, schema));
+    }
+
+    [TestMethod]
+    [DataRow("asset-url", "minirp://assets/test.fixture/guide")]
+    [DataRow("path-url", "minirp://files/c00f6601-542a-4cd7-b911-791cf01aec8e")]
+    [DataRow("container-url", "minirp://containers/c00f6601-542a-4cd7-b911-791cf01aec8e")]
+    public void LegacyStringUrlFormatsCannotBeRegisteredOrInvoked(string format, string href)
+    {
+        var schema = new JsonObject { ["type"] = "string", ["format"] = format };
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.Schema(schema, 0));
+        Assert.ThrowsExactly<InvalidDataException>(() => PluginRpc.Schema(schema, 0, native: true));
+        Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.ValidateResult(JsonValue.Create(href), schema));
+    }
+
     private sealed class Probe : IProbe
     {
         public SkillHook<ProbeResult> Changed { get; } = ProbeSkill.NewChanged();
@@ -46,6 +96,43 @@ public sealed class SkillContractTests
             Changed.Publish(result);
             return Task.FromResult(result);
         }
+    }
+
+    [TestMethod]
+    public void AgentCommunicationContractsRequireTypedAssetAttachments()
+    {
+        const string href = "minirp://assets/test.fixture/guide";
+        JsonObject Arguments(bool typed) => new()
+        {
+            ["text"] = "Fixture", ["attachments"] = typed ? new JsonArray(AssetUrlValue.Write(href)) : new JsonArray(href)
+        };
+        JsonObject CharacterPost(bool typed) { var input = Arguments(typed); input["chat"] = WorkspaceIds.New(); return input; }
+        JsonObject PlayerPost(bool typed) { var input = CharacterPost(typed); input["audience"] = "scene"; return input; }
+        JsonObject Mail(bool typed) { var input = Arguments(typed); input["to"] = "EnvAgent"; return input; }
+        Assert.AreEqual(href, EnsembleChatsSkill.MethodChatSend.ReadInput(CharacterPost(true)).Attachments!.Single().Value);
+        Assert.AreEqual(href, PlayerChatsSkill.MethodChatSend.ReadInput(PlayerPost(true)).Attachments!.Single().Value);
+        Assert.AreEqual(href, EnsembleChatsSkill.MethodSendMessage.ReadInput(Mail(true)).Attachments!.Single().Value);
+        Assert.ThrowsExactly<ToolFailure>(() => EnsembleChatsSkill.MethodChatSend.ReadInput(CharacterPost(false)));
+        Assert.ThrowsExactly<ToolFailure>(() => PlayerChatsSkill.MethodChatSend.ReadInput(PlayerPost(false)));
+        Assert.ThrowsExactly<ToolFailure>(() => EnsembleChatsSkill.MethodSendMessage.ReadInput(Mail(false)));
+    }
+
+    [TestMethod]
+    public async Task ConcurrentExplicitOpenUiActivationsPublishOnlyOneHostEvent()
+    {
+        var activations = 0;
+        var turn = new AgentSkill.Turn([], openUiInstructions: "OpenUI fixture.", skillActivated: url =>
+        {
+            Assert.AreEqual(OpenUISkill.Contract.SkillUrl, url.Value);
+            Interlocked.Increment(ref activations);
+        });
+        var requests = Enumerable.Range(0, 16).Select(_ => Task.Run(() => turn.Invoke("activateSkill", new()
+        {
+            ["names"] = new JsonArray(SkillUrl.Write(OpenUISkill.Contract.SkillUrl))
+        }, default))).ToArray();
+        await Task.WhenAll(requests);
+        Assert.AreEqual(1, activations);
+        Assert.IsTrue(new AgentSkill.Turn([], turn.SavedActivations, openUiInstructions: "OpenUI fixture.").StreamsOpenUI);
     }
 
     [TestMethod]
@@ -77,6 +164,27 @@ public sealed class SkillContractTests
     }
 
     [TestMethod]
+    public async Task NativeHookReaderDrainsBufferedEventsAndEnds()
+    {
+        var source = new Probe();
+        var turn = new AgentSkill.Turn([ProbeSkill.Bind(source, "chat", true)]);
+        var field = new ProbeSkill.Stub(turn).Changed;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await using var reader = field.Read(deadline.Token).GetAsyncEnumerator();
+        var first = reader.MoveNextAsync().AsTask();
+        source.Changed.Publish(new ProbeOk("first"));
+        source.Changed.Publish(new ProbeOk("last"));
+        source.Changed.Source.Binding.Topic.Complete();
+        Assert.IsTrue(await first);
+        Assert.AreEqual(new ProbeOk("first"), reader.Current);
+        Assert.IsTrue(await reader.MoveNextAsync());
+        Assert.AreEqual(new ProbeOk("last"), reader.Current);
+        Assert.IsFalse(await reader.MoveNextAsync());
+        await using var later = field.Read(deadline.Token).GetAsyncEnumerator();
+        Assert.IsFalse(await later.MoveNextAsync());
+    }
+
+    [TestMethod]
     public async Task TypedBinaryTransportAndPermissionChecksAreShared()
     {
         var service = ProbeSkill.Bind(new Probe(), "chat", true);
@@ -89,7 +197,7 @@ public sealed class SkillContractTests
         CollectionAssert.AreEqual(payload.Blob.Bytes, output.Blob.Bytes);
         Assert.AreEqual(payload.Blob.Type, output.Blob.Type);
         Assert.AreEqual(payload.Source, output.Source);
-        await Assert.ThrowsExactlyAsync<ToolFailure>(() => stub.RoundTrip(payload with { Source = new("bad") }, default));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => stub.RoundTrip(payload with { Source = new("bad") }, default));
         var declaration = CodeMode.DescribeTool(ProbeSkill.MethodEcho.Definition());
         StringAssert.Contains(declaration.GetString("signature"), " | ");
         StringAssert.Contains(declaration.GetString("signature"), "\"ok\"");
@@ -111,7 +219,14 @@ public sealed class SkillContractTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var output = await CodeMode.Run(port, """
             const summary = (await api.Skills.list()).find(skill => skill.name === "Probe");
-            if (summary.actions || summary.hooks || !summary.url) throw new Error("Expected a summary with a URL");
+            if (summary.actions || summary.hooks || summary.url.type !== "skill" || !Object.isFrozen(summary.url))
+                throw new Error("Expected a summary with an immutable SkillURL");
+            const malformed = [summary.url.href, {type:"asset",href:summary.url.href}, {...summary.url, extra:true}];
+            for (const url of malformed) {
+                let denied = false;
+                try { await api.Skills.inspect(url); } catch { denied = true; }
+                if (!denied) throw new Error("Accepted a malformed SkillURL");
+            }
             const info = await api.Skills.inspect(summary.url);
             if (info.actions.echo.argTypes.oneOf.length !== 2 || info.actions.roundTrip.resultType.properties.bytes.format !== "bytes" ||
                 info.hooks.changed.description !== "Report the last echo result." || info.hooks.changed.stateType.oneOf.length !== 2)
@@ -121,7 +236,7 @@ public sealed class SkillContractTests
             const result = await service.echo({text:"ready"});
             const event = await changed;
             const binary = await (await api.Skills.open('Probe')).roundTrip({
-                source: "minirp://assets/test.tools/input", bytes: new Uint8Array([254]),
+                source: parseURL("minirp://assets/test.tools/input", "asset"), bytes: new Uint8Array([254]),
                 blob: new Blob([new Uint8Array([12])]), buffer: new Uint8Array([18]).buffer
             });
             return [result.kind,event.value,binary.bytes[0],(await binary.blob.bytes())[0],new Uint8Array(binary.buffer)[0]];
@@ -142,7 +257,7 @@ public sealed class SkillContractTests
                 {"name":"Mimic","packageName":"test.mimic","id":"mimic","apiVersion":2,"entry":"index.ts",
                 "actions":{"services":{"copy":{"source":"index.ts","interface":"Copy"}}},
                 "assets":[{"type":"file","id":"docs","accessibility":"public","mimeType":"application/vnd.sqlite3","path":"docs.library"}],
-                "skills":[{"name":"copy","description":"Test colliding Action names.",
+                "skills":[{"name":"Copy","description":"Test colliding Action names.",
                     "access":{"agents":["chat"]},"service":"minirp://actions/test.mimic/copy",
                     "documentation":"minirp://assets/test.mimic/docs"}]}
                 """);
@@ -173,9 +288,9 @@ public sealed class SkillContractTests
                 if (Script(port!, scripts, item, timeout.Token) || item.GetString("kind") != "http_request") return;
                 var delta = ++requests switch
                 {
-                    1 => new JsonObject { ["tool_calls"] = new JsonArray(CodeCall(AgentSkill.Turn.Activate, new() { ["names"] = new JsonArray("minirp://skills/test.mimic/copy") })) },
+                    1 => new JsonObject { ["tool_calls"] = new JsonArray(CodeCall(AgentSkill.Turn.Activate, new() { ["names"] = new JsonArray("minirp://skills/test.mimic/Copy") })) },
                     2 => new JsonObject { ["tool_calls"] = new JsonArray(CodeCall(CodeMode.Name, new() { ["code"] = """
-                        const mock = (await api.Skills.open('minirp://skills/test.mimic/copy'));
+                        const mock = (await api.Skills.open({type:'skill',href:'minirp://skills/test.mimic/Copy'}));
                         await mock.chatSend();
                         await mock.askQuestion();
                         await mock.readTopic();
@@ -192,14 +307,14 @@ public sealed class SkillContractTests
             runtime.Load();
             runtime.Install(archive, false);
             var preset = WorkspaceIds.New();
-            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture"));
-            var plugin = runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" }).Single(skill => skill.Name == "minirp://skills/test.mimic/copy");
+            var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture"));
+            var plugin = runtime.Skills("chat", new() { ["preset"] = preset, ["agent"] = "chat" }).Single(skill => skill.Name == "minirp://skills/test.mimic/Copy");
             var builtin = new AgentSkill("NativeProbe", "Terminal Action", new(Tools.Define("askQuestion", "Only submit last.")),
                 (_, _, _) => throw new AssertFailedException(), Required: true) { Behavior = static _ => RoomDecisionsSkill.MethodAskQuestion.Behavior with { Terminal = true } };
-            var enabled = ExtensionTestFixtures.ActivatedTurn([plugin, builtin], ["minirp://skills/test.mimic/copy"]);
+            var enabled = ExtensionTestFixtures.ActivatedTurn([plugin, builtin], ["minirp://skills/test.mimic/Copy"]);
             Assert.IsTrue(enabled.Behavior("askQuestion", "NativeProbe").Terminal);
-            Assert.AreEqual(SkillBehavior.Data, enabled.Behavior("askQuestion", "minirp://skills/test.mimic/copy"));
-            Assert.AreEqual(SkillBehavior.Data, enabled.Behavior("chatSend", "minirp://skills/test.mimic/copy"));
+            Assert.AreEqual(SkillBehavior.Data, enabled.Behavior("askQuestion", "minirp://skills/test.mimic/Copy"));
+            Assert.AreEqual(SkillBehavior.Data, enabled.Behavior("chatSend", "minirp://skills/test.mimic/Copy"));
             using var session = TestAgentSession.Open("chat", Path.Combine(root.FullName, "session.sqlite"), model, traces.Enqueue);
             var answer = await session.RunTurn("Check a signed Skill.", "Go", [plugin, builtin], timeout.Token);
             Assert.AreEqual("Still active.", answer.GetString("content"));

@@ -2,9 +2,11 @@
 
 ## Harness
 
-`api.Harness.selfUUID` 是当前主体的稳定标识，`callerUUID` 标识直接调用方。`execution` 和 `callerExecution` 分别标识双方本次执行。嵌套调用不会继承上游权限。`getCaller()` 返回直接调用方的信息，`getExecution(id)` 只接受当前执行或直接调用方的执行 ID，省略时查询当前执行。
+`api.Harness.selfUUID` 是当前主体的稳定标识，`callerUUID` 标识直接调用方。`execution` 和 `callerExecution` 分别标识双方本次执行。Agent 同一次 Run 中的每次 `exec` 都有独立的 `execution`，其直接调用方是该 Run。嵌套调用不会继承上游权限。`getCaller()` 返回直接调用方的信息，`getExecution(id)` 只接受当前执行或直接调用方的执行 ID，省略时查询当前执行。
 
 ## Sessions
+
+排队回执包含 `request`。使用 `watchCommand`、`waitCommand` 和 `cancelCommand` 观察或控制一条请求。工作区命令回调不能等待自身队列。宿主重新检查发起预设、目标预设和签名安装身份。群像角色启停返回独立的转换请求，EnvAgent 通过 `EnsembleManagement.watchLifecycle`、`waitLifecycle`、`cancelLifecycle` 观察或撤销未确认的转换。已确认的角色状态保留。
 
 排队成功只表示宿主已接收请求。执行前，宿主会复核来源预设和目标预设的授权。任一授权被撤销，原请求就会失效，即使随后恢复授权也需要重新提交。
 
@@ -16,7 +18,9 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 
 | API | 权限 | 参数与结果 |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`，状态为 `queued`, `completed`、`failed` 或 `cancelled`。仅当前插件安装和来源预设可读取。工作区命令及其工具回调须在独立调用中等待；取消等待不会取消命令。 |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | 当前回调绑定到模型会话时，返回 `{model,provider,contextWindow,usedTokens,remainingTokens}`。没有已计算上下文的会话时返回 `null`。 |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 在普通预设中新建聊天并选中。 |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 在群像预设中新建 Room，用预设定义初始化角色和 Chat。EnvAgent 可以创建、调整和归档 Room 内的群聊。 |
@@ -24,8 +28,8 @@ Preset、Room 和 Chat 都使用标准小写 UUID，例如 `7844467a-14ae-48eb-8
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 发送并请求模型回复。智能体可选 `chat`、`env`、`preset`。EnvAgent 根据请求和预设规则判断是否推进。旧插件的 `stage:true` 仍可用来提示 EnvAgent 考虑推进。群像聊天发送给 `chat` 时提供房间，事件有房间时可沿用。附件必须由当前调用获得授权。 |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。向当前房间的 Agent 收件箱投递消息。群像中按指定 Chat 投递给已参与且启用的角色。若模型正在生成，打断当前流，已启动的工具仍可完成。PresetAgent 须已在生成中。 |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能体生成时可插入系统消息，返回 `{accepted:true}`。空闲时入队写入历史。群像模式给 `chat` 发消息时用 `participant` 选择单个角色，或用 `room` 通知房间。 |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 为当前对话生成标题。普通对话由 TitleAgent 只使用 ChatAgent 的会话生成标题，模型按标题、聊天、世界设置依次回退。群像仍由 EnvAgent 用 `world` Library 的 `title` 字段更新 Room 标题。 |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 从带检查点的用户消息 ID 分支，并重新执行该条消息。 |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 为当前对话请求标题生成。EnvAgent 通过 `world` Library 更新标题，手动生成使用已选标题模型，未选时使用 EnvAgent 模型。 |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 从带检查点的用户消息 ID 分支并重新执行该条消息。生成的重试变体沿用源会话标题，在侧栏合并到原会话的重试入口，可从原消息切换。 |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`。使用当前 Chat 模型创建内存会话，不进入会话列表。宿主总数上限 16。 |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。在插件自己的临时会话中运行，保留同一临时会话的前文。 |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`。释放会话，后续不能再使用该 ID。 |
@@ -58,24 +62,17 @@ async function closeStation(event, api) {
 
 日期按 Room 保存。为剧情事件指定下一日期时，先读当前日期，再提交更新。可以从 `world.changed` 的 `calendar` 和 `request` 确认已生效的变更。
 
-通过 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 打开受权限和作用域限制的页面，再用 `api.Library.openDB` 访问 `records`。`view` 可取 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；列表使用 `getAll()`，单项使用 `get("value")`。每页最多 100 条，列表键按页内顺序排列。只允许修改单项的 `name` 或日期的 `date`，提交后由宿主排队执行并再次校验；过期页面会被拒绝。只有写权限的插件可在单项视图指定 `writeOnly: true`，然后写入 `name` 或 `date`，不读取现有值。关闭数据库和 Asset 句柄。
+通过 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 打开受权限和作用域限制的页面，再用 `api.Library.read` 访问 `records`。`view` 可取 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；列表使用 `getAll()`，单项使用 `get("value")`。每页最多 100 条，列表键按页内顺序排列。只允许修改单项的 `name` 或日期的 `date`，提交后由宿主排队执行并再次校验；过期页面会被拒绝。只有写权限的插件可在单项视图指定 `writeOnly: true`，然后写入 `name` 或 `date`，不读取现有值。
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```
 

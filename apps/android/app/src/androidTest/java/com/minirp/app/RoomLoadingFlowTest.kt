@@ -145,7 +145,7 @@ class RoomLoadingFlowTest {
                     var reasoning = ""
                     val call = when {
                         names.isEmpty() -> null // Optional room title generation.
-                        "world-state" in CodeModeFixture.activeSkills(body) && agentReply in last.optString("content") -> {
+                        "WorldState" in CodeModeFixture.activeSkills(body) && agentReply in last.optString("content") -> {
                             receivedAgentReply.set(true)
                             null
                         }
@@ -167,7 +167,7 @@ class RoomLoadingFlowTest {
                         "enableChatAgent" in names && startInput in last.optString("content") ->
                             tool("enableChatAgent", JSONObject().put("participant", "bryn").put("message", activationNote))
                         "EnsembleManagement" in CodeModeFixture.activeSkills(body) && inspectInput in last.optString("content") -> tool("inspect_chats")
-                        "world-state" in CodeModeFixture.activeSkills(body) && coordinateInput in last.optString("content") ->
+                        "WorldState" in CodeModeFixture.activeSkills(body) && coordinateInput in last.optString("content") ->
                             tool("sendMessage", JSONObject().put("to", "bryn").put("text", agentRequest))
                         "EnsembleManagement" in CodeModeFixture.activeSkills(body) && archiveInput in prompt -> {
                             if (last.getString("role") == "tool") null
@@ -206,10 +206,8 @@ class RoomLoadingFlowTest {
                             val field = if (usePluginProgress) "progress" else "percent"
                             when (last.optString("tool_call_id").substringBefore(':')) {
                                 "" -> {
-                                    val code = "const info = await api.Skills.inspect('room-loading'); " +
-                                        "const db = await api.Library.openDB(info.documentation); const tx = db.transaction('methods'); " +
-                                        "const method = await tx.store.get('roomProgress'); await tx.done; await db.close(); " +
-                                        "return method.parameters.properties.$field.maximum;"
+                                    val code = "const info = await api.Skills.inspect('RoomLoading'); " +
+                                        "return info.actions.roomProgress.argTypes.properties.$field.maximum;"
                                     tool("exec", JSONObject().put("code", code))
                                 }
                                 "exec" -> {
@@ -290,7 +288,7 @@ class RoomLoadingFlowTest {
                 runBlocking {
                     preferences.save(
                         JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
-                            .put("protocol", "openai").put("url", server.url("/v1").toString())),
+                            .put("protocol", "openai").put("url", providerEndpoint(server.url("/v1").toString()))),
                         JSONObject().put("preset", preset).put("preset_home_hint_seen", true).put("professional_mode", true),
                     )
                 }

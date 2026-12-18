@@ -22,8 +22,8 @@ function attachmentKind(file) {
 
 function Thumbnail({ file, scope, kind }) {
   const [failed, setFailed] = useState(false);
-  const thumbnail = file.thumbnail_url || (file.thumbnail &&
-    "minirp://assets/minirp.legacy/attachment-thumbnail?attachment=" + file.id);
+  const thumbnail = (file.thumbnail_url?.type === "asset" && file.thumbnail_url.href) || (file.thumbnail &&
+    "minirp://assets/minirp.legacy/attachment-thumbnail");
   const source = thumbnail ? assetUrl(thumbnail, scope, { inline: "1", attachment: JSON.stringify(file) })
     : kind === "image" ? attachmentUrl(file, true) : "";
   return !source || failed ? <Icon name={kind === "audio" || kind === "video" ? "play_arrow" : "browse"} />

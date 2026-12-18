@@ -33,6 +33,41 @@ class PluginSecretDeviceTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun legacyProviderEndpointsMigrateAtomicallyAndRetainTheEncryptedOriginal() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val path = temporary.newFolder().resolve("provider.preferences_pb")
+        val store = PreferenceDataStoreFactory.create(scope = scope) { path }
+        val preferences = Preferences(store)
+        val profilesKey = stringPreferencesKey("providers_encrypted")
+        val rollbackKey = stringPreferencesKey("providers_before_endpoint_upgrade")
+        val fixtureKey = "fixture-provider-token"
+        try {
+            preferences.save(JSONArray(), JSONObject().put("provider", "primary"))
+            val old = JSONArray().put(JSONObject()
+                .put("id", "primary").put("url", "https://Fixture.Invalid/v1?workspace=qa")
+                .put("key", fixtureKey)).put(JSONObject().put("id", "repair").put("url", "broken"))
+            val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey("providers", null)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val encrypted = Base64.encodeToString(cipher.iv + cipher.doFinal(old.toString().toByteArray()), Base64.NO_WRAP)
+            store.edit { it[profilesKey] = encrypted }
+            repeat(2) {
+                val (profiles, options) = preferences.load()
+                val primary = profiles.getJSONObject(0)
+                val endpoint = primary.getJSONObject("url")
+                assertEquals("web", endpoint.getString("type"))
+                assertEquals("https://fixture.invalid/v1?workspace=qa", endpoint.getString("href"))
+                assertEquals(fixtureKey, primary.getString("key"))
+                assertEquals("primary", options.getString("provider"))
+                assertEquals("repair", profiles.getJSONObject(1).getString("id"))
+                assertEquals(JSONObject.NULL, profiles.getJSONObject(1).get("url"))
+                assertEquals(encrypted, store.data.first()[rollbackKey])
+            }
+            assertFalse(path.readBytes().toString(Charsets.UTF_8).contains(fixtureKey))
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun legacyBaseResearchCredentialsMigrateToTheNamedStore() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val path = temporary.newFolder().resolve("migration.preferences_pb")
@@ -82,7 +117,8 @@ class PluginSecretDeviceTest {
             val item = (0 until items.length()).map { items.getJSONObject(it) }.single { it.getString("id") == "secret-probe" }
             query(JSONObject().put("op", "plugin_secret_configure").put("plugin", "secret-probe")
                 .put("packageName", item.getString("packageName")).put("signer", item.getString("signer"))
-                .put("config", JSONObject().put("id", "test-token").put("resource", "https://api.example/reports")
+                .put("config", JSONObject().put("id", "test-token").put("resource",
+                    JSONObject().put("type", "web").put("href", "https://api.example/reports"))
                     .put("value", "fixture-secret-storage-value")))
         }
         suspend fun CoreClient.install(path: String) {

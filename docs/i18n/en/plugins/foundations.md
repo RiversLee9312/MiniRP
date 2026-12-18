@@ -1,5 +1,7 @@
 # Plugins and Skills
 
+Every public capability uses the standard Skill model. Skill names use PascalCase. Actions, Hooks and parameters use camelCase. Whenever a Skill capability is unclear, use `api.Skills.list()` and then `inspect(url)` after activation to check the current contract. Use `open(url)` to call an available service. Agents pass a listed SkillURL to the `activateSkill` model tool. Plugins discover their authorized Skills directly. Assets is active by default for eligible agents.
+
 ## Ripgrep: search and edit
 
 Search patterns and `find` must contain 1 to 1,048,576 units: UTF-16 code units for text or bytes for binary.
@@ -15,6 +17,8 @@ Each edit targets the original input: `{start,end,replace?,expect?}` replaces a 
 ## Start with one call
 
 Write plugins in TypeScript and compile them to JavaScript for publication. In Code Mode, agents use PsychoScript to invoke activated Skills. Both callers use the same service contract.
+
+Export public capabilities exclusively through standard Skill declarations. Use PascalCase for Skill names and camelCase for Actions, Hooks and parameters. Keep detailed signatures and examples in the documentation Library. Use `Skills.inspect` for the contract available to the current caller.
 
 Every public capability is exported through a Skill. Plugins can register internal handlers and event sources. Another plugin can call or subscribe only if it passes the exporting Skill's access check. Knowing the URL grants no access by itself.
 
@@ -34,12 +38,12 @@ Edit the `root` record in the `manifest` store of `manifest.library`. The fragme
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
   "skills": [{
-    "name": "reports",
+    "name": "Reports",
     "description": "Save and refresh reports.",
     "important": "Keep credentials out of reports.",
-    "documentation": "minirp://assets/example.reports/guide",
+    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
     "access": { "plugins": ["protected"] },
-    "service": "minirp://actions/example.reports/reports"
+    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
   }]
 }
 ```
@@ -48,7 +52,7 @@ Each public service belongs to one Skill. A service that provides only events ne
 
 ## Migrate from an older version
 
-The publisher rejects the old `skills[].exports`, `skills[].tools`, `agents` and `instructions` fields. Convert business operations to TypeScript service methods, move roles to `access.agents`, and put procedures and parameter descriptions in the documentation Library. Call methods directly by name, for example `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Handover complete"})`. Method names resolve within the current Skill.
+The publisher rejects the old `skills[].exports`, `skills[].tools`, `agents` and `instructions` fields. Convert business operations to TypeScript service methods, move roles to `access.agents`, and put procedures and parameter descriptions in the documentation Library. Call methods directly by name, for example `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"Handover complete"})`. Method names resolve within the current Skill.
 
 When upgrading an installed signed package, keep its short ID, package name, and signing certificate. Old packages stay disabled until upgraded. After upgrading, the first `api.Storage.getContainer("plugin", scope)` call for a scope that used the old `db` API migrates that scope's data. Open `data.library` through `api.ContainerFS` and read or update the `entries` store through `api.Library` with the original keys. Migrated records contain `content`, `revision` and `updatedAt`. The host verifies the migration before switching and keeps the old database for rollback. The current invocation determines the `session`, `chat`, `room` and `preset` scopes. You can still open an existing `state.library` separately.
 
@@ -67,25 +71,25 @@ For cards, use method names as keys in `display` to configure localized titles a
 
 ## Discover and use a Skill in a plugin
 
-The service declares Actions as methods that return Promises and streams as readonly fields. Explicitly import `AsyncIterable` from the SDK. It has only `current()` and `next()`. The SDK's Flow adapters implement the standard async iteration protocol.
+The service declares Actions as methods that return Promises and streams as readonly fields. Explicitly import `HookField` from the SDK. It has only `current()` and `next()`. The SDK's Flow adapters implement the standard async iteration protocol.
 
 Host searches stream text literals with case, context and pagination options; very long context lines still require memory. Regex searches and replacements remain subject to the per-resource size limit. Regex uses JavaScript-style syntax; some edge expressions can differ between the host and local runtime.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     /** Save a report and return the saved value. */
     report(input: { line: string }): Promise<{ line: string }>
     /** Emit the latest report after saving it. */
-    readonly ready: AsyncIterable<{ line: string }>
+    readonly ready: HookField<{ line: string }>
 }
 ```
 
 The publishing plugin implements `report` on `globalThis.services.reports`. The producer opens a write-only `StateSource<T>` through its own service URL. Each field can only `emit`. The Promise resolves when the host accepts the state, without waiting for consumers.
 
 ```ts
-const service = "minirp://actions/example.reports/reports"
+const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
 const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Handover complete" })
 ```
@@ -119,10 +123,10 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 Agents use the same Stub and fields after activating the Skill. In Code Mode, use `api.Hooks.stateFlow` or `api.Hooks.sharedFlow`. To receive notifications across turns, explicitly subscribe and unsubscribe through the `api.Hooks` Skill. Notifications and current state are kept separately.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
-const reports = api.Actions.stub(info.service)
-await api.Hooks.watch(reports.ready)
-// To unsubscribe, call await api.Hooks.unwatch(reports.ready)
+const reports = await api.Skills.open({ type: "skill", href: "minirp://skills/example.reports/Reports" })
+const flow = api.Hooks.sharedFlow(reports.ready)
+const {id} = await api.Communications.subscribeFlow({flow})
+return id
 ```
 
 ## Distinguish input and result variants
@@ -144,12 +148,10 @@ Plugins and Code Mode share the same contract. Missing required fields, mixed va
 In the receiving plugin's `actions.subscriptions`, map the field URL to an Action declared in that package. Get the service name and field URL from the documentation Library's `methods` store. This example uses the key `event:ready`. The example's `receive(input: {line: string}): Promise<void>` belongs to the receiver's `archive` service, which needs its own Skill, access rules and documentation. Primitive values and arrays are passed to the Action as `{value: T}`.
 
 ```json
-{
-  "minirp://hooks/example.reports/ready": {
-    "service": "minirp://actions/example.reader/archive",
-    "method": "receive"
-  }
-}
+[{
+  "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
+  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+}]
 ```
 
 The runtime manages delivery queues, deadlines and exceptions separately for each plugin. When a queue is full, the runtime skips that static delivery. A subscription grants no RPC permission to the publisher and adds no Asset permissions.
@@ -161,18 +163,11 @@ Host lifecycle events also map through `actions.subscriptions` to an Action in t
 The documentation Library must provide a nonempty text description in the `root` record of the `documentation` store, such as `{"body":"The ready event notifies subscribers after a refresh."}`. Include usage, constraints and examples in this Library. At publication, the host writes the TypeScript interface, JSDoc and Hook references to the `methods` store of the signed copy and preserves the author's other stores. Reserve `methods` for the compiler. Look up RPC entries by method name and Hooks by keys such as `event:ready`.
 
 ```ts
-const doc = await api.Library.openDB(skill.documentation)
-try {
-    const tx = doc.transaction("methods", "readonly")
-        const result = await tx.store.get("report")
-        await tx.done
-        return result
-} finally {
-    await doc.close()
-}
+await using doc = await api.Library.read(skill.documentation)
+return await doc.get("methods", "report")
 ```
 
-The agent first calls `activateSkill`, then uses `await api.Skills.inspect(id)` in its next `exec` to get the documentation URL. Use `api.Library.openDB` to read the required records. Only the skill-management and codemode meta-Skills provide model tools.
+Use `await using` for a Library scope. Call `api.Library.read(url)` to read or `api.Library.transform(url)` to edit. Call `await db.finish()` to commit a successful edit. Leaving an unfinished edit scope rolls it back. Get the URL from `api.Storage.getLibrary(kind, scope)` or a documentation reference. The host rechecks access on use.
 
 See the [built-in Skill index](host-skills.md), [Files and Libraries](library.md), and [Packaging and signature verification](packaging.md).
 

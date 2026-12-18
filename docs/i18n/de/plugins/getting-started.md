@@ -12,21 +12,18 @@
 
 Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der Aufruf mit „ Übergabe abgeschlossen “ den Text „Übergabe abgeschlossen“ zurückgibt. Prüfe den Vertrag, bearbeite den Quellcode und teste diesen Aufruf.
 
-1. **Vertrag prüfen.** Aktiviere `library` und öffne im nächsten `exec` `api.Storage.getLibrary("manual")`. Lies die benötigten Themen wie `schema`, `state` oder `development` aus dem Store `topics`.
-2. **Den zugewiesenen Quellcode öffnen.** `plugin-dev` + `assets` + `library`
+1. **Vertrag prüfen.** Aktiviere `Library` und öffne im nächsten `exec` `api.Storage.getLibrary("manual")`. Lies die benötigten Themen wie `schema`, `state` oder `development` aus dem Store `topics`.
+2. **Den zugewiesenen Quellcode öffnen.** `PluginDev` + `Assets` + `Library`
 
    ```js
    const container = await api.Storage.getContainer("pluginDraft")
    const fs = api.ContainerFS
    const files = await fs.entries(container)
-   const file = await fs.getFile(container, "manifest.library")
-   const url = await fs.open(file, ["read", "write"])
-   const db = await api.Library.openDB(url)
-   const tx = db.transaction("manifest")
-   const manifest = await tx.store.get("root")
-   await tx.done; await db.close()
-   await fs.close(url)
-   return {files,manifest}
+   const url = await fs.open(await fs.getFile(container, "manifest.library"), ["read"])
+   try {
+     await using db = await api.Library.read(url)
+     return {files, manifest: await db.get("manifest", "root")}
+   } finally { await fs.close(url) }
    ```
 
 3. **Dienst schreiben.** Deklariere die Schnittstelle in `index.ts`, dokumentiere jede Methode mit JSDoc und registriere die Implementierung. Hinweise zur Kurzbeschreibung im Manifest findest du unter [Skill-Beschreibungen schreiben](skills-settings.md#skill-description).
@@ -49,12 +46,14 @@ Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der 
 4. **Anleitung schreiben.** Lege `guide.library` mit `api.ContainerFS.getFile(container,"guide.library",{create:true})` an. Öffne die Datei und übergib ihren AssetURL an die folgende Transaktion. Lege den Speicher nur bei einer neuen Datei an. Verwende bei vorhandenen Dokumenten `readwrite` und `put`. Schließe anschließend das Handle.
 
    ```js
-   const db = await api.Library.openDB(url, 1, {async upgrade(db) { await db.createObjectStore("documentation") }})
-   const tx = db.transaction("documentation", "readwrite")
-   await tx.store.put({
-       body:"Melde den Status mit report. Beispielsweise gibt {line:' Übergabe abgeschlossen '} den Wert {line:'Übergabe abgeschlossen'} zurück."
-   }, "root")
-   await tx.done; await db.close()
+   const file = await fs.getFile(container, "guide.library", {create:true})
+   const url = await fs.open(file, ["read", "write"])
+   try {
+     await using edit = await api.Library.transform(url)
+     if (edit.version === 0) await (await edit.upgrade(1)).createStore("documentation")
+     await edit.put("documentation", {body: "Use report to submit a status line."}, "root")
+     await edit.finish()
+   } finally { await fs.close(url) }
    ```
 
 5. **Export und Zugriff deklarieren.** Übernimm diese Felder in `manifest/root`, behalte Identität und Einstiegspunkt und ersetze `example.duty` durch den Paketnamen des Entwurfs. Das Beispiel erlaubt Plugins derselben Vertrauensgruppe: Aufrufer müssen dieselbe `groupId` im signierten Manifest angeben und mit demselben Zertifikat signieren. Für ChatAgent ergänze `"agents":["chat"]` in `access`.
@@ -66,15 +65,15 @@ Angenommen, eine Figur soll ihren Schichtstatus melden. Prüfe zuerst, dass der 
      "assets": [{"id":"guide","type":"file","path":"guide.library",
                  "mimeType":"application/vnd.sqlite3","accessibility":"public"}],
      "skills": [{
-       "name":"duty", "description":"Schichtstatus melden.",
-       "service":"minirp://actions/example.duty/reports",
-       "documentation":"minirp://assets/example.duty/guide",
+       "name":"Reports", "description":"Schichtstatus melden.",
+       "service":{ "type": "action", "href": "minirp://actions/example.duty/reports" },
+       "documentation":{ "type": "asset", "href": "minirp://assets/example.duty/guide" },
        "access":{"plugins":["protected"]}
      }]
    }
    ```
 
-6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("plugin-dev")).pluginDebug({})`. Öffne nach der Veröffentlichung `api.Skills.open<Reports>("minirp://skills/example.duty/duty")` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
+6. **Installiertes Plugin prüfen.** Schließe Projekthandles mit `api.ContainerFS.close(url)`. Prüfe Kompilierung, Manifest, Dokumentation und Einstiegspunkt mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Öffne nach der Veröffentlichung `api.Skills.open<Reports>({ type: "skill", href: "minirp://skills/example.duty/Reports" })` aus einem zugelassenen Plugin. Rufe `report` am Stub mit einer gültigen Eingabe und mit Leerzeichen auf. Prüfe mit einem anders signierten Plugin, dass dieses den Skill nicht finden oder aufrufen kann. Siehe [Paketierung und Bereitstellung](packaging.md).
 
 <a id="topic-3"></a>
 
@@ -107,32 +106,29 @@ Importiere `format.ts` aus `index.mts` über `import {format} from "./format.js"
 
 ## Plugin-Entwicklung in einer Vorlage delegieren
 
-PresetAgent startet mit `subagentSpawn` aus `subagents` einen Subagent. Der Pflichtparameter `template` ist der Asset-URL einer SQLite-Library-Vorlage. Eingebaute Agents verwenden dieselben Datensätze. Die Rolle bestimmt die Berechtigungen. Namen und Anweisungen erweitern sie nicht. Copilot hat die Rolle `copilot`. Deklariere öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die eingebaute Entwicklungsvorlage ist `minirp://assets/minirp.base/agent-plugin`.
+PresetAgent startet mit `subagentSpawn` aus `Subagents` einen Subagent. Der Pflichtparameter `template` ist der Asset-URL einer SQLite-Library-Vorlage. Eingebaute Agents verwenden dieselben Datensätze. Die Rolle bestimmt die Berechtigungen. Namen und Anweisungen erweitern sie nicht. Copilot hat die Rolle `copilot`. Deklariere öffentliche Assets mit `application/vnd.sqlite3` aus dem eigenen Paket unter `agentTemplates`. `template/root` enthält `role`, `name` und `instructions`. Die eingebaute Entwicklungsvorlage ist `minirp://assets/minirp.base/agent-plugin`.
 
 Jeder länger dauernde Vorgang muss ein Promise für das Endergebnis anbieten. Erfüllen Sie es bei Abschluss und lehnen Sie es bei Fehler oder Abbruch ab. Liefert ein Hintergrundauftrag zuerst eine Startbestätigung, bieten Sie zusätzlich eine Wartemethode mit Auftrags-ID an. Dokumentieren Sie Abbruch, wiederholtes Warten und bereits abgeschlossene Aufträge. Fortschritts-Hooks dienen der Anzeige. Agenten dürfen nicht auf wiederholte Statusabfragen angewiesen sein.
 
-Verwenden Sie `return await` im selben `exec` und `Promise.all` für unabhängige Aufgaben. Nach Aktivierung von `subagents` kann PresetAgent mit `id` und `run` aus der Startbestätigung auf einen bestimmten Lauf warten. Prüfen Sie `status` und `result`, ohne die Liste wiederholt abzufragen.
-
-`subagentSpawn` liefert `run`. Sammle das schreibgeschützte Feld `workers.runUpdates` mit `api.Hooks.stateFlow` und filtere nach der Lauf-ID. `workers.runUpdates.current()` liefert den aktuellen Stand.
+Warte innerhalb desselben `exec` auf Promises. Unabhängige Aufgaben lassen sich mit `Promise.all` parallel abwarten. Nach Aktivierung von `Subagents` übergibt man `run` aus `subagentSpawn` an `watchRun({run})`. Der Flow gibt einen gespeicherten Endbericht erneut aus, auch nach dem Öffnen derselben Sitzung, und endet danach. Das Ende der Sammlung gibt den Leser frei. Zum Abbrechen des Auftrags dient `cancelRun({run})`. Normale Nachrichten können separat eintreffen.
 
 ```js
-const workers = await api.Skills.open("subagents")
+const workers = await api.Skills.open("Subagents")
 const { run } = await workers.subagentSpawn({
-  template: "minirp://assets/minirp.base/agent-plugin",
+  template: {type:"asset", href:"minirp://assets/minirp.base/agent-plugin"},
   name: "Calendar", message: "Create a calendar plugin draft. Do not publish."
 })
-for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
-  const update = updates.find(item => item.run === run && item.status !== "running")
-  if (update) return update
+for await (const update of workers.watchRun({run})) {
+  if (update.status !== "running") return update
 }
 ```
 
-PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Beim Bearbeiten von `template/root` in `templates/<role>.library` speichert der Host eine Kopie in der aktuellen Vorlage. Beide Agents lesen `api.Storage.getLibrary("manual")` aus `library`. Der fertige Bericht geht in den Posteingang des übergeordneten Agents.
+PresetAgent ruft `api.Storage.getContainer("preset")` auf. Lies `catalog/root` in `catalog.library` und trage den gewählten URL in `agentTemplates[role]` im Datensatz `preset/root` von `preset.library` ein. Beim Bearbeiten von `template/root` in `templates/<role>.library` speichert der Host eine Kopie in der aktuellen Vorlage. Beide Agents lesen `api.Storage.getLibrary("manual")` aus `Library`. Der übergeordnete Agent kann den Abschlussbericht mit `api.Communications.subscribeFlow({flow: workers.watchRun({run})})` im eigenen Posteingang empfangen.
 
-Sende Folgeanweisungen mit `api.Communications.sendMessage` und der Subagent-ID als `to`. Veröffentliche Chatnachrichten mit `api.Communications.chatSend`. Beide akzeptieren autorisierte Asset-URLs als `attachments` und gewähren dem Empfänger Lesezugriff.
+Sende Folgeanweisungen mit `api.Communications.sendMessage` und der Subagent-ID als `to`. Veröffentliche Chatnachrichten mit der aktuell erlaubten Funktion `chatSend`. Der optionale Parameter `attachments` von `chatSend` und `sendMessage` ist ein berechtigtes `AssetURL[]`, zum Beispiel `[assetUrl]`. Jeder Eintrag ist ein Objekt `{type:"asset",href:...}` und gewährt dem Empfänger Lesezugriff. Der Nachrichtentext `text` bleibt Text. Verwende darin `assetUrl.href` für einen Markdown-Link.
 
 Erstelle zum Hinzufügen einer Datei ein Asset mit `api.Storage.getContainer("session") → api.ContainerFS.getFile(root, path, {create:true}) → api.ContainerFS.open(file, ["read","write"])`. `api.ContainerFS.getFile(container,path,{create:true}) → api.ContainerFS.open(file,["read","write"]) → api.Assets.write(url,(await api.Assets.open(source)).body)` liefert den PathURL. `api.ContainerFS.open(file,["read","write"])` öffnet einen AssetURL. Schließe ihn danach mit `api.ContainerFS.close(url)`. `api.ContainerFS.remove(file)` entfernt die Entwurfsdatei und erhält das Quell-Asset.
 
-PresetAgent und PluginAgent derselben Vorlage können Asset-URLs weitergeben und `/workspace` teilen. PresetAgent kann empfangene Entwurfs-Assets lesen und Änderungen vorschlagen. Der ursprüngliche PluginAgent bearbeitet und testet das Projekt. Speichere Downloads mit `curl` oder verwende den Skill `search` mit `search` und `openUrl` für die eingerichteten Such- und Abrufdienste mit lokalem Browser als Ausweichweg.
+PresetAgent und PluginAgent derselben Vorlage können Asset-URLs weitergeben und `/workspace` teilen. PresetAgent kann empfangene Entwurfs-Assets lesen und Änderungen vorschlagen. Der ursprüngliche PluginAgent bearbeitet und testet das Projekt. Speichere Downloads mit `Curl` oder verwende den Skill `SearchFull` mit `realSearch` und `openUrl` für die eingerichteten Such- und Abrufdienste mit lokalem Browser als Ausweichweg.
 
 Die Erstinstallation ist auf die aktuelle Vorlage beschränkt. Updates behalten den konfigurierten Bereich. `pluginUninstall` entfernt das installierte Plugin, der Entwurf bleibt bearbeitbar.

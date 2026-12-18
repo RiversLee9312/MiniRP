@@ -1,5 +1,7 @@
 # 外掛與 Skill
 
+公開能力一律使用標準 Skill。Skill 名用 PascalCase，Action、Hook 和參數用 camelCase。對 Skills 的能力有疑問時，務必用 `api.Skills.list()` 查找、啟用後用 `inspect(url)` 查看現行契約，再依簽名使用 `open(url)`。Agent 把清單傳回的 SkillURL 交給模型工具 `activateSkill`。外掛可直接探索獲授權的能力。Assets 在獲准的 Agent 中預設啟用。
+
 ## Ripgrep：搜尋與編輯
 
 搜尋模式與 `find` 的長度為 1 至 1,048,576 個單位：文字以 UTF-16 程式碼單位計算，二進位以位元組計算。
@@ -32,12 +34,12 @@
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
   "skills": [{
-    "name": "reports",
+    "name": "Reports",
     "description": "儲存並重新整理報告。",
     "important": "請勿將憑證寫入報告。",
-    "documentation": "minirp://assets/example.reports/guide",
+    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
     "access": { "plugins": ["protected"] },
-    "service": "minirp://actions/example.reports/reports"
+    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
   }]
 }
 ```
@@ -46,7 +48,7 @@
 
 ## 從舊版遷移
 
-舊的 `skills[].exports`、`skills[].tools`、`agents` 與 `instructions` 無法發布。請將業務操作改為 TypeScript 服務方法，把角色移至 `access.agents`，並把操作步驟和參數說明寫入文件 Library。可直接依名稱呼叫方法，例如 `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"已交班"})`。方法名稱只在目前的 Skill 中解析。
+舊的 `skills[].exports`、`skills[].tools`、`agents` 與 `instructions` 無法發布。請將業務操作改為 TypeScript 服務方法，把角色移至 `access.agents`，並把操作步驟和參數說明寫入文件 Library。可直接依名稱呼叫方法，例如 `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"已交班"})`。方法名稱只在目前的 Skill 中解析。
 
 升級已安裝的簽署套件時，請保留原有的短 ID、套件名稱及簽署憑證。舊套件在升級前會維持停用。升級後，`api.Storage.getContainer("plugin", scope)` 首次存取曾使用舊 `db` API 的作用域時，會遷移該作用域的資料。透過 `api.ContainerFS` 開啟 `data.library`，在 `api.Library` 的 `entries` 倉庫中使用原有的鍵讀取及更新。遷移記錄包含 `content`、`revision` 及 `updatedAt`。宿主驗證結果後才切換，並保留舊資料庫供還原。`session`、`chat`、`room` 與 `preset` 由目前的呼叫情境決定。現有的 `state.library` 仍可同時開啟。
 
@@ -65,27 +67,27 @@
 
 ## 在外掛中探索及使用 Skill
 
-服務將 Action 宣告為傳回 Promise 的方法，將資料流宣告為唯讀欄位。請從 SDK 明確匯入 `AsyncIterable`，它只有 `current()` 和 `next()`。SDK 的 Flow 轉接器實作標準非同步迭代協定。
+服務將 Action 宣告為傳回 Promise 的方法，將資料流宣告為唯讀欄位。請從 SDK 明確匯入 `HookField`，它只有 `current()` 和 `next()`。SDK 的 Flow 轉接器實作標準非同步迭代協定。
 
 宿主以串流搜尋文字字面值，支援大小寫、上下文和分頁；極長的上下文行仍需保留在記憶體中。正規表示式搜尋和取代仍受單次資源大小限制。正規表示式採用 JavaScript 風格語法；宿主與本機執行環境在部分邊界表示式上仍可能不同。
 
 Harness 和內建外掛也遵循同一份契約。公開的 C# Action 與唯讀 `SkillHook<T>` 欄位由所屬 Skill 註冊。探索、繫結、派發、讀取和訂閱都依同一份已註冊契約檢查目前呼叫者的權限。快捷入口使用同一個已授權的服務 Stub。禁止用內部位址、手寫派發或特權繞過註冊與授權。
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     /** 儲存報告並傳回結果。 */
     report(input: { line: string }): Promise<{ line: string }>
     /** 儲存成功後發出最新一筆報告。 */
-    readonly ready: AsyncIterable<{ line: string }>
+    readonly ready: HookField<{ line: string }>
 }
 ```
 
 發佈端外掛在 `globalThis.services.reports` 中實作 `report`。生產端透過自己的服務 URL 取得僅可寫入的 `StateSource<T>`，各欄位只可呼叫 `emit`。宿主接收狀態後就會完成 Promise，不等待消費端。
 
 ```ts
-const service = "minirp://actions/example.reports/reports"
+const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
 const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "已交班" })
 ```
@@ -114,13 +116,13 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` 從第一次要求下一個項目時開始接收新值，保留重複值且不重播目前狀態。每個迭代器獨立緩衝 64 個值，溢位時捨棄最早的值。
 - 用 `break` 或迭代器的 `return()` 結束消費。一次外掛呼叫或單次 `exec` 結束時，宿主會釋放剩餘的讀取端。熱流不會自行結束。
 
-Agent 啟用 Skill 後使用相同的 Stub 和欄位。在 Code Mode 中使用 `api.Hooks.stateFlow` 和 `api.Hooks.sharedFlow`。若要跨回合接收通知，透過 `api.Hooks` Skill 明確訂閱或取消訂閱。通知記錄和目前的狀態分開管理。
+`current()` 查看最新狀態，首次發送前回傳 `undefined`。`next()` 等待新值，`api.Hooks.stateFlow(field)` 取得目前狀態和合併後的更新，`api.Hooks.sharedFlow(field)` 收集包含重複值的新事件。跨回合接收通知時，把主機支援的 Flow 交给 `api.Communications.subscribeFlow({flow})`，保留 `id` 並用 `unsubscribeFlow({id})` 取消。重新開啟同一工作階段時會恢復訂閱。新通知會請求喚醒 Agent，仍受暫停和權限限制。
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
-const reports = api.Actions.stub(info.service)
-await api.Hooks.watch(reports.ready)
-// 若要取消訂閱，呼叫 await api.Hooks.unwatch(reports.ready)
+const reports = await api.Skills.open({ type: "skill", href: "minirp://skills/example.reports/Reports" })
+const flow = api.Hooks.sharedFlow(reports.ready)
+const {id} = await api.Communications.subscribeFlow({flow})
+return id
 ```
 
 ## 區分參數與回傳值的變體
@@ -142,12 +144,10 @@ interface Inspector {
 在接收外掛的 `actions.subscriptions` 中，將欄位 URL 對應到該套件宣告的 Action。服務名稱及欄位 URL 可從文件 Library 的 `methods` 倉庫取得，範例中欄位的鍵為 `event:ready`。範例中的 `receive(input: {line: string}): Promise<void>` 屬於接收端的 `archive` 服務，需要自己的 Skill、存取規則與文件。基本型別與陣列以 `{value: T}` 傳給 Action。
 
 ```json
-{
-  "minirp://hooks/example.reports/ready": {
-    "service": "minirp://actions/example.reader/archive",
-    "method": "receive"
-  }
-}
+[{
+  "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
+  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+}]
 ```
 
 執行環境分別管理各外掛的投遞佇列、逾時與例外。佇列滿時略過這次靜態投遞。訂閱不會替發布者增加 RPC 權限，也不會授予額外的 Asset 權限。
@@ -159,18 +159,11 @@ interface Inspector {
 文件 Library 必須在 `documentation` 倉庫的 `root` 記錄中提供非空的文字說明，例如 `{"body":"重新整理後，ready 事件會通知訂閱者。"}`。請在這個 Library 中提供用法、限制及範例。發布時，宿主將 TypeScript 介面、JSDoc 和 Hook 參照寫入簽署副本的 `methods` 倉庫，保留作者建立的其他倉庫。請將 `methods` 留給編譯器。RPC 依方法名稱查詢，Hook 依 `event:ready` 等鍵查詢。
 
 ```ts
-const doc = await api.Library.openDB(skill.documentation)
-try {
-    const tx = doc.transaction("methods", "readonly")
-        const result = await tx.store.get("report")
-        await tx.done
-        return result
-} finally {
-    await doc.close()
-}
+await using doc = await api.Library.read(skill.documentation)
+return await doc.get("methods", "report")
 ```
 
-Agent 先呼叫 `activateSkill`，再於下一次 `exec` 用 `await api.Skills.inspect(id)` 取得文件 URL。使用 `api.Library.openDB` 讀取所需的記錄。只有 skill-management 與 codemode 這兩個中介 Skill 提供模型工具。
+使用 `await using` 管理 Library 範圍。讀取用 `api.Library.read(url)`，編輯用 `api.Library.transform(url)`，成功時用 `await db.finish()` 提交。離開未提交的編輯範圍會復原變更。URL 可從 `api.Storage.getLibrary(kind, scope)` 或文件參照取得，主機會在使用時重新檢查權限。
 
 參閱[內建 Skill 索引](host-skills.md)、[檔案與 Library](library.md)及[打包與驗簽](packaging.md)。
 

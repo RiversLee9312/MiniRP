@@ -16,15 +16,16 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
     private MemoryDb? database;
     internal void Bind(MemoryDb db) { lock (gate) database = db; }
     private CancellationTokenSource? generation;
-    private bool sealedInbox;
-    private bool systemMessagesChanged;
-    private TaskCompletionSource available = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private enum InboxState { Open, InputPending, Sealed, SealedWithInput }
+    private InboxState state;
+    private bool Sealed => state is InboxState.Sealed or InboxState.SealedWithInput;
+    private bool InputPending => state is InboxState.InputPending or InboxState.SealedWithInput;
 
     public bool TryPost(string targetChat, string role, JsonObject message, string targetConversation = "", bool interrupt = false)
     {
         lock (gate)
         {
-            if (sealedInbox || role != session || conversation != targetConversation ||
+            if (Sealed || role != session || conversation != targetConversation ||
                 (targetChat.Length > 0 && chat != targetChat))
             {
                 return false;
@@ -39,23 +40,22 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
             if (interactionId is not null && input.GetString("role") == "user" && !input.ContainsKey("_notification_type"))
                 input[InteractiveRun.MessageKey] = interactionId;
             AgentSession.StoreSteer(database, id, input);
+            // Accepting a durable message and preventing this turn from finishing
+            // are a single transition, even if transcript callbacks take time.
+            SignalInput(interrupt);
         }
-        try
-        {
-            queued?.Invoke(message);
-            accepted?.Invoke(message);
-        }
-        finally { SignalInput(interrupt); }
+        queued?.Invoke(message);
+        accepted?.Invoke(message);
         return true;
     }
 
-    public bool Drain(Action<JsonObject> append, bool finish = false)
+    public bool TryFinish()
     {
         lock (gate)
         {
-            if (systemMessagesChanged) return true;
-            sealedInbox |= finish && !keepOpen;
-            return false;
+            if (InputPending) return false;
+            if (!keepOpen) state = InboxState.Sealed;
+            return true;
         }
     }
 
@@ -63,7 +63,7 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
     {
         lock (gate)
         {
-            if (sealedInbox || session != "preset" || preset != owner) return;
+            if (Sealed || session != "preset" || preset != owner) return;
             SignalInput();
         }
     }
@@ -72,34 +72,26 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
     {
         lock (gate)
         {
-            if (sealedInbox) return false;
-            systemMessagesChanged = true;
-            available.TrySetResult();
+            if (Sealed) return false;
+            state = InboxState.InputPending;
             if (interruptGeneration || interrupt) _ = generation?.CancelAsync();
             return true;
         }
     }
 
-    public void ClearSystemMessageSignal()
+    public void ClearInputSignal()
     {
-        lock (gate)
-        {
-            systemMessagesChanged = false;
-            available = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-    }
-
-    public Task WhenAvailable()
-    {
-        lock (gate) return available.Task;
+        lock (gate) state = Sealed ? InboxState.Sealed : InboxState.Open;
     }
 
     public CancellationTokenSource BeginGeneration(CancellationToken token)
     {
         lock (gate)
         {
+            if (generation is not null)
+                throw new InvalidOperationException("The inbox already has an active generation.");
             generation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            if (interruptGeneration && systemMessagesChanged)
+            if (interruptGeneration && InputPending)
             {
                 generation.Cancel();
             }
@@ -116,9 +108,8 @@ internal sealed class TurnInbox(string chat, string session, Func<JsonObject, st
         }
     }
 
-    public void Complete(Action<JsonObject>? append = null)
+    public void Complete()
     {
-        lock (gate) sealedInbox = true;
-
+        lock (gate) state = InputPending ? InboxState.SealedWithInput : InboxState.Sealed;
     }
 }

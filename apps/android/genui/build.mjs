@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cardPrompt, prompt } from "./catalog.mjs";
@@ -75,3 +75,7 @@ if (process.argv.includes("--desktop")) {
 }
 await writeFile(join(output, "prompt.txt"), prompt);
 await writeFile(join(output, "card-prompt.txt"), cardPrompt);
+const notices = join(output, "licenses");
+await mkdir(notices, { recursive: true });
+await Promise.all(["katex", "zod"].map(name =>
+    copyFile(join(here, "node_modules", name, "LICENSE"), join(notices, `${name}.txt`))));

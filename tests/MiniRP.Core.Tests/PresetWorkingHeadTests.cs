@@ -16,7 +16,7 @@ public sealed class PresetWorkingHeadTests
             world.UsePreset(preset);
             var live = world.Config.GetString("name");
             var model = new ModelClient(new HostPort(_ => throw new AssertFailedException()),
-                () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture"));
+                () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture"));
             var path = Path.Combine(root.FullName, "editor.sqlite");
             async Task Edit(bool repair)
             {
@@ -30,16 +30,11 @@ public sealed class PresetWorkingHeadTests
                 var asset = JsonValues.GetText(await skills.ManagedFile("open", new() { ["file"] = file }, default));
                 using var bridge = new AgentLibraryBridge(async (url, ct) =>
                     await skills.LibraryFile(url, ct) ?? throw new AssertFailedException());
-                Task<JsonNode?> Call(string method, JsonObject? args = null)
-                {
-                    args ??= new();
-                    args["url"] = asset;
-                    return bridge.Call(method, args, default);
-                }
-                var schema = await Call("open");
+                var scoped = new LibraryProjectionFixture.Invocation(bridge, asset);
+                var schema = await scoped.Open("readwrite");
                 Assert.AreEqual(repair, schema.GetString("diagnostic").Length > 0);
-                await Call("begin", new() { ["stores"] = new JsonArray("preset"), ["mode"] = "readwrite" });
-                var entry = (await Call("get", new() { ["store"] = "preset", ["key"] = "root" }))!.AsObject();
+                await scoped.Begin("preset");
+                var entry = (await scoped.Call("get", new() { ["store"] = "preset", ["key"] = "root" }))!.AsObject();
                 if (repair)
                 {
                     Assert.AreEqual("Unpublished work", entry.GetString("subtitle"));
@@ -51,10 +46,10 @@ public sealed class PresetWorkingHeadTests
                     entry["name"] = "";
                     entry["subtitle"] = "Unpublished work";
                 }
-                await Call("put", new() { ["store"] = "preset", ["key"] = "root", ["value"] = entry });
-                var committed = await Call("commit");
+                await scoped.Call("put", new() { ["store"] = "preset", ["key"] = "root", ["value"] = entry });
+                var committed = await scoped.Call("commit");
                 Assert.AreEqual(!repair, committed.GetString("diagnostic").Length > 0);
-                await Call("close");
+                await scoped.Call("close");
             }
             await Edit(false);
             Assert.AreEqual(live, world.Config.GetString("name"));

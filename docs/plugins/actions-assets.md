@@ -19,7 +19,7 @@
 | `api.Hooks.stateFlow(field)` | 迭代最新状态，合并重复值。 |
 | `api.Hooks.sharedFlow(field)` | 仅迭代新发射的值，保留重复值。 |
 | `api.Actions.publishOutput({text, name?, mime?})` | 在 Skill 工具的 Action 中发布文本结果。最多 8192 个 Unicode 码点时返回 `{output}`，更长时返回 `{assetUrl, size, instruction}`。默认文件名为 `tool-output.txt`，类型为 `text/plain`。 |
-| `assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
+| `Assets` 参数 | 形如 `{report:"minirp://assets/com.example.notes/report"}`，每次至多 16 个命名 URL。 |
 
 发布通知的 Promise 只确认入队。需要返回值时使用 Action 服务。嵌套转发最多 8 层。
 
@@ -36,7 +36,7 @@ return {
 };
 ```
 
-后台操作可以先返回已授权的输出 Asset URL 和一个 `db_key`。通过 `running`、`failed`、`success` 表达操作状态，完成写入输出后再更新状态。智能体可以用 `api.Hooks.watch({key})` 订阅该键，并用 `api.Library.openDB(info.stateLibrary)` 读取当前状态。插件需要给智能体暴露自己的进度时，可在 Skill 的 `stateEntries` 声明进度项，使其获得可观察的会话 DB 投影。
+进度型 Action 通过 `AsyncIterable<T>` 暴露进度。在本次执行中用 `for await` 收集。需要继续运行的宿主作业返回专用回执，可用由提供者登记的 Flow 观察。
 
 ## Assets
 
@@ -61,36 +61,53 @@ return (await api.Ripgrep.replace({ ...source, edits: [edit] })).value
 
 ### 选择读取方式
 
-插件可用 `api.Text.read` 和 `api.Assets.read` 读取小文件。Agent 可用 Ripgrep 定位片段，复制文件用 `const input = await api.Assets.open(source)`，在 `try` 中执行 `await api.Assets.write(target, input.body)`，并在 `finally` 中执行 `await input.close()`。数据库记录使用 `api.Library.openDB`。
+插件可用 `api.Text.read` 和 `api.Assets.read` 读取小文件。Agent 可用 Ripgrep 定位片段，复制文件用 `const input = await api.Assets.open(source)`，在 `try` 中执行 `await api.Assets.write(target, input.body)`，并在 `finally` 中执行 `await input.close()`。数据库记录使用 `api.Library.read`。
 
 
 Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`、`type`、`mimeType` 和可选的 `accessibility`。
 
 - `type: "file"` 填写 ZIP 内 `path`。宿主按已验签的条目读取，不将 URL 当成文件路径。路径只用 ASCII 字母、数字、点、连字符、下划线和目录分隔符 `/`，每一段均有内容。
-- `type: "dynamic"` 填写本包 Actions `handler` URL。处理器收到 `asset.requested`，字段为 `url`、`request`（读取参数）、`sender`（调用包名或宿主的 `null`），以及附件预览请求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相应 Promise。
+- `type: "dynamic"` 用 `handler: {handler: "name"}` 绑定本包处理器。处理器收到 `asset.requested`，字段为 `url`、`request`（读取参数）、`sender`（调用包名或宿主的 `null`），以及附件预览请求的 `attachment`。返回 `Uint8Array`、`ReadableStream<Uint8Array>` 或相应 Promise。
 - `private` 为默认，仅资源所有者插件和宿主可访问。 `protected` 允许同一可信组内的包访问。两个包的有效 groupId 和经过校验的 X.509 证书指纹都必须相同。 `public` 可被其他插件读取。相同包名、证书主题或相同公钥都不能代替同一证书指纹校验。
 
 ### 监听 Asset 变更
 
-在 Asset 声明中设置 `listenable: true`，并将 `changeEvent` 指向本包的事件源 URL。只供包内使用的事件可在 `actions.events` 中声明，跨插件事件必须由 Skill 的服务声明。每个 Asset 使用独立的变更事件源。监听方在 `actions.subscriptions` 将该 URL 绑定到本包 Skill 的 Action。所有者也可以用同样的方式订阅。以下片段使用 `index.ts` 中 `Notes` 接口的 `refresh` 方法，并由本包的 Skill 导出 `minirp://actions/com.example.notes/notes`。
+在 Asset 声明中设置 `listenable: true`，让 `changeEvent` 指向本包标准 Skill 导出的 HookURL。每个 Asset 使用独立的变更 Hook。监听方在 `actions.subscriptions` 中将它绑定到本包 Skill 中返回 `Promise<void>` 的 Action。
 
 ```json
 {
   "actions": {
-    "events": ["notes-changed"],
     "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
-    "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": {
-        "service": "minirp://actions/com.example.notes/notes",
-        "method": "refresh"
-      }
-    }
+    "subscriptions": [{
+      "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
+      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+    }]
   },
+  "skills": [{
+    "name": "Notes",
+    "description": "Watch note changes.",
+    "access": {"plugins": ["same-signer"]},
+    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
+    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
+  }],
   "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "mimeType": "application/vnd.sqlite3", "accessibility": "public"
+  }, {
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
+    "changeEvent": { "type": "hook", "href": "minirp://hooks/com.example.notes/notes-changed" }
   }]
+}
+```
+
+```ts
+interface Notes {
+    /** This Asset's committed revision changed. */
+    readonly notesChanged: HookField<AssetChangedEvent>;
+    /** Refresh the local notes view. */
+    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
+        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
 }
 ```
 
@@ -100,10 +117,10 @@ Asset URL 为 `minirp://assets/<packageName>/<id>`。清单中每项填写 `id`�
 
 ### 发布并读取一份动态文本
 
-把示例里的 `com.example.notes` 换成清单里的 `packageName`。在 `actions.handlers` 声明 `"summary": "summary"`，再添加这项 `assets` 声明。
+把示例里的 `com.example.notes` 换成清单里的 `packageName`。在 `actions.handlers` 声明 `"summary": "summary"`，再添加这项 `Assets` 声明。
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler": {"handler":"summary"}}
 ```
 
 在入口登记处理器。宿主将 `api` 作为处理器的第二个参数传入。辅助模块可把 `api` 作为参数接收。
@@ -116,7 +133,7 @@ globalThis.handlers = {
 };
 ```
 
-发布后，负责该项目的 PluginAgent 激活 `assets`，用 `api.Ripgrep.search` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。项目自检入口只开放本项目已安装的公开资源。
+发布后，负责该项目的 PluginAgent 用 `api.Ripgrep.search` 打开 `minirp://assets/com.example.notes/summary` 并匹配 `Ready`。读取会执行当前预设中已安装的资源处理器。Assets 对获准使用的 Agent 默认激活，项目自检入口只开放本项目已安装的公开资源。
 
 | API | 参数与结果 |
 | --- | --- |
@@ -126,9 +143,9 @@ globalThis.handlers = {
 
 智能体可把已获授权的 Asset URL 传给技能工具。对于这种调用，`api.Assets.open` 和 `api.Assets.read` 可打开本次参数中传入的资源，包括工作区附件和来自其他工具的资源。宿主在打开时复查原始授权。智能体工具传递方式见 [技能文档](skills-settings.md)。
 
-智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 和 `@OpenUrl` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
+智能体可在 Markdown 回答里链接到已获授权的 Asset，点击后打开系统保存窗口。OpenUI 的 `Link` 支持相同的下载方式，`Image` 可以加载 PNG、JPEG、GIF、WebP、AVIF 等栅格图片。读取范围限定在对应的回复或卡片。会话自建文件和已分享的文件版本随 Room 或存档导出。
 
-`search` 和 `search-full` 为抓取页和搜索条目提供私有 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在 Research cache 库中，分支按快照解析对应版本。暂存候选只在研究轮次可用，缓存后的资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
+`search` 和 `SearchFull` 为抓取页和搜索条目提供私有 Asset URL。页正文是 Markdown，条目是 JSON。缓存保存在 Research cache 库中，分支按快照解析对应版本。暂存候选只在研究轮次可用，缓存后的资源随 Room 或预设存档导出。宿主按内容哈希保存正文，并在导入时校验。
 
 ## 知识库
 
@@ -145,19 +162,21 @@ globalThis.handlers = {
 }
 ```
 
-Agent 激活 `library` 后，用 `const db = await api.Library.openDB(await api.Storage.getLibrary("catalog"))` 打开目录。用 `await db.getAll("entries", undefined, 5)` 查看前五条记录的 `title`、`asset_url` 和 `writable`，在 `finally` 中关闭数据库，再通过条目的 Asset URL 读取或搜索正文。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
+Agent 激活 `Library` 后，用 `await using db = await api.Library.read(await api.Storage.getLibrary("catalog"))` 打开目录。用 `await db.getAll("entries", undefined, 5)` 查看前五条记录。公开知识目录 `getLibrary("catalog")` 的 `entries` 仓库使用 AssetURL 对象作为键，每条记录包括 `assetUrl: AssetURL`、`library: AssetURL`、`title`、`description` 和 `writable`。将条目的 `assetUrl` 对象直接作为读取、搜索或获得授权后的编辑入口；`library` 指向所属库的索引 Asset。对有写权限的条目可使用 `api.Ripgrep.replace` 编辑；插件的条目目录由签名清单定义，正文编辑保存在当前预设下。
 
-Research cache 沿用搜索会话原有的 Room 或预设范围。Agent 用 `await api.Library.openDB(await api.Storage.getLibrary("research"))` 打开缓存。`queries` 按搜索词存储结果，`pages` 按 URL 存储网页。
+Research cache 沿用搜索会话原有的 Room 或预设范围。Agent 用 `await api.Library.read(await api.Storage.getLibrary("research"))` 打开缓存。`queries` 按搜索词存储结果，`pages` 按 URL 存储网页。
 
-使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。群像中用已激活的 `api.EnsembleChats.chatSend` 发布聊天消息。二者的 `attachments` 接受已授权的 Asset URL 数组，附件向接收方授予读取权。
+使用 `api.Communications.sendMessage` 发送后续指令，`to` 填子代理 ID。用当前获准的 `chatSend` 发布聊天消息。 `chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
+
+旧 Room 存档中的字符串 `asset_urls` 由迁移层转换，公开消息 API 的附件参数使用 AssetURL 对象。
 
 ## 预设聊天背景
 
-在预设所属的签名插件中声明图片、GIF 或短视频 Asset。插件清单的 `presetId` 必须与预设 UUID 一致，插件作用域也须覆盖该预设。预设智能体使用 `preset-editing` 中的 `catalog.library` 查找资源，再用 `appearance.background_url` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。视频按静音循环播放。
+在预设所属的签名插件中声明图片、GIF 或短视频 Asset。插件清单的 `presetId` 必须与预设 UUID 一致，插件作用域也须覆盖该预设。预设智能体使用 `PresetEditing` 中的 `catalog.library` 查找资源，再用 `appearance.background_url` 配置背景。常用格式包括 PNG、JPEG、WebP、GIF、MP4 和 WebM。视频按静音循环播放。
 
 预设保存在 `appearance` 中。`background_url` 是已声明的 Asset URL，`background_blur` 默认开启，`theme_color` 可用 `#RRGGBB` 覆盖从背景提取的主题色。动图和视频使用预览帧取色，播放时主题色保持稳定。`background_url` 或 `theme_color` 传空字符串可清除对应设置。Android 12 及以上支持背景模糊。聊天页还会按浅色或深色模式调整背景明暗。背景资源也会随其所属插件一起导出。
 
-**HEIF → JPEG** 仅适用于新建、只含背景的草稿。激活 FFmpeg、plugin-dev、library、assets，用附件的真实 AssetURL 替换占位符。先调试，获授权后再发布，核对预设目录里的安装地址。
+**HEIF → JPEG** 仅适用于新建、只含背景的草稿。激活 FFmpeg、PluginDev、Library 和 Assets，用附件的真实 AssetURL 替换占位符。先调试，获授权后再发布，核对预设目录里的安装地址。
 
 ```js
 async function installBackgroundFile(src) {
@@ -167,22 +186,21 @@ async function installBackgroundFile(src) {
   const dst = await fs.open(file, ["read","write"])
   try {
     const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
-      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+      args:["-nostdin","-y","-v","error","-i",src.href,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
     if (r.exitCode !== 0) throw new Error(r.stderr)
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    const db = await api.Library.openDB(url)
-    try {
-      const m = await db.get("manifest","root")
-      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
-      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-      await db.put("manifest",m,"root")
-      return "minirp://assets/" + m.packageName + "/" + asset.id
-    } finally { await db.close() }
+    await using db = await api.Library.transform(url)
+    const m = await db.get("manifest","root")
+    const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+    m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+    await db.put("manifest",m,"root")
+    await db.finish()
+    return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
 }
-return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_ASSET_URL"})
 ```
 
 同一背景可在主 Asset 上加 `backgroundVariants`，用 `square`、`landscape` 和 `portrait` 指向同一插件内的 Asset ID。三个画幅可按需填写。应用根据可用显示区域切换画幅，宽高相近时选方形。匹配项缺失时使用主 Asset。`catalog.library` 在主 Asset 下的 `variants` 字段中列出画幅 URL。`background_url` 始终保存主 Asset URL，引用的画幅文件随插件一起打包。
@@ -214,7 +232,7 @@ return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
 - `api.FFmpeg.run(command)` 用于转码、裁剪和合成，`api.FFprobe.run(command)` 用于读取媒体属性。两者与 Agent 共用宿主程序，不需要启动 Linux 工作区。输入和输出文件必须使用获授权的 AssetURL，输出格式用 `-f` 指定。
 - `api.Curl.run(command)` 需要 `http` 权限，单次仅允许一个清单 `network` 已声明的 HTTP(S) 来源。不允许自动重定向、替换 Host、代理、任意本机路径或额外配置文件。凭据请求使用 Secrets API。
 - 这三个方法都接受 `{args, readAssets?, writeAssets?, stdinAsset?, assetUrl?, seconds?}`。参数数组不含程序名。将文件 URL 原样放入参数并在对应读写数组中列出。`assetUrl` 指定标准输出的写入目标。返回值含 `exitCode`、`writtenAssets` 和标准输出字节数 `bytes`，也可能包含 `stderr`、`timedOut` 和 `assetUrl`。用 Assets API 读取临时输出，在本次调用结束前保存需要的内容。小于等于 12 KiB 的非空 ffprobe 输出同时放入 `output`。
-- 例如 `await api.FFprobe.run({args:["-v","error","-show_format","-of","json",url],readAssets:[url]})`，或 `await api.Curl.run({args:["--fail","https://example.org/data"]})`。
+- 例如 `await api.FFprobe.run({args:["-v","error","-show_format","-of","json",url.href],readAssets:[url]})`，或 `await api.Curl.run({args:["--fail","https://example.org/data"]})`。
 - `api.Pdf.metadata(url)` 查询页数等文档信息。`api.Pdf.renderPage(url, {page?})` 将单页渲染为 PNG，页号从 1 开始。`api.Pdf.createPage(imageUrl)` 从一张图片生成单页 PDF。
 
 宿主跨语言每次最多传 64 KiB 原始字节，保留 TypedArray 的视图范围。动态生成最多 128 MiB，`options` 序列化大小最多 8 KiB，每个调用最多打开 16 条流，Asset 嵌套最多 8 层。句柄打开 5 分钟后会自动关闭并释放名额，包括一直没有读取的句柄。资源所属插件更新或卸载时，宿主会撤销由应用打开的旧句柄。

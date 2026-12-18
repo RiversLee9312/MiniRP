@@ -6,7 +6,7 @@ namespace MiniRP.Core;
 internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, string directory,
     bool protectDraftAssets = false, bool draft = false)
 {
-    internal const string SkillId = "assets";
+    internal const string SkillId = "Assets";
     internal const string EntryPrefix = "_context/owned-asset/";
     private const string DraftPrefix = "_context/plugin-draft-file/";
     private string OwnedPrefix => draft ? DraftPrefix : EntryPrefix;
@@ -62,7 +62,7 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
             file["id"] = id;
             db.Write(OutputPrefix + url[Prefix.Length..], JsonValues.Serialize(file), internalWrite: true);
             return new() { ["asset_url"] = url, ["size"] = JsonValues.Clone(file["size"]),
-                ["instruction"] = "Activate assets and use this Asset URL to inspect the output." };
+                ["instruction"] = "Use this authorized Asset URL to inspect the output." };
         }
         catch { File.Delete(path); throw; }
     }
@@ -130,7 +130,8 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
             return 1;
         }, ct);
 
-    internal AgentLibraryBridge.Resource Library(string url, Action? check = null, SemaphoreSlim? gate = null)
+    internal AgentLibraryBridge.Resource Library(string url, Action? check = null, SemaphoreSlim? gate = null,
+        Action<string, long>? afterCommit = null)
     {
         var file = Require(url);
         var source = runtime.OpenAttachmentAsset(file);
@@ -155,12 +156,15 @@ internal sealed class AgentAssetStorage(PluginRuntime runtime, MemoryDb db, stri
                 ct.ThrowIfCancellationRequested();
                 var size = new FileInfo(next).Length;
                 if (size > MessageAttachments.MaxAssetBytes) throw new IOException("The library is too large.");
-                PublishFile(url, Path.GetFileName(original), Path.GetFileName(next), size);
+                var revision = Path.GetFileName(next);
+                PublishFile(url, Path.GetFileName(original), revision, size);
+                afterCommit?.Invoke(revision, size);
             }
             finally { gate?.Release(); }
         }
         return new([], Authorize, DirectWrite: CanEdit(url),
-            File: new(Path.Combine(directory, id), Publish));
+            File: new(Path.Combine(directory, id), Publish),
+            LockPath: Path.Combine(directory, "library-" + url[Prefix.Length..]));
     }
 
     private JsonObject PublishFile(string url, string original, string id, long size) =>

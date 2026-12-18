@@ -13,11 +13,19 @@ internal static class AgentLanguage
     public static string SkillName(string id, string locale) =>
         Localized(SkillNames.Value.GetObject(id switch
         {
-            "Search" or "web-research" => "search",
-            "research" or "direct-research" => "search-full",
+            "Search" or "search" or "web-research" => "search",
+            "SearchFull" or "search-full" or "research" or "direct-research" => "search-full",
+            "Assets" or "assets" or "asset_storage" or "view_asset" or "edit_asset" => "assets",
+            "Subagents" or "subagents" or "base-plugin-development" or "plugin-development" or "subagent" => "subagents",
+            "PluginDev" or "plugin-dev" or "base-plugin-project" or "plugin-project" or "project_assets" => "plugin-dev",
+            "WorldState" or "world-state" => "world-state",
+            "PresetEditing" or "preset-editing" => "preset-editing",
+            "CodeMode" or "codemode" => "codemode",
             "read-page" => "BrowserFetchWorkflow",
             "read-search" => "BrowserSearchWorkflow",
             "Communications" => "communications",
+            "containerFS" => "ContainerFS",
+            "agents" => "Agents",
             "Workspace" => "container",
             "Curl" => "curl",
             "FFmpeg" => "ffmpeg",

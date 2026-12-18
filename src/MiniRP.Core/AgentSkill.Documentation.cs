@@ -49,11 +49,9 @@ public sealed partial class AgentSkill
             ["name"] = Name, ["description"] = description, ["important"] = important, ["instructions"] = instructions
         };
         var bytes = IsLibrary ? LibraryReference(summary)
-            : LibraryDb.WithReference(LibraryDb.Document("documentation", summary), tools.Select(CodeMode.DescribeTool).Concat(HookReferences));
+            : LibraryDb.WithReference(LibraryDb.Document("documentation", summary),
+                tools.Select(CodeMode.DescribeTool).Concat(Streams.Select(action => CodeMode.DescribeTool(action.Definition))).Concat(HookReferences));
         return new("application/vnd.sqlite3", bytes.Length, token => PluginRuntime.ReadBytes(bytes, token));
     }
-
-    private static AgentSkill DocumentationOnly() => new("library", "Read the documentation of active Skills." + LibraryBulletin,
-        new(), (_, _, _) => throw new UnauthorizedAccessException("Choose an active Skill documentation Library."), Required: true) { IsLibrary = true };
 
 }

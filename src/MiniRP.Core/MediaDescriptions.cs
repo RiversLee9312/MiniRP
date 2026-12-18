@@ -19,10 +19,11 @@ internal sealed class MediaDescriptions(HostPort port, string directory, Provide
             var mime = MessageAttachments.Mime(file);
             var model = Select(mime);
             if (model is null) continue;
-            var url = file.GetString("url");
-            var item = new JsonObject { ["name"] = file.GetString("name"), ["url"] = url };
+            var item = new JsonObject { ["name"] = file.GetString("name") };
             try
             {
+                var url = AssetUrlValue.Read(file["url"]);
+                item["url"] = AssetUrlValue.Write(url);
                 item["description"] = await Describe(assets.Open(url, new()), mime, model, ct);
             }
             catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
@@ -40,7 +41,7 @@ internal sealed class MediaDescriptions(HostPort port, string directory, Provide
         var mime = MessageAttachments.Mime(new JsonObject { ["mime"] = asset.MimeType });
         var model = Select(mime);
         if (model is null) return null;
-        return new JsonObject { ["source_url"] = url, ["description"] = await Describe(asset, mime, model, ct) };
+        return new JsonObject { ["source_url"] = AssetUrlValue.Write(url), ["description"] = await Describe(asset, mime, model, ct) };
     }
 
     private Provider? Select(string mime)

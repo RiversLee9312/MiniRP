@@ -2,7 +2,7 @@
 
 Every operation that takes time must expose a Promise for its final result. By default, resolve on completion and reject on failure or cancellation. If a background operation returns a start receipt, also provide a wait method keyed by task ID. Document cancellation, repeated waits and already completed tasks. Progress Hooks are for updates only. Never require an agent to poll for completion.
 
-A queued operation returns `request`. In an independent plugin invocation, read `commandStatus` on the Sessions service Stub. Use `stateFlow` to collect command snapshots or `current()` to read the latest snapshot, then match `request`. Workspace commands and their tool callbacks cannot wait on their own queue. Closing the collector leaves the command running.
+Queued operations return `request`. Use `api.Sessions.watchCommand({request})` to observe progress, `waitCommand({request})` for the terminal result, and `cancelCommand({request})` to request cancellation. Workspace command callbacks cannot wait on their own queue. The command can continue after collection or waiting ends.
 
 Use TypeScript in index.ts or an index.mts module. The plugin-dev tools compile the draft to JavaScript
 for debugging and signing. Use .js or .mjs in relative imports. Type checking is a separate development step.

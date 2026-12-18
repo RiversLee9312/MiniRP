@@ -31,24 +31,20 @@ public sealed class PluginCommandTests
                 globalThis.handlers = { async run(_, api) {
                     const names = new Set();
                     for (const item of await api.Skills.list()) {
-                        if (!item.url.startsWith("minirp://skills/minirp.api/")) continue;
+                        if (!item.url.href.startsWith("minirp://skills/minirp.api/")) continue;
                         const skill = await api.Skills.open(item.url);
                         if (!skill || api[item.name] !== skill || names.has(item.name))
                             throw new Error("Invalid Skill projection " + item.name);
                         names.add(item.name);
-                        const db = await api.Library.openDB(item.documentation);
-                        try {
-                            const doc = await db.get("documentation", "root");
-                            if (doc.name !== item.name) throw new Error("Wrong guide " + item.name);
-                            const methods = db.transaction("methods");
-                            const declared = new Set();
-                            for await (const row of methods.store.iterate()) declared.add(row.primaryKey);
-                            await methods.done;
-                            for (const key of Object.keys(skill))
-                                if (!declared.has(key)) throw new Error("Missing documentation " + item.name + "." + key);
-                            if (item.name === "Sessions" && (declared.has("send") || skill.send))
-                                throw new Error("Write capability leaked into read-only projection");
-                        } finally { await db.close(); }
+                        await using db = await api.Library.read(item.documentation);
+                        const doc = await db.get("documentation", "root");
+                        if (doc.name !== item.name) throw new Error("Wrong guide " + item.name);
+                        const declared = new Set();
+                        for await (const row of db.store("methods").iterate()) declared.add(row.primaryKey);
+                        for (const key of Object.keys(skill))
+                            if (!declared.has(key) && !declared.has("event:" + key)) throw new Error("Missing documentation " + item.name + "." + key);
+                        if (item.name === "Sessions" && (declared.has("send") || skill.send))
+                            throw new Error("Write capability leaked into read-only projection");
                     }
                     for (const name of ["Harness","Sessions","Ripgrep","FFmpeg","FFprobe","Library","ContainerFS"])
                         if (!names.has(name)) throw new Error("Missing Skill " + name);
@@ -129,7 +125,7 @@ public sealed class PluginCommandTests
                     const fail = message => { throw new Error(message); };
                     if (api.http || api.image || api.viewer || api.Media || api.Network) fail("obsolete API");
                     const skills = await api.Skills.list();
-                    const media = skills.find(s => s.url === "minirp://skills/minirp.api/ffmpeg");
+                    const media = skills.find(s => s.url.href === "minirp://skills/minirp.api/FFmpeg");
                     if (!media || (await api.Skills.open(media.url)) !== api.FFmpeg) fail("missing host Skill");
                     if (api.Workspace || skills.some(s => s.name === "Workspace")) fail("unauthorized workspace");
                     for (const name of ["Curl","FFmpeg","FFprobe"]) {
@@ -142,14 +138,12 @@ public sealed class PluginCommandTests
                             if (!blocked) fail("invalid command accepted");
                         }
                     }
-                    const guide = await api.Library.openDB(media.documentation);
-                    const methods = guide.transaction("methods");
-                    const spec = await methods.store.get("run"); await methods.done;
-                    const docs = guide.transaction("documentation");
-                    const root = await docs.store.get("root"); await docs.done;
+                    await using guide = await api.Library.read(media.documentation);
+                    const spec = await guide.get("methods", "run");
+                    const root = await guide.get("documentation", "root");
                     if (!spec.signature.includes("NativeCommand") || !spec.description.includes("FFmpeg") ||
                         !root.types.NativeCommand.includes("readAssets")) fail("missing FFmpeg contract");
-                    await guide.close();
+                    await guide.finish();
                     const url = "{{{origin}}}/data";
                     for (const args of [["https://other.invalid"], [url,url], ["-L",url], ["--config","-",url],
                         ["--header","Host: other.invalid",url], ["--data-binary","@local",url], ["-o","local",url]]) {
@@ -163,9 +157,9 @@ public sealed class PluginCommandTests
                     await api.ContainerFS.close(response.assetUrl);
                     const file = await api.ContainerFS.getFile(await api.Storage.getContainer("plugin"),"sample.wav",{create:true});
                     const audio = await api.ContainerFS.open(file,["read","write"]);
-                    const result = await api.FFmpeg.run({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio],writeAssets:[audio]});
-                    if (result.exitCode || result.writtenAssets[0] !== audio) fail(result.stderr);
-                    const probe = await api.FFprobe.run({args:["-v","error","-show_entries","format=format_name","-of","json",audio],readAssets:[audio]});
+                    const result = await api.FFmpeg.run({args:["-v","error","-f","lavfi","-i","sine=duration=0.1","-f","wav",audio.href],writeAssets:[audio]});
+                    if (result.exitCode || result.writtenAssets[0]?.href !== audio.href) fail(result.stderr);
+                    const probe = await api.FFprobe.run({args:["-v","error","-show_entries","format=format_name","-of","json",audio.href],readAssets:[audio]});
                     if (probe.exitCode !== 0 || "written_assets" in probe) fail(probe.stderr || "invalid FFprobe result");
                     await api.ContainerFS.close(audio);
                     return api.Text.encode(text + "/" + JSON.parse(probe.output).format.format_name);

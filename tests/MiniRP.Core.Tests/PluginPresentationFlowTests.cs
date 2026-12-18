@@ -144,7 +144,7 @@ public sealed class PluginPresentationFlowTests
             {"id":"trace-display","packageName":"test.trace_display","name":"Trace display","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"check":"check"}},"cards":[
                {"id":"display","title":"Review","labels":{"count":"Count"},"program":"root = Col([Text($labels.count), Text(\"contact@example.invalid\"), Text(@Format(@Count($data.items)))])\n$data = null"}],
-             "skills":[{"name":"fixture","title":"Fixture","description":"Check the data.","access":{"agents":["chat"]},"display":{"check":{"presentation":{"arguments":"display","result":"display"},"title":"Check fixture"}}}],
+             "skills":[{"name":"Fixture","title":"Fixture","description":"Check the data.","access":{"agents":["chat"]},"display":{"check":{"presentation":{"arguments":"display","result":"display"},"title":"Check fixture"}}}],
              "i18n":{"locales":{"fr":{"/cards/0/title":"Vérification","/cards/0/labels/count":"Nombre",
                "/skills/0/title":"Exemple","/skills/0/display/check/title":"Vérifier l’exemple"}}}}
             """, "globalThis.handlers = { check() { return true; } };");
@@ -155,9 +155,9 @@ public sealed class PluginPresentationFlowTests
         var environment = new JsonObject { ["preset"] = preset, ["locale"] = "fr" };
         var package = runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
         const string tool = "check";
-        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.trace_display/fixture").ToArray();
+        var skills = runtime.Skills("chat", environment).Where(skill => skill.Name == "minirp://skills/test.trace_display/Fixture").ToArray();
         Assert.IsNull(new AgentSkill.Turn(skills).Presentation(tool, ToolPresentation.Arguments, "{}"));
-        var turn = ExtensionTestFixtures.ActivatedTurn(skills, ["minirp://skills/test.trace_display/fixture"]);
+        var turn = ExtensionTestFixtures.ActivatedTurn(skills, ["minirp://skills/test.trace_display/Fixture"]);
         var definition = turn.Definitions().Select(entry => entry.GetObject("function")).Single(fn => fn.GetString("name") == tool);
         Assert.IsFalse(definition.ContainsKey("presentation"));
         Assert.IsFalse(definition.ContainsKey("title"));
@@ -194,8 +194,9 @@ public sealed class PluginPresentationFlowTests
 
         foreach (var (role, skill, docs) in new[] { ("preset", "preset-docs", "preset_docs"), ("plugin", "plugin-docs", "plugin_docs") })
         {
-            var builtIn = new AgentSkill.Turn(runtime.Skills(role, environment, builtInOnly: true), ["base-" + skill]);
-            Assert.IsTrue(builtIn.IsActive("library"));
+            var builtIn = new AgentSkill.Turn(runtime.Skills(role, environment, builtInOnly: true)
+                .Append(new AgentLibrary(runtime, role).Skill()), ["base-" + skill]);
+            Assert.IsTrue(builtIn.IsActive(AgentLibrary.Name));
             Assert.IsFalse(builtIn.Offers("read_manual"));
             Assert.IsFalse(builtIn.Offers("plugin_base_" + docs));
             var legacy = runtime.LegacyBuiltInToolTrace(preset, "plugin_base_" + docs, role, plain: false);
@@ -245,7 +246,7 @@ public sealed class PluginPresentationFlowTests
                 "mimeTypes":["text/plain"],"handler":"minirp://actions/test.localized/hooks/run"}],
              "stateEntries":[{"key":"state","scope":"session","initial":{"title":"State value"},"description":"Source state"}],
              "cards":[{"id":"sample","title":"Source card","program":"root = Col([Text(\"Fixture\")])"}],
-             "skills":[{"name":"sample","title":"Source skill","description":"Source skill description","stateEntries":["state"],"cards":["sample"],"access":{"agents":["chat"]}}],
+             "skills":[{"name":"Sample","title":"Source skill","description":"Source skill description","stateEntries":["state"],"cards":["sample"],"access":{"agents":["chat"]}}],
              "settings":[{"key":"page","type":"page","title":"Source page","items":[
                {"key":"group","type":"group","title":"Source group","items":[
                  {"key":"choice","type":"choice","title":"Source choice","titles":{"zh-Hans":"Legacy choice"},"default":"safe",
@@ -272,7 +273,7 @@ public sealed class PluginPresentationFlowTests
         var attachment = display.GetArray("attachments")[0];
         Assert.AreEqual("本地附件", attachment.GetString("name"));
         Assert.AreEqual("Attachment details", attachment.GetString("description"));
-        Assert.AreEqual("minirp://actions/test.localized/hooks/run", attachment.GetString("handler"));
+        Assert.AreEqual("minirp://hooks/test.localized/run", attachment.GetString("handler"));
         Assert.AreEqual("Source package", runtime.Descriptor(package, "it").GetString("name"));
         var page = runtime.Page(package.Id, "page", "", locale);
         Assert.AreEqual("页面", page.GetString("localizedTitle"));
@@ -287,11 +288,11 @@ public sealed class PluginPresentationFlowTests
 
         JsonObject? card = null;
         var agent = runtime.Skills("chat", new() { ["locale"] = locale, ["session"] = WorkspaceIds.New() }, showCard: value => card = value);
-        var turn = ExtensionTestFixtures.ActivatedTurn(agent, ["minirp://skills/test.localized/sample"]);
+        var turn = ExtensionTestFixtures.ActivatedTurn(agent, ["minirp://skills/test.localized/Sample"]);
         StringAssert.Contains(turn.Prompt, "具体技能");
         Assert.IsFalse(turn.Prompt.Contains("本地说明", StringComparison.Ordinal));
-        var info = turn.CodeSkills().GetObject("minirp://skills/test.localized/sample");
-        var reference = turn.LibraryReference(info.GetString("documentation"))!;
+        var info = turn.CodeSkills().GetObject("minirp://skills/test.localized/Sample");
+        var reference = turn.LibraryReference(info.GetObject("documentation").GetString("href"))!;
         var bytes = await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, default);
         using var guide = LibraryDb.ReadImage(bytes);
         guide.Begin(["documentation"], "readonly");
@@ -303,8 +304,8 @@ public sealed class PluginPresentationFlowTests
         var legacyPrefix = $"plugin_{package.Id}_sample";
         Assert.IsFalse(tools.Any(item => item.GetString("name") == legacyPrefix + "-state" ||
             item.GetString("name") == legacyPrefix + "-card"));
-        var projected = turn.CodeSkills().GetObject("minirp://skills/test.localized/sample");
-        var url = projected.GetString("stateLibrary");
+        var projected = turn.CodeSkills().GetObject("minirp://skills/test.localized/Sample");
+        var url = projected.GetObject("stateLibrary").GetString("href");
         var resource = await turn.StateResource(url, default);
         Assert.IsNotNull(resource);
         Assert.AreEqual(0, resource.Image.Length);
@@ -318,10 +319,10 @@ public sealed class PluginPresentationFlowTests
             db.Commit();
         }
         using var bridge = new AgentLibraryBridge((_, _) => Task.FromResult(resource!));
-        await bridge.Call("open", new() { ["url"] = url }, default);
-        await bridge.Call("begin", new() { ["url"] = url, ["stores"] = new JsonArray("state"), ["mode"] = "readonly" }, default);
-        var read = new JsonObject { ["url"] = url, ["store"] = "state", ["key"] = "state" };
-        Assert.IsNotNull(await bridge.Call("get", read, default));
+        var scoped = new LibraryProjectionFixture.Invocation(bridge, url);
+        await scoped.Start("readonly", "state");
+        var read = new JsonObject { ["store"] = "state", ["key"] = "state" };
+        Assert.IsNotNull(await scoped.Call("get", read));
         using var cancelled = new CancellationTokenSource();
         var pending = await turn.StateResource(url, cancelled.Token);
         cancelled.Cancel();
@@ -334,7 +335,7 @@ public sealed class PluginPresentationFlowTests
             db.Commit();
         }
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => new AgentSkill.Turn(agent).LibraryReference(url));
-        await turn.Invoke("show", new() { ["skill"] = "minirp://skills/test.localized/sample", ["id"] = "sample" }, default, "OpenUI");
+        await turn.Invoke("show", new() { ["skill"] = SkillUrl.Write("minirp://skills/test.localized/Sample"), ["id"] = "sample" }, default, "OpenUI");
         Assert.IsNotNull(card);
         Assert.AreEqual("本地卡片", card.GetString("open_ui_title"));
         Assert.AreEqual("root = Col([Text(\"Fixture\")])", card.GetString("open_ui"));
@@ -367,7 +368,7 @@ public sealed class PluginPresentationFlowTests
     {
         var manifest = JsonValues.ParseObject("""
             {"id":"fixed","name":"Source","permissions":["picker"],"settings":[{"title":"Label","url":"fixed",
-                "options":[{"value":"fixed","title":"Option"}]}],"skills":[{"name":"fixed","access":{"agents":["chat"]},
+                "options":[{"value":"fixed","title":"Option"}]}],"skills":[{"name":"Fixed","access":{"agents":["chat"]},
                 "display":{"run":{"title":"Label","presentation":{"result":"fixed"}}}}],
              "cards":[{"program":"fixed"}],"stateEntries":[{"initial":{"title":"fixed"}}]}
             """);

@@ -62,12 +62,12 @@ internal static class ManualSource
             var lines = markdown ? text.Split('\n') : [];
             index.AddNode(new JsonObject
             {
-                ["key"] = key, ["asset_url"] = url,
+                ["key"] = key, ["assetUrl"] = AssetUrlValue.Write(url),
                 ["title"] = lines.FirstOrDefault(line => line.StartsWith("# ", StringComparison.Ordinal))?[2..] ?? Path.GetFileName(path),
                 ["sections"] = new JsonArray(lines.Where(line => line.StartsWith("## ", StringComparison.Ordinal))
                     .Select(line => (JsonNode?)JsonValue.Create(line[3..])).ToArray())
             });
-            db.Put("topics", key, new JsonObject { ["asset_url"] = url, ["text"] = text });
+            db.Put("topics", key, new JsonObject { ["assetUrl"] = AssetUrlValue.Write(url), ["text"] = text });
         }
         db.Put("index", "root", index);
         db.Commit();

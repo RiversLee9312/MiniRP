@@ -128,7 +128,7 @@ public sealed class RoomAgentHistoryTests
             "inspect(): Promise<{room:string,chat:string,participant:string,session:string,actualScene:string}>", "inspect", """
             {"id":"fetch-scope","packageName":"test.fetch.scope","name":"Fetch Scope","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"inspect":"inspect"}},
-             "skills":[{"name":"scope","description":"Read this browser job's scope.","access":{"agents":["fetch"]}}]}
+             "skills":[{"name":"Scope","description":"Read this browser job's scope.","access":{"agents":["fetch"]}}]}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = { async inspect(_, api) {
                 const scene = await sessionView(api, "chat");
@@ -139,7 +139,7 @@ public sealed class RoomAgentHistoryTests
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
         await Until(engine, "plugin", scripts);
@@ -186,12 +186,12 @@ public sealed class RoomAgentHistoryTests
         async Task<string> Start(string scene, string name, string url)
         {
             engine.Dispatch(new() { ["op"] = "message", ["chat"] = room, ["conversation"] = scene, ["text"] = "Read " + url });
-            ReplyTool(engine, await Model("Your character is " + name), "activateSkill", new() { ["name"] = "search-full" });
-            ReplyTool(engine, await Model("Your character is " + name), "openUrl", new() { ["url"] = url });
-            ReplyTool(engine, await Model("Research for " + name, url), "realFetch", new() { ["url"] = url, ["backend"] = "local" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "browserNavigate", new() { ["url"] = url });
+            ReplyTool(engine, await Model("Your character is " + name), "activateSkill", new() { ["name"] = "SearchFull" });
+            ReplyTool(engine, await Model("Your character is " + name), "openUrl", new() { ["url"] = WebUrl.Parse(url)!.ToJson() });
+            ReplyTool(engine, await Model("Research for " + name, url), "realFetch", new() { ["url"] = WebUrl.Parse(url)!.ToJson(), ["backend"] = "local" });
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "browserNavigate", new() { ["url"] = WebUrl.Parse(url)!.ToJson() });
             var navigate = await NextEvent("browser_request", request => request.GetString("tool") == "browser_navigate" &&
-                request.GetObject("arguments").GetString("url") == url);
+                SkillUrlValue.Read(request.GetObject("arguments")["url"], "web") == url);
             pending.Add(navigate);
             return navigate.GetString("job");
         }
@@ -214,7 +214,7 @@ public sealed class RoomAgentHistoryTests
         {
             await Select(scene == bridge ? lab : bridge);
             BrowserReply(await Browser(job, "browser_navigate"), new() { ["snapshot"] = "Fixture page" });
-            ReplyTool(engine, await Model("You are BrowserAgent", url), "activateSkill", new() { ["name"] = "minirp://skills/test.fetch.scope/scope" });
+            ReplyTool(engine, await Model("You are BrowserAgent", url), "activateSkill", new() { ["name"] = "minirp://skills/test.fetch.scope/Scope" });
             ReplyTool(engine, await Model("You are BrowserAgent", url), "inspect", new());
             var scoped = await Model("You are BrowserAgent", url);
             var context = LastResult(scoped);
@@ -225,7 +225,7 @@ public sealed class RoomAgentHistoryTests
             Assert.AreEqual("fetch-" + job, context.GetString("session"));
             ReplyTool(engine, scoped, "capturePage", new());
             BrowserReply(await Browser(job, "capture_page"), new()
-                { ["title"] = name + " page", ["url"] = url, ["content"] = "# " + name + " fixture content" });
+                { ["title"] = name + " page", ["url"] = WebUrl.Parse(url)!.ToJson(), ["content"] = "# " + name + " fixture content" });
             ReplyTool(engine, await Model("You are BrowserAgent", url), "finishFetch", new() { ["complete"] = true });
             BrowserReply(await Browser(job, "browser_close"), new());
             var research = await Model("Research for " + name, url);

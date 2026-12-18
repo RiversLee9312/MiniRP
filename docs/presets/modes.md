@@ -24,6 +24,8 @@ ChatAgent 通过 `chats` Library 查询自己的参与状态，通过 `api.Ensem
 
 群像 EnvAgent 在自己的 Session 中接收 ChatAgent 发送的群聊发言、私信和 Agent 消息。EnvAgent 按消息 ID 去重，并用 `api.Communications.sendMessage` 联系指定的角色。受委派的 SearchAgent、BrowserAgent 和 PluginAgent 可以用 `api.Communications.sendMessage({to, text})` 给发起者发送消息，按原有工具完成各自的任务。
 
+`chatSend` 和 `sendMessage` 的可选 `attachments` 参数为已授权的 `AssetURL[]`，例如 `[assetUrl]`，其中每项都是 `{type:"asset",href:...}` 对象，并向接收方授予读取权。正文 `text` 仍是文本，需要 Markdown 链接时使用 `assetUrl.href`。
+
 人物的会话、记忆和技能状态以 **Room 和人物 ID** 定位。重开 Room 时，各人物从自己的持久化会话继续。新 Room 从预设的初始定义开始。聊天消息保留来源及发送者，并送达有权限的人物。某人可以在后续交流中转述自己的所见，预设需要定义这种转述的许可与后果。
 
 新 Room 等所有角色准备完毕并完成开场后开放。人物用 `api.RoomLoading.roomProgress` 自行上报进度，完成全部工作（含预设要求的开场）后再报满。有开场指令时，每位人物完成一次房间级开场，用 `chats` Library 查阅已加入的群聊，再用 `api.Communications.chatSend` 向零个、一个或多个群聊发言。后续消息标明来源，人物仍可决定在哪里发言。插件可在清单中为各角色声明准备进度上限。 [插件进度声明](../plugins/runtime.md#群像准备进度)

@@ -170,8 +170,10 @@ public sealed partial class MemoryDb : IDisposable
             try
             {
                 Execute("CREATE TABLE branch." + EntrySchema);
-                Execute("INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries WHERE key<>? AND key NOT GLOB '_context/execution/*'",
-                    ProviderPlans.OpenCodeSessionKey);
+                Execute("""
+                    INSERT INTO branch.entries SELECT key,content,revision,updated_at FROM main.entries
+                    WHERE key<>? AND key NOT GLOB '_context/execution/*' AND key NOT GLOB ?
+                    """, ProviderPlans.OpenCodeSessionKey, SessionNotifications.NotificationPrefix + "flow-*");
                 if (branchHistory)
                 {
                     // Historical receipts belong to the fork. Live workers, provider handles,
@@ -209,7 +211,13 @@ public sealed partial class MemoryDb : IDisposable
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
-    public JsonObject Write(string key, string content, int? revision = null, bool internalWrite = false)
+    public JsonObject Write(string key, string content, int? revision = null, bool internalWrite = false) =>
+        WriteEntry(key, content, revision, internalWrite, notifyHistory: true);
+
+    internal void WriteHistory(string key, string content, bool notifyInbox) =>
+        WriteEntry(key, content, null, internalWrite: true, notifyHistory: notifyInbox);
+
+    private JsonObject WriteEntry(string key, string content, int? revision, bool internalWrite, bool notifyHistory)
     {
         ValidateKey(key, internalWrite);
         lock (_gate)
@@ -225,7 +233,16 @@ public sealed partial class MemoryDb : IDisposable
                 }
 
                 Upsert(key, content, current);
+                var memoryRevision = !key.StartsWith('_') ? WorkspaceIds.New() : null;
+                if (memoryRevision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.Memory, memoryRevision);
+                var historyRevision = key.StartsWith(HistoryMessages, StringComparison.Ordinal) ? WorkspaceIds.New() : null;
+                if (historyRevision is not null && notifyHistory)
+                    AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.History, historyRevision);
                 Execute("COMMIT");
+                if (!key.StartsWith('_') || key.StartsWith(AgentContainer.JobPrefix, StringComparison.Ordinal))
+                    LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, false), memoryRevision);
+                else if (historyRevision is not null)
+                    LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, true), historyRevision);
                 return new()
                 {
                     ["key"] = key,
@@ -255,13 +272,20 @@ public sealed partial class MemoryDb : IDisposable
                     var old = Query("SELECT revision FROM entries WHERE key=?", key).FirstOrDefault();
                     Upsert(key, content, old is null ? 0 : int.Parse(old["revision"]));
                 }
+                var memoryRevision = entries.Any(entry => !entry.Key.StartsWith('_')) ? WorkspaceIds.New() : null;
+                if (memoryRevision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.Memory, memoryRevision);
+                var historyRevision = entries.Any(entry => entry.Key.StartsWith(HistoryMessages, StringComparison.Ordinal)) ? WorkspaceIds.New() : null;
+                if (historyRevision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.History, historyRevision);
                 Execute("COMMIT");
+                if (entries.Any(entry => !entry.Key.StartsWith('_') || entry.Key.StartsWith(AgentContainer.JobPrefix, StringComparison.Ordinal)))
+                    LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, false), memoryRevision);
+                if (historyRevision is not null) LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, true), historyRevision);
             }
             catch { Execute("ROLLBACK"); throw; }
         }
     }
 
-    internal void UpdateInternal(string key, Func<string?, string> update)
+    internal void UpdateInternal(string key, Func<string?, string?> update)
     {
         ValidateKey(key, true);
         lock (_gate)
@@ -270,9 +294,22 @@ public sealed partial class MemoryDb : IDisposable
             try
             {
                 var old = Query("SELECT content, revision FROM entries WHERE key=?", key).FirstOrDefault();
-                Upsert(key, update(old?["content"]), old is null ? 0 : int.Parse(old["revision"]));
+                var updated = update(old?["content"]);
+                if (updated is not null) Upsert(key, updated, old is null ? 0 : int.Parse(old["revision"]));
                 Execute("COMMIT");
+                if (updated is not null && key.StartsWith(AgentContainer.JobPrefix, StringComparison.Ordinal))
+                    LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, false));
             }
+            catch { Execute("ROLLBACK"); throw; }
+        }
+    }
+
+    internal void Atomic(Action update)
+    {
+        lock (_gate)
+        {
+            Execute("BEGIN IMMEDIATE");
+            try { update(); Execute("COMMIT"); }
             catch { Execute("ROLLBACK"); throw; }
         }
     }
@@ -314,7 +351,10 @@ public sealed partial class MemoryDb : IDisposable
                 Execute("DELETE FROM entry_search WHERE key=?", key);
             }
 
+            var memoryRevision = !key.StartsWith('_') ? WorkspaceIds.New() : null;
+            if (memoryRevision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.Memory, memoryRevision);
             Execute("COMMIT");
+            if (memoryRevision is not null) LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, false), memoryRevision);
         }
         catch { Execute("ROLLBACK"); throw; }
         return new()

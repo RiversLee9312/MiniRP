@@ -172,7 +172,7 @@ class EnsemblePresenceFlowTest {
                 })
                 runBlocking {
                     preferences.save(JSONArray().put(JSONObject().put("id", "fixture").put("model", "fixture")
-                        .put("protocol", "openai").put("url", server.url("/v1").toString())),
+                        .put("protocol", "openai").put("url", providerEndpoint(server.url("/v1").toString()))),
                         JSONObject().put("preset", preset).put("preset_home_hint_seen", true))
                 }
                 val model = compose.runOnIdle {

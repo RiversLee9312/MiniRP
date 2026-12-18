@@ -156,8 +156,8 @@ internal sealed class MessageAttachments(string root)
         if (assets.Length == 0) return content;
         if (message.GetBoolean("_harness_asset"))
             return content + "\n\nAttachments: " + string.Join(", ", assets.Select(file => file.GetString("name")));
-        return content + "\n\nResources:\n" + string.Join("\n", assets.Where(file => file.GetString("url").Length > 0)
-            .Select(file => "- " + file.GetString("url") + " (" + Mime(file) + ", " + JsonValues.Serialize(file["name"]) + ")"));
+        return content + "\n\nResources:\n" + string.Join("\n", assets.Where(file => file["url"] is not null)
+            .Select(file => "- " + AssetUrlValue.Read(file["url"]) + " (" + Mime(file) + ", " + JsonValues.Serialize(file["name"]) + ")"));
     }
 
     internal static string RequestText(JsonNode? message)

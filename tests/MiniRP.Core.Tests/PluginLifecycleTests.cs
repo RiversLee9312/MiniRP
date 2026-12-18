@@ -88,7 +88,7 @@ public sealed class PluginLifecycleTests
         var oldRun = (await fixture.Next(IsScript("start"))).GetString("run");
 
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
-            { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
+            { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" } });
         engine.Dispatch(new() { ["op"] = "message", ["chat"] = chat, ["preset"] = preset, ["text"] = "Hold the workspace worker" });
         var request = await fixture.Next(item => item.GetString("kind") == "http_request");
         var update = fixture.Install(fixture.Package("update", PluginLibraryProbe.Source + """
@@ -105,8 +105,8 @@ public sealed class PluginLifecycleTests
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
             ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\n" });
         await update;
-        await fixture.Next(item => item.GetString("kind") == "error" &&
-            item.GetString("message").Contains("earlier plugin installation", StringComparison.Ordinal));
+        await fixture.Next(item => item.GetString("kind") == "cancelled" && WorkspaceIds.IsValid(item.GetString("request")) ||
+            item.GetString("kind") == "error" && item.GetString("message").Contains("earlier plugin installation", StringComparison.Ordinal));
         await fixture.Next(item => item.GetString("kind") == "title" && item.GetString("name") == "Current plugin");
         Assert.AreEqual("error", (await fixture.Pull(oldAsset)).GetString("kind"));
         var fresh = await fixture.Open("update", "file");
@@ -127,7 +127,7 @@ public sealed class PluginLifecycleTests
             } };
             """, hooks: """{"plugin.command":"run"}""", permissions: ["harness.write"]));
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
-            { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
+            { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" } });
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "message" });
         var request = await fixture.Next(item => item.GetString("kind") is "http_request" or "error");
         Assert.AreEqual("http_request", request.GetString("kind"), request.GetString("message"));
@@ -153,23 +153,27 @@ public sealed class PluginLifecycleTests
         await fixture.Install(fixture.Package("stale", """
             globalThis.handlers = { async run(_, api) {
               const url = await api.Storage.getLibrary("sessions", {view:"chat"});
-              const db = await api.Library.openDB(url);
-              const before = await db.get("records", "value");
-              for (const invalid of ["invalid", [before], {...before, extra:true}]) {
-                let rejected = false;
-                try { await db.put("records", invalid, "value"); } catch { rejected = true; }
-                if (!rejected) throw new Error("Invalid session projection was committed");
+              {
+                await using read = await api.Library.read(url);
+                const before = await read.get("records", "value"); await read.finish();
+                for (const invalid of ["invalid", [before], {...before, extra:true}]) {
+                  let rejected = false;
+                  try {
+                    await using invalidEdit = await api.Library.transform(url);
+                    await invalidEdit.put("records", invalid, "value"); await invalidEdit.finish();
+                  } catch { rejected = true; }
+                  if (!rejected) throw new Error("Invalid session projection was committed");
+                }
+                await using edit = await api.Library.transform(url);
+                const value = await edit.get("records", "value");
+                if (JSON.stringify(value) !== JSON.stringify(before)) throw new Error("Rejected write changed the projection");
+                await api.Picker.file({wait:true});
+                value.name = "Stale plugin title";
+                try {
+                  await edit.put("records", value, "value"); await edit.finish();
+                  await api.Picker.file({accepted:true});
+                } catch { await api.Picker.file({rejected:true}); }
               }
-              const value = await db.get("records", "value");
-              if (JSON.stringify(value) !== JSON.stringify(before)) throw new Error("Rejected write changed the projection");
-              await api.Picker.file({wait:true});
-              value.name = "Stale plugin title";
-              try {
-                const tx = db.transaction("records", "readwrite");
-                await tx.store.put(value, "value"); await tx.done;
-                await api.Picker.file({accepted:true});
-              } catch { await api.Picker.file({rejected:true}); }
-              await db.close(); await api.ContainerFS.close(url);
             } };
             """, hooks: """{"plugin.command":"run"}""", permissions: ["picker", "harness.read", "harness.write"]));
         fixture.Engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "stale" });
@@ -196,14 +200,15 @@ public sealed class PluginLifecycleTests
                 const root = await api.Storage.getContainer("plugin", "preset");
                 const file = await api.ContainerFS.getFile(root, "state.library");
                 const url = await api.ContainerFS.open(file, write ? ["read","write"] : ["read"]);
-                const db = await api.Library.openDB(url);
-                if (write) { const tx = db.transaction("state","readwrite");
-                    await tx.store.put({revision:0,value:{value:1}},"counter"); await tx.done; }
-                const read = db.transaction("state");
-                const record = await read.store.get("counter"); await read.done;
-                await db.close();
-                await api.ContainerFS.close(url);
-                return Uint8Array.of(record.revision);
+                try {
+                    if (write) {
+                        await using edit = await api.Library.transform(url);
+                        await edit.put("state", {revision:0,value:{value:1}}, "counter"); await edit.finish();
+                    }
+                    await using read = await api.Library.read(url);
+                    const record = await read.get("state", "counter");
+                    return Uint8Array.of(record.revision);
+                } finally { await api.ContainerFS.close(url); }
             }
             globalThis.handlers = {
               command(event, api) {
@@ -245,14 +250,14 @@ public sealed class PluginLifecycleTests
         const string url = "minirp://assets/test.lifecycle.expiry/file";
         var handles = new List<string>();
         for (var index = 0; index < 16; index++) handles.Add(await fixture.Open("expiry", "file"));
-        var rejected = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = url });
+        var rejected = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write(url) });
         StringAssert.Contains(rejected.GetString("message"), "Too many open asset streams");
         clock.Expire();
 
         var deadline = Stopwatch.StartNew();
         while (true)
         {
-            var opened = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = url });
+            var opened = await fixture.Call(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write(url) });
             if (opened.GetString("kind") == "asset_result") break;
             Assert.IsLessThan(TimeSpan.FromSeconds(5), deadline.Elapsed, opened.GetString("message"));
         }
@@ -363,7 +368,7 @@ public sealed class PluginLifecycleTests
 
         public async Task<string> Open(string package, string asset)
         {
-            var result = await Call(new() { ["op"] = "asset_open", ["url"] = $"minirp://assets/test.lifecycle.{package}/{asset}" });
+            var result = await Call(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write($"minirp://assets/test.lifecycle.{package}/{asset}") });
             Assert.AreEqual("asset_result", result.GetString("kind"), result.GetString("message"));
             return result.GetObject("result").GetString("handle");
         }

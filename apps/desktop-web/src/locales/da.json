@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Preset uden navn",
-  "branch_title": "Gren · %1$s",
+  "branch_title": "Gren af %1$s",
   "chat_search_failed": "Kunne ikke søge i chats.",
   "import_room": "Importér chat",
   "import_room_detail": "Et chatarkiv indeholder ét rum eller én samtale med tilhørende data.",

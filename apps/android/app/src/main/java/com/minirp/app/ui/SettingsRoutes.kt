@@ -154,7 +154,7 @@ internal fun NavGraphBuilder.settingsRoutes(
         SettingsPage(setting?.let { SettingTitle(it) }.orEmpty(), backFrom(entry), snackbars) {
             setting?.let { content ->
                 DeclaredSettingsScreen(
-                    if (content.markdown.isBlank() && content.localizedMarkdown.isBlank() && content.assetUrl.isBlank())
+                    if (content.markdown.isBlank() && content.localizedMarkdown.isBlank() && content.assetUrl == null)
                         content.children
                     else
                         listOf(

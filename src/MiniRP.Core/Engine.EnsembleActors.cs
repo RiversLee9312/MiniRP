@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
@@ -33,6 +34,9 @@ public sealed partial class Engine
     private async Task PrepareRoom(Workspace workspace, EnsembleConversation room,
         Dictionary<string, RoomCharacter> characters, AgentSession environmentSession, bool newRoom, CancellationToken token)
     {
+        var started = Stopwatch.GetTimestamp();
+        long? initialized = null;
+        var outcome = "running";
         foreach (var definition in room.Agents)
         {
             var id = definition.GetString("id");
@@ -64,6 +68,9 @@ public sealed partial class Engine
             ["value"] = loading, ["creating"] = newRoom, ["ready"] = ready, ["total"] = participants.Length,
             ["declared_progress"] = declaredProgress,
             ["progress"] = totalProgress == 0 ? 1d : progress.Values.Sum() / (double)totalProgress,
+            ["elapsed_ms"] = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            ["initialize_ms"] = initialized is long timestamp ? (long)Stopwatch.GetElapsedTime(started, timestamp).TotalMilliseconds : null,
+            ["outcome"] = outcome,
             ["messages"] = workspace.Config.GetObject("ensemble").GetArray("loading_messages").DeepClone()
         });
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -83,12 +90,20 @@ public sealed partial class Engine
         {
             EmitLoading(true);
             await Together(characters.Values, character => character.Initialize(preparation.Token));
-            var pending = participants.Where(character => !character.IsReady(greeting)).ToArray();
-            ready = participants.Length - pending.Length;
-            foreach (var character in participants.Where(character => character.IsReady(greeting)))
-                progress[character.Id] = Maximum(character.Id);
+            initialized = Stopwatch.GetTimestamp();
+            var pending = new List<RoomCharacter>();
+            foreach (var character in participants)
+            {
+                if (!character.IsReady(greeting)) pending.Add(character);
+                else progress[character.Id] = Maximum(character.Id);
+            }
+            ready = participants.Length - pending.Count;
             EmitLoading(true);
-            if (pending.Length == 0) return;
+            if (pending.Count == 0)
+            {
+                outcome = "ready";
+                return;
+            }
             if (!CanGreet) throw new InvalidOperationException("Configure a provider and model first.");
             if (newRoom)
             {
@@ -113,9 +128,11 @@ public sealed partial class Engine
                     EmitLoading(true);
                 }
             });
+            outcome = "ready";
         }
-        catch
+        catch (Exception error)
         {
+            outcome = error is OperationCanceledException && token.IsCancellationRequested ? "cancelled" : "failed";
             if (saved)
                 await Index(workspace);
             throw;

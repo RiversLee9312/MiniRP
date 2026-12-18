@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import com.minirp.app.R
+import com.minirp.app.data.AssetUrl
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -15,10 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-internal fun isDisplayAssetUrl(url: String): Boolean =
-    url.length <= 512 && DisplayAssetUrl.matches(url)
-
-private val DisplayAssetUrl = Regex("minirp://assets/[a-z0-9._]+/[A-Za-z0-9_.-]+")
+internal fun isDisplayAssetUrl(url: String): Boolean = AssetUrl.parse(url) != null
 
 internal fun interface AssetDownloader {
     fun download(request: JSONObject)
@@ -37,7 +35,7 @@ internal class DisplayAssets(
         this(downloader, preset, room, conversation, model::openDisplayMedia)
     private fun request(block: String, url: String) = JSONObject().put("op", "display_asset_open")
         .put("preset", preset).put("room", room).put("conversation", conversation)
-        .put("block", block).put("url", url)
+        .put("block", block).put("url", requireNotNull(AssetUrl.parse(url)).toJson())
 
     fun download(block: String, url: String) = downloader.download(request(block, url))
 

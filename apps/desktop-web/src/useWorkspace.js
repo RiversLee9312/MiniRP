@@ -48,7 +48,8 @@ export function useWorkspace(onError, onLink, modelHelpEvent, locale) {
             event.model_turn && /^HTTP (401|403)\b/.test(event.message) ? "provider_authorization_failed" : event.message));
         if (event.kind === "copilot_state" && event.notice) onError(interfaceMessage(locale, event, event.notice));
         if (event.kind === "player_agent_message") onError(event.sender + "\n" + event.text);
-        if (event.kind === "plugin_action") onLink(event.url);
+        if (event.kind === "plugin_action" && event.url?.type === "hook" && typeof event.url.href === "string")
+          onLink(event.url.href);
       }
     };
     return () => source.terminate();

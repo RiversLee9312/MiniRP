@@ -10,10 +10,12 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     // lifetime, including create/remove and builds. Aliases stay session-local.
     private readonly FileLease lease = new(Path.Combine(root, "draft.library"), writable: true);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> handles = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FlowTopic> changes = new(StringComparer.Ordinal);
 
     public void Dispose()
     {
         handles.Clear();
+        foreach (var (url, _) in changes) RetireFlow(url);
         lease.Dispose();
         fileGate.Dispose();
     }
@@ -57,7 +59,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
 
     internal const string Instructions = """
         Get the project ContainerURL with api.Storage.getContainer("pluginDraft"). Use api.ContainerFS to list, create, open and close files.
-        Edit manifest.library with api.Library.openDB using store "manifest" and key "root". Edit TypeScript through assets.
+        Edit manifest.library with api.Library.transform using store "manifest" and key "root". Call finish() to commit the edit. Edit TypeScript through assets.
         ContainerFS.open returns an AssetURL string. Use try/finally and await api.ContainerFS.close(url) for each open, including reads. Before debugging, previewing, verifying or publishing, close every handle.
         """;
 
@@ -91,7 +93,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             return backing.Library(asset, () =>
             {
                 if (Handle(url) != (path, asset)) throw new UnauthorizedAccessException("The draft file was replaced.");
-            }, fileGate);
+            }, fileGate, (revision, size) => NotifyChange(path, revision, size));
         }
         finally { fileGate.Release(); }
     }
@@ -101,6 +103,44 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         var (_, asset) = Handle(url);
         var file = backing.Find(asset) ?? throw new FileNotFoundException("The draft file is unavailable.");
         return new(url, Source(url), file.GetString("id"), "write", file["size"]?.GetValue<long>());
+    }
+
+    internal FlowSession.Binding WatchFlow(string url, bool library = false)
+    {
+        var file = Handle(url);
+        if (library && !file.Path.EndsWith(".library", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a draft Library file.");
+        void RequireAccess()
+        {
+            if (!HasHandle(url) || Handle(url) != file)
+                throw new UnauthorizedAccessException("The draft file URL is closed or unavailable.");
+        }
+        var topic = changes.GetOrAdd(url, _ => new FlowTopic());
+        try { RequireAccess(); }
+        catch { RetireFlow(url); throw; }
+        return new(topic, _ => RequireAccess(), mode =>
+        {
+            if (mode != "shared") throw new ArgumentException("Asset changes use SharedFlow.");
+            RequireAccess();
+        }, Project: library ? state => PluginRuntime.LibraryChange(url, state?.Revision) :
+            state => PluginRuntime.AssetChange(state?.Value, state?.Revision));
+    }
+
+    private void RetireFlow(string url)
+    {
+        if (changes.TryRemove(url, out var topic)) topic.Retire();
+    }
+
+    private void NotifyChange(string path, string revision, long? size)
+    {
+        foreach (var (url, topic) in changes)
+        {
+            if (!handles.TryGetValue(url, out var opened) || opened != path) continue;
+            topic.Emit(new JsonObject
+            {
+                ["url"] = url, ["source"] = Source(url), ["reason"] = "write", ["size"] = size
+            }, null, revision);
+        }
     }
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct) =>
@@ -115,7 +155,10 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         try
         {
             var (path, asset) = Handle(url);
+            var before = backing.Find(asset).GetString("id");
             var result = await write(asset, ct);
+            if (!changes.IsEmpty && backing.Find(asset) is { } updated && updated.GetString("id") is { Length: > 0 } after && before != after)
+                NotifyChange(path, after, updated["size"]?.GetValue<long>());
             result["url"] = url;
             result["path"] = path;
             return result;
@@ -123,7 +166,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         finally { fileGate.Release(); }
     }
 
-    internal async Task<JsonNode?> Execute(string tool, JsonObject args, CancellationToken ct, Action<string>? unwatch = null)
+    internal async Task<JsonNode?> Execute(string tool, JsonObject args, CancellationToken ct)
     {
         await fileGate.WaitAsync(ct);
         try
@@ -225,19 +268,17 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
                     var closed = Close(opened, item => url.Length > 0 ? item.Key == url :
                         path == "." || JsonValues.GetText(item.Value) == path ||
                         JsonValues.GetText(item.Value).StartsWith(path + "/", StringComparison.Ordinal));
-                    foreach (var entry in closed) unwatch?.Invoke(entry.GetString("url"));
                     return new JsonObject { ["closed"] = closed };
                 case "remove":
                     path = FilePath(args.GetString("file"));
                     var matches = files.Where(item => item.Key == path).ToArray();
                     var paths = matches.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
-                    var revoked = Close(opened, item => paths.Contains(JsonValues.GetText(item.Value)));
+                    Close(opened, item => paths.Contains(JsonValues.GetText(item.Value)));
                     foreach (var entry in matches) files.Remove(entry.Key);
                     var retired = matches.Select(entry => JsonValues.GetText(entry.Value)).Distinct()
                         .Where(asset => backing.Find(asset) is not null && !files.Any(entry => JsonValues.GetText(entry.Value) == asset))
                         .Select(backing.RemoveDraft);
                     db.WriteInternal([(Key, JsonValues.Serialize(state)), .. retired]);
-                    foreach (var entry in revoked) unwatch?.Invoke(entry.GetString("url"));
                     return new JsonObject { ["removed"] = matches.Length };
                 default:
                     throw new InvalidOperationException("Unknown plugin draft file tool.");
@@ -261,6 +302,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
         {
             closed.AddNode(FileReference(JsonValues.GetText(entry.Value), entry.Key));
             handles.TryRemove(entry.Key, out _);
+            RetireFlow(entry.Key);
         }
         return closed;
     }
@@ -273,9 +315,9 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
             var openFiles = OpenFiles();
             if (openFiles.Count > 0)
                 throw new ToolFailure("Close every open draft file before running this operation.", "draft_files_open",
-                    "execution", "For each entry in diagnostic.details.open_files use await api.ContainerFS.close(entry.url). Pass the URL string directly, then retry.",
+                    "execution", "For each entry in diagnostic.details.open_files use await api.ContainerFS.close(entry.url), then retry.",
                     new() { ["open_files"] = new JsonArray(openFiles.Select(item =>
-                        (JsonNode?)FileReference(JsonValues.GetText(item.Value), item.Key)).ToArray()) });
+                        (JsonNode?)new JsonObject { ["path"] = JsonValues.GetText(item.Value), ["url"] = AssetUrlValue.Write(item.Key) }).ToArray()) });
             return await action();
         }
         finally { fileGate.Release(); }
@@ -392,7 +434,7 @@ internal sealed class PluginProjectAssets(string root, string id, string preset,
     {
         var manifest = LibraryDb.Document("manifest", new JsonObject
         {
-            ["id"] = "draft-" + id, ["packageName"] = "local.minirp.p" + id, ["name"] = name,
+            ["id"] = "draft-" + id, ["packageName"] = PluginDevelopmentProject.DraftPackageName(id), ["name"] = name,
             ["presetId"] = preset, ["apiVersion"] = 2, ["entry"] = "index.ts",
             ["actions"] = new JsonObject { ["handlers"] = new JsonObject() }
         });

@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vite, { verifyTranslations } from "../vite.config.js";
-import { formatMessage, matchLocale } from "./locale-format.js";
+import { formatMessage, isolateBranchName, matchLocale } from "./locale-format.js";
+
+test("branch title interpolation isolates an opposite-direction source name", () => {
+  assert.equal(isolateBranchName("Aurora", "en"), "Aurora");
+  assert.equal(isolateBranchName("Aurora (2)", "ur"), "\u2068Aurora (2)\u2069");
+  assert.equal(isolateBranchName("שלום (2)", "en"), "\u2068שלום (2)\u2069");
+});
 
 test("each language loads the complete Web-specific dictionary", () => {
   const catalog = vite.plugins.find((plugin) => plugin.name === "minirp-shared-resources");

@@ -16,6 +16,8 @@ Ist ein Einstieg eingerichtet, erscheint auf der Android-Startseite „Neues Ges
 
 <a id="topic-3"></a>
 
+Für einen einheitlichen Anfangsnamen neuer Gespräche sage PresetAgent etwa: „Jeder neue Raum soll zunächst Hafen heißen.“ PresetAgent speichert ihn in `default_room_name`. Ein leerer Wert belässt die automatische Benennung. EnvAgent kann den Titel des aktuellen Rooms später ändern.
+
 ## Datumsquelle wählen
 
 Teile PresetAgent mit, wie das Datum fortschreiten soll, etwa „Folge dem realen Datum“ oder „Beginne am 29. Februar 2032 und lass das Plugin am Ende jedes Akts einen Tag weiterschalten“. Mit `date_mode` speichert PresetAgent die Datumsquelle und das Startdatum für neue Rooms.

@@ -3,14 +3,13 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed class PresetKnowledge(string root, string preset)
+internal sealed class PresetKnowledge(string root, string preset, Action? wakeFlows = null)
 {
     internal const string Prefix = "minirp://assets/minirp.knowledge/";
     internal const string Folder = "library";
     private const int MaxText = 65536;
     private const int MaxTitle = 160;
     private const int MaxCategory = 80;
-    private const int InlineLimit = 4000;
     internal const int MaxFileBytes = 6 * (MaxText + MaxTitle + MaxCategory) + 1024;
     private static readonly object Writes = new();
 
@@ -69,10 +68,36 @@ internal sealed class PresetKnowledge(string root, string preset)
         }
     }
 
-    private LibraryDb Begin(bool write, CancellationToken token = default)
+    internal LibraryDb OpenLibrary(bool write, CancellationToken token = default)
     {
         EnsureMigrated(token);
         var db = new LibraryDb(LibraryPath, write);
+        try
+        {
+            if (write) ObserveLibrary(db);
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    internal void ObserveLibrary(LibraryDb db) => db.ObserveCommits(revision =>
+    {
+        LibraryChanges.Publish(LibraryPath, revision);
+        wakeFlows?.Invoke();
+    });
+
+    internal LibraryChangeFeed ReadObservation()
+    {
+        EnsureMigrated(default);
+        using (var reader = new LibraryDb(LibraryPath, false))
+            if (reader.ReadObservation() is { } saved) return saved;
+        using var writer = OpenLibrary(true);
+        return writer.ReadObservation() ?? throw new InvalidDataException("Missing knowledge observation journal.");
+    }
+
+    private LibraryDb Begin(bool write, CancellationToken token = default)
+    {
+        var db = OpenLibrary(write, token);
         try
         {
             db.Begin([Store], write ? "readwrite" : "readonly");
@@ -144,60 +169,6 @@ internal sealed class PresetKnowledge(string root, string preset)
             db.Commit();
             return changed;
         }
-    }
-
-    internal JsonObject Write(JsonObject args)
-    {
-        var target = args.GetString("asset_url");
-        var id = target.Length == 0 ? WorkspaceIds.New() : Id(target);
-        lock (Writes)
-        {
-            using var db = Begin(true);
-            var existing = target.Length == 0 ? null : ToEntry(id, db.Get(Store, id));
-            var title = args.GetString("title", existing?.Title ?? "").Trim();
-            var category = args.GetString("category", existing?.Category ?? "").Trim();
-            if (category.Length == 0) throw new ArgumentException("Choose a category for this knowledge entry.");
-            var record = new JsonObject { ["title"] = title, ["category"] = category, ["body"] = args.GetString("body").Trim() };
-            Validate(record);
-            db.Put(Store, id, record, add: target.Length == 0);
-            db.Commit();
-            return new() { ["title"] = title, ["category"] = category, ["asset_url"] = Url(id), ["library"] = Library };
-        }
-    }
-
-    internal JsonObject Read(JsonObject args)
-    {
-        var url = args.GetString("asset_url");
-        var id = Id(url);
-        using var db = Begin(false);
-        var entry = ToEntry(id, db.Get(Store, id));
-        return ReadResult(entry, Library);
-    }
-
-    internal static JsonObject ReadResult(Entry entry, string library)
-    {
-        var result = new JsonObject { ["title"] = entry.Title, ["category"] = entry.Category, ["asset_url"] = entry.Url, ["library"] = library };
-        if (entry.Body.Length <= InlineLimit) result["text"] = entry.Body;
-        else
-        {
-            result["text_in_asset"] = true;
-            result["characters"] = entry.Body.Length;
-            result["instructions"] = "Use api.Ripgrep.search inside exec with this Asset URL. Search for the section you need and use nextOffset to continue.";
-        }
-        return result;
-    }
-
-    internal JsonObject Delete(string url)
-    {
-        var id = Id(url);
-        lock (Writes)
-        {
-            using var db = Begin(true);
-            if (db.Get(Store, id) is null) throw new FileNotFoundException("The knowledge entry is unavailable.");
-            db.Delete(Store, id);
-            db.Commit();
-        }
-        return new() { ["deleted"] = true };
     }
 
     internal PluginRuntime.AssetContent Open(string url, CancellationToken token = default)

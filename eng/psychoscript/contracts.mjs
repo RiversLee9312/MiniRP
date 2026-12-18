@@ -2,8 +2,9 @@ import { parse } from "@babel/parser"
 
 const invalid = message => { throw new TypeError(message) }
 const reserved = new Set(["__proto__", "prototype", "constructor", "then", "$minirpBinary"])
-const urlTypes = new Map([["AssetURL", "asset-url"], ["AssetUrl", "asset-url"],
-    ["PathURL", "path-url"], ["ContainerURL", "container-url"]])
+const urlTypes = new Map([["AssetURL", "asset"], ["PathURL", "path"], ["ContainerURL", "container"],
+    ["SkillURL", "skill"], ["ActionURL", "action"], ["HookURL", "hook"], ["WebURL", "web"]])
+const typedUrlKinds = new Set(["asset", "path", "container", "skill", "action", "hook", "web"])
 
 function variants(branches) {
     if (branches.length < 2 || branches.length > 32 ||
@@ -16,9 +17,12 @@ function variants(branches) {
     if (!tagged && !exclusive) invalid("RPC variants require distinct literal tags or mutually exclusive required fields")
     return { type: "object", oneOf: branches }
 }
+function camelCase(id) {
+    return typeof id === "string" && /^[a-z][a-zA-Z0-9]{0,63}$/.test(id) && !reserved.has(id)
+}
 function name(member) {
     const id = member.key?.name
-    if (!id || member.computed || reserved.has(id) || !/^[a-z][a-zA-Z0-9]*$/.test(id)) invalid("Expected a camelCase RPC member name")
+    if (member.computed || !camelCase(id)) invalid("Expected a camelCase RPC member name")
     return id
 }
 
@@ -60,6 +64,11 @@ export function contract(source, id) {
             }
             case "TSArrayType": return { type: "array", items: nested(type.elementType) }
             case "TSTypeReference":
+                if (type.typeName.name === "TypedURL" && type.typeParameters?.params.length === 1) {
+                    const kind = type.typeParameters.params[0].literal?.value
+                    if (!typedUrlKinds.has(kind)) invalid("Expected one URL discriminator")
+                    return { type: "object", format: "typed-url", kind }
+                }
                 if (type.typeName.name === "Array" && type.typeParameters?.params.length === 1)
                     return { type: "array", items: nested(type.typeParameters.params[0]) }
                 if (type.typeParameters) invalid("Unsupported generic RPC type")
@@ -71,7 +80,7 @@ export function contract(source, id) {
                     return nested(alias.typeAnnotation)
                 }
                 if (urlTypes.has(type.typeName.name) && !interfaces.has(type.typeName.name))
-                    return { type: "string", format: urlTypes.get(type.typeName.name) }
+                    return { type: "object", format: "typed-url", kind: urlTypes.get(type.typeName.name) }
                 return object(resolve(type.typeName.name), nested)
             case "TSTypeLiteral": return object(type.members, nested)
             default: invalid("Use JSON primitives, arrays and local data interfaces in RPC contracts")
@@ -99,13 +108,13 @@ export function contract(source, id) {
     }
     for (const method of resolve(id)) {
         const key = name(method)
-        if (key.length > 48 || key === "hooks") invalid("Invalid RPC member name")
+        if (key.length > 48 || key === "hooks" || key === "activate" || key === "activateSkill") invalid("Invalid RPC member name")
         const result = method.typeAnnotation?.typeAnnotation
         if (Object.hasOwn(hooks, key) || Object.hasOwn(methods, key)) invalid("Duplicate service member: " + key)
         if (method.type === "TSPropertySignature") {
             if (!method.readonly || method.optional ||
-                result?.type !== "TSTypeReference" || result.typeName.name !== "AsyncIterable" ||
-                result.typeParameters?.params.length !== 1) invalid("Expected readonly field: AsyncIterable<T>")
+                result?.type !== "TSTypeReference" || result.typeName.name !== "HookField" ||
+                result.typeParameters?.params.length !== 1) invalid("Expected readonly field: HookField<T>")
             if (key.replace(/[A-Z]/g, "-x").length > 48) invalid("Hook URL exceeds the endpoint length limit")
             const type = result.typeParameters.params[0]
             const data = type.type === "TSTypeReference" && type.typeName.name === "AssetChangedEvent" && !type.typeParameters
@@ -113,15 +122,21 @@ export function contract(source, id) {
             hooks[key] = { data, signature: source.slice(method.start, method.end), description: description(method) }
             continue
         }
+        const stream = result?.typeName?.name === "AsyncIterable" ||
+            result?.typeName?.type === "TSQualifiedName" && result.typeName.left.name === "globalThis" &&
+            result.typeName.right.name === "AsyncIterable"
         if (method.type !== "TSMethodSignature" || method.kind !== "method" || method.optional ||
             method.typeParameters || method.parameters.length > 1 || method.parameters.some(p => p.type !== "Identifier" || p.optional) ||
-            result?.type !== "TSTypeReference" || result.typeName.name !== "Promise" || result.typeParameters?.params.length !== 1)
-            invalid("Expected method(args: Object): Promise<Result> or method(): Promise<Result>")
+            result?.type !== "TSTypeReference" || (!stream && result.typeName.name !== "Promise") ||
+            result.typeParameters?.params.length !== 1)
+            invalid("Expected an Action returning Promise<Result> or AsyncIterable<Item>")
+        if (method.parameters.some(parameter => !camelCase(parameter.name))) invalid("Expected a camelCase RPC parameter name")
         const parameters = method.parameters.length ? schema(method.parameters[0].typeAnnotation?.typeAnnotation) : object([])
         if (parameters.type !== "object" || parameters.format) invalid("RPC arguments must be an object")
         const output = result.typeParameters.params[0]
         const returns = output.type === "TSVoidKeyword" ? { type: "null" } : schema(output)
-        methods[key] = { parameters, returns, signature: source.slice(method.start, method.end), description: description(method) }
+        methods[key] = { parameters, returns, signature: source.slice(method.start, method.end), description: description(method),
+            ...(stream && {kind: "stream"}) }
     }
     if (!Object.keys(methods).length && !Object.keys(hooks).length) invalid("Empty RPC interface")
     return { methods, hooks }

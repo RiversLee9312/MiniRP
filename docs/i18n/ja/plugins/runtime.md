@@ -2,6 +2,10 @@
 
 # ランタイム、マニフェスト、イベント
 
+プラグイン Action と Code Mode の Promise は同じ Execution 内で完了させます。ホストが `AbortController` を所有し、読み取り専用の `api.Harness.signal` で `AbortSignal` を提供します。C# では `CancellationToken` を受け取ります。通常の Action は `Promise<Result>` を返します。進捗 Action は `async *` で実装し、サービスの型に `AsyncIterable<Progress>` を宣言します。ホストが要求に応じて各要素を取得し、検証します。ライフサイクルは標準 Hooks の読み取り専用 `onXxx` で公開し、パッケージ内コールバックは `{handler}` で定義します。
+
+マニフェストと API の構造化 URL には `{type, href}` を使用します。API が返したオブジェクトを再利用します。SDK の `parseURL(text, type)` は文字列を検証します。チャット本文、Markdown リンク、コマンド文字列はテキストです。リソース権限は別に確認されます。署名済みマニフェストには `skillContractVersion: 2` が書き込まれます。
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · **日本語** · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | ホスト契約のバージョン。現在は `2`。 |
 | `entry` | ZIP 内の UTF-8 入口パス。`.js` は最大 2 MiB の単一スクリプト。`.mjs` は ES モジュール入口で、パッケージ内の `.js` と `.mjs` の合計は最大 2 MiB。 |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | HTTP を使う場合は `https://example.com` など正確な HTTP(S) オリジンを列挙します。パス、ワイルドカード、自動リダイレクトは許可対象外です。 |
+| `network` | HTTP を使う場合は `{type:"web", href:"https://example.com/"}` など正確な HTTP(S) オリジンを列挙します。パス、ワイルドカード、自動リダイレクトは許可対象外です。 |
 | `actions` | `services` は Skill が公開する型付きサービスを登録します。`subscriptions` は Hook の購読 URL を自パッケージの Action を示す `{service, method}` に対応させます。旧マニフェストでは `handlers` はハンドラーのバインド、`events` はイベントソースの宣言です。 |
 | `hooks` | 旧形式のホストイベントハンドラーのバインド。Skill の Hook は所有するサービスの Stub 上のフィールドから読み取ります。 |
 | `roomLoading` | 任意。群像劇の各人物の準備進捗の上限。 |
@@ -161,30 +165,33 @@ globalThis.handlers = {
 
 | 名前 | 発生時期と主なペイロード |
 | --- | --- |
-| `app.ready` | プラグインの読み込み完了。チャットのコンテキストなし。 |
-| `plugin.enabled` | 有効なパッケージのインストール・更新成功、またはユーザーによる再有効化。 |
-| `plugin.command` | Android またはデスクトップ WebUI のプラグイン詳細で「実行」を選択。 |
-| `chat.loaded` | 通常のチャットまたは群像劇 Room の Chat を開いたとき。群像劇では `room`、`chat`、`preset`。 |
-| `room.loaded` | 群像劇 Room の準備が完了して各場面に入れるとき。`room`、`preset`、`chats`、`config`。 |
-| `chat.changed` | ホームを開くかプリセットを切り替えたとき。`preset`、`config`。 |
-| `chat.title` | タイトル生成または更新。`id`、`name`。 |
-| `room.title` | 群像劇 Room のタイトル生成または更新。`id`、`preset`、`name`。 |
-| `library.changed` | セッションまたはプリセット一覧の変化。`preset` を含む場合があります。 |
-| `preset.changed` | 現在のプリセット設定の変更。`config`。 |
-| `preset.created` | プリセット作成後。環境に新しい ID を含み、`harness.read` 権限があれば `preset` と `title` も読めます。 |
-| `message.user` | ユーザーメッセージ記録。`agent`、`block`、`text`。チェックポイントや添付を含む場合があります。 |
-| `message.system` | システムメッセージ記録。`agent`、`block`、`text`。 |
-| `message.completed` | エージェントが応答を完了。`agent`、`text`。 |
-| `turn.started` | モデルリクエスト開始。`agent`、`block`。 |
-| `turn.delta` | ストリーミング本文の差分。`block`、`text`。 |
-| `turn.finished` | モデルリクエスト終了。`agent`、`block`、`interrupted`。 |
-| `turn.cancelled` | ワークスペース操作の取り消し。`request` を含む場合があります。 |
-| `tool.started` | ツール実行開始。`agent`、`block`、`name`（イベント名が元フィールドを上書き）、`arguments`。 |
-| `tool.finished` | ツール終了。`agent`、`block`、`text`。 |
-| `context.compacted` | エージェントの履歴圧縮が完了。 |
-| `world.changed` | Room の世界状態を保存。`calendar` は `{mode,date}`。Harness による日付書き込みの場合、`request` はキューの受理結果に対応します。 |
-| `settings.changed` | 自パッケージの設定を保存。`key`、`value`。 |
+| `onAppReady` | プラグインの読み込み完了。チャットのコンテキストなし。 |
+| `onPluginEnabled` | 有効なパッケージのインストール・更新成功、またはユーザーによる再有効化。 |
+| `onPluginCommand` | Android またはデスクトップ WebUI のプラグイン詳細で「実行」を選択。 |
+| `onChatLoaded` | 通常のチャットまたは群像劇 Room の Chat を開いたとき。群像劇では `room`、`chat`、`preset`。 |
+| `onRoomLoaded` | 群像劇 Room の準備が完了して各場面に入れるとき。`room`、`preset`、`chats`、`config`。 |
+| `onChatChanged` | ホームを開くかプリセットを切り替えたとき。`preset`、`config`。 |
+| `onChatTitle` | タイトル生成または更新。`id`、`name`。 |
+| `onRoomTitle` | 群像劇 Room のタイトル生成または更新。`id`、`preset`、`name`。 |
+| `onLibraryChanged` | セッションまたはプリセット一覧の変化。`preset` を含む場合があります。 |
+| `onPresetChanged` | 現在のプリセット設定の変更。`config`。 |
+| `onPresetCreated` | プリセット作成後。環境に新しい ID を含み、`harness.read` 権限があれば `preset` と `title` も読めます。 |
+| `onMessageUser` | ユーザーメッセージ記録。`agent`、`block`、`text`。チェックポイントや添付を含む場合があります。 |
+| `onMessageSystem` | システムメッセージ記録。`agent`、`block`、`text`。 |
+| `onMessageCompleted` | エージェントが応答を完了。`agent`、`text`。 |
+| `onTurnStarted` | モデルリクエスト開始。`agent`、`block`。 |
+| `onTurnDelta` | ストリーミング本文の差分。`block`、`text`。 |
+| `onTurnFinished` | モデルリクエスト終了。`agent`、`block`、`interrupted`。 |
+| `onTurnCancelled` | ワークスペース操作の取り消し。`request` を含む場合があります。 |
+| `onToolStarted` | ツール実行開始。`agent`、`block`、`name`（イベント名が元フィールドを上書き）、`arguments`。 |
+| `onToolFinished` | ツール終了。`agent`、`block`、`text`。 |
+| `onContextCompacted` | エージェントの履歴圧縮が完了。 |
+| `onWorldChanged` | Room の世界状態を保存。`calendar` は `{mode,date}`。Harness による日付書き込みの場合、`request` はキューの受理結果に対応します。 |
+| `onSkillActivated` | モデルが `activateSkill` で初めて Skill を明示的に有効化します。`harness.read` が許可されていれば、ペイロードは `agent` と SkillURL 型の `skill` を含みます。 |
+| `onSettingsChanged` | 自パッケージの設定を保存。`key`、`value`。 |
 
-添付処理、スキル有効化、動的リソースは個別の宣言を通じて配信され、名前はそれぞれ `attachment.process`、`skill.activated`、`asset.requested` です。
+モデルのターン、ツールのライフサイクル、Skill の有効化は標準の `Hooks` を通じて公開されます。既定で有効な Skill やセッションから復元した有効化で `onSkillActivated` は繰り返し発行されません。カードのために OpenUI が既定で有効な場合でも、初めて明示的にストリーミングモードを有効化するとこの Hook が発行されます。
+
+添付処理と動的リソースは、それぞれパッケージ内のコールバック宣言を通じて `attachment.process` と `asset.requested` で配信されます。
 
 監視可能な Asset の `asset.changed` は Actions の購読ルートで配信します。[Asset の変更を購読する](actions-assets.md#topic-5)を参照してください。

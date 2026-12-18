@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { request } from "./api.js";
 import { loadLanguage, resolveLocale, setDocumentLocale, translator } from "./i18n.js";
 
-const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const darkQuery = "(prefers-color-scheme: dark)";
 const defaultPreferences = { locale: "", theme: "system_default", thoughts: false, professionalMode: false, readingSpeed: 16 };
+
+function subscribeToSystemTheme(change) {
+  const media = matchMedia(darkQuery);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
+
+function systemIsDark() {
+  return matchMedia(darkQuery).matches;
+}
 
 function tabLocale() {
   try { return sessionStorage.getItem("minirp.locale"); }
@@ -25,7 +35,7 @@ function loadPreferences() {
 
 export function useWorkspacePreferences(run) {
   const [preferences, setPreferences] = useState(loadPreferences);
-  const [systemDark, setSystemDark] = useState(systemTheme.matches);
+  const systemDark = useSyncExternalStore(subscribeToSystemTheme, systemIsDark);
   const [settings, setSettings] = useState(null);
   const wantedLocale = resolveLocale(preferences.locale ? [preferences.locale] : navigator.languages);
   const [locale, setLocale] = useState(wantedLocale);
@@ -55,7 +65,6 @@ export function useWorkspacePreferences(run) {
     });
   }, [run]);
   useEffect(() => {
-    const change = (event) => setSystemDark(event.matches);
     function syncProfessionalMode(event) {
       if (event.key !== "minirp.ui") return;
       let mode;
@@ -63,13 +72,8 @@ export function useWorkspacePreferences(run) {
       catch { return; }
       if (typeof mode === "boolean") setProfessionalMode(mode);
     }
-    systemTheme.addEventListener("change", change);
-    setSystemDark(systemTheme.matches);
     window.addEventListener("storage", syncProfessionalMode);
-    return () => {
-      systemTheme.removeEventListener("change", change);
-      window.removeEventListener("storage", syncProfessionalMode);
-    };
+    return () => window.removeEventListener("storage", syncProfessionalMode);
   }, [setProfessionalMode]);
   useEffect(() => setDocumentLocale(locale), [locale]);
   function savePreferences(value) {

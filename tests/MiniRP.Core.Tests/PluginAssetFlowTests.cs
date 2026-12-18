@@ -29,9 +29,9 @@ public sealed class PluginAssetFlowTests
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
         {
-            ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture"
+            ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture"
         }, ["settings"] = new JsonObject { ["search_key"] = configuredSearch ? "test" : "",
-            ["search_url"] = "http://web.fixture.invalid", ["search_region"] = source == "browser-cn" ? "CN" : "US" } });
+            ["search_url"] = WebUrl.Parse("http://web.fixture.invalid")!.ToJson(), ["search_region"] = source == "browser-cn" ? "CN" : "US" } });
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Find the source." });
 
         static string LastPayload(JsonObject message)
@@ -84,7 +84,7 @@ public sealed class PluginAssetFlowTests
         var request = await NextStep();
         if (configuredSearch)
         {
-            Assert.AreEqual("http://web.fixture.invalid/v1/tools/search", request.GetString("url"));
+            Assert.AreEqual("http://web.fixture.invalid/v1/tools/search", SkillUrlValue.Read(request["url"], "web"));
             Assert.AreEqual(50, JsonValues.ParseObject(request.GetString("body")).GetInt32("count"));
             if (browserFallback)
             {
@@ -94,12 +94,12 @@ public sealed class PluginAssetFlowTests
         }
         if (source != "deepseek")
         {
-            Assert.AreEqual("https://api.mwmbl.org/api/v2/search/?q=fixture%20terms", request.GetString("url"));
+            Assert.AreEqual("https://api.mwmbl.org/api/v2/search/?q=fixture%20terms", SkillUrlValue.Read(request["url"], "web"));
             Assert.AreEqual("GET", request.GetString("method"));
             Assert.IsFalse(request.GetObject("headers").ContainsKey("Authorization"));
         }
-        JsonObject Result(string snippetField) => new() { ["results"] = new JsonArray(new JsonObject
-            { ["url"] = url, ["title"] = "Fixture result", [snippetField] = "Original snippet" }) };
+        JsonObject Result(string snippetField, bool typed = false) => new() { ["results"] = new JsonArray(new JsonObject
+            { ["url"] = typed ? WebUrl.Parse(url)!.ToJson() : JsonValue.Create(url), ["title"] = "Fixture result", [snippetField] = "Original snippet" }) };
 
         engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = request.GetString("id"), ["done"] = true,
             ["data"] = browserFallback || source == "empty-api" ? """{"results":[]}""" : JsonValues.Serialize(Result(configuredSearch ? "snippet" : "content")) });
@@ -116,7 +116,7 @@ public sealed class PluginAssetFlowTests
         {
             if (item.GetString("kind") != "browser_request") return;
             var tool = item.GetString("tool");
-            if (tool == "browser_navigate") browserUrls.Add(item.GetObject("arguments").GetString("url"));
+            if (tool == "browser_navigate") browserUrls.Add(SkillUrlValue.Read(item.GetObject("arguments")["url"], "web"));
             if (tool == "browser_close") Assert.IsTrue(closedJobs.Add(item.GetString("job")));
             engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = item.GetString("id"),
                 ["result"] = new JsonObject { ["snapshot"] = "Fixture search results" } });
@@ -138,20 +138,20 @@ public sealed class PluginAssetFlowTests
                 var nested = await NextStep(ObserveBrowser);
                 if (configuredSearch)
                 {
-                    StringAssert.EndsWith(nested.GetString("url"), "/v1/tools/search");
+                    StringAssert.EndsWith(SkillUrlValue.Read(nested["url"], "web"), "/v1/tools/search");
                     engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = nested.GetString("id"), ["status"] = 429, ["done"] = true });
                     nested = await NextStep(ObserveBrowser);
                 }
-                StringAssert.EndsWith(nested.GetString("url"), "?q=nested%20search%20fixture");
+                StringAssert.EndsWith(SkillUrlValue.Read(nested["url"], "web"), "?q=nested%20search%20fixture");
                 engine.Dispatch(new() { ["op"] = "io_reply", ["id"] = nested.GetString("id"), ["done"] = true,
                     ["data"] = """{"results":[]}""" });
                 fetch = await NextStep(ObserveBrowser);
                 Assert.AreEqual(0, LastResult(fetch).GetArray("results").Count);
             }
-            ReplyTool(engine, fetch, "browserNavigate", new() { ["url"] = engines[i] + "fixture%20terms" });
+            ReplyTool(engine, fetch, "browserNavigate", new() { ["url"] = WebUrl.Parse(engines[i] + "fixture%20terms")!.ToJson() });
             var snapshot = await NextStep(ObserveBrowser);
             ReplyTool(engine, snapshot, i == engines.Length - 1 ? "finishSearch" : "failRequest",
-                i == engines.Length - 1 ? Result("snippet") : new() { ["message"] = "Search page unavailable." });
+                i == engines.Length - 1 ? Result("snippet", typed: true) : new() { ["message"] = "Search page unavailable." });
         }
         var search = await NextStep(ObserveBrowser);
         if (browserFallback)
@@ -162,25 +162,25 @@ public sealed class PluginAssetFlowTests
         var item = LastResult(search).GetArray("results").Single();
         Assert.IsNotNull(item);
         Assert.IsFalse(item.AsObject().ContainsKey("asset_url"));
-        var asset = item.GetString("assetUrl");
+        var asset = AssetUrlValue.Read(item["assetUrl"]);
         Assert.IsTrue(ResearchAssets.IsUrl(asset));
-        ReplyTool(engine, search, "activateSkill", new() { ["name"] = "assets" });
-        ReplyRipgrep(engine, await NextStep(), "replace", new() { ["asset"] = asset,
+        ReplyTool(engine, search, "activateSkill", new() { ["name"] = "Assets" });
+        ReplyRipgrep(engine, await NextStep(), "replace", new() { ["asset"] = AssetUrlValue.Write(asset),
             ["edits"] = new JsonArray(new JsonObject { ["find"] = "Original snippet", ["replace"] = "Edited snippet" }) });
         var cache = await NextStep();
         Assert.AreEqual(1, LastResult(cache).GetInt32("changes"), JsonValues.Serialize(LastResult(cache)));
         ReplyTool(engine, cache, "exec", new() { ["code"] = $$"""
-            const research = await api.Library.openDB(await api.Storage.getLibrary("research"));
+            await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
             await research.put("queries", [{ref: "{{item.GetString("ref")}}"}], "fixture terms");
-            await research.close();
+            await research.finish();
             """ });
         ReplyTool(engine, await NextStep(), "exec", new() { ["code"] = """
-            const db = await api.Library.openDB(await api.Storage.getLibrary("research"));
+            await using db = await api.Library.read(await api.Storage.getLibrary("research"));
             return {results:(await db.get("queries", "fixture terms")).filter(r => r.snippet === "Edited snippet")};
             """ });
         var submit = await NextStep();
         var recalled = LastResult(submit).GetArray("results").Single();
-        Assert.AreEqual(asset, recalled.GetString("asset_url"));
+        Assert.AreEqual(asset, AssetUrlValue.Read(recalled?["assetUrl"]));
         ReplyTool(engine, submit, "submitSearchResults", new() { ["refs"] = new JsonArray(recalled.GetString("ref")) });
         var chat = await NextStep();
         var returned = LastResult(chat);
@@ -188,7 +188,7 @@ public sealed class PluginAssetFlowTests
         Assert.AreEqual("Edited snippet", returned.GetArray("results").Single().GetString("snippet"));
         Reply(engine, chat, "Found it.");
         await Until(engine, "completed", scripts);
-        Assert.AreEqual(asset, JsonValues.GetText(engine.Workspace.State.GetObject("search_cache").GetArray("fixture terms").Single()));
+        Assert.AreEqual(asset, AssetUrlValue.Read(engine.Workspace.State.GetObject("search_cache").GetArray("fixture terms").Single()));
     }
 
     [TestMethod]
@@ -197,11 +197,11 @@ public sealed class PluginAssetFlowTests
         var root = NewRoot();
         using var signer = Certificate();
         var archive = PackService(root, "report", signer,
-            "notesUrl(): Promise<string[]>", "open", """
+            "notesUrl(): Promise<AssetURL[]>", "open", """
             {"id":"report","packageName":"example.report","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"open":"open"}},
              "assets":[{"id":"notes","type":"file","path":"notes.txt","mimeType":"text/plain","accessibility":"private"}],
-             "skills":[{"name":"notes","description":"Read notes.","access":{"agents":["chat"]},"assetResults":["notesUrl"]}]}
+             "skills":[{"name":"Notes","description":"Read notes.","access":{"agents":["chat"]},"assetResults":["notesUrl"]}]}
             """, """
             globalThis.handlers = { async open(_, {Assets: assets, Storage, ContainerFS: fs}) {
                 const file = await fs.getFile(await Storage.getContainer("plugin"), "report", {create:true});
@@ -219,7 +219,7 @@ public sealed class PluginAssetFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Read notes." });
 
         const string url = "minirp://assets/example.report/notes";
-        var query = new JsonObject { ["asset"] = url, ["pattern"] = "b[a-z]+", ["regex"] = true };
+        var query = new JsonObject { ["asset"] = AssetUrlValue.Write(url), ["pattern"] = "b[a-z]+", ["regex"] = true };
         var round = 0;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (true)
@@ -236,20 +236,20 @@ public sealed class PluginAssetFlowTests
                 var result = messages.LastOrDefault(message => message.GetString("role") == "tool").GetString("content");
                 switch (round++)
                 {
-                    case 0: ReplyTool(engine, item, "activateSkill", new() { ["name"] = "assets" }); break;
+                    case 0: ReplyTool(engine, item, "activateSkill", new() { ["name"] = "Assets" }); break;
                     case 1: ReplyRipgrep(engine, item, "search", query); break;
                     case 2:
                         StringAssert.Contains(result, "supplied in this session");
-                        ReplyTool(engine, item, "activateSkill", new() { ["name"] = "minirp://skills/example.report/notes" });
+                        ReplyTool(engine, item, "activateSkill", new() { ["name"] = "minirp://skills/example.report/Notes" });
                         break;
                     case 3: ReplyTool(engine, item, "notesUrl", new()); break;
                     case 4:
                         var urls = JsonNode.Parse(result)!.AsArray();
-                        Assert.AreEqual(url, JsonValues.GetText(urls[0]));
-                        var snapshot = JsonValues.GetText(urls[1]);
+                        Assert.AreEqual(url, AssetUrlValue.Read(urls[0]));
+                        var snapshot = AssetUrlValue.Read(urls[1]);
                         Assert.IsTrue(AgentAssetStorage.IsUrl(snapshot));
-                        Assert.AreEqual(snapshot, JsonValues.GetText(urls[2]));
-                        ReplyRipgrep(engine, item, "search", new() { ["asset"] = snapshot, ["pattern"] = "ok" });
+                        Assert.AreEqual(snapshot, AssetUrlValue.Read(urls[2]));
+                        ReplyRipgrep(engine, item, "search", new() { ["asset"] = AssetUrlValue.Write(snapshot), ["pattern"] = "ok" });
                         break;
                     case 5:
                         Assert.AreEqual("ok", JsonValues.ParseObject(result).GetArray("matches").Single().GetString("match"));
@@ -275,10 +275,10 @@ public sealed class PluginAssetFlowTests
         using var signer = Certificate();
         const string url = "minirp://assets/minirp.attachments/shared";
         var archive = PackService(root, "asset-probe", signer,
-            "echo(args: {input?: {url:string}}): Promise<string>", "echo", """
+            "echo(args: {input?: {url:AssetURL}}): Promise<AssetURL>", "echo", """
             {"id":"asset-probe","packageName":"test.assetprobe","name":"Asset fixture","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"echo":"echo"}},
-             "skills":[{"name":"forward","description":"Forward a resource.","access":{"agents":["chat"]},"assetResults":["echo"]}]}
+             "skills":[{"name":"Forward","description":"Forward a resource.","access":{"agents":["chat"]},"assetResults":["echo"]}]}
             """, """
             let previous;
             globalThis.handlers = { async echo(event, api) {
@@ -309,15 +309,15 @@ public sealed class PluginAssetFlowTests
             .Last(message => message.GetString("role") == "tool").GetString("content");
         var request = await Next();
         StringAssert.Contains(request.GetString("body"), url);
-        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "minirp://skills/test.assetprobe/forward" });
-        ReplyTool(engine, await Next(), "echo", new() { ["input"] = new JsonObject { ["url"] = url } });
+        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "minirp://skills/test.assetprobe/Forward" });
+        ReplyTool(engine, await Next(), "echo", new() { ["input"] = new JsonObject { ["url"] = AssetUrlValue.Write(url) } });
         request = await Next();
-        Assert.AreEqual(url, Result(request));
+        Assert.AreEqual(url, AssetUrlValue.Read(JsonNode.Parse(Result(request))));
         ReplyTool(engine, request, "echo", new());
         request = await Next();
         StringAssert.Contains(Result(request), "not supplied to the handler");
         ReplyTool(engine, request, "echo",
-            new() { ["input"] = new JsonObject { ["url"] = "minirp://assets/minirp.attachments/outside" } });
+            new() { ["input"] = new JsonObject { ["url"] = AssetUrlValue.Write("minirp://assets/minirp.attachments/outside") } });
         request = await Next();
         StringAssert.Contains(Result(request), "not supplied to the handler");
         Reply(engine, request, "Asset URL round trip verified.");
@@ -331,10 +331,10 @@ public sealed class PluginAssetFlowTests
         using var signer = Certificate();
         const string action = "minirp://actions/test.routecheck/hooks/execute";
         var archive = PackService(root, "route-check", signer,
-            "execute(input: {message?: string}): Promise<string>", "execute", """
+            "execute(input: {message?: AssetURL}): Promise<string>", "execute", """
             {"id":"route-check","packageName":"test.routecheck","name":"Route check","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"execute":"execute"}},
-             "skills":[{"name":"routing","description":"Verify handler permissions.","access":{"agents":["chat"],"plugins":["same-signer"]}}]}
+             "skills":[{"name":"Routing","description":"Verify handler permissions.","access":{"agents":["chat"],"plugins":["same-signer"]}}]}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
                 async execute(event, api) {
@@ -353,7 +353,7 @@ public sealed class PluginAssetFlowTests
              "assets":[{"id":"message","type":"file","path":"message.txt","mimeType":"text/plain","accessibility":"public"}]}
             """, """
             globalThis.handlers = { async send(_, api) {
-                return await api.Actions.stub("minirp://actions/test.routecheck/fixture").execute({message: api.Assets.url("message")});
+                return await api.Actions.stub(parseURL("minirp://actions/test.routecheck/fixture", "action")).execute({message: api.Assets.url("message")});
             } };
             """, folder => File.WriteAllText(Path.Combine(folder, "message.txt"), "shared asset"));
         await using var engine = new Engine(root);
@@ -403,7 +403,7 @@ public sealed class PluginAssetFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Check the registered routes." });
         JsonNode? Result(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool");
-        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.routecheck/routing" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.routecheck/Routing" });
         ReplyTool(engine, await NextModel(engine, scripts), "execute", new());
         var allowed = await NextModel(engine, scripts);
         Assert.AreEqual("actions.call", Result(allowed).GetString("content"));
@@ -421,7 +421,7 @@ public sealed class PluginAssetFlowTests
         using var scripts = new PluginScripts();
         var source = Pack(root, "publisher", signer, """
             {"id":"publisher","packageName":"test.publisher","name":"Publisher","apiVersion":2,"entry":"index.js",
-             "actions":{"handlers":{"announce":"announce","generate":"generate"},"events":["ready"]},
+             "actions":{"handlers":{"announce":"announce","generate":"generate"}},
              "hooks":{"plugin.command":"minirp://actions/test.publisher/hooks/announce"},
              "assets":[
                 {"id":"secret","type":"file","path":"large.bin","mimeType":"application/octet-stream","accessibility":"private"},
@@ -430,7 +430,7 @@ public sealed class PluginAssetFlowTests
             """, """
             globalThis.handlers = {
               async announce(_, api) {
-                await api.Hooks.source("minirp://actions/test.publisher/notices").ready.emit({
+                await api.Hooks.source(parseURL("minirp://actions/test.publisher/notices", "action")).ready.emit({
                   assets:{secret:api.Assets.url("secret"),shared:api.Assets.url("shared"),generated:api.Assets.url("generated")}});
               },
               generate() {
@@ -452,10 +452,10 @@ public sealed class PluginAssetFlowTests
         foreach (var (id, certificate) in new[] { ("peer", signer), ("stranger", stranger) })
         {
             var receiver = PackService(root, id, certificate,
-                "consume(input: {assets: {secret: string; shared: string; generated: string}}): Promise<void>", "consume", $$$$"""
+                "consume(input: {assets: {secret: AssetURL; shared: AssetURL; generated: AssetURL}}): Promise<void>", "consume", $$$$"""
                 {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Receiver","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.publisher")}}}}","apiVersion":2,"entry":"index.js",
                  "actions":{"subscriptions":{"minirp://actions/test.publisher/events/ready":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"consume"}}},
-                 "skills":[{"name":"receiver","description":"Consume shared asset updates.","access":{"plugins":["same-signer"]}}]}
+                 "skills":[{"name":"Receiver","description":"Consume shared asset updates.","access":{"plugins":["same-signer"]}}]}
                 """, PluginLibraryProbe.Source + """
                 globalThis.handlers = {
                   async consume(event, api) {

@@ -12,10 +12,10 @@ internal sealed partial class LibraryDb
         switch (method)
         {
             case "get": return db.Get(store, args["key"] ?? throw new ArgumentException("Expected a key."));
-            case "createStore": db.CreateStore(store, options); break;
-            case "deleteStore": db.DeleteStore(store); break;
-            case "createIndex": db.CreateIndex(store, index, options); break;
-            case "deleteIndex": db.DeleteIndex(store, index); break;
+            case "createStore": db.CreateStore(store, options); return db.InvocationScope is null ? null : db.Schema();
+            case "deleteStore": db.DeleteStore(store); return db.InvocationScope is null ? null : db.Schema();
+            case "createIndex": db.CreateIndex(store, index, options); return db.InvocationScope is null ? null : db.Schema();
+            case "deleteIndex": db.DeleteIndex(store, index); return db.InvocationScope is null ? null : db.Schema();
             case "put":
             case "add": return db.Put(store, args["key"], args["value"], method == "add");
             case "delete": db.Delete(store, args["key"]!); break;

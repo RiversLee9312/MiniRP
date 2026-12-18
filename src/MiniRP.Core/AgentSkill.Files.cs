@@ -12,8 +12,6 @@ public sealed partial class AgentSkill
     internal Func<string, JsonObject, CancellationToken, Task<JsonNode?>>? ManagedFiles { get; init; }
     internal AgentAssets? FileAssets { get; init; }
     internal bool OwnFiles { get; init; }
-    internal AgentAssetWatches? FileWatches { get; init; }
-    internal Func<JsonObject, JsonObject>? WatchKey { get; init; }
     internal AgentWorkspace? LinuxFiles { get; init; }
 
     internal sealed partial class Turn
@@ -36,10 +34,5 @@ public sealed partial class AgentSkill
         internal AgentSkill Files(string name) => catalog.TryGetValue(name, out var skill) && CanUse(name)
             ? skill : throw new UnauthorizedAccessException($"Activate the {name} Skill first.");
 
-        internal JsonObject Watch(bool watch, JsonObject args) => args.ContainsKey("key")
-            ? Files("library").WatchKey?.Invoke(new() { ["key"] = args.GetString("key"), ["enabled"] = watch })
-                ?? throw new UnauthorizedAccessException("Session state is unavailable.")
-            : Files("assets").FileWatches?.Set(watch, args)
-                ?? throw new UnauthorizedAccessException("Asset subscriptions are unavailable.");
     }
 }

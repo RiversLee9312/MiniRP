@@ -424,7 +424,7 @@ class PresetRecoveryTest {
                         if ("Check the draft." in body) child.countDown()
                         JSONObject().put("content", "Checked.")
                     } else when (parent.getAndIncrement()) {
-                        0 -> CodeModeFixture.delta("activate", "activateSkill", JSONObject().put("name", "subagents"))
+                        0 -> CodeModeFixture.delta("activate", "activateSkill", JSONObject().put("name", "Subagents"))
                         1 -> CodeModeFixture.delta("resume", "subagentResume", JSONObject().put("id", id))
                         2 -> CodeModeFixture.delta("send", "sendMessage", JSONObject().put("to", id).put("text", "Check the draft."))
                         else -> {
@@ -491,7 +491,7 @@ class PresetRecoveryTest {
         fun preferences(preset: String, endpoint: String? = null, protocol: String = "openai") = runBlocking {
             val providers = JSONArray()
             if (endpoint != null) providers.put(JSONObject().put("id", "fixture").put("model", "fixture")
-                .put("protocol", protocol).put("url", endpoint))
+                .put("protocol", protocol).put("url", providerEndpoint(endpoint)))
             preferences.save(providers,
                 JSONObject().put("preset", preset).put("onboarding_complete", true).put("preset_home_hint_seen", true))
         }

@@ -25,7 +25,7 @@
 
 ## 内置能力
 
-[内置 Skill 索引](host-skills.md)按用途列出全部内置插件 API、权限及文档 Library。Agent 在 Code Mode 中用 `await api.Library.openDB(await api.Storage.getLibrary("manual"))` 打开文档库，读取 `topics` 仓库的 `skills` 记录。插件直接调用 `await api.Skills.list()`，从获准使用的条目取得文档地址。查看单个方法时，按名称从对应文档的 `methods` 仓库读取。
+[内置 Skill 索引](host-skills.md)按用途列出全部内置插件 API、权限及文档 Library。Agent 在 Code Mode 中用 `await api.Library.read(await api.Storage.getLibrary("manual"))` 打开文档库，读取 `topics` 仓库的 `skills` 记录。插件直接调用 `await api.Skills.list()`，从获准使用的条目取得文档地址。查看单个方法时，按名称从对应文档的 `methods` 仓库读取。
 
 [SDK 类型](../../sdk/javascript/index.d.ts) · [清单 Schema](../../sdk/javascript/manifest.schema.json) · [预设设计](../presets/README.md)
 

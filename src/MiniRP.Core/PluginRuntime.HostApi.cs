@@ -25,6 +25,13 @@ internal sealed partial class PluginRuntime
             result.Remove(name);
             result[field] = value;
         }
+        foreach (var field in new[] { "url", "assetUrl", "resolvedUrl", "sourceUrl", "sampleUrl" })
+        {
+            if (result[field] is not JsonValue address || !address.TryGetValue<string>(out var href)) continue;
+            if (href.StartsWith("minirp://assets/", StringComparison.Ordinal)) result[field] = AssetUrlValue.Write(href);
+            else if (MiniRP.Protocol.WebUrl.Parse(href) is { } web) result[field] = web.ToJson();
+            else result.Remove(field);
+        }
         return result;
     }
 
@@ -34,15 +41,22 @@ internal sealed partial class PluginRuntime
         var package = invocation.Package;
         var ctx = invocation.Environment;
         RequireScope(package, ctx.GetString("preset"));
-        if (method == "storage.sessions")
-            return await SessionLibrary(session, package, ctx, args, ct);
+        if (method == "storage.listLibraries") return DiscoverLibraries(package, ctx);
+        if (method == "storage.sessions") return LibraryReference(invocation, "sessions", args);
+        if (method == "storage.state") return LibraryReference(invocation, "state", args);
         if (method == "library.embed")
         {
             if (!package.Has("model")) throw new UnauthorizedAccessException("Embedding requires model access.");
-            return await Embed(args.GetString("text"), ct);
+            return await Embed(await LibraryEmbedding.ReadText(args, url => ResolveAsset(url, new()), ct), ct);
         }
         if (method == "skills.list") return DiscoverSkills(invocation);
-        if (method == "skills.inspect") return InspectSkill(invocation, args.GetString("url"));
+        if (method == "skills.inspect") return InspectSkill(invocation, SkillUrl.ReadTarget(args["url"]));
+        if (method is "harness.waitCommand" or "harness.cancelCommand")
+        {
+            if (args.Count != 1) throw new ArgumentException("Expected a workspace command request ID.");
+            var request = WorkspaceIds.Require(args.GetString("request"));
+            return method == "harness.waitCommand" ? await WaitCommand(invocation, request, ct) : CancelCommand(invocation, request, ct);
+        }
         if (method is "Ripgrep.search" or "Ripgrep.replace" or "storage.plugin" or "assets.grant" or "assets.revoke" ||
             method.StartsWith("containerFS.", StringComparison.Ordinal) || method.StartsWith("library.", StringComparison.Ordinal) ||
             method.StartsWith("assets.write", StringComparison.Ordinal))
@@ -53,6 +67,10 @@ internal sealed partial class PluginRuntime
             if (method == "storage.plugin" && args.GetString("scope") is { Length: > 0 } scope)
                 return StateContainer(session, package, ctx, scope, ct);
             if (method == "storage.plugin" && UserSettings(package).Any()) SettingLibrary(package);
+            if (method.StartsWith("library.", StringComparison.Ordinal)) AgentLibraryBridge.RequireGuestScope(method["library.".Length..], args);
+            if (method.StartsWith("library.", StringComparison.Ordinal) &&
+                args.GetString("url") is { } reference && reference.StartsWith(LibraryReferencePrefix, StringComparison.Ordinal))
+                return await UseLibraryReference(invocation, session, method, reference, args, ct);
             if (method.StartsWith("library.", StringComparison.Ordinal) && !StorageSession.Owns(args.GetString("url")))
                 return await session.Snapshot(method[8..], args, url => ResolveAsset(url, new()), ct, RecheckAsset);
             if (session.AccessLegacyData(method, args, ct, out var legacy)) return legacy;
@@ -62,13 +80,13 @@ internal sealed partial class PluginRuntime
             method.StartsWith("actions.", StringComparison.Ordinal) || method.StartsWith("hooks.", StringComparison.Ordinal) || method.StartsWith("text.", StringComparison.Ordinal) ||
             method.StartsWith("codecs.", StringComparison.Ordinal) || method is "ffmpeg.run" or "ffprobe.run"))
             throw new UnauthorizedAccessException("The preview runs with isolated settings, storage, actions and assets.");
-        if (method is "storage.workspace" or "workspace.shell")
+        if (method == "storage.workspace" || method.StartsWith("workspace.", StringComparison.Ordinal))
         {
             Require(package, "workspace.execute");
             if (ActiveWorkspace(invocation) is not { } workspace)
                 throw new UnauthorizedAccessException("No Linux workspace is available to this invocation.");
             if (method == "storage.workspace") return session.AttachWorkspace(workspace);
-            return await workspace.Shell.Execute(args, ct);
+            return await workspace.ShellAction(method["workspace.".Length..]).Execute(args, ct);
         }
         if (HarnessActions.ContainsKey(method))
             return await InvokeHarnessAction(package, invocation.SkillSource, method, invocation.Environment, args, ct);
@@ -92,7 +110,6 @@ internal sealed partial class PluginRuntime
             foreach (var (key, value) in PublicResult(info)) opened[key] = JsonValues.Clone(value);
             return opened;
         }
-        if (method == "url.open" && !package.UsesActions) return OpenUrl(args.GetString("url"), ctx, package.Id, package.BuiltIn);
         if (method == "actions.call") return await PluginCall(invocation, args, ct);
         if (method == "actions.publishOutput")
         {
@@ -103,7 +120,7 @@ internal sealed partial class PluginRuntime
             return PublicResult(await output.Publish(text, args.GetString("name", "tool-output.txt"), args.GetString("mime", "text/plain"), ct));
         }
         if (method == "hooks.source")
-            return WhileCurrent(package, ctx.GetString("preset"), () => DispatchAction(package, "actions.publish", args, ctx));
+            return WhileCurrent(package, ctx.GetString("preset"), () => PublishSkillHook(package, args, ctx));
         if (method == "assets.open") return readers.Open(ResolveAsset(args.GetString("url"), args.GetObject("options")));
         if (method == "assets.describe") return Describe(args.GetString("url"), ResolveAsset(args.GetString("url"), new()));
         if (method == "assets.notifyChanged")
@@ -139,8 +156,6 @@ internal sealed partial class PluginRuntime
             var path = Path.Combine(files, Workspace.Safe(id));
             return readers.Open(new("application/octet-stream", new FileInfo(path).Length, token => PluginAssetStore.ReadFile(path, token)));
         }
-        if (method == "attachments.read" && !package.UsesActions)
-            return await ReadGrantedAttachment(args, grantedFiles, ct);
         if (ResolveHostOperation(method) is ("harness", var action))
             return await InvokeSessionAction(package, ctx, action, args, grantedFiles, ct);
         throw new ArgumentException("Unknown plugin API method.");
@@ -164,19 +179,6 @@ internal sealed partial class PluginRuntime
                 : MessageAttachments.IsAttachmentUrl(url)
                     ? throw new UnauthorizedAccessException("This workspace Asset was not supplied to the handler.")
                     : assets.OpenAsset(url, package, options, ctx));
-    }
-
-    private async Task<JsonObject> ReadGrantedAttachment(JsonObject args, HashSet<string> grantedFiles, CancellationToken ct)
-    {
-        var id = args.GetString("id");
-        if (!grantedFiles.Contains(id)) throw new UnauthorizedAccessException("This attachment was not granted to the handler.");
-        await using var stream = File.OpenRead(Path.Combine(files, Workspace.Safe(id)));
-        stream.Position = Math.Clamp(args.GetInt32("offset"), 0, stream.Length);
-        var start = stream.Position;
-        var content = new byte[(int)Math.Min(256 * 1024, stream.Length - start)];
-        await stream.ReadExactlyAsync(content, ct);
-        return new JsonObject { ["base64"] = Convert.ToBase64String(content), ["offset"] = start, ["total"] = stream.Length,
-            ["nextOffset"] = stream.Position < stream.Length ? JsonValue.Create(stream.Position) : null };
     }
 
     private async Task<JsonNode?> InvokeSessionAction(PluginPackage package, JsonObject ctx, string op, JsonObject args,

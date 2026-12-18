@@ -24,7 +24,9 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 
 | API | 權限 | 參數與結果 |
 | --- | --- | --- |
-| `Sessions.commandStatus` | `harness.write` | `{request,status}[]`，狀態為 `queued`, `completed`、`failed` 或 `cancelled`。僅目前的外掛安裝和來源預設可讀取。工作區命令及其工具回呼須在獨立呼叫中等待；取消等待不會取消命令。 |
+| `api.Sessions.watchCommand` | `harness.write` | `{request} → StateFlow<WorkspaceCommandUpdate>` |
+| `api.Sessions.waitCommand` | `harness.write` | `{request} → Promise<WorkspaceCommandUpdate>` |
+| `api.Sessions.cancelCommand` | `harness.write` | `{request} → Promise<{requested:boolean}>` |
 | `api.Sessions.getSessionInfo()` | `harness.read` | 目前回呼繫結到模型會話時，返回 `{model,provider,contextWindow,usedTokens,remainingTokens}`。沒有已計算上下文的會話時返回 `null`。 |
 | `api.Sessions.createChat` | `harness.write` | `{preset?}` → 在普通預設中新建聊天並選中。 |
 | `api.Sessions.createRoom` | `harness.write` | `{preset?}` → 在群像預設中新建 Room，用預設定義初始化角色和 Chat。EnvAgent 可以建立、調整和歸檔 Room 內的群聊。 |
@@ -32,8 +34,8 @@ Preset、Room 和 Chat 都使用標準小寫 UUID，例如 `7844467a-14ae-48eb-8
 | `api.Sessions.send` | `harness.write` | `{chat?,room?,agent?,text?,role?,stage?,attachments?}` → 傳送並請求模型回覆。智能體可選 `chat`、`env`、`preset`。EnvAgent 根據請求和預設規則判斷是否推進。舊外掛的 `stage:true` 仍可用來提示 EnvAgent 考慮推進。群像聊天傳送給 `chat` 時提供房間，事件有房間時可沿用。附件必須由目前呼叫獲得授權。 |
 | `api.Sessions.steer` | `harness.write` | `{room?,chat?,agent?,text,system?}` → `{accepted:true}`。向目前房間的 Agent 收件匣投遞訊息。群像中按指定 Chat 投遞給已參與且啟用的角色。若模型正在生成，會打斷目前的串流，已啟動的工具仍可完成。PresetAgent 須已在生成中。 |
 | `api.Sessions.insertSystemMessage` | `harness.write` | `{chat?,room?,participant?,agent?,text}` → 普通智能體生成時可插入系統訊息，返回 `{accepted:true}`。空閒時入隊寫入歷史。群像模式給 `chat` 發訊息時用 `participant` 選擇單個角色，或用 `room` 通知房間。 |
-| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 為目前的對話產生標題。普通對話由 TitleAgent 僅使用 ChatAgent 的會話產生標題，依標題、聊天、世界設定選擇第一個可用模型。群像仍由 EnvAgent 使用 `world` Library 的 `title` 欄位 更新 Room 標題。 |
-| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 從帶檢查點的使用者訊息 ID 分支，並重新執行該條訊息。 |
+| `api.Sessions.generateTitle` | `harness.write` | `{chat?}` → 為目前對話要求產生標題。EnvAgent 透過 `world` Library 更新標題，手動產生使用已選標題模型，未選時使用 EnvAgent 模型。 |
+| `api.Sessions.branchChat` | `harness.write` | `{chat?,block}` → 從有檢查點的使用者訊息 ID 分支並重新執行該則訊息。產生的重試變體沿用來源對話標題，在側邊欄合併到原對話的重試項目，可從原訊息切換。 |
 | `api.Sessions.createTemporarySession` | `harness.write` | `{}` → `{id}`。使用目前 Chat 模型建立記憶體會話，不進入會話列表。宿主總數上限 16。 |
 | `api.Sessions.runTemporary` | `harness.write` | `{id,text,system?}` → `{text}`。在外掛自己的臨時會話中執行，保留同一臨時會話的前文。 |
 | `api.Sessions.closeTemporary` | `harness.write` | `{id}` → `{closed:true}`。釋放會話，後續不能再使用該 ID。 |
@@ -66,23 +68,16 @@ async function closeStation(event, api) {
 
 日期按 Room 儲存。為劇情事件指定下一日期時，先讀目前日期，再提交更新。可以從 `world.changed` 的 `calendar` 和 `request` 確認已生效的變更。
 
-透過 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 開啟受權限及範圍限制的頁面，再用 `api.Library.openDB` 存取 `records`。`view` 可用 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；清單使用 `getAll()`，單筆使用 `get("value")`。每頁最多 100 筆。只允許修改 `name` 或日期 `date`，宿主會排隊並於執行前重新檢查，過期頁面會被拒絕。只有寫入權限時可指定 `writeOnly: true`，不讀取既有值即可寫入。請關閉資料庫及 Asset 控制代碼。
+透過 `api.Storage.getLibrary("sessions", {view, ...target, offset, limit})` 開啟受權限及範圍限制的頁面，再用 `api.Library.read` 存取 `records`。`view` 可用 `presets`、`rooms`、`chats`、`room`、`chat`、`worldDate` 或 `session`；清單使用 `getAll()`，單筆使用 `get("value")`。每頁最多 100 筆。只允許修改 `name` 或日期 `date`，宿主會排隊並於執行前重新檢查，過期頁面會被拒絕。只有寫入權限時可指定 `writeOnly: true`，不讀取既有值即可寫入。
 
 ```js
 async function finishScene({ nextDate }, api) {
-  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" });
-  try {
-    const db = await api.Library.openDB(url);
-    try {
-      const tx = db.transaction("records", "readwrite");
-      const store = tx.objectStore("records");
-      const clock = await store.get("value");
-      if (clock.mode === "plugin" && clock.date !== nextDate) {
-        clock.date = nextDate;
-        await store.put(clock, "value");
-      }
-      await tx.done;
-    } finally { await db.close(); }
-  } finally { await api.ContainerFS.close(url); }
+  const url = await api.Storage.getLibrary("sessions", { view: "worldDate" })
+  await using edit = await api.Library.transform(url)
+  const clock = await edit.get("records", "value")
+  if (clock.mode === "plugin" && clock.date !== nextDate) {
+    await edit.put("records", {...clock, date: nextDate}, "value")
+    await edit.finish()
+  }
 }
 ```

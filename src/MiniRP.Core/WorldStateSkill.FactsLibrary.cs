@@ -75,6 +75,8 @@ internal sealed partial class WorldStateSkill
                 if (method is "put" or "add") PresetKnowledge.Validate(args["value"] as JsonObject ?? throw new ArgumentException("Expected a fact record."));
             }
         }, Connect: () => LibraryDb.Projection("facts", role == "env", Populate),
-            PublishProjection: role == "env" ? Apply : null);
+            PublishProjection: role == "env" ? Apply : null, LockPath: RoomLibrary.Observation(world.ChatRoot, RoomLibraryView.Facts),
+            ObservationPath: RoomLibrary.Observation(world.ChatRoot, RoomLibraryView.Facts),
+            PublishesChanges: true, RoomObservation: new(room, RoomLibraryView.Facts));
     }
 }

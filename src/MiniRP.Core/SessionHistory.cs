@@ -22,13 +22,12 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
             _ => false
         });
 
-    public void Record(string role, string content)
+    public bool Record(string role, string content, bool notifyInbox = true)
     {
-        if (!string.IsNullOrWhiteSpace(content))
-        {
-            var key = $"{MessagePrefix}{DateTime.UtcNow.Ticks:D19}/{Guid.NewGuid():N}/{role}";
-            db.Write(key, content, internalWrite: true);
-        }
+        if (string.IsNullOrWhiteSpace(content)) return false;
+        var key = $"{MessagePrefix}{DateTime.UtcNow.Ticks:D19}/{Guid.NewGuid():N}/{role}";
+        db.WriteHistory(key, content, notifyInbox);
+        return true;
     }
 
     public void Backfill(JsonArray current)
@@ -86,7 +85,7 @@ internal sealed class SessionHistory(MemoryDb db, string agent)
             var key = $"{MessagePrefix}legacy/{digest}/{role}";
             if (db.Get(key) is null)
             {
-                db.Write(key, content, internalWrite: true);
+                db.WriteHistory(key, content, notifyInbox: false);
             }
         }
     }

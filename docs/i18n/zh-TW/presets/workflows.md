@@ -16,6 +16,8 @@
 
 <a id="topic-3"></a>
 
+若要統一新對話的初始名稱，可以對 PresetAgent 說「每次新建房間時先叫海港」。它會儲存到 `default_room_name`。留空時沿用自動命名。EnvAgent 可隨後更新目前 Room 的標題。
+
 ## 選擇日期來源
 
 在預設對話裡告訴 PresetAgent 日期應該怎樣變化。例如「跟隨現實日期」，或「從 2032 年 2 月 29 日開始，每次結束一幕由外掛推進一天」。PresetAgent 用 `date_mode` 儲存日期來源及新 Room 的起始日期。

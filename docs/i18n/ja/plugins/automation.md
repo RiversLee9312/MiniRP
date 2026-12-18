@@ -14,11 +14,11 @@
 
 [ターミナルの状態サンプル](../../../../examples/room-status/plugin/)ではルーム内の当番状態を管理します。処理の流れを見てみましょう。
 
-1. ChatAgent または EnvAgent は `minirp://skills/example.minichat.roomstatus/status` を有効化し、許可された状態を読み取り、カードを表示し、`report` で変更を記録します。
-2. エージェントが `report` に短い状態の説明を渡します。JavaScript ハンドラーが現在のリビジョンを読み、入力を検証して `db.transaction` を呼びます。
+1. ChatAgent または EnvAgent は `minirp://skills/example.minichat.roomstatus/Status` を有効化し、許可された状態を読み取り、カードを表示し、`report` で変更を記録します。
+2. エージェントが `report` に短い状態の説明を渡します。JavaScript ハンドラーが現在のリビジョンを読み、入力を検証して `Library.transform` を呼びます。
 3. 保存が成功するとホストが `state.changed` をスケジュールします。ハンドラーはイベントの前回値と現在値から変更を判定し、`api.Sessions.send` で EnvAgent に世界を進めるべきか確認を依頼します。この API が返すのはキューへの受理結果です。
-4. EnvAgent が世界のルールに従って実際の変化を決めます。通常の会話ではサンプルの `minirp://skills/example.minichat.roomstatus/notifications` を有効にし、`notifyStatus` を呼ぶと、プラグインが `api.Sessions.insertSystemMessage` で ChatAgent にシステムメッセージを届けます。群像劇では `Communications` の `api.Communications.chatSend` でチャットに通知し、`Communications` の `api.Communications.sendMessage` で同じ Room の Agent にメッセージを送れます。この例は Room スコープなので、同じ Room の各 Chat から同じ状態を読めます。
-5. エージェントが `api.OpenUI.show({skill: "minirp://skills/example.minichat.roomstatus/status", id: "station"})` を呼ぶと Android に OpenUI カードが表示されます。基になる状態が変われば開いているカードも更新されます。古い会話を開き直す際もプラグインから現在の状態を読みます。
+4. EnvAgent が世界のルールに従って実際の変化を決めます。通常の会話ではサンプルの `minirp://skills/example.minichat.roomstatus/Notifications` を有効にし、`notifyStatus` を呼ぶと、プラグインが `api.Sessions.insertSystemMessage` で ChatAgent にシステムメッセージを届けます。群像劇では `Communications` の `api.Communications.chatSend` でチャットに通知し、`Communications` の `api.Communications.sendMessage` で同じ Room の Agent にメッセージを送れます。この例は Room スコープなので、同じ Room の各 Chat から同じ状態を読めます。
+5. エージェントが `api.OpenUI.show({skill: parseURL("minirp://skills/example.minichat.roomstatus/Status", "skill"), id: "station"})` を呼ぶと Android に OpenUI カードが表示されます。基になる状態が変われば開いているカードも更新されます。古い会話を開き直す際もプラグインから現在の状態を読みます。
 
 `report` のツールトレースを展開すると、報告内容と保存された値が二つの読み取り専用カードに表示されます。元の引数と結果はコピーできます。カードにはその呼び出しのデータを渡します。[ツールトレースの表示](skills-settings.md#topic-3)を参照してください。
 
@@ -47,34 +47,26 @@
 
 レンダラーが対応するコンポーネントを使用します。フォームとボタンは OpenUI の会話を続ける操作でユーザーの選択をエージェントに返し、エージェントが業務ツールを呼びます。一時的なフォーム状態はレンダラー、長期状態の確定と保存はプラグインが担当します。
 
-`skills[].stateEntries` と `skills[].cards` で公開範囲を制限します。有効化後、Code Mode の `api.Skills.inspect` から読み取り専用の `stateLibrary` と `cards` を取得します。`state` の各レコードには `value`、`revision`、`scope`、`description` と通知用の `db_key` が含まれます。変更には `skills[].service` の公開メソッドを使います。
+`skills[].stateEntries` と `skills[].cards` で公開範囲を制限します。有効化後、Code Mode の `api.Skills.inspect` から読み取り専用の `stateLibrary` と `cards` を取得します。`state` の各レコードには `value`、`revision`、`scope`、`description` が含まれます。変更には `skills[].service` の公開メソッドを使います。
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.minichat.roomstatus/status")
-const db = await api.Library.openDB(info.stateLibrary)
-try {
-  const tx = db.transaction("state")
-  const station = await tx.objectStore("state").get("station")
-  await tx.done
-  if (info.cards?.includes("station")) await api.OpenUI.show({skill: info.name, id: "station"})
-  return station.value
-} finally {
-  await db.close()
-}
+const info = await api.Skills.inspect({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })
+await using db = await api.Library.read(info.stateLibrary)
+return await db.get("state", "station")
 ```
 
 <a id="topic-4"></a>
 
 ## 草稿でカードをデバッグする
 
-PluginAgent は `plugin-dev` を有効にすると Android 上で次の手順を単独で実行できます。
+PluginAgent は `PluginDev` を有効にすると Android 上で次の手順を単独で実行できます。
 
 1. `(await api.Skills.inspect("OpenUI")).catalog` の読み取り専用 Library を開きます。`catalog` ストアの `root` で `available` を確認し、`text` から Android レンダラーのコンポーネントのシグネチャを検索します。
 2. 草稿の `manifest.library` にカードを書き、`api.OpenUI.preview({id})` で宣言済みのカードをプレビューします。プレビューは署名して読み込んだ草稿の OpenUI 診断、描画テキスト、寸法、横方向のはみ出し、コントロール一覧を返します。`width` と `dark` で異なるレイアウトと明暗テーマも確認できます。
-3. `handler` と `event` を加えると、先に草稿自身の Action でテストデータをバインド先の状態に書けます。通常の会話は仮想の Chat と Room に同じ ID を使い、`ensemble: true` は異なる ID を使います。プレビューのたびに独立した一時ストレージから開始します。
+3. `handler` に実際の識別子を指定した `parseURL("minirp://hooks/<owner>/<handler>", "hook")` など、自パッケージのハンドラーの HookURL を渡し、`event` でドラフトのコールバックを先に実行してテストデータを設定できます。 通常の会話は仮想の Chat と Room に同じ ID を使い、`ensemble: true` は異なる ID を使います。プレビューのたびに独立した一時ストレージから開始します。
 4. 結果のコントロールラベルを使い、`steps` で最大 6 ステップを再現します。`value` を省略するとクリックします。直接値を設定できるネイティブ入力には `value` も渡せます。各ステップの操作結果、描画、状態を確認します。フォームの送信やリンクを開く操作ではアクションと引数が記録され、実際のペイロードを確認できます。
 5. 画像入力対応モデルは `screenshot: true` を渡せます。ホストは操作後のカードをキャプチャし、次のモデルリクエストに PNG 画像を添付します。縦長のカードは最初の画面を撮影し、結果には `cropped` が含まれます。
-6. `plugin-dev` でソースの Asset URL を取得し、`assets` で修正して同じプレビューを再実行します。デプロイが依頼されていれば、独立実行可能な Action テストを `pluginPublish` とともに送ります。対象プリセットの Chat で該当 Skill によりカードを表示し、実際の操作を確認します。対象の役割と入口は[デプロイ済みプラグインを検証する](packaging.md#topic-6)を参照してください。
+6. `PluginDev` でソースの Asset URL を取得し、`Assets` で修正して同じプレビューを再実行します。デプロイが依頼されていれば、独立実行可能な Action テストを `pluginPublish` とともに送ります。対象プリセットの Chat で該当 Skill によりカードを表示し、実際の操作を確認します。対象の役割と入口は[デプロイ済みプラグインを検証する](packaging.md#topic-6)を参照してください。
 
 プレビューはチャット用の Android WebView と OpenUI コンポーネントを再利用します。オフラインで構造化された結果を返し、外部画像と地図タイルは本番のネットワークで読み込まれます。デスクトップ WebUI ではブラウザーに操作可能なプレビューを開きます。
 
@@ -82,10 +74,10 @@ PluginAgent は `plugin-dev` を有効にすると Android 上で次の手順を
 
 ## 読み取り、更新、購読
 
-- `await api.Storage.getContainer("plugin", scope)` → `state.library` → `db.transaction("state", "readonly").store.get(key)` → `{key,value,revision}`
-- [`const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done`](state.md)
+- `await api.Storage.getLibrary("state", scope)` → `await api.Library.read(url)` → `await db.get("state", key)` → `{key,value,revision}`
+- [`await edit.put("state", {revision,value}, key); await edit.finish()`](state.md)
 - 任意の `onChange` には自パッケージの Hook URL を使います。イベントには `name:"state.changed"`、`key`、`scope`、`revision`、`value`、`previous` が含まれ、保存成功後に発生します。同じ操作は冪等にし、外部の副作用は処理済みリビジョンまたは業務 ID で重複を防ぎます。
-- 許可された Skill の読み取り専用 Library で状態を読みます。変更はプラグインの操作で行います。 更新を購読します。変更は次のモデルリクエストの前に届き、最新のリビジョンにまとめられる場合があります。 `api.Hooks.watch({key:state.db_key})` / `api.Hooks.unwatch({key:state.db_key})`. `api.Hooks.watch(assetUrl)` / `api.Hooks.unwatch(assetUrl)`.
+- `current()` は最新の状態を返します。最初の発行前は `undefined` です。`next()` は新しい値を待ちます。`api.Hooks.stateFlow(field)` は現在の状態と集約後の更新、`api.Hooks.sharedFlow(field)` は重複を含む新規イベントを返します。ターンをまたぐ通知では、ホストが対応する Flow を `api.Communications.subscribeFlow({flow})` に渡し、解除用の `id` を控えます。解除は `unsubscribeFlow({id})` です。同じセッションを開き直すと購読が復元され、権限と一時停止の条件を満たすと通知によって Agent が起動します。
 - エージェントは業務ツールで書き込みを依頼します。プラグインが条件を検証して自身のストレージに保存します。会話 DB の投影は読み取りと購読に使い、プラグインの状態が正本です。
 
 <a id="topic-6"></a>
@@ -101,7 +93,7 @@ PluginAgent は `plugin-dev` を有効にすると Android 上で次の手順を
 
 群像劇の `api.environment.room` は外側の Room の ID、`chat` は現在の Chat の ID、`participant` は現在の人物です。ルーム一覧では `room` があっても `chat` がない場合があります。人物は `api.Communications.chatSend` で参加中の Chat に発言し、EnvAgent は `chats` Library でメンバーを管理します。
 
-同じ人物は Room 内で同じセッションを使い、現在の Chat は操作に応じて変わります。イベントとスコープは Room、Chat、人物の ID で特定します。共有する構造化データはプラグインがリビジョン付きで書き込み、完了後に知る権限のある Chat に通知します。Chat 固有の情報は Chat スコープに置きます。人物に許可したフィールドは Skill 経由で投影し、`api.Hooks.watch({key})` で次のモデルリクエスト前に変更を受け取れます。設計手順は[群像劇の人物と状態を設計する](../presets/modes.md#topic-3)を参照してください。
+`current()` は最新の状態を返します。最初の発行前は `undefined` です。`next()` は新しい値を待ちます。`api.Hooks.stateFlow(field)` は現在の状態と集約後の更新、`api.Hooks.sharedFlow(field)` は重複を含む新規イベントを返します。ターンをまたぐ通知では、ホストが対応する Flow を `api.Communications.subscribeFlow({flow})` に渡し、解除用の `id` を控えます。解除は `unsubscribeFlow({id})` です。同じセッションを開き直すと購読が復元され、権限と一時停止の条件を満たすと通知によって Agent が起動します。
 
 <a id="topic-7"></a>
 
@@ -111,4 +103,4 @@ PluginAgent は `plugin-dev` を有効にすると Android 上で次の手順を
 
 正常な更新、重複入力、同時書き込み、Room がない場合、同じ Room の二つの Chat に同名の状態キーがある場合、スコープの取り消し、既存の会話の再開をテストします。キュー受理を完了とみなさず、実際の状態と表示を確認してください。群像劇では同じ Room の二つの Chat と、片方だけに参加する人物を少なくとも一人使って境界を検証します。
 
-群像劇の人物と任意の SearchAgent は並行して準備します。Room が開いている間、人物は参加中の場面のメッセージを処理し続け、ユーザーが場面を切り替えたり離れたりしてもツールを呼べます。準備や導入で共有する状態はマニフェストに宣言するか、最初に使うツールで冪等に初期化します。`room.loaded` は導入終了後に非同期で届くため、その時点で始めたい操作に適します。共有状態の競合はリビジョン番号で処理し、各人物の開始と終了イベントは異なる順序で届き得ることを考慮します。
+群像劇の人物と任意の SearchAgent は並行して準備します。Room が開いている間、人物は参加中の場面のメッセージを処理し続け、ユーザーが場面を切り替えたり離れたりしてもツールを呼べます。準備や導入で共有する状態はマニフェストに宣言するか、最初に使うツールで冪等に初期化します。`Hooks.onRoomLoaded` は導入終了後に非同期で届くため、その時点で始めたい操作に適します。共有状態の競合はリビジョン番号で処理し、各人物の開始と終了イベントは異なる順序で届き得ることを考慮します。

@@ -6,9 +6,12 @@ namespace MiniRP.Core;
 
 internal sealed record SkillBlob(byte[] Bytes, string Type);
 internal sealed record SkillBuffer(byte[] Bytes);
+internal sealed record SkillVoid;
 internal sealed record AssetURL(string Value);
 internal sealed record PathURL(string Value);
 internal sealed record ContainerURL(string Value);
+internal sealed record WebURL(string Value);
+internal sealed record SkillURL(string Value);
 
 internal enum SkillAccess { Private, Protected, Public }
 
@@ -55,7 +58,7 @@ internal sealed class SkillValue<T>(string schema, Func<JsonNode, T> read, Func<
     private static JsonObject Parse(string source)
     {
         var value = JsonValues.ParseObject(source);
-        PluginRpc.Schema(value, 0);
+        PluginRpc.Schema(value, 0, native: true);
         return value;
     }
 
@@ -76,6 +79,41 @@ internal sealed class SkillValue<T>(string schema, Func<JsonNode, T> read, Func<
 internal sealed record SkillAction(string Name, JsonObject Definition, SkillBehavior Behavior,
     Func<JsonObject, CancellationToken, Task<JsonNode?>> Execute);
 
+internal sealed record SkillStreamAction(string Name, JsonObject Definition,
+    Func<JsonObject, CancellationToken, IAsyncEnumerable<JsonNode>> Execute);
+
+internal sealed class SkillStreamMethod<T, TResult>(string name, string description, SkillValue<T> input, SkillValue<TResult> output)
+{
+    internal JsonObject Definition()
+    {
+        var tool = Tools.Define(name, description);
+        var method = tool.GetObject("function");
+        method["kind"] = "stream";
+        method["parameters"] = input.Schema.DeepClone();
+        method["returns"] = output.Schema.DeepClone();
+        return tool;
+    }
+
+    internal SkillStreamAction Bind(Func<T, CancellationToken, IAsyncEnumerable<TResult>> handler) =>
+        new(name, Definition(), (args, token) => Encode(handler, args, token));
+
+    internal TResult ReadItem(JsonNode? item) => output.Read(item);
+    internal JsonNode WriteItem(TResult value) => output.Write(value);
+
+    private async IAsyncEnumerable<JsonNode> Encode(Func<T, CancellationToken, IAsyncEnumerable<TResult>> handler, JsonObject args,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        await foreach (var value in handler(input.Read(args), token).WithCancellation(token)) yield return WriteItem(value);
+    }
+
+    internal async IAsyncEnumerable<TResult> Call(AgentSkill.Turn turn, string skill, T value, [EnumeratorCancellation] CancellationToken token)
+    {
+        await foreach (var item in turn.InvokeStream(skill, name, input.Write(value).AsObject(), token).WithCancellation(token))
+            yield return output.Read(item);
+    }
+}
+
 internal sealed class SkillMethod<T, TResult>(string name, string description,
     SkillValue<T> input, SkillValue<TResult> output, SkillBehavior behavior)
 {
@@ -91,6 +129,7 @@ internal sealed class SkillMethod<T, TResult>(string name, string description,
     }
 
     internal T ReadInput(JsonObject value) => input.Read(value);
+    internal JsonNode WriteResult(TResult value) => output.Write(value);
 
     internal SkillAction BindSync(Func<T, CancellationToken, TResult> handler, bool? terminal = null, string? guidance = null) =>
         new(name, Definition(guidance), behavior with { Terminal = terminal ?? behavior.Terminal },
@@ -112,8 +151,9 @@ internal sealed class SkillHook<T>(SkillValue<T> codec, FlowSession.Binding bind
     internal async IAsyncEnumerable<T> Read([EnumeratorCancellation] CancellationToken cancellation = default)
     {
         var signal = Channel.CreateBounded<bool>(1);
-        using var reader = binding.Topic.Open("shared", () => signal.Writer.TryWrite(true), binding.Authorize);
-        while (await signal.Reader.WaitToReadAsync(cancellation))
+        binding.Admit?.Invoke("shared");
+        using var reader = binding.Topic.Open("shared", () => signal.Writer.TryWrite(true), binding.Authorize, binding.Matches);
+        while (!reader.Completed && await signal.Reader.WaitToReadAsync(cancellation))
         {
             signal.Reader.TryRead(out _);
             while (reader.Read(out var item))
@@ -155,6 +195,7 @@ internal sealed class NativeSkillContract
 
     internal NativeSkillContract(string id, string description, string visibility, params string[] agents)
     {
+        if (!SkillNaming.Skill(id)) throw new InvalidDataException("A host Skill requires a PascalCase name.");
         Id = id;
         Visibility = visibility;
         this.description = description;
@@ -172,9 +213,13 @@ internal sealed class NativeSkillContract
     internal AgentSkill Bind(string role, bool required, SkillAction[] handlers,
         Dictionary<string, (FlowSession.Binding Binding, JsonObject Metadata)> hooks,
         Func<string, JsonObject, CancellationToken, Task<AgentLibraryBridge.Resource?>>? dataLibrary = null,
-        Action<string, JsonObject>? observe = null, string instructions = "", string important = "", AgentWorkspace? linuxFiles = null)
+        Action<string, JsonObject>? observe = null, string instructions = "", string important = "", AgentWorkspace? linuxFiles = null,
+        SkillStreamAction[]? streams = null, Func<string, FlowSession.Binding>? lifecycleFlow = null)
     {
         if (!PluginRpc.AllowsAgent(access, role)) throw new UnauthorizedAccessException("Skill unavailable for this role.");
+        var members = handlers.Select(action => action.Name).Concat(streams?.Select(action => action.Name) ?? []).Concat(hooks.Keys).ToArray();
+        if (members.Any(name => !SkillNaming.Member(name)) || members.Distinct(StringComparer.Ordinal).Count() != members.Length)
+            throw new InvalidDataException("Invalid or conflicting Action and Hook names.");
         var actions = handlers.ToDictionary(action => action.Name, StringComparer.Ordinal);
         var urls = new JsonObject();
         var events = new List<JsonObject>();
@@ -189,6 +234,7 @@ internal sealed class NativeSkillContract
             (name, args, token) => actions[name].Execute(args, token), Required: required, Instructions: instructions, Important: important)
         {
             DataLibrary = dataLibrary, ObserveArguments = observe, LinuxFiles = linuxFiles,
+            Streams = streams ?? [], LifecycleFlow = lifecycleFlow,
             Behavior = name => actions[name].Behavior,
             PublicUrl = SkillUrl, ActionUrl = Service, HookUrls = urls, HookReferences = events,
             Flow = url => sources.TryGetValue(url, out var source) ? source : throw new UnauthorizedAccessException()

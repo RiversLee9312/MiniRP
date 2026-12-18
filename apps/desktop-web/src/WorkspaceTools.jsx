@@ -2,6 +2,8 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { OpenUi } from "./OpenUi.jsx";
 import Markdown from "react-markdown";
 import { assetUrl, download, request, send, upload } from "./api.js";
+import { parseURL } from "../../../sdk/javascript/index.js";
+import { pluginPermissions } from "./workspace.js";
 import { Confirm, DisclosureChevron, FileChoice, Icon, IconButton, Modal, SaveBar, Select, SettingToggle, Surface } from "./ui.jsx";
 import "./workspace-tools.css";
 
@@ -58,7 +60,7 @@ export function settingTitle(item, locale, t) {
 export function PluginMarkdown({ item, preset, settings }) {
   const [loaded, setLoaded] = useState(null);
   const inline = item.type === "openui" ? "" : item.localizedMarkdown;
-  const source = inline || !item.assetUrl ? null : assetUrl(item.assetUrl, { preset });
+  const source = inline || item.assetUrl?.type !== "asset" ? null : assetUrl(item.assetUrl.href, { preset });
   useEffect(() => {
     if (!source) return;
     const abort = new AbortController();
@@ -100,7 +102,7 @@ function PluginTextSetting({ title, item, current, disabled, save, t, leading })
   </form>;
 }
 
-const hostActionPrefixes = ["minirp://hooks/minirp.app/", "minirp://actions/minirp.app/hooks/"];
+const hostActionPrefix = "minirp://hooks/minirp.app/";
 
 // Start the page transition as soon as its declared row is tapped. A late
 // response belongs only to that page instance, including during a quick back.
@@ -138,9 +140,8 @@ export function PluginSetting({ item, settings }) {
       return <ToolEntry title={title} {...settingIcon(item, preset)} route={item.key} navigate disabled={disabled}
         onClick={() => openPage(item)} />;
     case "link": {
-      const hostActionPrefix = hostActionPrefixes.find((prefix) => item.url?.startsWith(prefix));
-      if (item.plugin === "base" && hostActionPrefix) {
-        const action = item.url.slice(hostActionPrefix.length);
+      if (item.plugin === "base" && item.url?.type === "hook" && item.url.href.startsWith(hostActionPrefix)) {
+        const action = item.url.href.slice(hostActionPrefix.length);
         const open = Object.hasOwn(hostActions || {}, action) ? hostActions[action] : null;
         return open && <ToolEntry title={title} icon={item.icon} route={item.key} navigate disabled={disabled} onClick={() => open(item)} />;
       }
@@ -168,12 +169,10 @@ export function PluginSetting({ item, settings }) {
 }
 
 function settingIcon(item, preset, fallback) {
-  if (item.plugin === "base") return { icon: item.icon || fallback };
-  if (!item.icon) return { icon: fallback };
-  if (typeof item.icon === "string" && /^(?:minirp|minichat):\/\/assets\//.test(item.icon)) {
-    return { iconAsset: assetUrl(item.icon, { preset }, { inline: "1" }) };
+  if (item.icon?.type === "asset") {
+    return { iconAsset: assetUrl(item.icon.href, { preset }, { inline: "1" }) };
   }
-  return { icon: "extension" };
+  return { icon: item.plugin === "base" && typeof item.icon === "string" ? item.icon : fallback };
 }
 
 const pluginScopeModes = ["global", "include", "exclude"];
@@ -230,8 +229,9 @@ function PluginCredential({ plugin, settings: { t, disabled, work } }) {
     event.preventDefault();
     const form = event.currentTarget;
     const { id, resource, method, ...fields } = Object.fromEntries(new FormData(form));
-    const config = { id, resource, method, ...(oauth ? { oauth: fields } : fields) };
     work(async () => {
+      if (oauth) for (const key of ["device", "token", "revoke"]) fields[key] = parseURL(fields[key], "web");
+      const config = { id, resource: parseURL(resource, "web"), method, ...(oauth ? { oauth: fields } : fields) };
       await send("plugin_secret_configure", {
         plugin: plugin.id, packageName: plugin.packageName, signer: plugin.signer, config,
       });
@@ -272,7 +272,7 @@ function PluginDetail({ plugin, workspace, settings, openScope, onRemove }) {
   const scope = plugin.scope || globalScope;
   const includes = scope.presets.includes(workspace.preset);
   const available = plugin.enabled && (scope.mode === "global" || includes === (scope.mode === "include"));
-  const details = [...(plugin.permissions || []), ...(plugin.network || [])];
+  const details = pluginPermissions(plugin);
   const children = plugin.id === "base" ? [] : workspace.pluginSettings.filter((item) => item.plugin === plugin.id);
   return <>
     <PluginIdentity {...{ plugin, t, disabled, work }} />
@@ -357,8 +357,8 @@ export function Plugins({ workspace, locale, t, close }) {
       const response = await upload("/api/import/plugin", files);
       const item = response.item;
       const installed = workspace.plugins.find((plugin) => plugin.id === item.id && plugin.signer === item.signer);
-      const permissions = [...(item.permissions || []), ...(item.network || [])];
-      const existing = new Set([...(installed?.permissions || []), ...(installed?.network || [])]);
+      const permissions = pluginPermissions(item);
+      const existing = new Set(pluginPermissions(installed));
       const added = installed ? permissions.filter((permission) => !existing.has(permission)) : [];
       const permissionList = (entries) => <ul>{entries.map((permission) =>
         <li key={permission}><bdi>{permissionLabel(permission, t)}</bdi></li>)}</ul>;

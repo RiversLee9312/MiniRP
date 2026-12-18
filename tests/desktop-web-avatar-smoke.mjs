@@ -37,7 +37,7 @@ const model = createServer(async (request, response) => {
     let delta = { content: "" };
     if (tools.includes("roomProgress")) {
       delta = codeCall(active, "roomProgress", { percent: 100 }, "avatar-demo-ready");
-    } else if (Object.hasOwn(active, "preset-editing")) {
+    } else if (Object.hasOwn(active, "PresetEditing")) {
       if (latest.role === "tool" && latest.tool_call_id === avatarUpdate) {
         assert.deepEqual(JSON.parse(latest.content), { committed: true });
         delta = { content: "Avatar updated." };
@@ -52,14 +52,14 @@ const model = createServer(async (request, response) => {
           'const container = await api.Storage.getContainer("preset");',
           'const file = await fs.getFile(container, "preset.library");',
           'const url = await fs.open(file, ["read","write"]);',
-          'const db = await api.Library.openDB(url);',
           'try {',
+          '  await using db = await api.Library.transform(url);',
           '  const store = "preset";',
-          '  const read = db.transaction(store); const doc = await read.store.get("root"); await read.done;',
+          '  const doc = await db.get(store, "root");',
           '  doc.appearance.character_avatars.bryn = ' + JSON.stringify(assetUrl(replacement)) + ';',
-          '  const write = db.transaction(store, "readwrite"); await write.store.put(doc, "root"); await write.done;',
+          '  await db.put(store, doc, "root"); await db.finish();',
           '  return {committed: true};',
-          '} finally { await db.close(); await fs.close(url); }',
+          '} finally { await fs.close(url); }',
         ].join("\n");
         delta = { tool_calls: [{ index: 0, id: avatarUpdate, type: "function",
           function: { name: "exec", arguments: JSON.stringify({ code }) } }] };

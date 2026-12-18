@@ -328,14 +328,19 @@ class OpenUiRendererTest {
         compose.waitUntil(15_000) {
             js("document.querySelector('img')?.naturalWidth", cardId = "report-card") == "12"
         }
+        fun assertAssetUrl(request: JSONObject) {
+            val address = request.getJSONObject("url")
+            assertEquals("asset", address.getString("type"))
+            assertEquals(url, address.getString("href"))
+        }
         assertEquals("report-card", loaded.get()!!.getString("block"))
-        assertEquals(url, loaded.get()!!.getString("url"))
+        assertAssetUrl(loaded.get()!!)
         click("Save from card", cardId = "report-card")
         compose.waitUntil(3_000) { request.get()?.optString("block") == "report-card" }
-        assertEquals(url, request.get()!!.getString("url"))
+        assertAssetUrl(request.get()!!)
         compose.onNodeWithText("Save report").performTouchInput { click() }
         compose.waitUntil(3_000) { request.get()?.optString("block") == "report-reply" }
-        assertEquals(url, request.get()!!.getString("url"))
+        assertAssetUrl(request.get()!!)
     }
 
     @Test

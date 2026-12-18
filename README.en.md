@@ -57,7 +57,7 @@ On the desktop you can pass an existing workspace path to keep using its convers
 - **Research.** Characters can ask a search agent to find sources. Expand the tool trace to see which pages it searched or read.
 - **Change the world.** Tell the agent in the world panel, “The port has lost power. Advance to the next shift.” It updates facts and story progress according to the preset rules.
 - **Use interactive interfaces.** Android and desktop WebUI can display OpenUI components directly inside a reply to check state, fill out forms or adjust values.
-- **Try another storyline.** Branch from a message with a snapshot to continue with the world and agent state as they were then. You can stop a reply at any point during generation. On Android and the desktop WebUI, Retry generates another reply from the state before you sent the message. Use the arrows beside the counter to switch between local retries without calling the model again.
+- **Try another storyline.** Branch from a message with a snapshot to continue with the world and agent state as they were then. You can stop a reply at any point during generation. On Android and the desktop WebUI, Retry generates another reply from the state before you sent the message. Use the arrows beside the counter to switch between local retries without calling the model again. An explicit branch gets a localized name based on the current conversation or preset title, such as “Branch of Harbor.” Retry variants share one sidebar entry, and you can still switch between them using the arrows at the original message.
 
 <a id="topic-5"></a>
 
@@ -72,9 +72,9 @@ On the desktop you can pass an existing workspace path to keep using its convers
 
 Agents share `AgentSession` streaming events, tool loops, cancellation, context compaction and memory tools. Expanding or collapsing a trace affects only what is displayed. It does not change reasoning settings in the model request.
 
-ChatAgent, PresetAgent and PluginAgent can activate `container` to run x86-64 Alpine commands and transfer data between Assets and guest files. PresetAgent and PluginAgent within a preset share Asset URLs and a container working directory. Android and Windows x64 bundle the runtime and image. The working directory follows branches and saves. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
+ChatAgent, PresetAgent and PluginAgent can activate `Workspace` to run x86-64 Alpine commands and transfer data between Assets and guest files. PresetAgent and PluginAgent within a preset share Asset URLs and a container working directory. Android and Windows x64 bundle the runtime and image. The working directory follows branches and saves. Prepare the common [agent container image and platform runtimes](docs/i18n/en/project/agent-container.md) before building.
 
-Agents can separately activate `ffprobe` and `ffmpeg` to read media metadata or transcode and trim media. Both Skills run on the host and exchange session Assets directly. [Host media skills](docs/i18n/en/project/agent-container.md#topic-2)
+Agents can separately activate `FFprobe` and `FFmpeg` to read media metadata or transcode and trim media. Both Skills run on the host and exchange session Assets directly. [Host media skills](docs/i18n/en/project/agent-container.md#topic-2)
 
 <a id="topic-6"></a>
 
@@ -152,11 +152,11 @@ For multiple connected devices, list serials with `adb devices` and select the t
 
 Output: `artifacts/MiniRP.apk`. You can also open `apps/android` in Android Studio. Run `eng/build-native.ps1 -Runtime linux-bionic-arm64` first to generate the native library.
 
-Android world and preset conversations open full screen. Conversations support streaming Markdown, collapsible tool traces and attachments, with indented search traces. Long-press a branchable user message to start a conversation from the world and agent state immediately before it was sent. Older messages without snapshots cannot branch. Titles use only the main chat. Tap a title to edit or regenerate it.
+Android world and preset conversations open full screen. Conversations support streaming Markdown, collapsible tool traces and attachments, with indented search traces. Long-press a branchable user message to start a conversation from the world and agent state immediately before it was sent. Older messages without snapshots cannot branch. EnvAgent updates ordinary and ensemble room titles through the world Library. Use Chat settings to edit or regenerate a title. Generation uses the selected title model, or the EnvAgent model if none is selected.
 
 Presets can configure a hidden opening system message for ChatAgent. With an opening configured, the home page shows “New conversation” and ChatAgent generates a welcome after creation. See [set an opening for new conversations](docs/i18n/en/presets/workflows.md#topic-2).
 
-ChatAgent can activate `interactive-ui` to insert streaming interactive interfaces into Markdown. Components include charts, tables, forms, local calculations, filters, images and maps. Try “Make a travel budget calculator with adjustable headcount and days.” The interface is saved with the conversation. Input survives scrolling and expansion during the same app run. See [Android generative UI](docs/i18n/en/android/generated-ui.md).
+ChatAgent can activate `OpenUI` to insert streaming interactive interfaces into Markdown. Components include charts, tables, forms, local calculations, filters, images and maps. Try “Make a travel budget calculator with adjustable headcount and days.” The interface is saved with the conversation. Input survives scrolling and expansion during the same app run. See [Android generative UI](docs/i18n/en/android/generated-ui.md).
 
 On first launch, Android guides you through adding a provider, retrieving its model list and choosing a default. Choose “I don’t understand” to copy a help prompt about model services or search and retrieval. Ask an assistant to find services available in your region, verify subscription and API prices and guide setup using official documentation.
 
@@ -192,7 +192,7 @@ Search and retrieval keys are optional. When the selected service is unconfigure
 
 ## Web search and retrieval
 
-The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `Search` Skill delegates through `search` and `openUrl` to SearchAgent. EnvAgent, PresetAgent and PluginAgent also receive only these two tools, using search and web cache in their respective scopes. With it disabled, ChatAgent uses `search-full` to research independently. EnvAgent can supply additional search guidance for the current world.
+The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `Search` Skill delegates through `search` and `openUrl` to SearchAgent. EnvAgent, PresetAgent and PluginAgent also receive only these two tools, using search and web cache in their respective scopes. With it disabled, ChatAgent uses `SearchFull` to research independently. EnvAgent can supply additional search guidance for the current world.
 
 `realFetch({ url, backend })` uses the same tool interface across strategies:
 
@@ -203,9 +203,9 @@ The preset’s `agentic_search` defaults to on. When enabled, ChatAgent’s `Sea
 
 If the API lacks a reliable completeness field, record `unknown`. Local capture has no body character cap. The original is archived in full and the editable version stored in `page/markdown`. Read long content through DB pagination. Summaries have a separate field. Inaccessible embedded frames are marked so a capture is not incorrectly labeled complete.
 
-Use `api.Library.openDB(await api.Storage.getLibrary("research"))` to locate the current session’s research cache. Read candidates and edit permitted records. SearchAgent submits selected results through `SearchWorkflow`. Branches and archives retain the cache version.
+Use `api.Library.read(await api.Storage.getLibrary("research"))` to locate the current session’s research cache. Read candidates and edit permitted records. SearchAgent submits selected results through `SearchWorkflow`. Branches and archives retain the cache version.
 
-BrowserAgent uses `Browser` to operate and capture the current page. Fetch tasks submit bodies through `BrowserFetchWorkflow`, and results-page tasks submit results through `BrowserSearchWorkflow`. BrowserAgent can also call configured APIs or check caches through `search-full`. The current browser task handles local page operations.
+BrowserAgent uses `Browser` to operate and capture the current page. Fetch tasks submit bodies through `BrowserFetchWorkflow`, and results-page tasks submit results through `BrowserSearchWorkflow`. BrowserAgent can also call configured APIs or check caches through `SearchFull`. The current browser task handles local page operations.
 
 Agents can create and manage session files with `api.ContainerFS` / `api.Assets` and provide Markdown download links in replies. Android OpenUI cards also support Asset images and download links.
 
@@ -219,9 +219,9 @@ Design references: [Playwright MCP](https://playwright.dev/mcp/introduction), [s
 
 ChatAgent, EnvAgent and SearchAgent have separate sessions and SQLite DBs under `conversations/<preset>/<chat>/agents`. PresetAgent’s session and DB under `preset_sessions/<preset>` are shared by conversations in that preset. A temporary BrowserAgent stores its DB in the conversation’s `fetch` directory.
 
-Get the current agent’s memory URL with `api.Storage.getLibrary("memory")`. Open it with `api.Library.openDB(url)` to access `notes`. The `messages` store in `history` is read-only. Prefer `api.Ripgrep.search` to locate records and `api.Ripgrep.replace` to edit writable fields. Committed changes survive cancellation and Code Mode resets.
+Get the current agent’s memory URL with `api.Storage.getLibrary("memory")`. Open it with `api.Library.read(url)` to access `notes`. The `messages` store in `history` is read-only. Prefer `api.Ripgrep.search` to locate records and `api.Ripgrep.replace` to edit writable fields. Committed changes survive cancellation and Code Mode resets.
 
-All agents are prompted to save useful information proactively and update stale notes. Use `api.Library.openDB(await api.Storage.getLibrary("history"))` to search and page through original messages in the agent’s session independently of the model context. Compaction updates a rolling summary of tasks, facts, references and DB keys. An applied background checkpoint replaces all history it covered and keeps messages added afterward. Foreground compaction keeps pending input. Applying a summary archives the replaced history and the previous checkpoint. World progress and search caches are isolated by chat and restored to the corresponding versions when branching.
+All agents are prompted to save useful information proactively and update stale notes. Use `api.Library.read(await api.Storage.getLibrary("history"))` to search and page through original messages in the agent’s session independently of the model context. Compaction updates a rolling summary of tasks, facts, references and DB keys. An applied background checkpoint replaces all history it covered and keeps messages added afterward. Foreground compaction keeps pending input. Applying a summary archives the replaced history and the previous checkpoint. World progress and search caches are isolated by chat and restored to the corresponding versions when branching.
 
 All agents construct requests, estimate input and apply compaction through the same session path. Estimates use the instructions, messages, attachments and tool definitions the protocol will actually send. When a provider reports input token usage, later requests reuse the matching baseline and estimate only new content. Compaction, history rewrites and model changes invalidate the old baseline. PresetAgent reads current configuration using `api.Storage.getContainer("preset")` → `preset.library`. Preset snapshots remain in preset storage.
 
@@ -235,7 +235,7 @@ Conversations in the old Python format are imported automatically. Originals are
 
 ### Export and import
 
-- Select the picture next to the chat title to choose an image or restore the default. Each regular chat and each group chat in an ensemble room has its own picture. Like character pictures, default chat pictures show the first character of the name.
+- Open Chat settings in the upper-right More options menu to choose a picture or restore the default. Each regular chat and each group chat in an ensemble room has its own picture. The sidebar chat list displays the title and other list information. Pictures remain available in messages and other relevant views.
 - In ensemble rooms on Android and desktop WebUI, use bubbles to preview other group chats where you are present. Turn off Copilot to reply directly. On Android, turn on the overlay and allow MiniRP to display over other apps to keep using the same floating controls in the background. You’ll see all group chats where you’re present, or just Copilot when it’s enabled. New message notifications have a separate switch and require notification permission.
 - In Professional mode, select ⓘ next to Branch for Reply details or open Conversation details at the top right. Token usage adds up across model requests. Cached input and reasoning are already included in input and output respectively. The context window shows the most recent request’s input, with estimates marked.
 - In an ordinary or ensemble Android chat, use More options to export a JSONL transcript. The download button on world, preset and plugin subagent transcript pages also exports. Plugin subagent export uses the selected run. If a reply or tool in the transcript is still running, wait for it or stop it before exporting. On desktop run `/export-transcript 文件名.jsonl` in the current conversation or panel.
@@ -251,7 +251,7 @@ Import preserves original UUIDs and plugin signatures. Conflicting contents with
 
 ## Plugins
 
-Android and desktop use the same signed `.plugin` package format. Each plugin reuses its own V8 isolate. Manifests declare Actions, Assets, Skills, attachments and settings. Actions deliver events via URLs. Assets are read as WHATWG byte streams. Cross-package access checks visibility and signing certificates. The built-in `base` plugin provides app settings, preset creation guidance, open-source licenses and resource viewing and editing tools. Agents receive attachments and tool resources as Asset URLs and can activate `assets` to inspect them.
+Android and desktop use the same signed `.plugin` package format. Each plugin reuses its own V8 isolate. Manifests declare Actions, Assets, Skills, attachments and settings. Actions deliver events via URLs. Assets are read as WHATWG byte streams. Cross-package access checks visibility and signing certificates. The built-in `base` plugin provides app settings, preset creation guidance, open-source licenses and resource viewing and editing tools. Agents receive attachments and tool resources as Asset URLs. `Assets` is active by default for eligible agents.
 
 [Develop, sign and install](docs/i18n/en/plugins/getting-started.md) · [Full API reference](docs/i18n/en/plugins/README.md) · [Plugin SDK](sdk/javascript/) · [Example plugins](examples/stream-assets/plugin/) · [MIT license](LICENSE)
 

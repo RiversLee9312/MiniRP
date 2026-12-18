@@ -1,5 +1,7 @@
 package com.minirp.app.core
 
+import com.minirp.app.data.AssetUrl
+
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -19,7 +21,7 @@ internal class CoreAssetTransfers(
         attachment: JSONObject? = null,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            val request = JSONObject().put("op", "asset_open").put("url", url)
+            val request = JSONObject().put("op", "asset_open").put("url", requireNotNull(AssetUrl.parse(url)).toJson())
                 .put("agent", agent).put("attachment", attachment)
             val output = ByteArrayOutputStream()
             copyAsset(request, limit.toLong(), output)
@@ -28,7 +30,8 @@ internal class CoreAssetTransfers(
 
     internal suspend fun savePresetBackground(preset: String, url: String, frame: String, destination: File): String =
         withContext(Dispatchers.IO) {
-            val request = JSONObject().put("op", "preset_background_open").put("preset", preset).put("url", url)
+            val request = JSONObject().put("op", "preset_background_open").put("preset", preset)
+                .put("url", requireNotNull(AssetUrl.parse(url)).toJson())
                 .put("frame", frame)
             destination.outputStream().buffered().use { copyAsset(request, 128L * 1024 * 1024, it) }
         }
@@ -36,14 +39,14 @@ internal class CoreAssetTransfers(
     internal suspend fun readPresetAvatar(preset: String, participant: String, url: String): ByteArray =
         withContext(Dispatchers.IO) {
             val request = JSONObject().put("op", "preset_avatar_open").put("preset", preset)
-                .put("participant", participant).put("url", url)
+                .put("participant", participant).put("url", requireNotNull(AssetUrl.parse(url)).toJson())
             readAvatar(request)
         }
 
     internal suspend fun readChatAvatar(preset: String, room: String, scene: String, url: String): ByteArray =
         withContext(Dispatchers.IO) {
             readAvatar(JSONObject().put("op", "chat_avatar_open").put("preset", preset).put("chat", room)
-                .put("conversation", scene.takeIf(String::isNotEmpty)).put("url", url))
+                .put("conversation", scene.takeIf(String::isNotEmpty)).put("url", requireNotNull(AssetUrl.parse(url)).toJson()))
         }
 
     private suspend fun readAvatar(request: JSONObject): ByteArray {

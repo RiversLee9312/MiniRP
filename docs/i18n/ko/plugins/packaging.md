@@ -46,7 +46,9 @@
 
 ## 디버깅 및 배포
 
-PluginAgent가 `plugin-dev`를 활성화하면 `await (await api.Skills.open("plugin-dev")).pluginDebug({})`로 초안에 서명하고 검증한 뒤 로드합니다. 내부 핸들러를 테스트하려면 초안에 선언된 Hook URL을 `handler`로 지정하고, 필요한 필드를 `event`로 전달합니다. 이벤트 기본값은 `actions.invoke`이며 `result`는 직접 호출의 결과입니다. 서비스 API를 검증하려면 허용된 플러그인에서 Stub을 호출하거나 역할이 맞는 Agent에서 Skill을 활성화하고 Code Mode로 호출합니다. [처음으로 초안 인수하기](getting-started.md#topic-2)를 참고하세요.
+PluginAgent가 `PluginDev`를 활성화하면 `await (await api.Skills.open("PluginDev")).pluginDebug({})`로 초안에 서명하고 검증한 뒤 로드합니다. 내부 핸들러를 테스트하려면 초안에 선언된 Hook URL을 `handler`로 지정하고, 필요한 필드를 `event`로 전달합니다. 이벤트 기본값은 `actions.invoke`이며 `result`는 직접 호출의 결과입니다. 서비스 API를 검증하려면 허용된 플러그인에서 Stub을 호출하거나 역할이 맞는 Agent에서 Skill을 활성화하고 Code Mode로 호출합니다. [처음으로 초안 인수하기](getting-started.md#topic-2)를 참고하세요.
+
+디버그 호출의 선택적 `handler`에는 같은 패키지에서 선언한 핸들러의 HookURL을 전달합니다. `parseURL("minirp://hooks/<owner>/<handler>", "hook")`에 실제 패키지 이름과 핸들러 ID를 넣거나 이미 얻은 해당 HookURL 객체를 사용합니다. 호스트는 디버그 이벤트의 `event.url`을 HookURL 객체로 채웁니다.
 
 일반 초안 디버깅은 `preset` 및 현재 호출의 `session`를 제공합니다. 격리된 설정, DB, 프로젝트 리소스 및 Actions에 접근할 수 있습니다. `chat` 또는 `room` 상태를 사용하는 카드는 한 번의 `api.OpenUI.preview` 호출에서 `handler`로 초기 데이터를 작성한 뒤 렌더링할 수 있습니다. 실제 네트워크, 파일 선택기, 모델, Harness 또는 다른 플러그인이 필요한 부분은 설치 후 해당 진입점에서 검증하세요.
 

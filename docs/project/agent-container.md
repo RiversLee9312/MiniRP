@@ -6,13 +6,11 @@
 
 Android、Windows 和 Linux 共用同一份 x86-64 Alpine 镜像，各自使用本机的无界面 QEMU。ChatAgent、PresetAgent 和 PluginAgent 可以激活 `Workspace`。PresetAgent 和所属 PluginAgent 共享预设的工作目录和已授权的 Asset。声明 `workspace.execute` 的插件可通过 `api.Storage.getContainer("workspace")` 取得当前 Linux 工作容器的 ContainerURL。宿主的 FFmpeg 和 cURL 无需启动虚拟机，通常更快，FFmpeg 也有机会使用硬件加速。
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` 在 `/workspace` 执行 Bash，返回退出码和合并输出。同步调用向 Code Mode 返回最多 1 MiB 的 UTF-8 文本。截断时返回 `outputTruncated` 和 `outputBytes`。异步 Shell 返回 `dbKey` 和输出 `assetUrl`。在同一会话中，从 Workspace 服务 Stub 读取 `shellJobs` 字段。用 `stateFlow` 收集作业快照，或用 `current()` 查看最近状态，再按 `dbKey` 找到结果。关闭读取器后任务继续运行。
-- 需要跨回合接收 Shell 结果时，用 `await api.Hooks.watch(workspace.shellJobs)` 订阅。终态通知进入当前会话的 Inbox，包含作业的 `dbKey`。
-  通过 `api.Hooks.watch({key})` 订阅下一轮模型调用前的更新，用 `api.Library.openDB(await api.Storage.getLibrary("memory"))` 读取 `running`、`failed` 或 `success`。非零退出码、超时、输出达到 128 MiB 上限以及执行中断都会标记为 `failed`，可读取已捕获的输出。
+`Workspace.shell(input)` 在本次执行等待结果。用 `Workspace.startShell(input)` 启动后台任务并取得 `id`。通过 `watchShell({id})` 观察状态，或用 `waitShell({id})` 在本次执行中等待终态。Agent 可用 `Communications.subscribeFlow({flow})` 将作业 Flow 加入会话 Inbox。退出读取只释放读者，取消作业须用 `cancelShell({id})`。输出的 AssetURL 仍受资源授权限制。
 
 `shell`、`Curl`、`FFmpeg` 和 `FFprobe` 的 `seconds` 参数用于设置可选的执行期限，留空时运行到完成或取消。
 - 镜像内含 Alpine 的 `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd` 和 GNU diffutils。三端提供相同的用户态网络和工具参数。
-- 会话文件与 Linux 工作区之间的复制 (`assets`, `container`).
+- 会话文件与 Linux 工作区之间的复制 (`Assets`, `container`).
 
 ```js
 const root = await api.Storage.getContainer("workspace");
@@ -34,7 +32,7 @@ try {
 
 ```ts
 await api.FFmpeg.run({args, readAssets, writeAssets})
-await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
 宿主提供 FFmpeg 运行时时，ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent 和插件创建的 TemporaryAgent 均可激活这两个技能。TemporaryAgent 可通过标准输出在本会话内生成临时 Asset。

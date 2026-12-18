@@ -1,8 +1,12 @@
 # Library와 컨테이너 파일
 
-Library마다 SQLite 파일이 하나씩 있습니다. 서명 패키지의 문서와 템플릿에는 `application/vnd.sqlite3`를 사용합니다. 플러그인은 읽기 권한이 있는 AssetURL을 `api.Library.openDB(url)`에 전달해 읽기 전용 스냅샷을 열 수 있습니다. 패키지 템플릿은 `template` 저장소의 `root` 레코드에 있습니다. 읽은 뒤 `await db.close()`를 호출합니다. 버전 업그레이드와 쓰기 트랜잭션에는 쓰기 가능한 파일 핸들이 필요합니다.
+`api.Storage.listLibraries()`로 사용할 수 있는 라이브러리와 매개변수형 질의를 확인합니다. 해당 `kind`와 `scope`를 `getLibrary`에 전달해 AssetURL을 얻습니다. 공급자가 감시를 지원하면 `Library.watch(url)`로 확정된 변경을 받고 `read`로 다시 읽습니다. 복원 가능한 Flow는 `Communications.subscribeFlow({flow})`로 Inbox에 전달할 수 있습니다.
 
-다음 예는 플러그인의 비공개 디렉터리에 레코드 하나를 저장합니다. 오브젝트 저장소와 인덱스는 `upgrade`로 버전을 올릴 때만 추가하거나 삭제할 수 있습니다. `db.transaction`은 트랜잭션을 동기적으로 반환합니다. 작업 후 `tx.done`을 기다려 자동 커밋을 확인하고 명시적으로 롤백하려면 `tx.abort()`를 호출합니다.
+Library 범위는 `await using`으로 관리합니다. 읽기는 `api.Library.read(url)`, 편집은 `api.Library.transform(url)`을 사용합니다. 편집 내용을 저장하려면 `await db.finish()`를 호출합니다. 확정하지 않고 범위를 벗어나면 편집 내용이 취소됩니다. URL은 `api.Storage.getLibrary(kind, scope)` 또는 문서 참조에서 얻습니다. 호스트는 사용할 때마다 권한을 다시 확인합니다.
+
+매뉴얼의 `index` 스토어에 있는 `root` 레코드에는 각 주제의 `key`, `title`, `sections`, `assetUrl: AssetURL`이 있습니다. `topics` 스토어는 주제를 텍스트 키로 식별하며 `text`와 `assetUrl: AssetURL`을 담습니다.
+
+`getLibrary("catalog")`로 얻는 공개 지식 카탈로그의 `entries` 스토어는 AssetURL 객체를 키로 사용합니다. 각 레코드에는 `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description`, `writable`이 있습니다. 허용된 콘텐츠를 읽거나 검색하거나 편집하려면 항목의 `assetUrl` 객체를 직접 전달하세요. `library` 필드는 항목이 속한 Library의 인덱스 Asset을 가리킵니다.
 
 ```ts
 async function remember(api: MiniRPApi) {
@@ -10,20 +14,15 @@ async function remember(api: MiniRPApi) {
     const file = await api.ContainerFS.getFile(root, "notes.library", { create: true })
     const asset = await api.ContainerFS.open(file, ["read", "write"])
     try {
-        const db = await api.Library.openDB(asset, 1, {
-            async upgrade(tx) {
-                const store = await tx.createObjectStore("notes", { keyPath: "id" })
-                await store.createIndex("title", "title", { unique: true })
-            }
-        })
-        try {
-            const tx = db.transaction("notes", "readwrite")
-            const notes = tx.store
-            await notes.put({ id: "today", title: "밤하늘", body: "첫 번째 별" })
-            const results = await notes.search("첫 번째")
-            await tx.done
-            return results
-        } finally { await db.close() }
+        await using edit = await api.Library.transform(asset)
+        if (edit.version === 0) {
+            const schema = await edit.upgrade(1)
+            await schema.createStore("notes", { keyPath: "id" })
+            await schema.createIndex("notes", "title", "title", { unique: true })
+        }
+        const notes = edit.store("notes")
+        await notes.put({ id: "today", title: "Night sky", body: "The first star" })
+        await edit.finish()
     } finally { await api.ContainerFS.close(asset) }
 }
 ```
@@ -34,7 +33,27 @@ async function remember(api: MiniRPApi) {
 - `api.Assets.open`은 바이트 스트림을 제공합니다. `api.Assets.write`는 Blob, ArrayBuffer, Uint8Array 또는 바이트 스트림을 받아 완료 시 파일을 원자적으로 교체합니다. 데이터베이스가 열린 동안 파일에 직접 쓰지 마세요.
 - 다른 플러그인에 리소스를 공유하려면 `api.Assets.grant(asset, packageName, ["read"])`에서 반환된 URL을 사용합니다. 권한은 발급 시 해당 프리셋에서만 유효합니다. 호스트는 접근할 때마다 원래 소유자, 중간 재위임자, 수신자의 서명 식별 정보, 활성 상태, 프리셋 범위를 확인합니다. 재위임하려면 `ownership`과 위임할 모든 권한을 보유해야 합니다. 권한을 철회하면 이후 재위임된 권한도 철회됩니다. 수신자에게 알리기 전에 쓰기 핸들을 닫으세요.
 - `store.iterate(range, direction)`은 비동기 반복자를 반환합니다. 인덱스는 `unique`와 `multiEntry`를 지원합니다. 문자열 필드는 자동으로 FTS5에 인덱싱하며 3자 미만인 쿼리는 짧은 문자열 일치를 사용합니다. 벡터 인덱스에 `dimensions`를 명시하고 `index.nearest(vector, limit)`로 정확한 코사인 유사도 검색을 실행합니다.
+- `LibraryKey`는 문자열, 숫자, 표준 `TypedURL<URLType>` 객체와 `["entry", assetUrl]`처럼 이 값들이 포함된 복합 배열 키를 지원합니다. 읽기, 쓰기, 범위 경계(`only`, `lower`, `upper`), 커서는 같은 키 유형을 사용합니다. URL 키는 객체로 전달하고 커서에서 받은 `key`와 `primaryKey`를 이후 조회에 재사용할 수 있습니다. 개별 Library는 키 유형을 제한할 수 있습니다.
 - 하나의 읽기/쓰기 트랜잭션에서 행을 삭제하려면 `for await (const row of store.iterate()) await store.delete(row.primaryKey)`를 사용하세요. 인덱스 커서는 인덱스 키와 기본 키를 함께 사용해 이어서 읽으므로 현재 행을 삭제해도 다음 행을 건너뛰지 않습니다. 인덱스 키를 변경해 행을 아직 읽지 않은 범위로 옮기면 다시 나타날 수 있습니다.
+
+## 확정된 변경 구독
+
+접근이 허용된 `memory`와 현재 세션의 `history`에서는 변경 사항과 해당 Inbox 알림이 한 트랜잭션에 저장됩니다. 알림으로 에이전트를 깨울 수 있으며 같은 세션을 다시 열면 전달이 이어집니다.
+
+```js
+const url = await api.Storage.getLibrary("memory")
+return await api.Communications.subscribeFlow({flow: api.Library.watch(url)})
+```
+
+Inbox 알림과 `api.Communications.inboxStatus()`의 구독 항목은 Library 소스를 `{type:"library", url:AssetURL}`로 표시합니다. `source.type === "library"`이면 `source.url`을 `api.Library.read`에 바로 전달합니다.
+
+이전 기록을 가져올 때 과거 알림은 전송되지 않습니다. 기록 알림으로 생성된 에이전트 응답은 기록에서 읽거나 실시간 Flow로 관찰할 수 있습니다. 같은 기록 구독에는 응답 알림을 다시 보내지 않아 반복해서 깨우는 일을 막습니다.
+
+`world`와 `facts`, 방 범위의 `research`는 현재 접근 권한이 있는 방을 관찰합니다. 프리셋 범위의 `research`와 `knowledge`는 현재 접근 권한이 있는 프리셋 리소스를 관찰합니다. 같은 세션을 다시 열면 구독이 복원되고 관련 변경이 확정된 뒤 `invalidate`를 보냅니다. 아직 캐시에 저장되지 않은 조사 초안은 알림을 생성하지 않습니다. 각 방 또는 프리셋 관찰 소스에는 변경 리비전 최근 64개가 보관됩니다. 알림을 받으면 `await using`과 `Library.read`로 현재 레코드를 읽습니다.
+
+`chats` Library도 `Library.watch(url)`의 영속 구독을 지원합니다. 디렉터리 및 관리 뷰는 호출자가 볼 수 있는 채팅 목록과 멤버십의 변경을 관찰합니다. `history` 뷰는 특정 Chat UUID의 허용된 기록도 관찰합니다. `current:true`를 사용해도 반환된 URL은 그때 선택한 Chat으로 고정됩니다. `query`, `before`, `limit`은 읽기에만 영향을 줍니다. 알림은 허용된 프로젝션의 확정 리비전을 전달하므로 다른 사람의 비공개 채팅과 참여 전 읽을 수 없던 메시지는 보호됩니다. 권한, 멤버십 또는 허용된 역할을 잃으면 구독이 무효가 됩니다. 다시 참여한 뒤에는 새로 구독해야 합니다. 권한이 유지된 구독은 같은 세션을 다시 열 때 리비전을 따라잡습니다. 분기는 관찰 등록을 상속하지 않습니다.
+
+다른 프로젝션은 `Storage.listLibraries()`의 `watch` 모드와 공급자 기능, 현재 권한을 확인하세요. Inbox 구독은 복원 가능한 소스만 지원합니다.
 
 ## 텍스트 임베딩과 벡터 인덱스
 
@@ -42,18 +61,17 @@ async function remember(api: MiniRPApi) {
 
 ```ts
 const vector = await api.Library.embed("항구의 조수")
-const tx = db.transaction("notes", "readonly")
-const results = await tx.store.index("similarity").nearest(vector, 5)
-await tx.done
+await using db = await api.Library.read(asset)
+return await db.store("notes").index("similarity").nearest(vector, 5)
 ```
 
-업그레이드 트랜잭션에서 `store.createIndex("similarity", "vector", {dimensions: vector.length})`로 인덱스를 만들고 각 레코드에 `vector` 필드를 씁니다. 임베딩 네트워크 요청은 트랜잭션 밖에서 기다립니다. 임베딩 모델을 변경하면 기존 레코드의 벡터를 다시 생성한 뒤 같은 모델로 검색합니다.
+업그레이드 트랜잭션에서 `schema.createIndex("notes", "similarity", "vector", {dimensions: vector.length})`로 인덱스를 만들고 각 레코드에 `vector` 필드를 씁니다. 임베딩 네트워크 요청은 트랜잭션 밖에서 기다립니다. 임베딩 모델을 변경하면 기존 레코드의 벡터를 다시 생성한 뒤 같은 모델로 검색합니다.
 
 ## Linux 작업 컨테이너
 
 `workspace.execute`를 선언한 서명 플러그인은 작업 컨테이너가 있는 Agent가 Action을 호출하는 동안 해당 컨테이너에 접근할 수 있습니다. 이 권한은 Linux 작업 디렉터리 전체와 명령 실행을 포함합니다. 신뢰할 수 있는 플러그인에만 부여하세요. 미리 보기, 일반 백그라운드 알림, 작업 컨테이너가 없는 세션에서는 명령을 실행할 수 없습니다. 플러그인 비공개 저장소의 ContainerURL로도 실행할 수 없습니다.
 
-비동기 Shell 호출은 `dbKey`와 출력 `assetUrl`을 반환합니다. 같은 세션에서 Workspace Stub의 `shellJobs`를 읽으세요. `stateFlow`로 상태를 수집하거나 `current()`로 최신 상태를 읽은 다음 `dbKey`로 필터링합니다. 수집을 종료해도 작업은 계속됩니다.
+`Workspace.shell(input)`은 현재 실행에서 결과를 기다립니다. 백그라운드 작업은 `Workspace.startShell(input)`으로 시작하고 반환된 `id`를 `watchShell({id})` 또는 `waitShell({id})`에 전달합니다. 에이전트는 `Communications.subscribeFlow({flow})`로 세션 Inbox에 Flow를 구독할 수 있습니다. 수집을 끝내면 리더가 해제됩니다. 작업 취소는 `cancelShell({id})`를 사용합니다. 출력 AssetURL에는 리소스 권한이 적용됩니다.
 
 ```ts
 const result = await api.Workspace.shell({ command: "printf ready > status", seconds: 10 })

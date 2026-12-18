@@ -1,8 +1,10 @@
-import type { MiniRPApi } from "../../../sdk/javascript/index.js"
+import type { HookField, MiniRPApi } from "../../../sdk/javascript/index.js"
 
 interface Status {
     /** Report a verified change in the station status. */
     report(input: {line: string}): Promise<{key: string, revision: number, value: {line: string}}>
+    /** The station's verified status changed. Read the state Library for its value. */
+    readonly onStatusChanged: HookField<{revision: number}>
 }
 interface Notifications {
     /** Give the current regular conversation's ChatAgent a verified update as a system message. */
@@ -24,20 +26,20 @@ globalThis.services = {
             const line = input.line.trim();
             if (line.length < 1 || line.length > statusLimit) throw new Error(validationMessage(api.environment.locale));
             const url = await api.Storage.getLibrary("state", "room");
-            try {
-                const db = await api.Library.openDB(url);
-                try {
-                    const tx = db.transaction("state", "readwrite");
-                    const store = tx.objectStore<{ revision:number; value:{ line:string } }>("state");
-                    const current = await store.get("station");
-                    await store.put({ revision: current!.revision, value: { line } }, "station");
-                    await tx.done;
-                    const read = db.transaction("state");
-                    const result = await read.objectStore("state").get("station");
-                    await read.done;
-                    return result;
-                } finally { await db.close(); }
-            } finally { await api.ContainerFS.close(url); }
+            let previous: number;
+            {
+                await using edit = await api.Library.transform(url);
+                const store = edit.store<{ revision:number; value:{ line:string } }>("state");
+                const current = (await store.get("station"))!;
+                previous = current.revision;
+                await store.put({ revision: previous, value: { line } }, "station");
+                await edit.finish();
+            }
+            await using view = await api.Library.read(url);
+            const saved = (await view.get<{revision: number}>("state", "station"))!;
+            if (saved.revision !== previous)
+                await api.Hooks.source<Status>({type: "action", href: "minirp://actions/example.minichat.roomstatus/status"}).onStatusChanged.emit({revision: saved.revision});
+            return saved;
         },
     },
     notifications: {

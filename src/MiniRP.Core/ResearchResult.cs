@@ -1,12 +1,13 @@
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core;
 
 internal sealed record SourceQuery(string Query);
-internal sealed record SourceLocation(string Url);
-internal sealed record SearchHit(string? Title, string? Url, string? Snippet, string? Date, AssetURL? AssetUrl);
+internal sealed record SourceLocation(WebURL Url);
+internal sealed record SearchHit(string? Title, WebURL? Url, string? Snippet, string? Date, AssetURL? AssetUrl);
 internal sealed record SourceResults(SearchHit[] Results);
-internal sealed record SourcePage(string? Title, string Url, string Content, string? Date, AssetURL? AssetUrl);
+internal sealed record SourcePage(string? Title, WebURL Url, string Content, string? Date, AssetURL? AssetUrl);
 
 [Skill("Search", "Find and read online sources when useful.", SkillAccess.Private, "chat", "copilot")]
 internal interface ISearch
@@ -38,20 +39,22 @@ internal sealed class DelegatedSearch(SearchAgent search, AgentSession session) 
         var response = await search.Run("search", input.Query, token, session);
         if (response is not JsonObject result || result.ContainsKey("error") || result["results"] is not JsonArray hits)
             throw new InvalidDataException("Research returned no usable results.");
-        return new(hits.OfType<JsonObject>().Select(hit => new SearchHit(Field(hit, "title"), Field(hit, "url"),
+        return new(hits.OfType<JsonObject>().Select(hit => new SearchHit(Field(hit, "title"),
+            WebUrl.Parse(hit.GetString("url")) is { } address ? new WebURL(address.Href) : null,
             Field(hit, "snippet"), Field(hit, "date"), Grant(hit))).ToArray());
     }
 
     public async Task<SourcePage> OpenUrl(SourceLocation input, CancellationToken token)
     {
-        var response = await search.Run("page", input.Url, token, session);
+        var response = await search.Run("page", input.Url.Value, token, session);
         if (response is not JsonObject result || result.ContainsKey("error"))
             throw new InvalidDataException("Research returned no usable results.");
         var page = result.DeepClone().AsObject();
-        WebPageMarkdown.Normalize(page, input.Url);
+        WebPageMarkdown.Normalize(page, input.Url.Value);
         if (string.IsNullOrWhiteSpace(page.GetString("content")))
             throw new InvalidDataException("The page has no readable Markdown content.");
-        return new(Field(page, "title"), page.GetString("url", input.Url), page.GetString("content"),
+        return new(Field(page, "title"), WebUrl.Parse(page.GetString("url")) is { } address ? new(address.Href) : input.Url,
+            page.GetString("content"),
             Field(page, "date"), Grant(page));
     }
 }

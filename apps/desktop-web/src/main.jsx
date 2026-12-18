@@ -229,7 +229,7 @@ function Workspace({ workspace, connected, addHistory, preferences, settings, se
         link.href = assetUrl(action.url, scope, { mode: "display", block: block.id });
         link.download = "";
         link.click();
-      } else if ((action.url?.startsWith("minirp://hooks/") || action.url?.startsWith("minirp://actions/"))) run(() => send("interaction_open", { url: action.url }));
+      }
       return;
     }
     if (block.open_ui_host_action === "preset-home") {

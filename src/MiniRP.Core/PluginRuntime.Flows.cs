@@ -30,29 +30,40 @@ internal sealed partial class PluginRuntime
         }
     }
 
+    private FlowSession.Binding PluginShellFlow(Invocation invocation, string id)
+    {
+        RequireInvocation(invocation);
+        RequireHostSkill(invocation.Package, "workspace.watchShell", invocation.SkillSource);
+        var binding = ActiveWorkspace(invocation)?.WatchShell(id) ??
+            throw new UnauthorizedAccessException("This Shell job is unavailable.");
+        return binding with
+        {
+            Authorize = asset => { RequireInvocation(invocation); binding.Authorize(asset); },
+            Admit = mode => { RequireInvocation(invocation); binding.Admit?.Invoke(mode); }
+        };
+    }
+
     private FlowSession.Binding PluginFlow(Invocation invocation, string url)
     {
         var preset = invocation.Environment.GetString("preset");
-        var workspace = ActiveWorkspace(invocation);
-        var nativeSkill = url.StartsWith(AgentRun.HookPrefix, StringComparison.Ordinal)
-            ? HostCatalog(invocation.Package, invocation.SkillSource, workspace).FirstOrDefault(entry =>
-                NativeContracts.ContainsKey(entry.Value.GetString("name")) &&
-                VisibleHostHooks(entry.Key, entry.Value, invocation.Package, workspace).Any(hook => hook.GetString("url") == url)).Key
-            : null;
-        if (nativeSkill is not null)
-        {
-            RequireInvocation(invocation);
-            if (preview) throw new UnauthorizedAccessException("Flow unavailable in previews.");
-            var binding = nativeSkill switch
+        if (url.StartsWith("minirp://assets/", StringComparison.Ordinal))
+            return BindAssetFlow(url, preset, () =>
             {
-                "harness" => OpenCommandStatus(invocation.Package, preset,
-                    () => WorkspaceQueueBlocked?.Invoke(invocation.Environment) == true),
-                "workspace" when workspace is not null => workspace.OpenShellJobs(),
-                _ => throw new UnauthorizedAccessException("This native Skill has no Hook binding in the current invocation.")
-            };
-            return binding with { Authorize = asset => { RequireInvocation(invocation); binding.Authorize(asset); } };
-        }
+                RequireInvocation(invocation);
+                RequireHostSkill(invocation.Package, "assets.watch", invocation.SkillSource);
+                return assets.ResolveAssetDeclaration(url, invocation.Package, preset);
+            }, durable: false);
         var address = PluginActions.Parse(url);
+        if (!preview && address.Package == AppActions && ExportsLifecycle(address.Url))
+        {
+            void Authorize()
+            {
+                RequireInvocation(invocation);
+                RequireHostHook(invocation.Package, "hooks", address.Url);
+            }
+            Authorize();
+            return new(Topic(invocation.Package, preset, address.Url), _ => Authorize(), _ => Authorize());
+        }
         var owner = catalog.Current.FirstOrDefault(p => p.PackageName == address.Package);
         if (preview || owner is null || PluginSkillExports.Hook(owner, address) is not { } skill ||
             !PluginRpc.AllowsPlugin(skill.GetObject("access"), invocation.Package, owner))
@@ -66,6 +77,14 @@ internal sealed partial class PluginRuntime
         });
     }
 
+    private FlowSession.Binding PluginLibraryFlow(Invocation invocation, string url) =>
+        BindAssetFlow(url, invocation.Environment.GetString("preset"), () =>
+        {
+            RequireInvocation(invocation);
+            RequireHostSkill(invocation.Package, "Library.watch", invocation.SkillSource);
+            return assets.ResolveAssetDeclaration(url, invocation.Package, invocation.Environment.GetString("preset"));
+        }, durable: false, library: true);
+
     private FlowSession.Binding AgentFlow(PluginPackage owner, string preset, string agent, string serviceUrl, string url,
         AgentAssets? assets)
     {
@@ -77,27 +96,30 @@ internal sealed partial class PluginRuntime
             RequireScope(owner, preset);
             if (!PluginRpc.AllowsAgent(skill.GetObject("access"), agent, owner, HarnessExecution.AgentGroup))
                 throw new UnauthorizedAccessException("Flow unavailable.");
-            if (asset is not null && assets?.Watch(AssetUrl(owner, asset.Id)) is null)
+            if (asset is not null && assets?.CanObserve(AssetUrl(owner, asset.Id)) != true)
                 throw new UnauthorizedAccessException("This flow requires a readable Asset.");
-        });
+        }, Durable: FlowOrigin.For(owner, PluginActions.Parse(url)));
     }
 
     private int PublishHook(PluginPackage owner, PluginActions.Address address, JsonObject environment,
-        JsonObject payload, PluginAsset? asset = null)
+        JsonObject payload, PluginAsset? asset = null, string? revision = null)
     {
         var preset = environment.GetString("preset");
         var depth = environment.GetInt32("_hook_depth");
         if (depth >= 8) throw new InvalidOperationException("Too many nested Hook notifications.");
-        try { agentHooks.Publish(owner, address, preset, payload); }
-        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+        var skill = PluginSkillExports.Hook(owner, address);
+        if (FlowOrigin.For(owner, address) is { } origin)
         {
-            Fault(owner.Id, "The Agent notification could not be saved.");
+            try { agentHooks.Publish(owner, address, preset, payload, origin, revision); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                Fault(owner.Id, "The Agent notification could not be saved.");
+            }
         }
 
-        var skill = PluginSkillExports.Hook(owner, address);
         var count = 0;
         var data = payload.ContainsKey("data") ? payload["data"] : payload;
-        if (skill is not null) Topic(owner, preset, address.Url).Emit(data, asset);
+        if (skill is not null) Topic(owner, preset, address.Url).Emit(data, asset, revision);
         foreach (var target in catalog.Current)
         {
             if (!Available(target, preset) ||

@@ -38,7 +38,7 @@ internal sealed partial class PluginRuntime
         {
             foreach (var role in AgentTemplate.Roles)
             {
-                var url = templates.GetString(role, AgentTemplate.BaseUrl(role));
+                var url = PresetLibrary.AssetReference(templates, role, AgentTemplate.BaseUrl(role));
                 if (url == AgentTemplate.BaseUrl(role)) continue;
                 if (url.StartsWith(localPrefix, StringComparison.Ordinal) &&
                     config.GetObject("agentTemplateAssets")[url] is JsonObject local)
@@ -49,7 +49,7 @@ internal sealed partial class PluginRuntime
                     !(published ??= TemplateUrls(preset).ToHashSet(StringComparer.Ordinal)).Contains(url))
                     return true;
             }
-            var background = config.GetObject("appearance").GetString("background_url");
+            var background = PresetLibrary.AssetReference(config.GetObject("appearance"), "background_url");
             if (background.Length > 0) RequirePresetBackground(background, preset);
             return false;
         }
@@ -127,5 +127,5 @@ internal sealed partial class PluginRuntime
     private static bool IsLocalDraft(PluginPackage package) => IsLocalDraft(package.Id, package.PackageName);
 
     private static bool IsLocalDraft(string id, string name) => id.StartsWith("draft-", StringComparison.Ordinal) &&
-        (name == "local.minirp.p" + id[6..] || name == "local.minichat.p" + id[6..]);
+        (name == PluginDevelopmentProject.DraftPackageName(id[6..]) || name == PluginDevelopmentProject.DraftPackageName(id[6..], legacy: true));
 }

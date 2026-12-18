@@ -80,6 +80,7 @@ internal sealed partial class PluginRuntime
     {
         lock (PackageGate)
         {
+            RequireScope(package, environment.GetString("preset"));
             var path = ScopedDatabase("structured", package.StorageKey, environment, scope);
             var entries = package.Manifest.GetArray("stateEntries").OfType<JsonObject>()
                 .Where(item => item.GetString("scope") == scope).ToDictionary(item => item.GetString("key"), StringComparer.Ordinal);

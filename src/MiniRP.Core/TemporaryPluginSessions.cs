@@ -44,9 +44,7 @@ internal sealed class TemporaryPluginSessions(PluginRuntime plugins, AgentSessio
                 item.Session.Dispose();
                 return new JsonObject { ["closed"] = true };
             }
-            var result = await item.Session.Run(args.GetString("system", "You are a concise assistant."), readInput(args),
-                AgentSkill.SubagentTask,
-                ct);
+            var result = await item.Session.Run(args.GetString("system", "Complete the delegated task concisely."), readInput(args), ct);
             return new JsonObject { ["text"] = result.GetString("content") };
         }
         finally { item.Gate.Release(); }

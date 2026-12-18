@@ -29,7 +29,7 @@ public sealed class RoomAgentFlowTests
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         var loaded = await Until(engine, "loaded", scripts);
@@ -56,7 +56,7 @@ public sealed class RoomAgentFlowTests
             if (changeModelWhileHidden)
                 engine.Dispatch(new() { ["op"] = "agent_foreground", ["visible"] = false, ["protected_run"] = true });
             engine.Dispatch(new() { ["op"] = "configure",
-                ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1",
+                ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(),
                     ["model"] = changeModelWhileHidden ? $"replacement-{refresh}" : "fixture" },
                 ["agents"] = new JsonObject { ["title"] = new JsonObject() } });
             if (changeModelWhileHidden)
@@ -80,7 +80,7 @@ public sealed class RoomAgentFlowTests
         foreach (var request in requests)
         {
             StringAssert.Contains(request.GetString("body"), "Status?");
-            ReplyTool(engine, request, "activateSkill", new() { ["name"] = "search-full" });
+            ReplyTool(engine, request, "activateSkill", new() { ["name"] = "SearchFull" });
         }
         foreach (var request in await NextModels(engine, scripts, 2))
         {
@@ -114,9 +114,9 @@ public sealed class RoomAgentFlowTests
         {
             var query = request.GetString("body").Contains("Request search: Ada forecast", StringComparison.Ordinal) ? "Ada forecast" : "Bryn forecast";
             ReplyTool(engine, request, "exec", new() { ["code"] = $$"""
-                const research = await api.Library.openDB(await api.Storage.getLibrary("research"));
-                await research.put("queries", [{title:"Fixture forecast", url:"https://fixture.invalid/forecast"}], "{{query}}");
-                await research.close();
+                await using research = await api.Library.transform(await api.Storage.getLibrary("research"));
+                await research.put("queries", [{title:"Fixture forecast", url:parseURL("https://fixture.invalid/forecast", "web")}], "{{query}}");
+                await research.finish();
                 """ });
         }
         foreach (var request in await SearchRequests("submitSearchResults"))
@@ -246,7 +246,7 @@ public sealed class RoomAgentFlowTests
         await Until(engine, "preset_opened", scripts);
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["text"] = "Set the narrator's label." });
         var editing = await NextModel(engine, scripts);
-        Assert.IsTrue(HasSkill(editing, "preset-editing") && !Offers(editing, "configure_env_chat"));
+        Assert.IsTrue(HasSkill(editing, "PresetEditing") && !Offers(editing, "configure_env_chat"));
         const string identity = "The Narrator";
         ReplyTool(engine, editing, "exec", PresetScript.Edit("doc.env_agent = {chat_identity:input.identity};",
             new() { ["identity"] = "  " + identity + "  " }));
@@ -270,7 +270,7 @@ public sealed class RoomAgentFlowTests
             ? sent.Single(item => item.GetString("kind") == "ensemble_message").GetObject("item")
             : sent.Single(item => item.GetString("kind") == "system" && item.GetString("text") == announcement);
         Assert.AreEqual(identity, playerMessage.GetString("speaker"));
-        var recipient = replies.Single(item => !HasSkill(item, "world-state"));
+        var recipient = replies.Single(item => !HasSkill(item, "WorldState"));
         StringAssert.Contains(recipient.GetString("body"), identity);
         StringAssert.Contains(recipient.GetString("body"), announcement);
         Reply(engine, recipient, "");
@@ -336,8 +336,8 @@ public sealed class RoomAgentFlowTests
         ReplyTool(engine, start, "sendMessage", new() { ["to"] = target, ["text"] = "Request from EnvAgent." });
 
         var active = await NextModels(engine, scripts, 2);
-        var character = active.Single(request => !HasSkill(request, "world-state"));
-        var env = active.Single(request => HasSkill(request, "world-state"));
+        var character = active.Single(request => !HasSkill(request, "WorldState"));
+        var env = active.Single(request => HasSkill(request, "WorldState"));
         StringAssert.Contains(character.GetString("body"), "Request from EnvAgent.");
         if (!ensemble)
         {
@@ -348,7 +348,7 @@ public sealed class RoomAgentFlowTests
         }
         ReplyTool(engine, character, "sendMessage", new() { ["to"] = "EnvAgent", ["text"] = "Reply from the character." });
         var followUps = await NextModels(engine, scripts, 2);
-        var resumed = followUps.Single(request => HasSkill(request, "world-state"));
+        var resumed = followUps.Single(request => HasSkill(request, "WorldState"));
         Assert.AreNotEqual(env.GetString("id"), resumed.GetString("id"));
         StringAssert.Contains(resumed.GetString("body"), "Reply from the character.");
         Reply(engine, followUps.Single(request => request != resumed), "");
@@ -394,7 +394,7 @@ public sealed class RoomAgentFlowTests
         ReplyTool(engine, await Bryn("Check the circuit."), "chatSend", new() { ["chat"] = lab, ["text"] = "The circuit is open." });
         ReplyTool(engine, await Bryn("The circuit is open."), "sendMessage", new() { ["to"] = "ada", ["text"] = "Check the relay." });
         ReplyTool(engine, await Bryn("Check the relay."), "sendMessage", new() { ["to"] = "EnvAgent", ["text"] = "The relay is damaged." });
-        var env = await Model(item => HasSkill(item, "world-state") && Has(item, "The relay is damaged.") && Has(item, "Check the relay."));
+        var env = await Model(item => HasSkill(item, "WorldState") && Has(item, "The relay is damaged.") && Has(item, "Check the relay."));
         var body = env.GetString("body");
         CollectionAssert.AreEqual(new[] { 1, 1, 1 }, new[] { "The circuit is open.", "Check the relay.", "The relay is damaged." }
             .Select(text => body.Split(text, StringSplitOptions.None).Length - 1).ToArray());
@@ -407,6 +407,6 @@ public sealed class RoomAgentFlowTests
         var delivery = Has(nextBryn, "The spare relay is in storage.") ? nextBryn : await Bryn("The spare relay is in storage.");
         StringAssert.Contains(delivery.GetString("body"), "Direct message from a room agent.");
         if (delivery != nextBryn) Reply(engine, delivery, "");
-        Reply(engine, await Model(item => HasSkill(item, "world-state") && Has(item, "The spare relay is in storage.")), "");
+        Reply(engine, await Model(item => HasSkill(item, "WorldState") && Has(item, "The spare relay is in storage.")), "");
     }
 }

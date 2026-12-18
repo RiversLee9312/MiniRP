@@ -37,31 +37,30 @@
 
 プロンプトは短くします。世界の正史、過去の経緯、場所、長いルールは `await api.Storage.getLibrary("knowledge")` で開く Library の `entries` ストアに置きます。キーは小文字の UUID とし、レコードには `title`、`category`、`body` を使います。既存のキーとユーザーの言語に合った統一した分類を再利用します。必要な箇所は `api.Ripgrep.search` で探します。登場人物に、どんな場合に関係する事実を参照するか指示します。
 
-話し方と会話の例は、`await api.Library.openDB(await api.Storage.getLibrary("manual"))` でマニュアルを開き、`(await db.get("topics", "roleplay-dialogue")).text` を読んでから閉じます。[自然なロールプレイ会話のガイド](roleplay-dialogue.md)を、登場人物とゲームマスターへの指示、開始時の挨拶、会話や語りを形作る説明に適用します。話者ごとに分かりやすい特徴を与え、必要に応じてプレイヤーの言語で短い例を添えます。決まり文句、不要な振り返り、似通った話し方がないか確かめます。ユーザーの希望する調子と読み込んだ資料の語り口を保ちます。
+現在のプリセットの知識 Library の監視が許可されている場合は、`api.Library.watch(url)` と `Communications.subscribeFlow({flow})` で確定済みの変更を受け取り、同じセッションを開き直した後も配信を再開できます。
+
+話し方と会話の例は、`await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` でスコープを管理し、`(await db.get("topics", "roleplay-dialogue")).text` を読みます。[自然なロールプレイ会話のガイド](roleplay-dialogue.md)を、登場人物とゲームマスターへの指示、開始時の挨拶、会話や語りを形作る説明に適用します。話者ごとに分かりやすい特徴を与え、必要に応じてプレイヤーの言語で短い例を添えます。決まり文句、不要な振り返り、似通った話し方がないか確かめます。ユーザーの希望する調子と読み込んだ資料の語り口を保ちます。
 
 ## 編集とセットアップの完了
 
-`library` Skill がすでに有効なら、そのまま `exec` を使います。プリセットはコンテナーです。パスからファイルを取得し、その AssetURL を開いてから Library を開きます。マニュアルと知識の Library は `api.Storage.getLibrary` の戻り値が AssetURL なので、直接 `api.Library.openDB` に渡します。
+`Library` Skill がすでに有効なら、そのまま `exec` を使います。プリセットはコンテナーです。パスからファイルを取得し、その AssetURL を開いてから Library を開きます。マニュアルと知識の Library は `api.Storage.getLibrary` の戻り値が AssetURL なので、直接 `api.Library.read` に渡します。
 
 管理対象ファイルには `"root"` のキーで管理されるレコードが一つあります。編集するたびにファイルを開き直します。開いたファイルハンドル、トランザクション、データベースを `exec` の終了後まで保持しないでください。ヘルパーとデータは呼び出し間で再利用できます。編集前には最新のレコードを読み直します。
 
 次の例は、検索の委任を有効にした新しい単一キャラクター体験をユーザーが選んだ場合です。値はユーザーの選択に合わせます。レコード全体を、変更したフィールドだけで置き換えないでください。
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - `catalog.library` の `catalog` ストアは `["read"]` アクセスでテンプレートと背景を一覧できます。他のロールの対応を保ったまま、`agentTemplates[role]` に合う URL を設定します。
 - `templates/<role>.library` の `template` ストアには `instructions` があります。`role`、`url`、ほかの無関係なフィールドを保ちます。編集するとプリセット所有のコピーが作られます。テンプレート編集後はプリセットを開き直します。既存のセッションは安全な区切りで読み直します。チャット指示に `{date}` を使えます。
+- 任意の文字列 `default_room_name` は `preset.library` の `preset/root` レコードに設定します。新しい Room の初期タイトルになります。空欄または省略時は自動命名を使います。EnvAgent は物語の進行に応じてタイトルを変更できます。ホストは前後の空白を取り除きます。空でない名前は一行で、最大 120 UTF-16 コード単位です。
 - `chat_agent.greeting_system_message` にプレイヤーには見せない導入と話し方の指示を書きます。プレイヤーの発言を待つなら空にします。EnvAgent が発言する場合、語り手やゲームマスターのローカライズ済み表示名には `env_agent.chat_identity` を使います。裏方に徹するなら空にします。システムプロンプトはテンプレートファイルに置きます。
 - `copilot.enabled` で自動プレイを選びます。`copilot.player_prompt` にプレイヤーの役、好み、開始時の目標、既知の事実を書きます。ほかの人物の秘密や先の結果は渡さないでください。
 - `appearance.background_url` には、このプリセットが所有するインストール済みプラグインで宣言した背景を指定します。希望がなければ背景のぼかしを保ち、明示的に変更する場合に `theme_color` を使います。`appearance.character_avatars[characterId]` には許可された画像の Asset URL を使います。個人的な画像の使用可否が不明なら確認します。

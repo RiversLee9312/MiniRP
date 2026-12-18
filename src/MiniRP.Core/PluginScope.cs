@@ -102,15 +102,7 @@ internal sealed partial class PluginRuntime
                 if (grant.Generation == package.Generation &&
                     (!scope.Allows(grant.Origin) || !scope.Allows(grant.Target)))
                     grant.Revoked = true;
-            foreach (var receipt in commandReceipts.Values)
-                if (receipt.Generation == package.Generation &&
-                    (!scope.Allows(receipt.Origin) || !scope.Allows(receipt.Target)))
-                    RevokeCommandReceipt(receipt);
-            foreach (var key in commandUpdates.Keys.Where(key => key.Generation == package.Generation).ToArray())
-            {
-                commandUpdates[key].Source.Binding.Topic.Retire();
-                commandUpdates.Remove(key);
-            }
+            RevokeScopedCommands(package, scope);
             PruneCommandReceipts();
             RetireTopics(catalog.Current);
         }
@@ -177,10 +169,11 @@ internal sealed partial class PluginRuntime
             RequireScope(package, origin);
             RequireScope(package, target);
             PruneCommandReceipts();
-            if (commandReceipts.Values.Count(r => r.Generation == package.Generation && r.CompletedAt == 0) >= 256)
+            if (commandReceipts.Values.Count(r => r.Generation == package.Generation && r.Pending) >= 256)
                 throw new InvalidOperationException("Too many pending workspace commands.");
             var request = WorkspaceIds.Require(command.GetString("request"));
-            var receipt = new CommandReceipt(request, package.Generation, origin, target);
+            var receipt = new CommandReceipt(request, package, origin, target);
+            SaveCommand(receipt);
             commandReceipts.Add(request, receipt);
             receiptCommands.Add(command, receipt);
             queuedMutations.Add(command, new(package.Generation, origin, target));
@@ -190,9 +183,11 @@ internal sealed partial class PluginRuntime
                 queuedMutations.Remove(command);
                 receiptCommands.Remove(command);
                 commandReceipts.Remove(request);
+                using var db = SettingsDb(package);
+                db.WriteInternal((ReceiptKey(request), null));
                 throw;
             }
-            PublishCommands(package.Generation, origin);
+            receipt.Flow.Emit(receipt.Value(), null);
         }
     }
 

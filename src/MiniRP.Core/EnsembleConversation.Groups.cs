@@ -171,21 +171,12 @@ internal sealed partial class EnsembleConversation
         chat.GetString("group") != PrivateGroup &&
         chat.GetObject("members").ContainsKey(PlayerId) && IsPresent(chat, PlayerId);
 
-    internal JsonArray PlayerChats() => ListChats(ActiveChats.Where(chat => chat.GetString("group") != PrivateGroup &&
-        chat.GetObject("members").ContainsKey(PlayerId)));
-
     private void RequireParticipation(JsonObject chat, string participant)
     {
         if (!chat.GetObject("members").ContainsKey(participant))
             throw new UnauthorizedAccessException("This character is not a member of the chat.");
         if (!IsPresent(chat, participant)) throw new UnauthorizedAccessException("Join this chat before interacting.");
     }
-
-    private JsonArray Participation(string participant) => new(ActiveChats
-        .Where(chat => chat.GetObject("members").ContainsKey(participant))
-        .Select(chat => (JsonNode?)new JsonObject { ["id"] = chat.GetString("id"), ["name"] = chat.GetString("name"),
-            ["group"] = chat.GetString("group"), ["group_name"] = Group(chat).GetString("name"),
-            ["singleThreaded"] = IsSingleThreaded(chat), ["joined"] = IsPresent(chat, participant) }).ToArray());
 
     internal JsonObject ChangePresence(string participant, string chatId, bool join, string note, Action<JsonObject> deliver)
     {

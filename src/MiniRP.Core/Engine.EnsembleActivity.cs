@@ -50,16 +50,34 @@ public sealed partial class Engine
 
         public void Start()
         {
+            var environment = engine.sessions["env"];
+            environment.RoomLifecycle = room.LifecycleReceipt;
+            void DeliverLifecycle(LifecycleRequestReceipt? receipt)
+            {
+                try
+                {
+                    if (!AgentHookJournal.QueueLifecycleFlows(environment, receipt)) return;
+                    environment.Inbox?.SignalInput();
+                    Volatile.Read(ref engine.roomAgentMail)?.Wake("env");
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException)
+                {
+                    engine.Emit(new() { ["kind"] = "error", ["agent"] = "env", ["message"] = error.Message });
+                }
+            }
             lock (room.SyncRoot)
             {
-                room.RestoreRoomMail(EnsembleConversation.EnvironmentAgent, engine.sessions["env"]);
+                room.LifecycleSaved = DeliverLifecycle;
+                room.RestoreRoomMail(EnsembleConversation.EnvironmentAgent, environment);
                 foreach (var character in characters.Values)
                 {
+                    character.RestoreLifecycleEffects();
                     room.RestoreDeliveries(character.Id, character.Session);
                     if (room.IsEnabled(character.Id)) room.RestoreRoomMail(character.Id, character.Session);
                 }
             }
             workers = Task.WhenAll(characters.Values.Select(character => Task.Run(() => character.Listen(this, stopped.Token))));
+            DeliverLifecycle(null);
         }
 
         public void WakeAll(bool checkIdle = true)
@@ -73,7 +91,7 @@ public sealed partial class Engine
             lock (room.SyncRoot)
             {
                 if (Volatile.Read(ref engine.routing).For("chat") is not { Url.Length: > 0, Model.Length: > 0 })
-                    foreach (var character in characters.Values) character.DeferLifecycleWait();
+                    foreach (var character in characters.Values) character.DeferLifecycle();
             }
             WakeAll();
         }
@@ -147,16 +165,58 @@ public sealed partial class Engine
                 return (turn ??= CancellationTokenSource.CreateLinkedTokenSource(stopped.Token)).Token;
         }
 
-        public Task<LifecycleRequestReceipt> RequestLifecycle(string member, bool enable, string message, bool wait, CancellationToken token)
+        public LifecycleRequestReceipt RequestLifecycle(string member, bool enable, string message, CancellationToken token)
         {
             lock (room.SyncRoot)
             {
                 if (closing || !characters.TryGetValue(member, out var character))
                     throw new InvalidOperationException("The character's room worker is unavailable.");
-                var canConfirm = wait && !world.Pacing.IsPaused &&
+                var canConfirm = !world.Pacing.IsPaused &&
                     !engine.agentSessions.ForegroundToken().IsCancellationRequested &&
                     Volatile.Read(ref engine.routing).For("chat") is { Url.Length: > 0, Model.Length: > 0 };
-                return character.RequestLifecycle(enable, message, canConfirm, token);
+                return character.RequestLifecycle(enable, message, !canConfirm, token);
+            }
+        }
+
+        public async Task<LifecycleRequestReceipt> WaitLifecycle(LifecycleRequest input, CancellationToken token)
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, stopped.Token);
+            await using var updates = room.ReadLifecycle(input, wait.Token).GetAsyncEnumerator();
+            var pause = world.Pacing.WaitUntilPaused(wait.Token);
+            try
+            {
+                while (true)
+                {
+                    var next = updates.MoveNextAsync().AsTask();
+                    if (await Task.WhenAny(next, pause) == pause && !next.IsCompleted)
+                    {
+                        await wait.CancelAsync();
+                        try { await next; }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested && !stopped.IsCancellationRequested) { }
+                        lock (room.SyncRoot)
+                        {
+                            var current = room.LifecycleReceipt(input.Request) ??
+                                throw new UnauthorizedAccessException("This lifecycle request is unavailable.");
+                            if (characters.TryGetValue(current.Participant, out var character)) character.DeferLifecycle();
+                            return room.LifecycleReceipt(input.Request) ?? current;
+                        }
+                    }
+                    if (!await next) throw new InvalidOperationException("The lifecycle receipt closed without a final state.");
+                    if (updates.Current.Status != "pending") return updates.Current;
+                }
+            }
+            finally { await wait.CancelAsync(); }
+        }
+
+        public CancelReceipt CancelLifecycle(LifecycleRequest input, CancellationToken token)
+        {
+            lock (room.SyncRoot)
+            {
+                token.ThrowIfCancellationRequested();
+                var current = room.LifecycleReceipt(input.Request) ??
+                    throw new UnauthorizedAccessException("This lifecycle request is unavailable.");
+                return new(characters.TryGetValue(current.Participant, out var character) &&
+                    character.CancelLifecycle(input.Request));
             }
         }
 
@@ -181,7 +241,7 @@ public sealed partial class Engine
             lock (room.SyncRoot)
             {
                 closing = true;
-                foreach (var character in characters.Values) character.EndLifecycleWait();
+                foreach (var character in characters.Values) character.DeferLifecycle();
             }
             try { await Task.WhenAll(stopped.CancelAsync(), workers); }
             finally

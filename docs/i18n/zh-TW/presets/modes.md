@@ -34,6 +34,8 @@ Copilot 在玩家給定的目標內行動。遇到會改變劇情走向的決定
 
 **Room 中每位人物都獨佔一個 ChatAgent。** 房間併發準備所有人物及其可選的 SearchAgent。使用者留在 Room 期間，所有人物持續接收已加入場景的訊息，獨立決定何時行動、發言或等待。使用者切換場景或返回房間概覽時，角色繼續工作。角色透過 `api.Communications.chatSend` 向已加入的 Chat 發言。EnvAgent 管理世界和成員關係，透過 Chat 或私信告知相應人物。
 
+`chatSend` 與 `sendMessage` 的選用 `attachments` 參數為已授權的 `AssetURL[]`，例如 `[assetUrl]`，其中每個項目都是 `{type:"asset",href:...}` 物件，並授予收件者讀取權。本文 `text` 仍是文字，需要 Markdown 連結時使用 `assetUrl.href`。
+
 人物的會話、記憶和技能狀態以 **Room 和人物 ID** 定位。重開 Room 時，各人物從自己的持久化會話繼續。新 Room 從預設的初始定義開始。聊天訊息保留來源及傳送者，並送達有權限的人物。某人可以在後續交流中轉述自己的所見，預設需要定義這種轉述的許可與後果。
 
 新 Room 等所有角色準備完畢並完成開場後開放。人物用 `api.RoomLoading.roomProgress` 自行回報進度，完成全部工作（含預設要求的開場）後再報滿。有開場指令時，每位人物完成一次房間級開場，用 `chats` Library 查閱已加入的群聊，再用 `api.Communications.chatSend` 向零個、一個或多個群聊發言。後續訊息標明來源，人物仍可決定在哪裡發言。外掛可在清單中為各角色宣告準備進度上限。 [外掛進度宣告](../plugins/runtime.md#topic-5)

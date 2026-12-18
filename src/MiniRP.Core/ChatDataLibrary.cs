@@ -10,16 +10,42 @@ internal static class ChatDataLibrary
     internal static Task<AgentLibraryBridge.Resource?> Open(string kind, JsonObject scope, bool manage,
         object gate, Func<ChatProjection, JsonObject, CancellationToken, JsonNode?> invoke, CancellationToken ct,
         bool includeParticipation = true, Action<ChatProjection, JsonObject>? validateMutation = null, Func<string, int>? historyStart = null,
-        Func<string>? defaultChat = null)
+        Func<string>? defaultChat = null, string? roomPath = null, ChatAudience? audience = null, string member = "")
     {
         if (kind != "chats") return Task.FromResult<AgentLibraryBridge.Resource?>(null);
+        var view = scope.GetString("view");
+        if (scope.ContainsKey("view"))
+        {
+            scope = (JsonObject)scope.DeepClone();
+            scope.Remove("view");
+            if (view is "directory" or "manage")
+            {
+                if (scope.Count != 0) throw new ArgumentException("This chats view does not accept filters.");
+                if (manage != (view == "manage")) return Task.FromResult<AgentLibraryBridge.Resource?>(null);
+            }
+            else if (view == "history" && !manage)
+            {
+                if (scope.ContainsKey("history") || scope.ContainsKey("chat") == scope.ContainsKey("current"))
+                    throw new ArgumentException("Choose one authorized Chat UUID or set current to true.");
+                if (scope.Remove("current", out var current))
+                {
+                    if (current is not JsonValue flag || !flag.TryGetValue<bool>(out var useCurrent) || !useCurrent)
+                        throw new ArgumentException("Set current to true to select the current Chat.");
+                    lock (gate) scope["chat"] = CurrentChat(ct);
+                }
+                WorkspaceIds.Require(scope.GetString("chat"));
+                scope["history"] = true;
+            }
+            else if (view == "history") return Task.FromResult<AgentLibraryBridge.Resource?>(null);
+            else throw new ArgumentException("Choose a chats view listed by Storage.listLibraries().");
+        }
         if (scope.Any(pair => pair.Key is not ("chat" or "query" or "before" or "limit" or "history"))) throw new ArgumentException("Invalid chats Library scope.");
         if (manage && scope.Count != 0) return Task.FromResult<AgentLibraryBridge.Resource?>(null);
         // Pin implicit history reads to the selected chat for the lifetime of this handle.
-        if (defaultChat is not null && scope.GetBoolean("history") && !scope.ContainsKey("chat"))
+        if (scope.GetBoolean("history") && !scope.ContainsKey("chat"))
         {
             scope = (JsonObject)scope.DeepClone();
-            lock (gate) scope["chat"] = defaultChat();
+            lock (gate) scope["chat"] = CurrentChat(ct);
         }
         JsonObject Snapshot(CancellationToken token)
         {
@@ -105,6 +131,73 @@ internal static class ChatDataLibrary
                 return Task.FromResult(original);
             }
         }
-        return Task.FromResult<AgentLibraryBridge.Resource?>(AgentLibraryBridge.Document("chats", original, manage ? Apply : null, Authorize));
+
+        string CurrentChat(CancellationToken token)
+        {
+            if (defaultChat is not null) return defaultChat();
+            return (invoke(ChatProjection.Chats, new(), token) as JsonArray)?.OfType<JsonObject>()
+                .SingleOrDefault(item => item.GetBoolean("current"))?.GetString("id")
+                ?? throw new UnauthorizedAccessException("Choose a Chat UUID from the directory.");
+        }
+
+        var querySchema = new JsonObject { ["type"] = "object" };
+        JsonObject View(string name) => new()
+        {
+            ["type"] = "object", ["additionalProperties"] = false, ["required"] = new JsonArray("view"),
+            ["properties"] = new JsonObject { ["view"] = new JsonObject { ["type"] = "string", ["const"] = name } }
+        };
+        var options = new JsonArray(View(manage ? "manage" : "directory"));
+        if (!manage)
+        {
+            void AddHistory(string argument, JsonObject type)
+            {
+                var schema = View("history");
+                schema.GetArray("required").AddNode(JsonValue.Create(argument));
+                var properties = schema.GetObject("properties");
+                properties[argument] = type;
+                properties["query"] = new JsonObject { ["type"] = "string" };
+                properties["before"] = new JsonObject { ["type"] = "integer" };
+                properties["limit"] = new JsonObject { ["type"] = "integer" };
+                options.AddNode(schema);
+            }
+            AddHistory("chat", new() { ["type"] = "string", ["description"] = "Choose an authorized Chat UUID from the directory." });
+            if (defaultChat is not null || original.GetArray("chats").Any(item => item.GetBoolean("current")))
+                AddHistory("current", new() { ["type"] = "boolean", ["const"] = true });
+        }
+        querySchema["oneOf"] = options;
+        var locator = (JsonObject)scope.DeepClone();
+        if (view.Length > 0)
+        {
+            locator["view"] = view;
+            locator.Remove("history");
+        }
+        var resource = AgentLibraryBridge.Document("chats", original, manage ? Apply : null, Authorize) with
+        { LocatorScope = locator, QuerySchema = querySchema, LockPath = roomPath is null ? null : Path.Combine(roomPath, "chats-library") };
+        if (roomPath is not null && audience is { } role && WorkspaceIds.IsValid(Path.GetFileName(roomPath)))
+        {
+            var room = Path.GetFileName(roomPath);
+            var observed = new RoomChatScope(role, member, original.ContainsKey("history") ? chat : "");
+            var id = observed.Id;
+            resource = resource with
+            {
+                RoomObservation = new(room, RoomLibraryView.Chats, id),
+                ObservationPath = RoomLibrary.ChatObservationPath(roomPath, id),
+                PublishesChanges = true,
+                PrepareWatch = () =>
+                {
+                    lock (gate)
+                    {
+                        Authorize(false);
+                        var epoch = RoomLibrary.RegisterChatObservation(roomPath, observed);
+                        return (epoch, () =>
+                        {
+                            if (RoomLibrary.ReadChatObservation(roomPath, id)?.Feed.Epoch != epoch)
+                                throw new UnauthorizedAccessException("This chat observation has expired.");
+                        });
+                    }
+                }
+            };
+        }
+        return Task.FromResult<AgentLibraryBridge.Resource?>(resource);
     }
 }

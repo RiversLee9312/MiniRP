@@ -26,7 +26,7 @@ internal static partial class WebDesktop
         "cancel", "branch", "rename", "generate_title", "delete_chat", "delete_preset",
         "model_help_send", "model_help_stop", "model_help_close",
         "memory", "models", "model_effort_levels", "plugins_list", "plugin_locale", "plugin_settings", "plugin_page",
-        "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command", "interaction_open"
+        "plugin_setting", "plugin_secret_configure", "plugin_action", "plugin_enabled", "plugin_scope", "plugin_uninstall", "plugin_command"
     };
     private static readonly HashSet<string> Queries = new(StringComparer.Ordinal)
         { "set_chat_avatar", "plugin_secret_configure", "library_page", "search_chats", "memory", "models", "model_effort_levels", "plugin_page", "open_ensemble_dm", "ensemble_member_trace", "set_ensemble_presence", "message", "system_message", "steer", "show_copilot", "copilot_input", "copilot_history", "answer_room_question", "set_room_paused" };
@@ -209,7 +209,8 @@ internal static partial class WebDesktop
         {
             "background" => "preset_background_open", "avatar" => "preset_avatar_open", "chat_avatar" => "chat_avatar_open", "display" => "display_asset_open", _ => "asset_open"
         } };
-        foreach (var key in new[] { "url", "agent", "preset", "room", "conversation", "block" })
+        command["url"] = AssetUrl.Parse(query["url"].ToString())?.ToJson() ?? throw new BadHttpRequestException("Expected an Asset URL.");
+        foreach (var key in new[] { "agent", "preset", "room", "conversation", "block" })
             command[key] = query[key].ToString();
         if (mode == "background") command["frame"] = query["frame"].ToString();
         if (mode == "chat_avatar") command["chat"] = query["chat"].ToString();
@@ -304,7 +305,7 @@ internal static partial class WebDesktop
         foreach (var provider in settings.GetArray("providers"))
         {
             if (provider is not JsonObject || provider.GetString("id") is not { Length: > 0 } id || !ids.Add(id) ||
-                !Uri.TryCreate(provider.GetString("url"), UriKind.Absolute, out var url) || url.Scheme is not ("https" or "http"))
+                provider["url"] is { } endpoint && ProviderEndpoint.Read(endpoint) is null)
                 throw new ArgumentException("Each provider needs a unique ID and an HTTP or HTTPS base URL.");
         }
         foreach (var agent in settings.GetObject("agents"))

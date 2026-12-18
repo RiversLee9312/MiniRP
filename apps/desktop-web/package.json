@@ -11,7 +11,7 @@
     "@material/material-color-utilities": "0.4.0",
     "html-to-image": "1.11.13",
     "jsonc-parser": "3.3.1",
-    "katex": "0.16.47",
+    "katex": "0.19.1",
     "pdfjs-dist": "6.5.438",
     "prismjs": "1.30.0",
     "react": "19.2.9",
@@ -23,7 +23,10 @@
     "remark-math-extended": "6.1.1"
   },
   "devDependencies": {
-    "fast-xml-parser": "5.3.9",
+    "fast-xml-parser": "5.12.1",
     "vite": "8.3.8"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }

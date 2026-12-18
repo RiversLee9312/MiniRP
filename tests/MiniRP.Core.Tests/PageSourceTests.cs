@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using MiniRP.Core;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core.Tests;
 
@@ -22,12 +23,12 @@ public sealed class PageSourceTests
         var (source, port, requests) = Fixture(service);
         var search = source.Request("search", new() { ["query"] = "test query", ["count"] = 3 }, TestContext.CancellationToken);
         var request = requests.Single();
-        Assert.StartsWith(endpoint, request.GetString("url"));
+        Assert.StartsWith(endpoint, SkillUrlValue.Read(request["url"], "web"));
         Assert.AreEqual(credential, request.GetObject("headers").GetString(header));
         if (service == "brave")
         {
             Assert.AreEqual("GET", request.GetString("method"));
-            StringAssert.Contains(request.GetString("url"), "q=test%20query&count=3");
+            StringAssert.Contains(SkillUrlValue.Read(request["url"], "web"), "q=test%20query&count=3");
         }
         else
         {
@@ -38,7 +39,7 @@ public sealed class PageSourceTests
         }
         Respond(port, request, response);
         var result = (await search).GetArray("results").Single();
-        Assert.AreEqual(Page, result.GetString("url"));
+        Assert.AreEqual(Page, SkillUrlValue.Read(result!["url"], "web"));
         Assert.AreEqual("Fixture", result.GetString("title"));
         Assert.AreEqual("Excerpt", result.GetString("snippet"));
     }
@@ -50,9 +51,9 @@ public sealed class PageSourceTests
         string service, string endpoint, string header, string credential, string contentField)
     {
         var (source, port, requests) = Fixture("brave", service);
-        var fetch = source.Request("fetch", new() { ["url"] = Page }, TestContext.CancellationToken);
+        var fetch = source.Request("fetch", new() { ["url"] = WebUrl.Parse(Page)!.ToJson() }, TestContext.CancellationToken);
         var request = requests.Single();
-        Assert.AreEqual(endpoint, request.GetString("url"));
+        Assert.AreEqual(endpoint, SkillUrlValue.Read(request["url"], "web"));
         Assert.AreEqual(credential, request.GetObject("headers").GetString(header));
         var body = JsonValues.ParseObject(request.GetString("body"));
         Assert.AreEqual(Page, body.GetArray("urls").Single()!.GetValue<string>());
@@ -61,6 +62,7 @@ public sealed class PageSourceTests
             ["results"] = new JsonArray(new JsonObject { ["url"] = Page, ["title"] = "Fixture", [contentField] = "# Article" })
         }));
         var page = await fetch;
+        Assert.AreEqual(Page, SkillUrlValue.Read(page["url"], "web"));
         Assert.AreEqual("Fixture", page.GetString("title"));
         Assert.AreEqual("# Article", page.GetString("content"));
     }
@@ -76,7 +78,7 @@ public sealed class PageSourceTests
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         JsonObject? free;
         while (!requests.TryDequeue(out free)) await Task.Delay(10, deadline.Token);
-        Assert.StartsWith("https://api.mwmbl.org/", free.GetString("url"));
+        Assert.StartsWith("https://api.mwmbl.org/", SkillUrlValue.Read(free["url"], "web"));
         Assert.AreEqual("", free.GetObject("headers").GetString("Authorization"));
         Respond(port, free, """{"results":[{"url":"https://example.test/article","content":"Free excerpt"}]}""");
         Assert.AreEqual("Free excerpt", (await search).GetArray("results").Single().GetString("snippet"));

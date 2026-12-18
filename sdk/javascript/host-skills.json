@@ -29,6 +29,12 @@
         "description": "Unique identifier for the direct upstream execution.",
         "property": true
       },
+      "signal": {
+        "name": "signal",
+        "signature": "readonly signal: AbortSignal;",
+        "description": "Host-owned cancellation signal for this execution.",
+        "property": true
+      },
       "getCaller": {
         "name": "getCaller",
         "signature": "getCaller(): Promise<ExecutionInfo>;",
@@ -122,11 +128,12 @@
     "types": {
       "RipgrepSource": "export type RipgrepSource = {string:string;blob?:never;asset?:never;path?:never} |\n    {blob:RipgrepBytes;string?:never;asset?:never;path?:never} |\n    {asset:AssetURL;string?:never;blob?:never;path?:never} |\n    {path:PathURL;string?:never;blob?:never;asset?:never};",
       "RipgrepBytes": "export type RipgrepBytes = Blob | Uint8Array | ArrayBuffer;",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "PathURL": "export type PathURL = `minirp://files/${string}`;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "PathURL": "export type PathURL = TypedURL<\"path\">;",
       "RipgrepMatch": "export interface RipgrepMatch {\n    start:number; end:number; line:number; column:number; match:string | Uint8Array;\n    groups?: Array<string | Uint8Array | null>; namedGroups?:Record<string,string | Uint8Array | null>;\n    before?:Array<string | Uint8Array>; after?:Array<string | Uint8Array>;\n    path?:PathURL; store?:string; key?:LibraryKey; pointer?:string; version?:string;\n}",
-      "LibraryKey": "export type LibraryKey = string | number | readonly LibraryKey[];",
+      "LibraryKey": "export type LibraryKey = string | number | TypedURL<URLType> | readonly LibraryKey[];",
       "RipgrepReplaceOptions": "export interface RipgrepReplaceOptions<T> { edits:readonly RipgrepEdit<T>[]; dryRun?:boolean;\n    stores?:string[]; pointers?:string[]; version?:string; encoding?:string }",
       "RipgrepEdit": "export type RipgrepEdit<T> = (RipgrepRangeEdit<T> | {find:T; regex:true; replace?:T; all?:boolean; caseSensitive?:boolean}) &\n    {path?:PathURL;store?:string;key?:LibraryKey;pointer?:string;version?:string};",
       "RipgrepRangeEdit": "export type RipgrepRangeEdit<T> =\n    | { find: T; replace?: T; all?: boolean; start?: never; end?: never; expect?: never }\n    | { start: number; end: number; replace?: T; expect?: T; find?: never; all?: never };"
@@ -151,14 +158,14 @@
       },
       "inspect": {
         "name": "inspect",
-        "signature": "inspect(url: SkillURL): Promise<SkillInfo>;",
+        "signature": "inspect(url: SkillURL | keyof HostSkillMap): Promise<SkillInfo>;",
         "description": "Reflect the members currently available to this caller. Rejects for an unavailable Skill.",
         "overloads": [
           {
             "args": [
               {
                 "name": "url",
-                "type": "SkillURL"
+                "type": "SkillURL | keyof HostSkillMap"
               }
             ],
             "result": "SkillInfo"
@@ -167,14 +174,14 @@
       },
       "open": {
         "name": "open",
-        "signature": "open<K extends keyof HostSkillMap>(url: `minirp://skills/minirp.api/${K}`): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
+        "signature": "open<K extends keyof HostSkillMap>(target: K | HostSkillURL<K>): Promise<HostSkillMap[K]>;\nopen<T>(url: SkillURL): Promise<ActionStub<T>>;",
         "description": "Resolve a visible Skill URL to its bound API. The host checks access again on each call.\nAwait methods as Promises and consume Hook fields with stateFlow or sharedFlow.",
         "overloads": [
           {
             "args": [
               {
-                "name": "url",
-                "type": "`minirp://skills/minirp.api/${K}`"
+                "name": "target",
+                "type": "K | HostSkillURL<K>"
               }
             ],
             "result": "HostSkillMap[K]"
@@ -194,19 +201,22 @@
     "types": {
       "AvailableSkill": "export interface AvailableSkill extends SkillSummary { url: SkillURL }",
       "SkillSummary": "export interface SkillSummary {\n    name: string;\n    title?: string;\n    description: string;\n    important?: string;\n    documentation: AssetURL;\n    service?: ActionURL;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
-      "SkillURL": "export type SkillURL = `minirp://skills/${string}/${string}`;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "SkillURL": "export type SkillURL = TypedURL<\"skill\">;",
+      "HostSkillMap": "type HostSkillMap = Omit<MiniRPApi, \"environment\">;",
       "SkillInfo": "export interface SkillInfo extends AvailableSkill {\n    readonly actions: Readonly<Record<string, ActionInfo>>;\n    readonly hooks: Readonly<Record<string, HookInfo>>;\n    readonly stateLibrary?: AssetURL;\n    readonly catalog?: AssetURL;\n    readonly cards?: readonly string[];\n    /** SDK types referenced by signatures that use JavaScript handles or streams. */\n    readonly types?: Readonly<Record<string, string>>;\n}",
-      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
+      "ActionInfo": "export interface ActionInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly kind: \"promise\" | \"stream\";\n    readonly source?: \"registered\" | \"execution\";\n    /** The RPC input record, including required fields and variant schemas. */\n    readonly argTypes?: Readonly<JsonObject>;\n    readonly resultType?: Readonly<JsonObject>;\n    readonly signature?: string;\n}",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "HookInfo": "export interface HookInfo {\n    readonly name: string;\n    readonly description: string;\n    readonly stateType?: Readonly<JsonObject>;\n    readonly url?: HookUrl;\n}",
-      "HookUrl": "export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;",
-      "HostSkillMap": "type HostSkillMap = {\n    [K in Exclude<keyof MiniRPApi, \"environment\"> as K extends \"Sessions\" ? \"harness\" :\n        K extends \"Harness\" | \"Ripgrep\" ? K :\n        K extends \"FFmpeg\" | \"FFprobe\" ? Lowercase<K> : Uncapitalize<K>]: MiniRPApi[K]\n};",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
+      "HookUrl": "export type HookUrl = HookURL;",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
+      "HostSkillURL": "type HostSkillURL<K extends string> = SkillURL & { readonly href: `minirp://skills/minirp.api/${K}` };",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends HookField<infer S>\n    ? HookField<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>>\n    : T[M] extends (...args: infer P) => globalThis.AsyncIterable<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => globalThis.AsyncIterable<ActionVariant<R>> : never };",
+      "HookField": "export interface HookField<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
       "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
       "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
     }
@@ -217,6 +227,17 @@
     "permissions": [],
     "visibility": "public",
     "methods": {
+      "listLibraries": {
+        "name": "listLibraries",
+        "signature": "listLibraries(): Promise<LibraryDirectory>;",
+        "description": "List available Library references and the parameters for authorized Library queries.",
+        "overloads": [
+          {
+            "args": [],
+            "result": "LibraryDirectory"
+          }
+        ]
+      },
       "getContainer": {
         "name": "getContainer",
         "signature": "getContainer(kind: \"plugin\", scope?: Scope): Promise<ContainerURL>;\ngetContainer(kind: \"workspace\"): Promise<ContainerURL>;",
@@ -250,7 +271,7 @@
       "getLibrary": {
         "name": "getLibrary",
         "signature": "getLibrary(kind: \"state\", scope: Scope): Promise<AssetURL>;\ngetLibrary(kind: \"sessions\", scope: Page & ReadTarget & {view: \"presets\" | \"rooms\" | \"chats\" | \"room\" | \"chat\" | \"worldDate\" | \"session\"; agent?: SessionAgent; id?: string; participant?: string; writeOnly?: boolean}): Promise<AssetURL>;",
-        "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nOpen the returned AssetURL with Library.openDB and close the handle with ContainerFS.",
+        "description": "Open the declared state Library or a permission-filtered sessions view. For state,\nsupply a scope. For sessions, select a view and optional target and paging bounds.\nUse the returned AssetURL with Library.read or Library.transform. Release any separately opened file handle with ContainerFS.",
         "overloads": [
           {
             "args": [
@@ -282,10 +303,16 @@
       }
     },
     "types": {
+      "LibraryDirectory": "export interface LibraryDirectory {\n    libraries: (LibraryAvailability & {scope?: Scope | JsonObject})[];\n    queries: (LibraryAvailability & {scopeSchema: JsonObject})[];\n}",
+      "LibraryAvailability": "export interface LibraryAvailability {\n    kind: CodeModeLibraryKind | \"state\" | \"sessions\";\n    title: string;\n    modes: readonly (\"read\" | \"transform\" | \"watch\")[];\n}",
+      "CodeModeLibraryKind": "export type CodeModeLibraryKind = \"memory\" | \"history\" | \"research\" | \"catalog\" | \"manual\" | \"knowledge\" | \"world\" | \"facts\" | \"chats\";",
       "Scope": "export type Scope = \"session\" | \"room\" | \"chat\" | \"preset\";",
-      "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "ContainerURL": "export type ContainerURL = TypedURL<\"container\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
       "Page": "export type Page = { offset?: number; limit?: number };",
       "ReadTarget": "export type ReadTarget = RoomTarget & { chat?: UUID };",
       "RoomTarget": "export type RoomTarget = { preset?: UUID; room?: UUID };",
@@ -305,7 +332,7 @@
       "shell": {
         "name": "shell",
         "signature": "shell(input: ShellInput): Promise<ShellResult>;",
-        "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nSet async to return dbKey immediately. Read shellJobs on the Workspace service Stub and match this key.\nseconds and memoryMiB limit the command; output may be truncated.",
+        "description": "Run a Bash command in the current Agent's Linux workspace. Requires workspace.execute.\nseconds and memoryMiB limit the command; output may be truncated.",
         "overloads": [
           {
             "args": [
@@ -317,13 +344,81 @@
             "result": "ShellResult"
           }
         ]
+      },
+      "startShell": {
+        "name": "startShell",
+        "signature": "startShell(input: ShellInput): Promise<ShellJob>;",
+        "description": "Start a background job that can outlive the current execution.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "ShellInput"
+              }
+            ],
+            "result": "ShellJob"
+          }
+        ]
+      },
+      "waitShell": {
+        "name": "waitShell",
+        "signature": "waitShell(input: {id: UUID}): Promise<ShellResult>;",
+        "description": "Wait for the saved result. Cancelling the wait leaves the job running.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{id: UUID}"
+              }
+            ],
+            "result": "ShellResult"
+          }
+        ]
+      },
+      "watchShell": {
+        "name": "watchShell",
+        "signature": "watchShell(input: {id: UUID}): AsyncIterable<ShellResult>;",
+        "description": "Observe the current state through completion. Each iterator ends after the terminal result.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{id: UUID}"
+              }
+            ],
+            "result": "ShellResult"
+          }
+        ],
+        "kind": "stream"
+      },
+      "cancelShell": {
+        "name": "cancelShell",
+        "signature": "cancelShell(input: {id: UUID}): Promise<{requested: boolean}>;",
+        "description": "Request cancellation of a running job you own.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{id: UUID}"
+              }
+            ],
+            "result": "{requested: boolean}"
+          }
+        ]
       }
     },
     "types": {
-      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n    /** Return dbKey and the output Asset URL immediately. Match dbKey in the Workspace shellJobs field. */\n    async?: boolean;\n}",
-      "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
+      "ShellInput": "export interface ShellInput {\n    /** Bash command of 1 to 12,000 characters. The host selects the invoking Agent's workspace. */\n    command: string;\n    /** Nonnegative integer. Zero or omission disables the command deadline. */\n    seconds?: number;\n    /** Integer memory limit in MiB, clamped to 256–2048. Defaults to 2048. */\n    memoryMiB?: number;\n}",
+      "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    id?: UUID;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
+      "UUID": "export type UUID = `${string}-${string}-${string}-${string}-${string}`;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "ShellJob": "export interface ShellJob {\n    id: UUID;\n    output: AssetURL;\n}"
     }
   },
   "containerFS": {
@@ -514,22 +609,73 @@
       }
     },
     "types": {
-      "ContainerURL": "export type ContainerURL = `minirp://containers/${string}`;",
-      "PathURL": "export type PathURL = `minirp://files/${string}`;",
+      "ContainerURL": "export type ContainerURL = TypedURL<\"container\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "PathURL": "export type PathURL = TypedURL<\"path\">;",
       "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";"
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;"
     }
   },
-  "library": {
+  "Library": {
     "name": "Library",
-    "description": "Open a SQLite Library and use its transactional object stores.",
+    "description": "Use read for authorized records and transform for edits. Finish the edit scope to commit its changes.",
     "permissions": [],
     "visibility": "public",
     "methods": {
+      "read": {
+        "name": "read",
+        "signature": "read(url: AssetURL): Promise<LibraryRead>;",
+        "description": "Read authorized records in this Execution. Prefer await using to release the scope.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "LibraryRead"
+          }
+        ]
+      },
+      "transform": {
+        "name": "transform",
+        "signature": "transform(url: AssetURL): Promise<LibraryModification>;",
+        "description": "Edit an authorized Library. Prefer await using and call finish() to commit. Disposal rolls back pending edits.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "AssetURL"
+              }
+            ],
+            "result": "LibraryModification"
+          }
+        ]
+      },
+      "watch": {
+        "name": "watch",
+        "signature": "watch(url: TypedURL<\"asset\">): SharedFlow<LibraryChange>;",
+        "description": "Collect committed change notifications for a Library whose provider supports observation.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "TypedURL<\"asset\">"
+              }
+            ],
+            "result": "LibraryChange"
+          }
+        ],
+        "kind": "stream",
+        "source": "registered"
+      },
       "embed": {
         "name": "embed",
-        "signature": "embed(text: string): Promise<number[]>;",
+        "signature": "embed(text: string): Promise<number[]>;\nembed(asset: TypedURL<\"asset\">, modality: EmbedMedia): Promise<number[]>;",
         "description": "Requires model permission. Send text to the user-selected embedding provider and return its vector.",
         "permission": "model",
         "overloads": [
@@ -541,47 +687,39 @@
               }
             ],
             "result": "number[]"
-          }
-        ]
-      },
-      "openDB": {
-        "name": "openDB",
-        "signature": "openDB(url: AssetURL, version?: number, options?: {upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}): Promise<Library>;",
-        "description": "Open one authorized SQLite Asset. Omit version to open the current schema.\nIncrease it to run upgrade with a transaction and the old and new versions.\nAwait upgrade operations, then use transactions for reads and writes. Close the\ndatabase before closing its Asset handle. Failed upgrades roll back.",
-        "overloads": [
+          },
           {
             "args": [
               {
-                "name": "url",
-                "type": "AssetURL"
+                "name": "asset",
+                "type": "TypedURL<\"asset\">"
               },
               {
-                "name": "version",
-                "type": "number",
-                "optional": true
-              },
-              {
-                "name": "options",
-                "type": "{upgrade?: (tx: LibraryUpgrade, oldVersion: number, version: number) => Promise<void>}",
-                "optional": true
+                "name": "modality",
+                "type": "EmbedMedia"
               }
             ],
-            "result": "Library"
+            "result": "number[]"
           }
         ]
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "LibraryUpgrade": "export interface LibraryUpgrade extends LibraryTransaction {\n    /** Create a store during the openDB upgrade callback. keyPath selects the record key. */\n    createObjectStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStore<T>>;\n    /** Delete a store and its records during an upgrade. */\n    deleteObjectStore(name: string): Promise<void>;\n}",
-      "LibraryTransaction": "export interface LibraryTransaction {\n    /** The sole store when the transaction names one store, otherwise undefined. */\n    readonly store: LibraryStore<unknown> | undefined;\n    /** Await commit or rejection before closing the database. */\n    readonly done: Promise<void>;\n    /** Roll back uncommitted changes. */\n    abort(): void;\n    /** Access a store included in this transaction. */\n    objectStore<T = unknown>(name: string): LibraryStore<T>;\n}",
-      "LibraryStore": "export interface LibraryStore<T> extends LibraryIndex<T> {\n    /** Insert a new record. Duplicate keys reject the transaction. */\n    add(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Insert or replace a record. Supply a key unless the store derives one. */\n    put(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Delete the record with this primary key. */\n    delete(key: LibraryKey): Promise<void>;\n    /** Delete all records in this store. */\n    clear(): Promise<void>;\n    /** Open a named index in the current transaction. */\n    index(name: string): LibraryIndex<T>;\n    /** Create an index during a version upgrade. dimensions configures a vector index. */\n    createIndex(name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;\n    /** Remove a named index during a version upgrade. */\n    deleteIndex(name: string): Promise<void>;\n}",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "LibraryRead": "export interface LibraryRead extends AsyncDisposable {\n    readonly version: number;\n    readonly objectStoreNames: readonly string[];\n    readonly diagnostic?: string;\n    store<T = unknown>(name: string): LibraryStoreRead<T>;\n    get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;\n    getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;\n    getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;\n    count(store: string, query?: LibraryRange): Promise<number>;\n    finish(): Promise<void>;\n}",
+      "LibraryStoreRead": "export interface LibraryStoreRead<T> extends LibraryIndex<T> {\n    readonly indexNames: readonly string[];\n    index(name: string): LibraryIndex<T>;\n}",
       "LibraryIndex": "export interface LibraryIndex<T> {\n    /** Read the first matching record by primary or index key. Missing keys return undefined. */\n    get(key: LibraryKey): Promise<T | undefined>;\n    /** Resolve a matching primary key without reading the record. */\n    getKey(key: LibraryKey): Promise<LibraryKey | undefined>;\n    /** Count records in the optional key range. */\n    count(query?: LibraryRange): Promise<number>;\n    /** Read matching records. count limits the number returned. */\n    getAll(query?: LibraryRange, count?: number): Promise<T[]>;\n    /** Iterate matching rows in key order. Break to release the cursor. */\n    openCursor(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    /** Iterate matching rows in key order, retaining primary keys for indexed results. */\n    iterate(query?: LibraryRange, direction?: \"next\" | \"prev\"): globalThis.AsyncIterable<LibraryRow<T>>;\n    /** Search the store's full-text index. Use offset and limit to page results. */\n    search(text: string, options?: {offset?: number; limit?: number}): Promise<LibraryRow<T>[]>;\n    /** Find up to limit nearest vectors in a vector-indexed store. */\n    nearest(vector: ArrayLike<number>, limit?: number): Promise<{key: LibraryKey; value: T; score: number}[]>;\n}",
-      "LibraryKey": "export type LibraryKey = string | number | readonly LibraryKey[];",
+      "LibraryKey": "export type LibraryKey = string | number | TypedURL<URLType> | readonly LibraryKey[];",
       "LibraryRange": "export type LibraryRange = LibraryKey | {only?: LibraryKey; lower?: LibraryKey; upper?: LibraryKey; lowerOpen?: boolean; upperOpen?: boolean};",
       "LibraryRow": "export interface LibraryRow<T> { key: LibraryKey; primaryKey: LibraryKey; value: T }",
-      "Library": "export interface Library {\n    /** Latest validation issue on a saved working document. Committed edits remain available for repair. */\n    readonly diagnostic?: string;\n    /** Read a record by primary key. Missing records return undefined. */\n    get<T = unknown>(store: string, key: LibraryKey): Promise<T | undefined>;\n    /** Resolve a matching primary key. */\n    getKey(store: string, key: LibraryKey): Promise<LibraryKey | undefined>;\n    /** Read records from a store, optionally restricting the key range and count. */\n    getAll<T = unknown>(store: string, query?: LibraryRange, count?: number): Promise<T[]>;\n    /** Count records in a store or key range. */\n    count(store: string, query?: LibraryRange): Promise<number>;\n    /** Insert a record. An existing key causes rejection. */\n    add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Insert or replace a record, using its key or the store's key path. */\n    put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    /** Delete a record by primary key. */\n    delete(store: string, key: LibraryKey): Promise<void>;\n    /** Delete all records in the named store. */\n    clear(store: string): Promise<void>;\n    /** Current database schema version. */\n    readonly version: number;\n    /** Names of stores in this database. */\n    readonly objectStoreNames: string[];\n    /** Start a transaction over the named stores. Use readwrite for edits and await done to commit. */\n    transaction(stores: string | string[], mode?: \"readonly\" | \"readwrite\"): LibraryTransaction;\n    /** Close this connection after finishing transactions. */\n    close(): Promise<void>;\n}"
+      "LibraryModification": "export interface LibraryModification extends LibraryRead {\n    store<T = unknown>(name: string): LibraryStoreWrite<T>;\n    add<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put<T>(store: string, value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(store: string, key: LibraryKey): Promise<void>;\n    clear(store: string): Promise<void>;\n    upgrade(version: number): Promise<LibrarySchemaModification>;\n}",
+      "LibraryStoreWrite": "export interface LibraryStoreWrite<T> extends LibraryStoreRead<T> {\n    add(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    put(value: T, key?: LibraryKey): Promise<LibraryKey>;\n    delete(key: LibraryKey): Promise<void>;\n    clear(): Promise<void>;\n}",
+      "LibrarySchemaModification": "export interface LibrarySchemaModification {\n    createStore<T = unknown>(name: string, options?: {keyPath?: string; autoIncrement?: boolean}): Promise<LibraryStoreWrite<T>>;\n    deleteStore(name: string): Promise<void>;\n    createIndex(store: string, name: string, keyPath: string, options?: {unique?: boolean; multiEntry?: boolean; dimensions?: number}): Promise<void>;\n    deleteIndex(store: string, name: string): Promise<void>;\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
+      "LibraryChange": "export interface LibraryChange {\n    readonly url: TypedURL<\"asset\">;\n    readonly revision: string;\n    readonly kind: \"records\" | \"schema\" | \"invalidate\";\n    readonly stores?: readonly string[];\n}",
+      "EmbedMedia": "export type EmbedMedia = \"text\" | \"image\" | \"video\" | \"audio\";"
     }
   },
   "assets": {
@@ -590,6 +728,24 @@
     "permissions": [],
     "visibility": "public",
     "methods": {
+      "watch": {
+        "name": "watch",
+        "signature": "watch(url: TypedURL<\"asset\">): SharedFlow<AssetChange>;",
+        "description": "Collect new changes for this authorized Asset through its declared change Hook.",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "url",
+                "type": "TypedURL<\"asset\">"
+              }
+            ],
+            "result": "AssetChange"
+          }
+        ],
+        "kind": "stream",
+        "source": "registered"
+      },
       "url": {
         "name": "url",
         "signature": "url(id: string): AssetURL;",
@@ -746,8 +902,11 @@
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
+      "AssetChange": "export interface AssetChange {\n    readonly url: TypedURL<\"asset\">;\n    readonly source: TypedURL<\"hook\">;\n    readonly revision: string;\n    readonly reason: string;\n    readonly size?: number;\n}",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
       "AssetRight": "export type AssetRight = \"read\" | \"write\" | \"ownership\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
@@ -755,7 +914,8 @@
       "AssetBytes": "export interface AssetBytes { readonly mimeType: string; readonly bytes: Uint8Array }",
       "AssetMetadata": "export interface AssetMetadata {\n    readonly url: AssetURL;\n    readonly package: string;\n    readonly id: string;\n    readonly source: \"workspace_file\" | \"plugin\" | \"agent_file\";\n    readonly mime: string;\n    readonly length: number | null;\n    readonly name: string | null;\n    readonly writable: boolean;\n    readonly listenable: boolean;\n    readonly changeEvent?: EventUrl;\n}",
       "EventUrl": "export type EventUrl = HookUrl;",
-      "HookUrl": "export type HookUrl = `${PluginUrlScheme}://hooks/${string}/${string}`;",
+      "HookUrl": "export type HookUrl = HookURL;",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
       "Accepted": "export interface Accepted { accepted: true }"
     }
   },
@@ -831,8 +991,9 @@
     },
     "types": {
       "TextEncoding": "export type TextEncoding = \"utf-8\" | \"utf-16le\" | \"utf-16be\" | \"utf-32le\" | \"utf-32be\" | \"ascii\"\n    | \"gb18030\" | \"gbk\" | \"big5\" | \"shift-jis\" | \"euc-jp\" | \"euc-kr\" | \"iso-8859-1\" | \"windows-1252\" | \"windows-1251\";",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "TextPage": "export type TextPage = { text: string; offset: number; nextOffset: number | null };"
     }
   },
@@ -861,8 +1022,9 @@
     },
     "types": {
       "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
     }
   },
@@ -891,8 +1053,9 @@
     },
     "types": {
       "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
     }
   },
@@ -923,8 +1086,9 @@
     },
     "types": {
       "NativeCommand": "export interface NativeCommand {\n    args: string[];\n    readAssets?: AssetURL[];\n    writeAssets?: AssetURL[];\n    stdinAsset?: AssetURL;\n    assetUrl?: AssetURL;\n    seconds?: number;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "CommandResult": "export interface CommandResult {\n    exitCode: number;\n    stderr?: string;\n    assetUrl?: AssetURL;\n    writtenAssets: AssetURL[];\n    bytes: number;\n    timedOut?: boolean;\n    /** Small ffprobe responses only. */\n    output?: string;\n}"
     }
   },
@@ -989,8 +1153,9 @@
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "ImageViewport": "export type ImageViewport = { x: number; y: number; width: number; height: number };",
@@ -1022,41 +1187,47 @@
       },
       "stateFlow": {
         "name": "stateFlow",
-        "signature": "stateFlow<T>(field: AsyncIterable<T>): StateFlow<T>;",
+        "signature": "stateFlow<T>(field: HookField<T>): StateFlow<T>;",
         "description": "Replay the latest value, conflate equal updates and skip superseded states.\nIterate the returned flow with for await and break when enough data has arrived.",
         "overloads": [
           {
             "args": [
               {
                 "name": "field",
-                "type": "AsyncIterable<T>"
+                "type": "HookField<T>"
               }
             ],
-            "result": "StateFlow<T>"
+            "result": "T"
           }
-        ]
+        ],
+        "kind": "stream"
       },
       "sharedFlow": {
         "name": "sharedFlow",
-        "signature": "sharedFlow<T>(field: AsyncIterable<T>): SharedFlow<T>;",
+        "signature": "sharedFlow<T>(field: HookField<T>): SharedFlow<T>;",
         "description": "Collect only new emissions with an independent bounded buffer.\nIterate with for await. Breaking the loop releases the collector.",
         "overloads": [
           {
             "args": [
               {
                 "name": "field",
-                "type": "AsyncIterable<T>"
+                "type": "HookField<T>"
               }
             ],
-            "result": "SharedFlow<T>"
+            "result": "T"
           }
-        ]
+        ],
+        "kind": "stream"
       }
     },
     "types": {
-      "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
-      "StateSources": "export type StateSources<T> = {\n    readonly [K in keyof T as T[K] extends AsyncIterable<unknown> ? K : never]:\n        T[K] extends AsyncIterable<infer S> ? StateSource<S> : never\n};",
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
+      "HookField": "export interface HookField<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
+      "JsonObject": "export type JsonObject = { [name: string]: Json };",
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
+      "StateSources": "export type StateSources<T> = {\n    readonly [K in keyof T as T[K] extends HookField<unknown> ? K : never]:\n        T[K] extends HookField<infer S> ? StateSource<S> : never\n};",
       "StateSource": "export interface StateSource<T> {\n    /** Publish a value to this plugin's Hook field. The host checks ownership and delivery permissions. */\n    emit(value: T): Promise<void>\n}",
       "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
       "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }"
@@ -1064,182 +1235,168 @@
     "events": [
       {
         "event": "app.ready",
-        "name": "event:app-ready",
+        "name": "event:onAppReady",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/app-ready",
         "description": "The host is ready."
       },
       {
         "event": "plugin.enabled",
-        "name": "event:plugin-enabled",
+        "name": "event:onPluginEnabled",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/plugin-enabled",
         "description": "This plugin became active."
       },
       {
         "event": "plugin.command",
-        "name": "event:plugin-command",
+        "name": "event:onPluginCommand",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/plugin-command",
         "description": "The user invoked this plugin's command."
       },
       {
         "event": "chat.loaded",
-        "name": "event:chat-loaded",
+        "name": "event:onChatLoaded",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-loaded",
         "description": "A chat was loaded."
       },
       {
         "event": "chat.changed",
-        "name": "event:chat-changed",
+        "name": "event:onChatChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-changed",
         "description": "The active chat changed."
       },
       {
         "event": "chat.title",
-        "name": "event:chat-title",
+        "name": "event:onChatTitle",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/chat-title",
         "description": "The chat title changed."
       },
       {
         "event": "room.loaded",
-        "name": "event:room-loaded",
+        "name": "event:onRoomLoaded",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/room-loaded",
         "description": "A room was loaded."
       },
       {
         "event": "room.title",
-        "name": "event:room-title",
+        "name": "event:onRoomTitle",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/room-title",
         "description": "The room title changed."
       },
       {
         "event": "preset.created",
-        "name": "event:preset-created",
+        "name": "event:onPresetCreated",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/preset-created",
         "description": "A preset was created."
       },
       {
         "event": "preset.changed",
-        "name": "event:preset-changed",
+        "name": "event:onPresetChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/preset-changed",
         "description": "The preset configuration changed."
       },
       {
         "event": "library.changed",
-        "name": "event:library-changed",
+        "name": "event:onLibraryChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/library-changed",
         "description": "A Library changed."
       },
       {
         "event": "message.user",
-        "name": "event:message-user",
+        "name": "event:onMessageUser",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-user",
         "description": "A user message was added."
       },
       {
         "event": "message.system",
-        "name": "event:message-system",
+        "name": "event:onMessageSystem",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-system",
         "description": "A system message was added."
       },
       {
         "event": "message.completed",
-        "name": "event:message-completed",
+        "name": "event:onMessageCompleted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/message-completed",
         "description": "An assistant message completed."
       },
       {
         "event": "turn.started",
-        "name": "event:turn-started",
+        "name": "event:onTurnStarted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-started",
         "description": "An Agent turn started."
       },
       {
         "event": "turn.delta",
-        "name": "event:turn-delta",
+        "name": "event:onTurnDelta",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-delta",
         "description": "An Agent produced a streaming update."
       },
       {
         "event": "turn.finished",
-        "name": "event:turn-finished",
+        "name": "event:onTurnFinished",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-finished",
         "description": "An Agent turn finished."
       },
       {
         "event": "turn.cancelled",
-        "name": "event:turn-cancelled",
+        "name": "event:onTurnCancelled",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/turn-cancelled",
         "description": "An Agent turn was cancelled."
       },
       {
         "event": "tool.started",
-        "name": "event:tool-started",
+        "name": "event:onToolStarted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/tool-started",
         "description": "An Agent started a call."
       },
       {
         "event": "tool.finished",
-        "name": "event:tool-finished",
+        "name": "event:onToolFinished",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/tool-finished",
         "description": "An Agent finished a call."
       },
       {
         "event": "context.compacted",
-        "name": "event:context-compacted",
+        "name": "event:onContextCompacted",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/context-compacted",
         "description": "The session compacted its context."
       },
       {
         "event": "world.changed",
-        "name": "event:world-changed",
+        "name": "event:onWorldChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/world-changed",
         "description": "World state changed."
       },
       {
-        "event": "attachment.process",
-        "name": "event:attachment-process",
-        "kind": "event",
-        "url": "minirp://hooks/minirp.app/attachment-process",
-        "description": "Process a supplied attachment."
-      },
-      {
-        "event": "attachment.thumbnail",
-        "name": "event:attachment-thumbnail",
-        "kind": "event",
-        "url": "minirp://hooks/minirp.app/attachment-thumbnail",
-        "description": "Provide a thumbnail for a supplied attachment."
-      },
-      {
         "event": "skill.activated",
-        "name": "event:skill-activated",
+        "name": "event:onSkillActivated",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/skill-activated",
         "description": "An Agent activated a Skill."
       },
       {
         "event": "settings.changed",
-        "name": "event:settings-changed",
+        "name": "event:onSettingsChanged",
         "kind": "event",
         "url": "minirp://hooks/minirp.app/settings-changed",
         "description": "A plugin setting changed."
@@ -1254,26 +1411,17 @@
     "methods": {
       "stub": {
         "name": "stub",
-        "signature": "stub(url: \"minirp://actions/minirp.app/workspace\"): MiniRPApi[\"Workspace\"] & { readonly shellJobs: AsyncIterable<ShellResult[]> };\nstub(url: \"minirp://actions/minirp.app/sessions\"): MiniRPApi[\"Sessions\"] & { readonly commandStatus: AsyncIterable<WorkspaceCommandUpdate[]> };\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
+        "signature": "stub(url: ActionURL & { readonly href: \"minirp://actions/minirp.app/sessions\" }): MiniRPApi[\"Sessions\"];\nstub<T = Record<string, (input?: JsonObject) => Promise<Json>>>(url: ActionURL): ActionStub<T>;",
         "description": "Bind a Skill service to its authorized Actions and read-only Hook fields.",
         "overloads": [
           {
             "args": [
               {
                 "name": "url",
-                "type": "\"minirp://actions/minirp.app/workspace\""
+                "type": "ActionURL & { readonly href: \"minirp://actions/minirp.app/sessions\" }"
               }
             ],
-            "result": "MiniRPApi[\"Workspace\"] & { readonly shellJobs: AsyncIterable<ShellResult[]> }"
-          },
-          {
-            "args": [
-              {
-                "name": "url",
-                "type": "\"minirp://actions/minirp.app/sessions\""
-              }
-            ],
-            "result": "MiniRPApi[\"Sessions\"] & { readonly commandStatus: AsyncIterable<WorkspaceCommandUpdate[]> }"
+            "result": "MiniRPApi[\"Sessions\"]"
           },
           {
             "args": [
@@ -1304,17 +1452,16 @@
       }
     },
     "types": {
-      "AsyncIterable": "export interface AsyncIterable<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
-      "ShellResult": "export interface ShellResult {\n    exitCode?: number;\n    output?: string;\n    outputTruncated?: boolean;\n    outputBytes?: number;\n    status?: string;\n    dbKey?: string;\n    assetUrl?: AssetURL;\n    error?: string;\n    timedOut?: boolean;\n    size?: number;\n    instruction?: string;\n}",
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
-      "WorkspaceCommandUpdate": "export type WorkspaceCommandUpdate = { request: string; status: \"queued\" | \"completed\" | \"failed\" | \"cancelled\" };",
+      "ActionURL": "export type ActionURL = TypedURL<\"action\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
-      "ActionURL": "export type ActionURL = `minirp://actions/${string}/${string}`;",
-      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends AsyncIterable<infer S>\n    ? AsyncIterable<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>> : never };",
+      "ActionStub": "export type ActionStub<T> = { readonly [M in keyof T]: T[M] extends HookField<infer S>\n    ? HookField<S> : T[M] extends (...args: infer P) => Promise<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => Promise<ActionVariant<R>>\n    : T[M] extends (...args: infer P) => globalThis.AsyncIterable<infer R>\n    ? (...args: { [I in keyof P]: ActionVariant<P[I]> }) => globalThis.AsyncIterable<ActionVariant<R>> : never };",
+      "HookField": "export interface HookField<T> {\n    /** Read the last emitted value, if any. */\n    current(): Promise<T | undefined>;\n    /** Wait for the next emission after this call. */\n    next(): Promise<T>;\n}",
       "ActionVariant": "export type ActionVariant<T, All = T> = T extends Blob | Uint8Array | ArrayBuffer ? T :\n    T extends readonly unknown[] ? { [I in keyof T]: ActionVariant<T[I]> } :\n    T extends object ? { [K in keyof T]: ActionVariant<T[K]> } &\n        { [K in Exclude<VariantKeys<All>, keyof T>]?: never } : T;",
-      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;"
+      "VariantKeys": "type VariantKeys<T> = T extends unknown ? keyof T : never;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;"
     }
   },
   "attachments": {
@@ -1417,7 +1564,7 @@
       },
       "authorize": {
         "name": "authorize",
-        "signature": "authorize(args: { id: string }): Promise<{ verificationUri: string; userCode: string; interval: number; expiresIn: number }>;",
+        "signature": "authorize(args: { id: string }): Promise<{ verificationUri: WebURL; userCode: string; interval: number; expiresIn: number }>;",
         "description": "Start OAuth device authorization. Show the verification URI and user code to the user,\nthen await waitForAuthorization or poll at the returned interval.",
         "overloads": [
           {
@@ -1427,7 +1574,7 @@
                 "type": "{ id: string }"
               }
             ],
-            "result": "{ verificationUri: string; userCode: string; interval: number; expiresIn: number }"
+            "result": "{ verificationUri: WebURL; userCode: string; interval: number; expiresIn: number }"
           }
         ]
       },
@@ -1512,7 +1659,11 @@
         ]
       }
     },
-    "types": {},
+    "types": {
+      "WebURL": "export type WebURL = TypedURL<\"web\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";"
+    },
     "requiredPermissions": [
       "http"
     ]
@@ -1542,7 +1693,7 @@
       "createChat": {
         "name": "createChat",
         "signature": "createChat(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation and selection of a chat in the selected regular preset.\nMatch the returned request ID in the Sessions commandStatus field.",
+        "description": "Queue creation and selection of a chat in the selected regular preset.\nUse the returned request ID to observe this command.",
         "permission": "harness.write",
         "overloads": [
           {
@@ -1560,7 +1711,7 @@
       "createRoom": {
         "name": "createRoom",
         "signature": "createRoom(args?: { preset?: UUID }): Promise<Queued>;",
-        "description": "Queue creation of a room in the selected ensemble preset.\nMatch the returned request ID in the Sessions commandStatus field.",
+        "description": "Queue creation of a room in the selected ensemble preset.\nUse the returned request ID to observe this command.",
         "permission": "harness.write",
         "overloads": [
           {
@@ -1596,7 +1747,7 @@
       "send": {
         "name": "send",
         "signature": "send(args: ChatTarget & { text?: string; stage?: boolean; role?: \"user\" | \"system\"; attachments?: Array<SelectedFile & { type?: string }>; }): Promise<Queued>;",
-        "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nCollect the Sessions commandStatus field from an independent invocation.",
+        "description": "Queue a message to the selected chat and Agent, requesting a model reply.\nSupply text or authorized attachments. In ensembles, select the room and chat.\nWait for the command from an independent invocation.",
         "permission": "harness.write",
         "overloads": [
           {
@@ -1607,6 +1758,59 @@
               }
             ],
             "result": "Queued"
+          }
+        ]
+      },
+      "watchCommand": {
+        "name": "watchCommand",
+        "signature": "watchCommand(input: { request: UUID }): StateFlow<WorkspaceCommandUpdate>;",
+        "description": "Observe one authorized command by its request ID.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ request: UUID }"
+              }
+            ],
+            "result": "WorkspaceCommandUpdate"
+          }
+        ],
+        "kind": "stream",
+        "source": "registered"
+      },
+      "waitCommand": {
+        "name": "waitCommand",
+        "signature": "waitCommand(input: { request: UUID }): Promise<WorkspaceCommandUpdate>;",
+        "description": "Wait for a terminal command receipt from outside its owning workspace queue.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ request: UUID }"
+              }
+            ],
+            "result": "WorkspaceCommandUpdate"
+          }
+        ]
+      },
+      "cancelCommand": {
+        "name": "cancelCommand",
+        "signature": "cancelCommand(input: { request: UUID }): Promise<{ requested: boolean }>;",
+        "description": "Request cancellation of a queued or running command.",
+        "permission": "harness.write",
+        "overloads": [
+          {
+            "args": [
+              {
+                "name": "input",
+                "type": "{ request: UUID }"
+              }
+            ],
+            "result": "{ requested: boolean }"
           }
         ]
       },
@@ -1751,12 +1955,15 @@
     },
     "types": {
       "UUID": "export type UUID = `${string}-${string}-${string}-${string}-${string}`;",
-      "Queued": "export interface Queued { queued: true; request: string }",
+      "Queued": "export interface Queued { queued: true; request: UUID }",
       "ChatTarget": "export type ChatTarget = ReadTarget & { agent?: ConversationAgent };",
       "ReadTarget": "export type ReadTarget = RoomTarget & { chat?: UUID };",
       "RoomTarget": "export type RoomTarget = { preset?: UUID; room?: UUID };",
       "ConversationAgent": "export type ConversationAgent = \"chat\" | \"env\" | \"preset\";",
       "SelectedFile": "export interface SelectedFile {\n    id: string;\n    name: string;\n    mime: string;\n}",
+      "StateFlow": "export interface StateFlow<T> extends SharedFlow<T> {\n    /** Read the latest value without starting a collector. */\n    current(): Promise<T | undefined>\n}",
+      "SharedFlow": "export interface SharedFlow<T> { [Symbol.asyncIterator](): AsyncIterableIterator<T> }",
+      "WorkspaceCommandUpdate": "export type WorkspaceCommandUpdate = { request: UUID; status: \"queued\" | \"running\" | \"completed\" | \"failed\" | \"cancelled\" | \"interrupted\" };",
       "Accepted": "export interface Accepted { accepted: true }"
     }
   },
@@ -1775,7 +1982,9 @@
           "type": "object",
           "properties": {
             "handler": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "hook"
             },
             "event": {
               "type": "object"
@@ -1809,7 +2018,9 @@
           "type": "object",
           "properties": {
             "handler": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "hook"
             },
             "event": {
               "type": "object"
@@ -1843,7 +2054,9 @@
           "type": "object",
           "properties": {
             "handler": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "hook"
             },
             "event": {
               "type": "object"
@@ -1889,7 +2102,7 @@
       },
       "openUiPreview": {
         "name": "openUiPreview",
-        "signature": "openUiPreview(input: { id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number; dark?: boolean; screenshot?: boolean; viewport?: { x: number; y: number; width: number; height: number }; steps?: { control: string; value?: string }[]; }): Promise<Json>;",
+        "signature": "openUiPreview(input: { id: string; handler?: HookURL; event?: JsonObject; ensemble?: boolean; width?: number; dark?: boolean; screenshot?: boolean; viewport?: { x: number; y: number; width: number; height: number }; steps?: { control: string; value?: string }[]; }): Promise<Json>;",
         "description": "Render a project card using the active preview context. Supply its ID and optional\nviewport, theme and interaction steps. A requested screenshot may return an AssetURL.",
         "parameters": {
           "type": "object",
@@ -1898,7 +2111,9 @@
               "type": "string"
             },
             "handler": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "hook"
             },
             "event": {
               "type": "object"
@@ -1969,7 +2184,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "{\n            id: string; handler?: string; event?: JsonObject; ensemble?: boolean; width?: number;\n            dark?: boolean; screenshot?: boolean;\n            viewport?: { x: number; y: number; width: number; height: number };\n            steps?: { control: string; value?: string }[];\n        }"
+                "type": "{\n            id: string; handler?: HookURL; event?: JsonObject; ensemble?: boolean; width?: number;\n            dark?: boolean; screenshot?: boolean;\n            viewport?: { x: number; y: number; width: number; height: number };\n            steps?: { control: string; value?: string }[];\n        }"
               }
             ],
             "result": "Json"
@@ -1978,7 +2193,10 @@
       }
     },
     "types": {
-      "PluginCheck": "type PluginCheck = { handler?: string; event?: JsonObject; expectedResultJson?: string; expectedResult?: Json };",
+      "PluginCheck": "type PluginCheck = { handler?: HookURL; event?: JsonObject; expectedResultJson?: string; expectedResult?: Json };",
+      "HookURL": "export type HookURL = TypedURL<\"hook\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
     }
@@ -1992,13 +2210,15 @@
     "methods": {
       "subagentSpawn": {
         "name": "subagentSpawn",
-        "signature": "subagentSpawn(input: { template: string; name: string; message: string }): Promise<{ id: string; run: string; hook: SubagentRunHookURL; name: string; status: string; task: string; template: string; role: string; templateName: string; }>;",
-        "description": "Start a worker from an authorized template. The receipt includes the Hook URL for its run.",
+        "signature": "subagentSpawn(input: { template: AssetURL; name: string; message: string }): Promise<{ id: string; run: string; name: string; status: string; task: string; template: AssetURL; role: string; templateName: string; }>;",
+        "description": "Start a worker from an authorized template. The receipt includes the ID of its run.",
         "parameters": {
           "type": "object",
           "properties": {
             "template": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
             },
             "name": {
               "type": "string"
@@ -2023,9 +2243,6 @@
             "run": {
               "type": "string"
             },
-            "hook": {
-              "type": "string"
-            },
             "name": {
               "type": "string"
             },
@@ -2036,7 +2253,9 @@
               "type": "string"
             },
             "template": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
             },
             "role": {
               "type": "string"
@@ -2048,7 +2267,6 @@
           "required": [
             "id",
             "run",
-            "hook",
             "name",
             "status",
             "task",
@@ -2063,10 +2281,10 @@
             "args": [
               {
                 "name": "input",
-                "type": "{ template: string; name: string; message: string }"
+                "type": "{ template: AssetURL; name: string; message: string }"
               }
             ],
-            "result": "{\n            id: string; run: string; hook: SubagentRunHookURL; name: string; status: string; task: string;\n            template: string; role: string; templateName: string;\n        }"
+            "result": "{\n            id: string; run: string; name: string; status: string; task: string;\n            template: AssetURL; role: string; templateName: string;\n        }"
           }
         ]
       },
@@ -2148,7 +2366,9 @@
       }
     },
     "types": {
-      "SubagentRunHookURL": "export type SubagentRunHookURL = `minirp://hooks/minirp.app/run-${string}`;",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
     }
   },
@@ -2161,7 +2381,7 @@
     "methods": {
       "request": {
         "name": "request",
-        "signature": "request(input: | { operation: \"fetch\"; input: { url: string } } | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } } ): Promise<JsonObject>;",
+        "signature": "request(input: | { operation: \"fetch\"; input: { url: WebURL } } | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } } ): Promise<JsonObject>;",
         "description": "Request a search with query, count and browserFallback, or fetch a page by URL.\nThe active research context controls access. Returns the resulting document data.",
         "parameters": {
           "oneOf": [
@@ -2176,7 +2396,9 @@
                   "type": "object",
                   "properties": {
                     "url": {
-                      "type": "string"
+                      "type": "object",
+                      "format": "typed-url",
+                      "kind": "web"
                     }
                   },
                   "required": [
@@ -2235,7 +2457,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "| { operation: \"fetch\"; input: { url: string } }\n            | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } }"
+                "type": "| { operation: \"fetch\"; input: { url: WebURL } }\n            | { operation: \"search\"; input: { query: string; count: number; browserFallback: boolean } }"
               }
             ],
             "result": "JsonObject"
@@ -2244,13 +2466,15 @@
       },
       "local": {
         "name": "local",
-        "signature": "local(input: { url: string }): Promise<JsonObject>;",
+        "signature": "local(input: { url: WebURL }): Promise<JsonObject>;",
         "description": "Fetch a URL with the local browser and return the page document.",
         "parameters": {
           "type": "object",
           "properties": {
             "url": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "web"
             }
           },
           "required": [
@@ -2266,7 +2490,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "{ url: string }"
+                "type": "{ url: WebURL }"
               }
             ],
             "result": "JsonObject"
@@ -2275,13 +2499,15 @@
       },
       "normalize": {
         "name": "normalize",
-        "signature": "normalize(input: { url: string; document: JsonObject }): Promise<JsonObject>;",
+        "signature": "normalize(input: { url: WebURL; document: JsonObject }): Promise<JsonObject>;",
         "description": "Normalize a page document for the supplied URL. Returns the normalized document.",
         "parameters": {
           "type": "object",
           "properties": {
             "url": {
-              "type": "string"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "web"
             },
             "document": {
               "type": "object"
@@ -2301,7 +2527,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "{ url: string; document: JsonObject }"
+                "type": "{ url: WebURL; document: JsonObject }"
               }
             ],
             "result": "JsonObject"
@@ -2402,7 +2628,7 @@
       },
       "cached": {
         "name": "cached",
-        "signature": "cached(input: { url: string } | { query: string }): Promise<JsonObject | null>;",
+        "signature": "cached(input: { url: WebURL } | { query: string }): Promise<JsonObject | null>;",
         "description": "Look up a cached page by URL or search by query. Returns null when unavailable.",
         "parameters": {
           "oneOf": [
@@ -2410,7 +2636,9 @@
               "type": "object",
               "properties": {
                 "url": {
-                  "type": "string"
+                  "type": "object",
+                  "format": "typed-url",
+                  "kind": "web"
                 }
               },
               "required": [
@@ -2443,7 +2671,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "{ url: string } | { query: string }"
+                "type": "{ url: WebURL } | { query: string }"
               }
             ],
             "result": "JsonObject | null"
@@ -2452,30 +2680,52 @@
       },
       "retain": {
         "name": "retain",
-        "signature": "retain(input: { key: string; page: boolean; urls: string[] }): Promise<JsonObject>;",
+        "signature": "retain(input: { page: WebURL; asset: AssetURL } | { query: string; urls: AssetURL[] }): Promise<JsonObject>;",
         "description": "Keep the selected URLs under the supplied key. Set page for a page entry.",
         "parameters": {
-          "type": "object",
-          "properties": {
-            "key": {
-              "type": "string"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "page": {
+                  "type": "object",
+                  "format": "typed-url",
+                  "kind": "web"
+                },
+                "asset": {
+                  "type": "object",
+                  "format": "typed-url",
+                  "kind": "asset"
+                }
+              },
+              "required": [
+                "page",
+                "asset"
+              ],
+              "additionalProperties": false
             },
-            "page": {
-              "type": "boolean"
-            },
-            "urls": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
+            {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                },
+                "urls": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "format": "typed-url",
+                    "kind": "asset"
+                  }
+                }
+              },
+              "required": [
+                "query",
+                "urls"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "key",
-            "page",
-            "urls"
-          ],
-          "additionalProperties": false
+          ]
         },
         "returns": {
           "type": "object"
@@ -2485,7 +2735,7 @@
             "args": [
               {
                 "name": "input",
-                "type": "{ key: string; page: boolean; urls: string[] }"
+                "type": "{ page: WebURL; asset: AssetURL } | { query: string; urls: AssetURL[] }"
               }
             ],
             "result": "JsonObject"
@@ -2494,8 +2744,12 @@
       }
     },
     "types": {
+      "WebURL": "export type WebURL = TypedURL<\"web\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
-      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
+      "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;"
     }
   },
   "assetView": {
@@ -2513,8 +2767,9 @@
           "type": "object",
           "properties": {
             "url": {
-              "type": "string",
-              "format": "asset-url"
+              "type": "object",
+              "format": "typed-url",
+              "kind": "asset"
             },
             "resource": {
               "type": "string"
@@ -2542,8 +2797,9 @@
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };"
@@ -2594,8 +2850,9 @@
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"
@@ -2667,8 +2924,9 @@
       }
     },
     "types": {
-      "AssetURL": "export type AssetURL = `${PluginUrlScheme}://assets/${string}/${string}`;",
-      "PluginUrlScheme": "export type PluginUrlScheme = \"minirp\" | \"minichat\";",
+      "AssetURL": "export type AssetURL = TypedURL<\"asset\">;",
+      "TypedURL": "export type TypedURL<T extends URLType> = Readonly<{ type: T; href: string }>;",
+      "URLType": "export type URLType = \"asset\" | \"container\" | \"path\" | \"skill\" | \"action\" | \"hook\" | \"web\";",
       "Json": "export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };",
       "JsonObject": "export type JsonObject = { [name: string]: Json };",
       "AssetBody": "export interface AssetBody {\n    readonly mimeType: string;\n    readonly length: number | null;\n    readonly body: ReadableStream<Uint8Array>;\n}"

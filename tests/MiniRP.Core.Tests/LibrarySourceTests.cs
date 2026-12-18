@@ -6,6 +6,49 @@ namespace MiniRP.Core.Tests;
 public sealed class LibrarySourceTests
 {
     [TestMethod]
+    public void PublishedSkillReferencesNeverDeclareTextualUrlFields()
+    {
+        var assembly = typeof(PluginRuntime).Assembly;
+        var guides = assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith("MiniRP.BasePlugin.skills.", StringComparison.Ordinal) &&
+                name.EndsWith(".library", StringComparison.Ordinal)).ToArray();
+        Assert.IsNotEmpty(guides);
+        foreach (var name in guides)
+        {
+            using var stream = assembly.GetManifestResourceStream(name)!;
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            using var library = LibraryDb.ReadImage(bytes.ToArray());
+            library.BeginSkillReference();
+            foreach (var record in library.Scan("methods", new()).Select(row => row.GetObject("value")))
+            {
+                var context = name + "/" + record.GetString("name");
+                Check(record.GetObject("parameters"), context);
+                Check(record.GetObject("returns"), context);
+                Check(record.GetObject("data"), context);
+            }
+        }
+
+        static void Check(JsonObject schema, string context)
+        {
+            foreach (var (field, value) in schema.GetObject("properties"))
+            {
+                var child = value as JsonObject ?? new();
+                if (field.EndsWith("url", StringComparison.OrdinalIgnoreCase))
+                    Assert.IsFalse(Textual(child), context + "/" + field);
+                if (field.EndsWith("urls", StringComparison.OrdinalIgnoreCase))
+                    Assert.IsFalse(Textual(child.GetObject("items")), context + "/" + field);
+                Check(child, context + "/" + field);
+            }
+            if (schema["items"] is JsonObject items) Check(items, context + "/items");
+            foreach (var variant in schema.GetArray("oneOf").OfType<JsonObject>()) Check(variant, context + "/variant");
+        }
+
+        static bool Textual(JsonObject schema) => schema.GetString("type") == "string" ||
+            schema.GetArray("type").Any(item => JsonValues.GetText(item) == "string");
+    }
+
+    [TestMethod]
     public void EmbeddedAndPluginLibrariesMatchTheirTextSources()
     {
         var root = TestWorkspace.Root;

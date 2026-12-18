@@ -15,12 +15,8 @@ const volume = await api.Storage.getContainer("plugin")
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.Library.openDB(asset)
-    try {
-        const tx = db.transaction("settings", "readonly")
-        const flag = await tx.store.get("flag")
-        await tx.done
-    } finally { await db.close() }
+    await using db = await api.Library.read(asset)
+    return await db.get("settings", "flag")
 } finally { await api.ContainerFS.close(asset) }
 ```
 
@@ -34,27 +30,20 @@ try {
 
 | API | 인수 및 결과 |
 | --- | --- |
-| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
-| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
+| `await db.get("state", key)` | `{key,value,revision}` |
+| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
 | `stateEntries[].onChange` | 새 값을 저장한 뒤 이 패키지의 Hook에 `{name:"state.changed",key,scope,value,previous,revision}`를 보냅니다. 같은 값을 쓰면 기존 리비전을 유지합니다. |
-| `skills[].stateEntries` | 허용된 Skill의 읽기 전용 Library에서 상태를 읽습니다. 변경은 플러그인 작업으로 처리합니다. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
+| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
 | `skills[].cards` | 지정한 역할에 이 플러그인이 선언한 카드의 참조를 허용합니다. 카드에 바인딩된 상태는 현재 범위에서 읽습니다. |
 
-`onChange`를 선언한 항목은 SQLite에 쓰기 전에 알림을 보낼 큐 공간을 확보합니다. 큐가 가득 차면 `tx.done`는 오류를 반환하고 값과 리비전 번호를 그대로 유지합니다. 호출자는 나중에 현재 리비전 번호로 재시도할 수 있습니다.
+`onChange`를 선언한 항목은 SQLite에 쓰기 전에 알림을 보낼 큐 공간을 확보합니다. 큐가 가득 차면 `finish()`는 오류를 반환하고 값과 리비전 번호를 그대로 유지합니다. 호출자는 나중에 현재 리비전 번호로 재시도할 수 있습니다.
 
 ```js
-const container = await api.Storage.getContainer("plugin", "room")
-const file = await api.ContainerFS.getFile(container, "state.library")
-const url = await api.ContainerFS.open(file, ["read", "write"])
-try {
-    const db = await api.Library.openDB(url)
-    try {
-        const tx = db.transaction("state", "readwrite")
-        const {revision} = await tx.store.get("station")
-        await tx.store.put({revision, value: {line: "Ready"}}, "station")
-        await tx.done
-    } finally { await db.close() }
-} finally { await api.ContainerFS.close(url) }
+const url = await api.Storage.getLibrary("state", "room")
+await using edit = await api.Library.transform(url)
+const {revision} = await edit.get("state", "station")
+await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+await edit.finish()
 ```
 
 전체 필드, 예제 프로그램, 구독 동작, 이벤트 중복 방지는 [플러그인 연동 가이드](automation.md)를 참고하세요.

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.view.KeyEvent
@@ -126,7 +127,7 @@ class PlatformToolFlowTest {
                             "name" to "Fixture",
                             "protocol" to "openai",
                             "model" to "fixture",
-                            "url" to server.url("/v1").toString(),
+                            "url" to providerEndpoint(server.url("/v1").toString()),
                         )),
                         json("professional_mode" to true, "models" to JSONArray()
                             .put(json("provider" to "fixture", "id" to "fixture", "name" to "Parent model",
@@ -226,6 +227,16 @@ class PlatformToolFlowTest {
                 fun pressedBack() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 val inAgentPage = hasAnyAncestor(hasTestTag("agent-page"))
                 fun pageIcon(id: Int) = compose.onNode(hasContentDescription(label(id)) and inAgentPage)
+                fun pageExport(): SemanticsNodeInteraction {
+                    val inline = pageIcon(R.string.export_transcript)
+                    val overflow = pageIcon(R.string.more_options)
+                    waitFor { inline.isDisplayed() || overflow.isDisplayed() }
+                    if (inline.isDisplayed()) return inline
+                    overflow.performClick()
+                    val item = compose.onNodeWithText(label(R.string.export_transcript))
+                    waitFor { item.isDisplayed() }
+                    return item
+                }
                 if (!steer) {
                     pageIcon(R.string.back).assertDoesNotExist()
                     compose.onNode(hasTestTag("transcript"))
@@ -326,11 +337,13 @@ class PlatformToolFlowTest {
                 assertTrue(model.state.value.blocks.any { it.pluginRun == worker.pluginRun && it.content == "Plugin published." })
                 waitFor { pageIcon(R.string.back).isDisplayed() }
                 pageIcon(R.string.open_menu).assertDoesNotExist()
-                pageIcon(R.string.settings).assertDoesNotExist()
+                pageIcon(R.string.settings).assertIsDisplayed()
                 if (!steer) {
                     val card = model.state.value.blocks.single { it.openUiHostAction == "preset-home" }
                     fun findCard(view: View): WebView? = when (view) {
-                        is WebView -> view.takeIf { it.tag == card.id }
+                        is WebView -> view.takeIf {
+                            it.tag == card.id && it.isShown && it.isAttachedToWindow && it.getGlobalVisibleRect(Rect())
+                        }
                         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findCard(view.getChildAt(it)) }
                         else -> null
                     }
@@ -363,33 +376,31 @@ class PlatformToolFlowTest {
                     fixture.releasePresetLock.countDown()
 
                     waitFor { !model.state.value.busy && model.state.value.generating == null &&
-                        model.state.value.blocks.any { it.pluginStatus == "running" } }
-                    pageIcon(R.string.back).assertDoesNotExist()
-                    pressedBack()
-                    transcript.performScrollToKey("open-ui:${card.id}")
-                    waitFor { cardButton(click = true) }
-                    compose.waitForIdle()
-                    assertTrue(model.state.value.presetEditorOpen)
+                        model.state.value.blocks.any { it.pluginStatus == "running" } && !model.state.value.presetExitLocked }
+                    // The worker and its subscribed report outlive the current
+                    // parent Execution and may finish while the editor is closed.
+                    pageIcon(R.string.back).assertIsDisplayed().performClick()
+                    waitFor { !model.state.value.presetEditorOpen }
+                    waitFor { compose.onNodeWithText(label(R.string.preset_home_hint)).isDisplayed() }
+                    compose.onNode(
+                        hasText(model.state.value.presetName) and hasClickAction() and
+                            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+                    ).performClick()
+                    waitFor { model.state.value.presetEditorOpen && pageIcon(R.string.back).isDisplayed() }
+                    assertTrue(model.state.value.presetHomeHintSeen)
+                    assertTrue(model.state.value.blocks.any { it.pluginStatus == "running" })
                     fixture.releaseWorkerLock.countDown()
                     waitFor { model.state.value.blocks.any { it.content == PresetLockReply } &&
                         !model.state.value.presetExitLocked }
                     transcript.performScrollToKey("open-ui:${card.id}")
-                    compose.mainClock.autoAdvance = false
-                    try {
-                        waitFor { cardButton(click = true) }
-                        waitFor { !model.state.value.presetEditorOpen }
-                        compose.mainClock.advanceTimeBy(80)
-                        // The real OpenUI action must leave both destinations composed
-                        // while the preset page returns to its home entry.
-                        transcript.assertExists()
-                        compose.onNodeWithTag("preset-home-heading").assertExists()
-                    } finally {
-                        compose.mainClock.autoAdvance = true
-                    }
+                    waitFor { compose.onNodeWithTag("open-ui-rendered:${card.id}").isDisplayed() && cardButton(click = false) }
+                    waitFor { cardButton(click = true) }
+                    waitFor { !model.state.value.presetEditorOpen }
+                    compose.onNodeWithTag("preset-home-heading").assertExists()
                 } else pageIcon(R.string.back).performClick()
                 waitFor { !model.state.value.presetEditorOpen }
                 if (!steer) {
-                    waitFor { compose.onNodeWithText(label(R.string.preset_home_hint)).isDisplayed() }
+                    compose.onNodeWithText(label(R.string.preset_home_hint)).assertDoesNotExist()
                     compose.onNode(
                         hasText(model.state.value.presetName) and hasClickAction() and
                             SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
@@ -428,7 +439,7 @@ class PlatformToolFlowTest {
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.preset)).performClick()
                     waitFor { pageIcon(R.string.back).isDisplayed() }
-                    val presetTranscript = exportTranscript("preset", pageIcon(R.string.export_transcript))
+                    val presetTranscript = exportTranscript("preset", pageExport())
                     assertTrue(presetTranscript.any { it.optString("content") == SetupReply })
                     assertFalse(presetTranscript.any { it.optString("content") == DiceReply })
                     pageIcon(R.string.back).performClick()
@@ -439,7 +450,8 @@ class PlatformToolFlowTest {
                     waitFor { pageIcon(R.string.back).isDisplayed() }
                     send(EnvLockRequest)
                     waitFor { fixture.envStarted.count == 0L && model.state.value.generating?.id == "env" }
-                    pageIcon(R.string.export_transcript).assertIsNotEnabled()
+                    pageExport().assertIsNotEnabled()
+                    if (compose.onNodeWithText(label(R.string.export_transcript)).isDisplayed()) pressedBack()
                     pageIcon(R.string.back).performClick()
                     waitFor { !pageIcon(R.string.back).isDisplayed() }
                     assertEquals("env", model.state.value.generating?.id)
@@ -448,7 +460,7 @@ class PlatformToolFlowTest {
                     compose.onNodeWithContentDescription(label(R.string.more_options)).performClick()
                     compose.onNodeWithText(label(R.string.world)).performClick()
                     waitFor { pageIcon(R.string.back).isDisplayed() }
-                    val worldTranscript = exportTranscript("env", pageIcon(R.string.export_transcript))
+                    val worldTranscript = exportTranscript("env", pageExport())
                     assertTrue(worldTranscript.any { it.optString("content") == EnvLockReply })
                     assertFalse(worldTranscript.any { it.optString("content") == DiceReply })
                     pageIcon(R.string.back).performClick()
@@ -638,6 +650,7 @@ class PlatformToolFlowTest {
         fun progress() = "parent ${presetRound.get()}, worker ${workerRound.get()}"
         private val presetLockRound = AtomicInteger()
         private lateinit var workerId: String
+        private lateinit var workerRun: String
         private val diceRound = AtomicInteger()
         private val assetRound = AtomicInteger()
         private var pageSample = ""
@@ -678,9 +691,20 @@ class PlatformToolFlowTest {
                     0 -> {
                         presetLockStarted.countDown()
                         assertTrue("The preset lock probe was never released", releasePresetLock.await(30, TimeUnit.SECONDS))
-                        tools(tool("sendMessage", "to" to workerId, "text" to PluginLockRequest))
+                        tools(tool("exec", "code" to """
+                            const workers = await api.Skills.open("Subagents");
+                            await api.Communications.sendMessage({to:${JSONObject.quote(workerId)}, text:${JSONObject.quote(PluginLockRequest)}});
+                            const worker = (await workers.subagentList()).find(item => item.id === ${JSONObject.quote(workerId)});
+                            if (worker?.status !== "running" || worker.run === ${JSONObject.quote(workerRun)}) throw new Error("Missing new worker run");
+                            const receipt = await api.Communications.subscribeFlow({flow:workers.watchRun({run:worker.run})});
+                            return {run:worker.run, subscription:receipt.id};
+                        """.trimIndent()))
                     }
-                    1 -> json("content" to "The worker lock probe is running.")
+                    1 -> {
+                        val receipt = JSONObject(result)
+                        assertTrue("The new worker run was not subscribed: $result", receipt.has("subscription"))
+                        json("content" to "The worker lock probe is running.")
+                    }
                     2 -> json("content" to PresetLockReply)
                     else -> error("Unexpected lock probe request")
                 }
@@ -707,7 +731,7 @@ class PlatformToolFlowTest {
         }
 
         private fun presetReply(result: String, history: List<JSONObject>): JSONObject = when (presetRound.getAndIncrement() - 1) {
-            -1 -> tools(tool("activateSkill", "name" to "library"))
+            -1 -> tools(tool("activateSkill", "name" to "Library"))
             0 -> tools(tool("exec", "code" to CodeModeFixture.editPreset("doc.chat_mode = 'tabletop'; doc.agentic_search = false;")))
             1 -> {
                 assertTrue("Chat mode edit failed: $result", JSONObject(result).optBoolean("committed"))
@@ -715,12 +739,19 @@ class PlatformToolFlowTest {
             }
             2 -> {
                 assertTrue("Date edit failed: $result", JSONObject(result).optBoolean("committed"))
-                tools(tool("activateSkill", "name" to "subagents"))
+                tools(tool("activateSkill", "name" to "Subagents"))
             }
-            3 -> tools(tool("subagentSpawn", "template" to "minirp://assets/minirp.base/agent-plugin", "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
+            3 -> tools(tool("subagentSpawn", "template" to assetUrl("minirp://assets/minirp.base/agent-plugin"), "name" to ProjectName, "message" to "Debug the draft, iterate on its card, then publish it."))
             4 -> {
-                workerId = JSONObject(result).getString("id")
-                tools(tool("subagentList"))
+                val spawned = JSONObject(result)
+                workerId = spawned.getString("id")
+                workerRun = spawned.getString("run")
+                tools(tool("exec", "code" to """
+                    const workers = await api.Skills.open("Subagents");
+                    const flow = workers.watchRun({run:${JSONObject.quote(workerRun)}});
+                    await api.Communications.subscribeFlow({flow});
+                    return await workers.subagentList();
+                """.trimIndent()))
             }
             5 -> {
                 val child = JSONArray(result).getJSONObject(0)
@@ -733,9 +764,16 @@ class PlatformToolFlowTest {
                 json("content" to WaitingForWorker)
             }
             6 -> {
-                val notice = history.single { it.optString("content").startsWith("Agent run completed.") }
+                val notice = history.single {
+                    val content = it.optString("content")
+                    content.startsWith("Flow notification.") && runCatching {
+                        val report = JSONObject(content.substringAfter('\n'))
+                        report.getJSONObject("source").getString("id") == workerRun &&
+                            report.getJSONObject("value").getString("status") == "finished"
+                    }.getOrDefault(false)
+                }
                 assertEquals("user", notice.getString("role"))
-                val child = JSONObject(notice.getString("content").substringAfter('\n'))
+                val child = JSONObject(notice.getString("content").substringAfter('\n')).getJSONObject("value")
                 assertEquals("finished", child.getString("status"))
                 assertEquals("Plugin published.", child.getString("result"))
                 releaseParentAnswer.countDown()
@@ -749,7 +787,7 @@ class PlatformToolFlowTest {
         }
 
         private fun workerReply(result: String, history: List<JSONObject>): JSONObject = when (workerRound.getAndIncrement()) {
-            0 -> tools(tool("activateSkill", "names" to JSONArray(listOf("plugin-dev", "assets", "library"))))
+            0 -> tools(tool("activateSkill", "names" to JSONArray(listOf("PluginDev", "Assets", "Library"))))
             1 -> tools(tool("exec", "code" to "return await api.ContainerFS.entries(await api.Storage.getContainer('pluginDraft'));"))
             2 -> {
                 val listed = JSONArray(result)
@@ -766,8 +804,8 @@ class PlatformToolFlowTest {
             }
             3 -> {
                 val opened = JSONArray(result)
-                manifestUrl = opened.getString(0)
-                indexUrl = opened.getString(1)
+                manifestUrl = CodeModeFixture.assetHref(opened.getJSONObject(0))
+                indexUrl = CodeModeFixture.assetHref(opened.getJSONObject(1))
                 assertTrue(manifestUrl.startsWith("minirp://assets/minirp.draft/file-"))
                 assertTrue(indexUrl.startsWith("minirp://assets/minirp.draft/file-") && indexUrl != manifestUrl)
                 tools(tool("exec", "code" to CodeModeFixture.libraryTransaction(manifestUrl, "manifest",
@@ -786,9 +824,10 @@ class PlatformToolFlowTest {
                     )).put(json("id" to "guide", "type" to "file", "path" to "guide.library",
                         "mimeType" to "application/vnd.sqlite3", "accessibility" to "public")))
                     .put("skills", JSONArray().put(json(
-                        "name" to "session", "description" to "Read session information and use the fixture dice.",
+                        "name" to "Session", "description" to "Read session information and use the fixture dice.",
                         "access" to json("agents" to JSONArray().put("chat")),
-                        "documentation" to "minirp://assets/$owner/guide", "service" to "minirp://actions/$owner/session",
+                        "documentation" to assetUrl("minirp://assets/$owner/guide"),
+                        "service" to json("type" to "action", "href" to "minirp://actions/$owner/session"),
                         "assetResults" to JSONArray().put("notes"),
                     )))
                     .put("stateEntries", JSONArray().put(json(
@@ -811,19 +850,20 @@ class PlatformToolFlowTest {
                         JSONArray().put(json("op" to "put", "key" to "root", "value" to manifest)), write = true).getString("code")),
                     tool("exec", "code" to CodeModeFixture.replace(indexUrl, "globalThis.handlers = {};", """
                             import { defineHandlers } from "./lib/minirp-sdk.mjs";
+                            import type { AssetURL, HookField } from "./lib/minirp-sdk.mjs";
                             interface Session {
                                 /** Latest number of dice rolled. */
-                                readonly rollCount: AsyncIterable<number>
+                                readonly rollCount: HookField<number>
                                 /** Return session model and context usage. */
                                 sessionInfo(): Promise<{model:string,provider:string,contextWindow:number,usedTokens:number,remainingTokens:number}>
                                 /** Return the text fixture. */
-                                notes(): Promise<string>
+                                notes(): Promise<AssetURL>
                                 /** Roll bounded dice with an optional modifier. */
                                 rollDice(input: {count:number,sides:number,modifier?:number}): Promise<{rolls:number[],total:number}>
                             }
                             globalThis.services = {session: {
-                                sessionInfo: (_,api) => api.Sessions.getSessionInfo(),
-                                notes: (_,api) => api.Assets.url("notes"),
+                                async sessionInfo(_,api) { return await api.Sessions.getSessionInfo(); },
+                                async notes(_,api) { return await api.Assets.url("notes"); },
                                 async rollDice(input, api) {
                                     const { count, sides, modifier = 0 } = input;
                                     if (!Number.isInteger(count) || count < 1 || count > 30 ||
@@ -840,11 +880,9 @@ class PlatformToolFlowTest {
                                     const fs = api.ContainerFS;
                                     const file = await fs.getFile(container, "dice.library", {create:true});
                                     const url = await fs.open(file, ["read", "write"]);
-                                    const library = await api.Library.openDB(url, 1, { upgrade: tx => tx.createObjectStore("dice")
-                                    });
-                                    const diceTx = library.transaction("dice", "readwrite");
-                                    await diceTx.store.put(rolls.length, "count"); await diceTx.done;
-                                    await library.close();
+                                    await using library = await api.Library.transform(url);
+                                    if (library.version === 0) await (await library.upgrade(1)).createStore("dice");
+                                    await library.put("dice", rolls.length, "count"); await library.finish();
                                     await fs.close(url);
                                     const check = await api.Workspace.shell({command:
                                         "sqlite3 dice.library 'SELECT value FROM records' && printf ready > status"});
@@ -861,7 +899,7 @@ class PlatformToolFlowTest {
                                     try { await api.Assets.write(status, await api.Text.encode("stale")); } catch { conflict = true; }
                                     await fs.close(status);
                                     if (!conflict) throw new Error("Overwrote a newer shell edit");
-                                    const source = api.Hooks.source("minirp://actions/$owner/session");
+                                    const source = api.Hooks.source(parseURL("minirp://actions/$owner/session", "action"));
                                     await source.rollCount.emit(rolls.length);
                                     return { rolls, total: rolls.reduce((sum, roll) => sum + roll, modifier) };
                                 }
@@ -871,12 +909,10 @@ class PlatformToolFlowTest {
                                     const container = await api.Storage.getContainer("plugin", "room");
                                     const file = await api.ContainerFS.getFile(container, "state.library");
                                     const url = await api.ContainerFS.open(file, ["read", "write"]);
-                                    const db = await api.Library.openDB(url);
-                                    const tx = db.transaction("state", "readwrite");
-                                    const current = await tx.store.get("gate");
-                                    await tx.store.put({revision:current.revision, value:{line:event.line,steps:1}}, "gate");
-                                    await tx.done;
-                                    await db.close();
+                                    await using db = await api.Library.transform(url);
+                                    const current = await db.get("state", "gate");
+                                    await db.put("state", {revision:current.revision, value:{line:event.line,steps:1}}, "gate");
+                                    await db.finish();
                                     await api.ContainerFS.close(url);
                                 }
                                 return { echoed: event.message };
@@ -886,21 +922,21 @@ class PlatformToolFlowTest {
                 )
             }
             5 -> {
-                val notes = JSONObject(result).getString("url")
+                val notes = CodeModeFixture.assetHref(JSONObject(result).getJSONObject("url"))
                 tools(tool("exec", "code" to """
                     const container = await api.Storage.getContainer("pluginDraft");
                     const fs = api.ContainerFS;
                     const copy = async (path,source) => { const file=await fs.getFile(container,path,{create:true}); const out=await fs.open(file,["read","write"]); const input=await api.Assets.open(source); try { await api.Assets.write(out,input.body); } finally { await input.close(); await fs.close(out); } };
                     const guide = await fs.getFile(container,"guide.library",{create:true});
                     const url = await fs.open(guide,["read","write"]);
-                    const guideDb = await api.Library.openDB(url, 1, {upgrade: tx => tx.createObjectStore("documentation")});
-                    const guideTx = guideDb.transaction("documentation", "readwrite");
-                    await guideTx.store.put({body:"Roll dice and inspect the current session."}, "root"); await guideTx.done;
-                    await guideDb.close();
+                    await using guideDb = await api.Library.transform(url);
+                    await (await guideDb.upgrade(1)).createStore("documentation");
+                    await guideDb.put("documentation", {body:"Roll dice and inspect the current session."}, "root"); await guideDb.finish();
                     await fs.close(url);
-                    await copy("index.mts", ${JSONObject.quote(indexUrl)});
-                    await copy("lib/minirp-sdk.mjs", "minirp://assets/minirp.library/sdk-runtime");
-                    await copy("notes.txt", ${JSONObject.quote(notes)});
+                    await copy("index.mts", parseURL(${JSONObject.quote(indexUrl)}, "asset"));
+                    await copy("lib/minirp-sdk.mjs", parseURL("minirp://assets/minirp.library/sdk-runtime", "asset"));
+                    await copy("lib/minirp-sdk.d.mts", parseURL("minirp://assets/minirp.library/sdk-types", "asset"));
+                    await copy("notes.txt", parseURL(${JSONObject.quote(notes)}, "asset"));
                     return await fs.entries(container);
                 """.trimIndent()))
             }
@@ -910,9 +946,9 @@ class PlatformToolFlowTest {
                 draft = workspace.resolve("preset_sessions").listFiles()!!.single()
                     .resolve("plugin_agents").listFiles()!!.single()
                 assertFalse(draft.resolve("signer.json").exists())
-                val handler = JSONObject.quote(fixtureHandler)
+                val handler = json("type" to "hook", "href" to fixtureHandler).toString()
                 tools(tool("exec", "code" to """
-                    const draft = (await api.Skills.open('plugin-dev'));
+                    const draft = (await api.Skills.open('PluginDev'));
                     let blocked;
                     try { await draft.pluginDebug({handler: $handler, event: {message: "debug fixture"}}); }
                     catch (error) { blocked = error.toolResult; }
@@ -927,9 +963,9 @@ class PlatformToolFlowTest {
                 val files = diagnostic.getJSONObject("details").getJSONArray("open_files")
                 assertEquals(2, files.length())
                 val closed = closure.getJSONArray("closed")
-                val urls = (0 until closed.length()).map { closed.getJSONObject(it).getString("url") }.toSet()
-                assertEquals((0 until files.length()).map { files.getJSONObject(it).getString("url") }.toSet(), urls)
-                tools(tool("pluginDebug", "handler" to fixtureHandler, "event" to json("message" to "debug fixture")))
+                val urls = (0 until closed.length()).map { CodeModeFixture.assetHref(closed.getJSONObject(it).getJSONObject("url")) }.toSet()
+                assertEquals((0 until files.length()).map { CodeModeFixture.assetHref(files.getJSONObject(it).getJSONObject("url")) }.toSet(), urls)
+                tools(tool("pluginDebug", "handler" to json("type" to "hook", "href" to fixtureHandler), "event" to json("message" to "debug fixture")))
             }
             8 -> {
                 val debug = JSONObject(result)
@@ -940,14 +976,10 @@ class PlatformToolFlowTest {
                     .joinToString("") { "%02X".format(it) }
                 tools(tool("exec", "code" to """
                     const info = await api.Skills.inspect("OpenUI");
-                    const db = await api.Library.openDB(info.catalog);
-                    try {
-                        const tx = db.transaction("catalog");
-                        const catalog = await tx.objectStore("catalog").get("root");
-                        await tx.done;
-                        const match = catalog.text.indexOf("Button(label:");
-                        return {available:catalog.available, text:match < 0 ? "" : catalog.text.slice(match, match + 800)};
-                    } finally { await db.close(); }
+                    await using db = await api.Library.read(info.catalog);
+                    const catalog = await db.get("catalog", "root");
+                    const match = catalog.text.indexOf("Button(label:");
+                    return {available:catalog.available, text:match < 0 ? "" : catalog.text.slice(match, match + 800)};
                 """.trimIndent()))
             }
             9 -> {
@@ -966,17 +998,15 @@ class PlatformToolFlowTest {
                 })
                 assertFalse(workspace.resolve("plugins/${manifest.getString("id")}.plugin").exists())
                 tools(tool("exec", "code" to """
-                    const draft = (await api.Skills.open('plugin-dev'));
+                    const draft = (await api.Skills.open('PluginDev'));
                     const container = await api.Storage.getContainer("pluginDraft");
                     const file = await api.ContainerFS.getFile(container,"manifest.library");
                     const url = await api.ContainerFS.open(file,["read","write"]);
                     const store = "manifest";
-                    const manifestDb = await api.Library.openDB(url);
-                    const tx = manifestDb.transaction(store, "readwrite");
-                    const value = await tx.store.get("root");
+                    await using manifestDb = await api.Library.transform(url);
+                    const value = await manifestDb.get(store, "root");
                     value.cards[0].program = value.cards[0].program.replace("WrongTitle(", "Title(");
-                    const saved = await tx.store.put(value, "root"); await tx.done;
-                    await manifestDb.close();
+                    const saved = await manifestDb.put(store, value, "root"); await manifestDb.finish();
                     await api.ContainerFS.close(url);
                     return saved;
                 """.trimIndent()))
@@ -984,7 +1014,7 @@ class PlatformToolFlowTest {
             11 -> {
                 assertEquals("root", result)
                 tools(preview(
-                    "id" to "gate", "handler" to fixtureHandler, "ensemble" to true, "screenshot" to true,
+                    "id" to "gate", "handler" to json("type" to "hook", "href" to fixtureHandler), "ensemble" to true, "screenshot" to true,
                     "event" to json("message" to "room fixture", "line" to "Gate closed."), "width" to 320,
                     "steps" to JSONArray().put(json("control" to "Step count", "value" to "5"))
                         .put(json("control" to "Add step")).put(json("control" to "Inspect gate"))
@@ -993,7 +1023,7 @@ class PlatformToolFlowTest {
             12 -> {
                 val preview = JSONObject(result)
                 assertTrue(result, preview.getBoolean("ok"))
-                assertEquals("room fixture", preview.getJSONObject("handler_result").getString("echoed"))
+                assertEquals("room fixture", preview.getJSONObject("handlerResult").getString("echoed"))
                 assertTrue(result, preview.getJSONObject("initial").getString("text").contains("Gate closed."))
                 val view = preview.getJSONObject("view")
                 assertTrue(result, view.getString("text").contains("Steps 6"))
@@ -1006,7 +1036,8 @@ class PlatformToolFlowTest {
                 assertEquals(6, action.getJSONObject("context").getInt("steps"))
                 val link = actions.getJSONObject(1)
                 assertEquals("link", link.getString("type"))
-                assertEquals("https://example.invalid/manual", link.getString("url"))
+                assertEquals("https://example.invalid/manual", link.getJSONObject("url").getString("href"))
+                assertEquals("web", link.getJSONObject("url").getString("type"))
                 val screenshot = preview.getJSONObject("screenshot")
                 assertTrue(result, screenshot.getBoolean("captured"))
                 val media = history.last().getJSONArray("content")
@@ -1063,19 +1094,19 @@ class PlatformToolFlowTest {
             val input = history.single { it.optString("content").startsWith(AssetRequest) }.getString("content")
             val url = checkNotNull(Regex("minirp://assets/minirp.attachments/[a-f0-9-]+").find(input)).value
             return when (assetRound.getAndIncrement()) {
-                0 -> tools(tool("activateSkill", "name" to "assets"))
+                0 -> tools(tool("activateSkill", "name" to "Assets"))
                 1 -> {
                     val info = JSONObject(result).getJSONArray("skills").getJSONObject(0)
                     assertFalse(info.has("methods") || info.has("tools"))
-                    assertTrue(info.getString("documentation").startsWith("minirp://assets/"))
-                    tools(tool("viewUrlMetadata", "url" to url))
+                    assertTrue(CodeModeFixture.assetHref(info.getJSONObject("documentation")).startsWith("minirp://assets/"))
+                    tools(tool("viewUrlMetadata", "url" to assetUrl(url)))
                 }
                 2 -> {
                     val metadata = JSONObject(result)
                     assertEquals("application/pdf", metadata.getString("mime"))
                     assertEquals("asset-probe.pdf", metadata.getString("name"))
                     tools(tool("exec", "code" to """
-                        const source = ${JSONObject.quote(url)};
+                        const source = parseURL(${JSONObject.quote(url)}, "asset");
                         const root = await api.Storage.getContainer("session");
                         const create = async (name,mime,bytes) => {
                             const file=await api.ContainerFS.getFile(root,name,{create:true,mime});
@@ -1084,8 +1115,8 @@ class PlatformToolFlowTest {
                             return {url};
                         };
                         const copy = await create("copy.bin","application/octet-stream",(await api.Assets.open(source)).body);
-                        const pdf = await (await api.Skills.open('assets')).viewPdfMetadata({url:copy.url, mime:"application/pdf"});
-                        const original = await (await api.Skills.open('assets')).viewUrlMetadata({url:copy.url});
+                        const pdf = await (await api.Skills.open('Assets')).viewPdfMetadata({url:copy.url, mime:"application/pdf"});
+                        const original = await (await api.Skills.open('Assets')).viewUrlMetadata({url:copy.url});
                         if (original.mime !== "application/octet-stream") throw new Error("MIME override leaked");
                         const text = "欢迎来到图书馆。这里有很多有趣的故事和小说，大家可以慢慢阅读。";
                         const file = await create("legacy.bin","image/png",await api.Text.encode(text,{encoding:"gb18030"}));
@@ -1099,9 +1130,9 @@ class PlatformToolFlowTest {
                 }
                 3 -> {
                     val metadata = JSONObject(result).getJSONObject("metadata")
-                    assertEquals(1, metadata.getInt("page_count"))
-                    assertEquals(100, metadata.getInt("first_page_width_points"))
-                    tools(tool("viewPdfPage", "url" to url, "page" to 1))
+                    assertEquals(1, metadata.getInt("pageCount"))
+                    assertEquals(100, metadata.getInt("firstPageWidthPoints"))
+                    tools(tool("viewPdfPage", "url" to assetUrl(url), "page" to 1))
                 }
                 4 -> {
                     val part = history.last().getJSONArray("content").getJSONObject(1)
@@ -1113,14 +1144,14 @@ class PlatformToolFlowTest {
                         assertTrue(Color.red(pixel) >= 250 && Color.green(pixel) <= 5 && Color.blue(pixel) <= 5)
                     }
                     finally { bitmap.recycle() }
-                    pageSample = JSONObject(result).getString("sample_url")
-                    tools(tool("viewImageMetadata", "url" to pageSample))
+                    pageSample = CodeModeFixture.assetHref(JSONObject(result).getJSONObject("sampleUrl"))
+                    tools(tool("viewImageMetadata", "url" to assetUrl(pageSample)))
                 }
                 5 -> {
                     val metadata = JSONObject(result).getJSONObject("metadata")
                     assertEquals(700, metadata.getInt("width"))
                     assertEquals(1400, metadata.getInt("height"))
-                    tools(tool("viewImage", "url" to pageSample,
+                    tools(tool("viewImage", "url" to assetUrl(pageSample),
                         "viewport" to json("x" to 50, "y" to 100, "width" to 80, "height" to 120)))
                 }
                 6 -> {
@@ -1128,7 +1159,7 @@ class PlatformToolFlowTest {
                     assertEquals(80, crop.getInt("width"))
                     assertEquals(120, crop.getInt("height"))
                     tools(tool("exec", "code" to """
-                        const found = await api.Ripgrep.search({asset:${JSONObject.quote(url)}, pattern:new Uint8Array([37,80,68,70,45])});
+                        const found = await api.Ripgrep.search({asset:parseURL(${JSONObject.quote(url)}, "asset"), pattern:new Uint8Array([37,80,68,70,45])});
                         return {total:found.total, start:found.matches[0]?.start, end:found.matches[0]?.end};
                     """.trimIndent()))
                 }
@@ -1144,7 +1175,7 @@ class PlatformToolFlowTest {
         }
 
         private fun diceReply(result: String, offered: Set<String>): JSONObject = when (diceRound.getAndIncrement()) {
-            0 -> tools(tool("activateSkill", "name" to "minirp://skills/${manifest.getString("packageName")}/session"))
+            0 -> tools(tool("activateSkill", "name" to "minirp://skills/${manifest.getString("packageName")}/Session"))
             1 -> tools(tool("roll_dice", "count" to 1, "sides" to 6))
             2 -> {
                 val failure = JSONObject(result)
@@ -1155,7 +1186,7 @@ class PlatformToolFlowTest {
                 val pluginTool = "rollDice"
                 assertTrue("The plugin rollDice was not offered", pluginTool in offered)
                 tools(tool("exec", "code" to """
-                    const client = api.Actions.stub((await api.Skills.inspect("minirp://skills/${manifest.getString("packageName")}/session")).service);
+                    const client = api.Actions.stub((await api.Skills.inspect(parseURL("minirp://skills/${manifest.getString("packageName")}/Session", "skill"))).service);
                     if (await client.rollCount.current() !== undefined) throw new Error("Unexpected initial state");
                     const count = client.rollCount.next();
                     const result = await client.rollDice({count:30, sides:1000, modifier:-7});
@@ -1179,13 +1210,14 @@ class PlatformToolFlowTest {
             }
             4 -> {
                 val info = JSONObject(result)
+                assertFalse("Session info RPC failed: $result", info.has("error"))
                 assertEquals("fixture", info.getString("model"))
                 assertEquals("fixture", info.getString("provider"))
                 assertTrue(info.getInt("usedTokens") > 0)
                 assertEquals(info.getInt("contextWindow") - info.getInt("usedTokens"), info.getInt("remainingTokens"))
                 tools(tool("notes"))
             }
-            5 -> tools(tool("activateSkill", "name" to "assets"))
+            5 -> tools(tool("activateSkill", "name" to "Assets"))
             6 -> {
                 val url = "minirp://assets/${manifest.getString("packageName")}/notes"
                 tools(tool("exec", "code" to CodeModeFixture.search(url, "[A-Z]+-[0-9]+", regex = true, before = 1, after = 1).getString("code")))
@@ -1201,7 +1233,7 @@ class PlatformToolFlowTest {
             8 -> {
                 assertEquals(result, 1, JSONObject(result).optInt("changes"))
                 tools(tool("exec", "code" to """
-                    const found = await api.Ripgrep.search({asset:${JSONObject.quote(notesUrl())}, pattern:new Uint8Array([52,51])});
+                    const found = await api.Ripgrep.search({asset:parseURL(${JSONObject.quote(notesUrl())}, "asset"), pattern:new Uint8Array([52,51])});
                     return {total:found.total, start:found.matches[0]?.start};
                 """.trimIndent()))
             }
@@ -1209,7 +1241,7 @@ class PlatformToolFlowTest {
                 val found = JSONObject(result)
                 assertEquals(1, found.getInt("total"))
                 val offset = found.getInt("start")
-                tools(tool("exec", "code" to "return await api.Ripgrep.replace({asset:${JSONObject.quote(notesUrl())}, edits:[{start:$offset,end:${offset + 2},expect:new Uint8Array([52,51]),replace:new Uint8Array([52,52])}]});"))
+                tools(tool("exec", "code" to "return await api.Ripgrep.replace({asset:parseURL(${JSONObject.quote(notesUrl())}, 'asset'), edits:[{start:$offset,end:${offset + 2},expect:new Uint8Array([52,51]),replace:new Uint8Array([52,52])}]});"))
             }
             10 -> {
                 assertEquals(result, 1, JSONObject(result).optInt("changes"))
@@ -1221,6 +1253,8 @@ class PlatformToolFlowTest {
             }
             else -> error("Unexpected ChatAgent round")
         }
+
+        private fun assetUrl(href: String) = json("type" to "asset", "href" to href)
 
         private fun notesUrl() = "minirp://assets/${manifest.getString("packageName")}/notes"
 
@@ -1257,7 +1291,7 @@ class PlatformToolFlowTest {
             slider = Slider(%steps, 0, 10, 1, "Step count")
             add = Button("Add step", @Set(%steps, %steps + 1))
             inspect = Button("Inspect gate", @ToAssistant("Check the gate", {steps: %steps}))
-            manual = Button("Manual", @OpenUrl("https://example.invalid/manual"))
+            manual = Link("Manual", "https://example.invalid/manual")
             %line = "Missing fixture"
             %steps = 0
         """.trimIndent().replace('%', '$')

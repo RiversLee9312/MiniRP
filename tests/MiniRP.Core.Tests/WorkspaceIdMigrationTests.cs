@@ -24,7 +24,14 @@ public sealed class WorkspaceIdMigrationTests
         Assert.AreEqual(preset, engine.Workspace.PresetId);
         Assert.AreEqual(preset + ".json", Path.GetFileName(Directory.GetFiles(Path.Combine(root, "presets"), "*.json").Single()));
         Assert.AreEqual("A file with an unrelated name.", AtomicFile.Read(sidecar));
-        Assert.AreEqual(room + ".json", Path.GetFileName(Directory.GetFiles(Path.Combine(root, "conversations", preset)).Single()));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!engine.Poll().OfType<JsonObject>().Any(item => item.GetString("kind") == "ready"))
+            await Task.Delay(10, timeout.Token);
+        var rooms = Path.Combine(root, "conversations", preset);
+        var migrated = Directory.GetFiles(rooms, "*.library").Single();
+        Assert.AreEqual(room + ".library", Path.GetFileName(migrated));
+        Assert.AreEqual(room, RoomLibrary.Read(migrated).GetString("id"));
+        Assert.AreEqual(preset, ReadObject(Path.Combine(rooms, room, "migration", "room-v1.json")).GetString("preset"));
     }
 
     [TestMethod]

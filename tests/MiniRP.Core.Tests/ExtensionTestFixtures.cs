@@ -50,7 +50,7 @@ internal static class ExtensionTestFixtures
         File.WriteAllBytes(Path.Combine(directory, PluginPackage.ManifestFile),
             LibraryDb.Document("manifest", JsonValues.ParseObject(json)));
 
-    internal static void ExportHook(string folder, string endpoint, string allowed = "same-signer")
+    internal static void ExportHook(string folder, string endpoint, string allowed = "same-signer", bool assetChange = false)
     {
         var path = Path.Combine(folder, PluginPackage.ManifestFile);
         var manifest = LibraryDb.ReadDocument("manifest", File.ReadAllBytes(path));
@@ -59,16 +59,17 @@ internal static class ExtensionTestFixtures
         if (manifest["skills"] is null) manifest["skills"] = new JsonArray();
         manifest.GetArray("assets").AddNode(new JsonObject { ["id"] = "reference", ["type"] = "file",
             ["accessibility"] = "public", ["mimeType"] = "application/vnd.sqlite3", ["path"] = "reference.library" });
-        manifest.GetArray("skills").AddNode(new JsonObject { ["name"] = "notices", ["description"] = "Fixture notifications.",
+        manifest.GetArray("skills").AddNode(new JsonObject { ["name"] = "Notices", ["description"] = "Fixture notifications.",
             ["service"] = $"minirp://actions/{package}/notices",
             ["access"] = new JsonObject { ["plugins"] = new JsonArray(allowed) },
             ["documentation"] = $"minirp://assets/{package}/reference" });
         var actions = manifest.GetObject("actions");
         if (actions["services"] is null) actions["services"] = new JsonObject();
         actions["services"]!["notices"] = new JsonObject { ["interface"] = "Notices", ["source"] = "notices.ts" };
+        var state = assetChange ? "AssetChangedEvent" :
+            "{ assets?: { item?: AssetURL; secret?: AssetURL; shared?: AssetURL; generated?: AssetURL } }";
         File.WriteAllText(Path.Combine(folder, "notices.ts"),
-            "interface Notices { /** New notice. */ readonly " + endpoint +
-            ": AsyncIterable<{ assets?: { item?: string; secret?: string; shared?: string; generated?: string } }> }");
+            $"interface Notices {{ /** New notice. */ readonly {endpoint}: HookField<{state}> }}");
         File.WriteAllBytes(Path.Combine(folder, "reference.library"),
             LibraryDb.Document("documentation", new() { ["text"] = "Fixture notifications." }));
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
@@ -96,7 +97,7 @@ internal static class ExtensionTestFixtures
         File.AppendAllText(Path.Combine(folder, "index.js"), $$$"""
 
             globalThis.services = {fixture: {
-                {{{method}}}: (input, api) => globalThis.handlers.{{{handler}}}({name:"actions.call", arguments:input}, api)
+                {{{method}}}: async (input, api) => globalThis.handlers.{{{handler}}}({name:"actions.call", arguments:input}, api)
             }};
             """);
         File.WriteAllBytes(path, LibraryDb.Document("manifest", manifest));
@@ -123,7 +124,7 @@ internal static class ExtensionTestFixtures
     }
 
     internal static void Configure(Engine engine) => engine.Dispatch(new() { ["op"] = "configure",
-        ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" } });
+        ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" } });
 
     internal static bool Script(HostPort port, PluginScripts scripts, JsonObject item, CancellationToken token = default)
     {
@@ -259,20 +260,16 @@ internal static class ExtensionTestFixtures
         var scopeArgs = (JsonObject)args.DeepClone(); scopeArgs["history"] = true;
         var scope = name == "chat_history" ? JsonValues.Serialize(scopeArgs) : "{}";
         var store = world ? "world" : "chats";
-        var read = writable ? "readwrite" : "readonly";
-        var suffix = writable ? "await tx.store.put(doc,'root'); await tx.done; return {committed:true,updated:true};" : "";
-        // Read-only calls must finish the transaction before returning their value.
-        if (!writable) body = body.Replace("return doc", "await tx.done; return doc", StringComparison.Ordinal);
+        var method = writable ? "transform" : "read";
+        var suffix = writable ? "await db.put(store, doc, 'root'); await db.finish(); return {committed:true,updated:true};" : "";
         return $$$"""
             const input = {{{data}}};
             const url = await api.Storage.getLibrary("{{{store}}}", {{{scope}}});
-            const db = await api.Library.openDB(url);
-            try {
-                const tx = db.transaction("{{{store}}}", "{{{read}}}");
-                const doc = await tx.store.get("root");
-                {{{body}}}
-                {{{suffix}}}
-            } finally { await db.close(); }
+            const store = "{{{store}}}";
+            await using db = await api.Library.{{{method}}}(url);
+            const doc = await db.get(store, "root");
+            {{{body}}}
+            {{{suffix}}}
             """;
     }
 
@@ -282,7 +279,9 @@ internal static class ExtensionTestFixtures
         var wrap = name is not (CodeMode.Name or CodeMode.Reset);
         if (name == AgentSkill.Turn.Activate)
         {
-            if (args.GetString("name") is { Length: > 0 } legacy) args = new() { ["names"] = new JsonArray(legacy) };
+            var targets = args.GetString("name") is { Length: > 0 } single ? new JsonArray(single) : args.GetArray("names");
+            args = new() { ["names"] = new JsonArray(targets.Select(target => target is JsonObject
+                ? target.DeepClone() : FixtureSkillUrl(JsonValues.GetText(target))).ToArray()) };
         }
         else if (wrap && DataCall(name, args) is { } dataCode)
         {
@@ -293,15 +292,21 @@ internal static class ExtensionTestFixtures
             var nameJson = JsonValues.Serialize(JsonValue.Create(name));
             var owner = body is null ? null : CodeCatalog(body).Where(entry => entry.Value is JsonArray tools &&
                 tools.Any(tool => JsonValues.GetText(tool) == name)).Select(entry => entry.Key).SingleOrDefault();
+            JsonNode? target = owner?.StartsWith("minirp://skills/", StringComparison.Ordinal) == true
+                ? FixtureSkillUrl(owner) : JsonValue.Create(owner);
             var code = owner is null ?
-                $"for (const {{name:id,callable}} of await api.Skills.listActive()) {{ if (!callable) continue; const service = await api.Skills.open(id); if (Object.hasOwn(service, {nameJson})) return await service[{nameJson}]({JsonValues.Serialize(args)}); }} throw new Error('tool_unavailable');" :
-                $"return await (await api.Skills.open({JsonValues.Serialize(JsonValue.Create(owner))}))[{nameJson}]({JsonValues.Serialize(args)});";
+                $"for (const {{url,name,callable}} of await api.Skills.listActive()) {{ if (!callable) continue; const service = await api.Skills.open(/^[A-Z]/.test(name) ? url : name); if (Object.hasOwn(service, {nameJson})) return await service[{nameJson}]({JsonValues.Serialize(args)}); }} throw new Error('tool_unavailable');" :
+                $"return await (await api.Skills.open({JsonValues.Serialize(target)}))[{nameJson}]({JsonValues.Serialize(args)});";
             name = CodeMode.Name;
             args = new() { ["code"] = code };
         }
         return new() { ["id"] = id ?? JsonValues.NewId(), ["type"] = "function",
             ["function"] = new JsonObject { ["name"] = name, ["arguments"] = JsonValues.Serialize(args) } };
     }
+
+    internal static JsonObject FixtureSkillUrl(string name) => SkillUrl.Write(name.StartsWith("minirp://", StringComparison.Ordinal)
+        ? name : NativeSkillDirectory.Entries.Any(entry => entry.Id == name)
+            ? PluginRuntime.NativeSkillUrl(name) : "minirp://skills/minirp.base/" + name);
 
     internal static JsonObject CodeCalls(JsonObject delta, JsonObject body)
     {
@@ -362,7 +367,7 @@ internal static class ExtensionTestFixtures
 
     internal static bool IsBackgroundEnvRequest(JsonObject request)
     {
-        if (!HasSkill(request, "world-state")) return false;
+        if (!HasSkill(request, "WorldState")) return false;
         var messages = JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         return messages.Reverse().Where(message => message.GetString("role") is "user" or "system")
             .Select(message => message.GetString("content")).FirstOrDefault(text => text.Length > 0 &&

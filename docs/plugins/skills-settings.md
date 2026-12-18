@@ -11,7 +11,7 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 ```
 
 - 用 `await api.Skills.listActive()` 查看已激活项。可见但未激活的 Skill 只提供摘要。
-- 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `url` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/reports`。
+- 缺少激活时，单独调用模型工具 `activateSkill`，把上面返回的 `url` 原样放入 `names` 数组。下一次模型请求再用 `exec`。第三方 Skill 的标识含包名和 Skill 名，如 `minirp://skills/example.reports/Reports`。
 - 插件在自己的服务方法中使用宿主传入的 `api`。通过 `await api.Skills.list()` 获取授权列表，再用条目的 `url` 调用 `await api.Skills.open(url)`。插件没有激活步骤。宿主在实际调用时复核权限。两端都可用 `inspect(url)` 查询只读成员记录。Action 包含参数和返回类型，Hook 包含状态类型和地址。实际读值时，从已绑定的服务 Stub 上取得只读字段，再调用 `current()`、`next()` 或 Flow 适配器。共用文档库时，宿主只提供当前调用方有权读取的成员记录。
 - Harness 和内置插件也必须通过所属 Skill 注册并绑定公开 Action 和 Hook。发现、文档、绑定、派发和订阅使用同一份已注册的契约。宿主快捷入口只能指向同一个绑定，禁止用内部地址、手写派发或额外授权绕过它。参见[基础概念](foundations.md#在插件里发现并使用)。
 
@@ -31,23 +31,22 @@ return (await api.Skills.list()).map(({url, active}) => ({url, active}))
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-ChatAgent 先调用 `activateSkill`，参数为 `{"names":["minirp://skills/example.reports/reports"]}`。下一次 `exec` 只读取需要的方法签名。
+ChatAgent 先调用 `activateSkill`，参数为 `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}`。下一次 `exec` 只读取需要的方法签名。
 
 ```js
-const reportSkill = "minirp://skills/example.reports/reports"
+const reportSkill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(reportSkill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -108,13 +107,15 @@ Android 和桌面使用 HarnessCore 内置的同一份 `minirp.base` 设置声�
 | `boolean` | `default` 为布尔值，显示开关。 |
 | `choice` | `options:[{value,title}]`，1–20 项。`default` 可指定默认选项值。 |
 | `text` | `default` 为字符串，`multiline:true` 启用多行，最大 16000 字符。 |
-| `link` | `url` 引用本插件声明的设置交互处理器。点击后由客户端提交交互。 |
+| `link` | `url: {handler:"open-report"}` 绑定本包在 `actions.handlers` 中登记的处理器。点击时客户端提交插件 ID 和设置 `key`，由宿主验证权限后执行回调。 |
 | `markdown` | `content` 指向 MIME 为 `text/markdown` 的 Asset ID，也可用 `markdown` 填写内联文本。Android 页面加载上限 256 KiB。 |
-| `openui` | `assetUrl` 指向本包声明的 `text/plain` Asset。宿主读取静态或动态资源，在列表原位渲染 OpenUI。清单只保存资源地址。 |
+| `openui` | `assetUrl` 使用 AssetURL 对象，指向本包声明的 `text/plain` Asset。宿主读取静态或动态资源，并在列表原位渲染 OpenUI。 |
+
+第三方设置的回调绑定留在包内，客户端只收到交互所需的标识。内置设置链接由宿主投影为 HookURL。打包迁移可以识别旧版字符串 `icon`、`assetUrl` 和旧链接，并在新签名清单写入当前格式。
 
 节点使用全包唯一的 `key`，除 Markdown 外均填 `title`。通过 [清单本地化](runtime.md#本地化) 翻译标题、描述、内联 Markdown 和选项标题。现有 `titles` 语言映射继续可用。每组最多 50 项，嵌套最多 5 层。宿主内部设置绑定仅开放给内置插件。
 
-Android 可用可选字段 `icon` 显示设置图标，例如 `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`。URL 指向本包 `assets` 声明的 PNG、JPEG 或 WebP 资源，允许使用私有 Asset。静态文件与动态 Asset 都通过宿主的 Asset 流和预设作用域校验，Android 最多读取 256 KiB。
+Android 可用可选字段 `icon` 显示设置图标，例如 `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`。URL 指向本包 `Assets` 声明的 PNG、JPEG 或 WebP 资源，允许使用私有 Asset。静态文件与动态 Asset 都通过宿主的 Asset 流和预设作用域校验，Android 最多读取 256 KiB。
 
 OpenUI 设置项沿用 Asset 的预设作用域和可见性。宿主向卡片提供字符串状态 `$appPlatform` 和 `$appVersion`，用于展示应用平台和版本。
 

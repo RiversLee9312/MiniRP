@@ -13,7 +13,15 @@ public sealed partial class AgentSession
 
     internal static void StoreSteer(MemoryDb db, string id, JsonObject input) => SessionNotifications.Store(db, id, input);
 
-    internal IEnumerable<(string Id, JsonObject Input)> PendingSteers() => SessionNotifications.Pending(Db);
+    internal IEnumerable<(string Id, JsonObject Input)> PendingSteers()
+    {
+        foreach (var item in SessionNotifications.Pending(Db))
+        {
+            if (item.Input.ContainsKey("_flow_subscription") && HookBus?.CanDeliverFlow(this, item.Input) != true)
+                SessionNotifications.Discard(Db, item.Id);
+            else yield return item;
+        }
+    }
 
     internal void DiscardSteer(string id) => SessionNotifications.Discard(Db, id);
 
@@ -23,7 +31,15 @@ public sealed partial class AgentSession
     {
         history.AddNode(message);
         Save(history, Summary, instructionState, [message.GetString("_inbox_id")]);
-        transcript.Record(message.GetString("role"), message.GetString("content"));
+        RecordTranscript(message.GetString("role"), message.GetString("content"));
+    }
+
+    private void RecordTranscript(string role, string content, bool notifyHistory = true)
+    {
+        if (!transcript.Record(role, content, notifyHistory) || !notifyHistory || HookBus is not { } bus) return;
+        var preset = HookPreset();
+        if (AgentHookJournal.HasFlowSource(Db, preset, AgentSessionLibrary.HistoryUrl))
+            bus.WakeLocalFlows(preset, AgentSessionLibrary.HistoryUrl);
     }
 
     internal void Receive(string id, string text)
@@ -43,8 +59,8 @@ public sealed partial class AgentSession
 
     // Idle deliveries run before a turn exists. Only an earlier committed
     // activation may wake a session. During a turn use the current snapshot.
-    internal bool HasHookSkill(string id) => ActiveRun is { } run
-        ? run.CurrentSkills?.SavedActivations.Contains(id) == true
+    internal bool HasHookSkill(string id) => ActiveRun?.CurrentSkills is { } current
+        ? current.SavedActivations.Contains(id)
         : instructionState.GetArray("active").Any(item => JsonValues.GetText(item) == id);
 
     internal void ReadAgentHooks() => HookBus?.ReadAgentHooks(this, HookPreset());

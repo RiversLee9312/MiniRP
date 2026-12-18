@@ -10,6 +10,17 @@ public sealed class AssetTextTests
         new("application/octet-stream", bytes.Length, ct => PluginRuntime.ReadBytes(bytes, ct), Text: extracted);
 
     [TestMethod]
+    public async Task LibraryAssetsAreRejectedBeforeTextDecoding()
+    {
+        using var codecs = new AssetCodecs("", new(_ => Assert.Fail()));
+        var asset = new PluginRuntime.AssetContent("application/vnd.sqlite3", null,
+            _ => throw new AssertFailedException("A Library must not be opened by the text codec."));
+        var error = await Assert.ThrowsExactlyAsync<ArgumentException>(() => codecs.ReadText(asset,
+            new() { ["encoding"] = "utf-8" }, default));
+        StringAssert.Contains(error.Message, "Library.read(url)");
+    }
+
+    [TestMethod]
     [DataRow("utf-8", "こんにちは，欢迎来到图书馆。")]
     [DataRow("gb18030", "欢迎来到图书馆。这里有很多有趣的故事和小说，大家可以慢慢阅读。")]
     [DataRow("big5", "歡迎來到圖書館。這裡有很多有趣的故事和小說，大家可以慢慢閱讀。")]

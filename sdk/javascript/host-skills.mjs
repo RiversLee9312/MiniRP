@@ -14,7 +14,7 @@ const groups = {
     storage: ["Locate private and session storage containers."],
     containerFS: ["Manage files and open scoped Asset handles."],
     assets: ["Stream granted resources and manage explicit access rights."],
-    library: ["Open a SQLite Library and use its transactional object stores."],
+    Library: ["Use read for authorized records and transform for edits. Finish the edit scope to commit its changes."],
     workspace: ["Run commands in the active Linux workspace.", "workspace.execute"],
     ffmpeg: ["Convert, trim and combine media with host FFmpeg."],
     ffprobe: ["Inspect media streams, codecs and duration with host ffprobe."],
@@ -73,8 +73,13 @@ function wireType(type) {
         if (alias && ts.isTypeLiteralNode(alias.type) && alias.type.members.every(ts.isPropertySignature)) return wireType(alias.type)
     }
     switch (type.getText(sdk)) {
-        case "AssetURL": return { type: "string", format: "asset-url" }
-        case "SubagentRunHookURL": return { type: "string" }
+        case "AssetURL": return { type: "object", format: "typed-url", kind: "asset" }
+        case "WebURL": return { type: "object", format: "typed-url", kind: "web" }
+        case "HookURL": return { type: "object", format: "typed-url", kind: "hook" }
+        case "ActionURL": return { type: "object", format: "typed-url", kind: "action" }
+        case "SkillURL": return { type: "object", format: "typed-url", kind: "skill" }
+        case "PathURL": return { type: "object", format: "typed-url", kind: "path" }
+        case "ContainerURL": return { type: "object", format: "typed-url", kind: "container" }
         case "AssetBody": return { type: "string" }
         case "JsonObject": return { type: "object" }
         case "Json": return {}
@@ -85,6 +90,7 @@ function wireType(type) {
 
 const handlers = [], routes = [], harnessActions = []
 const catalog = {}
+const lifecycleFields = new Set()
 const protectedSkills = api("ProtectedHostSkills").members
 for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
     const symbol = group.name.text
@@ -102,6 +108,12 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
     for (const method of group.type.members ?? api(group.type.typeName.text).members) {
         collectTypes(method, references)
         const id = method.name.text
+        if (name === "hooks" && ts.isPropertySignature(method) && method.type.typeName?.text === "HookField") {
+            if (!method.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ReadonlyKeyword) || lifecycleFields.has(id))
+                throw new Error("Invalid lifecycle Hook field " + id)
+            lifecycleFields.add(id)
+            continue
+        }
         const entry = methods[id] ??= { name: id, signature: "", description: method.jsDoc?.[0]?.comment ?? "" }
         const permission = ts.getJSDocTags(method).find(tag => tag.tagName.text === "permission")?.comment?.trim()
         if (permissions.length > 1 && !permissions.includes(permission) ||
@@ -123,7 +135,12 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
         }
         if (ts.isMethodSignature(method)) {
             const overloads = entry.overloads ??= []
-            const output = ts.isTypeReferenceNode(method.type) && method.type.typeName.getText(sdk) === "Promise"
+            const returnType = ts.isTypeReferenceNode(method.type) ? method.type.typeName.getText(sdk) : null
+            const streaming = ["AsyncIterable", "globalThis.AsyncIterable", "StateFlow", "SharedFlow"].includes(returnType)
+            if (entry.signature && (entry.kind === "stream") !== streaming)
+                throw new Error("Inconsistent overload return shape for " + name + "." + id)
+            if (streaming) entry.kind = "stream"
+            const output = returnType === "Promise" || streaming
                 ? method.type.typeArguments?.[0] ?? method.type : method.type
             overloads.push({
                 args: method.parameters.map(parameter => ({
@@ -145,8 +162,8 @@ for (const group of [...api("MiniRPApi").members, ...protectedSkills]) {
 // Resolve these names during contract generation, never by prefix at dispatch.
 const transports = {
     "storage.getContainer": ["storage.plugin", "storage.workspace"],
-    "storage.getLibrary": ["storage.sessions"],
-    "actions.stub": ["actions.call"],
+    "storage.getLibrary": ["storage.sessions", "storage.state"],
+    "actions.stub": ["actions.call", "actions.streamNext", "actions.streamClose"],
     "assets.open": ["assets.pull", "assets.close"],
     "assets.write": ["assets.writeStart", "assets.writeChunk", "assets.writeCommit", "assets.writeAbort"],
     "containerFS.getFile": ["containerFS.file"],
@@ -160,8 +177,11 @@ const transports = {
     "pdf.metadata": ["codecs.pdf_metadata"],
     "pdf.renderPage": ["codecs.pdf_page"],
     "pdf.createPage": ["codecs.pdf_create_page"],
-    "library.openDB": ["open", "close", "begin", "commit", "abort", "get", "createStore", "deleteStore",
-        "createIndex", "deleteIndex", "put", "add", "delete", "clear", "scan", "count", "nearest"].map(id => "library." + id)
+    "Library.embed": ["library.embed"],
+    "Library.transform": ["upgrade", "createStore", "deleteStore", "createIndex", "deleteIndex", "put", "add", "delete", "clear"]
+        .map(id => "library." + id),
+    "Library.read": ["open", "close", "begin", "commit", "abort", "get", "scan", "count", "nearest"]
+        .map(id => "library." + id)
 }
 const operations = new Map()
 for (const [key, skill] of Object.entries(catalog)) {
@@ -175,8 +195,13 @@ for (const [target, names] of Object.entries(transports)) {
     }
 }
 catalog.secrets.requiredPermissions = ["http"]
+catalog.assets.methods.watch.kind = "stream"
+catalog.assets.methods.watch.source = "registered"
+catalog.Library.methods.watch.kind = "stream"
+catalog.Library.methods.watch.source = "registered"
+catalog.harness.methods.watchCommand.source = "registered"
 if (Object.keys(groups).length !== Object.keys(catalog).length) throw new Error("Stale host Skill declaration")
-// Lifecycle callbacks are exported by the hooks Skill. The same declarations
+// Lifecycle Hooks retain their signed addresses. The same declarations
 // drive subscription validation, delivery and the generated reference Library.
 const lifecycle = {
     "app.ready": "The host is ready.",
@@ -201,15 +226,16 @@ const lifecycle = {
     "tool.finished": "An Agent finished a call.",
     "context.compacted": "The session compacted its context.",
     "world.changed": "World state changed.",
-    "attachment.process": "Process a supplied attachment.",
-    "attachment.thumbnail": "Provide a thumbnail for a supplied attachment.",
     "skill.activated": "An Agent activated a Skill.",
     "settings.changed": "A plugin setting changed."
 }
 catalog.hooks.events = Object.entries(lifecycle).map(([event, description]) => {
     const id = event.replaceAll(".", "-")
-    return { event, name: "event:" + id, kind: "event", url: "minirp://hooks/minirp.app/" + id, description }
+    const field = "on" + event.split(".").map(part => part[0].toUpperCase() + part.slice(1)).join("")
+    if (!lifecycleFields.delete(field)) throw new Error("Missing SDK lifecycle Hook field " + field)
+    return { event, name: "event:" + field, kind: "event", url: "minirp://hooks/minirp.app/" + id, description }
 })
+if (lifecycleFields.size) throw new Error("Unknown SDK lifecycle Hook fields")
 const output = JSON.stringify(catalog, null, 2) + "\n"
 function emit(path, content) {
     const destination = file(path)

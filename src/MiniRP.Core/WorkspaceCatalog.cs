@@ -73,6 +73,8 @@ internal sealed partial class WorkspaceCatalog : IDisposable
         lock (indexGate)
         {
             db.Execute("DELETE FROM retry_variants WHERE scope=? AND owner=?", preset, id);
+            db.Execute("DELETE FROM retry_selection WHERE scope=? AND owner=?", preset, id);
+            db.Execute("DELETE FROM retry_lineage WHERE scope=? AND (parent=? OR child=?)", preset, id, id);
             retryCache = null;
             db.Execute("DELETE FROM chats WHERE preset=? AND id=?", preset, id);
         }
@@ -83,6 +85,8 @@ internal sealed partial class WorkspaceCatalog : IDisposable
         lock (indexGate)
         {
             db.Execute("DELETE FROM retry_variants WHERE scope=? OR (scope='' AND owner=?)", preset, preset);
+            db.Execute("DELETE FROM retry_selection WHERE scope=? OR (scope='' AND owner=?)", preset, preset);
+            db.Execute("DELETE FROM retry_lineage WHERE scope=? OR (scope='' AND (parent=? OR child=?))", preset, preset, preset);
             retryCache = null;
             db.Execute("DELETE FROM presets WHERE id=?", preset);
             db.Execute("DELETE FROM chats WHERE preset=?", preset);
@@ -110,6 +114,66 @@ internal sealed partial class WorkspaceCatalog : IDisposable
             result.AddNode(item);
         }
         return result;
+    }
+
+    // One retry family may connect several different input points.
+    private const string RetryFamilies = """
+        edges(parent,child) AS (
+            SELECT a.owner,b.owner FROM retry_variants a JOIN retry_variants b ON a.family=b.family AND a.scope=b.scope WHERE a.scope=?
+            UNION SELECT parent,child FROM retry_lineage WHERE scope=?
+            UNION SELECT child,parent FROM retry_lineage WHERE scope=?
+        ), connected(owner,member) AS (
+            SELECT DISTINCT parent,parent FROM edges
+            UNION
+            SELECT connected.owner,edges.child FROM connected JOIN edges ON edges.parent=connected.member
+        ), families AS (SELECT owner,MIN(member) AS family FROM connected GROUP BY owner),
+        visits AS (SELECT families.owner,MAX(retry_variants.rowid) AS retry_order,MAX(retry_selection.opened) AS opened
+            FROM families LEFT JOIN retry_variants ON retry_variants.owner=families.owner AND retry_variants.scope=?
+            LEFT JOIN retry_selection ON retry_selection.owner=families.owner AND retry_selection.scope=? GROUP BY families.owner)
+        """;
+
+    internal JsonArray SidebarPage(string preset, int offset, int limit, string selected)
+    {
+        if (preset.Length > 0) LoadLegacy(WorkspaceIds.Require(preset));
+        lock (indexGate)
+        {
+            var rooms = preset.Length > 0;
+            var entries = rooms
+                ? "SELECT id,name,updated FROM chats WHERE preset=?"
+                : "SELECT id,name,'' AS updated FROM presets WHERE ?=''";
+            var order = rooms ? "latest DESC,id" : "name COLLATE NOCASE,id";
+            var rows = db.Query($"""
+                WITH RECURSIVE entries AS ({entries}), {RetryFamilies},
+                ranked AS (
+                    SELECT id,name,MAX(updated) OVER (PARTITION BY COALESCE(family,id)) AS latest,
+                    ROW_NUMBER() OVER (PARTITION BY COALESCE(family,id)
+                        ORDER BY (id=?) DESC,visits.opened DESC,visits.retry_order DESC,updated DESC,id) AS rank
+                    FROM entries LEFT JOIN families ON entries.id=families.owner LEFT JOIN visits ON entries.id=visits.owner
+                )
+                SELECT id,name FROM ranked WHERE rank=1 ORDER BY {order} LIMIT ? OFFSET ?
+                """, preset, preset, preset, preset, preset, preset, selected, limit, offset);
+            return new JsonArray(rows.Select(row => (JsonNode?)new JsonObject
+            {
+                ["id"] = row["id"], ["name"] = row["name"]
+            }).ToArray());
+        }
+    }
+
+    internal JsonArray SidebarMatches(string preset, IEnumerable<JsonObject> matches, string selected)
+    {
+        lock (indexGate)
+        {
+            var families = db.Query($"WITH RECURSIVE {RetryFamilies} SELECT families.owner,family,COALESCE(opened,'') AS opened,COALESCE(retry_order,0) AS retry_order FROM families JOIN visits ON visits.owner=families.owner", preset, preset, preset, preset, preset)
+                .ToDictionary(row => row["owner"], StringComparer.Ordinal);
+            var groups = matches.GroupBy(item => families.GetValueOrDefault(item.GetString("id"))?.GetValueOrDefault("family") ?? item.GetString("id"))
+                .OrderByDescending(group => group.Max(item => item.GetString("updated_at")), StringComparer.Ordinal);
+            return new JsonArray(groups.Select(group => (JsonNode?)group
+                .OrderByDescending(item => item.GetString("id") == selected)
+                .ThenByDescending(item => families.GetValueOrDefault(item.GetString("id"))?.GetValueOrDefault("opened"), StringComparer.Ordinal)
+                .ThenByDescending(item => long.TryParse(families.GetValueOrDefault(item.GetString("id"))?.GetValueOrDefault("retry_order"), out var order) ? order : 0)
+                .ThenByDescending(item => item.GetString("updated_at"), StringComparer.Ordinal)
+                .ThenBy(item => item.GetString("id"), StringComparer.Ordinal).First()).ToArray());
+        }
     }
 
     public void Dispose() => db.Dispose();

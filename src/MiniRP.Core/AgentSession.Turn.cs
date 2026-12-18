@@ -43,7 +43,13 @@ public sealed partial class AgentSession
                 var enabled = checkpointBranch
                     ? CheckpointSkills(locale)
                     : new AgentSkill.Turn(TurnSkills(context, run, taskSkills, taskSkillsOnly, toolQueue.AddSample),
-                        previousSkills?.SavedActivations ?? context.ActiveSkills, locale);
+                        previousSkills?.SavedActivations ?? context.ActiveSkills, locale,
+                        openUiInstructions: taskSkillsOnly ? "" : bindings.OpenUi(),
+                        skillActivated: skill => emit(new()
+                        {
+                            ["kind"] = "skill_activated", ["agent"] = Name,
+                            ["skill"] = SkillUrl.Write(skill.Value)
+                        }));
                 run.CurrentSkills = enabled;
                 await context.DrainSteers();
                 previousSkills = enabled;
@@ -118,15 +124,10 @@ public sealed partial class AgentSession
     {
         if (!taskSkillsOnly || taskSkills.Count > 0) yield return run.Communications();
         if (!taskSkillsOnly && profile.Memory)
-            yield return SessionLibrary(false, context.WatchKey);
+            yield return SessionLibrary(false);
         foreach (var skill in taskSkills) yield return skill;
         if (taskSkillsOnly) yield break;
-        foreach (var extra in bindings.Skills(context.Model.SelectedProvider, addSample, context.Locale, context.Descriptions, context.AssetWatches))
+        foreach (var extra in bindings.Skills(context.Model.SelectedProvider, addSample, context.Locale, context.Descriptions))
             yield return extra;
-        if (bindings.OpenUi() is { Length: > 0 and <= 60000 } openUi)
-            yield return new("interactive-ui",
-                "Actively use OpenUI to compose visually clear, well-laid-out replies. Use as many inline surfaces as the answer benefits from, wherever they belong, without waiting for a request for UI.",
-                new(), (_, _, _) => throw new InvalidOperationException("This skill renders OpenUI from the response."),
-                Instructions: openUi);
     }
 }

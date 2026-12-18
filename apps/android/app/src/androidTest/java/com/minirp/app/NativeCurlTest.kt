@@ -58,23 +58,23 @@ class NativeCurlTest {
                         }
                         val delta = if ((model.optJSONArray("tools")?.length() ?: 0) == 0) JSONObject().put("content", "Native curl")
                         else when (round.getAndIncrement()) {
-                            0 -> activate("assets")
+                            0 -> activate("Assets")
                             1 -> call("exec", JSONObject().put("code", CodeModeFixture.createFile("curl-result.txt")))
                             2 -> {
-                                destination = result().getString("url")
+                                destination = CodeModeFixture.assetHref(result().getJSONObject("url"))
                                 activate("Curl")
                             }
                             3 -> call("Curl", JSONObject().put("args", JSONArray(listOf("-fsS", server.url("/artifact").toString(), "-o", destination)))
-                                .put("writeAssets", JSONArray(listOf(destination))))
+                                .put("writeAssets", CodeModeFixture.assetUrls(destination)))
                             4 -> {
                                 assertEquals(result().toString(), 0, result().getInt("exitCode"))
-                                assertEquals(destination, result().getJSONArray("writtenAssets").getString(0))
+                                assertEquals(destination, CodeModeFixture.assetHref(result().getJSONArray("writtenAssets").getJSONObject(0)))
                                 call("Curl", JSONObject().put("args", JSONArray(listOf("-fsS", "file:///$destination")))
-                                    .put("readAssets", JSONArray(listOf(destination))))
+                                    .put("readAssets", CodeModeFixture.assetUrls(destination)))
                             }
                             5 -> {
                                 assertEquals(result().toString(), 0, result().getInt("exitCode"))
-                                received = result().getString("assetUrl")
+                                received = CodeModeFixture.assetHref(result().getJSONObject("assetUrl"))
                                 call("exec", CodeModeFixture.searchBytes(received, "Portable curl".encodeToByteArray().map { it.toInt() and 255 }))
                             }
                             6 -> {
@@ -100,7 +100,7 @@ class NativeCurlTest {
             val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
             val core = CoreClient(context, scope, seedDefaultPreset = true)
             try {
-                core.send(JSONObject().put("op", "configure").put("provider", JSONObject().put("url", server.url("/v1").toString()).put("model", "fixture")))
+                core.send(JSONObject().put("op", "configure").put("provider", JSONObject().put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture")))
                 core.send(JSONObject().put("op", "message").put("text", "Verify Asset-only curl."))
                 val answer = withTimeout(60_000) {
                     core.events.first {

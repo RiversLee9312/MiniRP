@@ -15,6 +15,32 @@ namespace MiniRP.Core.Tests;
 public sealed class PluginRuntimeFlowTests
 {
     [TestMethod]
+    public async Task PackagedStreamExampleLoadsWithoutRepositoryImports()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-stream-example-");
+        try
+        {
+            using var signer = Certificate();
+            using var scripts = new PluginScripts();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var source = Path.Combine(TestWorkspace.Root, "artifacts", "libraries", "examples", "stream-assets", "plugin");
+            var archive = Path.Combine(root.FullName, "stream-assets.plugin");
+            PluginArchive.Pack(source, archive, signer);
+            HostPort? port = null;
+            port = new(item => Assert.IsTrue(Script(port!, scripts, item, timeout.Token)));
+            await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new AssertFailedException());
+            runtime.Load();
+            var package = runtime.Install(archive, inspect: false);
+            var asset = runtime.OpenAgentAsset(PluginRuntime.AssetUrl(package, "sample"), package.PackageName, package.Signer,
+                new() { ["preset"] = WorkspaceIds.New() });
+            var bytes = await LibraryDb.ReadBytes(asset, 1_000_004, timeout.Token);
+            Assert.HasCount(1_000_003, bytes);
+            Assert.IsTrue(bytes.All(value => value == 42));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public void AndroidWatchManifestMatchesPublishedTypeScriptContract()
     {
         var root = NewRoot(); Directory.CreateDirectory(root);
@@ -36,7 +62,7 @@ public sealed class PluginRuntimeFlowTests
         LibrarySource.Compile(Path.Combine(TestWorkspace.Root, "tests", "fixtures", "asset-watch-android", "manifest.jsonl"), manifestPath);
         using var fixtureStream = File.OpenRead(manifestPath);
         var fixture = PluginPackage.ReadManifest(fixtureStream, fixtureStream.Length);
-        PluginActions.Validate(fixture);
+        PluginActions.Validate(PluginManifestEncoding.Decode(fixture));
         Assert.IsTrue(JsonNode.DeepEquals(published, fixture), "Android fixture must match the TypeScript compiler's published manifest.");
         var androidArchive = Path.Combine(root, "android.plugin");
         using (var zip = ZipFile.Open(androidArchive, ZipArchiveMode.Create))
@@ -81,7 +107,7 @@ public sealed class PluginRuntimeFlowTests
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
         await Until(engine, "plugin", scripts);
-        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = "minirp://assets/test.web_crypto/probe" });
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.web_crypto/probe") });
         var asset = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
         Assert.IsFalse(string.IsNullOrEmpty(asset));
         engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = asset });
@@ -104,7 +130,7 @@ public sealed class PluginRuntimeFlowTests
         await Until(engine, "plugin", scripts);
         async Task<JsonObject> Read(string name)
         {
-            engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = "minirp://assets/test.asset_watch/" + name });
+            engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.asset_watch/" + name) });
             var handle = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
             engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = handle });
             var chunk = (await Until(engine, "asset_result", scripts)).GetObject("result");
@@ -119,7 +145,7 @@ public sealed class PluginRuntimeFlowTests
         JsonObject receipt;
         while ((receipt = (await Read("receipt")).GetObject("received")).Count == 0)
             await Task.Delay(20, timeout.Token);
-        Assert.AreEqual("minirp://hooks/test.asset_watch/current-changed", receipt.GetString("source"));
+        Assert.AreEqual("minirp://hooks/test.asset_watch/current-changed", SkillUrlValue.Read(receipt["source"], "hook"));
         Assert.AreEqual("after", receipt.GetString("text"));
     }
 
@@ -196,10 +222,10 @@ public sealed class PluginRuntimeFlowTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["preset"] = preset, ["locale"] = "ja-JP", ["text"] = "Delegate." });
         var presetRequest = await NextModel(engine, scripts);
         StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "application language (ja-JP)");
-        StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "subagents: サブエージェント");
-        ReplyTool(engine, presetRequest, "activateSkill", new() { ["name"] = "subagents" });
+        StringAssert.Contains(Messages(presetRequest)[0].GetString("content"), "Subagents: サブエージェント");
+        ReplyTool(engine, presetRequest, "activateSkill", new() { ["name"] = "Subagents" });
         ReplyTool(engine, await NextModel(engine, scripts), "subagentSpawn",
-            new() { ["template"] = AgentTemplate.BaseUrl("plugin"), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
+            new() { ["template"] = AssetUrlValue.Write(AgentTemplate.BaseUrl("plugin")), ["name"] = "Late worker", ["message"] = "Run the delegated task." });
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         JsonObject? parent = null;
@@ -216,15 +242,19 @@ public sealed class PluginRuntimeFlowTests
         }
         var workerInstructions = Messages(worker)[0].GetString("content");
         StringAssert.Contains(workerInstructions, "application language (ja-JP)");
-        StringAssert.Contains(workerInstructions, "library: ナレッジライブラリ");
+        StringAssert.Contains(workerInstructions, "Library: ライブラリ");
         StringAssert.Contains(workerInstructions, "i18n.locales");
         var id = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"))
             .GetString("id");
-        var childHook = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content")).GetString("hook");
-        ReplyTool(engine, parent, "watch", new() { ["hook"] = childHook });
+        var run = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content")).GetString("run");
+        ReplyTool(engine, parent, "exec", new() { ["code"] = $$"""
+            const workers = await api.Skills.open("Subagents");
+            const flow = workers.watchRun({run:"{{run}}"});
+            return await api.Communications.subscribeFlow({flow});
+            """ });
         parent = await NextModel(engine, scripts);
         var watch = JsonValues.ParseObject(Messages(parent).Last(message => message.GetString("role") == "tool").GetString("content"));
-        Assert.IsTrue(watch.GetBoolean("watching"));
+        AssertCanonicalUuid(watch.GetString("id"));
         if (timing != "steer")
         {
             Reply(engine, parent, "The worker is still running.");
@@ -294,10 +324,11 @@ public sealed class PluginRuntimeFlowTests
         static JsonArray Messages(JsonObject request) => JsonValues.ParseObject(request.GetString("body")).GetArray("messages");
         void AssertNotice(JsonArray messages)
         {
-            var notice = messages.Single(message => message.GetString("content").StartsWith("Agent run completed.",
-                StringComparison.Ordinal));
+            var notice = messages.Single(message => message.GetString("content").StartsWith("Flow notification.",
+                StringComparison.Ordinal) && message.GetString("content").Contains("subagentRun", StringComparison.Ordinal) &&
+                message.GetString("content").Contains($"\"status\":\"{expectedStatus}\"", StringComparison.Ordinal));
             Assert.AreEqual("user", notice.GetString("role"));
-            var report = JsonValues.ParseObject(notice.GetString("content").Split('\n', 2)[1]);
+            var report = JsonValues.ParseObject(notice.GetString("content").Split('\n', 2)[1]).GetObject("value");
             Assert.AreEqual(id, report.GetString("id"));
             Assert.AreEqual(expectedStatus, report.GetString("status"));
             Assert.AreEqual(expectedResult, report.GetString("result"));
@@ -314,7 +345,7 @@ public sealed class PluginRuntimeFlowTests
             {"id":"session-info","packageName":"test.sessioninfo","name":"Session info","apiVersion":2,"entry":"index.js",
              "permissions":["harness.read"],"actions":{"handlers":{"read":"read","check":"check"}},
              "hooks":{"plugin.command":"minirp://actions/test.sessioninfo/hooks/check"},
-             "skills":[{"name":"measure","description":"Read the session budget.","access":{"agents":["preset"]}}]}
+             "skills":[{"name":"Measure","description":"Read the session budget.","access":{"agents":["preset"]}}]}
             """, PluginLibraryProbe.Source + """
             globalThis.handlers = {
                 async read(_, api) {
@@ -332,7 +363,7 @@ public sealed class PluginRuntimeFlowTests
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure", ["provider"] = new JsonObject
         {
-            ["id"] = "configured-provider", ["url"] = "http://fixture.invalid/v1",
+            ["id"] = "configured-provider", ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(),
             ["model"] = "fixture", ["context_window"] = 64000, ["max_output"] = 2048
         } });
         engine.Dispatch(new() { ["op"] = "plugin_install", ["path"] = archive });
@@ -340,7 +371,7 @@ public sealed class PluginRuntimeFlowTests
         var preset = engine.Workspace.PresetId;
         engine.Dispatch(new() { ["op"] = "plugin_command", ["id"] = "session-info" });
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "preset", ["text"] = "Read the session budget." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.sessioninfo/measure" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.sessioninfo/Measure" });
         ReplyTool(engine, await NextModel(engine, scripts), "read", new(), promptTokens: 18800);
         var last = await NextModel(engine, scripts);
         var result = JsonValues.ParseObject(JsonValues.ParseObject(last.GetString("body")).GetArray("messages")

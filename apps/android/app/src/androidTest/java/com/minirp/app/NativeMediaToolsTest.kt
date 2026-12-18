@@ -70,12 +70,12 @@ class NativeMediaToolsTest {
                     }
                     fun probeArguments(url: String, grant: Boolean) =
                         JSONObject().put("args", JSONArray(listOf("-v", "error", "-show_entries", "stream=sample_rate", "-of", "json", url)))
-                            .put("readAssets", if (grant) JSONArray(listOf(url)) else JSONArray())
+                            .put("readAssets", if (grant) CodeModeFixture.assetUrls(url) else JSONArray())
                     fun probe(url: String) = tool("FFprobe", probeArguments(url, grant = true))
                     fun sampleRate(): String {
                         val reply = result()
                         assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
-                        assertTrue(reply.getString("assetUrl").startsWith("minirp://assets/"))
+                        assertTrue(CodeModeFixture.assetHref(reply.getJSONObject("assetUrl")).startsWith("minirp://assets/"))
                         return JSONObject(reply.getString("output")).getJSONArray("streams").getJSONObject(0).getString("sample_rate")
                     }
                     val delta = if ((model.optJSONArray("tools")?.length() ?: 0) == 0) JSONObject().put("content", "Media fixture")
@@ -89,20 +89,20 @@ class NativeMediaToolsTest {
                         }
                         2 -> {
                             assertEquals("16000", sampleRate())
-                            activate("assets")
+                            activate("Assets")
                         }
                         3 -> tool("exec", JSONObject().put("code", CodeModeFixture.createFile("output.wav", "audio/wav")))
                         4 -> {
-                            destination = result().getString("url")
+                            destination = CodeModeFixture.assetHref(result().getJSONObject("url"))
                             activate("FFmpeg")
                         }
                         5 -> tool("FFmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
                             "-i", input, "-ar", "8000", "-c:a", "pcm_s16le", "-f", "wav", destination)))
-                            .put("readAssets", JSONArray(listOf(input))).put("writeAssets", JSONArray(listOf(destination))))
+                            .put("readAssets", CodeModeFixture.assetUrls(input)).put("writeAssets", CodeModeFixture.assetUrls(destination)))
                         6 -> {
                             val reply = result()
                             assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
-                            assertEquals(destination, reply.getJSONArray("writtenAssets").getString(0))
+                            assertEquals(destination, CodeModeFixture.assetHref(reply.getJSONArray("writtenAssets").getJSONObject(0)))
                             probe(destination)
                         }
                         7 -> {
@@ -121,19 +121,19 @@ class NativeMediaToolsTest {
                             tool("exec", JSONObject().put("code", CodeModeFixture.createFile("output.mp4", "video/mp4")))
                         }
                         9 -> {
-                            video = result().getString("url")
+                            video = CodeModeFixture.assetHref(result().getJSONObject("url"))
                             tool("FFmpeg", JSONObject().put("args", JSONArray(listOf("-nostdin", "-v", "error", "-y",
                                 "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "16x16", "-framerate", "4",
                                 "-i", frames, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "mp4", video)))
-                                .put("readAssets", JSONArray(listOf(frames))).put("writeAssets", JSONArray(listOf(video))))
+                                .put("readAssets", CodeModeFixture.assetUrls(frames)).put("writeAssets", CodeModeFixture.assetUrls(video)))
                         }
                         10 -> {
                             val reply = result()
                             assertEquals(reply.toString(), 0, reply.getInt("exitCode"))
-                            assertEquals(video, reply.getJSONArray("writtenAssets").getString(0))
+                            assertEquals(video, CodeModeFixture.assetHref(reply.getJSONArray("writtenAssets").getJSONObject(0)))
                             tool("FFprobe", JSONObject().put("args",
                                 JSONArray(listOf("-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "json", video)))
-                                .put("readAssets", JSONArray(listOf(video))))
+                                .put("readAssets", CodeModeFixture.assetUrls(video)))
                         }
                         11 -> {
                             val reply = result()
@@ -158,7 +158,7 @@ class NativeMediaToolsTest {
             CoreClient(context, scope, seedDefaultPreset = true).use { core ->
                 try {
                     core.send(JSONObject().put("op", "configure").put("provider",
-                        JSONObject().put("url", server.url("/v1").toString()).put("model", "fixture")))
+                        JSONObject().put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture")))
                     core.send(JSONObject().put("op", "message").put("text", "Inspect the audio and encode these video frames.")
                         .put("attachments", JSONArray()
                             .put(JSONObject().put("id", id).put("name", "input.wav").put("mime", "audio/wav"))
@@ -191,7 +191,7 @@ class NativeMediaToolsTest {
                   "apiVersion": 2, "entry": "index.js", "permissions": ["harness.write"],
                   "actions": { "handlers": { "verify": "verify" } },
                   "assets": [{ "id": "result", "type": "dynamic", "mimeType": "text/plain", "accessibility": "public",
-                    "handler": "minirp://actions/$variant/hooks/verify" }]
+                    "handler": { "handler": "verify" } }]
                 }
             """.trimIndent()),
             "index.js" to """
@@ -241,7 +241,7 @@ class NativeMediaToolsTest {
                             version("FFmpeg")
                         }
                         4 -> {
-                            assertTrue(result().getString("assetUrl").startsWith("minirp://assets/"))
+                            assertTrue(CodeModeFixture.assetHref(result().getJSONObject("assetUrl")).startsWith("minirp://assets/"))
                             JSONObject().put("content", "Temporary media verified")
                         }
                         else -> error("Unexpected model request.")
@@ -257,7 +257,7 @@ class NativeMediaToolsTest {
             CoreClient(context, scope, seedDefaultPreset = true).use { core ->
                 try {
                     core.send(JSONObject().put("op", "configure").put("provider",
-                        JSONObject().put("url", server.url("/v1").toString()).put("model", "fixture")))
+                        JSONObject().put("url", providerEndpoint(server.url("/v1").toString())).put("model", "fixture")))
                     core.query(JSONObject().put("op", "plugin_install").put("path", archive.path))
                     val result = try {
                         withTimeout(60_000) { core.readAsset("minirp://assets/$variant/result", 4096) }

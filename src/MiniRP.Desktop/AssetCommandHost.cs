@@ -38,7 +38,8 @@ internal sealed class AssetCommandHost(string workspace)
         var index = 0;
         foreach (var file in request.GetArray("files"))
         {
-            info.Environment[$"{prefix}_URL_{index}"] = file.GetString("url");
+            info.Environment[$"{prefix}_URL_{index}"] = AssetUrl.Read(file?["url"])?.Href ??
+                throw new IOException("Expected a typed Asset URL in the native command request.");
             info.Environment[$"{prefix}_FILE_{index}"] = file.GetString("name");
             info.Environment[$"{prefix}_WRITE_{index}"] = file.GetBoolean("write") ? "1" : "0";
             if (media) info.Environment[$"MINIRP_MEDIA_SEQUENCE_{index}"] = file.GetString("sequence");

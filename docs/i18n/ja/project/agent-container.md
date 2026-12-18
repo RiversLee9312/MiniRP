@@ -8,13 +8,11 @@
 
 Android、Windows、Linux は同じ x86-64 Alpine イメージと各環境向けのヘッドレス QEMU を使う。ChatAgent、PresetAgent、PluginAgent は `Workspace` を有効にできる。PresetAgent と配下の PluginAgent はプリセットの作業領域と許可済み Asset を共有する。`workspace.execute` を宣言したプラグインは `api.Storage.getContainer("workspace")` で現在の Linux コンテナの ContainerURL を取得できる。ホストの FFmpeg と cURL は仮想マシンを必要とせず、多くの場合高速で、FFmpeg はハードウェア支援を利用できる場合もある。
 
-- `api.Workspace.shell({command, seconds?, memoryMiB?, async?})` は `/workspace` で Bash を実行し、終了コードと統合出力を返す。同期呼び出しでは最大 1 MiB の UTF-8 テキストを Code Mode に返す。出力を切り詰めた場合は `outputTruncated` と `outputBytes` を返す。Shell の非同期呼び出しは `dbKey` と出力の `assetUrl` を返します。同じセッションで Workspace の Stub にある `shellJobs` を読みます。`stateFlow` で状態を受け取るか `current()` で現在の状態を読み、`dbKey` で絞り込みます。収集を終了してもジョブは続きます。
-- ターンをまたいで Shell の結果を受け取るには `await api.Hooks.watch(workspace.shellJobs)` で購読します。受信箱にジョブの `dbKey` が届きます。
-  `api.Hooks.watch({key})` で次のモデル呼び出し前の更新を購読し、`api.Library.openDB(await api.Storage.getLibrary("memory"))` で `running`、`failed`、`success` を確認する。非ゼロ終了、タイムアウト、出力上限 128 MiB への到達、中断では `failed` になり、それまでの出力は読める。
+`Workspace.shell(input)` は現在の実行内で結果を待ちます。バックグラウンドで実行するには `Workspace.startShell(input)` を使い、戻り値の `id` を `watchShell({id})` または `waitShell({id})` に渡します。Agent は `Communications.subscribeFlow({flow})` でセッションの Inbox に Flow を購読できます。読み取りを終えるとリーダーが解放されます。ジョブ自体の取り消しには `cancelShell({id})` を使います。出力の AssetURL にも権限が適用されます。
 
 `shell`、`Curl`、`FFmpeg`、`FFprobe` の `seconds` は任意の制限時間。省略すると完了またはキャンセルまで実行する。
 - イメージには Alpine の `apk`、BusyBox、Bash、curl、Node.js、npm、Python 3、pip、Git、jq、ripgrep（`rg`）、`sqlite3`、`pdftotext`、`unzip`、`zstd`、GNU diffutils がある。全環境でユーザーモードネットワークとツール引数は共通。
-- セッションのファイルと Linux ワークスペースの間でコピーする (`assets`, `container`).
+- セッションのファイルと Linux ワークスペースの間でコピーする (`Assets`, `container`).
 
 ```js
 const root = await api.Storage.getContainer("workspace");
@@ -38,7 +36,7 @@ try {
 
 ```ts
 await api.FFmpeg.run({args, readAssets, writeAssets})
-await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url], readAssets: [url]})
+await api.FFprobe.run({args: ["-v", "error", "-show_format", "-of", "json", url.href], readAssets: [url]})
 ```
 
 ホストに FFmpeg があれば ChatAgent、EnvAgent、PresetAgent、SearchAgent、BrowserAgent、PluginAgent、およびプラグインが作成した TemporaryAgent が両スキルを利用できる。TemporaryAgent は標準出力からセッション内に一時 Asset を作成できる。

@@ -1,11 +1,11 @@
-import type { MiniRPApi, AsyncIterable, AssetChangedEvent, AssetURL } from "../../../sdk/javascript/index.js"
+import type { MiniRPApi, HookField, AssetChangedEvent, AssetURL, HookURL } from "../../../sdk/javascript/index.js"
 
 interface Change {
     name: string
-    url: string
-    source: string
+    url: AssetURL
+    source: HookURL
     sender: string
-    assets: {asset: string}
+    assets: {asset: AssetURL}
     reason: string
     size?: number
 }
@@ -16,20 +16,20 @@ interface Updates {
     /** Count the bytes after a change to the dynamic sample. */
     sampleChanged(input: Change): Promise<void>
     /** Record the current chat's sample size. */
-    consume(input: {sample: string}): Promise<void>
+    consume(input: {sample: AssetURL}): Promise<void>
 }
 
 interface Resources {
     /** A fresh sample is available as the sample Asset. */
-    readonly ready: AsyncIterable<{sample: string}>
+    readonly ready: HookField<{sample: AssetURL}>
     /** The content of the sample Asset changed. */
-    readonly sampleChanged: AsyncIterable<AssetChangedEvent>
+    readonly sampleChanged: HookField<AssetChangedEvent>
     /** Return the URL of the generated sample. */
-    sampleUrl(): Promise<string>
+    sampleUrl(): Promise<AssetURL>
     /** Return the URL of the about text encoded as UTF-16LE. */
-    aboutUrl(): Promise<string>
+    aboutUrl(): Promise<AssetURL>
     /** Count the bytes of a supplied Asset URL. */
-    measure(input: {url: string}): Promise<{bytes: number}>
+    measure(input: {url: AssetURL}): Promise<{bytes: number}>
 }
 
 async function recordSize(api: MiniRPApi, id: string, key: string, bytes: number) {
@@ -37,13 +37,10 @@ async function recordSize(api: MiniRPApi, id: string, key: string, bytes: number
     const file = await api.ContainerFS.getFile(container, "sizes.library", { create: true });
     const asset = await api.ContainerFS.open(file, ["read", "write"]);
     try {
-        const db = await api.Library.openDB(asset, 1, { async upgrade(tx) { await tx.createObjectStore("sizes"); },
-        });
-        try {
-            const tx = db.transaction("sizes", "readwrite");
-            await tx.objectStore("sizes").put(bytes, id + "/" + key);
-            await tx.done;
-        } finally { await db.close(); }
+        await using edit = await api.Library.transform(asset);
+        if (edit.version === 0) await (await edit.upgrade(1)).createStore("sizes");
+        await edit.put("sizes", bytes, id + "/" + key);
+        await edit.finish();
     } finally { await api.ContainerFS.close(asset); }
 }
 
@@ -68,19 +65,19 @@ globalThis.services = {
             const url = api.Assets.url("sample");
             sampleByte = sampleByte === 42 ? 43 : 42;
             await api.Assets.notifyChanged(url);
-            const source = api.Hooks.source<Resources>("minirp://actions/example.minichat.stream/resources");
+            const source = api.Hooks.source<Resources>({type: "action", href: "minirp://actions/example.minichat.stream/resources"});
             await source.ready.emit({sample: url});
         },
 
         async sampleChanged(event: Change, api: MiniRPApi) {
-            const { body } = await api.Assets.open(event.assets.asset as AssetURL);
+            const { body } = await api.Assets.open(event.assets.asset);
             const bytes = await countBytes(body);
             if (api.environment.preset)
                 await recordSize(api, api.environment.preset, "sample-size", bytes);
         },
 
-        async consume(event: {sample: string}, api: MiniRPApi) {
-            const { body } = await api.Assets.open(event.sample as AssetURL);
+        async consume(event: {sample: AssetURL}, api: MiniRPApi) {
+            const { body } = await api.Assets.open(event.sample);
             const bytes = await countBytes(body);
             if (api.environment.chat)
                 await recordSize(api, api.environment.chat, "last-size", bytes);

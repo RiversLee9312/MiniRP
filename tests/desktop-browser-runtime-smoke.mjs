@@ -17,7 +17,6 @@ const workspace = join(fixture, "workspace");
 const preset = "4f6145d1-dcad-4477-8c43-7bf8f632cc5b";
 const revealed = "Full fixture article revealed.";
 const failures = [];
-let pollId = 0;
 let modelRound, scenario, article, failure, submittedPage;
 const server = createServer(async (request, response) => {
   if (request.url === "/favicon.ico") {
@@ -45,61 +44,47 @@ const server = createServer(async (request, response) => {
     const active = catalog(model);
     const tools = Object.values(active).flat();
     const message = model.messages.findLast(item => item.role === "tool");
-    let result = message?.content;
-    while (typeof result === "string" && result.startsWith("{")) {
-      const value = JSON.parse(result);
-      if (["pending", "running"].includes(value.status) && value.id) {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        const delta = codeCall(active, "outbox_status", { id: value.id }, "poll_" + ++pollId);
-        response.setHeader("Content-Type", "text/event-stream");
-        response.end("data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\ndata: [DONE]\n\n");
-        return;
-      }
-      if (value.status !== "completed" || typeof value.result !== "string") break;
-      result = value.result;
-    }
-    if (message) message.content = result;
     const round = ++modelRound;
     const call = (name, args = {}) => {
       assert.ok(tools.includes(name), `Round ${round} must offer ${name}.`);
       return codeCall(active, name, args, "fixture_" + round);
     };
     const delta = (() => {
-      if (round === 1) return call("openUrl", { url: article });
-      if (round === 2) return call("realFetch", { url: article, backend: "local" });
-      if (round === 3) return call("browser_navigate", { url: article });
+      if (round === 1) return call("openUrl", { url: {type: "web", href: article} });
+      if (round === 2) return call("realFetch", { url: {type: "web", href: article}, backend: "local" });
+      if (round === 3) return call("browserNavigate", { url: {type: "web", href: article} });
       if (scenario === "later" || scenario === "cancel") {
         if (round === 4) {
           assert.match(message.content, scenario === "later" ? /download deferred/i : /cancelled|canceled/i);
-          return call("fail_request", { message: "Browser download stopped." });
+          return call("failRequest", { message: "Browser download stopped." });
         }
-        if (tools.includes("fail_request")) return call("fail_request", { message: "Browser download stopped." });
+        if (tools.includes("failRequest")) return call("failRequest", { message: "Browser download stopped." });
         return { content: "Fixture download stopped." };
       }
       if (round === 4) {
         const reply = JSON.parse(message.content);
         const { snapshot, error } = reply;
-        assert.equal(typeof snapshot, "string", "browser_navigate must return a snapshot. " +
+        assert.equal(typeof snapshot, "string", "browserNavigate must return a snapshot. " +
           (typeof error === "string" ? error.replaceAll(fixture, "<fixture>") : Object.keys(reply).join(",")));
         const target = snapshot.match(/button "Reveal article" \[ref=([\w]+)\]/)?.[1];
         assert.ok(target, "The native browser must return an accessibility ref.");
-        return call("browser_click", { ref: target });
+        return call("browserClick", { ref: target });
       }
-      if (round === 5) return call("capture_page");
+      if (round === 5) return call("capturePage");
       if (round === 6) {
         assert.match(message.content, /Full fixture article revealed/);
-        return call("finish_fetch", { complete: true });
+        return call("finishFetch", { complete: true });
       }
       if (round === 7) {
         const result = JSON.parse(message.content);
         assert.match(result.content, /Full fixture article revealed/);
-        return call("submit_page", { ref: result.ref });
+        return call("submitPage", { ref: result.ref });
       }
       const openedPage = model.messages.find((item) => item.role === "tool" && item.tool_call_id === "fixture_1");
       if (openedPage) {
         const result = JSON.parse(message.content);
-        assert.equal(result.url, article);
-        assert.ok(result.content?.includes(revealed) || result.asset_url?.startsWith("minirp://assets/"),
+        assert.deepEqual(result.url, {type: "web", href: article});
+        assert.ok(result.content?.includes(revealed) || result.assetUrl?.type === "asset" && result.assetUrl.href.startsWith("minirp://assets/"),
           "The chat agent must receive the captured page or its asset URL.");
         submittedPage = true;
       }

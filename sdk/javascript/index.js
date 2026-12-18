@@ -2,6 +2,51 @@ export function defineHandlers(handlers) {
     return handlers;
 }
 
+const urlRoutes = new Map([
+    ["asset", "assets"], ["container", "containers"], ["path", "files"],
+    ["skill", "skills"], ["action", "actions"], ["hook", "hooks"],
+]);
+const packageName = /^[a-z][a-z0-9_]{0,47}(\.[a-z][a-z0-9_]{0,47})+$/u;
+const internalId = /^[a-z][a-z0-9_-]{0,47}$/u;
+
+export function parseURL(text, expectedType) {
+    if (typeof text !== "string" || text.length === 0 || text.length > 8192 ||
+        /[\s\x00-\x1f\x7f-\x9f\\]|%(?![a-fA-F0-9]{2})/u.test(text))
+        throw new TypeError("Expected a valid URL.");
+    if (expectedType === "web") {
+        const scheme = text.match(/^https?:\/\//iu)?.[0];
+        const authority = scheme && text.slice(scheme.length).split(/[/?#]/u, 1)[0];
+        if (!authority || authority.includes("@")) throw new TypeError("Expected an HTTP or HTTPS URL without credentials.");
+        return Object.freeze({ type: expectedType, href: new URL(text).href });
+    }
+
+    const route = urlRoutes.get(expectedType);
+    const prefix = `minirp://${route}/`;
+    if (!route || !text.startsWith(prefix)) throw new TypeError("URL does not match the expected type.");
+    const parts = text.slice(prefix.length).split("/");
+    if (expectedType === "container" || expectedType === "path") {
+        workspaceId(parts[0]);
+        if (parts.length === 1)
+            return Object.freeze({ type: expectedType, href: text });
+        if (expectedType === "path" && parts.length === 2) {
+            const path = decodeURIComponent(parts[1]);
+            if (path.length <= 240 && encodeURIComponent(path) === parts[1] &&
+                (path === "" || path.split("/").every(segment => /^[a-zA-Z0-9._-]+$/u.test(segment) &&
+                    segment !== "." && segment !== "..")))
+                return Object.freeze({ type: expectedType, href: text });
+        }
+        throw new TypeError("Invalid container or path URL.");
+    }
+
+    const [owner, endpoint] = parts;
+    const validEndpoint = expectedType === "skill" ? /^[A-Z][a-zA-Z0-9]{0,47}$/u.test(endpoint ?? "") :
+        expectedType === "asset" ? /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,239}$/u.test(endpoint ?? "") :
+        internalId.test(endpoint ?? "");
+    if (parts.length !== 2 || owner.length > 150 || !packageName.test(owner) || !validEndpoint)
+        throw new TypeError("Invalid MiniRP URL authority or endpoint.");
+    return Object.freeze({ type: expectedType, href: text });
+}
+
 // Keep tag validation and lookup truncation consistent with manifest localization.
 const languageTag = /^(?:(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4}|[a-z]{5,8})(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*(?:-x(?:-[a-z0-9]{1,8})+)?|x(?:-[a-z0-9]{1,8})+|en-gb-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|sgn-(?:be-fr|be-nl|ch-de))$(?![\s\S])/i;
 
@@ -84,7 +129,7 @@ export function defineI18n({ defaultLocale, locales, source }) {
 }
 
 export function hookUrl(packageName, id) {
-    return "minirp://hooks/" + packageName + "/" + id;
+    return parseURL("minirp://hooks/" + packageName + "/" + id, "hook");
 }
 
 export function eventUrl(packageName, id) {
@@ -92,7 +137,7 @@ export function eventUrl(packageName, id) {
 }
 
 export function assetUrl(packageName, id) {
-    return "minirp://assets/" + packageName + "/" + id;
+    return parseURL("minirp://assets/" + packageName + "/" + id, "asset");
 }
 
 export function workspaceId(value) {

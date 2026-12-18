@@ -19,6 +19,12 @@ internal sealed record HarnessExecution(string Subject, string Kind, string Name
     internal PrincipalGroup? Group { get; init; }
     internal HarnessExecution? Upstream { get; init; }
 
+    internal HarnessExecution CreateChild() => new(Subject, Kind, Name, WorkspaceIds.New())
+    {
+        Group = Group,
+        Upstream = this
+    };
+
     // ExecutionContext copies flow into queued work. Invalidate the shared frame on exit
     // so a delayed callback cannot borrow the authority of an already completed execution.
     internal IDisposable Enter(CancellationToken token = default)

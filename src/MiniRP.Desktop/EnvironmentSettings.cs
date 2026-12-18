@@ -61,7 +61,8 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             var id = provider.GetString("id");
             var saved = id == "environment" ? LegacyConfiguration().GetObject("provider")
                 : desktop.GetArray("providers").OfType<JsonObject>().FirstOrDefault(item => item.GetString("id") == id);
-            if (saved is not null && saved.GetString("url") == provider.GetString("url") &&
+            if (saved is not null && ProviderEndpoint.Read(provider["url"]) is { } endpoint &&
+                ProviderEndpoint.Read(saved["url"]) == endpoint &&
                 saved.GetString("protocol") == provider.GetString("protocol"))
                 provider["key"] = saved.GetString("key");
         }
@@ -73,7 +74,19 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
         {
             foreach (var provider in data.GetArray("providers").OfType<JsonObject>())
             {
-                ApplySavedProviderKey(provider);
+                if (ProviderEndpoint.Read(provider["url"]) is { } endpoint)
+                {
+                    ApplySavedProviderKey(provider);
+                    provider["url"] = endpoint.Url.ToJson();
+                }
+                else
+                {
+                    var saved = desktop.GetArray("providers").OfType<JsonObject>()
+                        .FirstOrDefault(item => item.GetString("id") == provider.GetString("id"));
+                    if (provider["url"] is not null || saved is null || saved["url"] is not null)
+                        throw new ArgumentException("Expected a provider base URL object.");
+                    provider["key"] = saved.GetString("key");
+                }
                 provider.Remove("key_configured");
             }
             if (data["research"] is JsonObject research) RemoveResearchSecrets(research, overwrite: true);
@@ -182,7 +195,9 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             }
             values[trimmed[..separator]] = trimmed[(separator + 1)..].Trim().Trim('"', '\'');
         }
-        if (desktop["research"] is JsonObject research && RemoveResearchSecrets(research, overwrite: false))
+        var endpointMigration = MigrateProviderEndpoints();
+        var researchMigration = desktop["research"] is JsonObject research && RemoveResearchSecrets(research, overwrite: false);
+        if (endpointMigration || researchMigration)
             AtomicFile.Write(DesktopFile, JsonValues.Serialize(desktop));
         var migrated = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (service, key) in ResearchKeys)
@@ -204,6 +219,18 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
                 var separator = entry.IndexOf('=');
                 return separator <= 0 || !migrated.Contains(entry[..separator]);
             })) + "\n");
+    }
+
+    private bool MigrateProviderEndpoints()
+    {
+        var providers = desktop.GetArray("providers").OfType<JsonObject>()
+            .Where(provider => provider["url"] is JsonValue).ToArray();
+        if (providers.Length == 0) return false;
+        var backup = DesktopFile + ".before-provider-endpoint-upgrade";
+        if (!File.Exists(backup)) AtomicFile.Write(backup, File.ReadAllText(DesktopFile));
+        foreach (var provider in providers)
+            provider["url"] = ProviderEndpoint.Parse(provider.GetString("url").Trim())?.Url.ToJson();
+        return true;
     }
 
     public JsonObject Configure()
@@ -300,7 +327,8 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             ["id"] = "environment",
             ["name"] = "Environment",
             ["protocol"] = this["MINIRP_PROVIDER_PROTOCOL"].Length > 0 ? this["MINIRP_PROVIDER_PROTOCOL"] : "openai",
-            ["url"] = this["DEEPSEEK_BASE_URL"].Length > 0 ? this["DEEPSEEK_BASE_URL"] : "https://api.deepseek.com",
+            ["url"] = ProviderEndpoint.Parse(this["DEEPSEEK_BASE_URL"].Length > 0
+                ? this["DEEPSEEK_BASE_URL"] : "https://api.deepseek.com")?.Url.ToJson(),
             ["key"] = this["DEEPSEEK_API_KEY"],
             ["model"] = this["DEEPSEEK_MODEL"].Length > 0 ? this["DEEPSEEK_MODEL"] : "deepseek-flash",
             ["describe_images"] = this["MINIRP_DESCRIBE_IMAGES"].Length == 0 ? null : this["MINIRP_DESCRIBE_IMAGES"].Equals("yes", StringComparison.OrdinalIgnoreCase),
@@ -321,7 +349,7 @@ internal sealed class EnvironmentSettings(string root, DesktopSecretStorage? sec
             ["fetch_provider"] = this["MINIRP_FETCH_PROVIDER"].Length > 0 ? this["MINIRP_FETCH_PROVIDER"].Trim().ToLowerInvariant() : "deepseek",
             ["_research_secret_storage"] = true,
             ["search_region"] = RegionInfo.CurrentRegion.TwoLetterISORegionName,
-            ["search_url"] = "https://api.deepseek.com"
+            ["search_url"] = MiniRP.Protocol.WebUrl.Parse("https://api.deepseek.com")!.ToJson()
         }
     };
 }

@@ -144,7 +144,7 @@ private fun SettingItem(
 ) {
     val title = SettingTitle(setting)
     val leading: (@Composable () -> Unit)? =
-        if (setting.icon.isBlank()) null else ({ SettingIcon(setting, state, model) })
+        if (setting.icon.isBlank() && setting.iconAsset == null) null else ({ SettingIcon(setting, state, model) })
     val value =
         when (setting.binding) {
             "thoughts" -> state.expandThoughts
@@ -162,7 +162,7 @@ private fun SettingItem(
         "markdown", "openui" -> {
             val isCard = setting.type == "openui"
             val inline = if (isCard) "" else setting.localizedMarkdown.ifBlank { setting.markdown }
-            val asset = setting.assetUrl.takeIf { isCard || setting.localizedMarkdown.isBlank() }.orEmpty()
+            val asset = setting.assetUrl.takeIf { isCard || setting.localizedMarkdown.isBlank() }?.href.orEmpty()
             val content by
                 produceState(inline, asset, inline, state.preset) {
                     if (asset.isNotBlank()) {
@@ -289,17 +289,16 @@ private fun SettingItem(
 
 @Composable
 private fun SettingIcon(setting: PluginSetting, state: ChatState, model: ChatViewModel) {
-    if (setting.icon.isBlank()) return
-    if (setting.plugin == "base") {
-        Symbol(setting.icon)
+    val asset = setting.iconAsset?.href
+    if (asset == null) {
+        if (setting.icon.isNotBlank()) Symbol(setting.icon)
         return
     }
-    if (!isDisplayAssetUrl(setting.icon)) return
     val generation = state.installedPlugins.firstOrNull { it.id == setting.plugin }?.generation
-    val bitmap by produceState<Bitmap?>(null, setting.icon, generation, state.preset) {
+    val bitmap by produceState<Bitmap?>(null, asset, generation, state.preset) {
         value = null
         try {
-            val data = model.plugins.icon(setting.icon)
+            val data = model.plugins.icon(asset)
             value = withContext(Dispatchers.Default) {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(data, 0, data.size, options)

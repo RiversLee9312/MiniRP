@@ -4,6 +4,8 @@
     const stringify = JSON.stringify.bind(JSON);
     const freeze = Object.freeze;
     const Bytes = Uint8Array;
+    const asyncMethod = Object.getPrototypeOf(async function () {});
+    const asyncGeneratorMethod = Object.getPrototypeOf(async function* () {});
     const wire = createBinaryCodec();
     const Stream = ReadableStream;
     const slice = Function.call.bind(Bytes.prototype.slice);
@@ -14,25 +16,34 @@
             Object.defineProperty(globalThis, name, { value: undefined, writable: false, configurable: false });
     }
     function invocation() {
+        const cancellation = new AbortController();
+        const signal = cancellation.signal;
+        const abortReason = Object.assign(new Error("Execution cancelled."), {name: "AbortError"});
+        if (!("reason" in signal))
+            Object.defineProperty(signal, "reason", {get: () => signal.aborted ? abortReason : undefined});
+        if (!("throwIfAborted" in signal))
+            Object.defineProperty(signal, "throwIfAborted", {value: () => {
+                if (signal.aborted) throw abortReason;
+            }});
         let nextId = 0;
         const pending = new Map();
         const flowRequests = [];
-        const flows = createFlows((url, mode, reader) => new Promise((resolve, reject) => {
+        const flows = createFlows((source, mode, reader) => new Promise((resolve, reject) => {
             if (closed) throw new Error("Plugin call is closed.");
             const id = ++nextId;
             pending.set(id, { resolve, reject });
-            flowRequests.push({ id, url, mode, reader });
+            flowRequests.push({ id, source, mode, reader });
         }), wire.decode);
         const assetHandles = new WeakMap();
         const hostServices = new Map();
         const hostFailures = new WeakMap();
         const requests = [];
-        const libraryTransactions = new Set();
         let state = { done: false };
         let output;
         let remainder;
         let bytes;
         let closed = false;
+        let actionOutput;
         const call = (method, args) => new Promise((resolve, reject) => {
             if (closed) throw new Error("Plugin call is closed.");
             const id = ++nextId;
@@ -41,6 +52,9 @@
         });
         const bind = (group, names) => freeze(Object.fromEntries(names.map(name =>
             [name, (args = {}) => call(group + "." + name, args)])));
+        const storage = createStorageApi(call);
+        const streams = createActionStreams(() => closed, args => call("actions.streamNext", args),
+            args => call("actions.streamClose", args), wire.encode, wire.decode);
         async function openContent(method, args) {
             const { handle, length, mimeType, ...metadata } = await call(method, args);
             const body = new Stream({
@@ -89,15 +103,15 @@
         return freeze({
             start(payload) {
                 const info = parse(payload);
-                const storage = createStorageApi(call, libraryTransactions);
                 const groups = freeze({
                     skills: createSkillClient(
                         () => call("skills.list", {}),
                         url => call("skills.inspect", {url}),
-                        info => info.url.startsWith("minirp://skills/minirp.api/")
+                        info => info.url.href.startsWith("minirp://skills/minirp.api/")
                             ? surface[info.name] : groups.actions.stub(info.service)
                     ),
                     storage: freeze({
+                        listLibraries: () => call("storage.listLibraries", {}),
                         async getContainer(kind, scope) {
                             if (kind === "plugin") return storage.storage.plugin(scope);
                             if (kind === "workspace" && scope === undefined) return call("storage.workspace", {});
@@ -106,9 +120,7 @@
                         async getLibrary(kind, scope) {
                             if (kind === "sessions") return call("storage.sessions", scope ?? {});
                             if (kind !== "state" || !scope) throw new TypeError("Expected a scoped state Library.");
-                            const container = await storage.storage.plugin(scope);
-                            const file = await storage.containerFS.getFile(container, "state.library");
-                            return storage.containerFS.open(file, ["read", "write"]);
+                            return call("storage.state", {scope});
                         },
                     }),
                     workspace: freeze({
@@ -117,15 +129,17 @@
                                 throw new TypeError("Workspace.shell expects one command object.");
                             return call("workspace.shell", args[0]);
                         },
+                        startShell: input => call("workspace.startShell", input),
+                        waitShell: input => call("workspace.waitShell", input),
+                        cancelShell: input => call("workspace.cancelShell", input),
+                        watchShell: flows.watchShell,
                     }),
                     containerFS: storage.containerFS,
-                    library: freeze({
+                    Library: freeze({
                         embed: storage.library.embed,
-                        async openDB(url, version, options = {}) {
-                            if (version !== undefined && (!Number.isSafeInteger(version) || version < 1))
-                                throw new TypeError("Expected a positive integer Library version.");
-                            return storage.library.open(url, { version, upgrade: options.upgrade });
-                        }
+                        read: storage.library.read,
+                        transform: storage.library.transform,
+                        watch: flows.watchLibrary,
                     }),
                     environment: freeze(info.environment),
                     assetView: freeze({
@@ -137,16 +151,17 @@
                     }),
                     attachments: freeze({
                         open: ({ id }) => openContent("attachments.open", { id }),
-                        ...(info.legacy ? bind("attachments", ["read"]) : {}),
                     }),
                     hooks: freeze({
                         source(url) {
-                            const service = info.services[url];
+                            if (url?.type !== "action" || Object.keys(url).length !== 2)
+                                throw new TypeError("Expected an Action URL object.");
+                            const service = info.services[url.href];
                             if (!service?.emit) throw new Error("Only the owner may emit to this service.");
                             const fields = Object.create(null);
                             for (const [name, source] of Object.entries(service.hooks))
                                 fields[name] = freeze({ async emit(data) {
-                                    await call("hooks.source", { url: source, data: await wire.encode(data) });
+                                    await call("hooks.source", { url: {type: "hook", href: source}, data: await wire.encode(data) });
                                 }});
                             return freeze(fields);
                         },
@@ -156,12 +171,16 @@
                     actions: freeze({
                         ...bind("actions", ["publishOutput"]),
                         stub(url) {
-                            if (hostServices.has(url)) return hostServices.get(url);
-                            if (!info.services[url]?.read) throw new Error("Action unavailable.");
-                            const service = info.services[url];
+                            if (url?.type !== "action" || Object.keys(url).length !== 2)
+                                throw new TypeError("Expected an Action URL object.");
+                            if (hostServices.has(url.href)) return hostServices.get(url.href);
+                            if (!info.services[url.href]?.read) throw new Error("Action unavailable.");
+                            const service = info.services[url.href];
                             const target = Object.create(null);
                             for (const method of service.methods)
-                                target[method] = wire.wrap(input => call("actions.call", { url, method, input }));
+                                target[method] = service.streams?.includes(method)
+                                    ? input => streams.open({url, method}, input)
+                                    : wire.wrap(input => call("actions.call", { url, method, input }));
                             for (const [name, source] of Object.entries(service.hooks))
                                 target[name] = flows.field(source);
                             return freeze(target);
@@ -169,9 +188,10 @@
                     }),
                     assets: freeze({
                         ...storage.assets,
+                        watch: flows.watchAsset,
                         url(id) {
                             if (typeof id !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(id)) throw new TypeError("Invalid asset ID.");
-                            return "minirp://assets/" + info.packageName + "/" + id;
+                            return freeze({type:"asset", href:"minirp://assets/" + info.packageName + "/" + id});
                         },
                         open: openAsset, read: readAsset, describe: (url) => call("assets.describe", { url }),
                         notifyChanged: (url) => call("assets.notifyChanged", { url }),
@@ -202,7 +222,6 @@
                         renderPage: (url, options = {}) => openContent("codecs.pdf_page", { ...options, url }),
                         createPage: (url) => openContent("codecs.pdf_create_page", { url }),
                     }),
-                    ...(info.legacy ? { url: bind("url", ["open"]) } : {}),
                 });
                 const surface = Object.create(null);
                 surface.Ripgrep = createRipgrep(async (method, args) => wire.decode(await call("Ripgrep." + method, await wire.encode(args))));
@@ -212,6 +231,7 @@
                 surface.Harness = freeze({
                     selfUUID: self.uuid, callerUUID: upstream.uuid,
                     execution: self.execution, callerExecution: upstream.execution,
+                    signal,
                     async getCaller() { return upstream; },
                     async getExecution(id = self.execution) {
                         if (id === self.execution) return self;
@@ -222,7 +242,9 @@
                 for (const [name, {name: symbol, methods, service, hooks = {}}] of Object.entries(info.hostSkills)) {
                     // Object-argument RPC methods bind directly from the authorized catalog.
                     // Only streams, codecs and local helpers need a custom implementation.
-                    const implementation = surface[name] ?? groups[name] ?? bind(name, methods);
+                    const implementation = name === "harness"
+                        ? {...bind(name, methods), watchCommand: flows.watchCommand}
+                        : surface[name] ?? groups[name] ?? bind(name, methods);
                     const exported = Object.create(null);
                     for (const method of methods) {
                         if (!Object.hasOwn(implementation, method) || (typeof implementation[method] !== "function" && name !== "Harness"))
@@ -237,15 +259,28 @@
                 Promise.resolve().then(() => {
                     if (info.service) {
                         const service = globalThis.services?.[info.service];
-                        if (!service || !Object.hasOwn(service, info.handler) || typeof service[info.handler] !== "function")
+                        const method = service && (Object.getOwnPropertyDescriptor(service, info.handler) ??
+                            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(service) ?? {}, info.handler))?.value;
+                        if (typeof method !== "function")
                             throw new Error("Missing service method: " + info.handler);
-                        return Promise.resolve(service[info.handler](wire.decode(info.event.arguments), api))
+                        if (info.stream) {
+                            if (Object.getPrototypeOf(method) !== asyncGeneratorMethod)
+                                throw new TypeError("A streaming Action must be an async generator method.");
+                            actionOutput = method.call(service, wire.decode(info.event.arguments), api);
+                            return;
+                        }
+                        if (Object.getPrototypeOf(method) !== asyncMethod)
+                            throw new TypeError("An Action must be an async method.");
+                        return Promise.resolve(method.call(service, wire.decode(info.event.arguments), api))
                             .then(result => wire.encode(result ?? null));
                     }
                     const handler = globalThis.handlers?.[info.handler];
                     if (typeof handler !== "function") throw new Error("Missing plugin handler: " + info.handler);
                     return handler(freeze(info.event), api);
                 }).then(result => {
+                    if (actionOutput) { state = {ready: true}; return; }
+                    storage.assertIdle();
+                    streams.assertIdle();
                     if (!info.binary) {
                         state = { done: true, result: result ?? null };
                         return;
@@ -271,6 +306,18 @@
             pull() {
                 state = {};
                 Promise.resolve().then(async () => {
+                    if (actionOutput) {
+                        const item = await actionOutput.next();
+                        if (item.done) {
+                            actionOutput = undefined;
+                            storage.assertIdle();
+                            streams.assertIdle();
+                            if (item.value !== undefined)
+                                throw new TypeError("Yield a terminal item instead of returning a streaming Action result.");
+                            state = {done: true};
+                        } else state = {item: true, result: await wire.encode(item.value)};
+                        return;
+                    }
                     while ((!remainder || remainder.byteLength === 0) && output) {
                         const part = await output.read();
                         if (part.done) { output = undefined; break; }
@@ -286,12 +333,18 @@
             finish(abort) {
                 closed = true;
                 try {
-                    if (abort && output) void output.cancel().catch(() => {});
+                    if (abort) {
+                        cancellation.abort(abortReason);
+                        if (output) void output.cancel(abortReason).catch(() => {});
+                        if (actionOutput) void actionOutput.return().catch(() => {});
+                    }
                 } finally {
-                    for (const responder of pending.values()) responder.reject(new Error("Plugin call is closed."));
+                    for (const responder of pending.values())
+                        responder.reject(abort ? abortReason : new Error("Plugin call is closed."));
                     pending.clear();
                     requests.length = 0;
-                    output = remainder = bytes = undefined;
+                    flowRequests.length = 0;
+                    output = remainder = bytes = actionOutput = undefined;
                 }
             },
             takeBytes() {
@@ -300,8 +353,7 @@
                 return chunk;
             },
             poll() {
-                for (const idle of libraryTransactions) idle();
-                return stringify({ ...(libraryTransactions.size ? { ...state, done: false } : state), requests: requests.splice(0), flows: flowRequests.splice(0) });
+                return stringify({ ...state, requests: requests.splice(0), flows: flowRequests.splice(0) });
             }
         });
     }

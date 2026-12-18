@@ -78,6 +78,36 @@ public sealed class AgentDataLibraryTests
     }
 
     [TestMethod]
+    public async Task FactsProjectionRejectsAnOversizedTitleWithoutSavingOrNotifying()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-invalid-fact-");
+        try
+        {
+            var world = new Workspace(root.FullName);
+            world.Select(world.InitialPreset().Id, null);
+            var skill = new WorldStateSkill(world, null);
+            var resource = skill.FactsLibrary(new(), default);
+            var before = world.State.DeepClone();
+            var flow = LibraryChanges.Watch(RoomFacts.Library, resource.LockPath!, () => resource.Authorize!(false));
+            using var reader = flow.Topic.Open("shared", () => { }, flow.Authorize);
+            using var db = resource.Open();
+            db.Begin(["facts"], "readwrite");
+            var id = WorkspaceIds.New();
+            db.Put("facts", id, new JsonObject { ["title"] = new string('x', 161), ["body"] = "Uncommitted fact." });
+            db.Commit();
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => resource.PublishProjection!(db, false, default));
+            Assert.IsTrue(JsonNode.DeepEquals(before, world.State));
+            Assert.IsFalse(reader.Read(out _));
+
+            using var fresh = skill.FactsLibrary(new(), default).Open();
+            fresh.Begin(["facts"], "readonly");
+            Assert.IsNull(fresh.Get("facts", id));
+            fresh.Commit();
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task EnvAgentEditsWorldThroughCodeModeLibrary()
     {
         var root = NewRoot();
@@ -89,11 +119,14 @@ public sealed class AgentDataLibraryTests
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Update the current phase." });
         var request = await NextModel(engine, scripts);
         ReplyTool(engine, request, "exec", new() { ["code"] = """
+            const directory = await api.Storage.listLibraries();
+            if (!directory.libraries.some(info => info.kind === "world" && info.modes.includes("transform") && info.modes.includes("watch")) ||
+                !directory.queries.some(info => info.kind === "chats" && info.modes.includes("watch")))
+                throw new Error("The directory did not describe the available world and chat Libraries.");
             const url = await api.Storage.getLibrary("world");
-            const db = await api.Library.openDB(url);
-            const tx = db.transaction("world", "readwrite");
-            const world = await tx.store.get("root"); world.phase = "Library phase";
-            await tx.store.put(world, "root"); await tx.done; await db.close();
+            const modification = await api.Library.transform(url);
+            const world = await modification.get("world", "root"); world.phase = "Library phase";
+            await modification.put("world", world, "root"); await modification.finish();
             const hits = await api.Ripgrep.search({asset:url, pattern:"Library phase", stores:["world"]});
             if (hits.total !== 1) throw new Error("World Library search failed.");
             const edit = {store:"world", key:"root", pointer:"/phase", find:"Library phase", replace:"Committed phase"};
@@ -107,8 +140,12 @@ public sealed class AgentDataLibraryTests
             if (!rejected) throw new Error("Protected dry run was accepted.");
             await api.Ripgrep.replace({asset:url, edits:[edit]});
             const chatUrl = await api.Storage.getLibrary("chats");
-            const chatDb = await api.Library.openDB(chatUrl); const chatTx = chatDb.transaction("chats");
-            const chats = await chatTx.store.get("root"); await chatTx.done; await chatDb.close();
+            await using chatDb = await api.Library.read(chatUrl);
+            const chats = await chatDb.get("chats", "root"); await chatDb.finish();
+            let byteRead = false;
+            try { await api.Assets.open(chatUrl); }
+            catch (error) { byteRead = error.toolResult.diagnostic.code === "invalid_arguments"; }
+            if (!byteRead) throw new Error("The typed Library diagnostic did not identify the records API.");
             let readOnly = false;
             try { await api.Ripgrep.replace({asset:chatUrl,dryRun:true,edits:[{store:"chats",key:"root",pointer:"/chats/0/name",find:chats.chats[0].name,replace:"unauthorized"}]}); }
             catch { readOnly = true; }
@@ -120,6 +157,22 @@ public sealed class AgentDataLibraryTests
         Reply(engine, next, "Phase updated.");
         await Until(engine, "completed", scripts);
         Assert.AreEqual("Committed phase", engine.Workspace.State.GetString("phase"));
+
+        engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Verify the saved Library reference." });
+        var followUp = await NextModel(engine, scripts);
+        ReplyTool(engine, followUp, "exec", new() { ["code"] = """
+            if (url.href !== (await api.Storage.getLibrary("world")).href) throw new Error("The reference changed.");
+            const reopened = await api.Library.read(url);
+            const phase = (await reopened.get("world", "root")).phase;
+            await reopened.finish();
+            return {phase};
+            """ });
+        var checkedReference = await NextModel(engine, scripts);
+        var receipt = JsonValues.ParseObject(checkedReference.GetString("body")).GetArray("messages")
+            .Last(item => item.GetString("role") == "tool");
+        Assert.AreEqual("Committed phase", JsonValues.ParseObject(receipt.GetString("content")).GetString("phase"));
+        Reply(engine, checkedReference, "Reference verified.");
+        await Until(engine, "completed", scripts);
     }
 
     [TestMethod]
@@ -132,11 +185,11 @@ public sealed class AgentDataLibraryTests
         var loaded = await Until(engine, "loaded", scripts);
         var lab = loaded.GetArray("ensemble_chats").Single(item => item.GetString("name") == "Lab").GetString("id");
         engine.Dispatch(new() { ["op"] = "message", ["agent"] = "env", ["text"] = "Change the lab membership." });
-        var request = await NextModel(engine, scripts, includeBackground: item => HasSkill(item, "world-state"));
+        var request = await NextModel(engine, scripts, includeBackground: item => HasSkill(item, "WorldState"));
         ReplyTool(engine, request, "exec", new() { ["code"] = $$$"""
             const url = await api.Storage.getLibrary("chats");
-            const db = await api.Library.openDB(url); const tx = db.transaction("chats");
-            const root = await tx.store.get("root"); await tx.done; await db.close();
+            await using db = await api.Library.read(url);
+            const root = await db.get("chats", "root"); await db.finish();
             const index = root.directory.chats.findIndex(c => c.id === {{{JsonValues.Serialize(JsonValue.Create(lab))}}});
             const member = root.directory.chats[index].members.indexOf("bryn");
             const edit = {store:"chats",key:"root",pointer:`/directory/chats/${index}/members/${member}`,find:"bryn",replace:"ada"};
@@ -146,7 +199,7 @@ public sealed class AgentDataLibraryTests
             if (!rejected) throw new Error("Invalid membership accepted.");
             await api.Ripgrep.replace({asset:url, edits:[edit]}); return {saved:true};
             """ });
-        var next = await NextModel(engine, scripts, includeBackground: item => HasSkill(item, "world-state"));
+        var next = await NextModel(engine, scripts, includeBackground: item => HasSkill(item, "WorldState"));
         StringAssert.Contains(next.GetString("body"), "saved"); Reply(engine, next, "Membership updated.");
         await Until(engine, "completed", scripts);
         var members = engine.Workspace.Chat.GetObject("ensemble").GetArray("chats")
@@ -162,7 +215,7 @@ public sealed class AgentDataLibraryTests
         var other = WorkspaceIds.New();
         var historyReads = 0;
         var visibleFrom = 3;
-        var scope = new JsonObject { ["history"] = true };
+        var scope = new JsonObject { ["view"] = "history", ["current"] = true };
         JsonNode Project(ChatProjection view, JsonObject args, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -174,8 +227,14 @@ public sealed class AgentDataLibraryTests
         }
 
         var handle = (await ChatDataLibrary.Open("chats", scope, false, new object(), Project, default,
-            includeParticipation: false, historyStart: id => id == original ? visibleFrom : 3, defaultChat: () => scene))!;
+            includeParticipation: false, historyStart: id => id == original ? visibleFrom : 3, defaultChat: () => scene,
+            roomPath: Path.Combine(Path.GetTempPath(), original)))!;
+        Assert.IsNotNull(handle.ScopePath);
+        Assert.IsNull(handle.WatchPath);
         Assert.IsFalse(scope.ContainsKey("chat"));
+        Assert.AreEqual(original, handle.LocatorScope.GetString("chat"));
+        Assert.AreEqual("history", handle.LocatorScope.GetString("view"));
+        Assert.IsFalse(handle.LocatorScope!.ContainsKey("current"));
         scene = other;
         for (var i = 0; i < 100; i++) handle.Authorize!(false);
         Assert.AreEqual(1, historyReads);

@@ -24,19 +24,10 @@ public sealed partial class Engine
                 }
             }
 
+            var audience = ensemble is null ? ChatAudience.Single : ChatAudience.Player;
             JsonNode? Read(ChatProjection operation, JsonObject args, CancellationToken token) => Run(token, () =>
-            {
-                var chat = args.GetString("chat", ensemble is null ? Room : Scene);
-                JsonNode result = operation switch
-                {
-                    ChatProjection.Chats or ChatProjection.Participation => ensemble?.PlayerChats() ??
-                        new JsonArray(new JsonObject { ["id"] = Room, ["name"] = world.RoomInfo.GetString("name"), ["current"] = true }),
-                    ChatProjection.History when ensemble is null => ReadSingleChatHistory(world, Room, args, token),
-                    ChatProjection.History when CanRead(chat) => ChatHistory.Read(chat, ensemble!.Chat(chat).GetArray("messages").OfType<JsonObject>(), args, token),
-                    _ => throw new UnauthorizedAccessException("Choose a chat where the player can participate.")
-                };
-                return result;
-            }, acting: false);
+                new RoomChatProjection(ensemble is null && operation == ChatProjection.History ? world.Chat : world.RoomInfo,
+                    Room, audience, ensemble?.PlayerId ?? "", Scene).Read(operation, args, token), acting: false);
 
             var actions = new List<SkillAction>
             {
@@ -64,7 +55,8 @@ public sealed partial class Engine
             return EnsembleChatsSkill.Contract.Bind("copilot", true, [..actions], new(),
                 (kind, scope, token) => ChatDataLibrary.Open(kind, scope, false, world.RoomGate, Read, token,
                     historyStart: ensemble is null ? null : id => CanRead(id) ? 0 :
-                        throw new UnauthorizedAccessException("Chat access changed."), defaultChat: () => ensemble is null ? Room : Scene), TrackPostAudience);
+                        throw new UnauthorizedAccessException("Chat access changed."), defaultChat: () => ensemble is null ? Room : Scene,
+                    roomPath: world.ChatRoot, audience: audience, member: ensemble?.PlayerId ?? ""), TrackPostAudience);
         }
 
         private void TrackPostAudience(string name, JsonObject args)
@@ -77,6 +69,7 @@ public sealed partial class Engine
 
         private PostReceipt SendPost(string chat, string text, string? audience, string? to)
         {
+            if (ensemble is null || audience == "scene" && to is null) WorkspaceIds.Require(chat);
             if (ensemble is not null)
             {
                 if ((audience == "private" || to is not null) && responseState.KeepPrivateAudience()) world.Save();
@@ -95,7 +88,6 @@ public sealed partial class Engine
                         if (responseState.RequiresPrivateAudience)
                             throw new ToolFailure("This response requires private delivery. Nothing was sent.",
                                 "private_audience_required", "execution", "Use the private route or tell the player privately that it is unavailable.");
-                        if (chat.Length == 0) throw ToolArguments.Invalid("chat", "a shared chat ID");
                         break;
                     default:
                         throw ToolArguments.Invalid("audience", "scene without to, or private with one recipient in to");

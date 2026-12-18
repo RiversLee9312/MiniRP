@@ -4,6 +4,7 @@ public sealed partial class MemoryDb
 {
     internal void ApplyAgentNotes(IReadOnlyDictionary<string, AgentSessionLibrary.NoteChange> changes)
     {
+        var revision = changes.Values.Any(change => change.Original != change.Content) ? WorkspaceIds.New() : null;
         lock (_gate)
         {
             Execute("BEGIN IMMEDIATE");
@@ -25,9 +26,11 @@ public sealed partial class MemoryDb
                         if (_fts) Execute("DELETE FROM entry_search WHERE key=?", key);
                     }
                 }
+                if (revision is not null) AgentHookJournal.QueueSessionLibraryChanges(this, SessionLibraryView.Memory, revision);
                 Execute("COMMIT");
             }
             catch { Execute("ROLLBACK"); throw; }
         }
+        if (revision is not null) LibraryChanges.Publish(AgentSessionLibrary.Observation(Path, false), revision);
     }
 }

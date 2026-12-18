@@ -8,20 +8,123 @@ internal enum ResourceAccess { None = 0, Read = 1, Write = 2, Ownership = 4 }
 // Locks belong to the backing file, never to an Asset URL or a JavaScript isolate.
 internal sealed class FileLease : IDisposable
 {
-    private static readonly Dictionary<string, int> Locks = new(OperatingSystem.IsWindows()
+    private sealed class State
+    {
+        internal int Readers { get; private set; }
+        internal bool WriterActive { get; private set; }
+        internal bool IsIdle => Readers == 0 && !WriterActive;
+        internal int Waiters;
+        internal int WaitingWriters;
+        internal TaskCompletionSource Changed = CreateSignal();
+
+        private static TaskCompletionSource CreateSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Allows(bool writable) => writable ? IsIdle : !WriterActive && WaitingWriters == 0;
+        internal void Acquire(bool writable)
+        {
+            if (writable) WriterActive = true;
+            else Readers++;
+        }
+        internal void Release(bool writable)
+        {
+            if (writable) WriterActive = false;
+            else Readers--;
+        }
+        internal void Signal()
+        {
+            var previous = Changed;
+            Changed = CreateSignal();
+            previous.TrySetResult();
+        }
+    }
+
+    private static readonly Dictionary<string, State> Locks = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly string path;
+    private readonly bool writable;
     private bool released;
 
     internal FileLease(string file, bool writable)
     {
         path = Path.GetFullPath(file);
+        this.writable = writable;
         lock (Locks)
         {
-            var users = Locks.GetValueOrDefault(path);
-            if (users < 0 || writable && users != 0) throw new IOException("The file is in use.");
-            Locks[path] = writable ? -1 : users + 1;
+            var state = For(path);
+            if (!state.Allows(writable)) throw new IOException("The file is in use.");
+            state.Acquire(writable);
         }
+    }
+
+    private FileLease(string path, bool writable, State state)
+    {
+        this.path = path;
+        this.writable = writable;
+        state.Acquire(writable);
+    }
+
+    internal bool Conflicts(string file, bool write) => (writable || write) && Locks.Comparer.Equals(path, Path.GetFullPath(file));
+
+    internal FileLease? ReadPeer(string file)
+    {
+        if (writable || !Locks.Comparer.Equals(path, Path.GetFullPath(file))) return null;
+        lock (Locks) return released ? null : new(path, false, Locks[path]);
+    }
+
+    internal static FileLease? TryAcquire(string file, bool writable)
+    {
+        var path = Path.GetFullPath(file);
+        lock (Locks)
+        {
+            var state = For(path);
+            return state.Allows(writable) ? new(path, writable, state) : null;
+        }
+    }
+
+    internal static async Task<FileLease> Acquire(string file, bool writable, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var path = Path.GetFullPath(file);
+        State state;
+        lock (Locks)
+        {
+            state = For(path);
+            state.Waiters++;
+            if (writable) state.WaitingWriters++;
+        }
+        try
+        {
+            while (true)
+            {
+                Task changed;
+                lock (Locks)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (state.Allows(writable)) return new(path, writable, state);
+                    changed = state.Changed.Task;
+                }
+                await changed.WaitAsync(ct);
+            }
+        }
+        finally
+        {
+            lock (Locks)
+            {
+                state.Waiters--;
+                if (writable && --state.WaitingWriters == 0 && !state.WriterActive) state.Signal();
+                RemoveIfUnused(path, state);
+            }
+        }
+    }
+
+    private static State For(string path)
+    {
+        if (!Locks.TryGetValue(path, out var state)) Locks.Add(path, state = new());
+        return state;
+    }
+
+    private static void RemoveIfUnused(string path, State state)
+    {
+        if (state.IsIdle && state.Waiters == 0) Locks.Remove(path);
     }
 
     public void Dispose()
@@ -30,8 +133,10 @@ internal sealed class FileLease : IDisposable
         {
             if (released) return;
             released = true;
-            if (Locks[path] <= 1) Locks.Remove(path);
-            else Locks[path]--;
+            var state = Locks[path];
+            state.Release(writable);
+            if (state.IsIdle) state.Signal();
+            RemoveIfUnused(path, state);
         }
     }
 }

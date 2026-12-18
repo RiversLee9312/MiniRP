@@ -88,8 +88,13 @@ public sealed partial class Engine
         public async Task Prepare(string greeting, long maximum, bool declaredProgress, Action<long> progress, CancellationToken token)
         {
             string context;
-            lock (room.SyncRoot) context = "Your chats: " + string.Join(", ", room.JoinedScenes(Id).Select(room.Name)) +
-                "\n" + room.AgentDirectory() + "\n" + room.GroupGuidance(Id);
+            lock (room.SyncRoot)
+            {
+                var chats = room.JoinedScenes(Id).Select(id => $"{room.Name(id)} ({id})");
+                context = "Your chats: " + string.Join(", ", chats) +
+                    "\nFor chatSend, copy the Chat UUID beside the name above." +
+                    "\n" + room.AgentDirectory() + "\n" + room.GroupGuidance(Id);
+            }
             if (greeting.Length > 0 && !room.Opened(Id))
             {
                 await Run("", "", (_, _) => { }, token,
@@ -177,16 +182,29 @@ public sealed partial class Engine
         {
             var session = Session;
             var isOpening = prepare is not null;
+            string priorCompletion;
             lock (room.SyncRoot)
             {
                 if (!isOpening && control is null && !room.IsEnabled(Id)) return;
                 conversation = scene;
                 opening = isOpening;
                 posted = publish;
-                confirmedLifecycle = "";
+                priorCompletion = room.Lifecycle(Id).GetString("completedRequest");
+                activeLifecycle = control;
                 activeInbox = session.Inbox = new TurnInbox(workspace.ChatId, "chat", _ => null, interruptGeneration: false,
                     acceptsSteer: message => message.GetString("_room_chat") is not { Length: > 0 } source || room.IsMember(source, Id),
                     readsSteers: () => room.IsEnabled(Id));
+            }
+            bool Confirmed()
+            {
+                lock (room.SyncRoot)
+                {
+                    if (control is not null)
+                        return room.LifecycleReceipt(control.GetString("request")) is { Status: "completed" };
+                    var completed = room.Lifecycle(Id).GetString("completedRequest");
+                    return completed.Length > 0 && completed != priorCompletion &&
+                        room.LifecycleReceipt(completed) is { Status: "completed" };
+                }
             }
             var finishMessage = "Cancelled.";
             try
@@ -194,23 +212,24 @@ public sealed partial class Engine
                 activity?.Report(workspace, scene, Id, name, running: true);
                 Synchronize();
                 token.ThrowIfCancellationRequested();
-                var context = control is not null ? "Follow the lifecycle notice and use the confirmation tool when ready." :
-                    "Messages in your inbox have their own sender and destination. Read your memberships from the chats Library. " +
-                    "Choose whether to respond. Use chatSend for visible chat messages and sendMessage for direct agent messages. " +
-                    "A plain final answer stays private. If you mean for others in the scene to hear or see your reply, use chatSend, with the Chat where the exchange is happening. You can finish quietly when the scene calls for silence. " +
-                    "Use chatJoin and chatLeave to move in single-threaded groups. Read participation from the chats Library to check where you are present. " +
-                    "Respect private and out-of-character framing. Never repeat private details in a wider audience without authorization.";
-                lock (room.SyncRoot) context += "\n" + room.AgentDirectory() + "\n" + room.GroupGuidance(Id);
                 if (prepare is not null) await prepare();
-                else await Agent.Run(input, token, inputRole: "system", privateInput: true, turnInstructions: context,
-                    finishAfterTool: () => confirmedLifecycle.Length > 0);
+                else
+                {
+                    var context = control is not null ? "Follow the lifecycle notice and use the confirmation tool when ready." :
+                        "Each inbox message gives its sender, Chat name and chat_id. Copy chat_id into chatSend to reply there. " +
+                        "Use sendMessage for direct agent messages. A plain final answer stays private. You can finish quietly. " +
+                        "Use chatJoin and chatLeave to move in single-threaded groups. Read the chats Library to check memberships. " +
+                        "Respect private and out-of-character framing. Never repeat private details in a wider audience without authorization.";
+                    lock (room.SyncRoot) context += "\n" + room.AgentDirectory() + "\n" + room.GroupGuidance(Id);
+                    await Agent.Run(input, token, inputRole: "system", privateInput: true, turnInstructions: context,
+                        finishAfterTool: Confirmed);
+                }
                 lock (room.SyncRoot)
                 {
                     token.ThrowIfCancellationRequested();
                     activeInbox = null;
-                    if (confirmedLifecycle.Length > 0) CompleteLifecycle();
                 }
-                if (control is not null && confirmedLifecycle.Length == 0)
+                if (control is not null && !Confirmed())
                     throw new InvalidOperationException("The character did not confirm its lifecycle change.");
                 finishMessage = "Finished.";
             }
@@ -241,7 +260,11 @@ public sealed partial class Engine
                 }
                 finally
                 {
-                    lock (room.SyncRoot) activeInbox = null;
+                    lock (room.SyncRoot)
+                    {
+                        activeInbox = null;
+                        activeLifecycle = null;
+                    }
                     session.CompleteInbox();
                     currentTrace.Clear();
                     posted = null;

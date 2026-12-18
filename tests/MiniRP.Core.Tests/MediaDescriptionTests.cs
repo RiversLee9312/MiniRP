@@ -24,7 +24,7 @@ public sealed class MediaDescriptionTests
             var settings = new EnvironmentSettings(root);
             settings.SaveDesktop(JsonValues.ParseObject("""
                 {
-                  "providers": [{"id":"fixture","url":"https://audio.fixture.invalid","protocol":"openai"}],
+                  "providers": [{"id":"fixture","url":{"type":"web","href":"https://audio.fixture.invalid"},"protocol":"openai"}],
                   "agents": {"audio_description":{"provider":"fixture","model":"web-audio"}}
                 }
                 """));
@@ -87,7 +87,7 @@ public sealed class MediaDescriptionTests
             await using var runtime = new PluginRuntime(root, port, _ => { },
                 (_, _, _, _, _) => throw new InvalidOperationException());
             runtime.Load();
-            var target = new Provider("chat", "Chat", "openai", "https://fixture.invalid", "", "chat",
+            var target = new Provider("chat", "Chat", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "chat",
                 InputModalities: input == "text" ? ["text"] : input == "media" ? ["text", "image", "audio"] : null,
                 DescribeImages: mode switch { "configured" => true, "override-off" => false, _ => null },
                 DescribeAudio: mode switch { "configured" => true, "override-off" => false, _ => null });
@@ -120,7 +120,7 @@ public sealed class MediaDescriptionTests
                     CollectionAssert.AreEqual(new[] { "activateSkill", "exec", "reset" },
                         request.GetArray("tools").Select(tool => tool.GetObject("function").GetString("name")).ToArray());
                     var active = ExtensionTestFixtures.CodeCatalog(request);
-                    CollectionAssert.AreEquivalent(new[] { "watch", "unwatch", "inboxStatus", "outboxStatus", "cancelCall" },
+                    CollectionAssert.AreEquivalent(new[] { "inboxStatus", "outboxStatus", "cancelCall" },
                         active.SelectMany(skill => ((JsonArray)skill.Value!).Select(name => JsonValues.GetText(name))).ToArray());
                 }
             }
@@ -188,7 +188,7 @@ public sealed class MediaDescriptionTests
                     { ["delta"] = new JsonObject { ["content"] = answer } }) };
                 port!.Reply(new() { ["id"] = id, ["done"] = true, ["data"] = $"data: {response.ToJsonString()}\n\n" });
             });
-            var target = new Provider("chat", "Chat", "openai", "https://fixture.invalid", "", "chat", InputModalities: ["text"]);
+            var target = new Provider("chat", "Chat", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "chat", InputModalities: ["text"]);
             var vision = target with { Model = "vision", InputModalities = ["image"], DescribeImages = false };
             await using var runtime = new PluginRuntime(root.FullName, port, _ => { }, (_, _, _, _, _) => throw new InvalidOperationException());
             runtime.Load();

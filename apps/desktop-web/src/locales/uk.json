@@ -1,6 +1,6 @@
 {
   "untitled_preset": "Пресет без назви",
-  "branch_title": "Гілка · %1$s",
+  "branch_title": "Гілка з %1$s",
   "chat_search_failed": "Не вдалося виконати пошук у чатах.",
   "import_room": "Імпортувати чат",
   "import_room_detail": "Архів чату містить одну кімнату або розмову та її дані.",

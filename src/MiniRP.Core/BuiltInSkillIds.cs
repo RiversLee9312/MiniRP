@@ -2,7 +2,8 @@ namespace MiniRP.Core;
 
 internal static class BuiltInSkillIds
 {
-    internal const string PluginDev = "plugin-dev";
+    internal const string PluginDev = "PluginDev";
+    internal const string PluginDevService = "plugin-dev";
 
     internal static string Current(string id) => id switch
     {
@@ -16,11 +17,14 @@ internal static class BuiltInSkillIds
         "copilot-readiness" => "CopilotReadiness",
         "chat-agent-lifecycle" => "ChatAgentLifecycle",
         "room-decisions" => "RoomDecisions",
-        "base-plugin-development" or "plugin-development" or "subagent" => "subagents",
-        "base-plugin-project" or "plugin-project" or "project_assets" => PluginDev,
-        "base-plugin-docs" or "base-preset-docs" or "preset-docs" or "plugin-docs" => "library",
-        "plugin-task" or "temporary-task" => "subagent-task",
-        "asset_storage" or "view_asset" or "edit_asset" => AgentAssetStorage.SkillId,
+        "base-plugin-development" or "plugin-development" or "subagent" or "subagents" => "Subagents",
+        "base-plugin-project" or "plugin-project" or "project_assets" or "plugin-dev" => PluginDev,
+        "search-full" or "search" or "web-research" or "research" or "direct-research" => "SearchFull",
+        "library" or "base-plugin-docs" or "base-preset-docs" or "preset-docs" or "plugin-docs" => AgentLibrary.Name,
+        "world-state" => "WorldState",
+        "preset-editing" => "PresetEditing",
+        "codemode" => CodeMode.Skill,
+        "asset_storage" or "view_asset" or "edit_asset" or "assets" => AgentAssetStorage.SkillId,
         _ => id
     };
 

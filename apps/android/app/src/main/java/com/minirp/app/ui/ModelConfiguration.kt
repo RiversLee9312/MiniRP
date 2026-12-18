@@ -71,7 +71,7 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
         put(
             "provider",
             configuration(current.configuredAssignment(AgentRole.Chat))
-                ?: JSONObject().put("url", "").put("model", ""),
+                ?: JSONObject().put("model", ""),
         )
         put("agents", assignments)
         put(
@@ -86,7 +86,7 @@ internal fun runtimeConfiguration(current: ChatState, mainlandChina: Boolean, op
                 .put("android_open_ui", openUiInstructions)
                 .put(
                     "search_key",
-                    current.providers.find { it.url.contains("deepseek") }?.key.orEmpty(),
+                    current.providers.find { it.url?.href?.contains("deepseek") == true }?.key.orEmpty(),
                 ),
         )
     }

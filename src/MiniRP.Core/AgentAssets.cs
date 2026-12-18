@@ -28,6 +28,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     private bool CanUseLibrary(string key, bool write = false) => PluginRuntime.CanUseCoreLibrary(key, LibraryRole, write);
     internal string KnowledgeLibrary() => CanUseLibrary("preset") && Knowledge is { } knowledge
         ? knowledge.Library : throw MissingGrant();
+    internal bool CanTransformLibrary(string kind) => kind switch
+    {
+        "knowledge" => CanUseLibrary("preset", write: true),
+        "research" => Research is not null && CanUseLibrary("research", write: true),
+        _ => false
+    };
     internal string ManualLibrary() => LibraryRole is "preset" or "plugin" ? PluginDevelopmentDocs.Library : throw MissingGrant();
     internal AgentLibraryBridge.Resource PluginLibraryCatalog()
     {
@@ -48,12 +54,12 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             {
                 if (!PluginRuntime.CanUseLibraryAsset(package, id, role)) return;
                 var url = PluginRuntime.LibraryAssetUrl(package, id);
-                Grant(package, JsonValue.Create(url));
+                Grant(package, AssetUrlValue.Write(url));
                 granted.Add((package.PackageName, package.Signer, id));
                 var writable = package.Assets?.GetValueOrDefault(id)?.Writable == true &&
                     PluginRuntime.CanUseLibraryAsset(package, id, role, write: true);
                 entries.Add((url, new JsonObject { ["title"] = title, ["description"] = description,
-                    ["asset_url"] = url, ["library"] = library, ["writable"] = writable }));
+                    ["assetUrl"] = AssetUrlValue.Write(url), ["library"] = AssetUrlValue.Write(library), ["writable"] = writable }));
             }
         }
         return new([], _ =>
@@ -64,11 +70,11 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                 PluginRuntime.CanUseLibraryAsset(package, item.Id, role)))) throw MissingGrant();
         }, Connect: () => LibraryDb.Projection("entries", false, db =>
         {
-            foreach (var (url, record) in entries) db.Put("entries", url, record);
+            foreach (var (url, record) in entries) db.Put("entries", AssetUrlValue.Write(url), record);
         }));
     }
     internal PresetKnowledge? Knowledge => environment().GetString("preset") is { } preset && WorkspaceIds.IsValid(preset)
-        ? new(Path.GetDirectoryName(Path.GetFullPath(directory))!, preset) : null;
+        ? new(Path.GetDirectoryName(Path.GetFullPath(directory))!, preset, () => runtime.WakeLocalFlows(preset)) : null;
     internal PresetResearch? PresetResearch => presetResearch;
     internal PluginProjectAssets? Project { get; private set; }
     internal PluginDevelopmentProject? Development { get; private set; }
@@ -83,6 +89,38 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         return owner is not null && owner.ChatId.Length > 0 && owner.PresetId == context.GetString("preset") &&
             owner.ChatId == context.GetString("room", context.GetString("chat")) ? owner : null;
     }
+
+    internal RoomLibrarySource? ResearchObservation => presetResearch is null && CanUseLibrary("research") && CurrentRoom() is { } room
+        ? new(room.ChatId, RoomLibraryView.Research) : null;
+
+    private AgentLibraryBridge.Resource ObserveResearch(AgentLibraryBridge.Resource resource)
+    {
+        if (presetResearch is { CanObserve: true } && CanUseLibrary("research"))
+            return resource with
+            {
+                ObservationPath = presetResearch.ObservationPath, LockPath = presetResearch.ObservationPath, PublishesChanges = true,
+                PresetObservation = PresetLibraryView.Research
+            };
+        if (ResearchObservation is not { } source || CurrentRoom() is not { } room) return resource;
+        return resource with
+        {
+            RoomObservation = source,
+            ObservationPath = RoomLibrary.Observation(room.ChatRoot, source.View),
+            LockPath = RoomLibrary.Observation(room.ChatRoot, source.View),
+            PublishesChanges = true
+        };
+    }
+
+    internal LibraryChangeFeed? ReadPresetObservation(PresetLibraryView view, string href) => view switch
+    {
+        PresetLibraryView.Knowledge when CanUseLibrary("preset") && Knowledge is { } knowledge && knowledge.Library == href =>
+            knowledge.ReadObservation(),
+        PresetLibraryView.Research when CanUseLibrary("research") && href == ResearchAssets.Library && presetResearch is { CanObserve: true } =>
+            presetResearch.ReadObservation(),
+        _ => null
+    };
+
+    internal bool CanWatchResearch => ResearchObservation is not null || presetResearch is { CanObserve: true } && CanUseLibrary("research");
 
     internal RoomFacts? Facts => CurrentRoom() is { } owner ? new(owner.State) : null;
 
@@ -157,7 +195,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (message.GetBoolean("_harness_asset") || role is not ("user" or "system")) return;
         RegisterForwarded(message.GetObject("_shared_assets"));
         foreach (var file in message.GetArray("attachments").OfType<JsonObject>())
-            if (!MessageAttachments.IsQuote(file)) file["url"] = StoreFile(file);
+            if (!MessageAttachments.IsQuote(file)) file["url"] = AssetUrlValue.Write(StoreFile(file));
     }
 
     internal JsonObject Forward(JsonArray attachments)
@@ -167,9 +205,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         if (attachments.Count > 32) throw new ArgumentException("Use up to 32 Asset URLs.");
         foreach (var item in attachments)
         {
-            if (item is not JsonValue value || !value.TryGetValue<string>(out var url) ||
-                PluginUrls.Route(url, "assets").Length == 0)
-                throw new ArgumentException("Each attachment must be an Asset URL.");
+            var url = AssetUrlValue.Read(item);
             Add(url);
             if (!shared.ContainsKey(url)) throw MissingGrant();
         }
@@ -233,8 +269,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         var pending = new JsonObject();
         foreach (var item in urls)
         {
-            if (item is not JsonValue value || !value.TryGetValue<string>(out var url))
-                throw new InvalidDataException("An asset-url tool must return an Asset URL or an array of Asset URLs.");
+            var url = item is JsonObject ? AssetUrlValue.Read(item) : AssetUrlValue.RequireHref(JsonValues.GetText(item));
             if (MessageAttachments.IsAttachmentUrl(url))
             {
                 if (supplied?.Contains(url) != true || FileGrant(url) is null)
@@ -264,6 +299,11 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
             switch (node)
             {
                 case JsonObject obj:
+                    if (obj is { Count: 2 } && obj.GetString("type") == "asset")
+                    {
+                        Collect(obj["href"]);
+                        break;
+                    }
                     foreach (var entry in obj) Collect(entry.Value);
                     break;
                 case JsonArray array:
@@ -325,14 +365,14 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         return grant.GetBoolean("read_only") ? asset with { Writable = false } : asset;
     }
 
-    internal PluginRuntime.AssetWatchState Watch(string url)
-    {
-        if (PluginProjectAssets.IsHandle(url)) return (Project ?? throw MissingGrant()).Watch(url);
-        if (Load()[url] is JsonObject grant)
-            return runtime.WatchAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), environment().GetString("preset"));
-        _ = Open(url, new());
-        throw new InvalidOperationException("This Asset does not declare a change event.");
-    }
+    internal PluginRuntime.AssetWatchState Watch(string url) => (Project ?? throw MissingGrant()).Watch(url);
+
+    internal bool CanObserve(string url) => Load()[url] is JsonObject grant &&
+        runtime.CanObserveAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), environment().GetString("preset"));
+
+    internal FlowSession.Binding WatchFlow(string url, bool library = false) => PluginProjectAssets.IsHandle(url)
+        ? (Project ?? throw MissingGrant()).WatchFlow(url, library)
+        : runtime.AgentAssetFlow(url, environment().GetString("preset"), () => Load()[url] as JsonObject ?? throw MissingGrant(), library);
 
     internal Task<JsonObject> Edit(string method, string url, JsonObject args, CancellationToken ct)
     {
@@ -353,7 +393,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         return runtime.EditAgentAsset(url, grant.GetString("package"), grant.GetString("signer"), context, method, args, ct, CheckGrant);
     }
 
-    internal async Task<JsonObject> Ripgrep(JsonObject args, bool replace, CancellationToken ct)
+    internal async Task<JsonObject> Ripgrep(JsonObject args, bool replace, CancellationToken ct, AgentLibraryBridge? libraries = null)
     {
         var url = args.GetString("asset");
         if (url.Length == 0 || args.ContainsKey("path") || args.ContainsKey("string") || args.ContainsKey("blob"))
@@ -362,6 +402,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
         var library = content.IsLibrary;
         if (library && (PluginProjectAssets.IsHandle(url) || AgentAssetStorage.IsUrl(url) || !replace))
         {
+            if (libraries is not null) return await libraries.Ripgrep(url, args, replace, ct);
             var resource = await LibraryResource(url, ct);
             return await resource.Ripgrep(args, replace, ct);
         }
@@ -405,11 +446,11 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
     internal async Task<AgentLibraryBridge.Resource> LibraryResource(string url, CancellationToken ct)
     {
         if (url == ResearchAssets.Library && Research is { } scope && CanUseLibrary("research"))
-            return scope.Turn.OpenResearch(write =>
+            return ObserveResearch(scope.Turn.OpenResearch(write =>
             {
                 if (Research != scope || !CanUseLibrary("research") || write && !CanUseLibrary("research", true))
                     throw MissingGrant();
-            }, ct);
+            }, ct));
         if (url == ResearchAssets.Library)
         {
             if (!CanUseLibrary("research") || CurrentResearch(migrate: true) is not { } store) throw MissingGrant();
@@ -423,7 +464,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                     current.GetString("room", current.GetString("chat")) != room || CurrentResearch() is null)
                     throw MissingGrant();
             }
-            return new([], Check, Connect: () => store.ReadOnlyLibrary(GrantResearch, ct));
+            return ObserveResearch(new([], Check, Validate: SearchTurn.ValidateResearchKey, Connect: () => store.ReadOnlyLibrary(GrantResearch, ct)));
         }
         if (Knowledge is { } knowledge && url == knowledge.Library && CanUseLibrary("preset"))
         {
@@ -449,7 +490,7 @@ internal sealed class AgentAssets(PluginRuntime runtime, MemoryDb db, string dir
                     }
                 }
                 if (method == "clear") throw new UnauthorizedAccessException("Delete entries individually.");
-            });
+            }, PublishesChanges: true, ConfigureWritable: knowledge.ObserveLibrary, PresetObservation: PresetLibraryView.Knowledge);
         }
         if (PluginProjectAssets.IsHandle(url))
             return await (Project ?? throw MissingGrant()).OpenLibrary(url, ct);

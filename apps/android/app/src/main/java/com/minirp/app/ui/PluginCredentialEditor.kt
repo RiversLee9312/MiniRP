@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.minirp.app.R
+import com.minirp.app.data.ProviderUrl
 import org.json.JSONObject
 
 @Composable
@@ -66,14 +67,17 @@ internal fun PluginCredentialEditor(
         }
         val required = listOf("id", "resource") +
             if (oauth) listOf("clientId", "device", "token", "revoke") else listOf("value")
+        val endpointKeys = if (oauth) listOf("resource", "device", "token", "revoke") else listOf("resource")
+        val endpoints = endpointKeys.associateWith { ProviderUrl.parse(fields[it].orEmpty().trim()) }
         Button(
-            enabled = enabled && required.all { !fields[it].isNullOrBlank() },
+            enabled = enabled && required.all { !fields[it].isNullOrBlank() } &&
+                endpoints.values.all { it?.href?.startsWith("https://") == true },
             onClick = {
-                val config = JSONObject().put("id", fields["id"]).put("resource", fields["resource"])
+                val config = JSONObject().put("id", fields["id"]).put("resource", endpoints["resource"]?.toJson())
                     .put("method", if (post) "POST" else "GET")
                 if (oauth) {
-                    val binding = JSONObject()
-                    for (key in listOf("clientId", "scope", "device", "token", "revoke")) binding.put(key, fields[key])
+                    val binding = JSONObject().put("clientId", fields["clientId"]).put("scope", fields["scope"])
+                    for (key in listOf("device", "token", "revoke")) binding.put(key, endpoints[key]?.toJson())
                     config.put("oauth", binding)
                 } else {
                     config.put("value", fields["value"]).put("header", if (customHeader) "x-api-key" else "authorization")

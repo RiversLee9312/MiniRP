@@ -1,5 +1,7 @@
 # Extensions et Skills
 
+Toute capacité publique suit le modèle Skill standard. Les noms de Skill utilisent PascalCase. Les Actions, Hooks et paramètres utilisent camelCase. En cas de doute, utilisez `api.Skills.list()`, puis `inspect(url)` après activation pour vérifier le contrat. Appelez le service via `open(url)`. L’agent passe la SkillURL listée à l’outil de modèle `activateSkill`. Une extension découvre directement ses Skills autorisés. Assets est actif par défaut pour les agents autorisés.
+
 ## Ripgrep : recherche et modification
 
 Le motif de recherche et `find` contiennent de 1 à 1 048 576 unités : unités UTF-16 pour le texte, octets pour les données binaires.
@@ -32,12 +34,12 @@ Modifiez l’enregistrement `root` du magasin `manifest` dans `manifest.library`
     "accessibility": "public", "mimeType": "application/vnd.sqlite3"
   }],
   "skills": [{
-    "name": "reports",
+    "name": "Reports",
     "description": "Enregistrer et actualiser les rapports.",
     "important": "Ne placez pas d’identifiants dans les rapports.",
-    "documentation": "minirp://assets/example.reports/guide",
+    "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" },
     "access": { "plugins": ["protected"] },
-    "service": "minirp://actions/example.reports/reports"
+    "service": { "type": "action", "href": "minirp://actions/example.reports/reports" }
   }]
 }
 ```
@@ -46,7 +48,7 @@ Chaque service public appartient à un seul Skill. Un service qui fournit unique
 
 ## Migrer depuis une ancienne version
 
-Les anciens champs `skills[].exports`, `skills[].tools`, `agents` et `instructions` empêchent la publication. Convertissez les opérations métier en méthodes de service TypeScript, placez les rôles dans `access.agents` et décrivez les procédures et les paramètres dans la Library de documentation. Appelez chaque méthode directement par son nom, comme `(await api.Skills.open("minirp://skills/example.minichat.roomstatus/status")).report({line:"Relève terminée"})`. Le nom est résolu dans le Skill courant.
+Les anciens champs `skills[].exports`, `skills[].tools`, `agents` et `instructions` empêchent la publication. Convertissez les opérations métier en méthodes de service TypeScript, placez les rôles dans `access.agents` et décrivez les procédures et les paramètres dans la Library de documentation. Appelez chaque méthode directement par son nom, comme `(await api.Skills.open({ type: "skill", href: "minirp://skills/example.minichat.roomstatus/Status" })).report({line:"Relève terminée"})`. Le nom est résolu dans le Skill courant.
 
 Lors de la mise à jour d’un paquet signé installé, conservez son identifiant court, son nom de paquet et son certificat de signature. Les anciens paquets restent désactivés jusqu’à leur mise à jour. Après celle-ci, le premier accès via `api.Storage.getContainer("plugin", scope)` à un périmètre qui utilisait l’ancienne API `db` migre les données de ce périmètre. Ouvrez `data.library` via `api.ContainerFS`, puis lisez ou mettez à jour le magasin `entries` via `api.Library` avec les clés d’origine. Les enregistrements migrés contiennent `content`, `revision` et `updatedAt`. L’hôte vérifie la migration avant de basculer et conserve l’ancienne base pour permettre un retour arrière. Le contexte de l’appel détermine `session`, `chat`, `room` et `preset`. Vous pouvez toujours ouvrir séparément la `state.library` existante.
 
@@ -65,27 +67,27 @@ Pour afficher des cartes, utilisez des noms de méthodes comme clés de `display
 
 ## Trouver et utiliser un Skill depuis une extension
 
-Le service déclare ses Actions comme des méthodes qui renvoient des Promises et ses flux comme des champs en lecture seule. Importez explicitement `AsyncIterable` depuis le SDK. Ses seules méthodes sont `current()` et `next()`. Les adaptateurs Flow du SDK implémentent le protocole standard d’itération asynchrone.
+Le service déclare ses Actions comme des méthodes qui renvoient des Promises et ses flux comme des champs en lecture seule. Importez explicitement `HookField` depuis le SDK. Ses seules méthodes sont `current()` et `next()`. Les adaptateurs Flow du SDK implémentent le protocole standard d’itération asynchrone.
 
 L’hôte recherche les littéraux texte en flux avec options de casse, de contexte et de pagination ; les lignes de contexte très longues restent en mémoire. Les recherches par expression régulière et les remplacements restent soumis à la limite par ressource. La syntaxe est de type JavaScript, avec de possibles différences dans certains cas limites entre l’hôte et l’exécution locale.
 
 Harness et les plugins intégrés suivent le même contrat. Enregistrez les Actions C# publiques et les champs `SkillHook<T>` en lecture seule dans le Skill propriétaire. La découverte, la liaison, l’exécution, la lecture et les abonnements utilisent ce contrat et vérifient les droits de l’appelant. Les raccourcis utilisent le même Stub autorisé. Les adresses internes et les accès privilégiés ne peuvent contourner ni l’enregistrement ni l’autorisation.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     /** Enregistrer un rapport et renvoyer la valeur enregistrée. */
     report(input: { line: string }): Promise<{ line: string }>
     /** Émettre le dernier rapport après l’enregistrement. */
-    readonly ready: AsyncIterable<{ line: string }>
+    readonly ready: HookField<{ line: string }>
 }
 ```
 
 L’extension émettrice implémente `report` dans `globalThis.services.reports`. Le producteur obtient un `StateSource<T>` en écriture seule via l’URL de son service. Chaque champ dispose uniquement de `emit`. La Promise se résout lorsque l’hôte accepte l’état, sans attendre les consommateurs.
 
 ```ts
-const service = "minirp://actions/example.reports/reports"
+const service = {type:"action", href:"minirp://actions/example.reports/reports"} as const
 const output = api.Hooks.source<Reports>(service)
 await output.ready.emit({ line: "Relève terminée" })
 ```
@@ -114,13 +116,13 @@ for await (const report of api.Hooks.stateFlow(reports.ready)) {
 - `sharedFlow(field)` reçoit les nouvelles valeurs à partir de la première demande de l’élément suivant. Il conserve les doublons et ne rejoue pas l’état courant. Chaque itérateur dispose d’un tampon de 64 valeurs et abandonne la plus ancienne lorsqu’il est plein.
 - Quittez la lecture avec `break` ou avec `return()` sur l’itérateur. L’hôte libère les lecteurs restants à la fin d’un appel d’extension ou d’une exécution d’`exec`. Un flux à chaud ne se termine pas seul.
 
-Après l’activation du Skill, les agents utilisent les mêmes champs et le même Stub. Dans Code Mode, utilisez `api.Hooks.stateFlow` et `api.Hooks.sharedFlow`. Pour recevoir des notifications entre les tours, abonnez-vous ou désabonnez-vous explicitement via le Skill `api.Hooks`. Les notifications et l’état courant sont gérés séparément.
+`current()` lit le dernier état, ou `undefined` avant la première émission. `next()` attend une nouvelle valeur. `api.Hooks.stateFlow(field)` transmet l’état courant puis les mises à jour fusionnées. `api.Hooks.sharedFlow(field)` transmet les nouveaux événements, y compris les doublons. Pour recevoir les résultats entre les tours, passez un Flow pris en charge par l’hôte à `api.Communications.subscribeFlow({flow})` et conservez son `id` pour `unsubscribeFlow({id})`. La réouverture de la même session restaure l’abonnement. Un nouvel avis demande le réveil de l’agent, sous réserve des pauses et des autorisations.
 
 ```ts
-const info = await api.Skills.inspect("minirp://skills/example.reports/reports")
-const reports = api.Actions.stub(info.service)
-await api.Hooks.watch(reports.ready)
-// Pour se désabonner, appeler await api.Hooks.unwatch(reports.ready)
+const reports = await api.Skills.open({ type: "skill", href: "minirp://skills/example.reports/Reports" })
+const flow = api.Hooks.sharedFlow(reports.ready)
+const {id} = await api.Communications.subscribeFlow({flow})
+return id
 ```
 
 ## Distinguer les variantes des paramètres et des résultats
@@ -142,12 +144,10 @@ Les plugins et Code Mode utilisent le même contrat. Les champs obligatoires man
 Dans `actions.subscriptions` du récepteur, associez l’URL du champ à une Action déclarée dans son paquet. Le nom du service et l’URL du champ figurent dans le magasin `methods` de la Library de documentation. La clé du champ dans l’exemple est `event:ready`. Dans cet exemple, `receive(input: {line: string}): Promise<void>` appartient au service `archive` du récepteur. Ce service doit disposer de son propre Skill, de règles d’accès et d’une documentation. Les valeurs primitives et les tableaux sont transmis à l’Action sous la forme `{value: T}`.
 
 ```json
-{
-  "minirp://hooks/example.reports/ready": {
-    "service": "minirp://actions/example.reader/archive",
-    "method": "receive"
-  }
-}
+[{
+  "source": {"type":"hook","href":"minirp://hooks/example.reports/ready"},
+  "target": {"service":{ "type": "action", "href": "minirp://actions/example.reader/archive" },"method":"receive"}
+}]
 ```
 
 L’environnement d’exécution gère les files de livraison, les délais et les exceptions séparément pour chaque extension. Une file saturée entraîne l’abandon de la livraison statique. Un abonnement n’accorde ni permission RPC à l’émetteur ni droit supplémentaire sur les Assets.
@@ -159,18 +159,11 @@ Vous pouvez aussi associer les événements du cycle de vie de l’hôte, via `a
 La Library de documentation doit contenir une description non vide dans l’enregistrement `root` du magasin `documentation`, par exemple `{"body":"L’événement ready avertit les abonnés après une actualisation."}`. Placez-y les instructions d’usage, les contraintes et les exemples. À la publication, l’hôte écrit l’interface TypeScript, JSDoc et les références aux Hooks dans `methods` de la copie signée et conserve les autres magasins de l’auteur. Réservez `methods` au compilateur. Recherchez les entrées RPC par le nom de la méthode et les Hooks par des clés telles que `event:ready`.
 
 ```ts
-const doc = await api.Library.openDB(skill.documentation)
-try {
-    const tx = doc.transaction("methods", "readonly")
-        const result = await tx.store.get("report")
-        await tx.done
-        return result
-} finally {
-    await doc.close()
-}
+await using doc = await api.Library.read(skill.documentation)
+return await doc.get("methods", "report")
 ```
 
-L’agent appelle d’abord `activateSkill`, puis utilise `await api.Skills.inspect(id)` dans son prochain `exec` pour obtenir l’URL de la documentation. `api.Library.openDB` permet de lire les enregistrements nécessaires. Seuls les méta-Skills skill-management et codemode fournissent des outils au modèle.
+Utilisez `await using` pour gérer une portée Library. Appelez `api.Library.read(url)` pour lire ou `api.Library.transform(url)` pour modifier. Validez les modifications avec `await db.finish()`. Une modification non validée est annulée à la sortie de la portée. Récupérez l’URL via `api.Storage.getLibrary(kind, scope)` ou une référence de documentation. L’hôte revérifie l’accès à chaque utilisation.
 
 Consultez aussi le [répertoire des Skills intégrés](host-skills.md), les [fichiers et Libraries](library.md) et les [instructions d’empaquetage et de vérification](packaging.md).
 

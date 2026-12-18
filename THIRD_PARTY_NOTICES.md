@@ -14,7 +14,7 @@ MCP C# SDK: [Apache-2.0](https://github.com/modelcontextprotocol/csharp-sdk/blob
 
 ## Playwright · Playwright MCP
 
-Playwright MCP and Playwright: [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE).
+Playwright MCP and Playwright: [Apache-2.0](https://github.com/microsoft/playwright-mcp/blob/main/LICENSE). The About catalog also includes the third-party notices and bundled component licenses from the distributed `playwright` and `playwright-core` packages.
 
 ## SharpZipLib
 
@@ -28,13 +28,19 @@ SQLite native library: [public domain](https://www.sqlite.org/copyright.html); p
 
 AndroidX, Jetpack Compose and Material 3: [Apache-2.0](https://source.android.com/docs/setup/about/licenses).
 
+The Android runtime includes [Kotlin 2.1.21](https://github.com/JetBrains/kotlin/tree/v2.1.21/license) and [2.5.0](https://github.com/JetBrains/kotlin/tree/v2.5.0/license), [kotlinx.coroutines 1.11.0](https://github.com/Kotlin/kotlinx.coroutines/blob/1.11.0/LICENSE.txt), [atomicfu 0.28.0](https://github.com/Kotlin/kotlinx.atomicfu/blob/0.28.0/LICENSE.txt), [kotlinx.collections.immutable 0.5.2](https://github.com/Kotlin/kotlinx.collections.immutable/blob/v0.5.2/LICENSE.txt), [kotlinx.serialization 1.7.3](https://github.com/Kotlin/kotlinx.serialization/blob/v1.7.3/LICENSE.txt), [Compose Multiplatform 1.12.2](https://github.com/JetBrains/compose-multiplatform/blob/v1.12.2/LICENSE.txt), [Guava 33.3.1-android](https://github.com/google/guava/blob/v33.3.1/LICENSE) and [Okio 3.18.1](https://github.com/lysine-dev/okio/blob/parent-3.18.1/LICENSE.txt) under Apache-2.0. The DataStore external protobuf component declares BSD-3-Clause. Transitive runtime licenses, including [Colormath 3.6.1](https://github.com/ajalt/colormath/blob/3.6.1/LICENSE) and Checker Qual under MIT, are listed individually in the bundled About license catalog.
+
+The catalog also includes [Accompanist 0.37.3](https://github.com/google/accompanist/blob/v0.37.3/LICENSE), [Error Prone 2.28.0](https://github.com/google/error-prone/blob/v2.28.0/COPYING), [J2ObjC annotations 3.0.0](https://github.com/google/j2objc/blob/3.0.0/LICENSE), [Poko 0.23.1](https://github.com/drewhamilton/Poko/blob/0.23.1/LICENSE), [JetBrains annotations 23.0.0](https://github.com/JetBrains/java-annotations/blob/23.0.0/LICENSE.txt), [JetBrains Markdown 0.7.17](https://github.com/JetBrains/markdown/blob/86f41cbfad65de76f9b98d5abfdc7baa2ed21fef/LICENSE) and [JSpecify 1.0.0](https://github.com/jspecify/jspecify/blob/v1.0.0/LICENSE). The standalone Guava failureaccess 1.0.2 artifact and the empty listenablefuture compatibility artifact declare Apache-2.0.
+
+FindBugs JSR-305 3.0.2 declares Apache-2.0 and incorporates the Java Concurrency in Practice annotations GuardedBy, Immutable, NotThreadSafe and ThreadSafe. Those annotations are copyright (c) 2005 Brian Goetz and licensed under [Creative Commons Attribution 2.5 Generic](https://creativecommons.org/licenses/by/2.5/legalcode). The About page includes both license texts and attribution.
+
 ## react-native-blur
 
 The Android wallpaper material adapts [react-native-blur](https://github.com/nguyenduy1412/react-native-blur/tree/78600442bfac8de63420615cc13fecaf609b1cb0) under MIT. The Android app bundles the notice.
 
 ## MaterialKolor
 
-MaterialKolor 5.0.1: [MIT](https://github.com/jordond/MaterialKolor/blob/5.0.1/LICENSE), bundled in the Android app with its license. The color engine ports [Material Color Utilities](https://github.com/material-foundation/material-color-utilities/blob/main/LICENSE) under Apache-2.0.
+MaterialKolor 5.0.1: [MIT](https://github.com/jordond/MaterialKolor/blob/5.0.1/LICENSE). Its port of Material Color Utilities includes an [Apache-2.0 license](https://github.com/jordond/MaterialKolor/blob/5.0.1/material-color-utilities/src/commonMain/kotlin/com/materialkolor/LICENSE) with the Google copyright notice. The Android app bundles both license texts.
 
 ## ClearScript
 
@@ -62,15 +68,15 @@ Bouncy Castle C# 2.7.0 and Java 1.87: [license](https://www.bouncycastle.org/lic
 
 ## OkHttp
 
-OkHttp: [Apache-2.0](https://github.com/square/okhttp/blob/master/LICENSE.txt).
+OkHttp 5.5.1: [Apache-2.0](https://github.com/lysine-dev/okhttp/blob/parent-5.5.1/LICENSE.txt).
 
 ## Multiplatform Markdown Renderer
 
-Multiplatform Markdown Renderer: [Apache-2.0](https://github.com/mikepenz/multiplatform-markdown-renderer/blob/develop/LICENSE).
+Multiplatform Markdown Renderer 0.46.0: [Apache-2.0 and included MIT notice](https://github.com/mikepenz/multiplatform-markdown-renderer/blob/v0.46.0/LICENSE).
 
 ## Compose LaTeX
 
-Android chat formulas use the [Compose LaTeX renderer and KaTeX fonts](https://github.com/huarangmeng/latex) under MIT. The Android app bundles both notices.
+Android chat formulas use [Compose LaTeX 1.8.1](https://github.com/huarangmeng/latex/blob/release-1.8.1/LICENSE) and [KaTeX 0.16.11 fonts](https://github.com/KaTeX/KaTeX/tree/v0.16.11/src/fonts) under MIT. The Android app bundles the renderer license, the applicable [font notices](https://github.com/huarangmeng/latex/blob/release-1.8.1/THIRD_PARTY_NOTICES.md) and the KaTeX and font source project license texts.
 
 ## Prism
 
@@ -78,7 +84,7 @@ WebUI code highlighting uses [Prism](https://github.com/PrismJS/prism/tree/v1.30
 
 ## KaTeX · rehype-katex · remark-math-extended
 
-WebUI chat formulas use [KaTeX](https://katex.org/), [rehype-katex](https://github.com/remarkjs/remark-math/tree/main/packages/rehype-katex), and [remark-math-extended](https://github.com/duz52/remark-math-extended) under MIT. Their notices are bundled with the WebUI.
+WebUI chat formulas use [KaTeX](https://katex.org/), [rehype-katex](https://github.com/remarkjs/remark-math/tree/main/packages/rehype-katex), and [remark-math-extended](https://github.com/duz52/remark-math-extended) under MIT. OpenUI also uses [remark-math](https://github.com/remarkjs/remark-math/tree/6.0.0). The exact upstream MIT texts for these packages are included in the About catalog, along with the WebUI notices.
 
 ## react-zoom-pan-pinch · PDF.js
 
@@ -86,7 +92,7 @@ WebUI attachment previews use [react-zoom-pan-pinch](https://github.com/BetterTy
 
 ## Telephoto · Coil · AndroidX Media3
 
-Android attachment previews use [Telephoto](https://saket.github.io/telephoto/), [Coil](https://coil-kt.github.io/coil/), and [AndroidX Media3](https://developer.android.com/media/media3), under Apache-2.0.
+Android attachment previews use [Telephoto 0.19.0](https://github.com/saket/telephoto/blob/0.19.0/license.txt), [Coil 3.2.0](https://github.com/coil-kt/coil/blob/3.2.0/LICENSE.txt) and [AndroidX Media3 1.11.1](https://github.com/androidx/media/blob/1.11.1/LICENSE), under Apache-2.0.
 
 ## OpenUI · Intelligent UI
 

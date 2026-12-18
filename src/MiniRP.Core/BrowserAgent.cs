@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core;
 
@@ -40,11 +41,11 @@ public sealed class BrowserAgent(HostPort port, Func<string, string?, AgentSessi
 
         public Task<BrowserSnapshot> BrowserNavigate(BrowserAddress input, CancellationToken token)
         {
-            var url = input.Url;
+            var url = input.Url.Value;
             if (searchUrl is not null && (!opened || !Uri.TryCreate(url, UriKind.Absolute, out var target)
                 || target.Scheme != "https" || target.Host != new Uri(searchUrl).Host)) url = searchUrl;
             SearchAgent.ValidateUrl(url);
-            return Browse("browser_navigate", new() { ["url"] = url }, token, navigate: true);
+            return Browse("browser_navigate", new() { ["url"] = WebUrl.Parse(url)!.ToJson() }, token, navigate: true);
         }
 
         public Task<BrowserSnapshot> BrowserSnapshot(BrowserEmpty input, CancellationToken token) =>
@@ -71,7 +72,8 @@ public sealed class BrowserAgent(HostPort port, Func<string, string?, AgentSessi
             if (!navigate) RequirePage();
             var page = await port.Browser(id, operation, args, token);
             opened = true;
-            return new(page.GetString("snapshot"), page["url"]?.GetValue<string>(), page["title"]?.GetValue<string>());
+            var url = WebUrl.Read(page["url"]);
+            return new(page.GetString("snapshot"), url is null ? null : new(url.Href), page["title"]?.GetValue<string>());
         }
 
         public async Task<CaptureReference> CapturePage(BrowserEmpty input, CancellationToken token)
@@ -80,10 +82,11 @@ public sealed class BrowserAgent(HostPort port, Func<string, string?, AgentSessi
             var page = await port.Browser(id, "capture_page", new(), token);
             var markdown = page.GetString("content");
             if (markdown.Length == 0) throw new IOException("empty capture");
+            var url = WebUrl.Read(page["url"]) ?? throw new IOException("The browser did not return a valid address.");
             var asset = session.ArchiveResult(markdown);
             var stored = session.Db.Write("page/markdown", markdown, internalWrite: true);
             captured = page;
-            return new(page.GetString("title"), page.GetString("url"), "page/markdown", asset,
+            return new(page.GetString("title"), new(url.Href), "page/markdown", new(asset),
                 stored.GetInt32("revision"), markdown.Length, markdown[..Math.Min(12000, markdown.Length)]);
         }
 
@@ -108,7 +111,7 @@ public sealed class BrowserAgent(HostPort port, Func<string, string?, AgentSessi
             var results = new JsonArray();
             foreach (var item in input.Results)
             {
-                var result = new JsonObject { ["url"] = item.Url, ["title"] = item.Title };
+                var result = new JsonObject { ["url"] = SkillUrlValue.Write(item.Url.Value, "web"), ["title"] = item.Title };
                 if (item.Snippet is not null) result["snippet"] = item.Snippet;
                 results.AddNode(result);
             }

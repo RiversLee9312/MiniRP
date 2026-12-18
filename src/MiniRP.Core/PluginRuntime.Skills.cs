@@ -4,12 +4,12 @@ namespace MiniRP.Core;
 
 internal sealed partial class PluginRuntime
 {
-    internal Func<MemoryDb, string, FlowSession.Binding>? OpenSubagentRunUpdates { get; set; }
+    internal SubagentCoordinator? SubagentRuns { get; set; }
 
     public IEnumerable<AgentSkill> Skills(string agent, JsonObject environment, bool builtInOnly = false, AgentAssets? assets = null,
         Action<JsonObject>? showCard = null, Provider? provider = null, Action<JsonObject>? attach = null,
         Func<SessionModelInfo?>? sessionInfo = null, string? locale = null, bool manageAssets = false,
-        MediaDescriptions? descriptions = null, AgentAssetWatches? watches = null, AgentWorkspace? workspace = null,
+        MediaDescriptions? descriptions = null, AgentWorkspace? workspace = null,
         MemoryDb? agentDatabase = null)
     {
         locale ??= environment.GetString("locale");
@@ -22,15 +22,16 @@ internal sealed partial class PluginRuntime
                 if (!PluginRpc.AllowsAgent(binding.Access, agent, package, HarnessExecution.AgentGroup)) continue;
                 var declaration = binding.Skill;
                 var skillName = binding.Name;
-                var guide = package.BuiltIn ? BaseGuides.Value[skillName] : null;
+                var guide = package.BuiltIn ? BaseGuides.Value[binding.Service] : null;
                 var assetSkill = guide?.Context == "assets";
                 var researchSkill = guide?.Context == "research";
                 if (assetSkill && assets is null) continue;
                 var research = researchSkill ? assets?.Research : null;
                 if (researchSkill && research is null) continue;
                 var basicSearch = researchSkill && agent is "env" or "preset" or "plugin";
-                var key = basicSearch ? "search" : package.BuiltIn ? skillName : PluginSkillExports.Url(package, skillName);
+                var key = package.BuiltIn ? skillName : PluginSkillExports.Url(package, skillName);
                 var functions = new JsonArray();
+                var pluginStreams = new List<SkillStreamAction>();
                 foreach (var (method, spec) in binding.Methods)
                 {
                     if (basicSearch && !guide!.Methods[method].GetBoolean("basic")) continue;
@@ -40,11 +41,15 @@ internal sealed partial class PluginRuntime
                     var function = guide is null ? binding.DescribeAction(package, method) : guide.Methods[method].DeepClone().AsObject();
                     function["name"] = method;
                     if (guide is not null && returnsAsset)
-                        function["description"] = function.GetString("description") + " Returns an Asset URL or list. Activate assets to inspect it.";
-                    functions.AddNode(new JsonObject { ["type"] = "function", ["function"] = function });
+                        function["description"] = function.GetString("description") + " Returns an Asset URL or list. Use Assets to inspect authorized results.";
+                    var definition = new JsonObject { ["type"] = "function", ["function"] = function };
+                    if (function.GetString("kind") == "stream")
+                        pluginStreams.Add(new(method, definition, (args, token) =>
+                            StreamService(package, binding.Service, method, args, SessionContext(), null, agent, workspace, assets, token)));
+                    else functions.AddNode(definition);
                 }
                 var origin = new JsonObject { ["kind"] = "plugin", ["package"] = package.PackageName,
-                    ["signer"] = package.Signer, ["skill"] = basicSearch ? key : skillName };
+                    ["signer"] = package.Signer, ["skill"] = skillName };
                 var labels = declaration.GetObject("display");
                 ToolPresentation? Presentation(string method, string phase, string text, bool plain) =>
                     labels[method] is JsonObject label && label["presentation"] is JsonObject
@@ -78,10 +83,10 @@ internal sealed partial class PluginRuntime
                     Task<JsonNode?> InvokeMethod(string method, JsonObject args, CancellationToken ct) =>
                         CallService(package, binding.Service, method, args, SessionContext(), null, agent, ct, workspace, assets);
                     yield return new AgentSkill(key, Text("description"), functions, InvokeMethod,
-                        Important: Text("important"), DisplayName: Text("title", PluginSkillExports.Symbol(skillName)))
+                        Important: Text("important"), DisplayName: Text("title", skillName))
                     {
                         Visible = Visible,
-                        Symbol = PluginSkillExports.Symbol(skillName),
+                        Symbol = skillName,
                         PublicUrl = PluginSkillExports.Url(package, skillName),
                         ActionUrl = binding.ServiceUrl,
                         ResourceOwner = package.StorageKey,
@@ -91,6 +96,7 @@ internal sealed partial class PluginRuntime
                         Flow = url => AgentFlow(package, environment.GetString("preset"), agent,
                             binding.ServiceUrl, url, assets),
                         HookReferences = binding.DescribeHooks(package).ToArray(),
+                        Streams = pluginStreams.ToArray(),
                         HookUrls = PluginSkillExports.HookUrls(package.PackageName, binding.Contract),
                         Documentation = declaration.GetString("documentation"),
                         DocumentationMemberOwner = binding.Name,
@@ -117,52 +123,52 @@ internal sealed partial class PluginRuntime
                     if (reading.Attachment is not null) attach!(reading.Attachment);
                     return PublicResult(reading.Result);
                 }
+                var runs = skillName == "Subagents" && agent == "preset" && agentDatabase is not null ? SubagentRuns : null;
+                var runActions = new Dictionary<string, SkillAction>(StringComparer.Ordinal);
+                SkillStreamAction[] runStreams = [];
+                if (runs is not null)
+                {
+                    var cancel = SubagentRunSkill.MethodCancelRun.Bind((input, ct) => runs.CancelRun(agentDatabase!, environment.GetString("preset"), input, ct));
+                    cancel.Definition.GetObject("function")["usage"] = JsonValues.Clone(guide.References[cancel.Name]["usage"]);
+                    cancel.Definition.GetObject("function")["signature"] = JsonValues.Clone(guide.References[cancel.Name]["signature"]);
+                    runActions.Add(cancel.Name, cancel);
+                    functions.AddNode(cancel.Definition);
+                    runStreams = [SubagentRunSkill.MethodWatchRun.Bind((input, ct) => runs.ReadRun(agentDatabase!, environment.GetString("preset"), input, ct))];
+                    var watch = runStreams[0].Definition.GetObject("function");
+                    watch["usage"] = JsonValues.Clone(guide.References["watchRun"]["usage"]);
+                    watch["signature"] = JsonValues.Clone(guide.References["watchRun"]["signature"]);
+                }
                 var projection = new AgentProjection(key, functions, assetSkill ? PresentAsset : null, research);
                 var instructions = basicSearch
-                    ? "Use const web = await api.Skills.open('search') then await web.search({query}) or await web.openUrl({url}). Activate assets to read full Markdown through its Asset URL. Cached material may be stale."
+                    ? "Use const web = await api.Skills.open('SearchFull') then await web.search({query}) or await web.openUrl({url}). Use Assets to read full Markdown through its authorized Asset URL. Cached material may be stale."
                     : guide.Instructions;
                 if (assetSkill && manageAssets) instructions += "\n" + AgentAssetStorage.OwnedAssetInstructions;
                 if (draft is not null) instructions += "\n" + PluginProjectAssets.Instructions;
-                FlowSession.Binding RunFlow(string url)
-                {
-                    if (url != SubagentRunSkill.Contract.Url("runUpdates")) throw new UnauthorizedAccessException("Flow unavailable.");
-                    RequireAccess();
-                    var binding = OpenSubagentRunUpdates!(agentDatabase!, environment.GetString("preset"));
-                    return binding with { Authorize = asset => { RequireAccess(); binding.Authorize(asset); } };
-                }
-                var runHook = skillName == "subagents" && agent == "preset" && agentDatabase is not null && OpenSubagentRunUpdates is not null;
-                var hookReferences = guide.HookReferences;
-                if (runHook)
-                {
-                    var contract = SubagentCoordinator.DescribeRunHook();
-                    var reference = guide.HookReferences.Single(hook => hook.GetString("name") == contract.GetString("name"));
-                    contract["usage"] = reference["usage"]?.DeepClone();
-                    contract["signature"] = reference["signature"]?.DeepClone();
-                    hookReferences = [contract];
-                }
                 yield return new AgentSkill(key, basicSearch ? "Find and read online sources." : Text("description"), functions,
-                    (name, args, ct) => CallService(package, binding.Service, name, args, SessionContext(), null,
+                    (name, args, ct) => runActions.TryGetValue(name, out var control) ? control.Execute(args, ct) :
+                        CallService(package, binding.Service, name, args, SessionContext(), null,
                         agent, ct, workspace, assets, projection),
-                    Required: researchSkill, Instructions: instructions,
-                    OnActivate: () => Enqueue(package, package.Bind(PluginActions.Handler(declaration.GetObject("hooks"), "skill.activated")), new() { ["name"] = "skill.activated", ["skill"] = key }, SessionContext()),
-                    OnEvent: (name, payload) => Enqueue(package, package.Bind(PluginActions.Handler(declaration.GetObject("hooks"), name)),
-                        name is "tool.started" or "tool.finished" || package.Has("harness.read") ? payload : new() { ["name"] = name }, SessionContext()),
+                    Required: researchSkill || assetSkill, Instructions: instructions,
                     DisplayName: researchSkill ? "" : Text("title"))
                 {
                     Visible = Visible,
                     PublicUrl = PluginSkillExports.Url(package, key),
                     ActionUrl = binding.ServiceUrl,
-                    HookReferences = hookReferences,
-                    Flow = runHook ? RunFlow : null,
-                    HookUrls = runHook ? new() { ["runUpdates"] = SubagentRunSkill.Contract.Url("runUpdates") } : null,
+                    HookReferences = guide.HookReferences,
+                    Streams = runStreams,
+                    SubagentFlow = runs is null ? null : run =>
+                    {
+                        RequireAccess();
+                        return runs.WatchRun(agentDatabase!, environment.GetString("preset"), run);
+                    },
                     PreviewDefinition = draft is null ? null : guide.Methods["preview"],
                     OpenCatalog = draft is null ? null : () => CatalogReference(package, environment),
                     Preview = draft is null ? null : (args, ct) => PreviewDraft(package, SessionContext(), args, provider, attach, assets, ct),
-                    Behavior = method => binding.Methods[method].GetString("hostAction") == HostRoute.DevelopmentPluginPublish
+                    Behavior = method => runActions.TryGetValue(method, out var control) ? control.Behavior :
+                        binding.Methods[method].GetString("hostAction") == HostRoute.DevelopmentPluginPublish
                         ? new SkillBehavior(Result: SkillResult.Verification) : default,
                     FileAssets = assetSkill ? assets : null, OwnFiles = assetSkill && manageAssets,
-                    FileWatches = assetSkill ? watches : null,
-                    ManagedFiles = draft is null ? null : (method, args, ct) => draft.Execute(method, args, ct, watches is null ? null : watches.Remove),
+                    ManagedFiles = draft is null ? null : (method, args, ct) => draft.Execute(method, args, ct),
                     PluginToolSource = _ => origin,
                     PresentTool = labels.Count > 0 ? Presentation : null
                 };

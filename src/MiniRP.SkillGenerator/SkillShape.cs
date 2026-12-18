@@ -15,15 +15,22 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
             throw new InvalidDataException($"Unsupported recursive, deeply nested or nullable root type: {type}.");
         var format = TypeName(type) switch
         {
-            "global::MiniRP.Core.AssetURL" => "asset-url",
-            "global::MiniRP.Core.PathURL" => "path-url",
-            "global::MiniRP.Core.ContainerURL" => "container-url",
+            "global::MiniRP.Core.AssetURL" => "asset",
+            "global::MiniRP.Core.PathURL" => "path",
+            "global::MiniRP.Core.ContainerURL" => "container",
+            "global::MiniRP.Core.WebURL" => "web",
+            "global::MiniRP.Core.SkillURL" => "skill",
+            "global::MiniRP.Core.FlowArgument" => "flow-argument",
             "global::MiniRP.Core.SkillBlob" => "blob",
             "global::MiniRP.Core.SkillBuffer" => "buffer",
             _ when type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte } => "bytes",
             _ => null
         };
-        if (format is "asset-url" or "path-url" or "container-url")
+        if (format is "asset" or "path" or "container" or "web" or "skill")
+            return new(new() { ["type"] = "object", ["format"] = "typed-url", ["kind"] = format },
+                n => $"new {TypeName(type)}(SkillUrlValue.Read({n}, {Quote(format)}))",
+                v => $"SkillUrlValue.Write({v}.Value, {Quote(format)})");
+        if (format == "flow-argument")
             return new(new() { ["type"] = "string", ["format"] = format },
                 n => $"new {TypeName(type)}({n}.GetValue<string>())", v => $"JsonValue.Create({v}.Value)!");
         if (format is not null)
@@ -86,7 +93,7 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
         foreach (var parameter in ctors[0].Parameters)
         {
             var name = Camel(parameter.Name);
-            if (!Identifier(name, false) || properties.ContainsKey(name) ||
+            if (!MiniRP.Core.SkillNaming.Field(name) || properties.ContainsKey(name) ||
                 record.GetMembers(parameter.Name).FirstOrDefault() is not IPropertySymbol { DeclaredAccessibility: Accessibility.Public } property ||
                 !SymbolEqualityComparer.IncludeNullability.Equals(parameter.Type, property.Type))
                 throw new InvalidDataException($"Expected a distinct positional record field: {parameter.Name}.");
@@ -144,7 +151,7 @@ internal sealed record SkillShape(JsonObject Schema, Func<string, string> Read, 
             var literal = args[2].Value as string;
             if (args[0].Value is not INamedTypeSymbol child || !SymbolEqualityComparer.Default.Equals(child.BaseType, record) ||
                 !names.Add(TypeName(child)) || field != args[1].Value as string ||
-                (field is null ? literal is not null : !Identifier(field, false) || literal is null || !tags.Add(literal)))
+                (field is null ? literal is not null : !MiniRP.Core.SkillNaming.Field(field) || literal is null || !tags.Add(literal)))
                 throw new InvalidDataException($"Expected distinct direct subtypes with consistent, unique literal tags: {record}.");
             branches.Add((TypeName(child), Object(child, depth + 1, field, literal), literal));
         }

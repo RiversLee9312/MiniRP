@@ -49,12 +49,14 @@ public static class PluginArchive
             throw new InvalidDataException("The only supported manifest is manifest.library. Ask PresetAgent to migrate older plugins.");
         JsonObject manifest;
         using (var input = File.OpenRead(manifestPath)) manifest = PluginPackage.ReadManifest(input, input.Length);
+        manifest = PluginManifestEncoding.Decode(manifest, legacyDraft: true);
         var compiled = await PluginCompiler.Compile(inputs, manifest, port, ct);
+        manifest["skillContractVersion"] = PluginPackage.SkillContractVersion;
         var references = SkillDocumentation.References(manifest).ToDictionary(entry => entry.Path, entry => entry.Methods, StringComparer.Ordinal);
         foreach (var (_, service) in manifest.GetObject("actions").GetObject("services"))
             foreach (var (_, method) in service.GetObject("methods").Concat(service.GetObject("hooks")))
                 method!.AsObject().Remove("description");
-        var published = LibraryDb.Document("manifest", manifest);
+        var published = LibraryDb.Document("manifest", PluginManifestEncoding.Encode(manifest));
 
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

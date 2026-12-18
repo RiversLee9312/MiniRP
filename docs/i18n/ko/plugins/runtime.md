@@ -2,6 +2,10 @@
 
 # 런타임, 매니페스트 및 이벤트
 
+플러그인 Action과 Code Mode의 Promise는 한 Execution 내에서 완료합니다. 호스트가 `AbortController`를 소유하고 읽기 전용 `api.Harness.signal`로 `AbortSignal`을 제공합니다. C#에서는 `CancellationToken`을 받습니다. 보통 Action은 `Promise<Result>`를 반환합니다. 진행 Action은 `async *`와 서비스의 `AsyncIterable<Progress>` 계약을 사용합니다. 호스트는 요청 시 각 항목을 가져와 검증합니다. 수명 주기는 표준 Hooks의 읽기 전용 `onXxx`, 패키지 내부 콜백은 `{handler}`를 사용합니다.
+
+매니페스트와 API의 구조화 URL은 `{type, href}`를 사용합니다. API가 반환한 객체를 재사용합니다. SDK의 `parseURL(text, type)`로 URL 텍스트를 검증할 수 있습니다. 대화 본문, Markdown 링크, 명령 텍스트는 문자열입니다. 호스트가 리소스 권한을 별도로 확인합니다. 서명된 매니페스트에는 `skillContractVersion: 2`가 기록됩니다.
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · **한국어** · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · [Deutsch](../../de/plugins/runtime.md)
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | 호스트 계약 버전. 현재 `2`. |
 | `entry` | ZIP 내 UTF-8 진입 경로. `.js`는 최대 2 MiB의 단일 스크립트입니다. `.mjs`는 ES 모듈 진입점으로 패키지의 `.js` 및 `.mjs` 파일 합계는 최대 2 MiB입니다. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | HTTP 사용 시 `https://example.com`와 같은 정확한 HTTP(S) 출처를 나열합니다. 경로, 와일드카드, 자동 리디렉션은 권한에 포함되지 않습니다. |
+| `network` | HTTP 사용 시 `{type:"web", href:"https://example.com/"}`와 같은 정확한 HTTP(S) 출처를 나열합니다. 경로, 와일드카드, 자동 리디렉션은 권한에 포함되지 않습니다. |
 | `actions` | `services`는 Skill이 내보내는 타입 지정 서비스를 등록합니다. `subscriptions`는 Hook 구독 URL을 자체 Action의 `{service, method}`에 연결합니다. 이전 매니페스트의 `handlers`와 `events`는 각각 핸들러 연결과 이벤트 소스를 나타냅니다. |
 | `hooks` | 이전 형식의 호스트 이벤트 핸들러 연결입니다. Skill Hook은 소유 서비스 Stub의 필드에서 읽습니다. |
 | `roomLoading` | 선택 사항. 군상극 인물 준비 진행도의 상한. |
@@ -161,30 +165,33 @@ globalThis.handlers = {
 
 | 이름 | 발생 시점 및 주요 페이로드 |
 | --- | --- |
-| `app.ready` | 플러그인 로드 완료. 채팅 컨텍스트 없음. |
-| `plugin.enabled` | 활성 패키지 설치·업데이트 성공 또는 사용자가 다시 활성화. |
-| `plugin.command` | Android 또는 데스크톱 WebUI의 플러그인 상세 화면에서 사용자가 ‘실행’을 선택합니다. |
-| `chat.loaded` | 일반 채팅 또는 군상극 Room의 Chat을 열었을 때. 군상극은 `room`, `chat`, `preset` 제공. |
-| `room.loaded` | 군상극 Room 준비 완료 후 장면에 입장 가능. `room`, `preset`, `chats`, `config` 제공. |
-| `chat.changed` | 홈 열기 또는 프리셋 전환. `preset`, `config`. |
-| `chat.title` | 제목 생성 또는 갱신. `id`, `name`. |
-| `room.title` | 군상극 Room 제목 생성 또는 갱신. `id`, `preset`, `name`. |
-| `library.changed` | 세션 또는 프리셋 목록 변경. `preset`가 포함될 수 있습니다. |
-| `preset.changed` | 현재 프리셋 설정 변경. `config`. |
-| `preset.created` | 프리셋 생성 후. 환경에 새 ID가 포함되며 `harness.read` 권한이 있으면 `preset` 및 `title`도 읽을 수 있습니다. |
-| `message.user` | 사용자 메시지 기록. `agent`, `block`, `text`. 체크포인트나 첨부가 포함될 수 있습니다. |
-| `message.system` | 시스템 메시지 기록. `agent`, `block`, `text`. |
-| `message.completed` | 에이전트 답변 완료. `agent`, `text`. |
-| `turn.started` | 모델 요청 시작. `agent`, `block`. |
-| `turn.delta` | 스트리밍 본문 증분. `block`, `text`. |
-| `turn.finished` | 모델 요청 종료. `agent`, `block`, `interrupted`. |
-| `turn.cancelled` | 워크스페이스 작업 취소. `request`가 포함될 수 있습니다. |
-| `tool.started` | 도구 실행 시작. `agent`, `block`, `name` (이벤트명이 원래 필드를 덮어씀), `arguments`. |
-| `tool.finished` | 도구 종료. `agent`, `block`, `text`. |
-| `context.compacted` | 에이전트 기록 압축 완료. |
-| `world.changed` | Room 세계 상태 저장. `calendar`는 `{mode,date}`입니다. Harness 날짜 쓰기로 발생하면 `request`는 큐 접수 결과에 대응합니다. |
-| `settings.changed` | 자기 패키지 설정 저장. `key`, `value`. |
+| `onAppReady` | 플러그인 로드 완료. 채팅 컨텍스트 없음. |
+| `onPluginEnabled` | 활성 패키지 설치·업데이트 성공 또는 사용자가 다시 활성화. |
+| `onPluginCommand` | Android 또는 데스크톱 WebUI의 플러그인 상세 화면에서 사용자가 ‘실행’을 선택합니다. |
+| `onChatLoaded` | 일반 채팅 또는 군상극 Room의 Chat을 열었을 때. 군상극은 `room`, `chat`, `preset` 제공. |
+| `onRoomLoaded` | 군상극 Room 준비 완료 후 장면에 입장 가능. `room`, `preset`, `chats`, `config` 제공. |
+| `onChatChanged` | 홈 열기 또는 프리셋 전환. `preset`, `config`. |
+| `onChatTitle` | 제목 생성 또는 갱신. `id`, `name`. |
+| `onRoomTitle` | 군상극 Room 제목 생성 또는 갱신. `id`, `preset`, `name`. |
+| `onLibraryChanged` | 세션 또는 프리셋 목록 변경. `preset`가 포함될 수 있습니다. |
+| `onPresetChanged` | 현재 프리셋 설정 변경. `config`. |
+| `onPresetCreated` | 프리셋 생성 후. 환경에 새 ID가 포함되며 `harness.read` 권한이 있으면 `preset` 및 `title`도 읽을 수 있습니다. |
+| `onMessageUser` | 사용자 메시지 기록. `agent`, `block`, `text`. 체크포인트나 첨부가 포함될 수 있습니다. |
+| `onMessageSystem` | 시스템 메시지 기록. `agent`, `block`, `text`. |
+| `onMessageCompleted` | 에이전트 답변 완료. `agent`, `text`. |
+| `onTurnStarted` | 모델 요청 시작. `agent`, `block`. |
+| `onTurnDelta` | 스트리밍 본문 증분. `block`, `text`. |
+| `onTurnFinished` | 모델 요청 종료. `agent`, `block`, `interrupted`. |
+| `onTurnCancelled` | 워크스페이스 작업 취소. `request`가 포함될 수 있습니다. |
+| `onToolStarted` | 도구 실행 시작. `agent`, `block`, `name` (이벤트명이 원래 필드를 덮어씀), `arguments`. |
+| `onToolFinished` | 도구 종료. `agent`, `block`, `text`. |
+| `onContextCompacted` | 에이전트 기록 압축 완료. |
+| `onWorldChanged` | Room 세계 상태 저장. `calendar`는 `{mode,date}`입니다. Harness 날짜 쓰기로 발생하면 `request`는 큐 접수 결과에 대응합니다. |
+| `onSkillActivated` | 모델이 `activateSkill`로 처음 Skill을 명시적으로 활성화합니다. `harness.read` 권한이 있으면 페이로드에 `agent`와 SkillURL 타입의 `skill`이 포함됩니다. |
+| `onSettingsChanged` | 자기 패키지 설정 저장. `key`, `value`. |
 
-첨부 처리, 스킬 활성화, 동적 리소스는 각각의 선언을 통해 전달되며 이름은 차례대로 `attachment.process`, `skill.activated`, `asset.requested`입니다.
+모델 턴과 도구의 수명 주기 및 Skill 활성화는 표준 `Hooks`를 통해 게시합니다. 기본 활성화와 세션에서 복원한 활성화는 `onSkillActivated`를 다시 발생시키지 않습니다. 카드 때문에 이미 기본 활성화된 OpenUI에서도 스트리밍 모드를 처음 명시적으로 활성화하면 이 Hook이 발생합니다.
+
+첨부 처리와 동적 리소스는 각각 패키지 내부 콜백 선언을 통해 전달되며 이벤트 이름은 `attachment.process`와 `asset.requested`입니다.
 
 감시 가능한 Asset의 `asset.changed`는 Actions 구독 경로로 전달합니다. [Asset 변경 구독](actions-assets.md#topic-5)을 참고하세요.

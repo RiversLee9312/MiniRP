@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using MiniRP.Desktop;
@@ -12,7 +13,103 @@ public sealed class PluginUpgradeTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public async Task SignedLegacyArchiveReservesIdentityWithoutLoadingItsEntry()
+    public void NestedSettingsPreserveTypedAssetsAndLocalActionBindings()
+    {
+        var manifest = JsonValues.ParseObject("""
+            {"packageName":"test.settings","settings":[{"type":"group","items":[
+              {"type":"link","icon":{"type":"asset","href":"minirp://assets/test.settings/icon"},
+                "url":{"handler":"open"}},
+              {"type":"openui","assetUrl":{"type":"asset","href":"minirp://assets/test.settings/card"}}
+            ]}]}
+            """);
+        var routing = PluginManifestEncoding.Decode(manifest);
+        var rows = routing.GetArray("settings")[0].GetArray("items");
+        Assert.AreEqual("minirp://hooks/test.settings/open", rows[0].GetString("url"));
+        Assert.AreEqual("minirp://assets/test.settings/icon", rows[0].GetString("icon"));
+        Assert.AreEqual("minirp://assets/test.settings/card", rows[1].GetString("assetUrl"));
+        Assert.IsTrue(JsonNode.DeepEquals(manifest, PluginManifestEncoding.Encode(routing)));
+        var package = new PluginPackage("settings", "Fixture", "", routing, Signer: "fixture");
+        var settings = PluginSettingProjection.Render(package, rows[0]!.AsObject(), null, (_, _) => null);
+        Assert.IsFalse(settings.ContainsKey("url"));
+        Assert.AreEqual("minirp://assets/test.settings/icon", AssetUrlValue.Read(settings["icon"]));
+        manifest.GetArray("settings")[0].GetArray("items")[0]!["icon"] = "minirp://assets/test.settings/icon";
+        Assert.ThrowsExactly<ArgumentException>(() => PluginManifestEncoding.Decode(manifest));
+        Assert.IsTrue(JsonNode.DeepEquals(routing, PluginManifestEncoding.Decode(manifest, legacyDraft: true)));
+    }
+
+    [TestMethod]
+    public void CannotPublishASettingLinkWithAnUndeclaredLocalHandler()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-setting-link-");
+        try
+        {
+            using var signer = Certificate();
+            Assert.ThrowsExactly<InvalidDataException>(() => Pack(root.FullName, "settings", signer, """
+                {"id":"settings","packageName":"test.settings","name":"Settings","apiVersion":2,"entry":"index.js",
+                 "settings":[{"key":"open","type":"link","title":"Open","url":{"handler":"missing"}}]}
+                """, "globalThis.handlers = {};"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task SettingLinkDispatchUsesItsDeclaredLocalBindingWithoutExposingAnAddress()
+    {
+        var root = Directory.CreateTempSubdirectory("minirp-setting-dispatch-");
+        try
+        {
+            using var signer = Certificate();
+            using var scripts = new PluginScripts();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var dispatched = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            HostPort? port = null;
+            port = new(item => Assert.IsTrue(Script(port!, scripts, item, timeout.Token)));
+            await using var runtime = new PluginRuntime(root.FullName, port, item =>
+            {
+                if (item.GetString("kind") == "plugin_error")
+                    dispatched.TrySetException(new InvalidOperationException(item.GetString("message")));
+            }, (_, _, operation, input, _) =>
+            {
+                Assert.AreEqual("generate", operation);
+                dispatched.TrySetResult(input.GetString("text"));
+                return Task.FromResult<JsonNode?>(new JsonObject());
+            });
+            runtime.Load();
+            var archive = Pack(root.FullName, "settings", signer, """
+                {"id":"settings","packageName":"test.settings","name":"Settings","apiVersion":2,"entry":"index.js",
+                 "permissions":["model"],"actions":{"handlers":{"show":"show"}},
+                 "settings":[{"key":"open","type":"link","title":"Open","url":{"handler":"show"}}]}
+                """, """
+                globalThis.handlers = { async show(event, api) {
+                  if (Object.hasOwn(event, 'url')) throw new Error('The setting handler address leaked.');
+                  await api.Sessions.generate({text: event.setting});
+                } };
+                """);
+            var package = runtime.Install(archive, inspect: false);
+            var setting = runtime.Settings("").Single(row => row.GetString("plugin") == package.Id);
+            Assert.IsFalse(setting!.AsObject().ContainsKey("url"));
+            runtime.OpenSettingLink(package.Id, "open", new() { ["preset"] = WorkspaceIds.New() });
+            Assert.AreEqual("open", await dispatched.Task.WaitAsync(timeout.Token));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static void Sign(string package, X509Certificate2 signer)
+    {
+        byte[] payload;
+        using (var archive = ZipFile.OpenRead(package)) (payload, _) = PluginSignature.Payload(archive);
+        using var update = ZipFile.Open(package, ZipArchiveMode.Update);
+        using var entry = update.CreateEntry(PluginSignature.EntryName).Open();
+        entry.Write(PluginSignature.Sign(payload, signer));
+    }
+
+    [TestMethod]
+    [DataRow("json")]
+    [DataRow("skillName")]
+    [DataRow("eventList")]
+    [DataRow("settingsUrl")]
+    [DataRow("standardBeforeContractVersion")]
+    public async Task SignedLegacyArchiveReservesIdentityWithoutLoadingItsEntry(string legacyFormat)
     {
         var directory = Directory.CreateTempSubdirectory("minirp-plugin-upgrade-");
         try
@@ -25,16 +122,33 @@ public sealed class PluginUpgradeTests
                 """;
             using var original = Certificate();
             using var different = Certificate();
+            var legacy = JsonValues.ParseObject(manifest);
+            if (legacyFormat is "skillName" or "eventList" or "settingsUrl") legacy["skillContractVersion"] = PluginPackage.SkillContractVersion;
+            if (legacyFormat == "skillName")
+                legacy["skills"] = JsonNode.Parse("""[{"name":"old-skill","description":"Upgrade fixture."}]""");
+            if (legacyFormat == "eventList")
+                legacy["actions"] = JsonNode.Parse("""{"events":["old-event"]}""");
+            if (legacyFormat == "settingsUrl")
+                legacy["settings"] = JsonNode.Parse("""
+                    [{"key":"links","type":"group","title":"Settings","items":[
+                      {"key":"open","type":"link","title":"Open","url":"minirp://hooks/local.minirp.pfixture/open"}
+                    ]}]
+                    """);
             using (var archive = ZipFile.Open(installed, ZipArchiveMode.Create))
             {
-                using (var entry = new StreamWriter(archive.CreateEntry("manifest.json").Open())) entry.Write(manifest);
+                if (legacyFormat == "json")
+                {
+                    using var entry = new StreamWriter(archive.CreateEntry("manifest.json").Open());
+                    entry.Write(manifest);
+                }
+                else
+                {
+                    using var entry = archive.CreateEntry(PluginPackage.ManifestFile).Open();
+                    entry.Write(LibraryDb.Document("manifest", legacy));
+                }
                 using (var entry = new StreamWriter(archive.CreateEntry("index.js").Open())) entry.Write("throw new Error('Legacy entry ran.');");
             }
-            byte[] payload;
-            using (var archive = ZipFile.OpenRead(installed)) (payload, _) = PluginSignature.Payload(archive);
-            using (var archive = ZipFile.Open(installed, ZipArchiveMode.Update))
-            using (var entry = archive.CreateEntry(PluginSignature.EntryName).Open())
-                entry.Write(PluginSignature.Sign(payload, original));
+            Sign(installed, original);
 
             var legacyBytes = File.ReadAllBytes(installed);
             var notifications = new List<JsonObject>();
@@ -68,9 +182,65 @@ public sealed class PluginUpgradeTests
             Assert.ThrowsExactly<InvalidOperationException>(() => runtime.Install(other, inspect: false));
             var update = Pack(root, "update", original, manifest, "globalThis.handlers = {};");
             Assert.AreEqual("draft-fixture", runtime.Install(update, inspect: false).Id);
+            var backup = Directory.EnumerateFiles(Path.Combine(pluginRoot.FullName, "upgrade-backups"), "*.plugin").Single();
+            CollectionAssert.AreEqual(legacyBytes, File.ReadAllBytes(backup));
+            Assert.AreEqual("draft-fixture", runtime.Install(update, inspect: false).Id);
+            Assert.HasCount(1, Directory.EnumerateFiles(Path.GetDirectoryName(backup)!, "*.plugin").ToArray());
             Assert.IsFalse(runtime.HasLegacyPlugins);
             Assert.IsFalse(runtime.HasLegacyProject(owner, new(), root));
             Assert.AreEqual(2, runtime.List().Count);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    [DataRow("skill")]
+    [DataRow("action")]
+    [DataRow("hook")]
+    [DataRow("argument")]
+    public void AnAuthenticSignatureCannotPublishAnInvalidSkillContract(string field)
+    {
+        var directory = Directory.CreateTempSubdirectory("minirp-signed-contract-");
+        try
+        {
+            using var signer = Certificate();
+            var package = PackService(directory.FullName, "fixture", signer,
+                "echo(input: {value: string}): Promise<string>", "echo", """
+                {"id":"fixture","packageName":"test.fixture","name":"Fixture","apiVersion":2,"entry":"index.js","actions":{},
+                 "skills":[{"name":"Echo","description":"Return a value.","access":{"agents":["chat"]}}]}
+                """, "globalThis.handlers = { echo(event) { return event.arguments.value; } };");
+            using (var archive = ZipFile.Open(package, ZipArchiveMode.Update))
+            {
+                var original = archive.GetEntry(PluginPackage.ManifestFile)!;
+                var length = original.Length;
+                JsonObject manifest;
+                using (var stream = original.Open())
+                    manifest = PluginPackage.ReadManifest(stream, length);
+                var service = manifest.GetObject("actions").GetObject("services").GetObject("fixture");
+                var methods = service.GetObject("methods");
+                switch (field)
+                {
+                    case "skill": manifest.GetArray("skills")[0]!["name"] = "Echo-Skill"; break;
+                    case "action":
+                        methods["Echo"] = methods["echo"]!.DeepClone();
+                        methods.Remove("echo");
+                        break;
+                    case "hook":
+                        service["hooks"] = new JsonObject { ["activate"] = new JsonObject { ["signature"] = "readonly activate: HookField<string>" } };
+                        break;
+                    case "argument":
+                        var parameters = methods.GetObject("echo").GetObject("parameters");
+                        parameters["properties"] = new JsonObject { ["Value"] = new JsonObject { ["type"] = "string" } };
+                        parameters["required"] = new JsonArray("Value");
+                        break;
+                }
+                original.Delete();
+                archive.GetEntry(PluginSignature.EntryName)!.Delete();
+                using var replacement = archive.CreateEntry(PluginPackage.ManifestFile).Open();
+                replacement.Write(LibraryDb.Document("manifest", manifest));
+            }
+            Sign(package, signer);
+            Assert.ThrowsExactly<InvalidDataException>(() => PluginArchive.Verify(package));
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -108,25 +278,23 @@ public sealed class PluginUpgradeTests
                  "stateEntries":[{"key":"progress","scope":"preset","description":"Current progress.","initial":{}}],
                  "actions":{"subscriptions":{"minirp://hooks/minirp.app/chat-loaded":{
                     "service":"minirp://actions/test.ledger/fixture","method":"observe"}}},
-                 "skills":[{"name":"listener","description":"Read this preset's ledger.","access":{"plugins":["same-signer"]}}]}
+                 "skills":[{"name":"Listener","description":"Read this preset's ledger.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
                   async observe(event, api) {
+                    if ('url' in api || 'attachments' in api || api.Attachments?.read !== undefined)
+                      throw new Error('A legacy plugin entry point is still exposed.');
                     const root = await api.Storage.getContainer("plugin", "preset");
                     const names = (await api.ContainerFS.entries(root)).map(file => file.name).sort();
                     const file = await api.ContainerFS.getFile(root, "data.library");
                     const asset = await api.ContainerFS.open(file, ["read","write"]);
                     try {
-                      const db = await api.Library.openDB(asset);
-                      try {
-                        const read = db.transaction("entries");
-                        const records = await read.store.getAll(); await read.done;
-                        const write = db.transaction("entries", "readwrite");
-                        await write.store.put({...records[0], content: "updated progress", revision: 2}, "progress");
-                        await write.done;
-                        await api.Sessions.generate({text: JSON.stringify({name: event.arguments.name, sender: (await api.Harness.getCaller()).kind,
-                            records, names})});
-                      } finally { await db.close(); }
+                      await using db = await api.Library.transform(asset);
+                      const records = await db.getAll("entries");
+                      await db.put("entries", {...records[0], content: "updated progress", revision: 2}, "progress");
+                      await db.finish();
+                      await api.Sessions.generate({text: JSON.stringify({name: event.arguments.name, sender: (await api.Harness.getCaller()).kind,
+                          records, names})});
                     } finally { await api.ContainerFS.close(asset); }
                   }
                 };
@@ -154,6 +322,62 @@ public sealed class PluginUpgradeTests
             library.Commit();
             using var rollback = MemoryDb.ReadOnly(legacy + ".rollback");
             Assert.AreEqual("previous progress", rollback.Get("progress"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task SkillActivationPublishesTheTypedStandardHostHook()
+    {
+        var directory = Directory.CreateTempSubdirectory("minirp-skill-activation-");
+        try
+        {
+            var preset = WorkspaceIds.New();
+            using var signer = Certificate();
+            using var scripts = new PluginScripts();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            var received = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            HostPort? port = null;
+            port = new(item => Script(port!, scripts, item, deadline.Token));
+            await using var runtime = new PluginRuntime(directory.FullName, port, item =>
+            {
+                if (item.GetString("kind") == "plugin_error")
+                    received.TrySetException(new InvalidOperationException(item.GetString("message")));
+            }, (_, environment, operation, input, _) =>
+            {
+                Assert.AreEqual("generate", operation);
+                Assert.AreEqual(preset, environment.GetString("preset"));
+                received.TrySetResult(JsonValues.ParseObject(input.GetString("text")));
+                return Task.FromResult<JsonNode?>(new JsonObject());
+            });
+            runtime.Load();
+            var archive = PackService(directory.FullName, "observer", signer,
+                "observe(input: {kind: string; agent: string; name: string; skill: SkillURL}): Promise<void>", "observe", """
+                {"id":"observer","packageName":"test.observer","name":"Observer","apiVersion":2,"entry":"index.js",
+                 "permissions":["model","harness.read"],
+                 "actions":{"subscriptions":{"minirp://hooks/minirp.app/skill-activated":{
+                    "service":"minirp://actions/test.observer/fixture","method":"observe"}}},
+                 "skills":[{"name":"Listener","description":"Observe activation.","access":{"plugins":["same-signer"]}}]}
+                """, """
+                globalThis.handlers = {
+                  async observe(event, api) {
+                    await api.Sessions.generate({text: JSON.stringify(event.arguments)});
+                  }
+                };
+                """);
+            runtime.Install(archive, inspect: false, initialScope: PluginScope.Include(preset));
+            var bridge = new PluginEventBridge(runtime, () => preset, role => new() { ["agent"] = role, ["preset"] = preset });
+            var activation = new JsonObject
+            {
+                ["kind"] = "skill_activated", ["agent"] = "ChatAgent",
+                ["skill"] = SkillUrl.Write("minirp://skills/minirp.base/Library")
+            };
+            bridge.Publish(activation, null);
+            var result = await received.Task.WaitAsync(deadline.Token);
+            Assert.AreEqual("skill.activated", result.GetString("name"));
+            Assert.AreEqual("ChatAgent", result.GetString("agent"));
+            Assert.AreEqual("minirp://skills/minirp.base/Library", SkillUrl.Read(result["skill"]));
         }
         finally { directory.Delete(recursive: true); }
     }

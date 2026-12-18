@@ -161,12 +161,12 @@ public sealed class PluginAssetLibraryTests
         runtime.Load();
         var owner = Pack(root, "watch-owner", signer, """
             {"id":"watch-owner","packageName":"test.watch_owner","name":"Asset owner","apiVersion":2,"entry":"index.js",
-             "actions":{"events":["changed"]},
+             "actions":{},
              "assets":[{"id":"notes","type":"file","path":"notes.txt","mimeType":"text/plain","accessibility":"protected",
                         "writable":true,"listenable":true,"changeEvent":"minirp://actions/test.watch_owner/events/changed"}]}
             """, "globalThis.handlers = {};", directory =>
             {
-                ExportHook(directory, "changed");
+                ExportHook(directory, "changed", assetChange: true);
                 File.WriteAllText(Path.Combine(directory, "notes.txt"), "before");
             });
         var installed = runtime.Install(owner, inspect: false);
@@ -176,11 +176,11 @@ public sealed class PluginAssetLibraryTests
                  { ("peer", signer, PluginScope.Include(preset)), ("excluded", signer, PluginScope.Include(excluded)), ("stranger", stranger, PluginScope.Global) })
         {
             var listener = PackService(root, id, certificate,
-                "update(input: {name: string; url: string; source: string; sender: string; reason: string; assets: {asset: string}; size?: number}): Promise<void>",
+                "update(input: {name: string; url: AssetURL; source: HookURL; sender: string; reason: string; assets: {asset: AssetURL}; size?: number}): Promise<void>",
                 "update", $$$$"""
                 {"id":"{{{{id}}}}","packageName":"test.{{{{id}}}}","name":"Asset watcher","groupId":"{{{{(id == "stranger" ? "test.stranger" : "test.watch_owner")}}}}","apiVersion":2,"entry":"index.js","permissions":["model"],
                  "actions":{"subscriptions":{"minirp://actions/test.watch_owner/events/changed":{"service":"minirp://actions/test.{{{{id}}}}/fixture","method":"update"}}},
-                 "skills":[{"name":"receiver","description":"Read asset change updates.","access":{"plugins":["same-signer"]}}]}
+                 "skills":[{"name":"Receiver","description":"Read asset change updates.","access":{"plugins":["same-signer"]}}]}
                 """, """
                 globalThis.handlers = {
                   async update(event, api) {
@@ -204,7 +204,7 @@ public sealed class PluginAssetLibraryTests
         Assert.AreEqual("test.peer", first.Package);
         Assert.AreEqual(preset, first.Preset);
         Assert.AreEqual("asset.changed", first.Event.GetString("name"));
-        Assert.AreEqual(url, first.Event.GetString("url"));
+        Assert.AreEqual(url, AssetUrlValue.Read(first.Event["url"]));
         Assert.AreEqual("write", first.Event.GetString("reason"));
         Assert.AreEqual("after", first.Event.GetString("text"));
         Assert.AreEqual(5, first.Event.GetInt32("size"));
@@ -249,14 +249,15 @@ public sealed class PluginAssetLibraryTests
         using (var catalog = discovered.Open())
         {
             catalog.Begin(["entries"], "readonly");
-            Assert.AreEqual(url, catalog.Get("entries", url).GetString("asset_url"));
+            Assert.AreEqual(url, AssetUrlValue.Read(catalog.Get("entries", AssetUrlValue.Write(url))!["assetUrl"]));
+            Assert.IsNull(catalog.Get("entries", url));
             catalog.Commit();
         }
         var unrelatedCatalog = unrelated.PluginLibraryCatalog();
         using (var catalog = unrelatedCatalog.Open())
         {
             catalog.Begin(["entries"], "readonly");
-            Assert.IsNull(catalog.Get("entries", url));
+            Assert.IsNull(catalog.Get("entries", AssetUrlValue.Write(url)));
             catalog.Commit();
         }
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => to.Open(url, new()));
@@ -267,8 +268,13 @@ public sealed class PluginAssetLibraryTests
         var previous = AgentMessageAttachments.Current.Value;
         try
         {
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(unknown) }, from));
-            AgentMessageAttachments.Current.Value = AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(url, owned) }, from);
+            Assert.ThrowsExactly<ArgumentException>(() => AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(url) }, from));
+            Assert.ThrowsExactly<UnauthorizedAccessException>(() => AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(AssetUrlValue.Write(unknown)) }, from));
+            AgentMessageAttachments.Current.Value = AgentMessageAttachments.Read(new() { ["attachments"] = new JsonArray(AssetUrlValue.Write(url), AssetUrlValue.Write(owned)) }, from);
+            StringAssert.Contains(AgentMessageAttachments.PublicText("Use these files."), $"<{url}>");
+            var message = new JsonObject();
+            AgentMessageAttachments.Attach(message);
+            Assert.AreEqual(owned, AssetUrlValue.Read(message.GetArray("asset_urls")[1]));
             _ = Engine.DeliverAgentMessage("Ada", "Bryn", $"Use {url}. Also see [{owned}]({owned}). Ignore {unknown}.",
                 (_, _, input) =>
                 {
@@ -318,7 +324,7 @@ public sealed class PluginAssetLibraryTests
             var resource = assets.PluginLibraryCatalog();
             using var catalog = resource.Open();
             catalog.Begin(["entries"], "readonly");
-            var result = catalog.Get("entries", url) as JsonObject;
+            var result = catalog.Get("entries", AssetUrlValue.Write(url)) as JsonObject;
             catalog.Commit();
             return result;
         }
@@ -336,82 +342,51 @@ public sealed class PluginAssetLibraryTests
     }
 
     [TestMethod]
-    public async Task AgentAssetSubscriptionsUseSessionGrantsAndTrackTheLatestCommittedChange()
+    public async Task AssetFlowRechecksCurrentGrantsAndDoesNotReplayClosedReaders()
     {
         var root = NewRoot();
         using var signer = Certificate();
         var archive = Pack(root, "agent-watch", signer, """
             {"id":"agent-watch","packageName":"test.agent_watch","name":"Watch fixture","apiVersion":2,"entry":"index.js",
-             "actions":{"events":["changed"]},
+             "actions":{},
              "assets":[{"id":"journal","type":"file","path":"journal.txt","mimeType":"text/plain","accessibility":"protected",
                         "writable":true,"listenable":true,"changeEvent":"minirp://actions/test.agent_watch/events/changed"},
                        {"id":"other","type":"file","path":"journal.txt","mimeType":"text/plain"}]}
-            """, "globalThis.handlers = {};", directory => File.WriteAllText(Path.Combine(directory, "journal.txt"), "old"));
+            """, "globalThis.handlers = {};", directory =>
+        {
+            ExportHook(directory, "changed", assetChange: true);
+            File.WriteAllText(Path.Combine(directory, "journal.txt"), "old");
+        });
         var port = new HostPort(_ => { });
-        PluginRuntime OpenRuntime() => new(root, port, _ => { }, (_, _, _, _, _) => throw new InvalidOperationException());
+        await using var runtime = new PluginRuntime(root, port, _ => { }, (_, _, _, _, _) => throw new InvalidOperationException());
+        runtime.Load();
+        var owner = runtime.Install(archive, inspect: false);
         var preset = WorkspaceIds.New();
-        var otherPreset = WorkspaceIds.New();
         var scope = new JsonObject { ["preset"] = preset };
         const string url = "minirp://assets/test.agent_watch/journal";
-        const string alias = "minichat://assets/test.agent_watch/journal";
         const string otherUrl = "minirp://assets/test.agent_watch/other";
-        var args = new JsonObject { ["url"] = url };
-        var grants = Path.Combine(root, "grants.sqlite");
-        var session = Path.Combine(root, "session.sqlite");
-        using var permissions = new MemoryDb(grants);
-        using var db = new MemoryDb(session);
-        using var secondSession = new MemoryDb(":memory:");
-        AgentAssetWatches Watches(PluginRuntime runtime, MemoryDb database) =>
-            new(database, new AgentAssets(runtime, permissions, Path.Combine(root, "attachments"), () => scope));
-
-        await using (var runtime = OpenRuntime())
-        {
-            runtime.Load();
-            var installed = runtime.Install(archive, inspect: false);
-            var watches = Watches(runtime, db);
-            Assert.ThrowsExactly<UnauthorizedAccessException>(() => watches.Set(true, args));
-            var assets = new AgentAssets(runtime, permissions, Path.Combine(root, "attachments"), () => scope);
-            assets.Grant(installed, new JsonArray(url, otherUrl));
-            Assert.ThrowsExactly<InvalidOperationException>(() => watches.Set(true, new() { ["url"] = otherUrl }));
-            var subscribed = watches.Set(true, args);
-            Assert.IsTrue(subscribed.GetBoolean("watching"));
-            Assert.AreEqual("minirp://actions/test.agent_watch/events/changed", subscribed.GetString("source"));
-            Task<JsonObject> Edit(string before, string after, string target) => runtime.EditAgentAsset(url, installed.PackageName,
-                installed.Signer, new() { ["preset"] = target }, "ripgrep", new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = before, ["replace"] = after }) }, default);
-            await Edit("old", "different preset", otherPreset);
-            var updates = new JsonArray();
-            watches.AppendUpdates(updates, null);
-            Assert.IsEmpty(updates);
-            await Edit("old", "middle", preset);
-            await Edit("middle", "final value", preset);
-            // Resubscribing is idempotent and leaves pending changes available.
-            watches.Set(true, args);
-        }
-
-        await using var reopened = OpenRuntime();
-        reopened.Load();
-        var restored = Watches(reopened, db);
-        var history = new JsonArray();
-        Watches(reopened, secondSession).AppendUpdates(history, null);
-        Assert.IsEmpty(history);
-        reopened.SetEnabled("agent-watch", false, scope);
-        restored.AppendUpdates(history, null);
-        Assert.IsEmpty(history);
-        reopened.SetEnabled("agent-watch", true, scope);
-        restored.AppendUpdates(history, null);
-        restored.AppendUpdates(history, null);
-        Assert.HasCount(1, history);
-        StringAssert.Contains(history[0].GetString("content"), $"Watched Asset {url} changed (write, 11 bytes)");
-        db.WriteInternal(restored.Acknowledgements());
-        Watches(reopened, db).AppendUpdates(history, null);
-        Assert.HasCount(1, history);
-        var owner = PluginArchive.Verify(archive);
-        await reopened.EditAgentAsset(url, owner.PackageName, owner.Signer, scope, "ripgrep",
-            new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = "final value", ["replace"] = "after cancellation" }) }, default);
-        reopened.SetEnabled("agent-watch", false, scope);
-        Assert.IsFalse(Watches(reopened, db).Set(false, new() { ["url"] = alias }).GetBoolean("watching"));
-        reopened.SetEnabled("agent-watch", true, scope);
-        Watches(reopened, db).AppendUpdates(history, null);
-        Assert.HasCount(1, history);
+        using var db = new MemoryDb(Path.Combine(root, "grants.sqlite"));
+        var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => scope);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.WatchFlow(url));
+        assets.Grant(owner, new JsonArray(url, otherUrl));
+        Assert.ThrowsExactly<InvalidOperationException>(() => assets.WatchFlow(otherUrl));
+        var flow = assets.WatchFlow(url);
+        using var reader = flow.Topic.Open("shared", () => { }, flow.Authorize, flow.Matches);
+        Task<JsonObject> Edit(string before, string after, string target) => runtime.EditAgentAsset(url, owner.PackageName,
+            owner.Signer, new() { ["preset"] = target }, "ripgrep", new() { ["edits"] = new JsonArray(
+                new JsonObject { ["find"] = before, ["replace"] = after }) }, default);
+        await Edit("old", "different preset", WorkspaceIds.New());
+        Assert.IsFalse(reader.Read(out _));
+        await Edit("old", "first change", preset);
+        Assert.IsTrue(reader.Read(out var change));
+        var value = flow.Project!(change);
+        Assert.AreEqual(url, AssetUrlValue.Read(value!["url"]));
+        Assert.AreEqual("minirp://hooks/test.agent_watch/changed", SkillUrlValue.Read(value["source"], "hook"));
+        using var newReader = flow.Topic.Open("shared", () => { }, flow.Authorize, flow.Matches);
+        Assert.IsFalse(newReader.Read(out _));
+        await Edit("first change", "new value", preset);
+        runtime.SetEnabled(owner.Id, false, scope);
+        Assert.ThrowsExactly<InvalidOperationException>(() => newReader.Read(out _));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => assets.WatchFlow(url));
     }
 }

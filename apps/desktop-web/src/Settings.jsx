@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { parseURL } from "../../../sdk/javascript/index.js";
 import { languageName, locales } from "./i18n.js";
 import { send } from "./api.js";
 import { Confirm, DisclosureChevron, Icon, IconButton, Modal, SaveBar, Select, Surface } from "./ui.jsx";
@@ -48,13 +49,11 @@ function Language({ preferences, change, t }) {
   </div>;
 }
 
-function providerUrlError(value) {
-  if (!value.trim()) return "required_field";
+function parseProviderUrl(text) {
   try {
-    const parsed = new URL(value);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") return "";
-  } catch { /* The field renders the localized message. */ }
-  return "invalid_url";
+    const url = parseURL(text.trim(), "web");
+    return url.href.includes("#") ? null : url;
+  } catch { return null; }
 }
 
 function ProviderEditor({ value, change, templates, t, submit, remove, saving, cancel }) {
@@ -66,7 +65,8 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
   const [urlError, setUrlError] = useState("");
   const urlField = useRef(null);
   const urlErrorId = useId();
-  const urlMessage = providerUrlError(value.url);
+  const endpoint = parseProviderUrl(value.urlText);
+  const urlMessage = endpoint ? "" : value.urlText.trim() ? "invalid_url" : "required_field";
   const catalogRequest = useRef(null);
   useEffect(() => () => catalogRequest.current?.abort(), []);
   const patch = (key, field) => change((current) => ({ ...current, [key]: field }));
@@ -74,6 +74,10 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
     setUrlError(urlMessage);
     if (urlMessage) urlField.current.focus();
     return !urlMessage;
+  }
+  function submittedProvider() {
+    const { urlText, ...provider } = value;
+    return { ...provider, url: endpoint };
   }
   async function fetchModels() {
     if (!verifyUrl()) return;
@@ -83,10 +87,10 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
     setFailure("");
     setFetching(true);
     try {
-      const { items = [] } = await send("models", { provider: value }, controller.signal);
+      const { items = [] } = await send("models", { provider: submittedProvider() }, controller.signal);
       if (controller.signal.aborted) return;
       change((current) => {
-        if (current?.id !== value.id || current.url !== value.url || current.protocol !== value.protocol || current.key !== value.key)
+        if (current?.id !== value.id || current.urlText !== value.urlText || current.protocol !== value.protocol || current.key !== value.key)
           return current;
         const options = current.model_options || empty;
         const modelOptions = Object.fromEntries(items.filter((item) => item.id).map((item) => {
@@ -103,14 +107,14 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
       if (!controller.signal.aborted) setFetching(false);
     }
   }
-  return <form id={form} className="settings-form" noValidate onSubmit={(event) => { event.preventDefault(); if (verifyUrl()) submit(); }}>
+  return <form id={form} className="settings-form" noValidate onSubmit={(event) => { event.preventDefault(); if (verifyUrl()) submit(submittedProvider()); }}>
     <fieldset className="settings-fields stack" disabled={saving || fetching}>
       {templates.length > 0 && <label>{t("provider_type")}
         <Select value="" onChange={(event) => {
           const template = templates[event.target.value];
           if (template) change((current) => ({
-            ...current, name: template.name, protocol: template.protocol, url: template.url,
-            key: current.url === template.url ? current.key : "",
+            ...current, name: template.name, protocol: template.protocol, urlText: template.url?.href ?? "",
+            key: parseProviderUrl(current.urlText)?.href === template.url?.href ? current.key : "",
           }));
         }}>
           <option value="">{t("custom_provider")}</option>
@@ -125,9 +129,9 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
           </Select>
         </label>
       </div>
-      <label>{t("base_url")}<input ref={urlField} dir="ltr" type="url" required value={value.url}
+      <label>{t("base_url")}<input ref={urlField} dir="ltr" type="url" required value={value.urlText}
         aria-invalid={Boolean(urlError && urlMessage)} aria-describedby={urlError && urlMessage ? urlErrorId : undefined}
-        onChange={(event) => patch("url", event.target.value)} />
+        onChange={(event) => patch("urlText", event.target.value)} />
         {urlError && urlMessage && <span className="setting-error" id={urlErrorId} role="alert">{t(urlMessage)}</span>}</label>
       <label>{t("api_key")}<span className="inline-input credential-input">
         <input dir="ltr" type={showKey ? "text" : "password"} value={value.key ?? ""} placeholder={value.key === undefined && value.key_configured ? t("api_key_saved") : undefined}
@@ -140,7 +144,7 @@ function ProviderEditor({ value, change, templates, t, submit, remove, saving, c
     </fieldset>
     <Disclosure label={t("manage_models")}>
       <div className="stack">
-        <button type="button" className="tonal" disabled={fetching || saving || !value.url} onClick={fetchModels}>
+        <button type="button" className="tonal" disabled={fetching || saving || !value.urlText} onClick={fetchModels}>
           <Icon name="download" />{t(fetching ? "running" : "fetch_models")}
         </button>
         {failure && <p className="setting-error" role="alert">{failure}</p>}
@@ -290,8 +294,8 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
 
   function beginProvider(provider) {
     setDraftProvider(provider
-      ? { ...provider, models: provider.models || [] }
-      : { id: crypto.randomUUID(), name: "", url: "", key: "", protocol: "openai", models: [] });
+      ? { ...provider, urlText: provider.url?.href ?? "", models: provider.models || [] }
+      : { id: crypto.randomUUID(), name: "", urlText: "", key: "", protocol: "openai", models: [] });
     forward({ kind: "provider", key: provider?.id || "new-provider" });
   }
 
@@ -350,7 +354,7 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       {kind === "providers" && <>
         {providers.length > 0 ? <div className="setting-group">
           {providers.map((provider) => <SettingsLink key={provider.id} icon="cloud" label={provider.name || t("custom_provider")}
-            detail={provider.url} route={provider.id}
+            detail={provider.url?.href} route={provider.id}
             onClick={() => beginProvider(provider)} />)}
         </div> : <p className="settings-caption">{t("no_provider_configured")}</p>}
         <div className="settings-save"><button type="button" className="tonal" data-route="new-provider" onClick={() => beginProvider(null)}>
@@ -359,11 +363,11 @@ export function Settings({ settings, workspace, preferences, setPreferences, upd
       </>}
       {kind === "provider" && <ProviderEditor key={draftProvider.id} value={draftProvider} change={updateProvider}
         {...{ t, templates, saving }} cancel={back}
-        submit={() => persist({
-          ...settings, providers: existing ? providers.map((item) => item.id === draftProvider.id ? draftProvider : item) : [...providers, draftProvider],
+        submit={(provider) => persist({
+          ...settings, providers: existing ? providers.map((item) => item.id === provider.id ? provider : item) : [...providers, provider],
         })}
         remove={existing ? () => setConfirm({
-          title: t("delete_named", draftProvider.name || draftProvider.url), danger: true,
+          title: t("delete_named", draftProvider.name || draftProvider.urlText), danger: true,
           submit: async () => {
             await update({ ...settings, providers: providers.filter((item) => item.id !== draftProvider.id),
               agents: withoutProvider(agents, draftProvider.id) });

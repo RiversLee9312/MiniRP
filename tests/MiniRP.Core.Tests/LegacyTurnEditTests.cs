@@ -17,7 +17,7 @@ public sealed class LegacyTurnEditTests
 
     private static AgentSession Open(string path, string role = "preset") =>
         TestAgentSession.Open(role, path, new ModelClient(new HostPort(_ => throw new AssertFailedException()),
-            () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture")), _ => { });
+            () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture")), _ => { });
 
     [TestMethod]
     [DataRow("{")]

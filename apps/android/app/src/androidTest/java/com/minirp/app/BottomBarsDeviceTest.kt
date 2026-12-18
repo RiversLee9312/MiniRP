@@ -369,7 +369,7 @@ class BottomBarsDeviceTest {
     @Test
     fun editorSheetsAndLoadingActionsRemainReachable() {
         var screen by mutableIntStateOf(0)
-        val provider = ProviderConfig(id = "fixture", name = "QA provider", url = "https://fixture.invalid/v1")
+        val provider = ProviderConfig(id = "fixture", name = "QA provider", url = providerUrl("https://fixture.invalid/v1"))
         compose.runOnIdle { compose.activity.configureMiniRPWindow() }
         compose.setContent {
             MiniRPTheme(darkTheme = true) {

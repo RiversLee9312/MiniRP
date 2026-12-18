@@ -1,21 +1,21 @@
-import type { ActionURL, AssetURL, AsyncIterable, CodeModeApi, MiniRPApi } from "./index.js";
+import type { ActionURL, AssetURL, CodeModeApi, HookField, MiniRPApi } from "./index.js";
+import { parseURL } from "./index.js";
 
 declare const api: CodeModeApi;
 declare const plugin: MiniRPApi;
 declare const service: ActionURL;
-const workers = await api.Skills.open("subagents");
-const { run } = await workers.subagentSpawn({ template: "minirp://assets/minirp.base/agent-plugin", name: "Test", message: "Check the draft." });
-for await (const updates of api.Hooks.stateFlow(workers.runUpdates)) {
-    const update = updates.find(item => item.run === run);
-    if (!update) continue;
+const workers = await api.Skills.open("Subagents");
+const { run } = await workers.subagentSpawn({ template: parseURL("minirp://assets/minirp.base/agent-plugin", "asset"), name: "Test", message: "Check the draft." });
+for await (const update of workers.watchRun({run})) {
     const text: string = update.result;
-    if (update.status !== "running" && update.status !== "message") break;
+    if (update.status !== "running") break;
 }
-const room = await api.Storage.getLibrary("chats", { chat: "current", before: 4, limit: 2 });
+const room = await api.Storage.getLibrary("chats", { view: "history", current: true, before: 4, limit: 2 });
 const notes = await api.Storage.getLibrary("memory");
-const db = await api.Library.openDB(notes);
-await db.get("notes", "saved");
-await db.close();
+{
+    await using view = await api.Library.read(notes);
+    await view.get("notes", "saved");
+}
 await api.Ripgrep.search({ asset: room, pattern: "departure" });
 await api.Harness.getExecution(api.Harness.callerExecution);
 const root = await api.Storage.getContainer("session");
@@ -25,7 +25,7 @@ const preview = await api.OpenUI.preview({ id: "clock", screenshot: true });
 if (preview.assetUrl) await (await api.Assets.open(preview.assetUrl)).close();
 // @ts-expect-error a preview must select a card
 await api.OpenUI.preview({ screenshot: true });
-const info = await api.Skills.inspect("assets");
+const info = await api.Skills.inspect("Assets");
 info.displayName.toUpperCase();
 // @ts-expect-error the activation and inspect projections use the same camelCase name
 info.display_name;
@@ -48,10 +48,12 @@ const reader = await api.Assets.open(file);
 for await (const bytes of reader.body) await api.Text.decode(bytes);
 await reader.close();
 await api.ContainerFS.close(file);
-const client = api.Actions.stub<{ readonly tick: AsyncIterable<number> }>(service);
-await api.Hooks.watch(client.tick);
+const client = api.Actions.stub<{ readonly tick: HookField<number> }>(service);
+const subscription = await api.Communications.subscribeFlow({ flow: api.Hooks.stateFlow(client.tick) });
+await (await api.Skills.open("Communications")).unsubscribeFlow({ id: subscription.id });
+// @ts-expect-error The Hook field must first be projected as a Flow.
+api.Communications.subscribeFlow({ flow: client.tick });
 await api.Hooks.stateFlow(client.tick).current();
-await api.Hooks.unwatch(client.tick);
 for (const skill of await api.Skills.list()) if (skill.active) {
     const member = (await api.Skills.inspect(skill.url)).actions.search;
     member?.argTypes;
@@ -69,5 +71,7 @@ plugin.Storage.getLibrary("memory");
 api.Storage.getLibrary("world", { chat: "another" });
 // @ts-expect-error Agent code cannot publish to the plugin's Hook source.
 api.Hooks.source(service);
-// @ts-expect-error Asset streams are standard async iterables, not Skill fields.
-api.Hooks.watch(reader.body);
+// @ts-expect-error Hook subscriptions use Communications.subscribeFlow.
+api.Hooks.watch(client.tick);
+// @ts-expect-error Asset streams are standard async iterables, not Hook fields.
+api.Hooks.stateFlow(reader.body);

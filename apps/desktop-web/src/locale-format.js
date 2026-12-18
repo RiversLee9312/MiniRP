@@ -35,3 +35,8 @@ export function formatMessage(message, locale, values) {
     return numberFormatters.get(locale).format(value);
   });
 }
+
+export function isolateBranchName(name, locale) {
+  return /^(ar|fa|he|ur)(-|$)/i.test(locale) || /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u.test(name)
+    ? `\u2068${name}\u2069` : name;
+}

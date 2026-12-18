@@ -33,13 +33,18 @@ internal static class PresetLibrary
                     ?? throw new InvalidDataException("Expected a preset document.");
                 if (legacy.ContainsKey("id") && legacy.GetString("id") != id)
                     throw new InvalidDataException("The preset identifier does not match the file.");
+                NormalizeUrls(legacy);
                 Create(path, legacy);
                 return legacy;
             }
-            using var db = new LibraryDb(path, writable: false);
-            db.Begin([Store], "readonly");
-            var config = ReadRoot(db);
-            db.Commit();
+            JsonObject config;
+            using (var db = new LibraryDb(path, writable: false))
+            {
+                db.Begin([Store], "readonly");
+                config = ReadRoot(db);
+                db.Commit();
+            }
+            if (NormalizeUrls(config)) Publish(path, config, replace: true, backup: path + ".before-url-objects");
             return config;
         }
     }
@@ -51,7 +56,7 @@ internal static class PresetLibrary
 
     // Android's platform SQLite and the embedded SQLite engine have separate
     // connection pools. Publish a closed, verified file to readers of either.
-    private static void Publish(string path, JsonObject config, bool replace)
+    private static void Publish(string path, JsonObject config, bool replace, string? backup = null)
     {
         var temporary = path + "." + WorkspaceIds.New() + ".tmp";
         try
@@ -84,7 +89,8 @@ internal static class PresetLibrary
                     throw new InvalidDataException("Preset Library verification failed.");
                 verify.Commit();
             }
-            File.Move(temporary, path, overwrite: replace);
+            if (backup is not null && !File.Exists(backup)) File.Replace(temporary, path, backup);
+            else File.Move(temporary, path, overwrite: replace);
         }
         finally { File.Delete(temporary); }
     }
@@ -93,7 +99,38 @@ internal static class PresetLibrary
     {
         var path = Location(root, id);
         PrincipalGroup.FromPreset(id, config);
+        NormalizeUrls(config);
         lock (Gate(path)) Publish(path, config, replace: File.Exists(path));
+    }
+
+    internal static string AssetReference(JsonObject fields, string key, string fallback = "") =>
+        fields[key] is { } value ? AssetUrlValue.Read(value) : fallback;
+
+    internal static bool NormalizeUrls(JsonObject config)
+    {
+        var changed = false;
+        void Normalize(JsonObject fields, string key)
+        {
+            if (fields[key] is JsonValue value && value.TryGetValue<string>(out var href))
+            {
+                fields[key] = AssetUrlValue.Write(AssetUrlValue.RequireHref(href));
+                changed = true;
+            }
+            else if (fields[key] is { } address) _ = AssetUrlValue.Read(address);
+        }
+        try
+        {
+            var roles = config.GetObject("agentTemplates");
+            foreach (var (role, _) in roles.ToArray()) Normalize(roles, role);
+            foreach (var template in config.GetObject("agentTemplateAssets").Select(entry => entry.Value).OfType<JsonObject>())
+                Normalize(template, "url");
+            var appearance = config.GetObject("appearance");
+            if (appearance["background_url"] is JsonValue background && background.TryGetValue<string>(out var text) && text.Length == 0)
+                changed |= appearance.Remove("background_url");
+            else Normalize(appearance, "background_url");
+        }
+        catch (ArgumentException error) { throw new InvalidDataException("The preset has an invalid Asset reference.", error); }
+        return changed;
     }
 
     internal static void Trash(string root, string id, string target)
@@ -104,6 +141,8 @@ internal static class PresetLibrary
             var legacy = Path.ChangeExtension(path, ".json");
             if (File.Exists(legacy)) File.Move(legacy, Path.Combine(target, "preset.json"));
             if (File.Exists(path)) File.Move(path, Path.Combine(target, "preset.library"));
+            if (File.Exists(path + ".before-url-objects"))
+                File.Move(path + ".before-url-objects", Path.Combine(target, "preset.library.before-url-objects"));
         }
     }
 }

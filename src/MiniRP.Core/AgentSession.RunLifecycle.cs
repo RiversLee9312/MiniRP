@@ -85,20 +85,20 @@ public sealed partial class AgentSession
                 var run = ActiveRun = new AgentRun(this, RequestedRunId, SelectInput);
                 void WakeOnHook(string preset, string url)
                 {
-                    if (HookPreset() == preset && Db.Get(AgentRun.ExternalPrefix + url) is not null) Inbox?.SignalInput();
+                    if (HookPreset() == preset && AgentHookJournal.HasFlowSource(Db, preset, url)) Inbox?.SignalInput();
                 }
                 if (HookBus is not null) HookBus.AgentHookPublished += WakeOnHook;
-                var status = "failed";
+                var status = AgentRun.TerminalStatus.Failed;
                 try
                 {
                     using var executionScope = run.Execution.Enter(ct);
                     model.Port.RunStateChanged?.Invoke(run, "running");
                     var result = published ?? await RunTurnCore(system, message, taskSkills, ct, submitted, historyInput,
                             historySubmission, reference, checkpointBranch, finishAfterTool, taskSkillsOnly, inputId, interaction);
-                    status = "completed";
+                    status = AgentRun.TerminalStatus.Completed;
                     return result;
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { status = "interrupted"; throw; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { status = AgentRun.TerminalStatus.Interrupted; throw; }
                 finally
                 {
                     if (HookBus is not null) HookBus.AgentHookPublished -= WakeOnHook;
@@ -107,7 +107,7 @@ public sealed partial class AgentSession
                     {
                         ActiveRun = null;
                         try { if (ownsInbox) CompleteInbox(); }
-                        finally { model.Port.RunStateChanged?.Invoke(run, status); }
+                        finally { model.Port.RunStateChanged?.Invoke(run, AgentRun.StatusName(status)); }
                     }
                 }
             });

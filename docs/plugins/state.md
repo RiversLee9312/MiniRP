@@ -9,11 +9,8 @@ const volume = await api.Storage.getContainer("plugin")
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.Library.openDB(asset)
-    try {
-        const flag = await db.get("settings", "flag")
-        return flag
-    } finally { await db.close() }
+    await using db = await api.Library.read(asset)
+    return await db.get("settings", "flag")
 } finally { await api.ContainerFS.close(asset) }
 ```
 
@@ -25,30 +22,25 @@ try {
 
 | API | 参数与结果 |
 | --- | --- |
-| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
-| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
-| `stateEntries[].onChange` | 保存新值后，向本包 Hook 发送 `{name:"state.changed",key,scope,value,previous,revision}`。写入相同值沿用原修订。 |
-| `skills[].stateEntries` | 通过授权 Skill 的只读 Library 读取状态，用插件业务操作修改。 `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
+| `await db.get("state", key)` | `{key,value,revision}` |
+| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `stateEntries[].onChange` | 保存新值后，向本包回调发送 `{name:"state.changed",key,scope,value,previous,revision}`。写入相同值沿用原修订。 |
+| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
 | `skills[].cards` | 允许指定角色引用本插件声明的卡片。卡片绑定的状态通过当前作用域读取。 |
 
-声明了 `onChange` 的条目会在写入 SQLite 前为通知预留队列位置。队列满时，`tx.done` 返回错误，值和修订号保留。调用方可稍后用当前修订号重试。
+声明了 `onChange` 的条目会在写入 SQLite 前为通知预留队列位置。队列满时，`finish()` 返回错误，值和修订号保留。调用方可稍后用当前修订号重试。
 
-下例要求清单已在 `room` 作用域声明 `station`。插件通过 `getLibrary("state", scope)` 获得可写句柄，依次关闭数据库与句柄。并发更新发生修订冲突时，重新读取最新值，合并后再写入。
+下例要求清单已在 `room` 作用域声明 `station`。插件通过 `getLibrary("state", scope)` 取得 AssetURL，把它交给 `await using` 管理的写入作用域。并发更新发生修订冲突时，重新读取最新值，合并后再写入。
 
 ```js
 const url = await api.Storage.getLibrary("state", "room")
-try {
-    const db = await api.Library.openDB(url)
-    try {
-        const tx = db.transaction("state", "readwrite")
-        const {revision} = await tx.store.get("station")
-        await tx.store.put({revision, value: {line: "Ready"}}, "station")
-        await tx.done
-    } finally { await db.close() }
-} finally { await api.ContainerFS.close(url) }
+await using edit = await api.Library.transform(url)
+const {revision} = await edit.get("state", "station")
+await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+await edit.finish()
 ```
 
-Agent 读取已激活 Skill 的状态时，先取得 `const info = await api.Skills.inspect(skillId)`，确认存在 `info.stateLibrary`，再用 `api.Library.openDB` 打开。用 `const row = await db.get("state", "station")` 读取，订阅时传 `await api.Hooks.watch({key:row.db_key})`。收到变更后重新打开视图并读取，结束观察后调用 `api.Hooks.unwatch`。状态视图只读，修改操作走导出该状态的业务 Skill。
+Agent 用 `api.Skills.inspect(skillUrl)` 取得 `stateLibrary`，再用 `await using db = await api.Library.read(info.stateLibrary)` 读取 `state`。数据修改走业务 Action。需要通知时可订阅提供方从标准 Hook 导出的 Flow，收到事件后重新读取。
 
 完整字段、示例程序、订阅行为及事件防重见 [插件联动指南](automation.md)。
 

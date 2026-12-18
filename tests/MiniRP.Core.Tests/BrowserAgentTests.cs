@@ -56,27 +56,28 @@ public sealed class BrowserAgentTests
                 {
                     ["id"] = request.GetString("id"),
                     ["result"] = capture
-                    ? new JsonObject { ["title"] = "Page", ["url"] = "https://example.com", ["content"] = content }
+                    ? new JsonObject { ["title"] = "Page", ["url"] = WebUrl.Parse("https://example.com")!.ToJson(), ["content"] = content }
                     : new JsonObject { ["snapshot"] = "page" }
                 });
                 return;
             }
             var (name, args) = round++ switch
             {
-                0 => ("browserNavigate", new JsonObject { ["url"] = "https://example.com" }),
+                0 => ("browserNavigate", new JsonObject { ["url"] = WebUrl.Parse("https://example.com")!.ToJson() }),
                 1 => ("capturePage", new JsonObject()),
-                2 => ("exec", new JsonObject { ["code"] = "const u=await api.Storage.getLibrary('memory'); const d=await api.Library.openDB(u); const t=d.transaction('notes','readwrite'); const x=await t.store.get('page/markdown'); x.content=x.content.replace('Navigation\\n',''); await t.store.put(x,'page/markdown'); await t.done; await d.close();" }),
+                2 => ("exec", new JsonObject { ["code"] = "const u=await api.Storage.getLibrary('memory'); await using d=await api.Library.transform(u); const x=await d.get('notes','page/markdown'); x.content=x.content.replace('Navigation\\n',''); await d.put('notes',x,'page/markdown'); await d.finish();" }),
                 _ => ("finishFetch", new JsonObject { ["contentKey"] = "page/markdown", ["summary"] = "Summary", ["complete"] = true })
             };
             var call = ExtensionTestFixtures.CodeCall(name, args, JsonValues.ParseObject(request.GetString("body")));
             var message = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["tool_calls"] = new JsonArray(call) } }) };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(message) + "\n\n", ["done"] = true });
         });
-        var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", "http://fixture.invalid", "test", "model"));
+        var model = new ModelClient(port, () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "test", "model"));
         var root = Path.Combine(Path.GetTempPath(), "minirp-fetch-" + Guid.NewGuid().ToString("N"));
         var fetch = new BrowserAgent(port, job => TestAgentSession.Open("fetch",
             Path.Combine(root, "fetch", job + ".sqlite"), model, _ => { }));
         var page = await fetch.Fetch("https://example.com", CancellationToken.None);
+        Assert.AreEqual("https://example.com/", SkillUrlValue.Read(page["url"], "web"));
         Assert.AreEqual(170003, page.GetString("content").Length);
         Assert.IsTrue(page.GetString("content").EndsWith("END", StringComparison.Ordinal));
         Assert.AreEqual("Summary", page.GetString("summary"));

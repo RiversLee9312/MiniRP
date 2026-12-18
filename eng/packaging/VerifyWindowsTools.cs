@@ -42,9 +42,21 @@ try
     {
         ["run"] = run, ["tool"] = "ffprobe", ["seconds"] = 15,
         ["args"] = new JsonArray("-v", "error", "-show_streams", "-of", "json", url),
-        ["files"] = new JsonArray(new JsonObject { ["url"] = url, ["name"] = "input" })
+        ["files"] = new JsonArray(new JsonObject
+        {
+            ["url"] = new JsonObject { ["type"] = "asset", ["href"] = url }, ["name"] = "input"
+        })
     };
-    var response = await (Task<JsonObject>)commands.GetMethod("Handle", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(instance, [probe, CancellationToken.None])!;
+    var handle = commands.GetMethod("Handle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var invalid = (JsonObject)probe.DeepClone();
+    invalid["files"]![0]!["url"] = url;
+    try
+    {
+        await (Task<JsonObject>)handle.Invoke(instance, [invalid, CancellationToken.None])!;
+        throw new InvalidOperationException("FFprobe accepted a raw Asset URL.");
+    }
+    catch (IOException error) when (error.Message.Contains("typed Asset URL", StringComparison.Ordinal)) { }
+    var response = await (Task<JsonObject>)handle.Invoke(instance, [probe, CancellationToken.None])!;
     if (response["exit_code"]!.GetValue<int>() != 0 ||
         JsonNode.Parse(File.ReadAllText(Path.Combine(directory.FullName, "stdout")))?["streams"]?.AsArray().Count != 2)
         throw new IOException($"FFprobe asset command failed: {response}");

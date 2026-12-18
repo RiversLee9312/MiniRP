@@ -15,7 +15,7 @@ internal sealed partial class PluginRuntime
     private static readonly Lazy<PluginPackage> Base = new(() =>
     {
         using var source = typeof(PluginRuntime).Assembly.GetManifestResourceStream("MiniRP.BasePlugin.manifest.library")!;
-        var manifest = PluginPackage.ReadManifest(source, source.Length);
+        var manifest = PluginManifestEncoding.Decode(PluginPackage.ReadManifest(source, source.Length));
         PluginSkillExports.Validate(manifest);
         ValidateStateDeclarations(manifest, signed: true);
         ValidateToolPresentations(manifest, signed: true);
@@ -29,12 +29,11 @@ internal sealed partial class PluginRuntime
         };
         foreach (var skill in manifest.GetArray("skills"))
         {
-            var id = skill.GetString("name");
-            if (skill.GetString("service") != $"minirp://actions/minirp.base/{id}" ||
-                skill.GetString("documentation") != $"minirp://assets/minirp.base/guide-{id}" ||
+            var (_, service) = PluginRpc.Parse(skill.GetString("service"));
+            if (skill.GetString("documentation") != $"minirp://assets/minirp.base/guide-{service}" ||
                 skill.GetObject("access").ContainsKey("plugins"))
                 throw new InvalidDataException("Invalid built-in Agent service binding.");
-            resources.Add($"skills/{id}.library", $"MiniRP.BasePlugin.skills.{id}.library");
+            resources.Add($"skills/{service}.library", $"MiniRP.BasePlugin.skills.{service}.library");
         }
         foreach (var url in manifest.GetArray("agentTemplates"))
         {
@@ -49,10 +48,10 @@ internal sealed partial class PluginRuntime
     });
 
     private sealed record BaseGuide(string Context, string Instructions, Dictionary<string, JsonObject> Methods,
-        JsonObject[] HookReferences);
+        JsonObject[] HookReferences, Dictionary<string, JsonObject> References);
 
-    // The packaged reference is the only source for method signatures and documentation.
-    // Sessions project it to the methods available in the current role and turn.
+    // The guide supplies usage and descriptions. Registered native Actions share
+    // the same validation and signature in both guest environments.
     private static readonly Lazy<Dictionary<string, BaseGuide>> BaseGuides = new(() =>
     {
         var package = Base.Value;
@@ -74,13 +73,16 @@ internal sealed partial class PluginRuntime
             var methods = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var (method, endpoint) in binding.Methods)
             {
-                if (method.Length > 64) throw new InvalidDataException("Plugin tool name is too long.");
+                if (!SkillNaming.Member(method)) throw new InvalidDataException("Invalid built-in Action name.");
+                JsonObject? native = null;
                 if (endpoint.GetString("hostAction") is { Length: > 0 } operation)
                 {
-                    RequireHostSkill(package, operation, id);
-                    if (!HarnessActions.TryGetValue(operation, out var sourceSkill) || sourceSkill != id ||
-                        ResolveHostOperation(operation).Method != method || endpoint is not JsonObject { Count: 1 })
+                    RequireHostSkill(package, operation, binding.Service);
+                    var route = ResolveHostOperation(operation);
+                    if (!HarnessActions.TryGetValue(operation, out var sourceSkill) || sourceSkill != binding.Service ||
+                        route.Method != method || endpoint is not JsonObject { Count: 1 })
                         throw new InvalidDataException("Invalid native Skill binding.");
+                    native = HostSkills!.Value.GetObject(route.Skill).GetObject("methods").GetObject(method);
                 }
                 else PluginActions.BindRequired(package.Manifest, endpoint.GetString("handler"));
                 if (library.Get("methods", method) is not JsonObject doc || doc.GetString("name") != method ||
@@ -89,6 +91,9 @@ internal sealed partial class PluginRuntime
                 if (endpoint.GetString("hostAction").Length == 0 && (doc["parameters"] is not JsonObject ||
                     doc["returns"] is not JsonObject result || result.GetString("type") != "object"))
                     throw new InvalidDataException($"Incomplete built-in service contract for {id}.{method}.");
+                if (native is not null)
+                    foreach (var field in new[] { "parameters", "returns", "signature", "kind" })
+                        doc[field] = native[field]?.DeepClone();
                 methods.Add(method, doc);
             }
             if (root.GetString("context") == "development")
@@ -100,8 +105,16 @@ internal sealed partial class PluginRuntime
                     hook.GetString("name") == row.GetString("key") ? hook.DeepClone().AsObject() :
                     throw new InvalidDataException($"Invalid built-in Skill Hook reference for {id}."))
                 .ToArray();
+            var references = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+            if (id == "Subagents")
+                foreach (var definition in SubagentRunSkill.DescribeActions())
+                {
+                    var member = definition.GetObject("function").GetString("name");
+                    references.Add(member, library.Get("methods", member) as JsonObject ??
+                        throw new InvalidDataException($"Missing built-in Skill method reference for {id}.{member}."));
+                }
             library.Commit();
-            guides.Add(id, new(root.GetString("context"), root.GetString("instructions"), methods, hooks));
+            guides.Add(binding.Service, new(root.GetString("context"), root.GetString("instructions"), methods, hooks, references));
         }
         return guides;
     });
@@ -131,7 +144,7 @@ internal sealed partial class PluginRuntime
                 try
                 {
                     using var stream = File.OpenRead(path);
-                    var package = ReadPackage(stream, path, allowLegacy: true);
+                    var package = ReadPackage(stream, path);
                     if (Path.GetFileNameWithoutExtension(path) == package.Id && package.PackageName != Base.Value.PackageName)
                         installed.Add(package with { Enabled = owner.ReadEnabled(package) });
                 }
@@ -173,10 +186,10 @@ internal sealed partial class PluginRuntime
             Replace(installed.ToArray());
         }
 
-        public PluginPackage ReadPackage(Stream source, string path = "", bool allowLegacy = false, CancellationToken ct = default)
+        public PluginPackage ReadPackage(Stream source, string path = "", CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            return PluginPackage.Read(source, path, allowLegacy, PlatformVerifier(ct));
+            return PluginPackage.Read(source, path, PlatformVerifier(ct));
         }
 
         private PluginPackage.ArchiveIdentity? ReadIdentity(string path)
@@ -230,6 +243,7 @@ internal sealed partial class PluginRuntime
                     throw new InvalidOperationException("An installed package can only be updated by its verified signer.");
                 var target = Path.Combine(owner.root, package.Id + ".plugin");
                 var isNew = !File.Exists(target);
+                var preserveLegacy = false;
                 foreach (var (path, identity) in disabled)
                     if (File.Exists(path) && (path == target || identity.PackageName == package.PackageName || identity.Id == package.Id))
                         RequireSameIdentity(path, identity);
@@ -248,7 +262,16 @@ internal sealed partial class PluginRuntime
                     if (isNew && (initialScope is not null || package.PresetId.Length > 0))
                         owner.SaveScope(package, initialScope ?? PluginScope.Include(package.PresetId));
                     if (isNew) File.Move(temp, target);
-                    else File.Replace(temp, target, destinationBackupFileName: null);
+                    else
+                    {
+                        string? backup = null;
+                        if (preserveLegacy)
+                        {
+                            var directory = Directory.CreateDirectory(Path.Combine(owner.root, "upgrade-backups"));
+                            backup = Path.Combine(directory.FullName, package.Id + "." + WorkspaceIds.New() + ".plugin");
+                        }
+                        File.Replace(temp, target, backup);
+                    }
                 }
                 finally { File.Delete(temp); }
                 package = package with { ArchivePath = target };
@@ -262,6 +285,7 @@ internal sealed partial class PluginRuntime
                     if (path != target || identity.Id != package.Id || identity.PackageName != package.PackageName ||
                         identity.Signer != package.Signer)
                         throw new InvalidOperationException("An installed package can only be updated by its verified signer.");
+                    preserveLegacy |= identity.Legacy;
                 }
             }
         }

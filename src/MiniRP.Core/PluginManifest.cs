@@ -52,8 +52,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
     internal JsonObject LocalizedManifest(string? locale) => Localization?.Project(Manifest, locale) ?? Manifest;
     internal string LocalizedName(string? locale) => Localization?.Text(Manifest, "name", locale) ?? Name;
     internal string StorageKey => Signed ? PackageName + "." + Signer : Id;
-    public bool UsesActions => PackageName != Id;
-    internal string Bind(string value) => UsesActions ? PluginActions.Bind(Manifest, value) : value;
+    internal string Bind(string value) => PluginActions.Bind(Manifest, value);
 
     private static Dictionary<string, int> ReadRoomLoadingProgress(JsonObject manifest)
     {
@@ -75,6 +74,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
 
     internal const string ManifestFile = "manifest.library";
     internal const int ManifestLimit = 2 * 1024 * 1024;
+    internal const int SkillContractVersion = 2;
 
     internal static JsonObject ReadManifest(Stream input, long length)
     {
@@ -100,10 +100,20 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             JsonNode.Parse(input) as JsonObject ?? throw new InvalidDataException("Expected a legacy plugin manifest.");
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
-        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer, entry.FullName == "manifest.json");
+        return new(id, PackageIdentifier(manifest.GetString("packageName")), signer,
+            entry.FullName == "manifest.json" || UsesLegacySkillContract(manifest));
     }
 
-    public static PluginPackage Read(Stream stream, string archivePath = "", bool allowLegacy = false,
+    private static bool UsesLegacySkillContract(JsonObject manifest) =>
+        manifest.GetInt32("skillContractVersion") < SkillContractVersion ||
+        manifest.GetObject("actions").ContainsKey("events") ||
+        Settings(manifest.GetArray("settings")).Any(setting =>
+            setting["icon"] is JsonValue || setting["assetUrl"] is JsonValue || setting["url"] is JsonValue) ||
+        manifest.GetArray("skills").Any(skill =>
+            skill.GetString("name") is { Length: > 0 and <= 48 } name && char.IsAsciiLetterLower(name[0]) &&
+            name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_'));
+
+    public static PluginPackage Read(Stream stream, string archivePath = "",
         Func<byte[], byte[], string>? platformVerifier = null)
     {
         using var archive = OpenArchive(stream);
@@ -113,6 +123,12 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         var (certificate, hashes) = PluginSignature.Verify(archive, platformVerifier);
         JsonObject manifest;
         using (var input = entryFile.Open()) manifest = ReadManifest(input, entryFile.Length);
+        if (UsesLegacySkillContract(manifest))
+            throw new InvalidDataException("Legacy plugin disabled. Ask PresetAgent to upgrade the plugin to the standard Skill contract.");
+        if (manifest.GetInt32("skillContractVersion") != SkillContractVersion)
+            throw new InvalidDataException("This plugin requires a different Skill contract version.");
+        manifest = PluginManifestEncoding.Decode(manifest);
+        PluginSkillExports.ValidateDeclarations(manifest);
         var id = Identifier(manifest.GetString("id"));
         if (id is "base" or "licenses") throw new InvalidDataException("This plugin identifier is reserved.");
         var name = manifest.GetString("name").Trim();
@@ -145,7 +161,6 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         PluginRuntime.ValidateToolPresentations(manifest, signed);
 
         ValidateHooks(manifest, manifest.GetObject("hooks"), signed);
-        ValidateSkills(manifest);
         var skillDescriptions = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         foreach (var (path, methods) in SkillDocumentation.References(manifest))
         {
@@ -172,7 +187,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         ValidateAttachments(manifest, assets, signed);
         ValidateAccess(manifest);
         var pages = ReadSettings(archive, manifest, assets, signed);
-        if (signed && manifest.GetObject("routes").Count > 0) throw new InvalidDataException("Declare plugin endpoints in actions.handlers.");
+        if (signed && manifest.ContainsKey("routes")) throw new InvalidDataException("Declare plugin endpoints in a standard Skill.");
         foreach (var (route, handler) in manifest.GetObject("routes"))
         {
             Identifier(route);
@@ -201,21 +216,6 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         {
             archive.Dispose();
             throw;
-        }
-    }
-
-    private static void ValidateSkills(JsonObject manifest)
-    {
-        var skillIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var skill in manifest.GetArray("skills"))
-        {
-            var skillName = skill.GetString("name");
-            if (!skillIds.Add(PluginSkillExports.Symbol(skillName))) throw new InvalidDataException("Duplicate skill.");
-            if (skill is JsonObject skillObject && skillObject.ContainsKey("title") &&
-                skill.GetString("title").Trim().Length is 0 or > 120)
-                throw new InvalidDataException("Skill titles must be 1 to 120 characters.");
-            if (skill.GetString("description").Trim().Length is 0 or > 1024)
-                throw new InvalidDataException("Skill needs a description.");
         }
     }
 
@@ -296,7 +296,8 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
             if (kind == "link")
             {
                 var url = setting.GetString("url");
-                if (signed && PluginActions.Parse(url).Kind == "events" || !signed && !IsInteractionUrl(url))
+                if (signed) PluginActions.BindRequired(manifest, url);
+                else if (!IsLegacyInteractionUrl(url))
                     throw new InvalidDataException("Links must use a registered MiniRP Action.");
             }
         }
@@ -374,7 +375,7 @@ internal sealed record PluginPackage(string Id, string Name, string Source, Json
         return result;
     }
 
-    public static bool IsInteractionUrl(string value) => value.Length <= 4096 &&
+    private static bool IsLegacyInteractionUrl(string value) => value.Length <= 4096 &&
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && PluginUrls.IsScheme(uri.Scheme) && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0;
 
     public bool Has(string permission) => Manifest.GetArray("permissions").Any(value => JsonValues.GetText(value) == permission);

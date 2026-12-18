@@ -6,26 +6,63 @@ internal sealed partial class PluginRuntime
 {
     internal sealed record AssetWatchState(string Identity, string Source, string Revision, string Reason, long? Size);
 
-    private static string AssetChangeKey(string preset, PluginAsset asset, PluginActions.Address address) =>
-        $"_context/asset-changes/{preset}/{asset.Id}/{address.Id}";
+    internal FlowSession.Binding AgentAssetFlow(string href, string preset, Func<JsonObject> grant, bool library = false)
+    {
+        return BindAssetFlow(href, preset, () =>
+        {
+            var selected = grant();
+            return assets.ResolveAssetDeclaration(href,
+                assets.AssetPublisher(selected.GetString("package"), selected.GetString("signer"), preset), preset);
+        }, durable: true, library);
+    }
 
-    internal AssetWatchState WatchAgentAsset(string url, string publisher, string signer, string preset)
+    private FlowSession.Binding BindAssetFlow(string href, string preset, Func<(PluginPackage Owner, PluginAsset Asset)> resolve,
+        bool durable, bool library = false)
+    {
+        AssetUrlValue.RequireHref(href);
+        var (owner, asset) = resolve();
+        if (!asset.Listenable) throw new InvalidOperationException("This Asset does not declare a change event.");
+        if (library && !IsLibraryAsset(asset)) throw new ArgumentException("Expected a Library Asset.");
+        var hook = PluginActions.Parse(asset.ChangeEvent);
+        var origin = FlowOrigin.For(owner, hook) ?? throw new InvalidOperationException("The Asset change Hook is unavailable.");
+        void RequireAccess()
+        {
+            var (current, declaration) = resolve();
+            if (current.Generation != owner.Generation || declaration != asset)
+                throw new UnauthorizedAccessException("This Asset Flow is unavailable.");
+        }
+        return new(Topic(owner, preset, hook.Url), _ => RequireAccess(), mode =>
+        {
+            if (mode != "shared") throw new ArgumentException("Resource changes use SharedFlow.");
+            RequireAccess();
+        }, durable ? origin with { AssetHref = href, Library = library } : null, candidate => candidate?.Id == asset.Id,
+            library ? state => LibraryChange(href, state?.Revision) : state => AssetChange(state?.Value, state?.Revision));
+    }
+
+    internal static bool IsLibraryAsset(PluginAsset asset) =>
+        asset.MimeType is "application/vnd.sqlite3" or "application/x-sqlite3";
+
+    internal static JsonObject LibraryChange(string href, string? revision) => new()
+    {
+        ["url"] = AssetUrlValue.Write(href),
+        ["revision"] = revision ?? throw new InvalidDataException("The Library change has no revision."),
+        ["kind"] = "invalidate"
+    };
+
+    internal static JsonObject AssetChange(JsonNode? value, string? revision) => NativeSkillContract.OmitAbsent(new()
+    {
+        ["url"] = value?["url"] is JsonObject url ? url.DeepClone() : AssetUrlValue.Write(value.GetString("url")),
+        ["source"] = value?["source"] is JsonObject source ? source.DeepClone() : SkillUrlValue.Write(value.GetString("source"), "hook"),
+        ["revision"] = revision ?? throw new InvalidDataException("The Asset change has no revision."),
+        ["reason"] = value.GetString("reason"),
+        ["size"] = value?["size"]?.DeepClone()
+    });
+
+    internal bool CanObserveAgentAsset(string url, string publisher, string signer, string preset)
     {
         lock (PackageGate)
         {
-            var (owner, asset) = assets.ResolveAssetDeclaration(url, assets.AssetPublisher(publisher, signer, preset), preset);
-            if (!asset.Listenable) throw new InvalidOperationException("This Asset does not declare a change event.");
-            var address = PluginActions.Parse(asset.ChangeEvent);
-            var key = AssetChangeKey(preset, asset, address);
-            var path = SettingsPath(owner);
-            var update = new JsonObject();
-            if (File.Exists(path))
-            {
-                using var db = MemoryDb.ReadOnly(path);
-                update = JsonValues.ParseObject(db.Get(key) ?? "{}");
-            }
-            return new(owner.StorageKey + "/" + key, asset.ChangeEvent, update.GetString("revision"),
-                update.GetString("reason"), update["size"]?.GetValue<long>());
+            return assets.ResolveAssetDeclaration(url, assets.AssetPublisher(publisher, signer, preset), preset).Asset.Listenable;
         }
     }
 
@@ -45,28 +82,17 @@ internal sealed partial class PluginRuntime
         var preset = environment.GetString("preset");
         var url = AssetUrl(owner, asset.Id);
         var address = PluginActions.Parse(asset.ChangeEvent);
-        try
-        {
-            using var db = SettingsDb(owner);
-            db.Write(AssetChangeKey(preset, asset, address), JsonValues.Serialize(new JsonObject
-            {
-                ["revision"] = WorkspaceIds.New(), ["reason"] = reason, ["size"] = size
-            }), internalWrite: true);
-        }
-        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            Fault(owner.Id, "The Asset changed, but its notification for Agent sessions could not be saved.");
-        }
+        var revision = WorkspaceIds.New();
         var payload = new JsonObject
         {
-            ["name"] = "asset.changed", ["url"] = url, ["source"] = address.Url, ["sender"] = owner.PackageName,
-            ["reason"] = reason, ["assets"] = new JsonObject { ["asset"] = url }
+            ["name"] = "asset.changed", ["url"] = AssetUrlValue.Write(url), ["source"] = SkillUrlValue.Write(address.Url, "hook"),
+            ["sender"] = owner.PackageName, ["reason"] = reason, ["assets"] = new JsonObject { ["asset"] = AssetUrlValue.Write(url) }
         };
         if (size is { } length) payload["size"] = length;
         var context = new JsonObject { ["preset"] = preset, ["locale"] = environment.GetString("locale"),
             ["_asset_watch_depth"] = environment.GetInt32("_asset_watch_depth") + 1,
             ["_hook_depth"] = environment.GetInt32("_hook_depth") };
-        var count = PublishHook(owner, address, context, payload, asset);
+        var count = PublishHook(owner, address, context, payload, asset, revision);
         return count;
     }
 }

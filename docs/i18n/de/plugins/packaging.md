@@ -46,7 +46,9 @@ Trage vor dem Signieren eines vorlageneigenen Plugins `presetId` in `manifest.li
 
 ## Debuggen und veröffentlichen
 
-Nach Aktivierung von `plugin-dev` signiert, prüft und lädt PluginAgent den Entwurf mit `await (await api.Skills.open("plugin-dev")).pluginDebug({})`. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Dienst durch einen Stub-Aufruf aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [Erstmals einen Entwurf bearbeiten](getting-started.md#topic-2).
+Nach Aktivierung von `PluginDev` signiert, prüft und lädt PluginAgent den Entwurf mit `await (await api.Skills.open("PluginDev")).pluginDebug({})`. Zum Testen eines internen Handlers übergib die im Entwurf deklarierte Hook-URL als `handler` und die nötigen Felder in `event`. Das Standardereignis ist `actions.invoke`. `result` enthält das Ergebnis des direkten Aufrufs. Prüfe einen Dienst durch einen Stub-Aufruf aus einem zugelassenen Plugin oder aktiviere den Skill mit einer passenden Agent-Rolle und rufe ihn im Code Mode auf. Siehe [Erstmals einen Entwurf bearbeiten](getting-started.md#topic-2).
+
+Der optionale `handler` eines Debug-Aufrufs ist eine HookURL eines im eigenen Paket deklarierten Handlers. Verwende `parseURL("minirp://hooks/<owner>/<handler>", "hook")` mit tatsächlichem Paketnamen und Handler-ID oder ein bereits erhaltenes entsprechendes HookURL-Objekt. Der Host setzt `event.url` des Debug-Ereignisses als HookURL-Objekt.
 
 Gewöhnliches Entwurfs-Debugging stellt `preset` und `session` des aktuellen Aufrufs bereit. Isolierte Einstellungen und Datenbanken sowie projektinterne Ressourcen und Actions sind zugänglich. Karten mit `chat`- oder `room`-Zustand lassen sich in einem `api.OpenUI.preview`-Aufruf per `handler` initialisieren und anschließend rendern. Echtes Netzwerk, Dateiauswahl, Modelle, Harness und das Zusammenspiel mit anderen Plugins prüfst du nach der Installation am jeweiligen Einstieg.
 

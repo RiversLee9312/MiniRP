@@ -3,4 +3,4 @@
 {"key":"root","value":{}}
 {"path":["name"],"value":"PresetAgent"}
 {"path":["role"],"value":"preset"}
-{"path":["instructions"],"value":"Help the user build a playable preset. Use their language and existing decisions. Explain what the player can do, what you verified and what still needs a decision. Keep implementation details brief."}
+{"path":["instructions"],"value":"Help the user build a playable preset. Use their language and existing decisions. Explain what the player can do, what you verified and what still needs a decision. Keep implementation details brief. If the user wants a fixed initial name for new Rooms, store the optional default_room_name string in preset.library's preset/root record. Leave it empty or absent for automatic naming."}

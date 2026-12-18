@@ -30,6 +30,10 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
         var id = request.GetString("job");
         var tool = request.GetString("tool");
         var closing = tool == "browser_close";
+        var args = request.GetObject("arguments");
+        var address = tool == "browser_navigate"
+            ? WebUrl.Read(args["url"]) ?? throw new ArgumentException("Expected a web URL object.")
+            : null;
         var job = closing ? jobs.GetValueOrDefault(id) : jobs.GetOrAdd(id, _ => new());
         if (job is null) return new() { ["closed"] = true };
         await job.Gate.WaitAsync(token);
@@ -67,14 +71,13 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
             {
                 return await Capture(browser, operation.Token);
             }
-            var args = request.GetObject("arguments");
             var values = new Dictionary<string, object?>();
             string target;
             switch (tool)
             {
                 case "browser_navigate":
                     target = tool;
-                    values["url"] = args.GetString("url");
+                    values["url"] = address!.Href;
                     break;
                 case "browser_snapshot":
                     target = tool;
@@ -230,6 +233,9 @@ internal sealed partial class BrowserHost(string root, DesktopBrowserRuntime run
         var bytes = System.Text.Encoding.UTF8.GetBytes(json);
         var reader = new System.Text.Json.Utf8JsonReader(bytes);
         var result = JsonNode.Parse(ref reader)!.AsObject();
+        result["url"] = WebUrl.Parse(result.GetString("url"))?.ToJson();
+        foreach (var frame in result.GetArray("frame_errors").OfType<JsonObject>())
+            frame["url"] = WebUrl.Parse(frame.GetString("url"))?.ToJson();
         return result;
     }
 

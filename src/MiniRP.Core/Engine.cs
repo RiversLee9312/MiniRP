@@ -128,7 +128,7 @@ public sealed partial class Engine : IAsyncDisposable
                 pluginCommands.EmitPluginSettings();
             }, SubagentCompleted,
             lifetime.Token);
-        plugins.OpenSubagentRunUpdates = subagents.OpenRunUpdates;
+        plugins.SubagentRuns = subagents;
         Model = new(Port, () => Volatile.Read(ref routing).Default);
         Dispatch(new() { ["op"] = "plugins_start" });
         commands.RequestMaintenance();

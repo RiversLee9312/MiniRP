@@ -15,12 +15,8 @@ const volume = await api.Storage.getContainer("plugin")
 const file = await api.ContainerFS.getFile(volume, "settings.library")
 const asset = await api.ContainerFS.open(file, ["read"])
 try {
-    const db = await api.Library.openDB(asset)
-    try {
-        const tx = db.transaction("settings", "readonly")
-        const flag = await tx.store.get("flag")
-        await tx.done
-    } finally { await db.close() }
+    await using db = await api.Library.read(asset)
+    return await db.get("settings", "flag")
 } finally { await api.ContainerFS.close(asset) }
 ```
 
@@ -34,27 +30,20 @@ After an update using the same package identity and signing certificate, `api.St
 
 | API | Arguments and result |
 | --- | --- |
-| `db.transaction("state", "readonly").store.get(key)` | `{key,value,revision}` |
-| `const tx = db.transaction("state", "readwrite"); await tx.store.put({revision,value}, key); await tx.done` | `value: object` · ≤ 32,768 |
-| `stateEntries[].onChange` | After saving a new value, send `{name:"state.changed",key,scope,value,previous,revision}` to a Hook in this package. Writing the same value retains the revision. |
-| `skills[].stateEntries` | Read state through the authorized Skill’s read-only Library. Use plugin actions for changes. `api.Skills.inspect(skillUrl)` → `stateLibrary` → `state` → `db_key` → `api.Hooks.watch({key})`. |
+| `await db.get("state", key)` | `{key,value,revision}` |
+| `await edit.put("state", {revision,value}, key); await edit.finish()` | `value: object` · ≤ 32,768 |
+| `stateEntries[].onChange` | After saving a new value, send `{name:"state.changed",key,scope,value,previous,revision}` to a package-local callback. Writing the same value retains the revision. |
+| `skills[].stateEntries` | `await api.Skills.inspect(skillUrl)` → `stateLibrary` → `await api.Library.read(url)` → `state` |
 | `skills[].cards` | Allow specified roles to reference cards declared by this plugin. The state bound to a card is read from the current scope. |
 
-For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `tx.done` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
+For entries declaring `onChange`, the host reserves a notification queue slot before writing to SQLite. If the queue is full, `finish()` returns an error and leaves the value and revision intact. The caller can retry later with the current revision.
 
 ```js
-const container = await api.Storage.getContainer("plugin", "room")
-const file = await api.ContainerFS.getFile(container, "state.library")
-const url = await api.ContainerFS.open(file, ["read", "write"])
-try {
-    const db = await api.Library.openDB(url)
-    try {
-        const tx = db.transaction("state", "readwrite")
-        const {revision} = await tx.store.get("station")
-        await tx.store.put({revision, value: {line: "Ready"}}, "station")
-        await tx.done
-    } finally { await db.close() }
-} finally { await api.ContainerFS.close(url) }
+const url = await api.Storage.getLibrary("state", "room")
+await using edit = await api.Library.transform(url)
+const {revision} = await edit.get("state", "station")
+await edit.put("state", {revision, value: {line: "Ready"}}, "station")
+await edit.finish()
 ```
 
 See the [plugin integration guide](automation.md) for all fields, example programs, subscription behavior and event deduplication.

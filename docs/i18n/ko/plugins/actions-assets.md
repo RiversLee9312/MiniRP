@@ -19,11 +19,11 @@
 서비스의 ActionURL로 Stub을 바인딩한 뒤 읽기 전용 필드에서 Hook을 읽습니다. Hook URL은 구독 대상을 식별합니다. Harness와 내장 플러그인에도 같은 등록 및 바인딩 규칙이 적용됩니다. 소비자는 `actions.subscriptions`에 자체 타입 지정 Action을 연결합니다.
 
 ```ts
-import type { AsyncIterable } from "@minirp/plugin-sdk"
+import type { HookField } from "@minirp/plugin-sdk"
 
 interface Reports {
     refresh(): Promise<void>
-    readonly ready: AsyncIterable<number>
+    readonly ready: HookField<number>
 }
 const reports = api.Actions.stub<Reports>("minirp://actions/example.reports/reports")
 await reports.refresh()
@@ -49,7 +49,7 @@ return {
 };
 ```
 
-백그라운드 작업은 허가된 출력 Asset URL과 `db_key`를 먼저 반환할 수 있습니다. `running`, `failed`, `success`로 상태를 표현하고 출력을 쓴 뒤 상태를 갱신합니다. 에이전트는 `api.Hooks.watch({key})`로 키를 구독하고 `api.Library.openDB(info.stateLibrary)`로 현재 상태를 읽습니다. 플러그인 고유의 진행도는 Skill의 `stateEntries`에 항목을 선언하면 감시 가능한 세션 DB 프로젝션을 얻습니다.
+A streaming Action returns progress as `AsyncIterable<T>`. Use `for await` to collect in this execution. Host jobs that continue beyond it return an individual receipt and can be observed through a registered Flow.
 
 <a id="topic-4"></a>
 
@@ -60,32 +60,49 @@ return {
 Asset URL은 `minirp://assets/<packageName>/<id>`입니다. 매니페스트의 각 항목에는 `id`, `type`, `mimeType` 및 선택 사항인 `accessibility`를 지정합니다.
 
 - `type: "file"`에 ZIP 내부의 `path`를 지정합니다. 호스트는 서명을 검증한 항목을 읽으며 URL을 파일 경로로 해석하지 않습니다. 경로는 ASCII 영숫자, 점, 하이픈, 밑줄 및 구분자 `/`만 사용하고 각 세그먼트는 비워 둘 수 없습니다.
-- `type: "dynamic"`에는 자기 패키지의 Actions `handler` URL을 지정합니다. 핸들러가 받는 `asset.requested`에는 `url`, `request` (읽기 인수), `sender` (호출 패키지 이름 또는 호스트의 `null`), 첨부 미리보기 요청의 `attachment`가 포함됩니다. `Uint8Array`, `ReadableStream<Uint8Array>` 또는 해당 Promise를 반환합니다.
+- `type: "dynamic"`에는 `handler: {handler: "name"}`으로 같은 패키지의 핸들러를 연결합니다. 핸들러가 받는 `asset.requested`에는 `url`, `request` (읽기 인수), `sender` (호출 패키지 이름 또는 호스트의 `null`), 첨부 미리보기 요청의 `attachment`가 포함됩니다. `Uint8Array`, `ReadableStream<Uint8Array>` 또는 해당 Promise를 반환합니다.
 - 기본값 `private`는 소유 플러그인과 호스트만 허용합니다. `protected`는 유효한 `groupId`와 검증된 X.509 인증서 지문이 모두 같아야 합니다. `public`은 다른 플러그인의 읽기를 허용합니다. 패키지 이름, 인증서 주체 또는 공개 키가 같아도 지문 검증을 대신할 수 없습니다.
 
 <a id="topic-5"></a>
 
 ### Asset 변경 구독
 
-Asset 선언에서 `listenable: true`를 설정하고 `changeEvent`가 자기 패키지의 `actions.events`에 선언된 Event URL을 가리키게 합니다. Asset마다 독립적인 변경 이벤트 소스를 사용합니다. 구독자는 `actions.subscriptions`에서 해당 URL을 자체 Skill의 타입이 지정된 Action에 연결합니다. 소유자도 같은 방식으로 구독할 수 있습니다.
+Asset 선언에서 `listenable: true`를 설정하고 `changeEvent`에 같은 패키지의 표준 Skill이 공개하는 HookURL을 지정합니다. Asset마다 별도의 Hook을 사용합니다. 구독 패키지는 `actions.subscriptions`에서 자기 Skill의 `Promise<void>`를 반환하는 Action에 이 Hook을 연결합니다.
 
 ```json
 {
   "actions": {
-    "events": ["notes-changed"],
     "services": { "notes": { "source": "index.ts", "interface": "Notes" } },
-    "subscriptions": {
-      "minirp://hooks/com.example.notes/notes-changed": {
-        "service": "minirp://actions/com.example.notes/notes",
-        "method": "refresh"
-      }
-    }
+    "subscriptions": [{
+      "source": {"type":"hook","href":"minirp://hooks/com.example.notes/notes-changed"},
+      "target": {"service": { "type": "action", "href": "minirp://actions/com.example.notes/notes" },"method":"refresh"}
+    }]
   },
+  "skills": [{
+    "name": "Notes",
+    "description": "Watch note changes.",
+    "access": {"plugins": ["same-signer"]},
+    "service": {"type":"action","href":"minirp://actions/com.example.notes/notes"},
+    "documentation": {"type":"asset","href":"minirp://assets/com.example.notes/guide"}
+  }],
   "assets": [{
+    "id": "guide", "type": "file", "path": "guide.library",
+    "mimeType": "application/vnd.sqlite3", "accessibility": "public"
+  }, {
     "id": "notes", "type": "file", "path": "notes.txt", "mimeType": "text/plain",
     "writable": true, "listenable": true,
-    "changeEvent": "minirp://hooks/com.example.notes/notes-changed"
+    "changeEvent": { "type": "hook", "href": "minirp://hooks/com.example.notes/notes-changed" }
   }]
+}
+```
+
+```ts
+interface Notes {
+    /** This Asset's committed revision changed. */
+    readonly notesChanged: HookField<AssetChangedEvent>;
+    /** Refresh the local notes view. */
+    refresh(input: { name: string; url: AssetURL; source: HookURL; sender: string;
+        reason: string; size?: number; assets: { asset: AssetURL } }): Promise<void>;
 }
 ```
 
@@ -97,10 +114,10 @@ Action은 `url`, `source`, `sender`, `assets.asset` 및 `reason`를 받습니다
 
 ### 동적 텍스트 게시 및 읽기
 
-예제의 `com.example.notes`를 매니페스트의 `packageName`로 바꿉니다. `actions.handlers`에 `"summary": "summary"`를 선언한 뒤 다음 `assets` 선언을 추가합니다.
+예제의 `com.example.notes`를 매니페스트의 `packageName`로 바꿉니다. `actions.handlers`에 `"summary": "summary"`를 선언한 뒤 다음 `Assets` 선언을 추가합니다.
 
 ```json
-{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler":"minirp://hooks/com.example.notes/summary"}
+{"id":"summary","type":"dynamic","mimeType":"text/plain","accessibility":"public","handler": {"handler":"summary"}}
 ```
 
 진입점에 핸들러를 등록합니다. 호스트는 `api`를 두 번째 인수로 전달합니다. 보조 모듈은 `api`를 인수로 받을 수 있습니다.
@@ -113,7 +130,7 @@ globalThis.handlers = {
 };
 ```
 
-배포 후 담당 PluginAgent가 `assets`를 활성화하고 `api.Ripgrep.search`로 `minirp://assets/com.example.notes/summary`를 열어 `Ready`와 대조합니다. 읽을 때 현재 프리셋에 설치된 리소스 핸들러를 실행합니다. 프로젝트 자체 검사는 이 프로젝트가 설치한 공개 리소스에만 접근할 수 있습니다.
+배포 후 담당 PluginAgent가 `Assets`를 활성화하고 `api.Ripgrep.search`로 `minirp://assets/com.example.notes/summary`를 열어 `Ready`와 대조합니다. 읽을 때 현재 프리셋에 설치된 리소스 핸들러를 실행합니다. 프로젝트 자체 검사는 이 프로젝트가 설치한 공개 리소스에만 접근할 수 있습니다.
 
 | API | 인수 및 결과 |
 | --- | --- |
@@ -123,15 +140,15 @@ globalThis.handlers = {
 
 에이전트는 허가된 Asset URL을 스킬 도구에 전달할 수 있습니다. 이때 `api.Assets.open`와 `api.Assets.read`는 이번 호출 인수에 전달된 워크스페이스 첨부와 다른 도구의 리소스도 열 수 있습니다. 호스트가 열 때 원래 권한을 다시 확인합니다. 전달 방식은 [스킬 문서](skills-settings.md)를 참고하세요.
 
-Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저장 창이 열립니다. OpenUI의 `Link` 및 `@OpenUrl`도 같은 방식으로 다운로드를 지원하고 `Image`는 PNG, JPEG, GIF, WebP, AVIF 등의 래스터 이미지를 로드합니다. 읽기 범위는 해당 답변 또는 카드로 제한됩니다. 세션에서 만든 파일과 공유한 파일 버전은 Room 또는 저장 파일과 함께 내보냅니다.
+Markdown 답변에 허가된 Asset 링크를 넣으면 누를 때 시스템 저장 창이 열립니다. OpenUI의 `Link`도 같은 방식으로 다운로드를 지원하고 `Image`는 PNG, JPEG, GIF, WebP, AVIF 등의 래스터 이미지를 로드합니다. 읽기 범위는 해당 답변 또는 카드로 제한됩니다. 세션에서 만든 파일과 공유한 파일 버전은 Room 또는 저장 파일과 함께 내보냅니다.
 
-`search`와 `search-full`는 수집한 페이지와 검색 항목에 비공개 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON이며 둘 다 `assets`로 보거나 편집할 수 있습니다. 현재 세션은 도구 결과에서 권한을 얻고 분기에서는 스냅샷에 맞는 버전을 사용합니다. 임시 후보는 조사 턴에만 사용하며 캐시된 리소스는 Room이나 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장해 가져올 때 검증합니다.
+`search`와 `SearchFull`는 수집한 페이지와 검색 항목에 비공개 Asset URL을 제공합니다. 본문은 Markdown, 항목은 JSON이며 둘 다 `Assets`로 보거나 편집할 수 있습니다. 현재 세션은 도구 결과에서 권한을 얻고 분기에서는 스냅샷에 맞는 버전을 사용합니다. 임시 후보는 조사 턴에만 사용하며 캐시된 리소스는 Room이나 프리셋 저장 파일과 함께 내보냅니다. 호스트는 본문을 콘텐츠 해시로 저장해 가져올 때 검증합니다.
 
 <a id="topic-7"></a>
 
 ## 프리셋 채팅 배경
 
-프리셋 소유의 서명된 플러그인에 이미지, GIF 또는 짧은 동영상을 Asset으로 선언합니다. 매니페스트의 `presetId`는 프리셋 UUID와 일치하고 플러그인의 범위에 해당 프리셋이 포함되어야 합니다. 프리셋 에이전트는 `preset-editing`의 `catalog.library`로 리소스를 찾고 `appearance.background_url`로 배경을 구성합니다. 일반적인 형식은 PNG, JPEG, WebP, GIF, MP4, WebM이며 동영상은 음소거로 반복합니다.
+프리셋 소유의 서명된 플러그인에 이미지, GIF 또는 짧은 동영상을 Asset으로 선언합니다. 매니페스트의 `presetId`는 프리셋 UUID와 일치하고 플러그인의 범위에 해당 프리셋이 포함되어야 합니다. 프리셋 에이전트는 `PresetEditing`의 `catalog.library`로 리소스를 찾고 `appearance.background_url`로 배경을 구성합니다. 일반적인 형식은 PNG, JPEG, WebP, GIF, MP4, WebM이며 동영상은 음소거로 반복합니다.
 
 프리셋은 `appearance`에 저장됩니다. `background_url`는 선언된 Asset URL, `background_blur`는 기본적으로 켜져 있으며 `theme_color`는 `#RRGGBB`로 배경에서 추출한 테마 색을 덮어쓸 수 있습니다. 움짤과 동영상은 미리보기 프레임에서 색을 추출해 재생 중에는 유지합니다. `background_url` 또는 `theme_color`에 빈 문자열을 전달하면 해당 설정을 지웁니다. Android 12 이상은 배경 흐림을 지원합니다. 채팅은 밝은·어두운 테마에 따라 배경 밝기도 조절합니다. 배경 리소스는 소유 플러그인과 함께 내보냅니다.
 
@@ -145,22 +162,21 @@ async function installBackgroundFile(src) {
   const dst = await fs.open(file, ["read","write"])
   try {
     const r = await api.FFmpeg.run({readAssets:[src], assetUrl:dst,
-      args:["-nostdin","-y","-v","error","-i",src,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
+      args:["-nostdin","-y","-v","error","-i",src.href,"-frames:v","1","-c:v","mjpeg","-q:v","2","-f","image2pipe","pipe:1"]})
     if (r.exitCode !== 0) throw new Error(r.stderr)
   } finally { await fs.close(dst) }
   const url = await fs.open(await fs.getFile(root,"manifest.library"), ["read","write"])
   try {
-    const db = await api.Library.openDB(url)
-    try {
-      const m = await db.get("manifest","root")
-      const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
-      m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
-      await db.put("manifest",m,"root")
-      return "minirp://assets/" + m.packageName + "/" + asset.id
-    } finally { await db.close() }
+    await using db = await api.Library.transform(url)
+    const m = await db.get("manifest","root")
+    const asset = {id:"postcard",type:"file",path:"postcard.jpg",mimeType:"image/jpeg",accessibility:"public"}
+    m.assets = [...(m.assets || []).filter(a => a.id !== asset.id), asset]
+    await db.put("manifest",m,"root")
+    await db.finish()
+    return {type:"asset", href:"minirp://assets/" + m.packageName + "/" + asset.id}
   } finally { await fs.close(url) }
 }
-return await installBackgroundFile("REPLACE_WITH_ATTACHMENT_ASSET_URL")
+return await installBackgroundFile({type:"asset", href:"REPLACE_WITH_ATTACHMENT_ASSET_URL"})
 ```
 
 기본 Asset에 `backgroundVariants`를 추가하고 `square`, `landscape`, `portrait`에 같은 플러그인의 Asset ID를 지정해 화면 비율별 배경을 설정할 수 있습니다. 세 비율은 필요에 따라 지정합니다. 사용 가능한 영역에 따라 전환하고 가로·세로가 비슷하면 정사각형, 해당 항목이 없으면 기본 Asset을 사용합니다. `catalog.library`는 기본 Asset 아래 `variants`에 비율별 URL을 나열합니다. `background_url`에는 항상 기본 Asset URL을 저장하고 참조 파일은 플러그인에 포함합니다.
@@ -215,6 +231,10 @@ Picker는 `{files:[{id,name,mime}]}`를 반환하고 사용자가 취소하면 `
 
 서명된 플러그인은 공개 Library와 항목을 선언할 수 있습니다. `access.read`와 `access.write`는 Agent 역할을 허용하며 `"*"`는 전체, 빈 목록은 모두 거부합니다. 읽기 권한을 생략하면 읽을 수 있고 쓰기 권한을 생략하면 읽기 전용입니다. 쓰려면 현재 프리셋에서 플러그인이 활성화되고 Asset에 `"writable": true`가 선언되어야 합니다. `api.Storage.getLibrary("catalog")`에서 허용된 항목을 찾습니다.
 
+`getLibrary("catalog")`로 얻는 공개 지식 카탈로그의 `entries` 스토어는 AssetURL 객체를 키로 사용합니다. 각 레코드에는 `assetUrl: AssetURL`, `library: AssetURL`, `title`, `description`, `writable`이 있습니다. 허용된 콘텐츠를 읽거나 검색하거나 편집하려면 항목의 `assetUrl` 객체를 직접 전달하세요. `library` 필드는 항목이 속한 Library의 인덱스 Asset을 가리킵니다.
+
 Research cache는 검색 세션의 Room 또는 프리셋 범위를 유지합니다. `api.Storage.getLibrary("research")`를 열어 검색 결과는 `queries`, 페이지는 `pages`에 저장합니다.
 
-추가 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 지정해서 보냅니다. 채팅에는 `api.Communications.chatSend`로 게시합니다. 두 도구 모두 `attachments`에 승인된 Asset URL 배열을 받아 수신자에게 읽기 권한을 부여합니다.
+후속 지시는 `api.Communications.sendMessage`의 `to`에 하위 에이전트 ID를 넣어 전달합니다. 채팅 메시지는 현재 허용된 `chatSend`로 보냅니다. `chatSend` 및 `sendMessage`의 선택적 `attachments` 매개변수에는 승인된 `AssetURL[]`를 전달합니다. 예를 들어 `[assetUrl]` 배열의 각 항목은 `{type:"asset",href:...}` 객체이며 수신자에게 읽기 권한을 부여합니다. 본문 `text`는 텍스트로 유지하며 Markdown 링크에는 `assetUrl.href`를 사용합니다.
+
+이전 Room 저장 파일의 문자열 `asset_urls`는 마이그레이션에서 변환됩니다. 공개 메시지 API의 첨부 매개변수에는 AssetURL 객체를 사용합니다.

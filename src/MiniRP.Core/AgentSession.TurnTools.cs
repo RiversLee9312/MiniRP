@@ -5,17 +5,86 @@ namespace MiniRP.Core;
 
 public sealed partial class AgentSession
 {
+    internal const string LibraryLocators = AgentRun.Prefix + "library-locators/";
+
     private sealed class TurnTools(
         AgentSession session, AgentRun run, ContextBudget budget, bool checkpointBranch,
         Func<bool>? submitted, Func<bool>? finishAfterTool, InteractiveRun? interaction)
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Kind, JsonObject Scope)> dataLibraries = new(StringComparer.Ordinal);
-        public async Task<string> DataLibrary(AgentSkill.Turn enabled, string kind, JsonObject scope, CancellationToken ct)
+        private static readonly string[] LibraryKinds = ["memory", "history", "research", "catalog", "manual", "knowledge", "world", "facts", "chats"];
+
+        internal async Task<string> GetLibrary(AgentSkill.Turn enabled, string kind, JsonObject? scope, CancellationToken ct)
         {
-            _ = await enabled.TryGetDataLibrary(kind, scope, ct) ?? throw new UnauthorizedAccessException("This library is unavailable.");
-            var url = "minirp://assets/minirp.agent/data-" + WorkspaceIds.New();
-            dataLibraries[url] = (kind, (JsonObject)scope.DeepClone());
-            return url;
+            var (url, resource) = await ResolveLibrary(enabled, kind, scope, ct);
+            if (resource is null) return url!;
+            var locator = new JsonObject
+            {
+                ["kind"] = kind,
+                ["scope"] = new JsonObject((resource.LocatorScope ?? scope ?? new()).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value?.DeepClone())))
+            };
+            if (resource.RoomObservation is { } observation)
+            {
+                locator["room"] = observation.Room;
+                if (observation.Observation is { } observationId) locator["observation"] = observationId;
+            }
+            var content = JsonValues.Serialize(locator);
+            var id = ContentHash.Hex(System.Text.Encoding.UTF8.GetBytes(run.SessionId + "\n" + content));
+            ct.ThrowIfCancellationRequested();
+            session.Db.WriteInternal((LibraryLocators + id, content));
+            return AgentLibraryBridge.LocatorPrefix + id;
+        }
+
+        internal async Task<JsonObject> ListLibraries(AgentSkill.Turn enabled, CancellationToken ct)
+        {
+            var libraries = new JsonArray();
+            var queries = new JsonArray();
+            if (!enabled.AllowsLibrary) return new() { ["libraries"] = libraries, ["queries"] = queries };
+            foreach (var kind in LibraryKinds)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var (_, resource) = await ResolveLibrary(enabled, kind, null, ct);
+                    var writable = resource?.DirectWrite == true || kind == "memory" ||
+                        session.bindings.Assets?.CanTransformLibrary(kind) == true;
+                    var observable = resource?.WatchPath is not null || kind == "knowledge" ||
+                        kind == "research" && session.Assets?.CanWatchResearch == true ||
+                        session.Db.Path != ":memory:" && kind is ("memory" or "history");
+                    libraries.AddNode(LibraryDiscovery.Describe(kind, read: true,
+                        write: !checkpointBranch && writable, watch: !checkpointBranch && observable));
+                    if (resource?.QuerySchema is { } schema)
+                    {
+                        var query = LibraryDiscovery.Describe(kind, read: true, write: !checkpointBranch && resource.DirectWrite,
+                            watch: !checkpointBranch && observable);
+                        query["scopeSchema"] = schema;
+                        queries.AddNode(query);
+                    }
+                }
+                catch (UnauthorizedAccessException) { }
+            }
+            return new() { ["libraries"] = libraries, ["queries"] = queries };
+        }
+
+        private async Task<(string? Url, AgentLibraryBridge.Resource? Projection)> ResolveLibrary(
+            AgentSkill.Turn enabled, string kind, JsonObject? scope, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the Library Skill first.");
+            if (kind is "world" or "facts" or "chats")
+            {
+                var resource = await enabled.TryGetDataLibrary(kind, scope ?? new(), ct) ??
+                    throw new UnauthorizedAccessException("This Library is unavailable. Check Storage.listLibraries() for the current context.");
+                return (null, resource);
+            }
+            if (scope is not null) throw new ArgumentException("This Library does not accept a scope. Check Storage.listLibraries().");
+            return (kind switch
+            {
+                "knowledge" => KnowledgeLibrary(),
+                "manual" => ManualLibrary(),
+                "memory" or "history" or "research" or "catalog" => SessionLibrary(kind),
+                _ => throw new ArgumentException("Unknown Library kind. Check Storage.listLibraries().")
+            }, null);
         }
         public bool SentReply { get; private set; }
         public bool HasEnded => SentReply || submitted?.Invoke() == true || finishAfterTool?.Invoke() == true;
@@ -29,10 +98,10 @@ public sealed partial class AgentSession
         public string ManualLibrary() => (session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.")).ManualLibrary();
         public string SessionLibrary(string kind) => kind switch
         {
-            "catalog" => "minirp://assets/minirp.session/catalog",
+            "catalog" when session.bindings.Assets is not null => "minirp://assets/minirp.session/catalog",
             "research" when !checkpointBranch && session.bindings.Assets is { } assets => assets.ResearchLibrary(),
             "memory" => AgentSessionLibrary.MemoryUrl,
-            "history" when !session.delegatedSearch => AgentSessionLibrary.HistoryUrl,
+            "history" when session.CanReadSessionHistory => AgentSessionLibrary.HistoryUrl,
             _ => throw new UnauthorizedAccessException("This session library is unavailable.")
         };
         public AgentLibraryBridge Library(AgentSkill.Turn enabled, AgentFileBridge files) => new(async (url, ct) =>
@@ -47,14 +116,17 @@ public sealed partial class AgentSession
                 }};
                 return checkpointBranch ? authorized with { DirectWrite = false, PublishProjection = null } : authorized;
             }
-            if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the library Skill first.");
+            if (!enabled.AllowsLibrary) throw new UnauthorizedAccessException("Activate the Library Skill first.");
             if (await Projection(enabled, url, ct) is { } projection) return Restricted(projection);
             if (enabled.LibraryReference(url) is { } reference)
                 return Restricted(new(await LibraryDb.ReadBytes(reference, MessageAttachments.MaxAssetBytes, ct),
                     Authorize: _ => reference.Authorize?.Invoke()));
             if (await enabled.LibraryFile(url, ct) is { } file) return Restricted(file);
             var assets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
-            return Restricted(await assets.LibraryResource(url, ct));
+            var resource = await assets.LibraryResource(url, ct);
+            if (resource.PresetObservation is { } presetView && !checkpointBranch && session.Db.Path != ":memory:")
+                resource = resource with { DurableChanges = FlowOrigin.PresetChanges(run.Execution.Subject, presetView, url) };
+            return Restricted(resource);
         });
         private async Task<AgentLibraryBridge.Resource?> Projection(AgentSkill.Turn enabled, string url, CancellationToken ct)
         {
@@ -65,21 +137,53 @@ public sealed partial class AgentSession
             {
                 if (checkpointBranch || session.bindings.Assets is not { } assets)
                     throw new UnauthorizedAccessException("This research context is unavailable.");
-                return await assets.LibraryResource(url, ct);
+                var resource = await assets.LibraryResource(url, ct);
+                if (session.Db.Path != ":memory:")
+                {
+                    if (resource.RoomObservation is { } source)
+                        return resource with { DurableChanges = FlowOrigin.RoomChanges(run.Execution.Subject, source, url) };
+                    if (resource.PresetObservation is { } view)
+                        return resource with { DurableChanges = FlowOrigin.PresetChanges(run.Execution.Subject, view, url) };
+                }
+                return resource;
             }
-            if (url == AgentSessionLibrary.MemoryUrl) return AgentSessionLibrary.Open(session.Db, false, checkpointBranch);
-            if (url == AgentSessionLibrary.HistoryUrl && !session.delegatedSearch) return AgentSessionLibrary.Open(session.Db, true);
-            if (dataLibraries.TryGetValue(url, out var data))
-                return await enabled.TryGetDataLibrary(data.Kind, data.Scope, ct) ?? throw new UnauthorizedAccessException("This library is unavailable.");
+            if (url == AgentSessionLibrary.MemoryUrl || url == AgentSessionLibrary.HistoryUrl && session.CanReadSessionHistory)
+            {
+                var history = url == AgentSessionLibrary.HistoryUrl;
+                var view = history ? SessionLibraryView.History : SessionLibraryView.Memory;
+                return AgentSessionLibrary.Open(session.Db, history, checkpointBranch) with
+                {
+                    DurableChanges = !checkpointBranch && session.Db.Path != ":memory:" ? FlowOrigin.SessionChanges(run.Execution.Subject, view) : null
+                };
+            }
+            if (url.StartsWith(AgentLibraryBridge.LocatorPrefix, StringComparison.Ordinal))
+            {
+                var id = url[AgentLibraryBridge.LocatorPrefix.Length..];
+                if (id.Length != 64 || !id.All(char.IsAsciiHexDigit) || session.Db.Get(LibraryLocators + id) is not { } saved)
+                    throw new ToolFailure("This Library reference is unavailable in the current session.", "library_reference_expired",
+                        "availability", "Use Storage.getLibrary with the original kind and scope to obtain a new reference.");
+                var locator = JsonValues.ParseObject(saved);
+                var resource = await enabled.TryGetDataLibrary(locator.GetString("kind"), locator.GetObject("scope"), ct) ??
+                    throw new UnauthorizedAccessException("This library is unavailable.");
+                if (locator.ContainsKey("room") && locator.GetString("room") != resource.RoomObservation?.Room)
+                    throw new UnauthorizedAccessException("This Library belongs to a different room.");
+                if (locator.ContainsKey("observation") && locator.GetString("observation") != resource.RoomObservation?.Observation)
+                    throw new UnauthorizedAccessException("This Library belongs to a different chat audience.");
+                if (checkpointBranch) resource = resource with { ObservationPath = null, PrepareWatch = null };
+                if (resource.RoomObservation is { } watched && !checkpointBranch && session.Db.Path != ":memory:")
+                    return resource with { DurableChanges = FlowOrigin.RoomChanges(run.Execution.Subject, watched, url) };
+                return resource;
+            }
             return null;
         }
 
-        public Task<JsonNode?> RipgrepWithPacing(AgentSkill.Turn enabled, AgentFileBridge bridge, bool replace, JsonObject args, CancellationToken ct) =>
+        public Task<JsonNode?> RipgrepWithPacing(AgentSkill.Turn enabled, AgentFileBridge bridge, AgentLibraryBridge libraries, bool replace, JsonObject args, CancellationToken ct) =>
             session.Pacing is { } gate
-                ? gate.Execute(RoomPacing.Effect.None, () => Ripgrep(enabled, bridge, args, replace, ct), ct, session.CanRunDuringCopilotResponse, session.RunsWhileRoomPaused)
-                : Ripgrep(enabled, bridge, args, replace, ct);
+                ? gate.Execute(RoomPacing.Effect.None, () => Ripgrep(enabled, bridge, libraries, args, replace, ct), ct,
+                    session.CanRunDuringCopilotResponse, session.RunsWhileRoomPaused)
+                : Ripgrep(enabled, bridge, libraries, args, replace, ct);
 
-        private async Task<JsonNode?> Ripgrep(AgentSkill.Turn enabled, AgentFileBridge bridge, JsonObject args, bool replace, CancellationToken ct)
+        private async Task<JsonNode?> Ripgrep(AgentSkill.Turn enabled, AgentFileBridge bridge, AgentLibraryBridge libraries, JsonObject args, bool replace, CancellationToken ct)
         {
             if (checkpointBranch && replace)
                 throw new UnauthorizedAccessException("Checkpoint resources are read-only.");
@@ -99,10 +203,10 @@ public sealed partial class AgentSession
                     var text = session.Db.Get(key) ?? throw new UnauthorizedAccessException("The retained result is unavailable.");
                     return StorageSession.RipgrepImage(System.Text.Encoding.UTF8.GetBytes(text), args, false, ct).Result;
                 }
-                if (enabled.AllowsLibrary && await Projection(enabled, url, ct) is { } projected)
+                if (enabled.AllowsLibrary && await Projection(enabled, url, ct) is not null)
                 {
                     if (args.ContainsKey("string") || args.ContainsKey("blob")) throw new ArgumentException("Specify one search target.");
-                    return await projected.Ripgrep(args, replace, ct);
+                    return await libraries.Ripgrep(url, args, replace, ct);
                 }
                 if (enabled.LibraryReference(url) is { } reference)
                 {
@@ -117,21 +221,20 @@ public sealed partial class AgentSession
                 {
                     if (!enabled.AllowsLibrary || args.ContainsKey("string") || args.ContainsKey("blob"))
                         throw new UnauthorizedAccessException("Search this library with read access.");
-                    var resource = await assets.LibraryResource(url, ct);
-                    return await resource.Ripgrep(args, replace, ct);
+                    return await libraries.Ripgrep(url, args, replace, ct);
                 }
-                return await enabled.RipgrepFile(args, replace, ct) ?? await assets.Ripgrep(args, replace, ct);
+                return await enabled.RipgrepFile(args, replace, ct) ?? await assets.Ripgrep(args, replace, ct, enabled.AllowsLibrary ? libraries : null);
             }
             var pathAssets = session.bindings.Assets ?? throw new UnauthorizedAccessException("Asset access is unavailable.");
             var path = args.GetString("path");
             if (path.Length == 0 || args.ContainsKey("asset") || args.ContainsKey("blob") || args.ContainsKey("string"))
                 throw new ArgumentException("Supply one PathURL.");
             var info = await bridge.Call("containerFS.stat", new() { ["url"] = path }, ct);
-            if (info.GetString("kind") == "directory") return await RipgrepDirectory(enabled, pathAssets, bridge, path, info.GetString("path"), args, replace, ct);
-            return await RipgrepFile(enabled, pathAssets, bridge, path, args, replace, ct);
+            if (info.GetString("kind") == "directory") return await RipgrepDirectory(enabled, pathAssets, bridge, libraries, path, info.GetString("path"), args, replace, ct);
+            return await RipgrepFile(enabled, pathAssets, bridge, libraries, path, args, replace, ct);
         }
 
-        private static async Task<JsonNode?> RipgrepFile(AgentSkill.Turn enabled, AgentAssets assets, AgentFileBridge bridge, string path,
+        private static async Task<JsonNode?> RipgrepFile(AgentSkill.Turn enabled, AgentAssets assets, AgentFileBridge bridge, AgentLibraryBridge libraries, string path,
             JsonObject args, bool replace, CancellationToken ct)
         {
             foreach (var edit in args.GetArray("edits"))
@@ -146,7 +249,7 @@ public sealed partial class AgentSession
                 var request = (JsonObject)args.DeepClone();
                 request.Remove("path");
                 request["asset"] = url;
-                var result = await enabled.RipgrepFile(request, replace, ct) ?? await assets.Ripgrep(request, replace, ct);
+                var result = await enabled.RipgrepFile(request, replace, ct) ?? await assets.Ripgrep(request, replace, ct, enabled.AllowsLibrary ? libraries : null);
                 foreach (var match in result.GetArray("matches").OfType<JsonObject>()) match["path"] = path;
                 foreach (var file in result.GetArray("files").OfType<JsonObject>()) { file.Remove("asset"); file["path"] = path; }
                 return result;
@@ -154,7 +257,7 @@ public sealed partial class AgentSession
             finally { await bridge.Call("containerFS.close", new() { ["url"] = url }, CancellationToken.None); }
         }
 
-        private static async Task<JsonNode?> RipgrepDirectory(AgentSkill.Turn enabled, AgentAssets assets, AgentFileBridge bridge, string path,
+        private static async Task<JsonNode?> RipgrepDirectory(AgentSkill.Turn enabled, AgentAssets assets, AgentFileBridge bridge, AgentLibraryBridge libraries, string path,
             string directory, JsonObject args, bool replace, CancellationToken ct)
         {
             if (!path.StartsWith("minirp://files/", StringComparison.Ordinal)) throw new ArgumentException("Invalid PathURL.");
@@ -191,7 +294,7 @@ public sealed partial class AgentSession
                         .Select(edit => edit!.DeepClone()).ToArray());
                     request["dryRun"] = true;
                     JsonNode? preview;
-                    try { preview = await RipgrepFile(enabled, assets, bridge, file, request, true, ct); }
+                    try { preview = await RipgrepFile(enabled, assets, bridge, libraries, file, request, true, ct); }
                     catch (Exception error) when (error is not OperationCanceledException)
                     { throw new IOException("Ripgrep preflight failed for " + file, error); }
                     changes = checked(changes + preview.GetInt32("changes"));
@@ -200,7 +303,7 @@ public sealed partial class AgentSession
                 if (!args.GetBoolean("dryRun")) foreach (var (file, request) in prepared)
                 {
                     request["dryRun"] = false;
-                    try { await RipgrepFile(enabled, assets, bridge, file, request, true, ct); }
+                    try { await RipgrepFile(enabled, assets, bridge, libraries, file, request, true, ct); }
                     catch (Exception error) when (error is not OperationCanceledException)
                     { throw new IOException("Ripgrep commit failed for " + file + "; earlier files may already be committed.", error); }
                 }
@@ -217,7 +320,7 @@ public sealed partial class AgentSession
                 request["offset"] = Math.Max(0, offset - total);
                 request["limit"] = Math.Max(1, limit - matches.Count);
                 if (matches.Count == limit) request["mode"] = "count";
-                var page = await RipgrepFile(enabled, assets, bridge, file, request, false, ct);
+                var page = await RipgrepFile(enabled, assets, bridge, libraries, file, request, false, ct);
                 var count = page.GetInt32("total");
                 total = checked(total + count);
                 if (count > 0)
@@ -259,7 +362,7 @@ public sealed partial class AgentSession
                 reply["diagnostic"] = diagnostic.DeepClone();
             if (result.GetObject("verification")["diagnostic"] is JsonObject verification)
                 reply["verification_diagnostic"] = verification.DeepClone();
-            return JsonValues.Serialize(reply);
+            return JsonValues.Serialize(PluginRuntime.PublicResult(reply));
         }
 
         public (PendingTool Tool, JsonObject Journal, CancellationTokenSource Cancellation) Start(
@@ -353,18 +456,18 @@ public sealed partial class AgentSession
                     ? value.ToString() : JsonValues.Serialize(result);
                 var plain = result is JsonValue scalar && scalar.TryGetValue<string>(out var rawText) && rawText == text;
                 failed |= policy.Result != SkillResult.Contract && result is JsonObject diagnostic && diagnostic["diagnostic"] is not null;
-                run.Finish(journal, failed ? "failed" : "completed",
+                run.Finish(journal, failed ? AgentRun.TerminalStatus.Failed : AgentRun.TerminalStatus.Completed,
                     text, plain);
                 return new(text, plain, result, failed && result is JsonObject issue && issue["error"] is JsonValue);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                run.Finish(journal, "cancelled", "Tool call cancelled.");
+                run.Finish(journal, AgentRun.TerminalStatus.Cancelled, "Tool call cancelled.");
                 return new("Tool call cancelled.", true, JsonValues.Error("Tool call cancelled.", "cancelled"), true);
             }
             catch (Exception error)
             {
-                run.Finish(journal, "failed", error.Message);
+                run.Finish(journal, AgentRun.TerminalStatus.Failed, error.Message);
                 throw;
             }
             finally { cancellation.Dispose(); }

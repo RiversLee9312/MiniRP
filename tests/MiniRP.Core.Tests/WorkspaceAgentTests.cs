@@ -75,10 +75,10 @@ public sealed class WorkspaceAgentTests
         var world = NewWorld();
         var model = Fixture(round => round == 0
             ? Assistant(Call("exec", new() { ["code"] = """
-                const f=await api.Library.openDB(await api.Storage.getLibrary('facts'));
-                const a=f.transaction('facts','readwrite'); await a.store.put({title:'Fact',category:'World facts',body:'Established fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await a.done; await f.close();
-                const d=await api.Library.openDB(await api.Storage.getLibrary('world'));
-                const t=d.transaction('world','readwrite'); const x=await t.store.get('root'); x.phase='Updated phase'; await t.store.put(x,'root'); await t.done; await d.close();
+                await using f=await api.Library.transform(await api.Storage.getLibrary('facts'));
+                await f.put('facts',{title:'Fact',category:'World facts',body:'Established fact'},'7d63ff44-cd10-466e-903b-4f6ac6e58b44'); await f.finish();
+                await using d=await api.Library.transform(await api.Storage.getLibrary('world'));
+                const x=await d.get('world','root'); x.phase='Updated phase'; await d.put('world',x,'root'); await d.finish();
                 """ }))
             : new JsonObject { ["content"] = "Updated." });
         using var session = TestAgentSession.Open("env", Path.Combine(world.ChatRoot, "env-test.sqlite"), model, _ => { });
@@ -285,7 +285,7 @@ public sealed class WorkspaceAgentTests
         var world = NewWorld();
         var requests = new List<JsonObject>();
         var model = Fixture(round => new JsonObject { ["content"] = round == 0 ? "Preserved key: note/task. Continue the request." : "Done." },
-            requests.Add, new("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture", BackgroundCompaction: false));
+            requests.Add, new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture", BackgroundCompaction: false));
         using var session = TestAgentSession.Open("chat", Path.Combine(world.ChatRoot, "compact-test.sqlite"), model, _ => { });
         var original = new string('x', 330000);
         const string recent = "Recent but already covered by the checkpoint.";
@@ -331,7 +331,7 @@ public sealed class WorkspaceAgentTests
         var otherPath = Path.Combine(world.ChatRoot, "role-b", "chat.sqlite");
         var requests = new List<JsonObject>();
         var events = new List<JsonObject>();
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 20000, MaxOutput: 1500, CompactAt: 5600, BackgroundCompaction: false);
 
         using (var other = TestAgentSession.Open("chat", otherPath, Fixture(_ => new() { ["content"] = "Recorded." }), _ => { }))
@@ -414,7 +414,7 @@ public sealed class WorkspaceAgentTests
     {
         var requests = new List<JsonObject>();
         var calls = 0;
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 24000, MaxOutput: 12000, CompactAt: 8000, BackgroundCompaction: false);
         var model = Fixture(_ =>
         {
@@ -424,7 +424,7 @@ public sealed class WorkspaceAgentTests
             CollectionAssert.AreEquivalent(new[] { "exec", "reset" }, body.GetArray("tools")
                 .Select(tool => tool.GetObject("function").GetString("name")).ToArray());
             CollectionAssert.AreEquivalent(Array.Empty<string>(),
-                ExtensionTestFixtures.CodeCatalog(body).GetArray("library").Select(item => JsonValues.GetText(item)).ToArray());
+                ExtensionTestFixtures.CodeCatalog(body).GetArray(AgentLibrary.Name).Select(item => JsonValues.GetText(item)).ToArray());
             Assert.IsLessThanOrEqualTo(provider.ContextWindow, ContextBudget.Estimate(body) + body.GetInt32("max_tokens"));
             const string finishInstruction = "Write the final checkpoint";
             if (!fillsWindow || calls < readRounds)
@@ -483,7 +483,7 @@ public sealed class WorkspaceAgentTests
         }
         var requests = new List<JsonObject>();
         var attempts = 0;
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 18000, MaxOutput: 8000, CompactAt: 4000, BackgroundCompaction: false);
         var model = Fixture(_ =>
         {
@@ -513,7 +513,7 @@ public sealed class WorkspaceAgentTests
     {
         var world = NewWorld();
         var requests = new List<JsonObject>();
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "session-model",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "session-model",
             ContextWindow: 18000, MaxOutput: 1000, CompactAt: 5200, BackgroundCompaction: false);
         var checkpointTurns = 0;
         var fixture = Fixture(_ =>
@@ -534,7 +534,7 @@ public sealed class WorkspaceAgentTests
         }, requests.Add, provider);
         using var session = TestAgentSession.Open("preset", Path.Combine(world.ChatRoot, "checkpoint-branch.sqlite"), fixture, _ => { });
         session.Db.Write("note/current", "confirmed project state");
-        var skill = new AgentSkill("fixture-task", "Execute work.", new JsonArray(Tools.Define("modify_world", "Change state.")),
+        var skill = new AgentSkill("FixtureTask", "Execute work.", new JsonArray(Tools.Define("modifyWorld", "Change state.")),
             (_, _, _) => throw new AssertFailedException("Checkpoint executed a parent tool."), Required: true);
         var original = "Original instructions from the user. " + new string('x', 11500);
         await session.Run("Preset task.", original, skill, CancellationToken.None);
@@ -545,10 +545,10 @@ public sealed class WorkspaceAgentTests
         var initial = requests[0].GetArray("messages");
         var branch = requests[1].GetArray("messages");
         CollectionAssert.AreEqual(initial.Select(JsonValues.Serialize).ToArray(), branch.Take(initial.Count).Select(JsonValues.Serialize).ToArray());
-        Assert.AreEqual(1, branch.Count(message => message.GetString("content").StartsWith("Watched DB entry note/current", StringComparison.Ordinal)));
+        Assert.IsFalse(branch.Any(message => message.GetString("content").StartsWith("Watched DB entry note/current", StringComparison.Ordinal)));
         Assert.AreEqual("session-model", requests[1].GetString("model"));
         CollectionAssert.AreEquivalent(Array.Empty<string>(),
-            ExtensionTestFixtures.CodeCatalog(requests[1]).GetArray("library").Select(item => JsonValues.GetText(item)).ToArray());
+            ExtensionTestFixtures.CodeCatalog(requests[1]).GetArray(AgentLibrary.Name).Select(item => JsonValues.GetText(item)).ToArray());
         Assert.IsNull(session.Db.Get("note/forbidden"));
         Assert.IsFalse(session.History.Any(message => message.GetString("content").Contains("Write a continuation checkpoint", StringComparison.Ordinal)));
         StringAssert.Contains(session.Summary, "note/current");
@@ -562,9 +562,9 @@ public sealed class WorkspaceAgentTests
         var model = Fixture(_ => new JsonObject { ["content"] = "Done." }, inspect: requests.Add);
         using var session = TestAgentSession.Open("search", Path.Combine(world.ChatRoot, "search-test.sqlite"), model, _ => { });
         var reference = "Recent chat: " + new string('x', 2400);
-        var oldSkill = new AgentSkill("research", "Find facts.", new(),
+        var oldSkill = new AgentSkill("Research", "Find facts.", new(),
             (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Important: "Policy one.");
-        var newSkill = new AgentSkill("research", "Find facts.", new JsonArray(Tools.Define("research_new", "Find sources.")),
+        var newSkill = new AgentSkill("Research", "Find facts.", new JsonArray(Tools.Define("researchNew", "Find sources.")),
             (_, _, _) => Task.FromResult<JsonNode?>(null), Required: true, Important: "Policy two.");
 
         await session.Run("Old instructions.", "Search first", oldSkill, CancellationToken.None, reference: reference);
@@ -579,8 +579,8 @@ public sealed class WorkspaceAgentTests
         StringAssert.Contains(delta.GetString("content"), "New instructions.");
         StringAssert.Contains(delta.GetString("content"), "Policy two.");
         StringAssert.Contains(delta.GetString("content"), "Tool updated: exec");
-        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[1], "research_new"));
-        Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[1], "research_old"));
+        Assert.IsTrue(ExtensionTestFixtures.OffersInBody(requests[1], "researchNew"));
+        Assert.IsFalse(ExtensionTestFixtures.OffersInBody(requests[1], "researchOld"));
         Assert.AreEqual(1, second.Count(message => message.GetString("content") == reference));
         Assert.IsFalse(session.History.Any(message => message.GetString("content") == reference));
     }
@@ -637,7 +637,7 @@ public sealed class WorkspaceAgentTests
         const string probe = "What exactly is outstanding for the courier handoff?";
         var requests = new List<JsonObject>();
         var events = new List<JsonObject>();
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture", BackgroundCompaction: false);
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture", BackgroundCompaction: false);
         using (var initial = TestAgentSession.Open("copilot", database, Fixture(round => new()
             { ["content"] = round == 0 ? "A courier handoff remains outstanding.\n## Memory DB index\n" +
                 IndexRow("notes/courier-handoff", "Read for courier handoff.") : "Continuing." }, provider: provider), events.Add))
@@ -697,7 +697,7 @@ public sealed class WorkspaceAgentTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var events = new List<JsonObject>();
         using var compactor = new ContextCompactor(db, "preset", (_, _) => throw new AssertFailedException("History was archived."), events.Add);
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 2_048, CompactAtPercent: 60, BackgroundCompaction: background, BackgroundCompactAtPercent: 50);
         var model = new ModelClient(new HostPort(_ => { }), () => provider);
         var budget = new ContextBudget(provider);
@@ -737,7 +737,7 @@ public sealed class WorkspaceAgentTests
             const string completed = """{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Reply."}]}]}}""";
             port!.Reply(new() { ["id"] = request.GetString("id"), ["done"] = true, ["data"] = "data: " + completed + "\n\n" });
         });
-        var provider = new Provider("fixture", "Fixture", "responses", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "responses", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 8000, MaxOutput: 1, BackgroundCompaction: false);
         var root = NewRoot();
         var instructions = new string('x', 9000);
@@ -764,7 +764,7 @@ public sealed class WorkspaceAgentTests
     {
         var world = NewWorld();
         var path = Path.Combine(world.ChatRoot, "background-compaction.sqlite");
-        var provider = new Provider("test", "Test", "openai", "http://fixture.invalid", "", "test",
+        var provider = new Provider("test", "Test", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "test",
             ContextWindow: 50000, MaxOutput: 19200);
         var largeWindow = new ContextBudget(provider with { ContextWindow = 1_000_000, MaxOutput = 384_000 });
         Assert.IsTrue(largeWindow.Background);
@@ -852,7 +852,7 @@ public sealed class WorkspaceAgentTests
     {
         using var db = new MemoryDb(":memory:");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 2048, CompactAtPercent: 60, BackgroundCompaction: true, BackgroundCompactAtPercent: 50);
         var model = new ModelClient(new HostPort(_ => { }), () => provider);
         var history = new JsonArray(new JsonObject { ["role"] = "assistant", ["content"] = new string('x', 1100) });
@@ -927,13 +927,13 @@ public sealed class WorkspaceAgentTests
             CollectionAssert.AreEqual(calls, results);
             if (completed >= 4) return new() { ["content"] = "Done" };
             return Assistant(Call("step", new()), Call("step", new()));
-        }, requests.Add, new Provider("test", "Test", "openai", "http://fixture.invalid", "", "test",
+        }, requests.Add, new Provider("test", "Test", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "test",
             CompactAt: 5400, BackgroundCompaction: false));
         var trace = new List<JsonObject>();
         using var session = TestAgentSession.Open("chat", Path.Combine(world.ChatRoot, "repeated-compaction.sqlite"), model, trace.Add);
         session.Restore(new JsonArray(new JsonObject { ["role"] = "user", ["content"] = new string('x', 22000) }));
         var callsExecuted = 0;
-        var skill = new AgentSkill("fixture-steps", "Complete the remaining steps.", new JsonArray(Tools.Define("step", "Complete one step.")), (_, _, _) =>
+        var skill = new AgentSkill("FixtureSteps", "Complete the remaining steps.", new JsonArray(Tools.Define("step", "Complete one step.")), (_, _, _) =>
         {
             var step = ++callsExecuted;
             completed = step / 2;
@@ -967,7 +967,7 @@ public sealed class WorkspaceAgentTests
             if (IsCheckpointRequest(messages)) summaryRequest.TrySetResult(request);
             else Reply(request, "The gate is open.");
         });
-        var provider = new Provider("test", "Test", "openai", "http://fixture.invalid", "", "test",
+        var provider = new Provider("test", "Test", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "test",
             ContextWindow: 32768, MaxOutput: 1024);
         using var session = TestAgentSession.Open("copilot", Path.Combine(NewWorld().ChatRoot, "copilot-compaction.sqlite"),
             new ModelClient(port, () => provider), _ => { });
@@ -1005,7 +1005,7 @@ public sealed class WorkspaceAgentTests
         var model = Fixture(round => round % 2 == 0
             ? Assistant(Call("exec", PresetScript.Edit("doc.name = input.value;", new() { ["value"] = "Preset " + round })))
             : new JsonObject { ["content"] = "Saved." },
-            inspect: requests.Add, provider: new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+            inspect: requests.Add, provider: new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
                 ContextWindow: 16000, MaxOutput: 1000, BackgroundCompaction: false));
         using var session = TestAgentSession.Open("preset", path, model, seen.Add);
         var preset = new PresetAgent(world, session);
@@ -1049,7 +1049,7 @@ public sealed class WorkspaceAgentTests
         var path = Path.Combine(world.ChatRoot, "usage-anchor.sqlite");
         var requests = new List<JsonObject>();
         var summaries = 0;
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 10000, MaxOutput: 1000, CompactAtPercent: 80, BackgroundCompaction: false);
         var model = Fixture(_ =>
         {
@@ -1080,7 +1080,7 @@ public sealed class WorkspaceAgentTests
         var world = NewWorld();
         var path = Path.Combine(world.ChatRoot, "durable-compaction.sqlite");
         var original = new string('x', 16000);
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 12000, MaxOutput: 1000, CompactAt: 4000, BackgroundCompaction: false);
         using (var session = TestAgentSession.Open("preset", path, Fixture(round => round == 0
                    ? new() { ["content"] = "The committed checkpoint." }
@@ -1107,11 +1107,11 @@ public sealed class WorkspaceAgentTests
         var input = "Record the calibration once. " + new string('c', 1800);
         const string checkpoint = "Calibration was already recorded. Report the completion.";
         var toolOutput = "Calibration recorded.\n" + new string('c', 300);
-        var provider = new Provider("fixture", "Fixture", "openai", "http://fixture.invalid", "", "fixture",
+        var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "", "fixture",
             ContextWindow: 12000, MaxOutput: 1000, CompactAt: 1000, BackgroundCompaction: false);
         var requests = new List<JsonObject>();
         var calls = 0;
-        var tool = new AgentSkill("calibration", "Record calibration.", new(Tools.Define("record_calibration", "Record the result.")),
+        var tool = new AgentSkill("Calibration", "Record calibration.", new(Tools.Define("recordCalibration", "Record the result.")),
             (_, _, _) =>
             {
                 calls++;
@@ -1119,7 +1119,7 @@ public sealed class WorkspaceAgentTests
             }, Required: true);
         using (var first = TestAgentSession.Open("preset", path, Fixture(round =>
         {
-            if (round == 0) return Assistant(Call("record_calibration", new()));
+            if (round == 0) return Assistant(Call("recordCalibration", new()));
             var messages = requests[^1].GetArray("messages");
             if (IsCheckpointRequest(messages))
             {
@@ -1180,29 +1180,29 @@ public sealed class WorkspaceAgentTests
     private static JsonObject SearchLibrary(JsonObject args)
     {
         var argument = JsonValues.Serialize(args);
-        var code = $"const a={argument};const kind=a.source==='history'?'history':'memory';const u=await api.Storage.getLibrary(kind);const r=await api.Ripgrep.search({{asset:u,pattern:a.query,limit:a.limit||100}});const d=await api.Library.openDB(u);const t=d.transaction(kind==='history'?'messages':'notes');const matches=[];for(const m of r.matches){{const x=await t.store.get(m.key);matches.push({{id:m.key,snippet:x.content.slice(0,220)}});}}await t.done;await d.close();return {{matches}};";
+        var code = $"const a={argument};const kind=a.source==='history'?'history':'memory';const u=await api.Storage.getLibrary(kind);const r=await api.Ripgrep.search({{asset:u,pattern:a.query,limit:a.limit||100}});await using d=await api.Library.read(u);const store=kind==='history'?'messages':'notes';const matches=[];for(const m of r.matches){{const x=await d.get(store,m.key);matches.push({{id:m.key,snippet:x.content.slice(0,220)}});}}return {{matches}};";
         return Call("exec", new() { ["code"] = code });
     }
     private static JsonObject ReadHistory(JsonObject args)
     {
         var argument = JsonValues.Serialize(args);
-        var code = $"const a={argument};const d=await api.Library.openDB(await api.Storage.getLibrary('history'));const t=d.transaction('messages');const x=await t.store.get(a.id);await t.done;await d.close();return {{content:x.content.slice(0,a.length||x.content.length),total_chars:x.content.length,next_offset:a.length<x.content.length?a.length:null}};";
+        var code = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('history'));const x=await d.get('messages',a.id);return {{content:x.content.slice(0,a.length||x.content.length),total_chars:x.content.length,next_offset:a.length<x.content.length?a.length:null}};";
         return Call("exec", new() { ["code"] = code });
     }
     private static JsonObject ReadNote(JsonObject args)
     {
         var argument = JsonValues.Serialize(args);
-        return Call("exec", new() { ["code"] = $"const a={argument};const d=await api.Library.openDB(await api.Storage.getLibrary('memory'));const t=d.transaction('notes');const x=await t.store.get(a.key);await t.done;await d.close();if(!x) throw new Error('entry not found');return {{key:a.key,content:x.content}};" });
+        return Call("exec", new() { ["code"] = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('memory'));const x=await d.get('notes',a.key);if(!x) throw new Error('entry not found');return {{key:a.key,content:x.content}};" });
     }
     private static JsonObject ListNotes(JsonObject args)
     {
         var argument = JsonValues.Serialize(args);
-        return Call("exec", new() { ["code"] = $"const a={argument};const d=await api.Library.openDB(await api.Storage.getLibrary('memory'));const t=d.transaction('notes');const entries=[];for await(const c of t.store.iterate()) if(String(c.key).startsWith(a.prefix||'')) entries.push({{key:c.key}});await t.done;await d.close();return {{entries}};" });
+        return Call("exec", new() { ["code"] = $"const a={argument};await using d=await api.Library.read(await api.Storage.getLibrary('memory'));const entries=[];for await(const c of d.store('notes').iterate()) if(String(c.key).startsWith(a.prefix||'')) entries.push({{key:c.key}});return {{entries}};" });
     }
     private static JsonObject WriteNote(JsonObject args)
     {
         var argument = JsonValues.Serialize(args);
-        return Call("exec", new() { ["code"] = $"const a={argument};const d=await api.Library.openDB(await api.Storage.getLibrary('memory'));const t=d.transaction('notes','readwrite');await t.store.put({{content:a.content}},a.key);await t.done;await d.close();" });
+        return Call("exec", new() { ["code"] = $"const a={argument};await using d=await api.Library.transform(await api.Storage.getLibrary('memory'));await d.put('notes',{{content:a.content}},a.key);await d.finish();" });
     }
     private static JsonObject Call(string name, JsonObject args) => new() { ["id"] = JsonValues.NewId(), ["function"] = new JsonObject { ["name"] = name, ["arguments"] = JsonValues.Serialize(args) } };
     private static JsonObject Assistant(params JsonObject[] calls)
@@ -1238,6 +1238,6 @@ public sealed class WorkspaceAgentTests
                 data["usage"] = new JsonObject { ["prompt_tokens"] = tokens };
             port!.Reply(new() { ["id"] = request.GetString("id"), ["data"] = "data: " + JsonValues.Serialize(data) + "\n\n", ["done"] = true });
         });
-        return new(port, () => provider ?? new("test", "Test", "openai", "http://fixture.invalid", "test", "test"));
+        return new(port, () => provider ?? new("test", "Test", "openai", ProviderEndpoint.Parse("http://fixture.invalid")!, "test", "test"));
     }
 }

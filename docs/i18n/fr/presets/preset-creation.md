@@ -37,31 +37,30 @@ Pour des cartes rapides et économes en jetons, faites lire l’état de référ
 
 Gardez les instructions courtes. Placez le canon, l’historique, les lieux et les règles détaillées dans le store `entries` de la Library renvoyée par `await api.Storage.getLibrary("knowledge")`. Utilisez des clés UUID en minuscules et des enregistrements avec `title`, `category` et `body`. Réutilisez les clés et des catégories cohérentes dans la langue du joueur. Repérez les passages avec `api.Ripgrep.search`. Dites aux personnages à quel moment consulter les faits utiles.
 
-Pour les exemples de voix et de dialogue, ouvrez le manuel avec `await api.Library.openDB(await api.Storage.getLibrary("manual"))`, lisez `(await db.get("topics", "roleplay-dialogue")).text` puis fermez la base. Appliquez le [guide du dialogue naturel en jeu de rôle](roleplay-dialogue.md) aux consignes des personnages et du maître de jeu, à l’accueil et aux consignes touchant à la narration. Donnez à chaque voix des traits concrets et, au besoin, de courts exemples dans la langue du joueur. Repérez les formules toutes faites, les récapitulatifs superflus et les personnages qui parlent de la même façon. Respectez le ton choisi et celui des documents importés.
+Si vous êtes autorisé à observer la Library de connaissances du préréglage courant, utilisez `api.Library.watch(url)` avec `Communications.subscribeFlow({flow})` pour recevoir les changements validés et reprendre la distribution à la réouverture de la même session.
+
+Pour les exemples de voix et de dialogue, utilisez `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`, puis lisez `(await db.get("topics", "roleplay-dialogue")).text`. Appliquez le [guide du dialogue naturel en jeu de rôle](roleplay-dialogue.md) aux consignes des personnages et du maître de jeu, à l’accueil et aux consignes touchant à la narration. Donnez à chaque voix des traits concrets et, au besoin, de courts exemples dans la langue du joueur. Repérez les formules toutes faites, les récapitulatifs superflus et les personnages qui parlent de la même façon. Respectez le ton choisi et celui des documents importés.
 
 ## Modifier et terminer
 
-Si le Skill `library` est actif, commencez directement avec `exec`. Le scénario est un conteneur. Récupérez le fichier par chemin, ouvrez son AssetURL, puis ouvrez la Library. Le manuel et la base de connaissances possèdent déjà des AssetURL fournis par `api.Storage.getLibrary`. Ouvrez-les directement avec `api.Library.openDB`.
+Si le Skill `Library` est actif, commencez directement avec `exec`. Le scénario est un conteneur. Récupérez le fichier par chemin, ouvrez son AssetURL, puis ouvrez la Library. Le manuel et la base de connaissances possèdent déjà des AssetURL fournis par `api.Storage.getLibrary`. Ouvrez-les directement avec `api.Library.read`.
 
 Chaque fichier géré contient un enregistrement à la clé `"root"`. Rouvrez les fichiers à chaque modification. Fermez handles, transactions et bases avant la fin d’`exec`. Réutilisez les fonctions et les données entre appels, puis relisez les enregistrements courants avant de les modifier.
 
 Voici l’exemple d’un scénario à personnage unique avec recherche déléguée. Adaptez les valeurs aux décisions du joueur et conservez tous les champs de l’enregistrement.
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - `catalog.library` (store `catalog`, accès `["read"]`) liste les modèles et arrière-plans. Affectez une URL adaptée dans `agentTemplates[role]` et conservez les autres rôles.
 - `templates/<role>.library` (store `template`) contient `instructions`. Préservez `role`, `url` et les autres champs. Une édition crée une copie appartenant au scénario. Rouvrez le scénario après avoir modifié un modèle. Les sessions déjà ouvertes le rechargent à une limite sûre. Les instructions de chat acceptent `{date}`.
+- La chaîne facultative `default_room_name` appartient à l’enregistrement `preset/root` dans `preset.library`. Elle définit le titre initial d’une nouvelle Room. Laissez-la vide ou omettez-la pour conserver le nom automatique. EnvAgent peut modifier ce titre au fil de l’histoire. L’hôte supprime les espaces aux extrémités. Un nom non vide tient sur une seule ligne et contient au plus 120 unités de code UTF-16.
 - `chat_agent.greeting_system_message` contient des directions privées pour l’ouverture et la voix. Laissez vide pour attendre le joueur. `env_agent.chat_identity` donne le nom localisé du narrateur ou maître de jeu lorsque EnvAgent prend la parole. Laissez ce champ vide pour le travail en arrière-plan. Les instructions système restent dans les modèles.
 - `copilot.enabled` active le jeu automatique. Dans `copilot.player_prompt`, indiquez le rôle du joueur, ses préférences, son objectif initial et ce qu’il sait. Gardez secrets les autres personnages et leurs issues futures.
 - `appearance.background_url` doit désigner un arrière-plan déclaré par une extension installée et appartenant au scénario. Conservez le flou sauf demande contraire. Utilisez `theme_color` pour un remplacement explicite. Pour `appearance.character_avatars[characterId]`, utilisez des AssetURL d’images autorisés. Confirmez tout usage ambigu d’une image personnelle.

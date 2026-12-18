@@ -32,23 +32,22 @@ Harness 與內建外掛也會透過所屬 Skill 註冊並繫結公開的 Action 
 
 ```json
 {
-  "name": "reports",
+  "name": "Reports",
   "description": "Record a shift handoff.\n- Submit it with report.\n- Read ready for the saved status. It starts empty.",
   "important": "Keep credentials out of reports.",
   "access": {"agents":["chat"]},
-  "service": "minirp://actions/example.reports/reports",
-  "documentation": "minirp://assets/example.reports/guide"
+  "service": { "type": "action", "href": "minirp://actions/example.reports/reports" },
+  "documentation": { "type": "asset", "href": "minirp://assets/example.reports/guide" }
 }
 ```
 
-在 Agent 的 Code Mode 中，使用 `activateSkill` 和 `{"names":["minirp://skills/example.reports/reports"]}`。下一次 `exec` 按需查閱。
+在 Agent 的 Code Mode 中，使用 `activateSkill` 和 `{"names":[{"type":"skill","href":"minirp://skills/example.reports/Reports"}]}`。下一次 `exec` 按需查閱。
 
 ```js
-const skill = "minirp://skills/example.reports/reports"
+const skill = { type: "skill", href: "minirp://skills/example.reports/Reports" }
 const {documentation: url} = await api.Skills.inspect(skill)
-const db = await api.Library.openDB(url)
-try { return await db.get("methods", "report") }
-finally { await db.close() }
+await using db = await api.Library.read(url)
+return await db.get("methods", "report")
 ```
 
 
@@ -115,12 +114,14 @@ Android 和桌面使用 HarnessCore 內建的同一份 `minirp.base` 設定宣�
 | `boolean` | `default` 為布林值，顯示開關。 |
 | `choice` | `options:[{value,title}]`，1–20 項。`default` 可指定預設選項值。 |
 | `text` | `default` 為字串，`multiline:true` 啟用多行，最大 16000 字元。 |
-| `link` | `url` 指向外掛宣告的設定互動處理函式。點擊後由用戶端提交互動。 |
+| `link` | `url: {handler:"open-report"}` 綁定此套件在 `actions.handlers` 登記的處理函式。點擊時用戶端提交外掛 ID 和設定 `key`，由主機驗證權限後執行回呼。 |
 | `markdown` | `content` 指向 MIME 為 `text/markdown` 的 Asset ID，也可用 `markdown` 填寫內聯文字。Android 頁面載入上限 256 KiB。 |
-| `openui` | `assetUrl` 指向本包宣告的 `text/plain` Asset。宿主讀取靜態或動態資源，在列表原位渲染 OpenUI。清單隻儲存資源地址。 |
+| `openui` | `assetUrl` 使用 AssetURL 物件，指向此套件宣告的 `text/plain` Asset。主機讀取靜態或動態資源，並直接在清單中呈現 OpenUI。 |
+
+第三方設定的回呼綁定留在套件內，用戶端只收到互動所需的識別碼。內建設定連結由主機投影為 HookURL。打包遷移可識別舊版字串 `icon`、`assetUrl` 與舊連結，並在新的簽署清單寫入現行格式。
 
 節點使用全包唯一的 `key`，除 Markdown 外均填 `title`。透過 [清單本地化](runtime.md#topic-6) 翻譯標題、描述、內聯 Markdown 和選項標題。現有 `titles` 語言對映繼續可用。每組最多 50 項，巢狀最多 5 層。宿主內部設定繫結僅開放給內建外掛。
 
-Android 可用選用欄位 `icon` 顯示設定圖示，例如 `"icon": "minirp://assets/example.minichat.roomstatus/settings-icon"`。URL 指向本包 `assets` 宣告的 PNG、JPEG 或 WebP 資源，允許使用私有 Asset。靜態檔案與動態 Asset 都透過宿主的 Asset 流和預設作用域驗證，Android 最多讀取 256 KiB。
+Android 可用選用欄位 `icon` 顯示設定圖示，例如 `"icon": {"type":"asset", "href":"minirp://assets/example.minichat.roomstatus/settings-icon"}`。URL 指向本包 `Assets` 宣告的 PNG、JPEG 或 WebP 資源，允許使用私有 Asset。靜態檔案與動態 Asset 都透過宿主的 Asset 流和預設作用域驗證，Android 最多讀取 256 KiB。
 
 OpenUI 設定項沿用 Asset 的預設作用域和可見性。宿主向卡片提供字串狀態 `$appPlatform` 和 `$appVersion`，用於展示應用平台和版本。

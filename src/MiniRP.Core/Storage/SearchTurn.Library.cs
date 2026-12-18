@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core;
 
@@ -27,27 +28,42 @@ internal sealed partial class SearchTurn
     {
         bool Unchanged(JsonNode? reference)
         {
-            var id = JsonValues.GetText(reference);
+            var id = ResearchAssets.CachedReference(reference);
             return JsonNode.DeepEquals(before[ResearchAssets.Index]?[id], after[ResearchAssets.Index]?[id]);
         }
         foreach (var (store, section) in new[] { ("pages", "pages"), ("queries", "search_cache") })
         {
-            var previous = before.GetObject(section);
-            var current = after.GetObject(section);
+            var previous = store == "pages" ? ResearchAssets.PageIndex(before) : before.GetObject(section);
+            var current = store == "pages" ? ResearchAssets.PageIndex(after) : after.GetObject(section);
             foreach (var (key, _) in previous)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!current.ContainsKey(key)) db.Delete(store, key);
+                if (!current.ContainsKey(key)) db.Delete(store, ResearchKey(store, key));
             }
             foreach (var (key, value) in current)
             {
                 ct.ThrowIfCancellationRequested();
                 if (!pending.Contains((store, key)) && JsonNode.DeepEquals(previous[key], value) &&
                     (store == "pages" ? Unchanged(value) : value!.AsArray().All(Unchanged))) continue;
-                db.Put(store, key, store == "pages" ? entry(JsonValues.GetText(value)) :
-                    new JsonArray(value!.AsArray().Select(item => (JsonNode?)entry(JsonValues.GetText(item))).ToArray()));
+                db.Put(store, ResearchKey(store, key), store == "pages" ? entry(ResearchAssets.CachedReference(value)) :
+                    new JsonArray(value!.AsArray().Select(item => (JsonNode?)entry(ResearchAssets.CachedReference(item))).ToArray()));
             }
         }
+    }
+
+    private static JsonNode ResearchKey(string store, string key) =>
+        store == "pages" ? WebUrl.Parse(key)?.ToJson() ?? throw new InvalidDataException("Invalid research page address.")
+            : JsonValue.Create(key)!;
+
+    internal static void ValidateResearchKey(string method, JsonObject args)
+    {
+        if (args.GetString("store") != "pages") return;
+        if (method is "get" or "add" or "put" or "delete")
+            _ = SkillUrlValue.Read(args["key"], "web");
+        if (method is "scan" or "count")
+            foreach (var bound in new[] { "only", "lower", "upper", "afterKey", "afterPrimaryKey" })
+                if (args.GetObject("options").ContainsKey(bound))
+                    _ = SkillUrlValue.Read(args.GetObject("options")[bound], "web");
     }
 
     // Cache records contain references and bounded previews. The content store stays
@@ -72,7 +88,7 @@ internal sealed partial class SearchTurn
                 if (!references.TryGetValue(url, out var id)) references[url] = id = Reference(url);
                 var preview = PreviewDocument(source.DocumentAt(url), 512);
                 preview["ref"] = id;
-                return preview;
+                return PluginRuntime.PublicResult(preview);
             }
             if (existing is null) existing = ResearchProjection(snapshot, Entry, ct);
             else
@@ -87,16 +103,22 @@ internal sealed partial class SearchTurn
         }
         void Validate(string method, JsonObject args)
         {
+            ValidateResearchKey(method, args);
             if (method == "begin") pending.Clear();
             if (method == "begin" && args.GetString("mode") == "versionchange" ||
                 method is "createStore" or "deleteStore" or "createIndex" or "deleteIndex" or "delete" or "clear")
                 throw new UnauthorizedAccessException("Only research entries may be added or replaced.");
             if (method is not ("add" or "put")) return;
             var store = args.GetString("store");
-            if (store is not ("pages" or "queries") || args["key"] is not JsonValue key ||
+            if (store == "pages")
+            {
+                var address = SkillUrlValue.Read(args["key"], "web");
+                pending.Add((store, address));
+                return;
+            }
+            if (store != "queries" || args["key"] is not JsonValue key ||
                 !key.TryGetValue<string>(out var text) || string.IsNullOrWhiteSpace(text))
-                throw new ArgumentException("Expected a URL or search query.");
-            if (store == "pages") SearchAgent.ValidateUrl(text);
+                throw new ArgumentException("Expected a web URL or search query.");
             pending.Add((store, text));
         }
         void Apply(LibraryDb db, bool dryRun, CancellationToken ct)
@@ -118,15 +140,18 @@ internal sealed partial class SearchTurn
                     return content.CopyFrom(Assets, url, page != null, ct, dryRun);
                 }
                 var doc = input.ContainsKey("ref") ? Get(input.GetString("ref")) : (JsonObject)input.DeepClone();
-                // Never resolve an arbitrary asset_url supplied by the client.
+                // Only a host-issued ref can select an existing body.
                 doc.Remove("asset_url");
+                doc.Remove("assetUrl");
                 if (input.ContainsKey("ref"))
                 {
-                    var preview = Preview(input.GetString("ref"), 512);
+                    var preview = PluginRuntime.PublicResult(Preview(input.GetString("ref"), 512));
                     foreach (var (key, item) in input)
-                        if (!JsonNode.DeepEquals(preview[key], item) && key is not ("ref" or "asset_url" or "total_chars"))
-                            doc[key] = item?.DeepClone();
+                        if (!JsonNode.DeepEquals(preview[key], item) && key is not ("ref" or "assetUrl" or "asset_url" or "totalChars" or "total_chars"))
+                            doc[key] = key == "url" ? SkillUrlValue.Read(item, "web") : item?.DeepClone();
                 }
+                else if (doc.ContainsKey("url")) GuestResourceUrls.ReadField(doc, "url", "web");
+                if (doc.Remove("resolvedUrl", out var resolved)) doc["resolved_url"] = SkillUrlValue.Read(resolved, "web");
                 if (page != null && !doc.ContainsKey("url")) doc["url"] = page;
                 SearchAgent.ValidateUrl(doc.GetString("url"));
                 if (page != null)
@@ -141,10 +166,10 @@ internal sealed partial class SearchTurn
             }
             foreach (var (store, key) in pending)
             {
-                var value = db.Get(store, key);
-                if (store == "pages") next["pages"]![key] = Retain(value, key);
+                var value = db.Get(store, ResearchKey(store, key));
+                if (store == "pages") next["pages"]![key] = AssetUrlValue.Write(Retain(value, key));
                 else if (value is JsonArray results)
-                    next["search_cache"]![key] = new JsonArray(results.Select(item => (JsonNode?)JsonValue.Create(Retain(item, null))).ToArray());
+                    next["search_cache"]![key] = new JsonArray(results.Select(item => (JsonNode?)AssetUrlValue.Write(Retain(item, null))).ToArray());
                 else throw new ArgumentException("A query needs an ordered array of results.");
             }
             db.Commit();
@@ -200,9 +225,9 @@ internal sealed partial class SearchTurn
             }
             changed = true;
             if (Mode == "search" && delta["search_cache"]?[Target] is JsonArray results)
-                selected = results.Select(item => Reference(JsonValues.GetText(item))).ToList();
-            if (Mode == "page" && delta["pages"]?[Target] is JsonValue page)
-                selectedPage = Reference(JsonValues.GetText(page));
+                selected = results.Select(item => Reference(AssetUrlValue.Read(item))).ToList();
+            if (Mode == "page" && delta["pages"]?[Target] is { } page)
+                selectedPage = Reference(AssetUrlValue.Read(page));
         }
     }
 }

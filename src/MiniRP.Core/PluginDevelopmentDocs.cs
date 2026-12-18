@@ -31,7 +31,7 @@ internal static class PluginDevelopmentDocs
         library.Begin(["topics", "index"], "readonly");
         var text = id == "manual"
             ? "# MiniRP manual\n\n" + string.Join("\n", library.Get("index", "root")!.AsArray()
-                .Select(item => $"- [{item.GetString("key")}]({item.GetString("asset_url")})"))
+                .Select(item => $"- [{item.GetString("key")}]({AssetUrlValue.Read(item?["assetUrl"])})"))
             : library.Get("topics", id)?["text"]?.GetValue<string>() ?? throw new FileNotFoundException("Unknown manual Asset.");
         library.Commit();
         var bytes = System.Text.Encoding.UTF8.GetBytes(text);

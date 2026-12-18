@@ -29,13 +29,11 @@ function delta(response, text) {
 }
 function memoryCall(response, id, tool, args) {
   const write = tool === "write";
-  const code = `const db = await api.Library.openDB(await api.Storage.getLibrary("memory"));
-    try {
-      const tx = db.transaction("notes", ${JSON.stringify(write ? "readwrite" : "readonly")});
-      ${write ? `await tx.store.put({content:${JSON.stringify(args.content)}}, ${JSON.stringify(args.key)});` : ""}
-      const note = await tx.store.get(${JSON.stringify(args.key)}); await tx.done;
-      return {key:${JSON.stringify(args.key)}, ...note};
-    } finally { await db.close(); }`;
+  const code = `await using db = await api.Library.${write ? "transform" : "read"}(await api.Storage.getLibrary("memory"));
+    ${write ? `await db.put("notes", {content:${JSON.stringify(args.content)}}, ${JSON.stringify(args.key)});` : ""}
+    const note = await db.get("notes", ${JSON.stringify(args.key)});
+    ${write ? "await db.finish();" : ""}
+    return {key:${JSON.stringify(args.key)}, ...note};`;
   response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
     id, index: 0, type: "function", function: { name: "exec", arguments: JSON.stringify({ code }) },
   }] }, finish_reason: "tool_calls" }] }) + "\n\n");
@@ -107,7 +105,7 @@ async function replyToModel(request, response) {
     if (!body.messages.some(message => message.tool_call_id === "fixture-activate-ui")) {
       response.write("data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [{
         id: "fixture-activate-ui", index: 0, type: "function",
-        function: { name: "activateSkill", arguments: '{"names":["interactive-ui"]}' },
+        function: { name: "activateSkill", arguments: '{"names":[{"type":"skill","href":"minirp://skills/minirp.api/OpenUI"}]}' },
       }] }, finish_reason: "tool_calls" }] }) + "\n\n");
     } else delta(response, ["A code example.", "", "```js", "const sample = 42;", "```", "",
       "```openui-lang", 'root = Col([Text("Card fixture")])', "```", ""].join("\n"));
@@ -122,7 +120,7 @@ const model = createServer((request, response) => {
 });
 await new Promise(done => model.listen(0, "127.0.0.1", done));
 const endpoint = "http://127.0.0.1:" + model.address().port + "/v1";
-const provider = { id: "fixture", name: "Fixture", url: endpoint, protocol: "openai", key, models: ["fixture-model"] };
+const provider = { id: "fixture", name: "Fixture", url: { type: "web", href: endpoint }, protocol: "openai", key, models: ["fixture-model"] };
 const assignment = { provider: provider.id, model: provider.models[0] };
 const first = randomUUID();
 const second = randomUUID();

@@ -7,7 +7,7 @@
 {"path":["packageName"],"value":"example.minichat.roomstatus"}
 {"path":["entry"],"value":"index.ts"}
 {"path":["permissions"],"value":["harness.write"]}
-{"path":["agentTemplates"],"value":["minirp://assets/example.minichat.roomstatus/status-editor"]}
+{"path":["agentTemplates"],"value":[{"type":"asset","href":"minirp://assets/example.minichat.roomstatus/status-editor"}]}
 {"path":["assets"],"value":[]}
 {"path":["assets",0],"value":{"id":"status-editor","type":"file","path":"status-editor.library","mimeType":"application/vnd.sqlite3","accessibility":"public"}}
 {"path":["assets",1],"value":{"id":"settings-icon","type":"file","path":"settings-icon.png","mimeType":"image/png"}}
@@ -17,7 +17,7 @@
 {"path":["settings",0,"key"],"value":"about-status"}
 {"path":["settings",0,"type"],"value":"page"}
 {"path":["settings",0,"title"],"value":"Room status"}
-{"path":["settings",0,"icon"],"value":"minirp://assets/example.minichat.roomstatus/settings-icon"}
+{"path":["settings",0,"icon"],"value":{"type":"asset","href":"minirp://assets/example.minichat.roomstatus/settings-icon"}}
 {"path":["settings",0,"items"],"value":[{"key":"about-status-body","type":"markdown","markdown":"Tracks the latest verified station status in each room."}]}
 {"path":["i18n"],"value":{}}
 {"path":["i18n","defaultLocale"],"value":"en"}
@@ -52,27 +52,27 @@
 {"path":["i18n","locales","zh-Hant","/skills/0/display/report/title"],"value":"回報值班狀態"}
 {"path":["i18n","locales","zh-Hant","/skills/1/display/notifyStatus/title"],"value":"傳送值班通知"}
 {"path":["actions"],"value":{"handlers":{"status-changed":"statusChanged"},"services":{"status":{"source":"index.ts","interface":"Status"},"notifications":{"source":"index.ts","interface":"Notifications"}}}}
-{"path":["stateEntries"],"value":[{"key":"station","scope":"room","description":"Current station status. Update through report, after verifying a change.","initial":{"line":"No change reported."},"onChange":"minirp://hooks/example.minichat.roomstatus/status-changed"}]}
+{"path":["stateEntries"],"value":[{"key":"station","scope":"room","description":"Current station status. Update through report, after verifying a change.","initial":{"line":"No change reported."},"onChange":{"handler":"status-changed"}}]}
 {"path":["cards"],"value":[]}
 {"path":["cards",0],"value":{"id":"station","title":"Station status","state":"station","labels":{"current":"Latest report"},"program":"root = Col([Title($title, \"md\"), Text($labels.current), Text($line)])"}}
 {"path":["cards",1],"value":{"id":"report-input","title":"Reported status","labels":{"current":"Submitted report"},"program":"root = Col([Title($title, \"md\"), Text($labels.current), Text($data.line)])"}}
 {"path":["cards",2],"value":{"id":"report-output","title":"Saved status","labels":{"current":"Recorded report"},"program":"root = Col([Title($title, \"md\"), Text($labels.current), Text($data.value.line)])"}}
 {"path":["skills"],"value":[]}
 {"path":["skills",0],"value":{}}
-{"path":["skills",0,"name"],"value":"status"}
+{"path":["skills",0,"name"],"value":"Status"}
 {"path":["skills",0,"title"],"value":"Station status"}
 {"path":["skills",0,"description"],"value":"Report and show the station's current status."}
 {"path":["skills",0,"stateEntries"],"value":["station"]}
 {"path":["skills",0,"cards"],"value":["station"]}
-{"path":["skills",0,"documentation"],"value":"minirp://assets/example.minichat.roomstatus/guide"}
+{"path":["skills",0,"documentation"],"value":{"type":"asset","href":"minirp://assets/example.minichat.roomstatus/guide"}}
 {"path":["skills",0,"access"],"value":{"agents":["chat","env"]}}
-{"path":["skills",0,"service"],"value":"minirp://actions/example.minichat.roomstatus/status"}
+{"path":["skills",0,"service"],"value":{"type":"action","href":"minirp://actions/example.minichat.roomstatus/status"}}
 {"path":["skills",0,"display"],"value":{"report":{"title":"Report station status","presentation":{"arguments":"report-input","result":"report-output"}}}}
 {"path":["skills",1],"value":{}}
-{"path":["skills",1,"name"],"value":"notifications"}
+{"path":["skills",1,"name"],"value":"Notifications"}
 {"path":["skills",1,"title"],"value":"Station notifications"}
 {"path":["skills",1,"description"],"value":"Send a verified station update to the current regular conversation."}
-{"path":["skills",1,"documentation"],"value":"minirp://assets/example.minichat.roomstatus/guide"}
+{"path":["skills",1,"documentation"],"value":{"type":"asset","href":"minirp://assets/example.minichat.roomstatus/guide"}}
 {"path":["skills",1,"access"],"value":{"agents":["env"]}}
-{"path":["skills",1,"service"],"value":"minirp://actions/example.minichat.roomstatus/notifications"}
+{"path":["skills",1,"service"],"value":{"type":"action","href":"minirp://actions/example.minichat.roomstatus/notifications"}}
 {"path":["skills",1,"display"],"value":{"notifyStatus":{"title":"Send station notification"}}}

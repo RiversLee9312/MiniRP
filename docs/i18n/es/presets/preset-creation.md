@@ -37,31 +37,30 @@ Para que las tarjetas sean rápidas y consuman pocos tokens, deja que un plugin 
 
 Usa instrucciones breves. Pon el canon, las historias, los lugares y las reglas largas en el almacén `entries` de la Library que devuelve `await api.Storage.getLibrary("knowledge")`. Usa claves UUID en minúsculas y registros con `title`, `category` y `body`. Reutiliza las claves y emplea categorías coherentes en la lengua del jugador. Localiza pasajes con `api.Ripgrep.search`. Indica a cada personaje cuándo consultar los hechos pertinentes.
 
-Para ejemplos de voz y diálogo, abre el manual con `await api.Library.openDB(await api.Storage.getLibrary("manual"))`, lee `(await db.get("topics", "roleplay-dialogue")).text` y cierra la base. Aplica la [guía de diálogo natural para el juego de rol](roleplay-dialogue.md) a las instrucciones de los personajes y del director, al saludo inicial y a cualquier orientación sobre el diálogo o la narración. Da a cada personaje rasgos concretos de voz y, cuando ayude, ejemplos breves en el idioma del jugador. Revisa frases de cajón, resúmenes innecesarios y personajes que suenan iguales. Respeta el tono elegido y la voz del material importado.
+Si tienes permiso para observar la Library de conocimiento del preajuste actual, usa `api.Library.watch(url)` y `Communications.subscribeFlow({flow})` para recibir cambios confirmados y reanudar la entrega al abrir de nuevo la misma sesión.
+
+Para ejemplos de voz y diálogo, usa `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))` y lee `(await db.get("topics", "roleplay-dialogue")).text`. Aplica la [guía de diálogo natural para el juego de rol](roleplay-dialogue.md) a las instrucciones de los personajes y del director, al saludo inicial y a cualquier orientación sobre el diálogo o la narración. Da a cada personaje rasgos concretos de voz y, cuando ayude, ejemplos breves en el idioma del jugador. Revisa frases de cajón, resúmenes innecesarios y personajes que suenan iguales. Respeta el tono elegido y la voz del material importado.
 
 ## Edita y completa
 
-Cuando el Skill `library` ya está activo, empieza por `exec`. El escenario es un contenedor. Obtén el archivo por su ruta, abre su AssetURL y después abre la Library. Para el manual y la base de conocimientos, `api.Storage.getLibrary` ya devuelve un AssetURL. Ábrelos directamente con `api.Library.openDB`.
+Cuando el Skill `Library` ya está activo, empieza por `exec`. El escenario es un contenedor. Obtén el archivo por su ruta, abre su AssetURL y después abre la Library. Para el manual y la base de conocimientos, `api.Storage.getLibrary` ya devuelve un AssetURL. Ábrelos directamente con `api.Library.read`.
 
 Cada archivo gestionado tiene un registro con clave `"root"`. Vuelve a abrir el archivo en cada edición. Cierra los manejadores, las transacciones y las bases antes de que termine `exec`. Reutiliza funciones y datos entre llamadas y vuelve a leer los registros actuales antes de cambiarlos.
 
 El ejemplo prepara un escenario de personaje único con búsqueda delegada. Adapta los valores a las decisiones del jugador y conserva todos los demás campos.
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - `catalog.library` (almacén `catalog`, acceso `["read"]`) enumera las plantillas y fondos. Asigna una URL adecuada en `agentTemplates[role]` y conserva los demás roles.
 - `templates/<role>.library` (almacén `template`) contiene `instructions`. Conserva `role`, `url` y los demás campos. Editar crea una copia propiedad del escenario. Vuelve a abrir el escenario después de editar una plantilla. Las sesiones activas la recargan en un momento seguro. Las instrucciones de chat admiten `{date}`.
+- La cadena opcional `default_room_name` pertenece al registro `preset/root` de `preset.library`. Establece el título inicial de una Room nueva. Déjala vacía u omítela para conservar el nombre automático. EnvAgent puede cambiar el título a medida que avanza la historia. El host elimina los espacios de los extremos. Un nombre no vacío debe ocupar una línea y contener como máximo 120 unidades de código UTF-16.
 - `chat_agent.greeting_system_message` contiene las indicaciones privadas para la apertura y la voz. Déjalo vacío para esperar al jugador. Usa `env_agent.chat_identity` para el nombre localizado del narrador o director cuando hable EnvAgent. Déjalo vacío para tareas en segundo plano. Guarda las instrucciones del sistema en las plantillas.
 - `copilot.enabled` selecciona el juego automático. En `copilot.player_prompt`, indica el papel del jugador, sus preferencias, el objetivo inicial y lo que sabe. Guarda en privado los secretos de otros personajes y los resultados futuros.
 - `appearance.background_url` debe apuntar a un fondo declarado por un plugin instalado y propiedad del escenario. Conserva el desenfoque salvo que el jugador pida otra cosa. Usa `theme_color` para un cambio explícito. Usa AssetURL de imágenes autorizadas para `appearance.character_avatars[characterId]`. Confirma el uso de una imagen personal si hay dudas.

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEvents, clearSubmittedDraft, initial, prependHistory } from "./workspace.js";
+import { applyEvents, clearSubmittedDraft, initial, pluginPermissions, prependHistory } from "./workspace.js";
+
+test("plugin permission confirmation compares typed origins by value", () => {
+  const installed = { permissions: ["http"], network: [{type: "web", href: "https://fixture.invalid"}] };
+  const incoming = { permissions: ["http"], network: [
+    {type: "web", href: "https://fixture.invalid"}, {type: "web", href: "https://other.invalid"}
+  ] };
+  const existing = new Set(pluginPermissions(installed));
+  assert.deepEqual(pluginPermissions(incoming), ["http", "https://fixture.invalid", "https://other.invalid"]);
+  assert.deepEqual(pluginPermissions(incoming).filter(permission => !existing.has(permission)), ["https://other.invalid"]);
+});
 
 const block = (id, agent = "ChatAgent") => ({ id, agent, content: id });
 const loaded = (id, blocks) => ({ kind: "loaded", preset: "fixture-preset", config: {}, chat: { id, blocks },

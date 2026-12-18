@@ -2,17 +2,17 @@ using System.Text.Json.Nodes;
 
 namespace MiniRP.Core;
 
-internal sealed record RoomPost(string Chat, string Text, string[]? Attachments);
-internal sealed record PlayerPost(string Text, string Audience, string? Chat, string? To, string[]? Attachments);
-internal sealed record AgentMail(string To, string Text, string[]? Attachments);
+internal sealed record RoomPost(string Chat, string Text, AssetURL[]? Attachments);
+internal sealed record PlayerPost(string Text, string Audience, string? Chat, string? To, AssetURL[]? Attachments);
+internal sealed record AgentMail(string To, string Text, AssetURL[]? Attachments);
 internal sealed record ChatMovement(string Chat, string? Note);
 internal sealed record ChatTarget(string Chat);
 internal sealed record CopilotUpdate(string Text, string? ResponseId, string? Style);
 internal sealed record CopilotResume(string ResponseId);
 internal sealed record ReadinessConfirmation(string BarrierId);
 internal sealed record LifecycleConfirmation();
-internal sealed record StopCharacter(string Participant, bool? WaitForCompletion = null);
-internal sealed record StartCharacter(string Participant, string? Message, bool? WaitForCompletion = null);
+internal sealed record StopCharacter(string Participant);
+internal sealed record StartCharacter(string Participant, string? Message);
 internal sealed record PostReceipt(bool Sent, string? Chat = null, string? Id = null, string? To = null,
     bool? Resumed = null, string? NextAction = null)
 {
@@ -32,7 +32,9 @@ internal sealed record StatusReceipt(bool Updated);
 internal sealed record ResumeReceipt(bool Resumed, bool WaitingForCharacters);
 internal sealed record ReadinessReceipt(bool Ready);
 internal sealed record LifecycleReceipt(bool Confirmed);
-internal sealed record LifecycleRequestReceipt(string Participant, bool Accepted, string Lifecycle, string Requested);
+internal sealed record LifecycleRequestReceipt(string Request, string Participant, bool Accepted, string Lifecycle, string Requested,
+    string Status, string? Error = null);
+internal sealed record LifecycleRequest(string Request);
 
 [Skill("EnsembleChats", "Read your chats and send messages as your character.", SkillAccess.Private, "chat", "env", "copilot")]
 internal interface IEnsembleChats
@@ -66,14 +68,23 @@ internal interface IPlayerChats
     Task<ResumeReceipt> ResumeRoom(CopilotResume input, CancellationToken token);
 }
 
-[Skill("EnsembleManagement", "Enable or disable a character. Set waitForCompletion:true for confirmation. A paused room can defer the change. Do not poll.", SkillAccess.Private, "env")]
+[Skill("EnsembleManagement", "Enable or disable a character. Use the request ID to observe the change. A paused room can defer the change.", SkillAccess.Private, "env")]
 internal interface IEnsembleManagement
 {
-    [Action("Request that the participant finish or set aside pending replies and stop. Set waitForCompletion:true to await confirmation or an error. A deferred request returns a stopping receipt. Returns participant, accepted, lifecycle and requested. Avoid polling.")]
+    [Action("Request that the participant finish or set aside pending replies and stop. Returns a request ID.")]
     Task<LifecycleRequestReceipt> DisableChatAgent(StopCharacter input, CancellationToken token);
 
-    [Action("Request that the stopped participant become enabled. An optional message is appended as EnvAgent guidance. Set waitForCompletion:true to await confirmation or an error. A deferred request returns a starting receipt. Returns participant, accepted, lifecycle and requested.")]
+    [Action("Request that the stopped participant become enabled. Optional guidance is delivered after confirmation.")]
     Task<LifecycleRequestReceipt> EnableChatAgent(StartCharacter input, CancellationToken token);
+
+    [Action("Observe one lifecycle request by ID through its final state.")]
+    IAsyncEnumerable<LifecycleRequestReceipt> WatchLifecycle(LifecycleRequest input, CancellationToken token);
+
+    [Action("Wait for a lifecycle request to finish or be deferred. Cancelling the wait leaves the request intact.")]
+    Task<LifecycleRequestReceipt> WaitLifecycle(LifecycleRequest input, CancellationToken token);
+
+    [Action("Request cancellation before a character has confirmed its lifecycle change.")]
+    Task<CancelReceipt> CancelLifecycle(LifecycleRequest input, CancellationToken token);
 }
 
 [Skill("CopilotReadiness", "Confirm your character is ready for the player character to continue.", SkillAccess.Private, "chat")]

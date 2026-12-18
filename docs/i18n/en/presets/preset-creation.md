@@ -37,31 +37,30 @@ Keep the cards fast and token-efficient. Let a plugin read authoritative state, 
 
 Keep prompts short. Put canon, histories, locations and long rules in the `entries` store of the Library at `await api.Storage.getLibrary("knowledge")`. Use lowercase UUID keys and records with `title`, `category` and `body`. Reuse existing keys and consistent categories in the user's language. Locate specific passages with `api.Ripgrep.search`. Tell characters when to look up relevant facts.
 
-For voice and dialogue examples, open the manual with `await api.Library.openDB(await api.Storage.getLibrary("manual"))`, read `(await db.get("topics", "roleplay-dialogue")).text` and close the database. Apply the [natural roleplay dialogue guide](roleplay-dialogue.md) to character and GM instructions, opening greetings, and any guidance that shapes dialogue or narration. Give each speaker concrete voice cues and, where helpful, short examples in the player's language. Review the prompts for stock phrasing, needless recaps, and characters who sound alike. Keep the user's chosen tone and preserve the voice of imported material.
+When authorized to observe the current preset’s knowledge Library, use `api.Library.watch(url)` with `Communications.subscribeFlow({flow})` to receive committed changes and resume delivery when the same session reopens.
+
+For voice and dialogue examples, use `await using db = await api.Library.read(await api.Storage.getLibrary("manual"))`, then read `(await db.get("topics", "roleplay-dialogue")).text`. Apply the [natural roleplay dialogue guide](roleplay-dialogue.md) to character and GM instructions, opening greetings, and any guidance that shapes dialogue or narration. Give each speaker concrete voice cues and, where helpful, short examples in the player's language. Review the prompts for stock phrasing, needless recaps, and characters who sound alike. Keep the user's chosen tone and preserve the voice of imported material.
 
 ## Edit and complete
 
-When the `library` Skill is already active, start directly with `exec`. The preset is a container. Get a file by path, open its AssetURL, then open the Library. The manual and knowledge base already have AssetURLs from `api.Storage.getLibrary`. Use `api.Library.openDB` directly for those.
+When the `Library` Skill is already active, start directly with `exec`. The preset is a container. Get a file by path, open its AssetURL, then open the Library. The manual and knowledge base already have AssetURLs from `api.Storage.getLibrary`. Use `api.Library.read` directly for those.
 
 Each managed file has a single record keyed by `"root"`. Reopen files on every edit. A file handle, open transaction or database must never outlive its exec. Reuse helpers and data across calls, then reread current records before changing them.
 
 Example for a user who chose a new character experience with delegated search. Adapt the values to the user's decisions. Never replace a full record with just the changed fields.
 
 ```js
-const fs = api.ContainerFS
 const dir = await api.Storage.getContainer("preset")
-const file = await fs.getFile(dir, "preset.library")
-const url = await fs.open(file, ["read", "write"])
+const fs = api.ContainerFS
+const url = await fs.open(await fs.getFile(dir, "preset.library"), ["read", "write"])
 try {
-  const db = await api.Library.openDB(url)
-  try {
-    const doc = await db.get("preset", "root")
-    doc.chat_mode = "character"
-    doc.agentic_search = true
-    await db.put("preset", doc, "root")
-    const saved = await db.get("preset", "root")
-    return {mode: saved.chat_mode, search: saved.agentic_search, diagnostic: db.diagnostic}
-  } finally { await db.close() }
+  await using edit = await api.Library.transform(url)
+  const doc = await edit.get("preset", "root")
+  doc.chat_mode = "character"
+  doc.agentic_search = true
+  await edit.put("preset", doc, "root")
+  await edit.finish()
+  return {mode: doc.chat_mode, search: doc.agentic_search}
 } finally { await fs.close(url) }
 ```
 
@@ -74,6 +73,7 @@ try {
 
 - `catalog.library` (store `catalog`, access `["read"]`) lists templates and backgrounds. Assign a matching URL in `agentTemplates[role]` while retaining all other role mappings.
 - `templates/<role>.library` (store `template`) holds `instructions`. Preserve `role`, `url` and unrelated fields. Editing creates a preset-owned copy. Reopen the preset after a template edit. Existing sessions reload at a safe boundary. Chat instructions accept `{date}`.
+- The optional string `default_room_name` belongs to the `preset/root` record in `preset.library`. It sets the initial title of a new Room. Leave it empty or omit it for automatic naming. It applies to new Rooms, and EnvAgent can update the title as the story progresses. The host trims surrounding whitespace. A nonempty name must fit on one line and contain at most 120 UTF-16 code units.
 - `chat_agent.greeting_system_message` holds private opening and voice directions. Leave empty to wait for the player. Use `env_agent.chat_identity` for the narrator or GM's localized display name when EnvAgent speaks. Leave it empty for background work. Keep system prompts in the template files.
 - `copilot.enabled` selects automatic play. In `copilot.player_prompt` give the player's role, preferences, opening goal and known facts. Keep other characters' secrets and future outcomes private.
 - `appearance.background_url` must be a declared background from an installed plugin owned by this preset. Keep background blur unless requested otherwise. Use `theme_color` for an explicit override. Use authorized image Asset URLs for `appearance.character_avatars[characterId]`. Confirm ambiguous personal-image use.

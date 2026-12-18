@@ -39,13 +39,13 @@ public sealed class PluginAssetPresentationTests
             "write(): Promise<{inlineCorrect:boolean,publishedAsset:boolean,output:string}>", "write", """
             {"id":"report","packageName":"test.longreport","name":"Report","apiVersion":2,"entry":"index.js",
              "actions":{"handlers":{"write":"write"}},
-             "skills":[{"name":"reports","description":"Generate reports.","access":{"agents":["chat"]}}]}
+             "skills":[{"name":"Reports","description":"Generate reports.","access":{"agents":["chat"]}}]}
             """, """
             globalThis.handlers = { async write(_, api) {
               const boundary = "😀".repeat(8192);
               const inline = await api.Actions.publishOutput({text: boundary});
               const published = await api.Actions.publishOutput({text: boundary + "\nlegacy line", name: "report.txt"});
-              return { inlineCorrect: inline.output === boundary, publishedAsset: typeof published.assetUrl === "string" && !("asset_url" in published),
+              return { inlineCorrect: inline.output === boundary, publishedAsset: published.assetUrl?.type === "asset" && !("asset_url" in published),
                 output: boundary + "\nfinal report line" };
             } };
             """);
@@ -55,11 +55,11 @@ public sealed class PluginAssetPresentationTests
         await Until(engine, "plugin", scripts);
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Generate a report." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.longreport/reports" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "minirp://skills/test.longreport/Reports" });
         ReplyTool(engine, await NextModel(engine, scripts), "exec", new()
         {
             ["code"] = """
-                const result = await (await api.Skills.open('minirp://skills/test.longreport/reports')).write();
+                const result = await (await api.Skills.open({type:'skill',href:'minirp://skills/test.longreport/Reports'})).write();
                 return { inlineCorrect: result.inlineCorrect, publishedAsset: result.publishedAsset, complete: result.output?.endsWith("\nfinal report line"),
                     wrapped: Object.hasOwn(result, "asset_url") };
                 """
@@ -75,20 +75,20 @@ public sealed class PluginAssetPresentationTests
         Assert.IsFalse(projected.ContainsKey("asset_url"));
         ReplyTool(engine, next, "exec", new()
         {
-            ["code"] = """return (await (await api.Skills.open('minirp://skills/test.longreport/reports')).write()).output;"""
+            ["code"] = """return (await (await api.Skills.open({type:'skill',href:'minirp://skills/test.longreport/Reports'})).write()).output;"""
         });
         next = await NextModel(engine, scripts);
         var published = Result(next);
         Assert.IsFalse(published.ContainsKey("output"));
-        var url = published.GetString("asset_url");
+        var url = AssetUrlValue.Read(published["assetUrl"]);
         Assert.IsTrue(AgentAssetStorage.IsUrl(url));
-        ReplyTool(engine, next, "activateSkill", new() { ["name"] = "assets" });
-        ReplyRipgrep(engine, await NextModel(engine, scripts), "search", new() { ["asset"] = url, ["pattern"] = "final report line" });
+        ReplyTool(engine, next, "activateSkill", new() { ["name"] = "Assets" });
+        ReplyRipgrep(engine, await NextModel(engine, scripts), "search", new() { ["asset"] = AssetUrlValue.Write(url), ["pattern"] = "final report line" });
         next = await NextModel(engine, scripts);
         Assert.AreEqual(1, Result(next).GetInt32("total"), Result(next).ToJsonString());
         ReplyTool(engine, next, "exec", new() { ["code"] = "return { output: '界'.repeat(1048576) };" });
         next = await NextModel(engine, scripts);
-        Assert.IsTrue(AgentAssetStorage.IsUrl(Result(next).GetString("asset_url")), "A full shell-sized object must reach the Asset formatter.");
+        Assert.IsTrue(AgentAssetStorage.IsUrl(AssetUrlValue.Read(Result(next)["assetUrl"])), "A full shell-sized object must reach the Asset formatter.");
         Reply(engine, next, "Report read.");
         await Until(engine, "completed", scripts);
     }
@@ -101,18 +101,18 @@ public sealed class PluginAssetPresentationTests
         using var scripts = new PluginScripts();
         Configure(engine);
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Make a downloadable file." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "assets" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Assets" });
         ReplyTool(engine, await NextModel(engine, scripts), "exec", new() { ["code"] = """
             const root=await api.Storage.getContainer("session");
             const rootPath=await api.ContainerFS.getDirectory(root,"");
-            if(!rootPath.startsWith("minirp://files/") || (await api.ContainerFS.stat(rootPath)).kind!=="directory")
+            if(!rootPath.href.startsWith("minirp://files/") || (await api.ContainerFS.stat(rootPath)).kind!=="directory")
                 throw new Error("Invalid session root");
             const file=await api.ContainerFS.getFile(root,"report.txt",{create:true,mime:"text/plain"});
             const url=await api.ContainerFS.open(file,["read","write"]);
             await api.Assets.write(url,new Blob(["original"]));
             await api.ContainerFS.close(url);
             const found=await api.Ripgrep.search({path:rootPath,pattern:"original"});
-            if(found.total!==1 || found.matches[0].path!==file) throw new Error("Session search failed");
+            if(found.total!==1 || found.matches[0].path.href!==file.href) throw new Error("Session search failed");
             const readOnly=await api.ContainerFS.open(file,["read"]);
             let denied=false;
             try { await api.Assets.write(readOnly,new Blob(["forged"])); } catch { denied=true; }
@@ -152,7 +152,7 @@ public sealed class PluginAssetPresentationTests
         var next = await NextModel(engine, scripts);
         var created = JsonValues.ParseObject(JsonValues.ParseObject(next.GetString("body")).GetArray("messages")
             .Last(message => message.GetString("role") == "tool").GetString("content"));
-        var url = created.GetString("url");
+        var url = AssetUrlValue.Read(created["url"]);
         Assert.IsTrue(AgentAssetStorage.IsUrl(url), created.ToJsonString());
         Reply(engine, next, "[Download report](" + url + ")");
         await Until(engine, "completed", scripts);
@@ -164,7 +164,7 @@ public sealed class PluginAssetPresentationTests
         async Task CheckDownload()
         {
             engine.Dispatch(new() { ["op"] = "display_asset_open", ["preset"] = preset, ["room"] = room,
-                ["block"] = blockId, ["url"] = url });
+                ["block"] = blockId, ["url"] = AssetUrlValue.Write(url) });
             var asset = (await Until(engine, "asset_result", scripts)).GetObject("result");
             Assert.AreEqual("report.txt", asset.GetString("name"));
             Assert.AreEqual("text/plain", asset.GetString("mimeType"));
@@ -178,9 +178,9 @@ public sealed class PluginAssetPresentationTests
         await CheckDownload();
 
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Update that file and remove it from the working set." });
-        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "assets" });
+        ReplyTool(engine, await NextModel(engine, scripts), "activateSkill", new() { ["name"] = "Assets" });
         ReplyRipgrep(engine, await NextModel(engine, scripts), "replace", new()
-            { ["asset"] = url, ["edits"] = new JsonArray(new JsonObject { ["find"] = "original", ["replace"] = "revised" }) });
+            { ["asset"] = AssetUrlValue.Write(url), ["edits"] = new JsonArray(new JsonObject { ["find"] = "original", ["replace"] = "revised" }) });
         var edited = await NextModel(engine, scripts);
         StringAssert.Contains(edited.GetString("body"), "changes");
         ReplyTool(engine, edited, "exec", new() { ["code"] = """
@@ -198,7 +198,7 @@ public sealed class PluginAssetPresentationTests
         engine.Dispatch(new() { ["op"] = "select_chat", ["preset"] = preset });
         await Until(engine, "loaded", scripts);
         engine.Dispatch(new() { ["op"] = "display_asset_open", ["preset"] = preset, ["room"] = engine.Workspace.ChatId,
-            ["block"] = blockId, ["url"] = url });
+            ["block"] = blockId, ["url"] = AssetUrlValue.Write(url) });
         var denied = await Until(engine, "error", scripts);
         StringAssert.Contains(denied.GetString("message"), "unavailable in the displayed reply");
     }
@@ -238,15 +238,21 @@ public sealed class PluginAssetPresentationTests
         Assert.IsFalse(request.GetString("body").Contains("Parsed ABC", StringComparison.Ordinal));
         Assert.IsFalse(request.GetString("body").Contains("data:application/pdf;base64", StringComparison.Ordinal));
         Assert.IsFalse(request.GetString("body").Contains("thumbnail_url", StringComparison.Ordinal));
-        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "assets" });
+        ReplyTool(engine, request, "activateSkill", new() { ["name"] = "Assets" });
         ReplyRipgrep(engine, await NextModel(engine, scripts), "search",
             new() { ["asset"] = "minirp://assets/minirp.attachments/abc", ["pattern"] = "Parsed ABC" });
         var converted = await NextModel(engine, scripts);
         StringAssert.Contains(converted.GetString("body"), "Parsed ABC");
         var attachment = engine.Workspace.Chat.GetArray("blocks").First().GetArray("attachments").First();
-        Assert.AreEqual("minirp://assets/test.attachment/preview?attachment=abc", attachment.GetString("thumbnail_url"));
+        Assert.IsNotNull(attachment);
+        Assert.AreEqual("minirp://assets/test.attachment/preview", AssetUrlValue.Read(attachment["thumbnail_url"]));
+
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = "minirp://assets/test.attachment/preview", ["attachment"] = attachment.DeepClone() });
+        StringAssert.Contains((await Until(engine, "error", scripts)).GetString("message"), "Asset URL object");
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = AssetUrlValue.Write("minirp://assets/test.attachment/other"), ["attachment"] = attachment.DeepClone() });
+        StringAssert.Contains((await Until(engine, "error", scripts)).GetString("message"), "attachment preview is unavailable");
         Assert.IsFalse(attachment!.AsObject().ContainsKey("thumbnail"));
-        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = attachment.GetString("thumbnail_url"), ["attachment"] = attachment.DeepClone() });
+        engine.Dispatch(new() { ["op"] = "asset_open", ["url"] = attachment["thumbnail_url"]!.DeepClone(), ["attachment"] = attachment.DeepClone() });
         var stream = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("handle");
         engine.Dispatch(new() { ["op"] = "asset_pull", ["handle"] = stream });
         var chunk = (await Until(engine, "asset_result", scripts)).GetObject("result").GetString("transfer");
@@ -260,20 +266,20 @@ public sealed class PluginAssetPresentationTests
     {
         await using var engine = new Engine(NewRoot());
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["settings"] = new JsonObject { ["android_open_ui"] = "Use the OpenUI test catalog." } });
         engine.Dispatch(new() { ["op"] = "message", ["text"] = "Make a calculator" });
         var first = await Until(engine, "http_request");
-        StringAssert.Contains(first.GetString("body"), "interactive-ui");
+        StringAssert.Contains(first.GetString("body"), "OpenUI");
         using var scripts = new PluginScripts();
-        var tool = CodeCall("activateSkill", new() { ["names"] = new JsonArray("interactive-ui") });
+        var tool = CodeCall("activateSkill", new() { ["names"] = new JsonArray("OpenUI") });
         ReplyDelta(first, new() { ["tool_calls"] = new JsonArray(tool) }, done: true);
         var second = await NextModel(engine, scripts);
         Assert.IsFalse(second.GetString("body").Contains("OpenUI test catalog", StringComparison.Ordinal));
         ReplyDelta(second, new() { ["tool_calls"] = new JsonArray(CodeCall("exec", new() { ["code"] = """
-            const {documentation: url} = await api.Skills.inspect("interactive-ui");
-            const db = await api.Library.openDB(url); const tx = db.transaction("documentation");
-            const doc = await tx.store.get("root"); await tx.done; await db.close();
+            const {documentation: url} = await api.Skills.inspect("OpenUI");
+            await using db = await api.Library.read(url);
+            const doc = await db.get("documentation", "root");
             return doc.instructions;
             """ })) }, done: true);
         second = await NextModel(engine, scripts);

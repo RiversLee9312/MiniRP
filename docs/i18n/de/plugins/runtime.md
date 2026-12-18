@@ -2,6 +2,10 @@
 
 # Laufzeit, Manifest und Ereignisse
 
+Promises der Plugin-Actions und von Code Mode bleiben in derselben Execution. Der Host hält den `AbortController` und liefert dessen `AbortSignal` über das schreibgeschützte `api.Harness.signal`. C# erhält `CancellationToken`. Eine gewöhnliche Action liefert `Promise<Result>`. Fortschritts-Actions verwenden `async *` und die Dienstsignatur `AsyncIterable<Progress>`. Der Host zieht und validiert jedes Element auf Anforderung. Standard-Lebenszyklus-Hooks sind schreibgeschützte `onXxx`-Felder. Paketinterne Callbacks verwenden `{handler}`.
+
+Strukturierte URLs in API und Manifest verwenden `{type, href}`. Nutze bevorzugt das URL-Objekt aus der API. Im SDK prüft `parseURL(text, type)` eine Text-URL. Chatinhalte, Markdown-Links und Befehlstext bleiben Text. Der Host prüft die Ressourcenrechte gesondert. Das signierte Manifest enthält `skillContractVersion: 2`.
+
 <!-- doc-languages -->
 [简体中文](../../../plugins/runtime.md) · [繁體中文](../../zh-TW/plugins/runtime.md) · [English](../../en/plugins/runtime.md) · [日本語](../../ja/plugins/runtime.md) · [한국어](../../ko/plugins/runtime.md) · [Español](../../es/plugins/runtime.md) · [Français](../../fr/plugins/runtime.md) · **Deutsch**
 <!-- /doc-languages -->
@@ -50,7 +54,7 @@ const nonce = crypto.getRandomValues(new Uint8Array(12));
 | `apiVersion` | Version des Host-Vertrags, derzeit `2`. |
 | `entry` | UTF-8-Pfad zum Einstieg im ZIP. `.js` ist ein einzelnes Skript bis 2 MiB. `.mjs` ist ein ES-Modul-Einstieg. Paketinterne Dateien mit `.js` und `.mjs` dürfen zusammen höchstens 2 MiB umfassen. |
 | `permissions` | `harness.read`, `harness.write`, `http`, `model`, `picker`, `secrets`, `workspace.execute` |
-| `network` | Für HTTP-Zugriff die genauen HTTP(S)-Origins aufführen, etwa `https://example.com`. Pfade, Wildcards und automatische Weiterleitungen gewähren keine Freigabe. |
+| `network` | Für HTTP-Zugriff die genauen HTTP(S)-Origins aufführen, etwa `{type:"web", href:"https://example.com/"}`. Pfade, Wildcards und automatische Weiterleitungen gewähren keine Freigabe. |
 | `actions` | `services` registriert typisierte Dienste, die Skills exportieren. `subscriptions` ordnet Hook-Abonnement-URLs einer lokalen Action `{service, method}` zu. Ältere Manifeste verwenden `handlers` für Handler-Bindungen und `events` für Ereignisquellen. |
 | `hooks` | Ältere Bindungen für Host-Ereignisse. Lies Skill-Hooks als Felder am Stub des zuständigen Dienstes. |
 | `roomLoading` | Optional. Deklariert Höchstwerte für den Vorbereitungsfortschritt von Ensemble-Figuren. |
@@ -161,30 +165,33 @@ Alle Host-Ereignisse enthalten `name`. Ausführliche Nutzdaten etwa für Chats o
 
 | Name | Auslöser und wesentliche Nutzdaten |
 | --- | --- |
-| `app.ready` | Plugin geladen, ohne Chatkontext. |
-| `plugin.enabled` | Aktiviertes Paket erfolgreich installiert oder aktualisiert oder vom Nutzer erneut aktiviert. |
-| `plugin.command` | Der Nutzer wählt unter Android oder in der Desktop-WebUI „Ausführen“ in den Plugin-Details. |
-| `chat.loaded` | Ein gewöhnlicher Chat oder ein Chat im Ensemble-Room wird geöffnet. Im Ensemble sind `room`, `chat` und `preset` enthalten. |
-| `room.loaded` | Der Ensemble-Room ist bereit, seine Szenen sind zugänglich. Liefert `room`, `preset`, `chats` und `config`. |
-| `chat.changed` | Startseite geöffnet oder Vorlage gewechselt, `preset` und `config`. |
-| `chat.title` | Titel erzeugt oder aktualisiert, `id` und `name`. |
-| `room.title` | Titel eines Ensemble-Rooms erzeugt oder aktualisiert, `id`, `preset` und `name`. |
-| `library.changed` | Sitzungs- oder Vorlagenverzeichnis geändert, möglicherweise mit `preset`. |
-| `preset.changed` | Konfiguration der aktuellen Vorlage geändert, `config`. |
-| `preset.created` | Nach Anlegen einer Vorlage. Die Umgebung enthält die neue Vorlagen-ID. Mit `harness.read` sind auch `preset` und `title` lesbar. |
-| `message.user` | Nutzernachricht geschrieben, `agent`, `block` und `text`. Kann Checkpoint oder Anhänge enthalten. |
-| `message.system` | Systemnachricht geschrieben, `agent`, `block` und `text`. |
-| `message.completed` | Agent hat eine Antwort abgeschlossen, `agent` und `text`. |
-| `turn.started` | Modellanfrage gestartet, `agent` und `block`. |
-| `turn.delta` | Textzuwachs im Stream, `block` und `text`. |
-| `turn.finished` | Modellanfrage beendet, `agent`, `block` und `interrupted`. |
-| `turn.cancelled` | Arbeitsbereichsvorgang abgebrochen, optional `request`. |
-| `tool.started` | Werkzeugausführung gestartet, `agent`, `block`, `name` (Ereignisname überschreibt ursprüngliches Feld) und `arguments`. |
-| `tool.finished` | Werkzeugausführung beendet, `agent`, `block` und `text`. |
-| `context.compacted` | Komprimierung des Agentenverlaufs abgeschlossen. |
-| `world.changed` | Weltzustand des Rooms gespeichert, `calendar` ist `{mode,date}`. Bei Auslösung durch einen Harness-Datumszugriff entspricht `request` dem Einreihungsergebnis des Schreibvorgangs. |
-| `settings.changed` | Einstellungen dieses Pakets gespeichert, `key` und `value`. |
+| `onAppReady` | Plugin geladen, ohne Chatkontext. |
+| `onPluginEnabled` | Aktiviertes Paket erfolgreich installiert oder aktualisiert oder vom Nutzer erneut aktiviert. |
+| `onPluginCommand` | Der Nutzer wählt unter Android oder in der Desktop-WebUI „Ausführen“ in den Plugin-Details. |
+| `onChatLoaded` | Ein gewöhnlicher Chat oder ein Chat im Ensemble-Room wird geöffnet. Im Ensemble sind `room`, `chat` und `preset` enthalten. |
+| `onRoomLoaded` | Der Ensemble-Room ist bereit, seine Szenen sind zugänglich. Liefert `room`, `preset`, `chats` und `config`. |
+| `onChatChanged` | Startseite geöffnet oder Vorlage gewechselt, `preset` und `config`. |
+| `onChatTitle` | Titel erzeugt oder aktualisiert, `id` und `name`. |
+| `onRoomTitle` | Titel eines Ensemble-Rooms erzeugt oder aktualisiert, `id`, `preset` und `name`. |
+| `onLibraryChanged` | Sitzungs- oder Vorlagenverzeichnis geändert, möglicherweise mit `preset`. |
+| `onPresetChanged` | Konfiguration der aktuellen Vorlage geändert, `config`. |
+| `onPresetCreated` | Nach Anlegen einer Vorlage. Die Umgebung enthält die neue Vorlagen-ID. Mit `harness.read` sind auch `preset` und `title` lesbar. |
+| `onMessageUser` | Nutzernachricht geschrieben, `agent`, `block` und `text`. Kann Checkpoint oder Anhänge enthalten. |
+| `onMessageSystem` | Systemnachricht geschrieben, `agent`, `block` und `text`. |
+| `onMessageCompleted` | Agent hat eine Antwort abgeschlossen, `agent` und `text`. |
+| `onTurnStarted` | Modellanfrage gestartet, `agent` und `block`. |
+| `onTurnDelta` | Textzuwachs im Stream, `block` und `text`. |
+| `onTurnFinished` | Modellanfrage beendet, `agent`, `block` und `interrupted`. |
+| `onTurnCancelled` | Arbeitsbereichsvorgang abgebrochen, optional `request`. |
+| `onToolStarted` | Werkzeugausführung gestartet, `agent`, `block`, `name` (Ereignisname überschreibt ursprüngliches Feld) und `arguments`. |
+| `onToolFinished` | Werkzeugausführung beendet, `agent`, `block` und `text`. |
+| `onContextCompacted` | Komprimierung des Agentenverlaufs abgeschlossen. |
+| `onWorldChanged` | Weltzustand des Rooms gespeichert, `calendar` ist `{mode,date}`. Bei Auslösung durch einen Harness-Datumszugriff entspricht `request` dem Einreihungsergebnis des Schreibvorgangs. |
+| `onSkillActivated` | Das Modell aktiviert einen Skill erstmals ausdrücklich mit `activateSkill`. Mit `harness.read` enthält die Nutzlast `agent` und `skill` vom Typ SkillURL. |
+| `onSettingsChanged` | Einstellungen dieses Pakets gespeichert, `key` und `value`. |
 
-Anhangverarbeitung, Skill-Aktivierung und dynamische Ressourcen werden über ihre jeweiligen Deklarationen als `attachment.process`, `skill.activated` und `asset.requested` zugestellt.
+Die Lebenszyklen von Modellrunden und Werkzeugen sowie Skill-Aktivierungen werden über die Standard-`Hooks` veröffentlicht. Standardmäßig aktive und aus einer Sitzung wiederhergestellte Aktivierungen lösen `onSkillActivated` nicht erneut aus. Ist OpenUI bereits standardmäßig für Karten aktiv, löst die erste ausdrückliche Aktivierung seines Streaming-Modus diesen Hook ebenfalls aus.
+
+Anhangverarbeitung und dynamische Ressourcen werden über ihre jeweiligen paketinternen Callback-Deklarationen als `attachment.process` und `asset.requested` zugestellt.
 
 `asset.changed` eines beobachtbaren Assets wird über das Abonnement-Routing von Actions zugestellt. Siehe [Asset-Änderungen beobachten](actions-assets.md#topic-5).

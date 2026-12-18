@@ -230,6 +230,53 @@ public sealed class WorkspaceTransferTests
     }
 
     [TestMethod]
+    public async Task SaveRestoresRetryLineageEvenWhenReplayDidNotRecordAUserMessage()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ct = TestContext.CancellationToken;
+            var source = new Workspace(Path.Combine(root.FullName, "source"));
+            var preset = source.InitialPreset().Id;
+            var parent = WorkspaceIds.New();
+            var child = WorkspaceIds.New();
+            var save = Path.Combine(root.FullName, "save.zip");
+            Write(source, $"conversations/{preset}/{parent}.json", new JsonObject { ["id"] = parent }.ToJsonString());
+            Write(source, $"conversations/{preset}/{child}.json", new JsonObject { ["id"] = child, ["parent_chat"] = parent }.ToJsonString());
+            await using var runtime = Runtime(source);
+            using var index = new WorkspaceCatalog(source);
+            index.RegisterRetryBranch(preset, parent, child);
+            await new WorkspaceTransfer(source, runtime, catalog: index).Export("save", preset, "", "", save, ct);
+
+            var target = new Workspace(Path.Combine(root.FullName, "target"), false);
+            await using var plugins = Runtime(target);
+            using var local = new WorkspaceCatalog(target);
+            var importer = new WorkspaceTransfer(target, plugins, catalog: local);
+            await importer.Import("save", save, ct);
+            Assert.HasCount(1, local.SidebarPage(preset, 0, 20, ""));
+            Assert.AreEqual(new WorkspaceCatalog.RetryLineage(parent, child), local.ExportRetryLineage(preset).Single());
+            Assert.IsEmpty(local.ExportRetries(preset));
+
+            using (var zip = ZipFile.Open(save, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("retry-branches.json")!.Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("retry-branches.json").Open());
+                writer.Write(new JsonObject
+                {
+                    ["groups"] = new JsonArray(), ["lineage"] = new JsonArray(new JsonArray(child, parent))
+                }.ToJsonString());
+            }
+            var rejected = new Workspace(Path.Combine(root.FullName, "rejected"), false);
+            await using var rejectedPlugins = Runtime(rejected);
+            using var rejectedCatalog = new WorkspaceCatalog(rejected);
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+                new WorkspaceTransfer(rejected, rejectedPlugins, catalog: rejectedCatalog).Import("save", save, ct));
+            Assert.IsEmpty(rejectedCatalog.ExportRetryLineage(preset));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task SaveRestoresOrderedRetryBranchesOnlyForNewlyPublishedRooms()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -889,8 +936,8 @@ public sealed class WorkspaceTransferTests
             });
             var assets = new ResearchAssets(source, source.State);
             assets.Migrate();
-            var page = source.State.GetObject("pages").GetString(url);
-            var result = JsonValues.GetText(source.State.GetObject("search_cache").GetArray("query").Single());
+            var page = AssetUrlValue.Read(source.State.GetObject("pages")[url]);
+            var result = AssetUrlValue.Read(source.State.GetObject("search_cache").GetArray("query").Single());
             Assert.IsTrue(ResearchAssets.IsUrl(page));
             Assert.IsTrue(ResearchAssets.IsUrl(result));
             var version = ConversationVersions.Capture(source, new Dictionary<string, AgentSession>());
@@ -993,15 +1040,22 @@ public sealed class WorkspaceTransferTests
             var remote = new PresetKnowledge(source.Root, preset);
             var local = new PresetKnowledge(target.Root, preset);
             var item = new JsonObject { ["title"] = "Signal", ["category"] = "Rules", ["body"] = "Blue" };
-            local.Delete(local.Write(item).GetString("asset_url"));
-            var entry = remote.Write(item);
+            var id = WorkspaceIds.New();
+            LibraryProjectionFixture.EditKnowledge(local, db => db.Put("entries", id, item));
+            LibraryProjectionFixture.EditKnowledge(local, db => db.Delete("entries", id));
+            LibraryProjectionFixture.EditKnowledge(remote, db => db.Put("entries", id, item));
             var path = Path.Combine(root.FullName, "fixture.minirp-preset");
             await export.Export("preset", preset, "", "", path, ct);
             Assert.IsTrue((await import.ImportWithResult("preset", path, ct)).Changed);
             Assert.IsFalse((await import.ImportWithResult("preset", path, ct)).Changed);
-            Assert.AreEqual("Blue", local.Read(entry).GetString("text"));
-            local.Write(new() { ["asset_url"] = entry.GetString("asset_url"), ["body"] = "Red" });
-            remote.Write(item);
+            Assert.AreEqual("Blue", local.Records(ct).Single().Record.GetString("body"));
+            LibraryProjectionFixture.EditKnowledge(local, db =>
+            {
+                var record = db.Get("entries", id)!.AsObject();
+                record["body"] = "Red";
+                db.Put("entries", id, record);
+            });
+            LibraryProjectionFixture.EditKnowledge(remote, db => db.Put("entries", WorkspaceIds.New(), item));
             var relative = $"conversations/{preset}/{room}.json";
             Write(source, relative, new JsonObject { ["id"] = room, ["name"] = "Test" }.ToJsonString());
             var save = Path.Combine(root.FullName, "fixture.minirp-save");
@@ -1039,10 +1093,9 @@ public sealed class WorkspaceTransferTests
             Write(source, $"attachments/{linked}", "branch-linked asset");
             var config = $"presets/{preset}.json";
             Write(source, config, new JsonObject { ["id"] = preset, ["name"] = "Portable fixture" }.ToJsonString());
-            var knowledge = new PresetKnowledge(source.Root, preset).Write(new JsonObject
-            {
-                ["category"] = "Rules", ["title"] = "Harbor rules", ["body"] = "At low tide, follow the painted stakes."
-            });
+            var knowledgeId = WorkspaceIds.New();
+            LibraryProjectionFixture.EditKnowledge(new PresetKnowledge(source.Root, preset), db => db.Put("entries", knowledgeId,
+                new JsonObject { ["category"] = "Rules", ["title"] = "Harbor rules", ["body"] = "At low tide, follow the painted stakes." }));
             Write(source, $"conversations/{preset}/{room}.json", new JsonObject
             {
                 ["id"] = room, ["name"] = "Regular room",
@@ -1119,8 +1172,10 @@ public sealed class WorkspaceTransferTests
             await transfer.Export("preset", preset, "", "", presetArchive, ct);
             Assert.AreEqual(preset, await restore.Import("preset", presetArchive, ct));
             Assert.AreEqual(0, target.Chats(preset).Count);
-            Assert.AreEqual("At low tide, follow the painted stakes.", new PresetKnowledge(target.Root, preset).Read(knowledge).GetString("text"));
-            Assert.AreEqual("Rules", new PresetKnowledge(target.Root, preset).Read(knowledge).GetString("category"));
+            var knowledge = new PresetKnowledge(target.Root, preset).Records(ct).Single();
+            Assert.AreEqual(knowledgeId, knowledge.Id);
+            Assert.AreEqual("At low tide, follow the painted stakes.", knowledge.Record.GetString("body"));
+            Assert.AreEqual("Rules", knowledge.Record.GetString("category"));
             var restored = targetPlugins.List().Single(item => item.GetString("id") == package.Id)!;
             Assert.AreEqual(preset, restored.GetString("presetId"));
             Assert.AreEqual(package.Signer, restored.GetString("signer"));
@@ -1512,18 +1567,20 @@ public sealed class WorkspaceTransferTests
             Assert.IsTrue(JsonNode.DeepEquals(avatar, ChatAvatars.Entry(target.Chat)));
             using var history = new WorkspaceCatalog(target);
             var open = AvatarCommand(target);
-            open["url"] = MessageAttachments.AssetUrl(avatar);
             var restored = ensemble ? new EnsembleConversation(target) : null;
+            open["url"] = MessageAttachments.AssetUrl(avatar);
+            Assert.ThrowsExactly<ArgumentException>(() => ChatAvatars.Open(history, target, restored, plugins, open));
+            open["url"] = AssetUrlValue.Write(MessageAttachments.AssetUrl(avatar));
             Assert.AreEqual("image/png", ChatAvatars.Open(history, target, restored, plugins, open).GetString("mimeType"));
             if (restored is not null && child is not null)
             {
                 Assert.IsTrue(JsonNode.DeepEquals(child, restored.PlayerAvatar(scene)));
                 open["conversation"] = scene;
                 Assert.ThrowsExactly<UnauthorizedAccessException>(() => ChatAvatars.Open(history, target, restored, plugins, open));
-                open["url"] = MessageAttachments.AssetUrl(child);
+                open["url"] = AssetUrlValue.Write(MessageAttachments.AssetUrl(child));
                 Assert.AreEqual("image/png", ChatAvatars.Open(history, target, restored, plugins, open).GetString("mimeType"));
                 open["conversation"] = "";
-                open["url"] = MessageAttachments.AssetUrl(avatar);
+                open["url"] = AssetUrlValue.Write(MessageAttachments.AssetUrl(avatar));
             }
             target.Select(preset, room);
             Assert.AreEqual("image/png", ChatAvatars.Open(history, target, null, plugins, open).GetString("mimeType"));

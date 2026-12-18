@@ -40,6 +40,7 @@ internal sealed partial class EnsembleConversation
             Migrated = true;
         }
         data = saved;
+        RefreshLifecycleReceipts();
         if (data["groups"] is null)
         {
             data["groups"] = new JsonArray(LegacyGroup());
@@ -157,20 +158,30 @@ internal sealed partial class EnsembleConversation
     public bool CanPost(string member) => CharacterState(member) is "enabled" or "stopping";
     public JsonObject Lifecycle(string member) => data.GetObject("character_lifecycle").GetObject(member);
 
-    public void SaveLifecycle(string member, JsonObject lifecycle)
+    internal void SaveLifecycle(string member, JsonObject lifecycle, LifecycleRequestReceipt? receipt = null, bool publish = true)
     {
         var states = data.GetObject("character_lifecycle");
         var existing = states.Parent is not null;
         var previous = states[member];
+        if (!lifecycle.ContainsKey("completedRequest") && previous?["completedRequest"] is { } completion)
+            lifecycle["completedRequest"] = completion.DeepClone();
+        var priorReceipts = data["character_lifecycle_receipts"];
         if (!existing) data["character_lifecycle"] = states;
-        states[member] = lifecycle;
+        if (!ReferenceEquals(previous, lifecycle)) states[member] = lifecycle;
+        if (receipt is not null) StoreLifecycleReceipt(receipt);
         try { world.Save(); }
         catch
         {
             if (!existing) data.Remove("character_lifecycle");
             else if (previous is null) states.Remove(member);
-            else states[member] = previous;
+            else if (!ReferenceEquals(previous, lifecycle)) states[member] = previous;
+            if (receipt is not null) data["character_lifecycle_receipts"] = priorReceipts;
             throw;
+        }
+        if (receipt is not null)
+        {
+            RefreshLifecycleReceipts();
+            if (publish) PublishLifecycleReceipt(receipt);
         }
     }
 

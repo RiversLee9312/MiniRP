@@ -34,14 +34,14 @@ public sealed class HarnessExecutionTests
         var folder = Directory.CreateTempSubdirectory();
         try
         {
-            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture"));
+            var model = new ModelClient(new HostPort(_ => { }), () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture"));
             var parentGroup = PrincipalGroup.Preset(WorkspaceIds.New(), "test.team");
             var childGroup = PrincipalGroup.Preset(WorkspaceIds.New(), "test.team");
             var fork = Path.Combine(folder.FullName, "fork.sqlite");
             using var parent = TestAgentSession.Open("chat", Path.Combine(folder.FullName, "parent.sqlite"), model, _ => { });
             parent.CreatorGroup = () => parentGroup;
             var original = new AgentRun(parent, null);
-            original.End("completed");
+            original.End(AgentRun.TerminalStatus.Completed);
             parent.Db.SnapshotSession(fork, branchHistory: true, paused: true);
             var source = new PrincipalAccess(original.Execution.Subject, parentGroup);
             string? subject = null;
@@ -60,7 +60,7 @@ public sealed class HarnessExecutionTests
                 var samePreset = target with { Group = parentGroup };
                 Assert.IsTrue(source.Allows("protected", samePreset));
                 Assert.IsFalse(source.Allows("private", samePreset));
-                run.End("completed");
+                run.End(AgentRun.TerminalStatus.Completed);
             }
         }
         finally { folder.Delete(true); }

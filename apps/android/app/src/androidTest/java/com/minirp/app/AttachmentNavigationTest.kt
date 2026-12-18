@@ -62,7 +62,7 @@ class AttachmentNavigationTest : NavigationFixture() {
                 }
             }
             server.start()
-            val provider = ProviderConfig(id = "fixture", name = "Fixture", url = server.url("/v1").toString())
+            val provider = ProviderConfig(id = "fixture", name = "Fixture", url = providerUrl(server.url("/v1").toString()))
             compose.runOnIdle {
                 setDocumentPicker(note, image)
                 model.saveProvider(provider)
@@ -142,7 +142,7 @@ class AttachmentNavigationTest : NavigationFixture() {
             }
             server.start()
             val provider = ProviderConfig(id = "go-fixture", name = "OpenCode Go (Responses)", protocol = "responses",
-                url = server.url("/v1").toString())
+                url = providerUrl(server.url("/v1").toString()))
             val chosen = SavedModel(provider.id, Choice("glm-5.3", "GLM-5.3", inputModalities = listOf("text"),
                 effortLevels = listOf("low", "high", "max")))
             compose.runOnIdle {

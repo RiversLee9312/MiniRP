@@ -25,7 +25,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 try
                 {
                     var id = skill.ConstructorArguments[0].Value as string;
-                    if (!Identifier(id, true) || AddressLength(id!) > 48 || !ids.Add(id!))
+                    if (!MiniRP.Core.SkillNaming.Skill(id) || AddressLength(id!) > 48 || !ids.Add(id!))
                         throw new InvalidDataException("Each Skill needs a unique PascalCase identifier.");
                     if (id is "Actions" or "Skills" or "Hooks" or "Harness" or "Assets" or "Storage" or "Library" or "ContainerFS" or "Ripgrep")
                         throw new InvalidDataException($"The {id} host namespace is already registered.");
@@ -57,9 +57,6 @@ public sealed class SkillGenerator : IIncrementalGenerator
         });
     }
 
-    internal static bool Identifier(string? name, bool upper) => name is { Length: > 0 and <= 64 }
-        && (upper ? char.IsAsciiLetterUpper(name[0]) : char.IsAsciiLetterLower(name[0]))
-        && name.All(char.IsAsciiLetterOrDigit) && name is not ("then" or "constructor" or "prototype");
     private static int AddressLength(string id) => id.Length + Camel(id).Count(char.IsAsciiLetterUpper);
     internal static string Quote(string value) => SymbolDisplay.FormatLiteral(value, true);
     internal static string TypeName(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -86,6 +83,7 @@ public sealed class SkillGenerator : IIncrementalGenerator
         var metadata = new StringBuilder();
         var stub = new StringBuilder();
         var methods = new List<string>();
+        var streams = new List<string>();
         var actionNames = new List<string>();
         var definitions = new List<string>();
         var hooks = new List<string>();
@@ -94,23 +92,37 @@ public sealed class SkillGenerator : IIncrementalGenerator
         foreach (var member in type.GetMembers().Where(m => m is not IMethodSymbol { MethodKind: MethodKind.PropertyGet }))
         {
             var name = Camel(member.Name);
-            if (member.IsStatic || !Identifier(name, false) || !names.Add(name))
+            if (member.IsStatic || !MiniRP.Core.SkillNaming.Member(name) || !names.Add(name))
                 throw new InvalidDataException($"Invalid or duplicate Action/Hook name: {member.Name}.");
             var attrs = member.GetAttributes();
             if (member is IMethodSymbol method && attrs.FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "MiniRP.Core.ActionAttribute") is { } action)
             {
+                var isVoid = method.ReturnType.ToDisplayString() == "System.Threading.Tasks.Task";
+                var result = method.ReturnType as INamedTypeSymbol;
+                var stream = result?.ConstructedFrom.ToDisplayString() == "System.Collections.Generic.IAsyncEnumerable<T>";
                 if (method.Arity != 0 || method.MethodKind != MethodKind.Ordinary ||
                     method.Parameters is not [{ Type: var input, RefKind: RefKind.None }, { Type: var token, RefKind: RefKind.None }] ||
                     token.ToDisplayString() != "System.Threading.CancellationToken" ||
-                    method.ReturnType is not INamedTypeSymbol { TypeArguments: [var output] } result ||
-                    result.ConstructedFrom.ToDisplayString() != "System.Threading.Tasks.Task<TResult>" ||
+                    !isVoid && !stream && result?.ConstructedFrom.ToDisplayString() != "System.Threading.Tasks.Task<TResult>" ||
                     input is not INamedTypeSymbol { IsRecord: true })
-                    throw new InvalidDataException($"{method.Name}: expected Task<TResult> Method(InputRecord input, CancellationToken token).");
+                    throw new InvalidDataException($"{method.Name}: expected a Task, Task<TResult> or IAsyncEnumerable<TResult> Action with an input record and a CancellationToken.");
                 var inputValue = SkillShape.Create(input);
                 if (inputValue.Schema["type"]?.GetValue<string>() != "object" || inputValue.Schema.ContainsKey("format"))
                     throw new InvalidDataException("An Action requires a record containing the input fields.");
-                var outputValue = SkillShape.Create(output);
+                var outputValue = isVoid ? new SkillShape(new() { ["type"] = "null" }, _ => "new SkillVoid()", _ => "null!") :
+                    SkillShape.Create(result!.TypeArguments[0]);
+                var outputType = isVoid ? "SkillVoid" : TypeName(result!.TypeArguments[0]);
                 var settings = action.NamedArguments.ToDictionary(arg => arg.Key, arg => arg.Value.Value);
+                actionNames.Add(Quote(name));
+                definitions.Add($"Method{member.Name}.Definition()");
+                if (stream)
+                {
+                    if (settings.Count != 0) throw new InvalidDataException("A stream Action cannot declare finite Action effects.");
+                    metadata.AppendLine($"    internal static readonly SkillStreamMethod<{TypeName(input)}, {outputType}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()});");
+                    streams.Add($"Method{member.Name}.Bind(service.@{member.Name})");
+                    stub.AppendLine($"        public System.Collections.Generic.IAsyncEnumerable<{outputType}> @{member.Name}({TypeName(input)} input, CancellationToken token) => Method{member.Name}.Call(turn, Contract.Id, input, token);");
+                    continue;
+                }
                 var effect = settings.GetValueOrDefault("Effect") is int value ? value : 0;
                 var terminal = settings.GetValueOrDefault("Terminal") is true ? "true" : "false";
                 var session = settings.GetValueOrDefault("SessionState") is true ? "true" : "false";
@@ -118,11 +130,10 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 var attachments = settings.GetValueOrDefault("Attachments") is true ? "true" : "false";
                 var policy = $"new((RoomPacing.Effect){effect}, Terminal: {terminal}, SessionState: {session}, " +
                     $"Communication: {communication}, Attachments: {attachments}, Result: SkillResult.Contract)";
-                metadata.AppendLine($"    internal static readonly SkillMethod<{TypeName(input)}, {TypeName(output)}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()}, {policy});");
-                actionNames.Add(Quote(name));
-                definitions.Add($"Method{member.Name}.Definition()");
-                methods.Add($"Method{member.Name}.Bind(service.@{member.Name})");
-                stub.AppendLine($"        public Task<{TypeName(output)}> @{member.Name}({TypeName(input)} input, CancellationToken token) => Method{member.Name}.Call(turn, Contract.Id, input, token);");
+                metadata.AppendLine($"    internal static readonly SkillMethod<{TypeName(input)}, {outputType}> Method{member.Name} = new({Quote(name)}, {Description(action)}, {inputValue.Codec()}, {outputValue.Codec()}, {policy});");
+                methods.Add(isVoid ? $"Method{member.Name}.Bind(async (input, token) => {{ await service.@{member.Name}(input, token); return new SkillVoid(); }})"
+                    : $"Method{member.Name}.Bind(service.@{member.Name})");
+                stub.AppendLine($"        public {(isVoid ? "Task" : $"Task<{outputType}>")} @{member.Name}({TypeName(input)} input, CancellationToken token) => Method{member.Name}.Call(turn, Contract.Id, input, token);");
             }
             else if (member is IPropertySymbol { SetMethod: null, IsIndexer: false, Type: INamedTypeSymbol { TypeArguments: [var data] } hook }
                 && hook.ConstructedFrom.ToDisplayString() == "MiniRP.Core.SkillHook<T>"
@@ -163,8 +174,15 @@ public sealed class SkillGenerator : IIncrementalGenerator
                 internal static readonly NativeSkillContract Contract = new({{Quote(id)}}, {{Quote(desc)}}, Visibility{{string.Concat(roles.Select(role => ", " + Quote(role!)))}});
             {{metadata}}
                 internal static AgentSkill Bind({{TypeName(type)}} service, string role, bool required = false,
-                    Func<string, JsonObject, CancellationToken, Task<AgentLibraryBridge.Resource?>>? dataLibrary = null) =>
-                    Contract.Bind(role, required, [{{string.Join(", ", methods)}}], new() { {{string.Join(", ", hooks)}} }, dataLibrary);
+                    Func<string, JsonObject, CancellationToken, Task<AgentLibraryBridge.Resource?>>? dataLibrary = null,
+                    Func<string, bool>? allowsAction = null)
+                {
+                    SkillAction[] actions = [{{string.Join(", ", methods)}}];
+                    SkillStreamAction[] streams = [{{string.Join(", ", streams)}}];
+                    if (allowsAction is not null) actions = actions.Where(action => allowsAction(action.Name)).ToArray();
+                    if (allowsAction is not null) streams = streams.Where(action => allowsAction(action.Name)).ToArray();
+                    return Contract.Bind(role, required, actions, new() { {{string.Join(", ", hooks)}} }, dataLibrary, streams: streams);
+                }
 
                 internal sealed class Stub(AgentSkill.Turn turn) : {{TypeName(type)}}
                 {

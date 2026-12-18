@@ -1,5 +1,7 @@
 package com.minirp.app.ui
 
+import com.minirp.app.data.AssetUrl
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -33,10 +35,10 @@ internal class CharacterAvatars(
     private val preset: String,
     private val load: suspend (String, String, String) -> ByteArray,
 ) {
-    private val images = AvatarImages<Pair<String, String>>()
+    private val images = AvatarImages<Pair<String, AssetUrl>>()
 
-    suspend fun bitmap(character: String, url: String): Bitmap? =
-        images.bitmap(character to url) { load(preset, character, url) }
+    suspend fun bitmap(character: String, url: AssetUrl): Bitmap? =
+        images.bitmap(character to url) { load(preset, character, url.href) }
 }
 
 internal class ChatAvatars(private val load: suspend (String, String, String, String) -> ByteArray) {
@@ -64,7 +66,7 @@ private class AvatarImages<K : Any> {
 }
 
 @Composable
-internal fun ThinkingAvatar(member: EnsembleActivity, url: String?, images: CharacterAvatars?, ring: Color,
+internal fun ThinkingAvatar(member: EnsembleActivity, url: AssetUrl?, images: CharacterAvatars?, ring: Color,
     size: androidx.compose.ui.unit.Dp = 22.dp) {
     val picture by keyAvatar(url.takeUnless { member.isEnvironment }, member.participant, images)
     NameAvatar(member.speaker, picture, size, "character-avatar:${member.participant}", ring, member.isEnvironment)
@@ -94,7 +96,7 @@ internal fun NameAvatar(name: String, bitmap: Bitmap?, size: androidx.compose.ui
 }
 
 @Composable
-private fun keyAvatar(url: String?, character: String, images: CharacterAvatars?) =
+private fun keyAvatar(url: AssetUrl?, character: String, images: CharacterAvatars?) =
     androidx.compose.runtime.key(url, character, images) {
         produceState<Bitmap?>(null) {
             if (url == null || images == null) return@produceState

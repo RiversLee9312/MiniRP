@@ -154,7 +154,7 @@ public sealed class CopilotConversationTests
             await NoIdleRequest();
             Reply(engine, copilotRequest, "");
             var first = await Next("http_request", item => Has(item, firstNotice));
-            Assert.IsTrue(HasSkill(first, "world-state"), "The notification belongs to EnvAgent.");
+            Assert.IsTrue(HasSkill(first, "WorldState"), "The notification belongs to EnvAgent.");
 
             // Let the first reminder finish quietly while playback is paused.
             Pause(true);
@@ -174,7 +174,7 @@ public sealed class CopilotConversationTests
         if (copilotEnabled)
         {
             var recovery = await Next("http_request", item => Has(item, followUp));
-            Assert.IsTrue(HasSkill(recovery, "world-state"));
+            Assert.IsTrue(HasSkill(recovery, "WorldState"));
             await Silence(recovery);
         }
         await NoIdleRequest();
@@ -293,7 +293,7 @@ public sealed class CopilotConversationTests
 
         string Restored(string participant)
         {
-            var model = new ModelClient(new HostPort(_ => { }), () => new Provider("fixture", "Fixture", "openai", "", "", "fixture"));
+            var model = new ModelClient(new HostPort(_ => { }), () => new Provider("fixture", "Fixture", "openai", null, "", "fixture"));
             using var session = TestAgentSession.Open("chat", ":memory:", model, _ => { });
             recovered.RestoreDeliveries(participant, session);
             recovered.RestoreRoomMail(participant, session);
@@ -741,7 +741,7 @@ public sealed class CopilotConversationTests
         await using var engine = new Engine(root, seedDefaultPreset: false);
         using var scripts = new PluginScripts();
         engine.Dispatch(new() { ["op"] = "configure",
-            ["provider"] = new JsonObject { ["url"] = "http://fixture.invalid/v1", ["model"] = "fixture" },
+            ["provider"] = new JsonObject { ["url"] = WebUrl.Parse("http://fixture.invalid/v1")!.ToJson(), ["model"] = "fixture" },
             ["settings"] = new JsonObject { ["android_open_ui"] = "Use the test catalog." } });
         engine.Dispatch(new() { ["op"] = "start_chat", ["preset"] = preset });
         var copilot = await NextModel(engine, scripts);
@@ -783,7 +783,7 @@ public sealed class CopilotConversationTests
             Assert.IsFalse(SessionHistory.IsVisible(query));
             Assert.IsFalse(delegated.Query("SELECT key FROM entries WHERE key GLOB '_history/messages/*'").Any());
         }
-        ReplyTool(engine, chat, "activateSkill", new() { ["names"] = new JsonArray("interactive-ui") });
+        ReplyTool(engine, chat, "activateSkill", new() { ["names"] = new JsonArray("OpenUI") });
         chat = await NextModel(engine, scripts, events.Add);
         Reply(engine, chat, "Private acknowledgement.\n```openui-lang\nroot = Title(\"Private card\")\n```");
         await Until(engine, "completed", scripts, events.Add, item => item.GetString("agent") == "chat");
@@ -824,6 +824,11 @@ public sealed class CopilotConversationTests
         copilot = await NextModel(engine, scripts, events.Add);
         Assert.IsTrue(events.Any(item => item.GetString("kind") == "copilot_state" &&
             item.GetString("status") == status && item.GetBoolean("working")));
+        const string malformedPost = "Malformed destination must never be posted.";
+        ReplyTool(engine, copilot, "chatSend", new() { ["chat"] = "The map room", ["text"] = malformedPost });
+        copilot = await NextModel(engine, scripts, events.Add);
+        StringAssert.Contains(copilot.GetString("body"), "canonical lowercase UUIDs");
+        StringAssert.Contains(copilot.GetString("body"), "invalid_arguments");
         ReplyTool(engine, copilot, "chatSend", new() { ["chat"] = room, ["text"] = "Can I see the map?" });
         var ca = await NextModel(engine, scripts, events.Add);
         Assert.IsFalse(Offers(ca, "askQuestion"));
@@ -831,6 +836,11 @@ public sealed class CopilotConversationTests
         StringAssert.Contains(ca.GetString("body"), "Can I see the map?");
         Assert.IsFalse(ca.GetString("body").Contains(status, StringComparison.Ordinal));
         Assert.AreEqual(1, events.Count(item => item.GetString("kind") == "user" && item.GetString("text") == "Can I see the map?"));
+        ReplyTool(engine, ca, "chatSend", new() { ["chat"] = room[..8], ["text"] = malformedPost });
+        ca = await NextModel(engine, scripts, events.Add);
+        StringAssert.Contains(ca.GetString("body"), "canonical lowercase UUIDs");
+        StringAssert.Contains(ca.GetString("body"), "invalid_arguments");
+        Assert.IsFalse(events.Any(item => item.GetString("kind") is "user" or "delta" && item.GetString("text") == malformedPost));
         ReplyTool(engine, ca, "exec", new() { ["code"] = "return 1;" });
         ca = await NextModel(engine, scripts, events.Add);
         Reply(engine, ca, "Here is the map.");
@@ -848,7 +858,7 @@ public sealed class CopilotConversationTests
         });
         JsonObject question;
         var pauseObserved = false;
-        bool IsPause(JsonObject item) => item.GetString("kind") == "http_request" && HasSkill(item, "world-state") &&
+        bool IsPause(JsonObject item) => item.GetString("kind") == "http_request" && HasSkill(item, "WorldState") &&
             item.GetString("body").Contains("Room playback paused.", StringComparison.Ordinal);
         void ObservePause(JsonObject item) => pauseObserved |= IsPause(item);
         do { question = await Until(engine, "copilot_state", scripts, ObservePause); }

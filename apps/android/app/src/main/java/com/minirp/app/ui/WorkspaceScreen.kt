@@ -118,10 +118,10 @@ internal fun WorkspaceScreen(
     val actions =
         remember(context, navigation) { ActionsRouter(context, { open(it) }) { language = true } }
     fun openLink(setting: PluginSetting) {
-        if (setting.plugin != "base" || !actions.open(setting.url))
+        if (setting.plugin != "base" || setting.url?.let { actions.open(it.href) } != true)
             model.plugins.openSettingLink(setting)
     }
-    LaunchedEffect(actions) { for (url in model.actions) actions.open(url) }
+    LaunchedEffect(actions) { for (url in model.actions) actions.open(url.href) }
     LaunchedEffect(model, snackbars) {
         for (message in model.playerMessages) snackbars.showSnackbar(message)
     }

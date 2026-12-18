@@ -34,6 +34,7 @@ internal static class PluginCompiler
 
     internal static async Task<JsonObject> Compile(Dictionary<string, string> inputs, JsonObject manifest, HostPort? port, CancellationToken ct)
     {
+        PluginSkillExports.ValidateDeclarations(manifest);
         var result = new JsonObject();
         var services = manifest.GetObject("actions").GetObject("services");
         if (!inputs.Keys.Any(Source) && services.Count == 0)

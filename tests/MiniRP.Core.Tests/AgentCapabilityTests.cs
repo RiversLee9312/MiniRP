@@ -21,7 +21,7 @@ public sealed class AgentCapabilityTests
             var assets = new AgentAssets(runtime, db, Path.Combine(directory.FullName, "attachments"), () => new());
             var created = await assets.Files.CreateFile(new() { ["name"] = "fixture.txt", ["text"] = new string('x', 140000) }, default);
             var url = created.GetString("url");
-            var skill = new AgentSkill("assets", "Fixture", new(), (_, _, _) => throw new InvalidOperationException(), Required: true)
+            var skill = new AgentSkill("Assets", "Fixture", new(), (_, _, _) => throw new InvalidOperationException(), Required: true)
                 { FileAssets = assets, OwnFiles = true };
             var turn = new AgentSkill.Turn([skill]);
             await using var bridge = new AgentFileBridge(turn);
@@ -54,8 +54,9 @@ public sealed class AgentCapabilityTests
                 _ => throw new UnauthorizedAccessException(), (_, _, _) => Task.FromResult("minirp://assets/minirp.agent/" + WorkspaceIds.New()));
             var turn = new AgentSkill.Turn([commands.Curl("chat")], ["Curl"]);
             var result = await turn.Invoke("run", new() { ["args"] = new JsonArray("--version") }, default, "Curl");
+            Assert.IsNotNull(result);
             Assert.AreEqual(0, result.GetInt32("exitCode", -1));
-            Assert.StartsWith("minirp://assets/", result.GetString("assetUrl"));
+            Assert.StartsWith("minirp://assets/", AssetUrlValue.Read(result["assetUrl"]));
             Assert.AreEqual(7, result.GetInt32("bytes"));
         }
         finally { root.Delete(true); }
@@ -91,10 +92,10 @@ public sealed class AgentCapabilityTests
             });
             AgentSkill Skill(string name) => new(name, name, new(), (_, _, _) => throw new AssertFailedException(), Required:true)
             {
-                FileAssets = name == "assets" ? assets : null,
+                FileAssets = name == "Assets" ? assets : null,
                 LinuxFiles = name == "Workspace" ? guest : null
             };
-            var enabled = new AgentSkill.Turn([Skill("assets"), Skill("Workspace")]);
+            var enabled = new AgentSkill.Turn([Skill("Assets"), Skill("Workspace")]);
             await using var first = new AgentFileBridge(enabled);
             await using var second = new AgentFileBridge(enabled);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => first.Root("session"));
@@ -180,7 +181,7 @@ public sealed class AgentCapabilityTests
             var old = new AgentAssets(runtime, legacy, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
             var environment = new JsonObject { ["preset"] = preset };
             var oldTools = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: old, manageAssets: true), ["asset_storage"]);
-            var created = await oldTools.Files("assets").FileAssets!.Files.CreateFile(new() { ["name"] = "existing.txt", ["text"] = "Existing" },
+            var created = await oldTools.Files("Assets").FileAssets!.Files.CreateFile(new() { ["name"] = "existing.txt", ["text"] = "Existing" },
                 CancellationToken.None);
             var url = created.GetString("url");
 
@@ -196,8 +197,8 @@ public sealed class AgentCapabilityTests
             Assert.AreEqual(8L, worker.Open(url, new()).Length);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => other.Open(url, new()));
 
-            var currentTools = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: worker, manageAssets: true), ["assets"]);
-            currentTools.Files("assets").FileAssets!.Files.Remove(url);
+            var currentTools = new AgentSkill.Turn(runtime.Skills("plugin", environment, assets: worker, manageAssets: true), ["Assets"]);
+            currentTools.Files("Assets").FileAssets!.Files.Remove(url);
             AgentAssets.ImportPluginGrants(primary, workers);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => parent.Open(url, new()));
         }
@@ -222,16 +223,15 @@ public sealed class AgentCapabilityTests
                 protectDraftAssets: true);
             var worker = new AgentAssets(runtime, connection, directory, () => new() { ["preset"] = preset, ["agent"] = "plugin" });
             var parentTools = new AgentSkill.Turn(runtime.Skills("preset", new() { ["preset"] = preset },
-                assets: parent, manageAssets: true), ["assets"]);
-            var created = await parentTools.Files("assets").FileAssets!.Files.CreateFile(new() { ["name"] = "fixture.txt", ["text"] = "original" }, default);
+                assets: parent, manageAssets: true), ["Assets"]);
+            var created = await parentTools.Files("Assets").FileAssets!.Files.CreateFile(new() { ["name"] = "fixture.txt", ["text"] = "original" }, default);
             var source = created.GetString("url");
             var project = WorkspaceIds.New();
             var path = Path.Combine(root, "draft");
             using var draft = worker.BindProject(path, project, preset, "Fixture");
             Assert.ThrowsExactly<IOException>(() => parent.BindProject(path, project, preset, "Fixture"));
-            var watches = new AgentAssetWatches(connection, worker);
             var draftTools = new AgentSkill.Turn(runtime.Skills("plugin", new() { ["preset"] = preset },
-                assets: worker, manageAssets: true, watches: watches), ["plugin-dev", "assets"]);
+                assets: worker, manageAssets: true), ["PluginDev", "Assets"]);
             Assert.IsNull(parentTools.OwnerOf("getContainer"));
             Assert.IsNull(draftTools.OwnerOf("plugin_file_add"));
             var container = (await draftTools.ManagedFile("getContainer", new(), default))!.GetValue<string>();
@@ -261,20 +261,22 @@ public sealed class AgentCapabilityTests
             Assert.AreNotEqual(first, other);
             Assert.IsTrue(worker.Open(first, new()).Writable);
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => parent.Open(first, new()));
-            draftTools.Watch(true, new() { ["url"] = other });
             var revision = worker.Watch(other).Revision;
+            var flow = draftTools.ResolveFlow(other);
+            flow.Admit!("shared");
+            using var watch = flow.Topic.Open("shared", () => { }, flow.Authorize);
             var error = await Assert.ThrowsExactlyAsync<ToolFailure>(() => draft.WithClosedFiles(
                 () => throw new AssertFailedException("A build started with open files."), default));
             Assert.AreEqual("draft_files_open", error.Code);
             CollectionAssert.AreEquivalent(new[] { first, other, outside },
-                error.Details.GetArray("open_files").Select(item => item.GetString("url")).ToArray());
+                error.Details.GetArray("open_files").Select(item => AssetUrlValue.Read(item?["url"])).ToArray());
             Assert.HasCount(2, error.Details.GetArray("open_files").Where(item => item.GetString("path") == "lib/fixture.txt").ToArray());
 
             await worker.Edit("ripgrep", first, new() { ["edits"] = new JsonArray(new JsonObject { ["find"] = "original", ["replace"] = "edited" }) }, default);
             Assert.AreNotEqual(revision, worker.Watch(other).Revision);
-            var notifications = new JsonArray();
-            watches.AppendUpdates(notifications, null);
-            StringAssert.Contains(notifications.Single().GetString("content"), other);
+            Assert.IsTrue(watch.Read(out var change));
+            Assert.AreEqual(other, AssetUrlValue.Read(flow.Project!(change)!["url"]));
+            Assert.AreEqual(worker.Watch(other).Revision, change!.Revision);
             Assert.AreEqual(6L, worker.Open(other, new()).Length);
             Assert.AreEqual(8L, worker.Open(outside, new()).Length);
             Assert.AreEqual(8L, parent.Open(source, new()).Length);
@@ -289,6 +291,7 @@ public sealed class AgentCapabilityTests
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(other, new()));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(third, new()));
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Watch(other));
+            Assert.ThrowsExactly<InvalidOperationException>(() => watch.Read(out _));
             Assert.IsTrue(worker.Open(outside, new()).Writable);
 
             var outsideAlias = await Open(outsideFile);
@@ -296,6 +299,29 @@ public sealed class AgentCapabilityTests
             CollectionAssert.AreEquivalent(new[] { outside, outsideAlias },
                 closed.GetArray("closed").Select(item => item.GetString("url")).ToArray());
             Assert.ThrowsExactly<UnauthorizedAccessException>(() => worker.Open(outsideAlias, new()));
+            var libraryFile = JsonValues.GetText(await draftTools.ManagedFile("getFile",
+                new() { ["container"] = container, ["path"] = "test.library", ["create"] = true }, default));
+            var libraryUrl = await Open(libraryFile);
+            var libraryFlow = worker.WatchFlow(libraryUrl, library: true);
+            libraryFlow.Admit!("shared");
+            using var observer = libraryFlow.Topic.Open("shared", () => { }, libraryFlow.Authorize);
+            using var library = new AgentLibraryBridge(draft.OpenLibrary);
+            var transaction = new LibraryProjectionFixture.Invocation(library, libraryUrl);
+            await transaction.Start("readwrite");
+            await transaction.Call("upgrade", new() { ["version"] = 1 });
+            await transaction.Call("createStore", new() { ["store"] = "records" });
+            Assert.IsFalse(observer.Read(out _));
+            await transaction.Finish();
+            Assert.IsTrue(observer.Read(out var committed));
+            Assert.AreEqual("invalidate", libraryFlow.Project!(committed).GetString("kind"));
+            Assert.AreEqual(libraryUrl, AssetUrlValue.Read(libraryFlow.Project(committed)!["url"]));
+            await transaction.Start("readwrite", "records");
+            await transaction.Call("put", new() { ["store"] = "records", ["key"] = "key", ["value"] = "discarded" });
+            await transaction.Call("abort");
+            await transaction.Call("close");
+            Assert.IsFalse(observer.Read(out _));
+            Assert.IsNull(libraryFlow.Durable);
+            await draftTools.ManagedFile("close", new() { ["container"] = container, ["url"] = libraryUrl }, default);
             var staged = Path.Combine(root, "staged");
             await draft.WithClosedFiles(async () =>
             {
@@ -330,48 +356,62 @@ public sealed class AgentCapabilityTests
             var environment = new JsonObject { ["preset"] = preset };
             using var db = new MemoryDb(":memory:");
             var assets = new AgentAssets(runtime, db, Path.Combine(root, "attachments"), () => environment);
-            var provider = new Provider("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture");
+            var provider = new Provider("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture");
             AgentSkill.Turn Turn(bool persistent, string? retained = null, string? role = null) => new(runtime.Skills(
                 role ?? (persistent ? "chat" : "temporary"), environment, assets: assets, provider: provider, attach: _ => { },
-                manageAssets: persistent, watches: new(db, assets)), retained is null ? null : [retained]);
+                manageAssets: persistent), retained is null ? null : [retained]);
 
             foreach (var legacy in new[] { "view_asset", "edit_asset", "asset_storage" })
             {
                 var turn = Turn(true);
                 await Assert.ThrowsExactlyAsync<ToolFailure>(() =>
                     turn.Invoke("activateSkill", new() { ["names"] = new JsonArray(legacy) }, default));
-                var result = (await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray("assets") }, default)).GetArray("skills")[0];
-                Assert.AreEqual("assets", result.GetString("name"));
+                var result = (await turn.Invoke("activateSkill", new() { ["names"] = new JsonArray(
+                    ExtensionTestFixtures.FixtureSkillUrl("Assets")) }, default)).GetArray("skills")[0];
+                Assert.AreEqual("Assets", result.GetString("name"));
                 Assert.IsFalse(result!.AsObject().ContainsKey("methods"));
-                Assert.StartsWith("minirp://assets/", result.GetString("documentation"));
+                Assert.StartsWith("minirp://assets/", result.GetObject("documentation").GetString("href"));
                 Assert.IsFalse(turn.Offers("grep"));
                 Assert.IsFalse(turn.Offers("watch_asset"));
                 var restored = Turn(true, legacy);
-                CollectionAssert.AreEquivalent(new[] { "assets", "library", CodeMode.Skill }, restored.ActiveNames.ToArray());
+                CollectionAssert.AreEquivalent(new[] { "Assets", CodeMode.Skill }, restored.ActiveNames.ToArray());
                 Assert.IsFalse(restored.Offers("grep"));
                 Assert.IsFalse(restored.Offers("text_edit"));
-                Assert.IsTrue(restored.Files("assets").OwnFiles);
+                Assert.IsTrue(restored.Files("Assets").OwnFiles);
             }
 
-            var temporary = Turn(false, "assets");
+            var temporary = Turn(false, "Assets");
             Assert.IsFalse(temporary.Offers("grep"));
             Assert.IsFalse(temporary.Offers("text_edit"));
-            Assert.IsFalse(temporary.Files("assets").OwnFiles);
+            Assert.IsFalse(temporary.Files("Assets").OwnFiles);
             Assert.IsFalse(temporary.Offers("delete_asset"));
             foreach (var role in new[] { "chat", "env", "preset", "search", "fetch", "temporary", "plugin" })
             {
-                var enabled = Turn(role != "temporary", "assets", role);
-                Assert.IsNotNull(enabled.Files("assets").FileWatches);
+                var enabled = Turn(role != "temporary", "Assets", role);
+                Assert.IsNotNull(enabled.Files("Assets").FileAssets);
                 Assert.IsFalse(enabled.Offers("unwatch_asset"));
             }
 
-            var current = Turn(true, "assets");
+            var current = Turn(true, "Assets");
             Assert.IsFalse(current.Offers("create_asset"));
+            var viewActions = current.InspectSkill("Assets").GetObject("actions")
+                .Where(action => action.Key.StartsWith("view", StringComparison.Ordinal)).ToArray();
+            Assert.HasCount(10, viewActions);
+            const string viewUrl = "minirp://assets/test.fixture/guide";
+            foreach (var action in viewActions)
+            {
+                var args = action.Value.GetObject("argTypes");
+                var url = args.GetObject("properties").GetObject("url");
+                Assert.AreEqual("typed-url", url.GetString("format"), action.Key);
+                Assert.AreEqual("asset", url.GetString("kind"), action.Key);
+                ToolArguments.Validate(new() { ["url"] = AssetUrlValue.Write(viewUrl) }, args);
+                Assert.ThrowsExactly<ToolFailure>(() => ToolArguments.Validate(new() { ["url"] = viewUrl }, args), action.Key);
+            }
             foreach (var (tool, legacy) in new[] { ("viewImage", "view_asset") })
             {
                 var origin = current.TraceSource(tool)!;
                 Assert.AreEqual("plugin", origin.GetString("kind"));
-                Assert.AreEqual("assets", origin.GetString("skill"));
+                Assert.AreEqual("Assets", origin.GetString("skill"));
                 var reference = current.Presentation(tool, ToolPresentation.Arguments, "{}")!.Reference;
                 origin["skill"] = legacy;
                 reference["skill"] = legacy;
@@ -425,7 +465,7 @@ public sealed class AgentCapabilityTests
                         break;
                     case 2:
                         outputs.Add(JsonValues.ParseObject(messages.Last(item => item.GetString("role") == "tool")
-                            .GetString("content")).GetString("assetUrl"));
+                            .GetString("content")).GetObject("assetUrl").GetString("href"));
                         tool = "activateSkill";
                         arguments = new() { ["name"] = "FFmpeg" };
                         break;
@@ -436,7 +476,7 @@ public sealed class AgentCapabilityTests
                         break;
                     case 4:
                         outputs.Add(JsonValues.ParseObject(messages.Last(item => item.GetString("role") == "tool")
-                            .GetString("content")).GetString("assetUrl"));
+                            .GetString("content")).GetObject("assetUrl").GetString("href"));
                         port!.Reply(new() { ["id"] = id, ["done"] = true,
                             ["data"] = "data: {\"choices\":[{\"delta\":{\"content\":\"Done\"}}]}\n\n" });
                         return;
@@ -454,9 +494,9 @@ public sealed class AgentCapabilityTests
             var factory = new AgentSession.Factory(port, runtime, Path.Combine(root, "attachments"), () => "",
                 mediaAvailable: () => true);
             using var session = factory.Open(AgentTemplate.BuiltIn("temporary"), ":memory:",
-                () => new("fixture", "Fixture", "openai", "https://fixture.invalid", "", "fixture"),
+                () => new("fixture", "Fixture", "openai", ProviderEndpoint.Parse("https://fixture.invalid")!, "", "fixture"),
                 () => new() { ["agent"] = "temporary" }, _ => { });
-            var result = await session.Run("Use the media tools.", "Verify both media skills.", AgentSkill.SubagentTask, default);
+            var result = await session.Run("Use the media tools.", "Verify both media skills.", default);
             Assert.AreEqual("Done", result.GetString("content"));
             CollectionAssert.AreEqual(new[] { "ffprobe", "ffmpeg" }, calls);
             Assert.HasCount(2, outputs);
@@ -483,7 +523,7 @@ public sealed class AgentCapabilityTests
             var file = new JsonObject { ["id"] = "clip", ["name"] = "clip.mp4", ["mime"] = "video/mp4" };
             var url = assets.StoreFile(file);
             var video = assets.Open(url, new());
-            var textOnly = new Provider("text", "Text", "gemini", "https://example.invalid", "", "text", InputModalities: ["text"]);
+            var textOnly = new Provider("text", "Text", "gemini", ProviderEndpoint.Parse("https://example.invalid")!, "", "text", InputModalities: ["text"]);
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => assets.Present(video, textOnly, url, port, CancellationToken.None));
             var provider = textOnly with { InputModalities = ["text", "video"] };
             var sample = await assets.Present(video, provider, url, port, CancellationToken.None);
@@ -503,7 +543,7 @@ public sealed class AgentCapabilityTests
     [TestMethod]
     public async Task SkillToolsFollowHostCapabilitiesAndRecheckStatelessCardsAfterRevocation()
     {
-        const string Skill = "minirp://skills/test.agentcaps/display";
+        const string Skill = "minirp://skills/test.agentcaps/Display";
         const string CardTool = "plugin_caps_display-card";
         const string AssetTool = "provide";
         var root = Directory.CreateTempSubdirectory("minirp-agent-capability-").FullName;
@@ -528,10 +568,10 @@ public sealed class AgentCapabilityTests
             CollectionAssert.Contains(ToolNames(chatSkill), "show");
             CollectionAssert.DoesNotContain(ToolNames(chatSkill), AssetTool);
 
-            var arguments = new JsonObject { ["skill"] = Skill, ["id"] = "summary" };
+            var arguments = new JsonObject { ["skill"] = SkillUrl.Write(Skill), ["id"] = "summary" };
             var active = new AgentSkill.Turn([chatSkill], [chatSkill.BindingId]);
             await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() =>
-                active.Invoke("show", new() { ["skill"] = Skill, ["id"] = "undeclared" }, default, "OpenUI"));
+                active.Invoke("show", new() { ["skill"] = SkillUrl.Write(Skill), ["id"] = "undeclared" }, default, "OpenUI"));
             var result = await active.Invoke("show", arguments, CancellationToken.None, "OpenUI");
             Assert.IsTrue(result.GetBoolean("shown"));
             Assert.AreEqual("Session summary", reading.Single().GetString("open_ui_title"));
@@ -559,13 +599,13 @@ public sealed class AgentCapabilityTests
               "actions": {"handlers": {"provide": "provide"}},
               "assets": [{"id": "file", "type": "file", "mimeType": "text/plain", "accessibility": "public", "path": "file.txt"}],
               "cards": [{"id": "summary", "title": "Session summary", "program": "root = Text(\"Summary\")"}],
-              "skills": [{"name":"display","description":"Display an available result.","cards":["summary"],"access":{"agents":["chat","search"]},"assetResults":["provide"]}]
+              "skills": [{"name":"Display","description":"Display an available result.","cards":["summary"],"access":{"agents":["chat","search"]},"assetResults":["provide"]}]
             }
             """);
         File.WriteAllText(Path.Combine(source, "file.txt"), "Fixture");
         File.WriteAllText(Path.Combine(source, "index.js"),
-            "globalThis.handlers = { provide() { return 'minirp://assets/test.agentcaps/file'; } };");
-        ExtensionTestFixtures.WriteService(source, "provide(): Promise<string>", "provide");
+            "globalThis.handlers = { provide() { return parseURL('minirp://assets/test.agentcaps/file', 'asset'); } };");
+        ExtensionTestFixtures.WriteService(source, "provide(): Promise<AssetURL>", "provide");
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Agent capability fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));

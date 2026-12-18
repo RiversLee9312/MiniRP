@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MiniRP.Desktop;
 using MiniRP.Core;
+using MiniRP.Protocol;
 
 namespace MiniRP.Core.Tests;
 
@@ -15,19 +16,32 @@ public sealed class BrowserTests
         var requests = new Queue<JsonObject>();
         var port = new HostPort(requests.Enqueue);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var browser = port.Browser("first", "browser_navigate", new(), deadline.Token);
+        var args = new JsonObject { ["url"] = WebUrl.Parse("https://example.com")!.ToJson() };
+        var browser = port.Browser("first", "browser_navigate", args, deadline.Token);
         var id = requests.Dequeue().GetString("id");
         port.Reply(new() { ["id"] = id, ["preparing"] = true });
         port.Reply(new() { ["id"] = id, ["result"] = new JsonObject { ["snapshot"] = "Fixture page" } });
         Assert.AreEqual("Fixture page", (await browser).GetString("snapshot"));
         Assert.AreEqual("cancel_io", requests.Dequeue().GetString("kind"));
 
-        var waiting = port.Browser("second", "browser_navigate", new(), deadline.Token);
+        var waiting = port.Browser("second", "browser_navigate", args, deadline.Token);
         id = requests.Dequeue().GetString("id");
         port.Reply(new() { ["id"] = id, ["preparing"] = true });
         await deadline.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await waiting);
         Assert.AreEqual(id, requests.Dequeue().GetString("id"));
+    }
+
+    [TestMethod]
+    public async Task BrowserRejectsUntypedNavigationBeforeDispatch()
+    {
+        var requests = new Queue<JsonObject>();
+        var port = new HostPort(requests.Enqueue);
+        var args = new JsonObject { ["url"] = "https://example.com/" };
+        await Assert.ThrowsAsync<ArgumentException>(() => port.Browser("fixture", "browser_navigate", args, CancellationToken.None));
+        Assert.IsEmpty(requests);
+        await using var browser = new BrowserHost(TestWorkspace.Root);
+        await Assert.ThrowsAsync<ArgumentException>(() => browser.Execute(Request("browser_navigate", args), CancellationToken.None));
     }
 
     [TestMethod]
@@ -60,9 +74,10 @@ public sealed class BrowserTests
         {
             await browser.Execute(Request("browser_navigate", new()
             {
-                ["url"] = "http://localhost:18089/"
+                ["url"] = WebUrl.Parse("http://localhost:18089/")!.ToJson()
             }), source.Token);
             var result = await browser.Execute(Request("capture_page", new()), source.Token);
+            Assert.AreEqual("http://localhost:18089/", WebUrl.Read(result["url"])?.Href);
             Assert.IsGreaterThan(150000, result.GetString("content").Length);
             Assert.IsTrue(result.GetString("content").Contains(@"END\_OF\_LONG\_PAGE", StringComparison.Ordinal), "Full page end marker must survive Markdown conversion.");
             Assert.IsTrue(result.GetString("content").Contains("http://localhost:18089/end", StringComparison.Ordinal), "Relative links must be resolved.");
